@@ -64,6 +64,12 @@ public final class VulkanShaders {
         }
         boolean impostor = file.equals("impostor.frag");
         boolean soil = file.equals("soil.frag") || file.equals("soil-crust.frag");
+        if (soil || file.equals("cover.frag")) {
+            prefix += "#define GROUND_TONE_PATCHES " + VulkanScene.TONE_PATCHES
+                  + "\n#define GROUND_TWO_SCALE_PATCHES " + VulkanScene.TWO_SCALES
+                  + "\n#define ANALYTIC_SKY " + VulkanScene.ANALYTIC_SKY
+                  + "\n#define MEAN_FINISHES " + VulkanScene.MEAN_FINISHES + "\n";
+        }
         boolean crust = file.endsWith("crust.frag");
         String source = read(impostor || soil || crust ? "mesh.frag" : file);
         if (crust) {
@@ -120,7 +126,10 @@ public final class VulkanShaders {
                   + (vulkan ? "\n" + read("cloud-shadow.glsl") + "\n#define skyVisibilityFlag\n" : "\n")
                   + read("sky-visibility.glsl")
                   + "\n" + read("visibility.glsl") + "\n" + read("board-lighting.glsl");
-            if (file.equals("cover.frag")) { return prefix + source.replace("// COVER_LIGHTING", lighting); }
+            if (file.equals("cover.frag")) {
+                lighting += "\n" + read("rain-surface.glsl") + "\n" + read("terrain-ground-color.glsl");
+                return prefix + source.replace("// COVER_LIGHTING", lighting);
+            }
             if (file.equals("unit.frag")) {
                 return prefix + source.replace("// UNIT_LIGHTING", lighting + "\n" + read("unit-thermal.glsl"));
             }

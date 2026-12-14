@@ -323,6 +323,7 @@ public final class VulkanBoardPreview {
         camera.setTactical(true, scene);
         var bare = render(board, view.target(), view.commands(), readback, 0);
         camera.setTactical(false, scene);
+        var blades = new BitSet();
         int samples = 0;
         for (int dy = -radius; dy < radius; dy++) {
             for (int dx = -radius; dx < radius; dx++) {
@@ -333,6 +334,7 @@ public final class VulkanBoardPreview {
                 float z = planted.getFloat(2 * bytes + p);
                 if (!Float.isFinite(z)) { throw new AssertionError("Invalid cover depth"); }
                 if (z <= bare.getFloat(2 * bytes + p) + minimum) { continue; }
+                blades.set(y * WIDTH + x);
                 if (samples++ % 1024 == 0) {
                     var hit = board.pick(x, y, WIDTH, HEIGHT);
                     if (hit == null || hit.face() == null || !hit.coords().equals(at)) {
@@ -348,6 +350,17 @@ public final class VulkanBoardPreview {
         }
         if (!tussocks) {
             var before = board.switches();
+            // Relight an unchanged blade template. A density change below tests the geometry separately.
+            var option = crops ? BoardSwitch.ANALYTIC_SKY : BoardSwitch.MEAN_FINISHES;
+            board.switches(before.with(option, !before.on(option)));
+            var relit = render(board, view.target(), view.commands(), readback, 0);
+            if (board.coverRedraws() != maps
+                  || planted.slice(bytes, 2 * bytes).mismatch(relit.slice(bytes, 2 * bytes)) != -1) {
+                throw new AssertionError("Changing " + option + " disturbed the cover map, IDs or depth");
+            }
+            long changed = blades.stream().filter(p -> planted.getInt(p * 4) != relit.getInt(p * 4)).count();
+            if (changed == 0) { throw new AssertionError("Changing " + option + " did not relight any blades"); }
+            System.out.printf("Verified %s relit %d blade pixels at %s with identical IDs and depth%n", option, changed, at);
             var density = crops ? BoardSwitch.CROP_SHARE : BoardSwitch.MEADOW_SHARE;
             board.switches(before.with(density, 0).with(BoardSwitch.TERRAIN_ANISOTROPY, 1));
             var reduced = render(board, view.target(), view.commands(), readback, 0);

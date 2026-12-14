@@ -1,4 +1,12 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
+// Wet pigment: a susceptible fraction takes one additional internal scattering event.
+// This cheap two-path approximation acts on linear pigment, not incoming light or the water-film BRDF.
+// Susceptibility is an artistic material estimate, not a measured porosity or a gamma-space conversion.
+vec3 wetAlbedo(vec3 dry, float absorption) {
+    return dry * (1.0 - clamp(absorption, 0.0, 1.0) * (1.0 - clamp(dry, 0.0, 1.0)));
+}
+
+#ifndef COVER_PASS
 // Shared by puddles and horizontal water. No scene capture, marching, or per-drop geometry.
 #ifndef VK_BOARD
 // SURFACE_NOISE
@@ -34,13 +42,6 @@ float rainRippleDetail(vec2 dx, vec2 dy) {
 }
 #endif
 const int RAIN_IMPACT_LAYERS = 6;
-
-// Wet pigment: a susceptible fraction takes one additional internal scattering event.
-// This cheap two-path approximation acts on linear pigment, not incoming light or the water-film BRDF.
-// Susceptibility is an artistic material estimate, not a measured porosity or a gamma-space conversion.
-vec3 wetAlbedo(vec3 dry, float absorption) {
-    return dry * (1.0 - clamp(absorption, 0.0, 1.0) * (1.0 - clamp(dry, 0.0, 1.0)));
-}
 
 // The existing response measures surface water retention: loose absorbent ground retains less film.
 float groundAbsorption(float wet, float response) {
@@ -104,3 +105,4 @@ float rainPuddle(vec2 position, float wet, float response) {
     float threshold = mix(0.80, 0.34, wet * mix(0.35, 1.0, response));
     return smoothstep(threshold, threshold + 0.08, field) * wet;
 }
+#endif

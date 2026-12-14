@@ -803,13 +803,18 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
               && (!second || built.on(BoardSwitch.GROUND_WEAR_THROUGH) == active.on(BoardSwitch.GROUND_WEAR_THROUGH));
     }
 
+    // The compiler and the live uniform share this bit order, independent of the GL program key.
+    static final int TONE_PATCHES = 1, TWO_SCALES = 2, ANALYTIC_SKY = 4, MEAN_FINISHES = 8;
+
     static void coverSettings(float[] params, BoardSwitches switches) {
         if (params.length == 0) { return; }
         params[12] = switches.get(BoardSwitch.MEADOW_SHARE);
         params[13] = switches.get(BoardSwitch.CROP_SHARE);
         params[14] = switches.get(BoardSwitch.DETAIL_SCALE);
-        params[23] = switches.on(BoardSwitch.GROUND_TWO_SCALE_PATCHES) ? 2 : 1;
-        if (!switches.on(BoardSwitch.GROUND_TONE_PATCHES)) { params[23] *= -1; }
+        params[23] = (switches.on(BoardSwitch.GROUND_TONE_PATCHES) ? TONE_PATCHES : 0)
+              | (switches.on(BoardSwitch.GROUND_TWO_SCALE_PATCHES) ? TWO_SCALES : 0)
+              | (switches.on(BoardSwitch.ANALYTIC_SKY) ? ANALYTIC_SKY : 0)
+              | (switches.on(BoardSwitch.MEAN_FINISHES) ? MEAN_FINISHES : 0);
     }
 
     /** Board-static inputs. The map itself follows the camera and samples only the installed ground. */

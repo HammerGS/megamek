@@ -28,15 +28,19 @@ void main() {
 
     // Filter the root's finish by the blade's screen footprint. Crops keep their dry leaf finish.
     float rough = .86;
-    if (grounded && u_coverParams.w >= 0.0) {
+    if (grounded && !groundOption(MEAN_FINISHES) && u_coverParams.w >= 0.0) {
         vec4 entry = u_terrain[int(u_coverParams.w)];
         vec2 scale = vec2(entry.y, -entry.y);
         vec3 uv = vec3(v_coverRoot * scale, entry.x);
         scale /= u_boardScale.z;
         rough = textureGrad(sampler2DArray(finishMap, groundFilter), uv, dx.xy * scale, dy.xy * scale).g * entry.z;
     }
-    rough = antialiasedRoughness(clamp(rough, MIN_ROUGHNESS, 1.0), variance);
-    vec3 linear = boardBlade(pigment, N, N, V, rough, v_coverData.y);
+    // Apply the same wet pigment and downhill grade as the ground under the blades.
+    vec3 leafColor = materialReflectance(wetAlbedo(pigment, .25 * u_wetness));
+    leafColor = levelGrade(leafColor, min(world.z / u_boardScale.y, 0.0));
+    float film = .6 * u_wetness;
+    rough = antialiasedRoughness(mix(clamp(rough, MIN_ROUGHNESS, 1.0), .06, film), variance);
+    vec3 linear = boardBlade(leafColor, N, N, V, rough, film, v_coverData.y);
     outColor = vec4(toDisplay(exposed(linear)), 1.0);
     outID = objectID;
 }

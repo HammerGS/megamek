@@ -39,8 +39,8 @@ vec3 shelteredSky(vec3 position, vec3 direction, vec3 ground, vec3 open) {
 // The material's metallic share reflects the environment instead of contributing to the matte lobe.
 // Both lobes use the same roughness after normal variance filtering. Material occlusion affects indirect light.
 #ifdef COVER_PASS
-vec3 boardBlade(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float tip) {
-    const float metal = 0.0, film = 0.0;
+vec3 boardBlade(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float film, float tip) {
+    const float metal = 0.0;
     float occlusion = mix(.80, 1.0, clamp(tip, 0.0, 1.0));
 #else
 vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal, float occlusion, float film) {
@@ -53,16 +53,23 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
     vec3 sunlight = sunlightAt(world);
     vec3 ground = groundBounce(sunlight, L);
     vec3 sky = u_illumination[1].rgb;
-    vec3 incoming = shelteredSky(world, N, ground, environmentRadiance(N, 1.0, ground, sky));
+    vec3 openSky = environmentRadiance(N, 1.0, ground, sky);
+    vec3 incoming = shelteredSky(world, N, ground, openSky);
 #ifdef COVER_PASS
     incoming = mix(incoming, ground, .15);
 #endif
     vec3 specular = specularAlbedo(nv, rough, f0);
     vec3 ambient = incoming * (1.0 - specular) * diffuse;
-    vec3 reflected = reflect(-V, N);
-    vec3 radiance = environmentRadiance(reflected, rough, ground, sky);
-    vec3 reflection = nv > 0.0 ? shelteredSky(world, reflected, ground, radiance) * specular * compensation
-          : vec3(0.0);
+    // Match the analytic sky on dry terrain. Water films and metal still reflect the view-dependent sky.
+    vec3 radiance = openSky;
+#if defined(SOIL_PASS) || defined(COVER_PASS)
+    if (!groundOption(ANALYTIC_SKY) || film > .01 || metal > .01)
+#endif
+    {
+        vec3 reflected = reflect(-V, N);
+        radiance = shelteredSky(world, reflected, ground, environmentRadiance(reflected, rough, ground, sky));
+    }
+    vec3 reflection = nv > 0.0 ? radiance * specular * compensation : vec3(0.0);
     // Smooth normals own the matte response, including where a submerged bank crosses the light horizon.
     // The actual triangle still sets the shadow bias and blocks reflections from its reverse side.
     float incidence = dot(face, L);
