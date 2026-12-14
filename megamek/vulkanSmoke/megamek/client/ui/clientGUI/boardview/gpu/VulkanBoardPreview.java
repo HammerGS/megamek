@@ -716,10 +716,13 @@ public final class VulkanBoardPreview {
         int count = Integer.getInteger("profileFrames", 0);
         if (count <= 0) { return; }
         long[] cpu = new long[count], total = new long[count];
-        long[] cull = new long[count], opaque = new long[count], water = new long[count];
+        long[] cull = new long[count], opaque = new long[count], overlays = new long[count];
         int samples = 0, fewest = Integer.MAX_VALUE, most = 0;
-        boolean refracts = false;
-        boolean advanceWeather = view.equals("clouds") || view.equals("lens");
+        boolean advanceWeather = switch (view) {
+            case "clouds", "lens", "sand", "fog" -> true;
+            default -> false;
+        };
+        double startSeconds = board.time().seconds();
         try (var second = new VulkanCommands(gpu);
               var even = new VulkanTimings(gpu, first, 3);
               var odd = new VulkanTimings(gpu, second, 3)) {
@@ -733,7 +736,7 @@ public final class VulkanBoardPreview {
                     if (a >= 0 && b >= 0 && c >= 0) {
                         cull[samples] = a;
                         opaque[samples] = b;
-                        water[samples] = c;
+                        overlays[samples] = c;
                         total[samples++] = a + b + c;
                     }
                 }
@@ -747,26 +750,30 @@ public final class VulkanBoardPreview {
                     motion.update();
                 }
                 long start = System.nanoTime();
-                // Cloud advection and focus easing follow the live frame delta.
-                if (advanceWeather) { board.advance(1.0 / 60); }
-                int calls = board.render(commands.begin(), target, (frame + 30) / 60f, timer);
+                // Sand, fog and clouds integrate travel on the live clock. Sample the canopy and sea at the
+                // same instant so the gust driving the air also reaches the trees during this frame.
+                float seconds = (frame + 30) / 60f;
+                if (advanceWeather) {
+                    board.advance(1.0 / 60);
+                    seconds = (float) (startSeconds + (frame + 31) / 60.0);
+                }
+                int calls = board.render(commands.begin(), target, seconds, timer);
                 commands.submit();
                 if (frame >= 0) {
                     cpu[frame] = System.nanoTime() - start;
                     fewest = Math.min(fewest, calls);
                     most = Math.max(most, calls);
-                    refracts |= board.snapshotPixels() != 0;
                 }
             }
         }
         String calls = fewest == most ? Integer.toString(most) : fewest + "-" + most;
-        System.out.printf("Profile %s %dx%d, %d/%d GPU samples, %s indirect calls, offscreen, %s camera%n",
+        System.out.printf("Profile %s %dx%d, %d/%d GPU samples, %s board draw calls, offscreen, %s camera%n",
               view, target.width(), target.height(), samples, count, calls, motion == null ? "fixed" : "moving");
         report("CPU record and submit", cpu, count);
         if (samples == 0) { return; }
         report("GPU cull", cull, samples);
         report("GPU opaque", opaque, samples);
-        if (refracts) { report("GPU water and copies", water, samples); }
+        report("GPU water, overlays and weather", overlays, samples);
         report("GPU frame", total, samples);
     }
 
