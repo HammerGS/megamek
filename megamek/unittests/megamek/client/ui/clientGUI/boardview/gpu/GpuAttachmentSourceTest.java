@@ -83,6 +83,59 @@ class GpuAttachmentSourceTest {
         }
     }
 
+    /**
+     * A carrier's load: the server loads the unit as it processes the carrier's path, before the update that brings
+     * the path. The unit stays where it stood until the carrier's walk to it has played, then is aboard.
+     */
+    @Test
+    void aUnitTheCarrierLoadsStaysUntilTheCarriersWalkToItHasPlayed() throws Exception {
+        try (var fixture = GpuBoardFixture.create()) {
+            var armor = armor(fixture);
+            var start = fixture.entity.getPosition();
+            var stood = start.translated(0, 2);
+            SwingUtilities.invokeAndWait(() -> {
+                armor.setPosition(stood);
+                fixture.source.refresh();
+            });
+            var playback = new UnitPlayback();
+            var before = fixture.source.takeFrame();
+            playback.accept(before.timeline(), before.scene(), ignored -> false);
+            playback.advance(0, UnitMotion.Speed.INSTANT);
+            SwingUtilities.invokeAndWait(() -> {
+                armor.setTransportId(fixture.entity.getId());
+                armor.setPosition(null);
+                fixture.game.fireGameEvent(new GameEntityChangeEvent(fixture.game, armor));
+            });
+            var loaded = fixture.source.takeFrame();
+            assertEquals(stood, location(loaded.scene(), armor.getId()), "It stays until the carrier's path comes");
+            playback.accept(loaded.timeline(), loaded.scene(), ignored -> false);
+            SwingUtilities.invokeAndWait(() -> {
+                fixture.entity.setPosition(stood);
+                fixture.entity.setDone(true);
+                fixture.entity.moved = EntityMovementType.MOVE_WALK;
+                fixture.game.fireGameEvent(new GameEntityChangeEvent(fixture.game, fixture.entity, new Vector<>(List.of(
+                      new UnitLocation(1, start.translated(0), 0, 0, 0), new UnitLocation(1, stood, 0, 0, 0)))));
+            });
+            var moved = fixture.source.takeFrame();
+            assertNull(location(moved.scene(), armor.getId()), "The carrier's update has it aboard");
+            playback.accept(moved.timeline(), moved.scene(), ignored -> false);
+            playback.advance(0, UnitMotion.Speed.NORMAL);
+            var motion = playback.motions.get(fixture.entity.getId());
+            playback.advance(motion.remainingSeconds() / (2 * UnitMotion.Speed.NORMAL.rate), UnitMotion.Speed.NORMAL);
+            assertTrue(motion.isMoving());
+            assertEquals(stood, location(playback.present(moved.scene()), armor.getId()),
+                  "It waits where it stood while the carrier drives to it");
+            playback.advance(20, UnitMotion.Speed.NORMAL);
+            assertFalse(playback.busy());
+            assertNull(location(playback.present(moved.scene()), armor.getId()), "and boards once it arrives");
+        }
+    }
+
+    private static megamek.common.board.Coords location(BoardScene scene, int id) {
+        return scene.units().stream().filter(unit -> unit.id() == id).map(unit -> unit.location().coords())
+              .findFirst().orElse(null);
+    }
+
     @Test
     void nullPositionExteriorPassengersAreCapturedAndAnUnloadKeepsBothEndpoints() throws Exception {
         try (var fixture = GpuBoardFixture.create()) {

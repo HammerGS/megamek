@@ -85,12 +85,13 @@ final class GpuCommandDock implements GpuHud.Component {
      * {@code elevation} the elevation stepper of a unit that flies or dives; {@code run} the Run gait of a unit faster
      * running than walking (not infantry, which move at one speed); {@code setup} the ids of the deploying unit's setup
      * tiles (GpuDeploySetup); {@code flightActions} the ids of a flight's action slots; {@code spheroid} a spheroid in
-     * atmosphere's flight row, without the velocity it doesn't use.
+     * atmosphere's flight row, without the velocity it doesn't use; {@code transport} a carrier's chips (GpuTransport):
+     * {@code u} and the id of a unit aboard, {@code l} and the id of one that can board.
      */
     private record Shape(Variant variant, List<String> buttons, boolean more, boolean primary, boolean secondary,
           boolean stop, boolean legend, boolean steps, boolean back, boolean context,
           boolean heights, boolean jump, boolean elevation, boolean run, List<String> forms, List<String> setup,
-          List<List<String>> travel, List<String> flightActions, boolean spheroid) { }
+          List<List<String>> travel, List<String> flightActions, boolean spheroid, List<String> transport) { }
 
     /**
      * The More popover's content (plan A.7 G14, A.8 H38, C.2), which G12 shows above the More button: a title and
@@ -206,6 +207,9 @@ final class GpuCommandDock implements GpuHud.Component {
     private static final int LAUNCH_ROLLERS_NAMED = 3;
     /** A flight action's height: its caption over a short sub-label, lower than the row above. */
     private static final float FLIGHT_ACTION = 40;
+    /** A carrier's chips a line, and the width of the caption before them (mock 8). */
+    private static final int TRANSPORT_CHIPS = 2;
+    private static final float TRANSPORT_CAPTION = 58;
     /** The velocity read-out's least width, wide enough for "3→4". */
     private static final float VELOCITY = 44;
     /** A flight's Turn button: "↰ TURN" over its price, narrower than Accelerate so the row fits a 1280 screen. */
@@ -304,6 +308,15 @@ final class GpuCommandDock implements GpuHud.Component {
     private final Cell<Actor> standNoteCell;
     /** The note's color as last shown, so its look is built only when it changes. */
     private Color standNoteColor;
+    /**
+     * A carrier's passengers (mock 8): ABOARD, a chip per unit aboard with its Unload, a toggle that stays lit in mint
+     * once planned; AT MOVEMENT END, a chip per unit that can board there with its Load. Hidden without either.
+     */
+    private final Table transportBox = new Table();
+    private final Cell<Actor> transportCell;
+    private final Map<String, TransportChip> transportChips = new LinkedHashMap<>();
+    /** A planned load or unload: outlined and captioned in mint. */
+    private final TextButton.TextButtonStyle armedStyle;
     private final TextButton.TextButtonStyle secondaryStyle;
     private final TextButton.TextButtonStyle leadingStyle;
     private final TextButton.TextButtonStyle plainStyle;
@@ -653,6 +666,9 @@ final class GpuCommandDock implements GpuHud.Component {
         evadingStyle = new TextButton.TextButtonStyle(ui.skin.get("hud", TextButton.TextButtonStyle.class));
         evadingStyle.up = ui.skin.newDrawable("button-auto", UiTheme.AMBER);
         evadingStyle.fontColor = UiTheme.AMBER;
+        armedStyle = new TextButton.TextButtonStyle(ui.skin.get("hud", TextButton.TextButtonStyle.class));
+        armedStyle.up = ui.skin.newDrawable("button-auto", UiTheme.MINT);
+        armedStyle.fontColor = UiTheme.MINT;
         thrustMeter.preview(() -> evade.isOver() && !evade.isDisabled() ? evadePreview : 0);
         land = flightAction("land", "GpuBoard.hud.flight.act.land", "dock-land", false);
         landTip = ui.tip(land);
@@ -814,6 +830,8 @@ final class GpuCommandDock implements GpuHud.Component {
         root.row();
         standNoteCell = root.add((Actor) null).growX();
         root.row();
+        transportCell = root.add((Actor) null).growX();
+        root.row();
         row2Cell = root.add((Actor) null).growX();
         root.row();
         travelCell = root.add((Actor) null).growX();
@@ -957,7 +975,8 @@ final class GpuCommandDock implements GpuHud.Component {
               variant == Variant.BOT_ORDERS ? botTravelRows().stream()
                     .map(row -> row.stream().map(GpuDeploySetup.Tile::id).toList()).toList() : List.of(),
               variant == Variant.FLIGHT ? flightSlots() : List.of(),
-              variant == Variant.FLIGHT && panels.move().traits().flight().spheroid() != null);
+              variant == Variant.FLIGHT && panels.move().traits().flight().spheroid() != null,
+              variant == Variant.PLAN ? transportIds(panels.move().traits().transport()) : List.of());
         if (!shape.equals(shown)) {
             shown = shape;
             layout(shape);
@@ -1307,6 +1326,7 @@ final class GpuCommandDock implements GpuHud.Component {
         boolean flight = shape.variant() == Variant.FLIGHT;
         metersCell.setActor(flight ? meters : null).padBottom(flight ? GAP + 2 : 0);
         layoutFlightActions(shape.flightActions());
+        layoutTransport(shape.transport());
         // A bot lance's travel tiles: a row of tiles per group, each setting sent at once.
         travelRow.clearChildren();
         travelTiles.clear();
@@ -1464,10 +1484,19 @@ final class GpuCommandDock implements GpuHud.Component {
         if (shown.context()) {
             showContext();
         }
-        main(text("GpuBoard.hud.dock.confirmMove"), (route || move.traits().converting()) && enabled(done()));
+        GpuTransport transport = move.traits().transport();
+        boolean carrying = transport != null && transport.planned();
+        if (!shown.transport().isEmpty()) {
+            showTransport(transport);
+        }
+        if (carrying) {
+            mainLine(transportLine(transport));
+        }
+        main(text("GpuBoard.hud.dock.confirmMove"), (route || move.traits().converting() || carrying)
+              && enabled(done()));
         secondary(text("GpuBoard.hud.dock.holdPosition"), enabled(command(holdId())));
         waypoint.setDisabled(!move.canPin());
-        clearRoute.setDisabled(!route && !move.walkedOn());
+        clearRoute.setDisabled(!route && !carrying && !move.walkedOn());
         clearRouteTip.getActor().setText(text(route ? "GpuBoard.hud.dock.clearRoute"
               : entered ? "GpuBoard.hud.move.entry.setupTip"
               : move.walkedOn() ? "GpuBoard.hud.dock.withdrawWalkOn" : "GpuBoard.hud.dock.clearRoute"));
@@ -1788,6 +1817,154 @@ final class GpuCommandDock implements GpuHud.Component {
         }
         boolean any = flightActions.getCells().notEmpty();
         flightActionsCell.setActor(any ? flightActions : null).padBottom(any ? GAP : 0);
+    }
+
+    /** The Confirm's sub-line for a carrier's plan: "UNLOAD 2", "LOAD 1", or both. */
+    private String transportLine(GpuTransport transport) {
+        List<String> parts = new ArrayList<>();
+        if (transport.unloads() > 0) {
+            parts.add(text("GpuBoard.hud.transport.unloadCount", transport.unloads()));
+        }
+        if (transport.loads() > 0) {
+            parts.add(text("GpuBoard.hud.transport.loadCount", transport.loads()));
+        }
+        return UiTheme.upper(String.join(SEPARATOR, parts));
+    }
+
+    /** A carrier's chip: the button, and the check it shows once planned. */
+    private record TransportChip(UiButton button, UiKit.Icon check, Cell<Label> sub) { }
+
+    /** The chips of a carrier's dock rows (Shape#transport): those aboard, then those that can board. */
+    private static List<String> transportIds(@Nullable GpuTransport transport) {
+        if ((transport == null) || !transport.shows()) {
+            return List.of();
+        }
+        return Stream.concat(transport.cargo().stream().map(cargo -> "u" + cargo.id()),
+              transport.riders().stream().map(rider -> "l" + rider.id())).toList();
+    }
+
+    /** The carrier's rows, ABOARD and AT MOVEMENT END, a strip caption then two chips a line. */
+    private void layoutTransport(List<String> ids) {
+        transportBox.clearChildren();
+        transportChips.clear();
+        transportStrip(ids.stream().filter(id -> id.startsWith("u")).toList(), "GpuBoard.hud.transport.aboard");
+        transportStrip(ids.stream().filter(id -> id.startsWith("l")).toList(), "GpuBoard.hud.transport.atMoveEnd");
+        boolean any = !ids.isEmpty();
+        transportCell.setActor(any ? transportBox : null).padBottom(any ? GAP : 0);
+    }
+
+    private void transportStrip(List<String> ids, String key) {
+        for (int first = 0; first < ids.size(); first += TRANSPORT_CHIPS) {
+            float top = transportBox.getCells().isEmpty() ? 0 : GAP;
+            if (top > 0) {
+                transportBox.row();
+            }
+            Label caption = ui.label(first == 0 ? UiTheme.upper(text(key)) : "", "hud-caption", 9.5f, UiTheme.MUTED);
+            caption.setWrap(true);
+            transportBox.add(caption).width(TRANSPORT_CAPTION).left().padRight(GAP).padTop(top);
+            Table chips = new Table();
+            for (int i = first; i < first + TRANSPORT_CHIPS; i++) {
+                Cell<Actor> cell;
+                if (i < ids.size()) {
+                    String id = ids.get(i);
+                    TransportChip chip = transportChip(id);
+                    transportChips.put(id, chip);
+                    cell = chips.add((Actor) chip.button());
+                } else {
+                    // A lone last chip keeps the width of those above it
+                    cell = chips.add((Actor) null);
+                }
+                cell.growX().uniformX().minWidth(0).height(FLIGHT_ACTION).padLeft(i == first ? 0 : GAP);
+            }
+            transportBox.add(chips).growX().minWidth(0).padTop(top);
+        }
+    }
+
+    /** A chip: the unit's glyph, its name over what it does, and the action word (UNLOAD, LOAD) at the right. */
+    private TransportChip transportChip(String id) {
+        boolean aboard = id.startsWith("u");
+        int unitId = Integer.parseInt(id.substring(1));
+        UiButton button = button("hud", null, "", "", "dock-transport-" + id);
+        Label name = button.getLabel();
+        Label sub = button.details.getFirst();
+        UiKit.size(name, "hud-small", 12);
+        UiKit.size(sub, "hud-sub", 9);
+        name.setAlignment(Align.left);
+        sub.setAlignment(Align.left);
+        button.clearChildren();
+        UiKit.Icon glyph = ui.icon(aboard ? "unit" : "add", 17, Color.WHITE);
+        button.icons.add(glyph);
+        button.add(glyph).padRight(7);
+        Table lines = new Table();
+        lines.add(name).growX().minWidth(0).row();
+        Cell<Label> subCell = lines.add(sub).growX().minWidth(0).padTop(1);
+        button.add(lines).growX().minWidth(0);
+        UiKit.Icon check = ui.icon("check", 13, Color.WHITE);
+        button.icons.add(check);
+        button.add(check).padLeft(6).padRight(2);
+        Label word = ui.label(UiTheme.upper(text(aboard ? "GpuBoard.hud.transport.unload"
+              : "GpuBoard.hud.transport.load")), "hud-caption", 10.5f, Color.WHITE);
+        button.icons.add(word);
+        button.add(word);
+        button.pad(0, 8, 0, 8);
+        onChange(button, () -> {
+            if (aboard) {
+                source.moves().unload(unitId);
+            } else {
+                source.moves().load(unitId);
+            }
+        });
+        return new TransportChip(button, check, subCell);
+    }
+
+    /**
+     * The carrier's chips: a planned load or unload lit in mint with a check, pressed again to take it back; the unit
+     * whose hex is being picked outlined in white; a unit that can't leave now disabled, saying why.
+     */
+    private void showTransport(@Nullable GpuTransport transport) {
+        if (transport == null) {
+            return;
+        }
+        int picking = (transport.pick() == null) ? Entity.NONE : transport.pick().unitId();
+        for (GpuTransport.Cargo cargo : transport.cargo()) {
+            TransportChip chip = transportChips.get("u" + cargo.id());
+            if (chip == null) {
+                continue;
+            }
+            boolean open = cargo.id() == picking;
+            // The caption, the check and the mint fill already say what a plain load or unload does
+            String sub = open ? text("GpuBoard.hud.transport.sub.picking")
+                  : !cargo.able() ? GpuMovePlan.capitalised(cargo.why())
+                  : cargo.planned() ? (cargo.to() == null ? "" : text("GpuBoard.hud.transport.sub.unloadsBeside"))
+                  : cargo.beside() ? text("GpuBoard.hud.transport.sub.pickBeside") : "";
+            showChip(chip, cargo.name(), sub, cargo.planned(), open, !cargo.able() && !cargo.planned());
+        }
+        for (GpuTransport.Rider rider : transport.riders()) {
+            TransportChip chip = transportChips.get("l" + rider.id());
+            if (chip != null) {
+                showChip(chip, rider.name(), "", rider.planned(), false, false);
+            }
+        }
+    }
+
+    private void showChip(TransportChip chip, String name, String sub, boolean planned, boolean open,
+          boolean disabled) {
+        UiButton button = chip.button();
+        button.setText(name);
+        actionSub(button, sub);
+        // A chip with nothing to add under its name centres the name
+        Label subLabel = button.details.getFirst();
+        boolean hasSub = !sub.isEmpty();
+        if ((chip.sub().getActor() != null) != hasSub) {
+            chip.sub().setActor(hasSub ? subLabel : null).padTop(hasSub ? 1 : 0);
+            chip.sub().getTable().invalidateHierarchy();
+        }
+        button.setDisabled(disabled);
+        TextButton.TextButtonStyle style = planned ? armedStyle : open ? autoStyle : plainStyle;
+        if (button.getStyle() != style) {
+            button.setStyle(style);
+        }
+        chip.check().setVisible(planned);
     }
 
     private UiButton flightActionButton(String slot) {
@@ -2724,7 +2901,9 @@ final class GpuCommandDock implements GpuHud.Component {
             return;
         }
         GpuHudData panels = inputs.frame().panels();
-        if (variant == Variant.PLAN && panels.move().route().isEmpty() && !panels.move().traits().converting()) {
+        GpuTransport transport = panels.move().traits().transport();
+        if (variant == Variant.PLAN && panels.move().route().isEmpty() && !panels.move().traits().converting()
+              && (transport == null || !transport.planned())) {
             source.toasts().post(ToastLevel.INFO, text("GpuBoard.hud.move.plotFirst"));
             return;
         }
@@ -3435,7 +3614,8 @@ final class GpuCommandDock implements GpuHud.Component {
 
     /** The context slot's command in the movement plan (GpuMoveContext), or null. */
     private BoardScene.Command contextCommand() {
-        return variant == Variant.PLAN ? GpuMoveContext.pick(commands()) : null;
+        return variant == Variant.PLAN ? GpuMoveContext.pick(commands(),
+              inputs.frame().panels().move().traits().transport() != null) : null;
     }
 
     /**
@@ -3558,6 +3738,11 @@ final class GpuCommandDock implements GpuHud.Component {
         if (variant == Variant.ENTRY) {
             shown.add(GO_UP);
             shown.add(GO_DOWN);
+        }
+        // A carrier's dock lists its passengers, each with Unload, and the units at the route's end, each with Load.
+        if ((variant == Variant.PLAN) && (inputs.frame().panels().move().traits().transport() != null)) {
+            shown.add(MoveCommand.MOVE_LOAD.getCmd());
+            shown.add(MoveCommand.MOVE_UNLOAD.getCmd());
         }
         if (variant == Variant.FLIGHT) {
             shown.add(ACCELERATE);

@@ -24,6 +24,7 @@ import java.util.TreeMap;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.swing.JComponent;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
@@ -1506,6 +1507,21 @@ final class GpuBoardSource implements BoardSource {
               && !UnitMotion.changesPosture(from, to);
     }
 
+    /**
+     * A unit a carrier is loading in its move, still as it was last shown where it stood: the server loads it as it
+     * processes the carrier's path (TWGameManager#loadUnit), before the carrier's update that brings the path. It stays
+     * until the move is done, its own or the carrier's, so it boards once the walk to it has played; null otherwise.
+     */
+    private BoardScene.Unit boarding(Entity entity) {
+        Entity carrier = view.game.getEntity(entity.getTransportId());
+        if (carrier == null || carrier.isDone() || entity.isDone() || frame == null || frame.scene() == null
+              || !view.game.getPhase().isMovement()) {
+            return null;
+        }
+        return frame.scene().units().stream().filter(unit -> unit.id() == entity.getId() && unit.part() < 0
+              && unit.attachment() == null && !unit.sensorContact()).findFirst().orElse(null);
+    }
+
     /** Close carrier movement at its destination before releasing any of its exterior passengers. */
     private void queueAttachments(BoardScene previous, BoardScene next) {
         Map<Integer, BoardScene.Unit> oldUnits = new HashMap<>(), newUnits = new HashMap<>();
@@ -1796,6 +1812,10 @@ final class GpuBoardSource implements BoardSource {
         for (Entity entity : view.game.getEntitiesVector()) {
             var attachment = attachments.get(entity.getId());
             if (attachment == null && (!visible(entity) || entity.getTransportId() != Entity.NONE)) {
+                var boarding = boarding(entity);
+                if (boarding != null) {
+                    units.add(boarding);
+                }
                 continue;
             }
             if (attachment != null) {
@@ -1937,7 +1957,8 @@ final class GpuBoardSource implements BoardSource {
                     range.coords(), range.borders(), TacticalStyle.rangeColor(range.bracket()).getRGB(),
                     TacticalStyle.rangeText(range.bracket()))).toList(),
               markers, tacticalMarks.capture(view, ownSteps, move.active() && move.traits().flight() != null,
-                    spheroidReach(board, move)).withRuler(rulerSnapshot.ruler()),
+                    Stream.concat(transportMarks(move).stream(), spheroidReach(board, move).stream()).toList())
+                    .withRuler(rulerSnapshot.ruler()),
               view.getRangeLabels().stream().map(label -> new BoardScene.RangeLabel(label.coords(),
                     TacticalStyle.rangeColor(label.bracket()).getRGB(),
                     TacticalStyle.rangeText(label.bracket()))).toList(), fieldOfView,
@@ -2056,6 +2077,38 @@ final class GpuBoardSource implements BoardSource {
         }
         return slots;
     }
+
+    /**
+     * The carrier's transport marks on the shown board: while a unit's hex beside it is picked, the hexes it may be set
+     * down in (mint) and those it can't (coral); otherwise a ring on each unit it can drive to and load.
+     */
+    private List<TacticalMark> transportMarks(GpuMovePlan.Snapshot move) {
+        GpuTransport carried = move.active() ? move.traits().transport() : null;
+        if (carried == null) {
+            return List.of();
+        }
+        int boardId = view.getBoardId();
+        List<TacticalMark> marks = new ArrayList<>();
+        GpuTransport.Pick pick = carried.pick();
+        if (pick != null) {
+            if (pick.boardId() == boardId) {
+                pick.open().forEach(hex -> marks.add(new TacticalMark.CraneTarget(hex, TRANSPORT_OPEN)));
+                pick.blocked().keySet().forEach(hex -> marks.add(new TacticalMark.CraneTarget(hex,
+                      TRANSPORT_BLOCKED)));
+            }
+        } else {
+            for (GpuTransport.Rider rider : carried.reachable()) {
+                if (rider.boardId() == boardId) {
+                    marks.add(new TacticalMark.Envelope(rider.at(), ALL_SIDES, TRANSPORT_OPEN));
+                }
+            }
+        }
+        return marks;
+    }
+
+    private static final Color TRANSPORT_OPEN = new Color(0x82E2CE);
+    private static final Color TRANSPORT_BLOCKED = new Color(0xEC9189);
+    private static final int ALL_SIDES = 0b111111;
 
     /**
      * A spheroid in atmosphere's reach on the map, in the walk band's colour: the hexes up to its reach from where it

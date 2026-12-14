@@ -72,6 +72,7 @@ import megamek.common.units.ConvInfantry;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
 import megamek.common.units.IAero;
+import megamek.common.units.InfantryCompartment;
 import megamek.common.units.Tank;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
@@ -110,6 +111,8 @@ class GpuMovePlanTest {
     /** The escape pod vehicle's clear hex, facing north, and the clear hex right behind it, in its rear arc. */
     private static final Coords TANK = new Coords(13, 9);
     private static final Coords BEHIND_TANK = new Coords(13, 10);
+    private static final Coords NORTH_OF_TANK = new Coords(13, 8);
+    private static final Coords TWO_NORTH_OF_TANK = new Coords(13, 7);
     /** The bridge engineers' clear hex, with water to the south and the south-west, and the clear hex north of it. */
     private static final Coords ENGINEERS = new Coords(10, 10);
     private static final Coords NORTH_OF_ENGINEERS = new Coords(10, 9);
@@ -742,6 +745,63 @@ class GpuMovePlanTest {
         settle();
         return onSwing(() -> moving.display.getPlannedMovement().getStepVector().stream().map(MoveStep::getType)
               .toList());
+    }
+
+    /**
+     * A carrier's passengers (mock 8): Unload adds the platoon's unload and stays lit, a new route keeps it at the
+     * route's end, pressing it again takes it back, and one Undo restores it. Driving onto a platoon doesn't load it;
+     * its Load chip does, and Confirm sends the load. A carrier that loads can't also unload.
+     */
+    @Test
+    void aCarrierUnloadsAndLoadsAtItsRoutesEnd() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity apc = selectApc(moving);
+            GpuMovePlan plan = plan(moving);
+            GpuTransport aboard = shown(moving).traits().transport();
+            assertNotNull(aboard, "A ground carrier has a transport");
+            GpuTransport.Cargo platoon = aboard.cargo().getFirst();
+            assertEquals(8, platoon.id());
+            assertTrue(platoon.able(), String.valueOf(platoon.why()));
+            assertFalse(platoon.beside(), "Infantry leave into the carrier's hex");
+
+            plan.unload(8);
+            assertEquals(List.of(MoveStepType.UNLOAD), stepTypes(moving));
+            assertTrue(shown(moving).traits().transport().cargo().getFirst().planned());
+            plan.planTo(TWO_NORTH_OF_TANK, 0, false);
+            assertEquals(MoveStepType.UNLOAD, stepTypes(moving).getLast(), "The unload follows the route");
+            assertTrue(stepTypes(moving).size() > 1);
+            plan.unload(8);
+            assertFalse(stepTypes(moving).contains(MoveStepType.UNLOAD), "Unload again takes it back");
+            plan.undo();
+            assertEquals(MoveStepType.UNLOAD, stepTypes(moving).getLast(), "One Undo restores it");
+
+            plan.unload(8);
+            addPlatoon(moving, 9, NORTH_OF_TANK);
+            assertEquals(List.of(9), shown(moving).traits().transport().reachable().stream()
+                  .map(GpuTransport.Rider::id).toList(), "A platoon the carrier can drive to is ringed");
+            plan.planTo(NORTH_OF_TANK, 0, false);
+            assertFalse(stepTypes(moving).contains(MoveStepType.LOAD), "Routing onto it only drives there");
+            assertFalse(shown(moving).traits().transport().riders().getFirst().planned());
+            plan.load(9);
+            assertEquals(MoveStepType.LOAD, stepTypes(moving).getLast(), "Load boards it");
+            plan.load(9);
+            assertFalse(stepTypes(moving).contains(MoveStepType.LOAD), "Load again takes it back");
+            assertEquals(NORTH_OF_TANK, shown(moving).destination(), "and keeps the route");
+            plan.load(9);
+            assertEquals(MoveStepType.LOAD, stepTypes(moving).getLast());
+            GpuTransport loading = shown(moving).traits().transport();
+            assertEquals(1, loading.loads());
+            assertFalse(loading.cargo().getFirst().able(), "A carrier that loads can't unload");
+            plan.unload(8);
+            assertFalse(stepTypes(moving).contains(MoveStepType.UNLOAD), "and its Unload is refused");
+            assertEquals(apc.getId(), shown(moving).entityId());
+            scriptTurns(moving, LOCAL, OPPONENT);
+            onSwing(() -> {
+                moving.display.ready();
+                return null;
+            });
+            verify(moving.client).moveEntity(eq(apc.getId()), argThat(path -> path.contains(MoveStepType.LOAD)));
+        }
     }
 
     /** G20: a non-planner aerospace unit's route is MegaMek's path; the plan's commands leave it alone. */
@@ -1911,6 +1971,45 @@ class GpuMovePlanTest {
             moving.board.source.refresh();
             return null;
         });
+    }
+
+    /** A Bulldog with a 10-ton infantry compartment and foot platoon 8 aboard, selected in the display at TANK. */
+    private static Entity selectApc(GpuMovementFixture moving) throws Exception {
+        Entity apc = new MekFileParser(new File("testresources/megamek/common/units/Bulldog Medium Tank.blk"))
+              .getEntity();
+        apc.addTransporter(new InfantryCompartment(10));
+        Entity platoon = platoon();
+        onSwing(() -> {
+            platoon.setId(8);
+            platoon.setOwner(moving.board.player);
+            platoon.setDeployed(true);
+            moving.board.game.addEntity(platoon, false);
+            apc.load(platoon, false);
+            platoon.setTransportId(6);
+            // It boarded on an earlier turn, so it may leave this one
+            platoon.setLoadedThisTurn(false);
+            return null;
+        });
+        return select(moving, apc, 6, TANK);
+    }
+
+    /** A foot platoon of the local player standing at the hex. */
+    private static void addPlatoon(GpuMovementFixture moving, int id, Coords hex) throws Exception {
+        Entity platoon = platoon();
+        onSwing(() -> {
+            platoon.setId(id);
+            platoon.setOwner(moving.board.player);
+            platoon.setPosition(hex);
+            platoon.setDeployed(true);
+            moving.board.game.addEntity(platoon, false);
+            moving.board.source.refresh();
+            return null;
+        });
+    }
+
+    private static Entity platoon() throws Exception {
+        return new MekFileParser(new File("testresources/megamek/common/units/Foot Platoon (AFFS) (Laser 3067+).blk"))
+              .getEntity();
     }
 
     /** A Bulldog Medium Tank with a Combat Vehicle Escape Pod in the rear, selected in the display at TANK. */
