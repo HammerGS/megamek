@@ -13,6 +13,7 @@ import java.util.concurrent.ForkJoinTask;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.utils.MeshBuilder;
+import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.board.Coords;
 
 /** Collects the prepared road coats without retaining their terrain chunks, then packs the board's coverage masks. */
@@ -26,6 +27,7 @@ final class VulkanRoads {
     }
 
     private static final int PAGE = 2048;
+    private static final int COAT_FLOATS = 10;
     private static final int UV = GpuRoads.VERTICES.getOffset(VertexAttributes.Usage.TextureCoordinates);
     private static final int MASK_UV = GpuRoads.VERTICES.getOffset(VertexAttributes.Usage.Generic);
     private static final GpuRoadMaskAtlas.Place LOCAL = new GpuRoadMaskAtlas.Place(null, 0, 0, 1, 1);
@@ -34,11 +36,13 @@ final class VulkanRoads {
     private final GpuAssets assets;
     private final Map<BoardScene.Pixels, Cell> cells = new LinkedHashMap<>();
     private final List<Coat> coats = new ArrayList<>();
+    private final FloatArray compact = new FloatArray();
+    private final GeneratedMesh.Welder welded = new GeneratedMesh.Welder(compact, COAT_FLOATS);
     private float[] scratch = new float[0];
 
     // Keep just position, normal and the two UV pairs until the shared mask has a place.
     private record Coat(Coords owner, String material, int metadata, Cell cell, float[] data, short[] indices) {
-        int vertexCount() { return data.length / 10; }
+        int vertexCount() { return data.length / COAT_FLOATS; }
     }
 
     int vertexFloats() { return coats.stream().mapToInt(coat -> coat.vertexCount() * 16).reduce(0, Math::addExact); }
@@ -79,18 +83,24 @@ final class VulkanRoads {
         int stride = mesh.getFloatsPerVertex();
         if (scratch.length < count * stride) { scratch = new float[count * stride]; }
         mesh.getVertices(scratch, 0);
-        float[] data = new float[count * 10];
-        for (int i = 0; i < count; i++) {
-            System.arraycopy(scratch, i * stride, data, i * 10, 6);
-            System.arraycopy(scratch, i * stride + UV, data, i * 10 + 6, 2);
-            System.arraycopy(scratch, i * stride + MASK_UV, data, i * 10 + 8, 2);
+        // Move both UV pairs next to position and normal, skipping the packed color. Keep the
+        // source stride so the original indices still address each corner, including slab sides.
+        for (int at = 0; at < count * stride; at += stride) {
+            System.arraycopy(scratch, at + UV, scratch, at + 6, 2);
+            System.arraycopy(scratch, at + MASK_UV, scratch, at + 8, 2);
         }
         short[] indices = new short[mesh.getNumIndices()];
         mesh.getIndices(indices, 0);
         mesh.clear();
+        // Only equal corners of this coat share a vertex. Adjacent coats can have different masks.
+        compact.clear();
+        welded.clear();
+        for (int i = 0; i < indices.length; i++) {
+            indices[i] = (short) welded.add(scratch, Short.toUnsignedInt(indices[i]) * stride);
+        }
         int metadata = GpuRoads.finish(patch.patch()) + 8;
         if ("roads/dirt".equals(material)) { metadata |= 16; }
-        coats.add(new Coat(owner, material, metadata, cell, data, indices));
+        coats.add(new Coat(owner, material, metadata, cell, compact.toArray(), indices));
     }
 
     /** Compress each unique mask once while later terrain sections are preparing. */
@@ -151,9 +161,9 @@ final class VulkanRoads {
             int count = coat.vertexCount();
             if (scratch.length < count * 16) { scratch = new float[count * 16]; }
             for (int i = 0; i < count; i++) {
-                int at = i * 16;
-                System.arraycopy(coat.data(), i * 10, scratch, at, 8);
-                float u = coat.data()[i * 10 + 8], v = coat.data()[i * 10 + 9];
+                int at = i * 16, source = i * COAT_FLOATS;
+                System.arraycopy(coat.data(), source, scratch, at, 8);
+                float u = coat.data()[source + 8], v = coat.data()[source + 9];
                 scratch[at + 8] = (cell.x + u * cell.width) / width;
                 scratch[at + 9] = (cell.y + v * cell.height) / height;
                 scratch[at + 10] = u;
