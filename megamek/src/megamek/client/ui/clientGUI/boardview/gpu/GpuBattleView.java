@@ -2099,6 +2099,25 @@ class GpuBattleView extends ApplicationAdapter {
     }
 
 
+    /** The unit's way into or out of a carrier's bay while it plays; null for none, and at Instant speed. */
+    private UnitAttachmentMotion bayMotion(BoardScene.Unit unit) {
+        var motion = playback.attachment();
+        return motion != null && motion.bay() && motion.progress() < 1 && motion.event.entityId() == unit.id()
+              && history.speed() != UnitMotion.Speed.INSTANT ? motion : null;
+    }
+
+    /**
+     * The door a unit goes into or comes out of its carrier by: the middle of the rear of the carrier's drawn hull
+     * (models face +y), at its base; null without a drawn carrier.
+     */
+    private Vector3 bayDoor(UnitAttachmentMotion motion) {
+        var carrier = motion == null ? null : motion.event.carrier();
+        var host = carrier == null ? null : unitInstances.get(carrier.id() + ":" + carrier.part());
+        if (host == null) { return null; }
+        var box = UnitBounds.local(host);
+        return new Vector3(box.getCenterX(), box.min.y, box.min.z).mul(host.transform);
+    }
+
     private void prepareUnits() {
         hover.clear();
         trackArrivals();
@@ -2314,15 +2333,22 @@ class GpuBattleView extends ApplicationAdapter {
                 boolean isMoving = (motion != null) && motion.isMoving();
                 facing -= turnUpperBody(visual, instance, key, unit, isMoving ? 0 : unit.model().twist());
             }
+            var bayMotion = bayMotion(unit);
+            var door = bayDoor(bayMotion);
+            boolean walkedBay = false;
             if (authored && unit.model().state() != null && !visual.rigs().isEmpty()) {
                 if (visual.rigs().stream().allMatch(rig -> rig.trooper() || "infantry-transport".equals(rig.family()))) {
                     facing = 0; // Troops and their transports have cosmetic member headings, no gameplay facing.
                 }
                 var turn = upperBodyTurns.get(key);
-                animators.computeIfAbsent(key, ignored -> newAnimator()).apply(visual, instance, unit,
+                var posed = animators.computeIfAbsent(key, ignored -> newAnimator());
+                posed.bay(door, bayMotion == null ? 0 : bayMotion.progress(),
+                      bayMotion != null && bayMotion.embarking());
+                posed.apply(visual, instance, unit,
                       sample, hoverClock, animationSeconds(),
                       history.speed() == UnitMotion.Speed.INSTANT, turn == null ? 0 : turn.degrees(),
                       UnitScreenScale.growth(placement, growth));
+                walkedBay = posed.walkedBay();
                 animators.get(key).attacks(visual, unit, playback.attacks());
                 animators.get(key).conversion(playback.conversion(), unit);
                 if (visual.infantry()) { animators.get(key).previewCasualties(tuning.damageOverride()); }
@@ -2339,6 +2365,7 @@ class GpuBattleView extends ApplicationAdapter {
                         playback.conversion(), boardCamera.isTopDown())
                   : visual.place(instance, boardCamera.camera, position, facing, placement);
             anchor = UnitScreenScale.grow(placement, instance, anchor, growth);
+            if (door != null && !walkedBay) { anchor.add(bayMotion.slide(instance.transform, door)); }
             if (waiting) {
                 // A tank that could go hull down here but has not waits in its strongpoint's hide, at ground level.
                 var box = UnitBounds.local(instance);

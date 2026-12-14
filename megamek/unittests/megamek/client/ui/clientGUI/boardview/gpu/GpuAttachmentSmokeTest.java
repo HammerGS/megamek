@@ -132,6 +132,7 @@ class GpuAttachmentSmokeTest {
                 assertTrue(position.dst(previous) < 5, "No teleport while boarding: " + frame);
                 previous = position;
             }
+            if (carrier instanceof Tank) { verifyBayWalk(baAnimator, baModel, ba, host, landed, camera); }
             if (carrier instanceof BipedMek) {
                 String torso = hostModel.rigs().getFirst().joints().get("torso");
                 Matrix4 relative = world(host, torso).inv().mul(world(ba, "trooper-3"));
@@ -270,6 +271,45 @@ class GpuAttachmentSmokeTest {
             if (frame == 0) { assertPositions(groundStart, enemy, "Boarding starts at the ground formation"); }
             if (frame == 120) { assertPositions(swarmPositions, enemy, "Boarding ends at the hostile sockets"); }
         }
+    }
+
+    /** A squad files from its formation into the carrier's rear door, and back out, without jumps. */
+    private static void verifyBayWalk(UnitAnimator animator, GpuUnitModel model, ModelInstance squad,
+          ModelInstance host, BoardScene.Unit unit, OrthographicCamera camera) {
+        var box = UnitBounds.local(host);
+        var door = new Vector3(box.getCenterX(), box.min.y, box.min.z).mul(host.transform);
+        var spot = new Vector3(0, 65, 0);
+        reset(animator, model, squad, unit, camera, spot, 0);
+        reset(animator, model, squad, unit, camera, spot, 0);
+        var formation = positions(squad);
+        for (boolean embarking : new boolean[] {true, false}) {
+            Map<String, Matrix4> previous = null;
+            for (int frame = 0; frame <= 120; frame++) {
+                animator.bay(door, frame / 120f, embarking);
+                reset(animator, model, squad, unit, camera, spot, frame / 60f);
+                assertTrue(animator.walkedBay());
+                var posed = positions(squad);
+                for (var node : posed.keySet()) {
+                    var at = posed.get(node).getTranslation(new Vector3());
+                    if (previous != null) {
+                        assertTrue(at.dst(previous.get(node).getTranslation(new Vector3())) < 5,
+                              "No teleport through the door: " + node + ", frame " + frame);
+                    }
+                    var home = formation.get(node).getTranslation(new Vector3());
+                    if (frame == (embarking ? 0 : 120)) {
+                        assertTrue(at.dst(home) < .01f, "Walks from its spot: " + node);
+                    }
+                    if (frame == (embarking ? 120 : 0)) {
+                        assertTrue(Vector3.dst(at.x, at.y, 0, door.x, door.y, 0) < 1, "Ends at the door: " + node);
+                    }
+                }
+                previous = posed;
+            }
+        }
+        animator.bay(null, 0, false);
+        reset(animator, model, squad, unit, camera, spot, 0);
+        assertFalse(animator.walkedBay());
+        assertPositions(formation, squad, "The squad stands in formation again");
     }
 
     private static Map<String, Matrix4> positions(ModelInstance instance) {

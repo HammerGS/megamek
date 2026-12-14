@@ -858,7 +858,12 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
     /** Exterior occupancy observed on Swing. Internal bay passengers never acquire an attachment. */
     record Attachment(int carrierId, boolean hostile) { }
 
-    enum Release { BOARD, CLIMB_DOWN, THROWN, JUMP, WATER }
+    /** How a passenger gets on or off: EMBARK and DISEMBARK go in or out of a carrier's bay, through its door. */
+    enum Release {
+        BOARD, CLIMB_DOWN, THROWN, JUMP, WATER, EMBARK, DISEMBARK;
+
+        boolean bay() { return this == EMBARK || this == DISEMBARK; }
+    }
 
     /** Both endpoints are authorized snapshots, including the destination and surviving figures after release. */
     record AttachmentChange(int boardId, Unit before, Unit after, Unit carrier, Release release, Waypoint destination) implements Animation {
