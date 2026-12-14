@@ -54,23 +54,29 @@ final class VulkanRoads {
         mesh.begin(GpuRoads.VERTICES, GL20.GL_TRIANGLES);
     }
 
-    void collect(GpuTerrain.Prepared prepared, ForkJoinPool workers) {
+    record Run(Coords owner, BoardSurface surface, List<GpuTerrain.RoadPatch> patches) { }
+
+    /** Let the workers encode coverage while the caller packs the ground and buildings of this chunk. */
+    List<Run> queueMasks(GpuTerrain.Prepared prepared, ForkJoinPool workers) {
+        if (prepared.roads().isEmpty()) { return List.of(); }
         var owners = new ArrayList<>(prepared.roads().keySet());
         owners.sort(Comparator.comparingInt(Coords::getX).thenComparingInt(Coords::getY));
-        // Queue the whole chunk before the first coat needs its coverage. Preserve the original packing order.
-        var sorted = new ArrayList<List<GpuTerrain.RoadPatch>>(owners.size());
+        var sorted = new ArrayList<Run>(owners.size());
         for (Coords owner : owners) {
             var patches = new ArrayList<>(prepared.roads().get(owner));
             patches.sort(Comparator.comparingDouble(p -> p.patch().lift()));
-            sorted.add(patches);
+            sorted.add(new Run(owner, prepared.surfaces().get(owner), patches));
             for (var p : patches) {
                 cells.computeIfAbsent(p.mask().pixels(), pixels -> new Cell(pixels, workers));
             }
         }
-        for (int i = 0; i < owners.size(); i++) {
-            Coords owner = owners.get(i);
-            var surface = prepared.surfaces().get(owner);
-            for (var p : sorted.get(i)) {
+        return sorted;
+    }
+
+    void collect(List<Run> runs) {
+        for (var run : runs) {
+            Coords owner = run.owner();
+            for (var p : run.patches()) {
                 String texture = p.patch().texture();
                 String road = GpuRoads.material(p.source(), p.flat(), texture);
                 String material = road == null ? "terrain/surfaces/" + texture : "roads/" + road;
@@ -81,7 +87,7 @@ final class VulkanRoads {
                 GpuRoads.write(() -> {
                     if (mesh.getNumVertices() + 4 > 65536) { save(owner, material, p, cell); }
                     return mesh;
-                }, p.triangles(), p.patch(), mask, surface, p.source().coords(), p.flat(), 0, coverage, false, null);
+                }, p.triangles(), p.patch(), mask, run.surface(), p.source().coords(), p.flat(), 0, coverage, false, null);
                 save(owner, material, p, cell);
             }
         }

@@ -247,13 +247,14 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             builder.chunk = new VulkanLod.Group();
             var packing = load.progress.packing();
             packing.begin("meshes", 5);
+            var roadRuns = roads.queueMasks(prepared, workers);
             VulkanGround.emit(scene, prepared, owners, builder, load.planting);
             builder.reeds.collect(scene, prepared, owners);
             packing.advance();
             props.collect(scene, prepared, owners, load.planting);
             packing.advance();
             if (builder.chunk.box.isValid()) { builder.groups.add(builder.chunk); }
-            roads.collect(prepared, workers);
+            roads.collect(roadRuns);
             packing.advance();
             water.collect(scene, prepared, owners);
             packing.advance();
