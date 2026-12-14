@@ -16,6 +16,7 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Disposable;
 
@@ -36,11 +37,15 @@ final class GpuExplosionEffects implements Disposable {
     private final Vector3 burstCenter = new Vector3();
     private final Vector3 axisScratch = new Vector3();
     private final Color light = new Color(Color.WHITE);
+    private final Vector3 prevailing = new Vector3(0, 1, 0);
     private final Vector3 wind = new Vector3(0, 1, 0);
+    private final Vector2 displacement = new Vector2();
+    private float windSeconds;
     // Rebuilt volumes are sorted by depth. The originating event stays the same across those reorderings.
-    private Map<Object, Vector3> previousWinds = new IdentityHashMap<>();
-    private Map<Object, Vector3> winds = new IdentityHashMap<>();
+    private Map<Object, SourceWind> previousWinds = new IdentityHashMap<>();
+    private Map<Object, SourceWind> winds = new IdentityHashMap<>();
     private Object source;
+    private float sourceSeconds;
     /** A volume's proxy corners for the layer (#box). */
     private final float[] box = new float[24];
     private final Vector3 sun = new Vector3(BoardAtmosphere.lighting(BoardAtmosphere.DEFAULTS).direction()).scl(-1);
@@ -91,18 +96,53 @@ final class GpuExplosionEffects implements Disposable {
         if (!winds.isEmpty()) { winds.clear(); }
     }
 
-    /** Keep the gust at first emission for the life of this event, including while playback is paused. */
-    void source(Object event) { source = event; }
+    /** Tie gusts to the event's playback clock so pausing or changing the camera never carries its smoke away. */
+    void source(Object event, float seconds) {
+        source = event;
+        sourceSeconds = seconds;
+    }
 
-    private Vector3 emissionWind() {
-        if (source == null) { return wind; }
-        Vector3 captured = winds.get(source);
-        if (captured == null) {
-            captured = previousWinds.get(source);
-            if (captured == null) { captured = wind.cpy(); }
-            winds.put(source, captured);
+    void playbackSource(Object event, float seconds) {
+        source(event, seconds * GpuArtilleryBlast.SECONDS_PER_PLAYBACK);
+    }
+
+    /** Integrate once per active event, even for a cloud with many overlapping lobes. */
+    private static final class SourceWind {
+        final BoardWind.Motion motion = new BoardWind.Motion();
+        final Vector3 gust = new Vector3();
+        final Vector2 origin = new Vector2();
+        final Vector2 mean = new Vector2();
+        final float start;
+        float elapsed = -1;
+
+        SourceWind(Vector3 prevailing, float start) {
+            // The gust cycle repeats hourly. Keep the difference of two positions precise late in a game.
+            this.start = start % 3600;
+            motion.update(prevailing, this.start, gust);
+            origin.set(motion.travel);
         }
-        return captured;
+
+        void update(Vector3 prevailing, float seconds) {
+            if (elapsed == seconds) { return; }
+            elapsed = seconds;
+            motion.update(prevailing, start + seconds, gust);
+            // Stretch follows the current gust. Drift follows the integrated path, so a lull cannot pull
+            // the entire plume back to its source.
+            if (seconds < .01f) { mean.set(gust.x, gust.y).scl(gust.z); }
+            else { mean.set(motion.travel).sub(origin).scl(1 / seconds); }
+        }
+    }
+
+    private SourceWind sourceWind() {
+        if (source == null) { return null; }
+        SourceWind air = winds.get(source);
+        if (air == null) {
+            air = previousWinds.get(source);
+            if (air == null) { air = new SourceWind(prevailing, windSeconds - sourceSeconds); }
+            air.update(prevailing, sourceSeconds);
+            winds.put(source, air);
+        }
+        return air;
     }
 
     void clear() {
@@ -130,7 +170,9 @@ final class GpuExplosionEffects implements Disposable {
     void setWind(BoardAtmosphere.Effects weather) { setWind(weather, 0); }
 
     void setWind(BoardAtmosphere.Effects weather, float windSeconds) {
-        BoardWind.sample(weather, windSeconds, wind);
+        this.windSeconds = windSeconds;
+        weather.windVector(prevailing);
+        BoardWind.sample(prevailing, windSeconds, wind);
     }
 
     /**
@@ -138,9 +180,11 @@ final class GpuExplosionEffects implements Disposable {
      * air, and most of a hex a second at full strength, along the same bearing the weather gives the shader.
      */
     Vector3 downwind(Vector3 point, float seconds) {
-        Vector3 gust = emissionWind();
-        float distance = gust.z * BoardGeometry.height() * .8f * seconds;
-        return point.add(gust.x * distance, gust.y * distance, 0);
+        SourceWind air = sourceWind();
+        if (air == null) { displacement.set(wind.x, wind.y).scl(wind.z * seconds); }
+        else { air.motion.trail().travel(seconds, displacement); }
+        float scale = BoardGeometry.height() * .8f;
+        return point.add(displacement.x * scale, displacement.y * scale, 0);
     }
 
     /** One expanding, buoyant fire-to-smoke volume, sampled entirely from the caller's normalized attack clock. */
@@ -202,9 +246,12 @@ final class GpuExplosionEffects implements Disposable {
         volume.radius = radius;
         volume.age = MathUtils.clamp(age, 0, 1);
         // The pressure-driven initial blast resists wind; the cooling plume is entrained progressively.
-        Vector3 gust = volume.wind.set(emissionWind());
-        float drift = radius * gust.z * volume.age * volume.age * 1.4f;
-        volume.center.set(center).add(gust.x * drift, gust.y * drift, 0);
+        SourceWind air = sourceWind();
+        Vector3 gust = volume.wind.set(air == null ? wind : air.gust);
+        float drift = radius * volume.age * volume.age * 1.4f;
+        float dx = air == null ? gust.x * gust.z : air.mean.x;
+        float dy = air == null ? gust.y * gust.z : air.mean.y;
+        volume.center.set(center).add(dx * drift, dy * drift, 0);
         volume.stretch = gust.z * volume.age * .8f;
         volume.fire = MathUtils.clamp(fire, 0, 1);
         volume.alpha = MathUtils.clamp(alpha, 0, 1) / (1 + volume.stretch);

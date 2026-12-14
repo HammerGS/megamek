@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -169,22 +170,22 @@ class BoardFireSmokeTest {
     }
 
     @Test
-    void overlappingPlumesKeepTheirEmissionWindThroughDepthSorting() {
+    void overlappingPlumesKeepTheirPausedWindThroughDepthSorting() {
         GdxNativesLoader.load();
         var effects = new GpuExplosionEffects();
         var first = new Object();
         effects.begin();
         effects.setWind(wind(.6f, 90), 2);
-        effects.source(first);
+        effects.source(first, 1);
         var east = effects.downwind(new Vector3(), 1);
         assertTrue(east.x > 0);
 
         effects.begin();
         effects.setWind(wind(.6f, 270), 7);
-        effects.source(new Object());
+        effects.source(new Object(), 1);
         assertTrue(effects.downwind(new Vector3(), 1).x < 0);
         effects.add(new Vector3(0, 0, -2), 1, .5f, 0, 1, 1);
-        effects.source(first);
+        effects.source(first, 1);
         assertEquals(east, effects.downwind(new Vector3(), 1));
         effects.add(new Vector3(0, 0, -5), 1, .5f, 0, 1, 2);
 
@@ -193,6 +194,49 @@ class BoardFireSmokeTest {
         assertEquals(2, effects.pack(new OrthographicCamera(64, 64), packed));
         assertTrue(packed[20] > 0);
         assertTrue(packed[GpuExplosionEffects.STRIDE + 20] < 0);
+    }
+
+    @Test
+    void smokeDriftsOverItsOwnLifetimeAndReplaysAcrossPausesAndFrameRates() {
+        GdxNativesLoader.load();
+        var effects = new GpuExplosionEffects();
+        var event = new Object();
+        var first = plume(effects, event, 2, 1);
+        var shortPuff = effects.downwind(new Vector3(), 1);
+        for (int i = 1; i <= 120; i++) { plume(effects, event, 2 + i / 60f, 1 + i / 60f); }
+        var later = plume(effects, event, 4, 3);
+        var laterPuff = effects.downwind(new Vector3(), 1);
+        assertFalse(shortPuff.epsilonEquals(laterPuff, .001f), "Later puffs should encounter different gusts");
+        assertFalse(first[21] == later[21] || first[22] == later[22], "Both bearing and strength should vary");
+
+        var path = new BoardWind.Motion();
+        var gust = new Vector3();
+        var prevailing = wind(.6f, 90).windVector(new Vector3());
+        path.update(prevailing, 1, gust);
+        var birth = path.travel.cpy();
+        path.update(prevailing, 3, gust);
+        var puffBirth = path.travel.cpy();
+        path.update(prevailing, 4, gust);
+        assertEquals(gust.y, later[21]);
+        assertEquals(gust.z, later[22]);
+        assertEquals((path.travel.x - birth.x) / 3 * .35f, later[0], .00001f);
+        assertEquals((path.travel.y - puffBirth.y) * BoardGeometry.height() * .8f, laterPuff.y, .00001f);
+
+        assertArrayEquals(later, plume(effects, event, 21, 3));
+        assertEquals(laterPuff, effects.downwind(new Vector3(), 1));
+        var resumed = plume(effects, event, 22, 4);
+        effects.clear();
+        assertArrayEquals(resumed, plume(effects, event, 5, 4), "A direct replay skips the same pause");
+    }
+
+    private static float[] plume(GpuExplosionEffects effects, Object event, float boardSeconds, float seconds) {
+        effects.begin();
+        effects.setWind(wind(.6f, 90), boardSeconds);
+        effects.playbackSource(event, seconds / GpuArtilleryBlast.SECONDS_PER_PLAYBACK);
+        effects.add(new Vector3(0, 0, -5), 1, .5f, 0, 1, 1);
+        float[] packed = new float[GpuExplosionEffects.STRIDE];
+        assertEquals(1, effects.pack(new OrthographicCamera(64, 64), packed));
+        return packed;
     }
 
     @Test

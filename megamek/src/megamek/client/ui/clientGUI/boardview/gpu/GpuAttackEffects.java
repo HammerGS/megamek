@@ -576,7 +576,6 @@ final class GpuAttackEffects implements Disposable {
               && collapses.isEmpty()) { return false; }
         this.camera = camera;
         for (var casualty : casualties) {
-            explosions.source(casualty);
             casualty.explosions(explosions);
         }
         collapses.forEach(collapse -> collapse.accept(explosions));
@@ -585,7 +584,7 @@ final class GpuAttackEffects implements Disposable {
             if (shot.seconds < (shot.death() ? 0 : UnitAttack.ANTICIPATION_SECONDS) && !shot.chargingPpc()
                   || shot.seconds >= shot.duration) { continue; }
             prepare(shot);
-            explosions.source(shot);
+            explosions.playbackSource(shot, shot.seconds);
             boolean infantryMeeples = shot.death() && casualties.stream()
                   .anyMatch(casualty -> casualty.unit.id() == shot.event.entityId() && casualty.infantryMeeples());
             renderShot(infantryMeeples);
@@ -645,7 +644,7 @@ final class GpuAttackEffects implements Disposable {
                     var intercept = GpuMissileEffects.position(launch, missile, stop, new Vector3());
                     if (destroyed && age >= 0 && age < UnitAttack.RECOVERY_SECONDS) {
                         float fade = 1 - age / UnitAttack.RECOVERY_SECONDS;
-                        explosions.source(launch);
+                        explosions.playbackSource(launch, salvo.seconds);
                         explosions.burst(intercept, 7, 1 - fade, launch.seed() + missile);
                         airbursts++;
                     }

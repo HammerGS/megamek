@@ -874,7 +874,7 @@ final class GpuArtilleryBlast {
     /** Queues the volumes of every live blast. */
     void emit(GpuExplosionEffects explosions) {
         for (Blast blast : blasts) {
-            explosions.source(blast);
+            explosions.source(blast, blast.seconds);
             if (blast.nuke != null && blast.kind == megamek.common.NuclearDetonation.Kind.EXPLOSION) {
                 explosion(explosions, blast.ground, blast.nuke, blast.seconds, blast.drawSeed);
                 continue;
@@ -1578,7 +1578,7 @@ final class GpuArtilleryBlast {
                 restingMines.put(hex, mines);
                 LOGGER.debug("[ArtilleryBlast] {} mines lie in the minefield at {}", mines.size(), hex);
             }
-            explosions.source(mines);
+            explosions.source(mines, 0);
             int seed = mineSeed(hex);
             for (int index = 0; index < mines.size(); index++) {
                 point.set(mines.get(index)).add(0, 0, mineSize * .6f);
