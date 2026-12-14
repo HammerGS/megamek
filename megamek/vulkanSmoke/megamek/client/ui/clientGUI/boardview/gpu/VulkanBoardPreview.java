@@ -35,6 +35,10 @@ public final class VulkanBoardPreview {
     public static void main(String[] args) throws Exception {
         Path input = VulkanMapPreview.board(args[1]);
         long start = System.nanoTime();
+        if (Boolean.getBoolean("checkSpace")) {
+            VulkanSpaceCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
+            return;
+        }
         if (Boolean.getBoolean("checkClient")) {
             VulkanClientCheck.verify(input.toFile(), args[0], Boolean.getBoolean("explicitOffsets"));
             return;
