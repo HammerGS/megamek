@@ -15,11 +15,13 @@ vec2 particleSize(float projectedSpeed) {
 
 // A head-on drop briefly catches the sky. Give each fall a different focus depth, so a still camera
 // sees changing glints instead of an unmoving layer of dots. Inclined streaks carry their own motion.
-void rainGlint(float drop, float height, float projectedSpeed, inout vec2 size, inout float fade) {
+void rainGlint(float drop, float focus, float height, float projectedSpeed, inout vec2 size, inout float fade) {
     float headOn = 1.0 - smoothstep(0.0, 2.0 * u_level, projectedSpeed);
-    float glint = 1.0 - smoothstep(.03, .25, abs(height - mix(.42, .74, drop)));
-    size *= mix(.78, 1.15, drop) * mix(1.0, .72 + .28 * glint, headOn);
-    fade *= mix(.60, 1.0, drop) * mix(1.0, .12 + .88 * glint, headOn);
+    // Each recycled drop has its own focus and a brief bright peak as it falls through it.
+    float distance = height - mix(.38, .77, focus);
+    float glint = 1.0 - smoothstep(.0, .24, abs(distance));
+    size *= mix(.78, 1.15, drop) * mix(1.0, .86 + .38 * glint, headOn);
+    fade *= mix(.60, 1.0, drop) * mix(1.0, .10 + 1.04 * glint, headOn);
 }
 #else
 vec4 particleAppearance(vec2 uv) {

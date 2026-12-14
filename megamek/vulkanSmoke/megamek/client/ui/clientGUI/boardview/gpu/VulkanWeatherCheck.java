@@ -242,6 +242,15 @@ final class VulkanWeatherCheck {
             if (!Arrays.equals(first, frame(view, readback, storm, 600))) {
                 throw new AssertionError(kind + " did not return to the original pose");
             }
+            // Stopping the wind changes streak angles, but circular snow and hail retain every pixel.
+            var still = new BoardAtmosphere.Settings(13, 0, 0, 2, 0, 0, precipitation(kind, 0), pressure, 0);
+            var stopped = frame(view, readback, still, 600);
+            if (kind != GpuWeatherParticles.Kind.RAIN && !Arrays.equals(first, stopped)) {
+                throw new AssertionError(kind + " moved when wind stopped on pause at pixel " + Arrays.mismatch(first, stopped));
+            }
+            if (!Arrays.equals(first, frame(view, readback, storm, 600))) {
+                throw new AssertionError(kind + " moved when wind resumed on pause");
+            }
         }
     }
 
