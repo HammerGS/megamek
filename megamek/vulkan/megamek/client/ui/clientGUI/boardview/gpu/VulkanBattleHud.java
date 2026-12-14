@@ -31,6 +31,7 @@ final class VulkanBattleHud implements AutoCloseable {
     final GpuHud hud;
     final GpuBoardTuning tuning;
     final VulkanFieldOfView fieldOfView;
+    VulkanEditorOverlay editor;
     GpuEditorPreview.Data preview;
     private BoardSource.Frame frame;
     private VulkanUnits units;
@@ -186,6 +187,7 @@ final class VulkanBattleHud implements AutoCloseable {
                       camera, stage(), scale));
             }
             ui.update(frame, view, game == null ? null : game.dialog(), source.uiPreferences());
+            if (editor != null) { editor.draw(source, (GpuMapHud) ui, scale, width, height); }
             if (hud != null) { markerLabels(); }
             if (preview != null && !preview.label().isEmpty()) { previewLabel(); }
             if (ui.isModal()) { keys.cancel(source); }

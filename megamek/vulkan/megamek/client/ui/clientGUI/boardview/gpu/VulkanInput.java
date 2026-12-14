@@ -160,7 +160,13 @@ final class VulkanInput implements AutoCloseable {
                 startX = editorSize.pixelX(px);
                 startY = editorSize.pixelY(py);
                 stroke = VulkanEditorStroke.begin(editor, publication, pressModifiers);
-                if (stroke != null) { sample(px, py); }
+                if (stroke != null) {
+                    if (battle != null && battle.editor != null && battle.editor.onHandle(startX, startY)) {
+                        stroke.grab(battle.editor.handle, VulkanCamera.ray(camera, startX, startY,
+                              editorSize.pixelWidth(), editorSize.pixelHeight()));
+                    }
+                    sample(px, py);
+                }
             }
             orbiting = BoardCameraControls.orbits(pressed, pressModifiers);
         } else if (action == GLFW_RELEASE && pressed == button) {
@@ -320,6 +326,12 @@ final class VulkanInput implements AutoCloseable {
     }
 
     VulkanEditorStroke stroke() { return stroke; }
+
+    void marquee(VulkanEditorOverlay overlay) {
+        if (dragged && stroke != null && stroke.marquee() != null) {
+            overlay.rectangle(startX, startY, (float) (lastX * editorSize.ratioX()), (float) (lastY * editorSize.ratioY()));
+        }
+    }
 
     private void sample(double x, double y) {
         int px = editorSize.pixelX(x), py = editorSize.pixelY(y);

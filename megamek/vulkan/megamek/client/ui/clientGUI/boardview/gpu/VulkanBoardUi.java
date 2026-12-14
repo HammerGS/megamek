@@ -199,7 +199,10 @@ final class VulkanBoardUi implements AutoCloseable {
         var chain = view.chain();
         if (battle == null) {
             battle = new VulkanBattleHud(gpu, cache, target, renderer(), camera, source, history);
-            if (source.isEditor()) { ghosts = new VulkanEditorGhosts(bands()); }
+            if (source.isEditor()) {
+                ghosts = new VulkanEditorGhosts(bands());
+                battle.editor = new VulkanEditorOverlay(renderer, camera, view.input());
+            }
             battle.tuning.setUnitDisplayMode(initialMode);
             battle.tuning.onDisplayMode(window::fullscreen);
             battle.tuning.onVsync(enabled -> {
@@ -211,6 +214,7 @@ final class VulkanBoardUi implements AutoCloseable {
                 battle.tuning.conditionsEditor(host::cards);
             }
         }
+        if (battle.editor != null) { battle.editor.picking = view.board().picking(); }
         battle.tuning.showFullscreen(window.fullscreen());
         battle.tuning.showVsync(chain.vsync(), chain.vsyncAdjustable());
         return battle;

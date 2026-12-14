@@ -17,6 +17,8 @@ final class VulkanEditorStroke {
     private final boolean way, route, sculpt, additive, invert, placement;
     private final Snapshot select;
     private VulkanEditorSelection selection;
+    private GpuEditorRotation rotation;
+    private double press, sent;
     private Coords last;
     private GpuBoardClicks.Pick hover = GpuBoardClicks.Pick.NONE;
 
@@ -72,7 +74,22 @@ final class VulkanEditorStroke {
 
     VulkanEditorSelection marquee() { return selection != null && selection.marquee() ? selection : null; }
 
+    void grab(GpuEditorRotation handle, Ray ray) {
+        if (select == null || handle == null) { return; }
+        press = handle.angle(ray);
+        if (Double.isFinite(press)) { rotation = handle; sent = handle.from(); }
+    }
+
+    GpuEditorRotation rotating() { return rotation == null ? null : rotation.rotated(sent); }
+
     void sample(VulkanScene.Picking picking, Ray ray) {
+        if (rotation != null) {
+            double angle = rotation.angle(ray);
+            if (!Double.isFinite(angle)) { return; }
+            double next = Math.round(Math.IEEEremainder(rotation.from() + Math.toDegrees(angle - press), 360));
+            if (sent != next) { rotation.turn(source, generation, sent = next); }
+            return;
+        }
         if (select != null) {
             if (selection == null) {
                 selection = new VulkanEditorSelection(source, generation, additive, invert, select, picking, ray);
@@ -101,6 +118,7 @@ final class VulkanEditorStroke {
     boolean drawingRoute() { return route; }
 
     void finish(boolean interrupted) {
+        if (rotation != null) { source.endEditorStroke(); return; }
         if (selection != null) { selection.finish(interrupted); return; }
         if (last == null) { return; }
         if (interrupted && route) { source.cancelEditorStroke(); }

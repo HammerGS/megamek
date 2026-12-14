@@ -100,8 +100,6 @@ class GpuBattleView extends ApplicationAdapter {
     static final float ZOOM_STEP = 1.2f;
     /** Degrees a middle drag orbits the camera per layout unit, on the board and on the minimap (C.4). */
     static final float ORBIT_DEGREES = BoardCameraControls.ORBIT_DEGREES;
-    /** The editor's rotation handle on screen, times the layout scale: its line's length and its circle's radius. */
-    private static final float HANDLE_LENGTH = 28, HANDLE_RADIUS = 7;
     private static final MMLogger LOGGER = MMLogger.create(GpuBattleView.class);
     void zoomEditor(int direction) { boardCamera.zoom(direction < 0 ? 1 / 1.2f : 1.2f); }
 
@@ -2526,62 +2524,9 @@ class GpuBattleView extends ApplicationAdapter {
         return frameObjects.computeIfAbsent(coords, terrain::editorObjects);
     }
 
-    /**
-     * The handle that turns the Select tool's selection about the vertical axis through its {@code pivot}: one object or
-     * decal, or one whole group about its members' centre. One object's handle attaches to its local +X bottom edge and turns
-     * with its box. A group's handle uses the collective world envelope. The circle stays a readable size on screen.
-     * {@code from} is what a drag's turn adds to: the object's rotation, or 0 for a group, whose value is its turn.
-     */
-    private record RotationHandle(Vector3 pivot, Vector3 base, Vector3 tip, float radius, boolean group, double from) { }
-
-    /** The selection's rotation handle; null for hexes, routes, other multiple selections and objects not drawn yet. */
-    private RotationHandle rotationHandle() {
+    private GpuEditorRotation rotationHandle() {
         var state = source.isEditor() && scene != null && terrain != null ? source.editorState() : null;
-        if (state == null || state.tool() != megamek.client.ui.boardeditor.BoardEditorSession.Tool.SELECT
-              || state.selection().isEmpty() || state.selection().size() > 1 && state.group().isEmpty()) { return null; }
-        var box = new com.badlogic.gdx.math.collision.BoundingBox().inf();
-        OrientedBoundingBox outline = null;
-        Vector3 pivot = new Vector3();
-        double from = 0;
-        for (var item : state.selection()) {
-            var tile = scene.tile(item.coords());
-            var object = item.object().isEmpty() || tile == null ? null : tile.features().stream().map(BoardScene.Feature::decoration)
-                  .filter(decoration -> decoration != null && decoration.id().equals(item.object())).findFirst().orElse(null);
-            var drawn = object == null ? null
-                  : frameObjects(item.coords()).stream().filter(value -> value.id().equals(item.object())).findFirst().orElse(null);
-            // A route is laid by painting its hexes; it does not turn.
-            if (drawn == null || megamek.common.board.RailRoute.isRoute(object)) { return null; }
-            box.ext(drawn.bounds());
-            outline = drawn.outline();
-            pivot.add(drawn.anchor().x, drawn.anchor().y, 0);
-            from = object.rotation();
-        }
-        var camera = boardCamera.camera;
-        boolean group = state.selection().size() > 1;
-        Vector3 base, outward;
-        if (group) {
-            outward = new Vector3(camera.direction).crs(camera.up); outward.z = 0; outward.nor();
-            Vector3 centre = box.getCenter(new Vector3());
-            float reach = Math.abs(outward.x) * box.getWidth() / 2 + Math.abs(outward.y) * box.getHeight() / 2;
-            base = new Vector3(centre.x, centre.y, box.min.z).mulAdd(outward, reach);
-        } else {
-            var local = outline.getBounds();
-            base = local.getCenter(new Vector3()); base.x = local.max.x; base.z = local.min.z;
-            base.mul(outline.getTransform());
-            outward = new Vector3(Vector3.X).rot(outline.getTransform()).nor();
-        }
-        pivot.scl(1f / state.selection().size());
-        pivot.z = base.z;
-        // The pivot's depth stays fixed through a Z turn; sizing at the moving side made a perspective grip drift
-        // off the pointer's arc. Use the shared camera scale instead of subtracting nearly identical projections.
-        float unit = layoutScale * BoardCamera.worldUnitsPerPixel(camera, pivot);
-        Vector3 tip = new Vector3(base).mulAdd(outward, HANDLE_LENGTH * unit);
-        Vector3 screen = camera.project(new Vector3(tip), 0, 0, camera.viewportWidth, camera.viewportHeight);
-        if (!(unit > 0) || !Float.isFinite(unit) || screen.z < 0 || screen.z > 1) { return null; }
-        float radius = HANDLE_RADIUS * layoutScale * BoardCamera.worldUnitsPerPixel(camera, tip);
-        pivot.z = tip.z;
-        return new RotationHandle(pivot, base, tip, radius,
-              group, group ? 0 : from);
+        return GpuEditorRotation.of(state, scene, boardCamera.camera, layoutScale, this::frameObjects);
     }
 
     /** Selection boxes and handles are editor controls: terrain, water and later scene overlays must not hide them. */
@@ -2628,13 +2573,10 @@ class GpuBattleView extends ApplicationAdapter {
      * about its pivot with the selection, so it stays under the pointer.
      */
     private void drawRotationHandle(float alpha) {
-        RotationHandle held = boardInput.rotationGrab, handle = rotationHandle();
+        GpuEditorRotation held = boardInput.rotationGrab, handle = rotationHandle();
         if (handle == null) { return; }
         if (held != null && held.group()) {
-            float turn = (float) (boardInput.rotationSent - held.from());
-            Vector3 base = new Vector3(held.base()).sub(held.pivot()).rotate(Vector3.Z, turn).add(held.pivot());
-            Vector3 tip = new Vector3(held.tip()).sub(held.pivot()).rotate(Vector3.Z, turn).add(held.pivot());
-            handle = new RotationHandle(held.pivot(), base, tip, held.radius(), held.group(), held.from());
+            handle = held.rotated(boardInput.rotationSent);
         }
         boolean lit = held != null || boardInput.onHandle(handle, Gdx.input.getX(), Gdx.input.getY());
         lines.setColor(lit ? 1 : .45f, 1, lit ? 1 : .8f, alpha);
@@ -3000,7 +2942,7 @@ class GpuBattleView extends ApplicationAdapter {
         private GpuTerrain.DecorationHit editorGrab;
         private boolean editorAuthoredGrab;
         /** A press on the selection's rotation handle: its drag turns the selection, one undo step. */
-        private RotationHandle rotationGrab;
+        private GpuEditorRotation rotationGrab;
         /** The pointer's angle about the grabbed handle's pivot at the press, and the rotation last sent. */
         private double rotationPress, rotationSent;
         private Coords editorHexGrab;
@@ -3139,19 +3081,15 @@ class GpuBattleView extends ApplicationAdapter {
         }
 
         /** Whether the pointer x, y (input coordinates) lies on the handle's circle. */
-        private boolean onHandle(RotationHandle handle, int x, int y) {
+        private boolean onHandle(GpuEditorRotation handle, int x, int y) {
             var camera = boardCamera.camera;
-            Vector3 tip = camera.project(new Vector3(handle.tip()), 0, 0, camera.viewportWidth, camera.viewportHeight);
-            return Vector2.dst(tip.x, Gdx.graphics.getHeight() - tip.y, x, y) <= (HANDLE_RADIUS + 4) * layoutScale;
+            return handle.hit(camera, Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), layoutScale, x, y);
         }
 
         /** The pointer's angle (radians) about the handle's pivot, on the horizontal plane of the handle; NaN off it. */
-        private double handleAngle(RotationHandle handle, int x, int y) {
+        private double handleAngle(GpuEditorRotation handle, int x, int y) {
             var ray = boardCamera.camera.getPickRay(x, y, 0, 0, boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
-            float distance = Math.abs(ray.direction.z) < .00001f ? -1 : (handle.tip().z - ray.origin.z) / ray.direction.z;
-            if (distance <= 0) { return Double.NaN; }
-            Vector3 point = ray.getEndPoint(new Vector3(), distance);
-            return Math.atan2(point.y - handle.pivot().y, point.x - handle.pivot().x);
+            return handle.angle(ray);
         }
 
         /**
@@ -3164,10 +3102,7 @@ class GpuBattleView extends ApplicationAdapter {
             double degrees = Math.round(Math.IEEEremainder(rotationGrab.from() + Math.toDegrees(angle - rotationPress), 360));
             if (degrees == rotationSent) { return; }
             rotationSent = degrees;
-            source.editorValue(new megamek.client.ui.boardeditor.BoardEditorSession.Command(rotationGrab.group()
-                        ? megamek.client.ui.boardeditor.BoardEditorSession.Action.GROUP_VALUE
-                        : megamek.client.ui.boardeditor.BoardEditorSession.Action.OBJECT_VALUE, "rotation", Long.toString((long) degrees)),
-                  false, gestureBoardGeneration);
+            rotationGrab.turn(source, gestureBoardGeneration, degrees);
         }
 
         /** The item a Select press at x, y picks: the object {@link #objectPress} picks, else the ground's hex, else null. */
