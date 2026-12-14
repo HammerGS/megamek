@@ -573,8 +573,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         var clouds = eid || tacticalShadow ? null : weather.prepareClouds(cmd, !snapshot.isEmpty());
         float[] projection = weather.clouds.projection.val;
         boolean specularAA = switches.on(BoardSwitch.SPECULAR_ANTI_ALIASING);
+        boolean softShadows = !switches.on(BoardSwitch.SIMPLE_SHADOWS);
         materials.lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection,
-              coverParameters, phase, normalMaps, parallax, specularAA);
+              coverParameters, phase, normalMaps, parallax, specularAA, softShadows);
         if (!eid && !tacticalShadow && atmosphere.gravity() > 0) {
             units.stir(cmd, surfaceBreeze, liquidSeconds);
         }
@@ -589,7 +590,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
                   atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY);
             magma.materials().clearOverlay();
             magma.materials().lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection,
-                  null, 0, normalMaps, false, specularAA);
+                  null, 0, normalMaps, false, specularAA, softShadows);
         }
         VulkanInstancePass.beforeDraw(cmd);
         if (timings != null) { timings.mark(cmd); }

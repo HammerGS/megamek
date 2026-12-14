@@ -30,7 +30,7 @@ layout(std140, binding=5) uniform Board {
     float u_normalMaps;
     float u_parallax;
     float u_reliefLayers;
-    float u_specularAA;
+    float u_filters; // Bit 0 filters specular highlights. Bit 1 softens shadows with caster distance.
 #if defined(COVER_PASS) || defined(SOIL_PASS)
     vec4 u_coverLight[3];
     vec4 u_coverParams;
@@ -48,6 +48,7 @@ layout(std140, binding=5) uniform Board {
     float u_desertCap;
 #endif
 };
+#define u_specularAA float(int(u_filters) & 1)
 #if defined(COVER_PASS) || defined(SOIL_PASS)
 bool groundOption(int bit) { return (int(u_groundOptions) & bit) != 0; }
 

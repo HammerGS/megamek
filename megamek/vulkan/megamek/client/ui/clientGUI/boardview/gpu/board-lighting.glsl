@@ -32,6 +32,7 @@ vec3 sunlightAt(vec3 position) {
 }
 
 vec3 directLight(vec3 sunlight, float incidence) {
+    if (u_illumination[0].w <= 0.0) { return sunlight; }
     return sunlight * mix(1.0, visibility(max(incidence, 0.0)), u_illumination[0].w);
 }
 
@@ -88,6 +89,14 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
     // Smooth normals own the matte response, including where a submerged bank crosses the light horizon.
     // The actual triangle still sets the shadow bias and blocks reflections from its reverse side.
     float incidence = dot(face, L);
+#if defined(VK_BOARD) && !defined(COVER_PASS)
+    // Thin cards have a canopy or fabric normal independent of their triangle plane.
+    if (u_filters >= 2.0 && incidence > 0.0
+#ifdef THIN_LIGHTING
+          && transmission <= 0.0
+#endif
+    ) { receiverGradient = receiverPlane(face, L); }
+#endif
     vec3 matte = diffuseReflectance(N, L, V, rough, f0) * diffuse;
     vec3 sheen = surfaceReflectance(N, L, V, rough, f0) * compensation * float(incidence > 0.0);
 #ifdef CRUST_PASS

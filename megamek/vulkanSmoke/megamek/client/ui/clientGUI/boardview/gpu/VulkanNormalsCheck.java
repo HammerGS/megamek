@@ -12,7 +12,7 @@ import java.util.function.IntUnaryOperator;
 import megamek.common.board.Coords;
 import org.megamek.render.vulkan.VulkanBuffer;
 
-/** Toggle fine surface relief at a fixed pose and time. Only the shaded board's color should change. */
+/** Toggle surface relief and shadow filters at a fixed pose and time. Only shaded color may change. */
 record VulkanNormalsCheck(VulkanBoardSession view, VulkanBuffer readback) {
     static void verify(VulkanBoardSession view, VulkanBuffer readback, BoardCamera camera, Path path, String name)
           throws IOException {
@@ -20,7 +20,6 @@ record VulkanNormalsCheck(VulkanBoardSession view, VulkanBuffer readback) {
         boolean enabled = board.normalMaps(), eid = board.eid();
         var switches = board.switches();
         var option = BoardSwitch.SPECULAR_ANTI_ALIASING;
-        var toggled = switches.with(option, !switches.on(option));
         var check = new VulkanNormalsCheck(view, readback);
         try {
             board.eid(false);
@@ -39,28 +38,86 @@ record VulkanNormalsCheck(VulkanBoardSession view, VulkanBuffer readback) {
             if (!mapped.equals(check.frame(true))) {
                 throw new AssertionError("Normal maps did not reproduce the original frame after toggling");
             }
-            board.switches(toggled);
-            var filtered = check.frame(true);
             // A dry, matte board may have no narrow highlight at this scale. Kozice has sunlit wet banks.
-            boolean highlights = name.endsWith("Kozice Valley (CDS).board");
-            compare(mapped, filtered, pixels, 0, "specular anti-aliasing", covered -> highlights ? 1 : 0);
-            board.switches(switches);
-            if (!mapped.equals(check.frame(true))) {
-                throw new AssertionError("Specular anti-aliasing did not restore the original frame");
+            boolean kozice = name.endsWith("Kozice Valley (CDS).board");
+            for (boolean simple : new boolean[] { true, false }) {
+                var edges = switches.with(BoardSwitch.SIMPLE_SHADOWS, simple);
+                board.switches(edges);
+                mapped.put(0, check.frame(true), 0, mapped.capacity());
+                board.switches(edges.with(option, !edges.on(option)));
+                compare(mapped, check.frame(true), pixels, 0, "specular anti-aliasing with "
+                      + (simple ? "simple" : "contact") + " shadows", covered -> kozice ? 1 : 0);
+                board.switches(edges);
+                if (!mapped.equals(check.frame(true))) {
+                    throw new AssertionError("Specular anti-aliasing did not restore the original frame");
+                }
             }
+            board.switches(switches);
+            check.shadows(camera, path, name, mapped, pixels, kozice);
             board.eid(true);
             mapped.put(0, check.frame(true), 0, mapped.capacity());
             if (!mapped.equals(check.frame(false))) {
                 throw new AssertionError("Normal maps changed EID color, depth or IDs");
             }
-            board.switches(toggled);
-            if (!mapped.equals(check.frame(true))) {
-                throw new AssertionError("Specular anti-aliasing changed EID color, depth or IDs");
+            for (var setting : new BoardSwitch[] { option, BoardSwitch.SIMPLE_SHADOWS }) {
+                board.switches(switches.with(setting, !switches.on(setting)));
+                if (!mapped.equals(check.frame(true))) {
+                    throw new AssertionError(setting + " changed EID color, depth or IDs");
+                }
             }
         } finally {
             board.switches(switches);
             board.normalMaps(enabled);
             board.eid(eid);
+        }
+    }
+
+    /** Keep the map resolution fixed. Only the shadow filter may change at each comparison. */
+    private void shadows(BoardCamera camera, Path path, String name, ByteBuffer reference, int pixels, boolean kozice)
+          throws IOException {
+        var board = view.board();
+        var switches = board.switches();
+        var sky = board.backdrop();
+        boolean perspective = camera.perspective();
+        if (kozice) {
+            // At 08:00 the trees at 1810 cast across open ground. The close view engages the near map.
+            var woods = new Coords(17, 9);
+            var open = new Coords(17, 10);
+            var focus = BoardGeometry.center(woods, board.scene().tile(woods).groundLevel())
+                  .lerp(BoardGeometry.center(open, board.scene().tile(open).groundLevel()), .5f);
+            camera.look(focus, 2.5f * BoardGeometry.width() / Math.min(view.target().width(), view.target().height()));
+        }
+        try {
+            if (kozice) {
+                camera.setPerspective(false);
+                camera.setIsometric(false);
+                board.atmosphere(new BoardAtmosphere.Settings(8, 0, 0, 2, 0, 0));
+            }
+            for (boolean aa : new boolean[] { false, true }) {
+                var simple = switches.with(BoardSwitch.SIMPLE_SHADOWS, true)
+                      .with(BoardSwitch.SPECULAR_ANTI_ALIASING, aa);
+                board.switches(simple);
+                reference.put(0, frame(true), 0, reference.capacity());
+                board.switches(simple.with(BoardSwitch.SIMPLE_SHADOWS, false));
+                var filtered = frame(true);
+                compare(reference, filtered, pixels, 0, "shadow filter with specular AA " + (aa ? "on" : "off"),
+                      covered -> kozice ? 16 : 0);
+                if (aa && kozice) {
+                    save(reference, path.resolve(name + "-shadows-simple.png"));
+                    save(filtered, path.resolve(name + "-shadows-contact.png"));
+                }
+                board.switches(simple);
+                if (!reference.equals(frame(true))) {
+                    throw new AssertionError("Shadow filter did not restore the original frame");
+                }
+            }
+        } finally {
+            board.switches(switches);
+            if (kozice) {
+                board.atmosphere(sky);
+                camera.setPerspective(perspective);
+                camera.endLook(board.scene());
+            }
         }
     }
 
