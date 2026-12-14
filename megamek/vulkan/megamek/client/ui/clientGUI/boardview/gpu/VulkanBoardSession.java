@@ -41,6 +41,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                     shader("ground-weather.vert"), shader("ground-weather.frag"), shader("depth-focus"));
               var clouds = new VulkanCloudField(gpu, cache.handle(), volumes, shader("cloud-field"), BoardClouds.SIZE);
               var horizons = new Horizons();
+              var textures = new VulkanMaterials.TextureCache();
               var precipitation = new VulkanPrecipitation(gpu, cache.handle(), target);
               var combat = new VulkanCombat();
               var damage = new VulkanDamage(gpu);
@@ -49,7 +50,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               var input = window == null ? null : new VulkanInput(window, camera)) {
             if (chain != null) { chain.vsync(GpuBoardWindow.DEFAULT_VSYNC); }
             var host = new Host(gpu, cache, commands, target, window, chain, input, camera, ui, background,
-                  new Filters(smaa, fsr, cache.handle()), new VulkanWeather(volumes, clouds, precipitation), combat, damage, horizons);
+                  new Filters(smaa, fsr, cache.handle()), new VulkanWeather(volumes, clouds, precipitation), combat, damage, horizons, textures);
             var empty = host.empty();
             while (host.install(prepare.load(empty), wireframe, offsets, gameplay, frames)) {
                 ui.clear();
@@ -101,7 +102,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
     private record Host(VulkanDevice gpu, VulkanPipelineCache cache, VulkanCommands commands, VulkanTarget target,
           VulkanWindow window, VulkanSwapchain chain, VulkanInput input, BoardCamera camera, VulkanBoardUi ui,
           VulkanBackdrop background, Filters filters, VulkanWeather weather, VulkanCombat combat, VulkanDamage damage,
-          Horizons horizons) {
+          Horizons horizons, VulkanMaterials.TextureCache textures) {
         VulkanBoardSession empty() {
             return new VulkanBoardSession(gpu, commands, target, null, null, window, chain, input, ui, filters);
         }
@@ -109,6 +110,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
         boolean install(VulkanScene.Revision revision, boolean wireframe, boolean offsets, UnitDisplayMode gameplay,
               Frames frames) throws IOException {
             // Prior submissions retired in the previous install's finally block. Keep the copies across wet reloads.
+            if (revision == null || !revision.editing()) { textures.close(); }
             boolean refractive = revision != null && revision.water() != null && revision.water().field() != null;
             var sceneTarget = filters.fsr().scene(target);
             if (!refractive) { sceneTarget.releaseSnapshot(); }
@@ -129,6 +131,10 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             boolean crust = lava != null && lava.crust();
             float anisotropy = revision.picking().settings().switches().get(BoardSwitch.TERRAIN_ANISOTROPY);
             var sky = horizons.install(gpu, cache.handle(), revision);
+            if (revision.editing()) {
+                var pixels = revision.textures();
+                textures.prepare(gpu, pixels.albedo(), pixels.finish(), pixels.metal(), pixels.atlas());
+            }
             try (var ignored = TerrainSettings.use(revision.picking().settings());
                   var visibility = new VulkanInstancePass(gpu.handle(), cache.handle(), 3 + revision.batch().wire().pages(),
                         shader("compact"), shader("cull"));
@@ -141,7 +147,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var ocean = refractive ? new VulkanWaveField(gpu, cache.handle(), shader("ocean-seed"),
                         shader("ocean-fft"), shader("ocean-finish"), GpuOcean.SIZE, GpuOcean.deviates()) : null;
                   var materials = materials(gpu, shadow, revision, units.artwork(), dynamic, anisotropy,
-                        crust ? volcanic : null, ocean, sky);
+                        crust ? volcanic : null, ocean, sky, revision.editing() ? textures : null);
                   var waves = lava == null || lava.field() == null ? null
                         : new VulkanWaveField(gpu, cache.handle(), shader("lava-fft"), GpuOcean.SIZE, GpuOcean.lavaSpectrum());
                   var magma = waves == null ? null : new VulkanMeshPass(gpu, cache.handle(), target.renderPass(),
@@ -178,6 +184,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, visibility, mesh, roads,
                         foliage, shadow, depth, impostors, volcanic, magma, waves, water, spray, glass, edges, tokens, unitDepth,
                         ghost, units, cover, background, filters, weather, effects ? combat : null, damage, offsets)) {
+                if (revision.editing()) { textures.commit(); }
                 units.outlines = outlines;
                 units.wake = wake;
                 // Drop the CPU mesh, masks and direct mip buffers before the event loop. The renderer retains picking.
@@ -208,14 +215,14 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
 
     private static VulkanMaterials materials(VulkanDevice gpu, VulkanShadow shadow, VulkanScene.Revision revision,
           VulkanMaterials.Artwork artwork, boolean dynamic, float anisotropy, VulkanMaterials detail,
-          VulkanWaveField ocean, VulkanMaterials.Sky sky) {
+          VulkanWaveField ocean, VulkanMaterials.Sky sky, VulkanMaterials.TextureCache cache) {
         var masks = revision.masks();
         var textures = revision.textures();
         return new VulkanMaterials(gpu, textures.size(), textures.levels(), textures.layers(),
               textures.layers(), textures.metalLayers(), shadow, masks == null ? 0 : masks.width(),
               masks == null ? 0 : masks.height(), masks == null ? 0 : masks.layers(),
               revision.water(), revision.textures().atlas(), artwork, dynamic, revision.cover(), anisotropy, detail, ocean,
-              sky, textures.relief());
+              sky, textures.relief(), cache);
     }
 
     /** Change only the installed unit pass. Keep the terrain, camera, pipeline cache and playback. */

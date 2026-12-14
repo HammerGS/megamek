@@ -7,6 +7,9 @@ import static org.megamek.render.vulkan.VulkanDevice.check;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.function.IntFunction;
@@ -51,6 +54,8 @@ public final class VulkanMaterials implements AutoCloseable {
     private final Plane[] planes;
     private final boolean acceptsArtwork;
     private final VulkanImage[] images;
+    private final TextureCache cache;
+    private final boolean[] borrowed = new boolean[EXPOSURE + 1];
     private int uploadBytes;
     private final HashMap<Float, Long> groundSamplers = new HashMap<>();
     private float filterLevel;
@@ -105,6 +110,106 @@ public final class VulkanMaterials implements AutoCloseable {
         }
     }
 
+    /**
+     * One session's immutable arrays. Prepare only after the previous material set and its submissions have
+     * retired. Use the same immutable pixels for prepare and upload, then commit after the upload completes.
+     * The cache owns committed images until replacement or close. A failed install owns its new images.
+     */
+    public static final class TextureCache implements AutoCloseable {
+        private static final int[] SLOTS = { 0, 1, 2, ATLAS, SHAPE };
+        private record Entry(Plane plane, byte[] digest, VulkanImage image) { }
+
+        private final Entry[] entries = new Entry[SHAPE + 1];
+        private VulkanDevice device;
+        private VulkanMaterials borrower;
+        private byte[][] next;
+        private boolean uploaded;
+
+        /** Fingerprint all mip levels in layer order without retaining the source buffers. */
+        public void prepare(VulkanDevice gpu, ByteBuffer albedo, ByteBuffer finish, ByteBuffer metal, Atlas atlas) {
+            if (borrower != null) { throw new IllegalStateException("Material arrays still in use"); }
+            if (device != gpu) { close(); }
+            device = gpu;
+            next = null;
+            var pixels = new ByteBuffer[entries.length];
+            pixels[0] = albedo;
+            pixels[1] = finish;
+            pixels[2] = metal;
+            if (atlas != null) {
+                pixels[ATLAS] = atlas.color;
+                pixels[SHAPE] = atlas.shape;
+            }
+            var hashes = new byte[entries.length][];
+            Arrays.stream(SLOTS).parallel().forEach(i -> {
+                if (pixels[i] == null) { return; }
+                try {
+                    var hash = MessageDigest.getInstance("SHA-256");
+                    hash.update(pixels[i].duplicate());
+                    hashes[i] = hash.digest();
+                } catch (NoSuchAlgorithmException missing) {
+                    throw new IllegalStateException(missing);
+                }
+            });
+            next = hashes;
+        }
+
+        private void borrow(VulkanMaterials materials) {
+            if (borrower != null || device != materials.gpu || next == null) {
+                throw new IllegalStateException("Prepare the texture cache before constructing materials");
+            }
+            borrower = materials;
+            uploaded = false;
+            // Release all mismatches before allocating replacements, even when the old atlas just disappeared.
+            for (int i : SLOTS) {
+                var plane = materials.planes[i];
+                if ((plane == null) != (next[i] == null)) {
+                    throw new IllegalArgumentException("Texture cache data does not match plane " + i);
+                }
+                var entry = entries[i];
+                if (entry == null) { continue; }
+                if (entry.plane.equals(plane) && MessageDigest.isEqual(entry.digest, next[i])) {
+                    materials.images[i] = entry.image;
+                    materials.borrowed[i] = true;
+                } else {
+                    entry.image.close();
+                    entries[i] = null;
+                }
+            }
+        }
+
+        /** Take ownership of the newly uploaded images while the material set remains open. */
+        public void commit() {
+            if (borrower == null || !uploaded || next == null) {
+                throw new IllegalStateException("No pending material upload");
+            }
+            for (int i : SLOTS) {
+                if (next[i] != null && entries[i] == null) {
+                    entries[i] = new Entry(borrower.planes[i], next[i], borrower.images[i]);
+                    borrower.borrowed[i] = true;
+                }
+            }
+            next = null;
+        }
+
+        private void release(VulkanMaterials materials) {
+            if (borrower == materials) {
+                borrower = null;
+                next = null;
+            }
+        }
+
+        @Override
+        public void close() {
+            if (borrower != null) { throw new IllegalStateException("Material arrays still in use"); }
+            for (int i : SLOTS) {
+                if (entries[i] != null) { entries[i].image.close(); }
+                entries[i] = null;
+            }
+            next = null;
+            device = null;
+        }
+    }
+
     /** Upload once before first draw. The optional third array contains one byte per texel. */
     public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, int metalLayers, VulkanShadow shadow,
           Sky sky) {
@@ -119,6 +224,15 @@ public final class VulkanMaterials implements AutoCloseable {
           VulkanShadow shadow, int maskWidth, int maskHeight, int maskLayers, Water water, Atlas atlas, Artwork artwork,
           boolean reserveArtwork, Cover cover, float anisotropy, VulkanMaterials detail, VulkanWaveField ocean, Sky sky,
           float[] relief) {
+        this(gpu, size, levels, layers, dataLayers, metalLayers, shadow, maskWidth, maskHeight, maskLayers, water,
+              atlas, artwork, reserveArtwork, cover, anisotropy, detail, ocean, sky, relief, null);
+    }
+
+    /** Optionally borrow immutable images from a prepared cache. Descriptors and samplers stay local to this set. */
+    public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, int dataLayers, int metalLayers,
+          VulkanShadow shadow, int maskWidth, int maskHeight, int maskLayers, Water water, Atlas atlas, Artwork artwork,
+          boolean reserveArtwork, Cover cover, float anisotropy, VulkanMaterials detail, VulkanWaveField ocean, Sky sky,
+          float[] relief, TextureCache cache) {
         if (metalLayers < 0 || metalLayers > layers) { throw new IllegalArgumentException("Invalid metal layers"); }
         this.gpu = gpu;
         this.shadow = shadow;
@@ -169,11 +283,13 @@ public final class VulkanMaterials implements AutoCloseable {
             }
         }
         images = new VulkanImage[planes.length];
+        this.cache = cache;
         try (var stack = MemoryStack.stackPush()) {
+            if (cache != null) { cache.borrow(this); }
             int bytes = 0;
             for (int i = 0; i < planes.length; i++) {
                 var p = planes[i];
-                if (p == null) { continue; }
+                if (p == null || borrowed[i]) { continue; }
                 images[i] = i == EXPOSURE ? VulkanImage.sprite(gpu, p.width, p.height, p.levels, p.format)
                       : VulkanImage.materialArray(gpu, p.width, p.height, p.levels, p.layers, p.format);
                 bytes = Math.addExact(bytes, p.bytes(true));
@@ -552,7 +668,7 @@ public final class VulkanMaterials implements AutoCloseable {
         if (target.hasRemaining()) { throw new IllegalArgumentException("Incomplete material parameters"); }
     }
 
-    /** Staging bytes for the complete array set, including padding for the next upload. */
+    /** Staging bytes for the new images, including padding for the next upload. */
     public int uploadBytes() { return uploadBytes; }
 
     public void upload(VulkanUploads uploads, ByteBuffer albedo, ByteBuffer finish, ByteBuffer metal) {
@@ -588,6 +704,7 @@ public final class VulkanMaterials implements AutoCloseable {
             case EXPOSURE -> water.exposure.pixels;
             default -> throw new IllegalStateException("Unknown plane " + i);
         });
+        if (cache != null) { cache.uploaded = true; }
     }
 
     /** Record after all users of this set have retired. No material layout or pipeline changes. */
@@ -619,19 +736,20 @@ public final class VulkanMaterials implements AutoCloseable {
             int count = 0;
             for (int i = first; i < end; i++) {
                 var p = planes[i];
-                if (p == null) { continue; }
+                if (p == null || borrowed[i]) { continue; }
                 transitions.get(count++).sType$Default().image(images[i].handle())
                       .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED).srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
                       .dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).newLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
                       .dstAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT).subresourceRange()
                       .aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(p.levels).layerCount(p.layers);
             }
+            if (count == 0) { return; }
             transitions.limit(count);
             vkCmdPipelineBarrier(uploads.command(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                   0, null, null, transitions);
             for (int i = first; i < end; i++) {
                 var p = planes[i];
-                if (p == null) { continue; }
+                if (p == null || borrowed[i]) { continue; }
                 var data = pixels.apply(i);
                 int expected = p.bytes(false);
                 if (i == MASK && p.format == VK_FORMAT_R8_UNORM) { expected /= 2; }
@@ -757,6 +875,9 @@ public final class VulkanMaterials implements AutoCloseable {
         vkDestroySampler(device, maskSampler, null);
         vkDestroySampler(device, overlaySampler, null);
         layout = occlusionLayout = sampler = groundSampler = shadowSampler = maskSampler = overlaySampler = 0;
-        for (var image : images) { if (image != null) { image.close(); } }
+        for (int i = 0; i < images.length; i++) {
+            if (images[i] != null && !borrowed[i]) { images[i].close(); }
+        }
+        if (cache != null) { cache.release(this); }
     }
 }

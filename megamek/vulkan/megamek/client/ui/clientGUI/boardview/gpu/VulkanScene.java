@@ -123,7 +123,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
           Map<Coords, BoardFlow.Current> currents, VulkanWater.Spray spray, VulkanFlags flags, VulkanTrees trees,
           VulkanLod.Group[] groups, Map<Coords, BoundingBox> roofs, BoardAtmosphere.Settings atmosphere,
           VulkanMaterials.Cover cover, GroundCoverPlan planting, VulkanReeds.Plan reeds, BoardSkyVisibility.Field sky,
-          List<GpuGeysers.Emitter> geysers, List<GpuFungus.Emitter> spores) { }
+          List<GpuGeysers.Emitter> geysers, List<GpuFungus.Emitter> spores, boolean editing) { }
 
     private record Group(VulkanModel model, Map<Integer, FloatArray> runs) { }
     private record Draw(int start, int count, int base, int first, int instances, int mask) { }
@@ -317,6 +317,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     private Capture capture;
+    private boolean editing;
 
     /** Capture on the window thread. Only the worker builds meshes, and only the window installs them. */
     static final class Load {
@@ -374,6 +375,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var props = new VulkanProps(builder);
         load.progress.task.begin("currents", 1);
         float floor = BoardGeometry.floor(scene);
+        builder.editing = cache != null;
         var snapshot = cache == null ? null : new Snapshot(builder, load, floor);
         var candidates = snapshot == null ? Map.<Coords, Section>of() : snapshot.candidates(cache.last);
         // Avoid growing and recopying the packed arrays for each batch of restored chunks.
@@ -1367,6 +1369,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return new Revision(picking, batch, textures, atlas, terrain.toArray(), scorch, extent, firstRoad, afterRoad,
               meshDraws, firstMagma, opaqueDraws, draws.size() - firstGlass, volcanic, liquid, waterBox, currents,
               water.spray(), flags, trees, groups.toArray(VulkanLod.Group[]::new),
-              Collections.unmodifiableMap(roofs), atmosphere, groundCover, planting, reeds, sky, scenery.geysers(), scenery.spores());
+              Collections.unmodifiableMap(roofs), atmosphere, groundCover, planting, reeds, sky, scenery.geysers(), scenery.spores(), editing);
     }
 }
