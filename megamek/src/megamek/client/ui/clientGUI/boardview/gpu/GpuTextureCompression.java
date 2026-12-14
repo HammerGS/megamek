@@ -75,6 +75,8 @@ final class GpuTextureCompression {
     private static final int GL_RED = 0x1903, GL_RG = 0x8227, GL_RGB = 0x1907, GL_RGBA = 0x1908;
     private static final int GL_UNSIGNED_BYTE = 0x1401;
     /** The key of a cooked file's one key/value pair: the files it was made from ({@link #recording}). */
+    // A terrain load verifies many cached layers on each worker. Reuse its read buffer across files.
+    private static final ThreadLocal<byte[]> SOURCE_BUFFER = ThreadLocal.withInitial(() -> new byte[64 * 1024]);
     private static final String SOURCES = "megamek.sources";
     private static final byte[] IDENTIFIER = { (byte) 0xAB, 'K', 'T', 'X', ' ', '1', '1', (byte) 0xBB, '\r', '\n', 0x1A, '\n' };
 
@@ -801,7 +803,7 @@ final class GpuTextureCompression {
     /** Whether every source the key/value data lists holds what it held when the file was made. */
     private static boolean unchanged(ByteBuffer keyValues) {
         if (!keyValues.hasRemaining()) { return true; }
-        byte[] buffer = new byte[64 * 1024];
+        byte[] buffer = SOURCE_BUFFER.get();
         boolean checked = false;
         while (keyValues.remaining() >= 4) {
             int size = keyValues.getInt();

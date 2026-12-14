@@ -227,6 +227,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         private final boolean riverbed;
         private long bytes;
         private int reused;
+        private int vertexFloats, indexCount;
 
         Snapshot(VulkanScene builder, Load load, float floor) {
             this.scene = builder.scene;
@@ -375,6 +376,12 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         float floor = BoardGeometry.floor(scene);
         var snapshot = cache == null ? null : new Snapshot(builder, load, floor);
         var candidates = snapshot == null ? Map.<Coords, Section>of() : snapshot.candidates(cache.last);
+        // Avoid growing and recopying the packed arrays for each batch of restored chunks.
+        // The previous size is a hint. reserveMeshes computes the exact lengths after the edit.
+        if (!candidates.isEmpty()) {
+            builder.vertices.ensureCapacity(cache.last.vertexFloats);
+            builder.indices.ensureCapacity(cache.last.indexCount);
+        }
         var currents = GpuWaterShader.surfaceCurrents(scene, BoardFlow.calculate(scene));
         var water = new VulkanWater(false);
         var magma = new VulkanWater(true);
@@ -479,7 +486,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
               floor, settings);
         var revision = builder.finish(hits, roads, water, magma, load, sky, currents, props);
         load.check();
-        if (cache != null) { cache.last = snapshot; }
+        if (cache != null) {
+            snapshot.vertexFloats = revision.batch().vertices().length;
+            snapshot.indexCount = revision.batch().indices().length;
+            cache.last = snapshot;
+        }
         return revision;
     }
 

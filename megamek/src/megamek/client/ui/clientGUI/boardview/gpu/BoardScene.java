@@ -460,10 +460,13 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
 
         /** The objects among {@code features} that shape the ground they stand on ({@link Feature#shapesGround}). */
         static List<Feature> objects(List<Feature> features) {
-            for (Feature feature : features) {
-                if (feature.shapesGround()) { return features.stream().filter(Feature::shapesGround).toList(); }
+            int shaped = 0;
+            for (int i = 0; i < features.size(); i++) {
+                if (features.get(i).shapesGround()) { shaped++; }
             }
-            return List.of();
+            if (shaped == 0) { return List.of(); }
+            if (shaped == features.size()) { return List.copyOf(features); }
+            return features.stream().filter(Feature::shapesGround).toList();
         }
 
         /** Whether something that shaped this hex's ground has gone or changed since. */
@@ -732,7 +735,8 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
          * on the natural ground, whose cover grows up to its footprint ({@link BoardObstacles}).
          */
         boolean slab() {
-            for (Feature feature : features) {
+            for (int i = 0; i < features.size(); i++) {
+                Feature feature = features.get(i);
                 if (feature.kind() == FeatureKind.BUILDING && !BoardWall.supports(feature.asset())) { return true; }
             }
             return false;
