@@ -153,7 +153,7 @@ final class VulkanBattleHud implements AutoCloseable {
             if (hud != null) {
                 cues.project(hud, units == null ? null : units.scene(), frame.status(), camera);
                 hud.boardTags(units == null ? null : units.scene(), camera,
-                      units == null ? Map.of() : units.damageNumbers(), List.of());
+                      units == null ? Map.of() : units.damageNumbers(), units == null ? List.of() : units.botTags());
                 hud.routeRolls(GpuBoardTagProjection.routeRolls(units == null ? null : units.scene(), frame, hud.state,
                       camera, stage(), scale));
             }

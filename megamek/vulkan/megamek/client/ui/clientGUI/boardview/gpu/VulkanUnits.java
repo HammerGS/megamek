@@ -150,6 +150,10 @@ final class VulkanUnits implements AutoCloseable {
 
     Map<Coords, Integer> damageNumbers() { return marks == null ? Map.of() : marks.damageNumbers(); }
 
+    List<GpuBoardTagProjection.HexTag> botTags() { return marks == null ? List.of() : marks.orders.botTags(); }
+
+    GpuRoutePulse botPulse() { return marks == null || plotted != null ? null : marks.orders.pulse; }
+
     void clearMarks() { marks = null; }
 
     int modelsDrawn() { return modelsDrawn; }
@@ -431,6 +435,7 @@ final class VulkanUnits implements AutoCloseable {
     void update(VkCommandBuffer cmd, BoardCamera camera, VulkanCamera frame, boolean thermal, float seconds,
           boolean refit, VulkanCamera nearLight, VulkanShadow near, boolean nearRefit, VulkanFlags flags, VulkanTrees trees) {
         nearShadow = near;
+        if (marks != null) { marks.prepareOrders(camera, seconds); }
         boolean redraw = refit || restored;
         restored = false;
         if (refit) { previous.setBounds(0, 0, 0, 0); }

@@ -193,6 +193,7 @@ final class GpuBotSheet implements GpuHud.Component {
     private boolean scootable;
 
     private boolean open;
+    private BotRow current;
     private GpuBots.Snapshot shownSnapshot;
     private BotRow shown;
     /** Whether the shown bot has reported its settings, so its controls may send. */
@@ -569,6 +570,28 @@ final class GpuBotSheet implements GpuHud.Component {
         return root;
     }
 
+    /** The board consumes the mission before the HUD lays out its widgets, even on a frame without a new report. */
+    void updateState(GpuBots.Snapshot snapshot) {
+        state.plannedFire = null;
+        current = null;
+        if (state.dialog != Dialog.BOTS) { return; }
+        current = state.botSheetId < 0 && !snapshot.bots().isEmpty() ? snapshot.bots().getFirst()
+              : snapshot.bot(state.botSheetId);
+        if (current == null) {
+            // The bot left the game, or the player may no longer command it.
+            state.dialog = Dialog.NONE;
+            return;
+        }
+        state.botSheetId = current.id();
+        takeFireHexes(current);
+        if (snapshot != shownSnapshot || current != shown) {
+            prepareMission(current);
+        }
+        if (tabs.getSelectedIndex() == ARTILLERY) {
+            state.plannedFire = plannedAim;
+        }
+    }
+
     @Override
     public void update(GpuHud.Inputs inputs) {
         GpuPlayers.Pick pick = inputs.frame().panels().players().pick();
@@ -588,30 +611,14 @@ final class GpuBotSheet implements GpuHud.Component {
                 state.fireHex = null;
             }
         }
-        if (!open) {
-            state.plannedFire = null;
-            return;
-        }
+        if (!open || current == null) { return; }
+        commandable = current.behavior() != null;
+        sendMovedSliders(current);
         GpuBots.Snapshot snapshot = inputs.frame().panels().bots();
-        BotRow row = state.botSheetId < 0 && !snapshot.bots().isEmpty() ? snapshot.bots().getFirst()
-              : snapshot.bot(state.botSheetId);
-        if (row == null) {
-            // The bot left the game, or the player may no longer command it
-            state.dialog = Dialog.NONE;
-            state.plannedFire = null;
-            return;
-        }
-        if (state.botSheetId != row.id()) {
-            state.botSheetId = row.id();
-        }
-        commandable = row.behavior() != null;
-        takeFireHexes(row);
-        sendMovedSliders(row);
-        if (snapshot != shownSnapshot || row != shown) {
-            show(snapshot, row);
+        if (snapshot != shownSnapshot || current != shown) {
+            show(snapshot, current);
         }
         showPick(pick);
-        state.plannedFire = tabs.getSelectedIndex() == ARTILLERY ? plannedAim : null;
     }
 
     private GpuBotOrders orders() {
@@ -1064,6 +1071,10 @@ final class GpuBotSheet implements GpuHud.Component {
         final List<Coords> hexes = new ArrayList<>();
         /** The reported order, ammo and hexes the mission last followed. */
         List<Object> seen;
+
+        boolean running(BotStatus.Artillery report) {
+            return report.order() == kind && report.ammo() == ammo && report.targets().equals(hexes);
+        }
     }
 
     /**
@@ -1138,23 +1149,15 @@ final class GpuBotSheet implements GpuHud.Component {
         shown = null;
     }
 
-    private void showArtillery(BotRow row) {
+    private void prepareMission(BotRow row) {
         Guns guns = row.guns();
         plannedAim = null;
         if (guns == null) {
             return;
         }
         int botId = row.id();
-        boolean ready = row.behavior() != null;
         BotStatus.Artillery report = row.status().artillery();
         ArtilleryOrder order = report.order();
-        ArtilleryOrder previous = lastOrders.put(botId, order);
-        if (order != ArtilleryOrder.HALT) {
-            firedSingle.remove(botId);
-        } else if (previous == ArtilleryOrder.SINGLE && !row.sending().contains(Control.ARTILLERY)) {
-            // Princess holds fire by itself once its single shot is out
-            firedSingle.add(botId);
-        }
         Mission mission = mission(botId);
         List<Object> reported = List.of(order, report.ammo(), report.targets());
         if (!reported.equals(mission.seen)) {
@@ -1174,6 +1177,30 @@ final class GpuBotSheet implements GpuHud.Component {
             mission.hexes.removeFirst();
         }
 
+        if (!mission.running(report) && !mission.hexes.isEmpty()) {
+            plannedAim = new GpuBotOrderMarks.Aim(row.rgb(), List.of(), mission.kind, List.copyOf(mission.hexes),
+                  IntStream.rangeClosed(1, mission.hexes.size()).boxed().toList(), true);
+        }
+    }
+
+    private void showArtillery(BotRow row) {
+        Guns guns = row.guns();
+        if (guns == null) {
+            return;
+        }
+        int botId = row.id();
+        boolean ready = row.behavior() != null;
+        BotStatus.Artillery report = row.status().artillery();
+        ArtilleryOrder order = report.order();
+        ArtilleryOrder previous = lastOrders.put(botId, order);
+        if (order != ArtilleryOrder.HALT) {
+            firedSingle.remove(botId);
+        } else if (previous == ArtilleryOrder.SINGLE && !row.sending().contains(Control.ARTILLERY)) {
+            // Princess holds fire by itself once its single shot is out
+            firedSingle.add(botId);
+        }
+        Mission mission = mission(botId);
+        int cap = cap(mission.kind, guns);
         fireAtWill.setDisabled(!ready);
         holdFire.setDisabled(!ready);
         fireAtWill.setChecked(order == ArtilleryOrder.AUTO);
@@ -1191,14 +1218,8 @@ final class GpuBotSheet implements GpuHud.Component {
             missionAmmoSlot.getActor().setName("bot-mission-ammo");
         }
         showMissionHexes(botId, row.rgb(), mission);
-        boolean running = order == mission.kind && report.ammo() == mission.ammo
-              && report.targets().equals(mission.hexes);
         fire.setDisabled(!ready || mission.hexes.isEmpty() || guns.ammo().isEmpty());
-        fireSlot.setActor(running ? firing : fire);
-        if (!running && !mission.hexes.isEmpty()) {
-            plannedAim = new GpuBotOrderMarks.Aim(row.rgb(), List.of(), mission.kind, List.copyOf(mission.hexes),
-                  IntStream.rangeClosed(1, mission.hexes.size()).boxed().toList(), true);
-        }
+        fireSlot.setActor(mission.running(report) ? firing : fire);
 
         SpecialAmmo counter = guns.counterBattery().isEmpty() ? null
               : loaded(counterAmmo.getOrDefault(botId, SpecialAmmo.STANDARD), guns.counterBattery());

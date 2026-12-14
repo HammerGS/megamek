@@ -255,12 +255,12 @@ final class VulkanBoardUi implements AutoCloseable {
         GpuHexHover.outline(scene, at, top, outline::line);
     }
 
-    void draw(VkCommandBuffer cmd) {
+    void draw(VkCommandBuffer cmd, GpuRoutePulse pulse) {
         if (projection != null) {
             outline.draw(cmd, target, projection, 1, 1, 1, GpuBattleView.HOVER_OCCLUDED_ALPHA);
         }
         if (batch != null) { batch.draw(cmd, target); }
-        if (renderer != null) { renderer.draw(cmd, battle); }
+        if (renderer != null) { renderer.draw(cmd, battle, camera.camera, pulse); }
     }
 
     @Override

@@ -270,7 +270,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
         } else {
             board.accept(cmd, image);
         }
-        ui.draw(cmd);
+        ui.draw(cmd, units == null ? null : units.botPulse());
     }
 
     boolean present() { return present(null, null); }

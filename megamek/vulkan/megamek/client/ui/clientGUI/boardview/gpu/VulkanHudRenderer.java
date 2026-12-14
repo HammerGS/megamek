@@ -2,7 +2,9 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
 
+import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.client.ui.gdx.UiKit;
@@ -23,6 +25,9 @@ final class VulkanHudRenderer implements AutoCloseable {
     private Stage loading;
     private GpuLoadingPanel panel;
     private long lastFrame;
+    // Scene2D page handles are positive. The pulse mask is shared by all battles on this target.
+    private static final int PULSE = -1;
+    private boolean pulseReady;
 
     VulkanHudRenderer(VulkanDevice gpu, long cache, VulkanTarget target, VulkanWindow window) throws IOException {
         this.target = target;
@@ -85,11 +90,29 @@ final class VulkanHudRenderer implements AutoCloseable {
         }
     }
 
+    /** Project straight to output pixels, even when the 3D view uses a lower resolution. */
+    private void pulse(GpuRoutePulse pulse, Camera camera) {
+        int width = target.width(), height = target.height();
+        int count = pulse.project(camera, width, height);
+        if (count == 0) { return; }
+        if (!pulseReady) {
+            int side = GpuRoutePulse.GLOW_TEXELS;
+            var mask = ByteBuffer.allocate(side * side);
+            for (int y = 0; y < side; y++) {
+                for (int x = 0; x < side; x++) { mask.put((byte) (255 * GpuRoutePulse.glowAlpha(x, y))); }
+            }
+            sprites.upload(PULSE, side, side, VulkanSprites.Format.LIGHT8, mask.flip(), 0, true, false, false, 1);
+            pulseReady = true;
+        }
+        sprites.quads(PULSE, pulse.spriteVertices(), 0, count, 0, 0, width, height);
+    }
+
     /** A pending game dialog draws over the loading panel. Submit both stages in the same sprite pass. */
-    void draw(VkCommandBuffer cmd, VulkanBattleHud battle) {
-        if (loading == null && battle == null) { return; }
+    void draw(VkCommandBuffer cmd, VulkanBattleHud battle, Camera camera, GpuRoutePulse pulse) {
+        if (loading == null && battle == null && pulse == null) { return; }
         sprites.clear();
         if (loading != null) { loading.draw(); }
+        else if (pulse != null) { pulse(pulse, camera); }
         if (battle != null) { battle.draw(); }
         textures.upload();
         sprites.draw(cmd, target);

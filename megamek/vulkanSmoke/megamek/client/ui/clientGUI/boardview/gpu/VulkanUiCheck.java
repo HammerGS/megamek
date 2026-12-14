@@ -10,12 +10,15 @@ import java.lang.reflect.InvocationTargetException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
+import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
+import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.common.units.Entity;
 import org.megamek.render.vulkan.VulkanBuffer;
@@ -32,6 +35,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         var check = new VulkanUiCheck(view, readback, clean);
         check.loading();
         check.hover(output);
+        check.pulse();
         view.ui().update(view.board(), false, false, card, 1, RulerModel.Snapshot.NONE);
         var first = check.draw();
         VulkanBoardPreview.save(first, output);
@@ -326,6 +330,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
             int walls = tinted(draw(), Color.MAGENTA, 112);
             units.marks(bands, clear, state, Entity.NONE, null);
             if (walls < 64 || !clean.equals(draw())) { throw new AssertionError("Range wall pixels " + walls); }
+            botOrders(clear, state, shot);
 
             units.marks(bands, declared, state, Entity.NONE, null);
             int arrows = tinted(draw(), UiTheme.MINT, 3);
@@ -346,6 +351,34 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
             timeline.playback.review(null);
             units.clearMarks();
         }
+    }
+
+    /** A route and a planned mission are independent overlays. Both must disappear on the next clear snapshot. */
+    private void botOrders(BoardSource.Frame frame, GpuHudState state, BoardScene.Combat shot) throws IOException {
+        var units = view.units();
+        var bands = view.ui().bands();
+        var from = shot.attacker().location().coords();
+        var to = shot.target().location().coords();
+        var ids = List.of(shot.attacker().id());
+        var route = new BotRouteSpriteHandler.RouteLine(frame.scene().boardId(), 0, ids, List.of(from, to), true,
+              List.of(to));
+        var p = frame.panels();
+        var routed = new GpuHudData(p.phase(), p.move(), p.fire(), p.physical(), p.record(), p.preview(), p.chat(),
+              p.toasts(), p.los(), p.players(), p.ownRecord(), p.bots(), List.of(route));
+        var ordered = new BoardSource.Frame(frame.scene(), frame.timeline(), frame.context(), frame.globalCommands(),
+              frame.tooltip(), frame.centerRequest(), frame.boardGeneration(), frame.actorName(),
+              frame.scenarioAtmosphere(), frame.reports(), frame.status(), routed);
+        units.marks(bands, ordered, state, Entity.NONE, null);
+        if (clean.equals(draw())) { throw new AssertionError("Bot route missing"); }
+        state.plannedFire = new GpuBotOrderMarks.Aim(0xFF4060, ids, ArtilleryOrder.BARRAGE, List.of(to), List.of(3),
+              true);
+        units.marks(bands, frame, state, Entity.NONE, null);
+        if (clean.equals(draw()) || units.botTags().size() != 1 || units.botTags().getFirst().number() != 3) {
+            throw new AssertionError("Planned bot mission missing");
+        }
+        state.plannedFire = null;
+        units.marks(bands, frame, state, Entity.NONE, null);
+        if (!clean.equals(draw()) || !units.botTags().isEmpty()) { throw new AssertionError("Stale bot orders"); }
     }
 
     private static BoardSource.Frame fireCommands(BoardSource.Frame frame, List<BoardScene.FiringLine> lines,
@@ -404,12 +437,38 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         units.clearMarks();
     }
 
-    ByteBuffer draw() {
+    /** Exercise the real selected route over the scene at two phases without moving the camera. */
+    private void pulse() {
+        int w = view.target().width(), h = view.target().height();
+        var scene = view.board().scene();
+        var from = view.board().selection(w / 2, h / 2, w, h).coords();
+        var to = from.translated(from.getX() < scene.width() / 2 ? 2 : 5);
+        if (scene.tile(to) == null) { return; }
+        var surfaces = new BoardSurface.Cache();
+        var orders = new BoardOrderGeometry(surfaces, new GpuBoardReach(surfaces));
+        var line = new BotRouteSpriteHandler.RouteLine(scene.boardId(), 0, List.of(1), List.of(from, to), true,
+              List.of(to));
+        orders.update(scene, false, List.of(line), GpuBotOrderMarks.Ground.EMPTY, Set.of(1));
+        orders.draw((a, b, c, tint, strength) -> { });
+        orders.advance(.1f);
+        var start = draw(orders.pulse);
+        if (clean.equals(start)) { throw new AssertionError("Missing selected route pulse"); }
+        int bytes = w * h * Integer.BYTES;
+        var frozen = ByteBuffer.allocate(bytes).put(0, start, 0, bytes);
+        orders.advance(.2f);
+        if (frozen.equals(draw(orders.pulse).slice(0, bytes))) { throw new AssertionError("Stationary route pulse"); }
+        if (!clean.equals(draw())) { throw new AssertionError("Route pulse remained after deselection"); }
+        System.out.println("Verified selected route pulse, animation and clear with stable picks");
+    }
+
+    ByteBuffer draw() { return draw(null); }
+
+    private ByteBuffer draw(GpuRoutePulse pulse) {
         var commands = view.commands();
         var target = view.target();
         var cmd = commands.begin();
         view.board().render(cmd, target, 0, null);
-        view.ui().draw(cmd);
+        view.ui().draw(cmd, pulse);
         target.copyTo(cmd, readback.handle(), 0);
         VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
         commands.submit();

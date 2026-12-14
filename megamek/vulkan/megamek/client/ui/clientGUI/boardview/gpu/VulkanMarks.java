@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector2;
@@ -17,7 +18,12 @@ import org.megamek.render.vulkan.VulkanTarget;
 final class VulkanMarks implements GpuBoardMarks.Triangle {
     private final VulkanShapes bands;
     private final VulkanTactical terrain;
-    private final VulkanShapes ranges, actions, damage;
+    private final VulkanShapes ranges, actions, damage, routes, strikes;
+    final BoardOrderGeometry orders;
+    private GpuHudData panels;
+    private GpuBotOrderMarks.Ground groundOrders;
+    private Set<Integer> selected;
+    private float lastTime = Float.NaN;
     private final GpuBoardReach reach;
     private final float[] above = new float[16];
     private VulkanShapes output;
@@ -44,7 +50,12 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
         ranges = bands.retainedTriangles(1);
         actions = bands.retainedTriangles(2);
         damage = bands.retainedTriangles(3);
+        routes = bands.retainedTriangles(4);
+        strikes = bands.retainedTriangles(5);
         reach = new GpuBoardReach(surfaces);
+        orders = new BoardOrderGeometry(surfaces, reach);
+        routes.clear();
+        strikes.clear();
         damage.clear();
         ranges.clear();
         actions.clear();
@@ -67,7 +78,10 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
             }
         }
         borders = scene.rangeBorders();
-        var panels = presented.panels();
+        panels = presented.panels();
+        groundOrders = GpuBotOrderMarks.withPlanned(panels.botGround(), hud.plannedFire);
+        selected = panels.botRoutes().isEmpty() && groundOrders.isEmpty()
+              ? Set.of() : BoardOrderGeometry.selected(hud);
         rebuild |= fire != panels.fire() || physical != panels.physical()
               || panels.physical().active() && !GpuBoardMarks.sameDrawing(this.scene, scene);
         this.scene = scene;
@@ -84,6 +98,22 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
         }
         // Tokens use world rings in both views until tactical units have their own bases.
         marks.update(presented, hud, false, hovered);
+    }
+
+    /** Keep draped order geometry across camera moves. Only the falling chevrons turn toward the camera. */
+    void prepareOrders(BoardCamera camera, float seconds) {
+        if (Float.isFinite(lastTime)) { orders.advance(Math.max(0, seconds - lastTime)); }
+        lastTime = seconds;
+        if (orders.update(scene, camera.tactical(), panels.botRoutes(), groundOrders, selected)) {
+            begin(routes);
+            orders.draw(this);
+        }
+        if (!camera.tactical() && !orders.strikes().isEmpty()) {
+            begin(strikes);
+            orders.drawStrikes(camera.camera, this);
+        } else if (strikes.triangleCount() != 0) {
+            strikes.clear();
+        }
     }
 
     Map<Coords, Integer> damageNumbers() { return reach.damageNumbers(); }
@@ -121,6 +151,7 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
             for (int i = 2; i < 16; i += 4) { above[i] = view[i + 1]; }
         }
         calls += pass.draw(damage, top ? above : view);
+        if (routes.triangleCount() != 0) { calls += pass.draw(routes, top ? above : view); }
         calls += pass.draw(ranges, view);
         if (rebuild || overhead != top && physical.active()) {
             begin(actions);
@@ -132,6 +163,7 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
         if (actions.triangleCount() > 0) {
             calls += pass.draw(actions, top ? above : view);
         }
+        if (strikes.triangleCount() != 0) { calls += pass.draw(strikes, view); }
         if (marks.empty(top)) { return calls; }
         if (drawn != marks.revision() || top != tactical) {
             begin(bands);

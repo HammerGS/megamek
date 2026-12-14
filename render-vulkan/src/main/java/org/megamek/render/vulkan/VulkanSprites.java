@@ -24,14 +24,17 @@ import org.lwjgl.vulkan.*;
  */
 public final class VulkanSprites implements AutoCloseable {
     public enum Format {
-        RGBA8(VK_FORMAT_R8G8B8A8_UNORM, 4),
-        COVERAGE8(VK_FORMAT_R8_UNORM, 1);
+        RGBA8(VK_FORMAT_R8G8B8A8_UNORM, 4, 0),
+        COVERAGE8(VK_FORMAT_R8_UNORM, 1, 1),
+        /** Single-channel mask with premultiplied linear vertex light and separate opacity. */
+        LIGHT8(VK_FORMAT_R8_UNORM, 1, 2);
 
-        private final int vk, bytes;
+        private final int vk, bytes, mode;
 
-        Format(int vk, int bytes) {
+        Format(int vk, int bytes, int mode) {
             this.vk = vk;
             this.bytes = bytes;
+            this.mode = mode;
         }
     }
 
@@ -216,7 +219,7 @@ public final class VulkanSprites implements AutoCloseable {
                 if (bound != run.page.set) {
                     if (format != run.page.format) {
                         format = run.page.format;
-                        coverage.put(0, format == Format.COVERAGE8 ? 1 : 0);
+                        coverage.put(0, format.mode);
                         vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 8, coverage);
                     }
                     bound = run.page.set;

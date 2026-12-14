@@ -232,6 +232,7 @@ final class GpuHud implements GpuBoardHud {
     private final Container<Actor> helpSlot;
     private final Container<Actor> menuSlot;
     private final Container<Actor> playersSlot;
+    private final GpuBotSheet botSheet;
     private final Container<Actor> botSlot;
     private final Container<Actor> toastSlot;
     private final Container<Actor> modalSlot;
@@ -336,7 +337,7 @@ final class GpuHud implements GpuBoardHud {
         GpuHelpDialog help = new GpuHelpDialog(kit, source, state);
         menu = new GpuMenuPanel(kit, source, state);
         GpuPlayersPanel players = new GpuPlayersPanel(kit, state);
-        GpuBotSheet bots = new GpuBotSheet(kit, source, state);
+        botSheet = new GpuBotSheet(kit, source, state);
         GpuToastStack toasts = new GpuToastStack(kit, source, state);
         modal = new GpuModalDialog(kit, source, state);
         GpuHexTip hexTip = new GpuHexTip(kit, state, contextMenu);
@@ -351,7 +352,7 @@ final class GpuHud implements GpuBoardHud {
               initiativeCard, conditionsCard, forces, unitCard, otherUnitCard, recordSheet, utilities,
               hint,
               minimap, overlays,
-              contacts, weapons, solution, log, dock, chat, overview, help, menu, players, bots, contextMenu, waypoint, hexTip, aim,
+              contacts, weapons, solution, log, dock, chat, overview, help, menu, players, botSheet, contextMenu, waypoint, hexTip, aim,
               toasts, modal, arrivalCues, incomingCues, boardTags, routeRolls));
 
         // The Tactical View's north mark first: the prototype draws it on the board, under the labels (G4). Then the
@@ -413,7 +414,7 @@ final class GpuHud implements GpuBoardHud {
         // The aimed shot dialog's window-sized scrim over the panels and menus, under the toasts and the native modal.
         spanning.add(slot(dialogs, aim.actor()));
         // The bot sheet stands at the window's right over the panels and the chat, and leaves the board playable.
-        botSlot = panel(dialogs, bots.actor()).fill();
+        botSlot = panel(dialogs, botSheet.actor()).fill();
 
         // The developer tuning utility leads the utility bar; its panel places itself.
         // Before release, delete this block, the tuningModel parameter, GpuHudState.Dialog.TUNING and GpuTuningPanel.
@@ -544,6 +545,7 @@ final class GpuHud implements GpuBoardHud {
      */
     void updateState(GpuBoardSource.Frame frame, boolean playbackBusy, GpuBoardWindow.DialogRequest dialog) {
         clicks.update(frame, playbackBusy, dialog != null);
+        botSheet.updateState(state.bots());
         boolean damageShown = damagePhase(frame.status()) && state.deployOverlay == GpuHudState.DeployOverlay.DAMAGE;
         if (damageShown && deployOverlayRestore == null
               && GpuBoardActions.menuItem(frame.globalCommands(), ClientGUI.VIEW_TOGGLE_FOV_DARKEN) != null) {
