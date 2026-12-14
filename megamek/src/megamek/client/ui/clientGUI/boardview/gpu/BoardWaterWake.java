@@ -204,7 +204,7 @@ final class BoardWaterWake {
         float axisX = waders.shapes[i * 4 + 2], axisY = waders.shapes[i * 4 + 3];
         float sx = waders.flows[i * 4], sy = waders.flows[i * 4 + 1];
         float piled = waders.flows[i * 4 + 2], flowing = waders.flows[i * 4 + 3];
-        float windy = smooth(.05f, .3f, wind), surf = surf(wind, clock, i), half = waders.cutHalf(i);
+        float windy = exposure(wind), surf = surf(windy, clock, cx, cy), half = waders.cutHalf(i);
         // The waterline where the cut has nothing: a thin band just outside the footprint.
         float waterline = .15f * radius, rim = .08f * radius + .5f * texel;
         // The lee: downwind of the unit, as wide as it across the wind, widening and filling in over 2.5 radii.
@@ -250,9 +250,15 @@ final class BoardWaterWake {
         }
     }
 
-    /** The surf the wind raises on wader {@code i}'s windward face now, 0 to 1. */
-    static float surf(float wind, float clock, int i) {
-        return smooth(.05f, .3f, wind) * (.6f + .4f * (float) Math.sin(clock * 1.3f + i * 2.1f));
+    /** Start breaking in a breeze, leaving headroom for gusts even in strong wind. */
+    static float exposure(float wind) {
+        return smooth(.05f, .3f, wind) * (.45f + .55f * wind);
+    }
+
+    /** Anchor the wave phase to the water. Nearby hulls share crests even as their atlas slots change. */
+    static float surf(float exposure, float clock, float x, float y) {
+        float phase = (.11f * x + .07f * y) / BoardRelief.metres(1);
+        return exposure * (.6f + .4f * (float) Math.sin(clock * 1.3f - phase));
     }
 
     static float smooth(float edge0, float edge1, float x) {

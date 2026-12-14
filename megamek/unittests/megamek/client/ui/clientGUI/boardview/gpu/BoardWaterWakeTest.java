@@ -66,6 +66,24 @@ class BoardWaterWakeTest {
     }
 
     @Test
+    void surfTracksStrongGustsAndKeepsItsPhaseWhenAnotherUnitLeaves() {
+        var hull = standing();
+        System.arraycopy(hull.bodies, 0, hull.bodies, 4, 4);
+        System.arraycopy(hull.shapes, 0, hull.shapes, 4, 4);
+        var data = new float[8];
+        float previous = 0;
+        for (float speed : new float[] { .2f, .3f, .5f, .8f, 1 }) {
+            hull.cutParameters(1, speed, 1, 0, 3, data, 0, data, 4);
+            assertTrue(data[6] > previous);
+            previous = data[6];
+            hull.cutParameters(0, speed, 1, 0, 3, data, 0, data, 4);
+            assertEquals(previous, data[6]);
+        }
+        hull.cutParameters(0, 0, 1, 0, 3, data, 0, data, 4);
+        assertEquals(0, data[6]);
+    }
+
+    @Test
     void aDepartedUnitsWakeCanDriftOutsideItsOriginalFootprintAndClearsOnce() {
         var scene = pool(false);
         var field = new BoardWaterWake();

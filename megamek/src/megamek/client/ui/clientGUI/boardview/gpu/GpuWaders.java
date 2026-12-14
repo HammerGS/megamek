@@ -137,7 +137,8 @@ final class GpuWaders {
         tiles[tileOffset + 3] = lod(2 * Math.max(BAND * radius, BoardRelief.metres(BAND_METRES)) / texel);
         winds[windOffset] = windX;
         winds[windOffset + 1] = windY;
-        winds[windOffset + 2] = BoardWaterWake.surf(wind, clock, i);
+        winds[windOffset + 2] = BoardWaterWake.surf(BoardWaterWake.exposure(wind), clock,
+              bodies[i * 4], bodies[i * 4 + 1]);
         winds[windOffset + 3] = lod(Math.max(NEAR * radius, BoardRelief.metres(NEAR_METRES)) / texel);
     }
 
