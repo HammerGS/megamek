@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 class GpuFlagTest {
     private static float[] cloth(Matrix4 transform, float phase, Vector3 wind, boolean vacuum, List<BoundingBox> boxes) {
         float[] vertices = GpuFlag.data().meshes.first().vertices;
-        GpuFlag.deform(vertices, transform, phase, wind, vacuum, boxes, GpuFlag.NO_GROUND);
+        BoardFlagCloth.deform(vertices, transform, phase, wind, vacuum, boxes, GpuFlag.NO_GROUND);
         return vertices;
     }
 
@@ -51,13 +51,12 @@ class GpuFlagTest {
         }
     }
 
-    @Test void calmUsesASmallBreezeWhileVacuumHasNoFlutter() {
-        Matrix4 transform = new Matrix4();
+    @Test void calmAndVacuumKeepTheSameDrapeRegardlessOfPhaseOrBearing() {
+        Matrix4 transform = new Matrix4().rotate(Vector3.Z, 37).scale(-1, 1, 1);
         float[] calm = cloth(transform, 0, new Vector3(0, 1, 0), false, List.of());
-        assertArrayEquals(calm, cloth(transform, 0, new Vector3(0, 1, .15f), false, List.of()));
-        assertFalse(java.util.Arrays.equals(calm, cloth(transform, 1, new Vector3(0, 1, 0), false, List.of())));
-        assertArrayEquals(cloth(transform, 0, new Vector3(0, 1, 1), true, List.of()),
-              cloth(transform, 3, new Vector3(0, -1, 1), true, List.of()));
+        assertArrayEquals(calm, cloth(transform, 1, new Vector3(0, -1, 0), false, List.of()));
+        assertArrayEquals(calm, cloth(transform, 0, new Vector3(0, 1, 1), true, List.of()));
+        assertArrayEquals(calm, cloth(transform, 3, new Vector3(0, -1, 1), true, List.of()));
     }
 
     @Test void sweptContactStopsThinObstaclesAndSlidesAlongBuildingFaces() {
@@ -72,7 +71,7 @@ class GpuFlagTest {
             assertTrue(point(mesh, row, GpuFlag.COLUMNS, transform).z < 28, "Contact still allows downward sliding");
         }
         var endpoint = new Vector3(10, 2, 2);
-        GpuFlag.slide(new Vector3(-10, 0, 0), endpoint,
+        BoardFlagCloth.slide(new Vector3(-10, 0, 0), endpoint,
               new BoundingBox(new Vector3(0, -5, -5), new Vector3(.01f, 5, 5)));
         assertTrue(endpoint.x < 0, "Sweeps catch an obstacle even when both endpoints are outside it");
         assertTrue(endpoint.z >= 2, "Blocked motion slides along the face rather than compressing the cloth row");
@@ -89,7 +88,7 @@ class GpuFlagTest {
                     for (float strength : new float[] { 0, 1 }) {
                         var data = GpuFlag.data();
                         float[] vertices = data.meshes.first().vertices;
-                        GpuFlag.deform(vertices, transform, 2, new Vector3(0, -1, strength), false, List.of(), ground);
+                        BoardFlagCloth.deform(vertices, transform, 2, new Vector3(0, -1, strength), false, List.of(), ground);
                         boolean touching = false;
                         for (int row = 0; row <= GpuFlag.ROWS; row++) {
                             Vector3 root = new Vector3(0, 0, (1 - (float) row / GpuFlag.ROWS) * GpuFlag.HEIGHT).mul(transform);
@@ -120,13 +119,13 @@ class GpuFlagTest {
 
     @Test void groundContactChecksBetweenEndpointsAndLeavesOffBoardClothFree() {
         Vector3 start = new Vector3(0, 0, 2), end = new Vector3(4, 0, 1);
-        GpuFlag.ground(start, end, p -> p.x > 1.9 && p.x < 2.1 ? 6 : 0, new Vector3());
+        BoardFlagCloth.ground(start, end, p -> p.x > 1.9 && p.x < 2.1 ? 6 : 0, new Vector3());
         assertEquals(start, end, "A raised step between endpoints must stop the cloth, not let it tunnel through");
         end.set(20, 0, 1);
-        GpuFlag.ground(start, end, p -> p.x > 2.4 && p.x < 2.6 ? 6 : 0, new Vector3());
+        BoardFlagCloth.ground(start, end, p -> p.x > 2.4 && p.x < 2.6 ? 6 : 0, new Vector3());
         assertEquals(start, end, "Enlarging a flag must also increase terrain sampling along its longer segments");
         end.set(4, 0, -3);
-        GpuFlag.ground(start, end, GpuFlag.NO_GROUND, new Vector3());
+        BoardFlagCloth.ground(start, end, GpuFlag.NO_GROUND, new Vector3());
         assertEquals(new Vector3(4, 0, -3), end, "There is no invented ground outside the board");
     }
 
@@ -159,12 +158,12 @@ class GpuFlagTest {
 
     @Test void contactAtGroundLevelDoesNotCollapseSmallFlagsOrPushThemIntoOverhangs() {
         Vector3 end = new Vector3(.001f, 0, -.01f);
-        GpuFlag.ground(new Vector3(), end, p -> 0, new Vector3());
+        BoardFlagCloth.ground(new Vector3(), end, p -> 0, new Vector3());
         assertTrue(end.z > 0 && end.x > 0, "Clearance must scale down and start from the attachment");
         var roof = new BoundingBox(new Vector3(-10, -10, .03f), new Vector3(10, 10, 1));
         Matrix4 transform = new Matrix4().translate(0, 0, .01f).rotate(Vector3.Y, 90).scale(.01f, .01f, .01f);
         float[] vertices = GpuFlag.data().meshes.first().vertices;
-        GpuFlag.deform(vertices, transform, 0, new Vector3(1, 0, 0), false, List.of(roof), p -> 0);
+        BoardFlagCloth.deform(vertices, transform, 0, new Vector3(1, 0, 0), false, List.of(roof), p -> 0);
         for (int i = 0; i < vertices.length / 8; i++) {
             Vector3 point = vertex(vertices, i, transform);
             assertTrue(point.z >= -.00001f);
@@ -176,7 +175,7 @@ class GpuFlagTest {
         Matrix4 transform = new Matrix4().translate(0, 0, 2).rotate(Vector3.Y, 90);
         java.util.function.ToDoubleFunction<Vector3> ground = p -> Math.max(0, .6 - 2 * Math.abs(p.x - .375));
         float[] vertices = GpuFlag.data().meshes.first().vertices;
-        GpuFlag.deform(vertices, transform, 0, new Vector3(0, -1, 0), false, List.of(), ground);
+        BoardFlagCloth.deform(vertices, transform, 0, new Vector3(0, -1, 0), false, List.of(), ground);
         for (int column = 1; column <= GpuFlag.COLUMNS; column++) {
             Vector3 midpoint = point(vertices, GpuFlag.ROWS - 1, column, transform)
                   .lerp(point(vertices, GpuFlag.ROWS, column, transform), .5f);
@@ -188,7 +187,7 @@ class GpuFlagTest {
         for (float mirror : new float[] { -1, 1 }) {
             Matrix4 transform = new Matrix4().translate(0, 0, 5).scale(mirror, 1, 1);
             var building = new BoundingBox(new Vector3(-5, -10, 0), new Vector3(5, .2f, 12));
-            BoundingBox collider = GpuFlag.attachmentBounds(building, transform);
+            BoundingBox collider = BoardFlagCloth.attachmentBounds(building, transform);
             float[] vertices = cloth(transform, 1, new Vector3(0, -1, .65f), false, List.of(building));
             float maximum = 0;
             String worst = "";
@@ -216,7 +215,7 @@ class GpuFlagTest {
 
     @Test void aNearbySteelStickMustNotBecomeAnInfiniteWall() {
         var stick = new BoundingBox(new Vector3(-.35f, -.35f, 0), new Vector3(.35f, .35f, 24));
-        var contact = GpuFlag.attachmentBounds(stick, new Matrix4().translate(.5f, 0, 4));
+        var contact = BoardFlagCloth.attachmentBounds(stick, new Matrix4().translate(.5f, 0, 4));
         assertEquals(stick.min, contact.min);
         assertEquals(stick.max, contact.max);
     }

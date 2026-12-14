@@ -8854,7 +8854,8 @@ final class GpuTerrain implements Disposable {
                 BoundingBox bounds = unitBounds(unit);
                 if (bounds.intersects(reach)) { obstacles.add(bounds); }
             }
-            flag.animate(cloth.transform, vegetationPhase, breeze, vacuum, obstacles,
+            float phase = BoardWind.flagPhase(cloth.transform, wind, vegetationPhase);
+            flag.animate(cloth.transform, phase, breeze, vacuum, obstacles,
                   flag.ground(cloth.transform, flagScene, this::flagGroundHeight));
         }
         flagRevisions.put(cloth, flag.revision);

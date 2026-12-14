@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import org.junit.jupiter.api.Test;
@@ -12,6 +13,17 @@ import org.junit.jupiter.api.Test;
 class BoardWindTest {
     private static BoardAtmosphere.Effects wind(float strength, float degrees) {
         return new BoardAtmosphere.Effects(1, 0, 0, 0, 0, strength, degrees);
+    }
+
+    @Test
+    void flagsFollowTheSameTravellingFrontAsVegetation() {
+        var east = new Vector3(1, 0, .6f);
+        float phase = BoardWind.flagPhase(new Matrix4(), east, .4f);
+        var downstream = new Matrix4().translate(BoardRelief.metres(10), 0, 0);
+        assertEquals(phase - 1.3f, BoardWind.flagPhase(downstream, east, .4f), .00001f);
+        assertEquals(phase, BoardWind.flagPhase(downstream, east, 1.7f), .00001f);
+        downstream.translate(0, BoardRelief.metres(30), 8);
+        assertEquals(phase, BoardWind.flagPhase(downstream, east, 1.7f), .00001f);
     }
 
     @Test

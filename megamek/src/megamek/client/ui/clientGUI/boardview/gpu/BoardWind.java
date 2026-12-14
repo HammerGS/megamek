@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 
@@ -23,6 +24,12 @@ final class BoardWind {
           new Wave(457 * HOUR, .12, .042, -.075),
           new Wave(997 * HOUR, .05, .019, .036)
     };
+
+    /** The broad front in terrain-vegetation-wind.glsl reaches downwind flagpoles later. */
+    static float flagPhase(Matrix4 pole, Vector3 prevailing, float phase) {
+        float along = pole.val[Matrix4.M03] * prevailing.x + pole.val[Matrix4.M13] * prevailing.y;
+        return phase - .13f * along / BoardRelief.metres(1);
+    }
 
     static Vector3 sample(BoardAtmosphere.Effects effects, float seconds, Vector3 out) {
         return sample(effects.windVector(out), seconds, out);
