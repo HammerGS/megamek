@@ -480,7 +480,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 else { builder.capture.reedSection = builder.reeds.capture(scene, prepared, owners); }
             }
             packing.advance();
-            if (!props.collect(scene, prepared, owners, load.planting)) { builder.capture = null; }
+            if (!props.collect(scene, prepared, owners, load.planting, builder.assets)) { builder.capture = null; }
             packing.advance();
             if (builder.chunk.box.isValid()) { builder.groups.add(builder.chunk); }
             roads.collect(roadRuns);

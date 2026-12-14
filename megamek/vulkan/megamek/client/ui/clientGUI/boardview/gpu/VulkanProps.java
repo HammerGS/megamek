@@ -88,6 +88,8 @@ final class VulkanProps {
     }
 
     private record Pending(Coords at, BoardScene.Feature feature) { }
+    private record Portal(String asset, String road) { }
+    private final Map<Portal, RigidGlb.Data> portals = new HashMap<>();
     private record Asset(String path, BoardDecoration.Colours colours, String label, int parts) { }
     private final Map<Asset, List<ModelData>> objects = new HashMap<>();
     private final Map<BoardWall.Layout, List<ModelData>> walls = new HashMap<>();
@@ -348,27 +350,49 @@ final class VulkanProps {
         return retained;
     }
 
-    /** A section with missing vegetation must retry placement on the next build. */
-    boolean collect(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners, Planting planting) {
-        return collect(scene, prepared, owners, planting, false);
-    }
-
     void preview(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners) {
-        collect(scene, prepared, owners, null, true);
+        collect(scene, prepared, owners, null, null);
     }
 
     void preview(Coords owner, BoardScene.Feature feature) {
         deferred.add(List.of(new Pending(owner, feature)));
     }
 
-    private boolean collect(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners, Planting planting,
-          boolean routes) {
+    /** Route ghosts only need the geometry. The installed floor uses the approach road's world-space material. */
+    private RigidGlb.Data portal(Portal key, GpuAssets assets) {
+        // Only the near asset includes a floor. Keep this small closed shell at every zoom, as in GpuTerrain.
+        var model = (RigidGlb.Data) RigidGlb.loadLods(RigidGlb.source(root, key.asset()), root.toPath()).getFirst();
+        if (assets != null) {
+            for (int i = 0; i < model.materials.size; i++) {
+                if ("tunnel-floor".equals(model.materials.get(i).id)) {
+                    model.materials.removeIndex(i);
+                    RigidGlb.boardMaterial(model, "tunnel-floor", key.road());
+                    model.boardUVs.put("tunnel-floor", BoardRelief.detailMetres(1) * assets.roadCoverage(key.road()));
+                    break;
+                }
+            }
+        }
+        return model;
+    }
+
+    /** A section with missing vegetation must retry placement on the next build. */
+    boolean collect(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners, Planting planting,
+          GpuAssets assets) {
+        boolean routes = planting == null;
         boolean complete = true;
         List<Pending> pending = null;
         for (Coords owner : owners) {
             var surface = prepared.surfaces().get(owner);
             if (surface == null || prepared.reused().contains(owner)) { continue; }
             var tile = scene.tile(owner);
+            // Match the wall cut exactly, including raised bridge decks and widened road/rail corridors.
+            if (tile.roadExits() != 0 || tile.deckRoadExits() != 0) {
+                for (var tunnel : BoardTunnel.entrances(scene, tile)) {
+                    var key = new Portal(tunnel.asset(), GpuRoads.texture(tunnel.kind()));
+                    var model = portals.computeIfAbsent(key, k -> portal(k, assets));
+                    sink.add(owner, model, tunnel.transform(), false, 0);
+                }
+            }
             if (!routes) { GpuGeysers.addLava(geysers, scene, surface); }
             if (!routes && !surface.columns() && planting.field(tile)) {
                 for (var shrub : surface.relief.shrubs()) { complete &= plant(owner, shrub.asset(), shrub.transform()); }
