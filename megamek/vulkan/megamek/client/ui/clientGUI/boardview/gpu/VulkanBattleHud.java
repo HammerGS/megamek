@@ -99,6 +99,7 @@ final class VulkanBattleHud implements AutoCloseable {
             height = target.height();
             scale = factor;
             ui.resize(width, height, factor);
+            tuning.windowPixels(width, height);
         }
         if (hud != null && frame != null && frame != next) {
             var was = frame.status();

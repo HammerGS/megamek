@@ -313,6 +313,8 @@ final class BoardCamera {
         return camera.fieldOfView;
     }
 
+    float displayScale() { return displayScale; }
+
     void resize(int width, int height) {
         resize(width, height, null, 1);
     }

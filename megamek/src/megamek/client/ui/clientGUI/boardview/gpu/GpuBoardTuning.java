@@ -1243,6 +1243,8 @@ final class GpuBoardTuning {
 
     boolean draggingDetail() { return switchSliders.get(BoardSwitch.DETAIL_SCALE).slider().isDragging(); }
 
+    float renderResolution() { return value(renderResolution, 0) / 100; }
+
     /** SMAA on the window's 3D scene. */
     boolean antiAliasing() {
         return antiAliasing.getSelectedIndex() == 1;
@@ -1355,7 +1357,7 @@ final class GpuBoardTuning {
 
     /** The view reads the choice each frame; it is also saved for later sessions, on the Swing thread. */
     private void applyRenderResolution() {
-        float resolution = value(renderResolution, 0) / 100;
+        float resolution = renderResolution();
         BoardCamera.renderScale = resolution;
         updateReadings(renderResolution);
         showRenderSize();

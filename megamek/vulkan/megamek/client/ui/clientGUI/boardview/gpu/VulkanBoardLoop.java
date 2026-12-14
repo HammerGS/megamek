@@ -79,6 +79,7 @@ final class VulkanBoardLoop {
                       size.drawable() ? size.framebufferScale(source.uiPreferences().scale()) : 1);
                 timeline.take(source, 0);
             }
+            view.resolution(source.uiPreferences().display().resolution());
             return prepare(view);
         }, true, offsets, gameplay, this::frames);
         if (host != null) { return installations; }
@@ -317,6 +318,7 @@ final class VulkanBoardLoop {
                 tuning.syncCamera();
                 board.setGrass(tuning.grass(), tuning.grassHeight());
                 board.tuneWeather(tuning);
+                view.resolution(tuning.renderResolution());
                 board.antiAliasing(tuning.antiAliasing());
                 board.depthCues(tuning.depthCues());
                 board.vignette(tuning.vignette());
@@ -332,6 +334,7 @@ final class VulkanBoardLoop {
                 }
                 view.input().battle(battle);
             } else {
+                view.resolution(preferences.display().resolution());
                 board.antiAliasing(preferences.display().antiAliasing());
                 board.depthCues(preferences.display().depthCues());
                 board.vignette(preferences.display().vignette());

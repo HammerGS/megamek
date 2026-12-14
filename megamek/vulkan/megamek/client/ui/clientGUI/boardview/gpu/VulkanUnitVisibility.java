@@ -120,7 +120,8 @@ final class VulkanUnitVisibility implements AutoCloseable {
         if (count == 0) { return 0; }
         int width = target.width(), height = target.height();
         var camera = board.camera;
-        int step = Math.max(1, Math.round(GpuUnitVisibility.OUTLINE_STEP * BoardCamera.scenePixelScale()));
+        // Outlines are composited in framebuffer pixels after scene reconstruction.
+        int step = Math.max(1, Math.round(GpuUnitVisibility.OUTLINE_STEP * board.displayScale()));
         if (revision != units.poseRevision() || view != board.revision() || viewportWidth != width
               || viewportHeight != height || parameters[20] != step) {
             int columns = Math.ceilDiv(width, TILE);

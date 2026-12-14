@@ -30,8 +30,8 @@ final class VulkanLod {
             return (stoneDiameter * texels >= 2 ? STONES : 0) | (shrubDiameter * texels >= 2 ? SHRUBS : 0);
         }
 
-        void measure(BoardCamera board, float parallel, boolean dressing) {
-            pixels = board.perspective() ? 1 / BoardCamera.worldUnitsPerPixel(board.camera, box) : parallel;
+        void measure(BoardCamera board, float parallel, float sceneScale, boolean dressing) {
+            pixels = board.perspective() ? sceneScale / BoardCamera.worldUnitsPerPixel(board.camera, box) : parallel;
             boolean visible = stoneDiameter * pixels >= (stones() ? 1 : 1.5f);
             scatter = dressing ? SHRUBS | (visible ? STONES : 0) : 0;
         }

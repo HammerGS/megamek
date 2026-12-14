@@ -24,7 +24,6 @@ import org.megamek.render.vulkan.VulkanInstancePass;
 import org.megamek.render.vulkan.VulkanMaterials;
 import org.megamek.render.vulkan.VulkanMeshPass;
 import org.megamek.render.vulkan.VulkanShadow;
-import org.megamek.render.vulkan.VulkanSmaa;
 import org.megamek.render.vulkan.VulkanSprayPass;
 import org.megamek.render.vulkan.VulkanTarget;
 import org.megamek.render.vulkan.VulkanTimings;
@@ -47,7 +46,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final Vector3 prevailing = new Vector3(), breeze = new Vector3(), surfaceBreeze = new Vector3();
     private boolean sunMoved;
     private final VulkanBackdrop background;
-    private final VulkanSmaa smaa;
+    private final VulkanBoardSession.Filters filters;
     private boolean antiAliasing;
     private final VulkanWeather weather;
     private final boolean space;
@@ -109,7 +108,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
           VulkanShadow shadow, VulkanMeshPass depth, VulkanMeshPass impostors, VulkanMaterials volcanic,
           VulkanMeshPass magma, VulkanWaveField waves, VulkanMeshPass water, VulkanSprayPass spray,
           VulkanMeshPass glass, VulkanMeshPass edges, VulkanMeshPass tokens, VulkanMeshPass unitDepth, VulkanMeshPass ghost,
-          VulkanUnits units, VulkanCover cover, VulkanBackdrop background, VulkanSmaa smaa,
+          VulkanUnits units, VulkanCover cover, VulkanBackdrop background, VulkanBoardSession.Filters filters,
           VulkanWeather weather,
           VulkanCombat combat, VulkanDamage damage, boolean offsets) {
         damage.install(revision.picking());
@@ -132,7 +131,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             batch = revision.batch().upload(gpu, visibility, uploads, offsets);
             units.upload(gpu, visibility, uploads, offsets, materials, shadow, unitDepth, ghost);
             var renderer = new VulkanBoardRenderer(gpu, camera, revision, batch, mesh, impostors, magma, waves,
-                  water, spray, glass, edges, tokens, units, cover, background, smaa, shadow, depth, damage, bytes,
+                  water, spray, glass, edges, tokens, units, cover, background, filters, shadow, depth, damage, bytes,
                   uploads.stagingBytes(), weather, combat);
             materials.parameters(revision.terrain(), BoardGeometry.width(), BoardGeometry.level(),
                   renderer.worldLight, BoardRelief.metres(1), revision.scorchSlot(), revision.cover());
@@ -153,15 +152,15 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private VulkanBoardRenderer(VulkanDevice gpu, BoardCamera board, VulkanScene.Revision revision, VulkanIndexedBatch batch,
           VulkanMeshPass mesh, VulkanMeshPass impostors, VulkanMeshPass magma, VulkanWaveField waves,
           VulkanMeshPass water, VulkanSprayPass spray, VulkanMeshPass glass, VulkanMeshPass edges,
-          VulkanMeshPass tokens, VulkanUnits units, VulkanCover cover, VulkanBackdrop background, VulkanSmaa smaa,
-          VulkanShadow shadow, VulkanMeshPass depth,
+          VulkanMeshPass tokens, VulkanUnits units, VulkanCover cover, VulkanBackdrop background,
+          VulkanBoardSession.Filters filters, VulkanShadow shadow, VulkanMeshPass depth,
           VulkanDamage damage, long bytes, int stagingBytes, VulkanWeather weather, VulkanCombat combat) {
         this.gpu = gpu;
         uploadBytes = bytes;
         this.stagingBytes = stagingBytes;
         this.board = board;
         this.background = background;
-        this.smaa = smaa;
+        this.filters = filters;
         this.weather = weather;
         materials = mesh.materials();
         this.damage = damage;
@@ -258,6 +257,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     }
 
     void antiAliasing(boolean enabled) throws IOException {
+        var smaa = filters.smaa();
         if (enabled && !smaa.ready()) {
             smaa.prepare(shader("fov.vert"), shader("smaa-edges.frag"), shader("smaa-weights.frag"),
                   shader("smaa-blend.frag"), GpuSmaa.tableBytes("smaa-area.bin"), GpuSmaa.tableBytes("smaa-search.bin"));
@@ -266,6 +266,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     }
 
     boolean antiAliasing() { return antiAliasing; }
+
+    boolean scaling() { return !eid && filters.fsr().enabled(); }
 
     void depthCues(boolean enabled) { weather.depthCues = enabled; }
 
@@ -479,7 +481,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     }
 
     /** Sample liquid motion independently of foliage, wet soil and the rest of the scene. */
-    int render(VkCommandBuffer cmd, VulkanTarget target, float seconds, float liquidSeconds, VulkanTimings timings) {
+    int render(VkCommandBuffer cmd, VulkanTarget output, float seconds, float liquidSeconds, VulkanTimings timings) {
+        // The wireframe shader measures line widths in physical pixels. Keep its cached shaded scene for the return.
+        var target = eid ? output : filters.fsr().scene(output);
         // Preparatory draws must never capture a descriptor set this frame is about to rewrite.
         materials.clearOverlay();
         camera.update(board);
@@ -526,7 +530,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             cover.prepare(cmd, batch, picking.scene(), board, switches, afterRoad, firstMagma,
                   opaqueDraws - firstMagma + waterDraws, phase);
         }
-        detail(cmd, seconds);
+        detail(cmd, seconds, (float) target.height() / output.height());
         if (grouped) {
             batch.cullGroups(cmd, camera.planes, totalDraws, eid, wind, totalDraws);
         } else if (eid) {
@@ -601,14 +605,17 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         combatDraws = combat == null ? 0 : combat.draw(cmd, target, board, camera.camera);
         calls += weather.draw(cmd, target, board, camera.camera, picking.scene(), atmosphere, seconds,
               !eid && !board.tactical());
-        if (timings != null && antiAliasing) { timings.mark(cmd); }
-        calls += smaa.draw(cmd, target, antiAliasing && !eid);
-        if (timings != null && antiAliasing) { timings.mark(cmd); }
+        boolean measureFilters = timings != null && (antiAliasing || scaling());
+        if (measureFilters) { timings.mark(cmd); }
+        calls += filters.smaa().draw(cmd, target, antiAliasing && !eid);
+        // LOS reconstructs cliff normals from adjacent depths. A nearest-upscaled 2x2 quad can be flat.
         if (fieldOfView != null) {
-            fieldOfView.draw(cmd, board, camera);
+            fieldOfView.draw(cmd, target, board, camera);
             calls++;
         }
-        calls += combatDraws + units.drawOverlays(cmd, target, camera);
+        if (target != output) { calls += filters.fsr().draw(cmd, output); }
+        if (measureFilters) { timings.mark(cmd); }
+        calls += combatDraws + units.drawOverlays(cmd, output, camera);
         VulkanInstancePass.beforeRewrite(cmd);
         if (timings != null) { timings.mark(cmd); }
         return calls;
@@ -627,17 +634,17 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         return 1;
     }
 
-    private void detail(VkCommandBuffer cmd, float seconds) {
+    private void detail(VkCommandBuffer cmd, float seconds, float sceneScale) {
         boolean cut = perspective != board.perspective();
         perspective = board.perspective();
         float now = cut ? 0 : seconds;
-        // The Vulkan camera already uses framebuffer pixels, even in a host running a separate GDX window.
-        float pixels = perspective ? 0 : 1 / board.camera.zoom;
+        // LOD thresholds use the scene's pixel density. Projection and picking stay in framebuffer pixels.
+        float pixels = perspective ? 0 : sceneScale / board.camera.zoom;
         if (!perspective) { lod.update(pixels, now, !eid); }
         boolean dressing = !eid && !board.tactical();
         boolean visible = false, hidden = false;
         for (var group : groups) {
-            group.measure(board, pixels, dressing);
+            group.measure(board, pixels, sceneScale, dressing);
             if (group.stoneDiameter > 0) {
                 if (group.stones()) { visible = true; }
                 else { hidden = true; }

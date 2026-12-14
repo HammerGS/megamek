@@ -61,11 +61,11 @@ final class VulkanFieldOfView implements AutoCloseable {
         return true;
     }
 
-    void draw(VkCommandBuffer cmd, BoardCamera board, VulkanCamera camera) {
+    void draw(VkCommandBuffer cmd, VulkanTarget scene, BoardCamera board, VulkanCamera camera) {
         // Invert the projection that wrote D32, including its native reversed near/far mapping in free flight.
         System.arraycopy(inverse.set(camera.camera).inv().val, 0, parameters, 0, 16);
         parameters[22] = GpuFieldOfView.edge(board.camera);
-        composite.draw(cmd, target, parameters, mask, revision);
+        composite.draw(cmd, scene, parameters, mask, revision);
     }
 
     @Override

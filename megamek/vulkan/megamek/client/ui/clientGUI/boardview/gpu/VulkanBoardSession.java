@@ -12,8 +12,10 @@ import org.megamek.render.vulkan.*;
 
 /** One render thread keeps the device, window and frame slots through any number of scene installations. */
 record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarget target, VulkanBoardRenderer board,
-      VulkanUnits units, VulkanWindow window, VulkanSwapchain chain, VulkanInput input, VulkanBoardUi ui)
+      VulkanUnits units, VulkanWindow window, VulkanSwapchain chain, VulkanInput input, VulkanBoardUi ui, Filters filters)
       implements BiConsumer<VkCommandBuffer, VulkanTarget> {
+    record Filters(VulkanSmaa smaa, VulkanFsr fsr) { }
+
     @FunctionalInterface
     interface Frames {
         /** Return true to retire this revision and prepare the next one. */
@@ -34,6 +36,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               var target = new VulkanTarget(gpu, width, height, mode);
               var background = new VulkanBackdrop();
               var smaa = new VulkanSmaa(gpu, cache.handle());
+              var fsr = new VulkanFsr(gpu, cache.handle());
               var volumes = new VulkanVolumes(gpu, cache.handle(), target,
                     shader("ground-weather.vert"), shader("ground-weather.frag"), shader("depth-focus"));
               var clouds = new VulkanCloudField(gpu, cache.handle(), volumes, shader("cloud-field"), BoardClouds.SIZE);
@@ -45,8 +48,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               var chain = window == null ? null : new VulkanSwapchain(gpu);
               var input = window == null ? null : new VulkanInput(window, camera)) {
             if (chain != null) { chain.vsync(GpuBoardWindow.DEFAULT_VSYNC); }
-            var host = new Host(gpu, cache, commands, target, window, chain, input, camera, ui, background, smaa,
-                  new VulkanWeather(volumes, clouds, precipitation), combat, damage, horizons);
+            var host = new Host(gpu, cache, commands, target, window, chain, input, camera, ui, background,
+                  new Filters(smaa, fsr), new VulkanWeather(volumes, clouds, precipitation), combat, damage, horizons);
             var empty = host.empty();
             while (host.install(prepare.load(empty), wireframe, offsets, gameplay, frames)) {
                 ui.clear();
@@ -97,17 +100,18 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
 
     private record Host(VulkanDevice gpu, VulkanPipelineCache cache, VulkanCommands commands, VulkanTarget target,
           VulkanWindow window, VulkanSwapchain chain, VulkanInput input, BoardCamera camera, VulkanBoardUi ui,
-          VulkanBackdrop background, VulkanSmaa smaa, VulkanWeather weather, VulkanCombat combat, VulkanDamage damage,
+          VulkanBackdrop background, Filters filters, VulkanWeather weather, VulkanCombat combat, VulkanDamage damage,
           Horizons horizons) {
         VulkanBoardSession empty() {
-            return new VulkanBoardSession(gpu, commands, target, null, null, window, chain, input, ui);
+            return new VulkanBoardSession(gpu, commands, target, null, null, window, chain, input, ui, filters);
         }
 
         boolean install(VulkanScene.Revision revision, boolean wireframe, boolean offsets, UnitDisplayMode gameplay,
               Frames frames) throws IOException {
             // Prior submissions retired in the previous install's finally block. Keep the copies across wet reloads.
             boolean refractive = revision != null && revision.water() != null && revision.water().field() != null;
-            if (!refractive) { target.releaseSnapshot(); }
+            var sceneTarget = filters.fsr().scene(target);
+            if (!refractive) { sceneTarget.releaseSnapshot(); }
             if (revision == null) {
                 horizons.close();
                 combat.clearTerrain();
@@ -149,7 +153,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         : new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
                               shader("impostor.vert"), shader("impostor.frag"), false);
                   var water = refractive ? new VulkanMeshPass(gpu, cache.handle(), target.renderPass(),
-                        materials, vertex, shader("water.frag"), false, target.snapshotLayout()) : null;
+                        materials, vertex, shader("water.frag"), false, sceneTarget.snapshotLayout()) : null;
                   var spray = revision.spray() == null ? null : new VulkanSprayPass(gpu, cache.handle(), target,
                         materials, revision.spray().launches(), shader("spray.vert"), shader("spray.frag"));
                   var glass = revision.glassDraws() == 0 ? null : VulkanMeshPass.translucent(gpu, cache.handle(),
@@ -169,7 +173,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, visibility, mesh, shadow,
                         depth, impostors, volcanic, magma, waves, water, spray, glass, edges, tokens, unitDepth, ghost,
                         units, cover,
-                        background, smaa, weather, effects ? combat : null, damage, offsets)) {
+                        background, filters, weather, effects ? combat : null, damage, offsets)) {
                 units.outlines = outlines;
                 units.wake = wake;
                 // Drop the CPU mesh, masks and direct mip buffers before the event loop. The renderer retains picking.
@@ -184,7 +188,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                       eye, movement, camera.collisionRadius());
                 try {
                     camera.terrainChanged(scene);
-                    return frames.run(new VulkanBoardSession(gpu, commands, target, board, units, window, chain, input, ui));
+                    return frames.run(new VulkanBoardSession(gpu, commands, target, board, units,
+                          window, chain, input, ui, filters));
                 } finally {
                     camera.terrainHit = previousPicker;
                     camera.flightCollision = previousCollision;
@@ -222,6 +227,25 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
         if (chain != null) { chain.await(); }
         commands.await();
         units.replace(gpu, commands, scene);
+    }
+
+    VulkanTarget sceneTarget() { return filters.fsr().scene(target); }
+
+    /** Render the board at the requested size. Keep the camera, picking, overlays and HUD in window pixels. */
+    void resolution(float fraction) throws IOException {
+        var fsr = filters.fsr();
+        int width = GpuAtmosphere.scaled(target.width(), fraction);
+        int height = GpuAtmosphere.scaled(target.height(), fraction);
+        if (fsr.matches(target, width, height)) { return; }
+        if (!fsr.ready()) {
+            fsr.prepare(target, shader("fov.vert"), shader("fsr-easu.frag"),
+                  shader(target.hasIds() ? "fsr-rcas-ids.frag" : "fsr-rcas.frag"));
+        }
+        if (chain != null) { chain.await(); }
+        commands.await();
+        filters.smaa().releaseTargets();
+        if (sceneTarget() == target) { target.releaseSnapshot(); }
+        fsr.resize(target, width, height);
     }
 
     boolean poll() { return window.poll(target, chain); }

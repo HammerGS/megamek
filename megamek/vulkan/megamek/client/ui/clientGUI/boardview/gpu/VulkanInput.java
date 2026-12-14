@@ -397,7 +397,9 @@ final class VulkanInput implements AutoCloseable {
         logicalScale = viewport.uiScale(preference);
         if (scale != sx * logicalScale || camera.camera.viewportWidth != viewport.pixelWidth()
               || camera.camera.viewportHeight != viewport.pixelHeight()) {
-            if (minimap || waypoint != null) { cancelPointer(); }
+            // A queued release still belongs to the old projection. Leave ordinary HUD drags with the stage.
+            if (button != -1 && (!widget || minimap)) { cancelPointer(); }
+            else { discardClick(); }
             scale = sx * logicalScale;
             camera.resize(viewport.pixelWidth(), viewport.pixelHeight(), scene, scale);
         }
