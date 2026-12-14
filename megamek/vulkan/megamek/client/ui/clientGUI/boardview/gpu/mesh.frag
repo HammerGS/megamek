@@ -1006,7 +1006,14 @@ void main() {
     }
 #endif
 #ifdef CRYSTAL_PASS
-    if (ruby()) { N = crystalPolish(N, face, min(length(wx), length(wy))); }
+    bool traceRuby = ruby();
+    if (traceRuby) {
+        vec2 pixel = vec2(length(wx), length(wy));
+        float gap;
+        N = crystalPolish(N, face, min(pixel.x, pixel.y), gap);
+        // Keep silhouette samples and helper quads. A closed prism hides the rest of its far side.
+        traceRuby = dot(direction, V) > 0.0 || gap <= max(pixel.x, pixel.y);
+    }
 #endif
     N = shadingNormal(N, face, V);
     float variance = specularVariance(N);
@@ -1086,7 +1093,7 @@ void main() {
 #endif
     vec3 linear = boardSurface(base.rgb, N, face, V, rough, metal, orm.r, film) + emission;
 #ifdef CRYSTAL_PASS
-    if (ruby()) { linear += .4 * crystalTransport(base.rgb, face, V, rough); }
+    if (traceRuby) { linear += .4 * crystalTransport(base.rgb, face, V, rough); }
 #endif
 #endif
     outColor = vec4(toDisplay(exposed(linear)), 1.0);

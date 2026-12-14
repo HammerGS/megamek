@@ -17,21 +17,24 @@ vec3 rubyIncident(vec3 position, vec3 ray, float roughness) {
 
 // The crystal is faceted. Reflect a narrow polished bevel at a real edge, including edges within a triangle.
 // Filter in world units so the bevel fades into its footprint at distance.
-vec3 crystalPolish(vec3 normal, vec3 face, float pixel) {
+vec3 crystalPolish(vec3 normal, vec3 face, float pixel, out float gap) {
+    gap = 0.0;
     float radius = .095 * u_boardScale.z;
     if (pixel > radius * 10.0) { return normal; }
     mat3 frame = transpose(crystalVolume());
     int count = (int(surface.y) & 31) + 1;
-    float gap = radius + pixel;
+    gap = radius + pixel;
     vec3 adjacent = face;
     for (int i = 0; i < count; i++) {
         vec4 plane = rubyPlane(i);
         vec3 outer = frame * plane.xyz;
-        vec3 tangent = outer - face * dot(face, outer);
-        float width = length(tangent);
-        if (width < .03 * length(outer)) { continue; }
-        float d = max(0.0, plane.w - dot(plane.xyz, crystalLocal)) / width;
-        if (d < gap) { gap = d; adjacent = outer; }
+        float cosine = dot(face, outer);
+        float squared = dot(outer, outer);
+        float width2 = squared - cosine * cosine;
+        float d = max(0.0, plane.w - dot(plane.xyz, crystalLocal)) * inversesqrt(max(width2, 1e-20));
+        bool closer = width2 > .0009 * squared && d < gap;
+        adjacent = closer ? outer : adjacent;
+        gap = closer ? d : gap;
     }
     float share = radius / (radius + pixel);
     share *= 1.0 - smoothstep(0.0, radius + pixel, gap);
@@ -49,7 +52,8 @@ vec3 rubyInclusions(vec3 pigment, vec3 local, vec3 worldPoint, vec3 inward, floa
     for (int i = 0; i < count; i++) {
         vec4 plane = rubyPlane(i);
         float along = dot(plane.xyz, ray);
-        if (along > 1e-6) { toSun = min(toSun, (plane.w - dot(local, plane.xyz)) / along); }
+        float distance = (plane.w - dot(local, plane.xyz)) / max(1e-6, along);
+        toSun = min(toSun, along > 1e-6 ? distance : 1e20);
     }
     if (toSun > 1e19) { return vec3(0.0); }
     toSun = max(0.0, toSun);

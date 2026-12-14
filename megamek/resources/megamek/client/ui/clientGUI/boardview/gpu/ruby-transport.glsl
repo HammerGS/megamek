@@ -14,9 +14,10 @@ vec3 rubyTransport(vec3 pigment, vec3 normal, vec3 view, float roughness,
         for (int face = 0; face < facets; face++) {
             vec4 plane = rubyPlane(face);
             float along = dot(plane.xyz, ray);
-            if (along <= 1e-6) continue;
-            float distance = (plane.w - dot(plane.xyz, position)) / along;
-            if (distance > 1e-4 && distance < nearest) { nearest = distance; exitNormal = plane.xyz; }
+            float distance = (plane.w - dot(plane.xyz, position)) / max(1e-6, along);
+            bool closer = along > 1e-6 && distance > 1e-4 && distance < nearest;
+            exitNormal = closer ? plane.xyz : exitNormal;
+            nearest = closer ? distance : nearest;
         }
         if (nearest > 1e19) break;
 #ifdef CRYSTAL_PASS
