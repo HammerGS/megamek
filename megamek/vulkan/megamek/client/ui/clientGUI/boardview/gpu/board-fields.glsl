@@ -137,7 +137,12 @@ vec2 soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float sa
         if (visible > 0.0) {
             vec2 drift = wetlandDrift(u_waterDrift, u_levelClock);
             vec2 detail = textureGrad(u_detail, vec3(worldMetres.xy * .20 - drift, 0.0), dx.xy * .20, dy.xy * .20).rg - .5;
-            ripple = wetlandRipple(worldMetres.xy, wet.bare, max(CALM_BREEZE, u_wind.z), u_levelClock, detail) * visible;
+            ripple = wetlandRipple(worldMetres.xy, wet.bare, max(CALM_BREEZE, u_wind.z), u_levelClock, detail);
+            if (u_wetness > 0.0) {
+                float ringDetail = rainRippleDetail(dx.xy * .03, dy.xy * .03);
+                ripple += rainRippleField(worldMetres.xy * .03, ringDetail).xy * .035;
+            }
+            ripple *= visible;
         }
         N = normalize(mix(N, normalize(vec3(-ripple, 1.0)), wet.pool));
     }

@@ -168,6 +168,7 @@ void main() {
         float froth = 1.0;
         float aerated = 0.0;
         float crest = 0.0;
+        float rainCrest = 0.0;
         if (fall) {
             // Crest speed 1.5 m/s. Flight time stretches the ribbons towards the foot of the fall.
             float fallen = sheet.y;
@@ -248,7 +249,11 @@ void main() {
             float channel = running * smoothstep(.0, .055, shore);
             large += river.rapid.rg * (.61 * running);
             slope += riverSlope(river, small.rg, running, descent, channel, agitation, detail, u_waterWind.z);
-            if (u_wetness > 0.0) { slope += rainRippleField(p, detail).xy; }
+            if (u_wetness > 0.0) {
+                vec3 rings = rainRippleField(p, detail);
+                slope += rings.xy;
+                rainCrest = rings.z;
+            }
             vec3 broadNormal = normalize(N - vec3(large, 0.0));
             N = normalize(mix(N, vec3(0.0, 0.0, 1.0), .62 * descent * river.milk) - vec3(slope * edge, 0.0));
             light += sun * (.8 * (max(dot(broadNormal, L), 0.0) - max(L.z, 0.0)));
@@ -321,6 +326,8 @@ void main() {
             float behind = max(dot(normalize(-V.xy + 1e-5), normalize(L.xy + 1e-5)), 0.0);
             body += waterShallows(palette) * (sun * (.15 + .85 * behind * behind) * .6 + light * .25)
                   * crest * max(opacity, .35);
+            // From directly above, alternating crests and troughs remain visible even with little reflection.
+            body *= 1.0 + clamp(rainCrest, -1.0, 1.0) * .35;
             body = mix(body, white * .85, aerated);
             opacity = mix(opacity, .85, aerated);
             // The refraction snapshot also contains rocks and objects with no bank profile.
