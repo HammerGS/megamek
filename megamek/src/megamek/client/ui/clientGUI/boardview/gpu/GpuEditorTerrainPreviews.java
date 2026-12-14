@@ -99,14 +99,14 @@ final class GpuEditorTerrainPreviews implements Disposable {
      * decoded models and textures, so a first sample never decodes them again on the render thread; without a board
      * renderer they wait, and a new one (an asset reload) replaces the sample renderer.
      */
-    void update(GpuTerrain board) { update(board, null); }
+    void update(GpuTerrain board) { update(board, null, Map.of()); }
 
-    void update(GpuTerrain board, GpuEditorPreviews renderer) {
-        if (renderer != null) { updateSamples(null, renderer); }
-        else if (board != null) { GpuGlsl.offscreen(() -> updateSamples(board, null)); }
+    void update(GpuTerrain board, GpuEditorPreviews renderer, Map<Image, String> drawing) {
+        if (renderer != null) { updateSamples(null, renderer, drawing); }
+        else if (board != null) { GpuGlsl.offscreen(() -> updateSamples(board, null, drawing)); }
     }
 
-    private void updateSamples(GpuTerrain board, GpuEditorPreviews renderer) {
+    private void updateSamples(GpuTerrain board, GpuEditorPreviews renderer, Map<Image, String> drawing) {
         use(board);
         cache.values().forEach(value -> value.targets().removeIf(image -> image.getStage() == null));
         queue.values().forEach(targets -> targets.removeIf(image -> image.getStage() == null));
@@ -116,7 +116,7 @@ final class GpuEditorTerrainPreviews implements Disposable {
                 var targets = queue.get(current);
                 if (targets.isEmpty()) { pixels.cancel(false); }
                 else {
-                    var texture = GpuEditorPreviews.texture(pixels.get(), WIDTH, HEIGHT);
+                    var texture = renderer.texture(drawing.get(targets.getFirst()), pixels.get(), WIDTH, HEIGHT);
                     keep(new Cached(null, new TextureRegionDrawable(texture), targets));
                 }
                 queue.remove(current);

@@ -82,7 +82,7 @@ final class GpuEditorModelPreviews implements Disposable {
     int pending() { return queue.size() + (current == null ? 0 : 1); }
 
     /** Retire off-page cards before admitting more work to the shared preview queue. */
-    void update(GpuEditorPreviews renderer) {
+    void update(GpuEditorPreviews renderer, Map<Image, String> drawing) {
         cards.entrySet().removeIf(entry -> {
             if (entry.getKey().getStage() != null) { return false; }
             entry.getValue().dispose();
@@ -95,7 +95,7 @@ final class GpuEditorModelPreviews implements Disposable {
         }
         if (pixels != null && pixels.isDone()) {
             try {
-                var texture = GpuEditorPreviews.texture(pixels.get(), WIDTH, HEIGHT);
+                var texture = renderer.texture(drawing.get(current.target()), pixels.get(), WIDTH, HEIGHT);
                 cards.put(current.target(), texture);
                 current.target().setDrawable(new TextureRegionDrawable(texture));
                 current.target().setUserObject("Ready");

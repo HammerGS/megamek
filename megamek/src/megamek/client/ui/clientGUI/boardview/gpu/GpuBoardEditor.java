@@ -772,14 +772,15 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
                 models.update(switches);
                 junctions.update(switches);
             } else if (renderer != null) {
-                models.update(renderer);
-                junctions.update(renderer);
+                models.update(renderer, drawing);
+                junctions.update(renderer, drawing);
             }
-            samples.update(terrain.get(), renderer);
+            samples.update(terrain.get(), renderer, drawing);
             // A card drawn now leaves its picture for the next time it shows.
             drawing.entrySet().removeIf(card -> {
                 Image image = card.getKey();
                 if (!"Ready".equals(image.getUserObject())) { return image.getStage() == null; }
+                if (renderer != null) { return true; }
                 var drawn = models.drawn(image) != null ? models.drawn(image) : samples.drawn(image);
                 if (drawn != null) { GpuEditorThumbnail.cache(card.getValue(), drawn); }
                 return true;
@@ -1223,7 +1224,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         if (picture != null) { thumbnail(picture, image); }
         else {
             live.run();
-            if (terrain.get() != null) { drawing.put(image, id); }
+            drawing.put(image, id);
         }
     }
 

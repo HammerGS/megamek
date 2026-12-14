@@ -20,7 +20,7 @@ import org.megamek.render.vulkan.*;
 /** The window keeps its text cache and pipeline across scene changes and swaps of the framebuffer. */
 final class VulkanBoardUi implements AutoCloseable {
     private final VulkanDevice gpu;
-    private final long cache;
+    private final VulkanPipelineCache cache;
     private final VulkanTarget target;
     private final VulkanWindow window;
     private VulkanHudRenderer renderer;
@@ -49,7 +49,7 @@ final class VulkanBoardUi implements AutoCloseable {
     private int width, height;
     private float scale;
 
-    VulkanBoardUi(VulkanDevice gpu, long cache, VulkanTarget target, VulkanWindow window, BoardCamera camera,
+    VulkanBoardUi(VulkanDevice gpu, VulkanPipelineCache cache, VulkanTarget target, VulkanWindow window, BoardCamera camera,
           UnitDisplayMode gameplay) {
         this.window = window;
         this.gpu = gpu;
@@ -133,7 +133,7 @@ final class VulkanBoardUi implements AutoCloseable {
     private void initialize() throws IOException {
         if (batch != null) { return; }
         atlas = new GlyphAtlas(face("Noto Symbols 2/NotoSansSymbols2-Regular.ttf"), face("Bitter/Bitter-Bold.ttf"));
-        batch = new VulkanUi(gpu, cache, target, atlas);
+        batch = new VulkanUi(gpu, cache.handle(), target, atlas);
         projected = batch.addLayer();
         annotations = new VulkanTacticalLabels(batch.addLayer());
         path = new VulkanMovePath(batch.addLayer());
@@ -142,7 +142,7 @@ final class VulkanBoardUi implements AutoCloseable {
     }
 
     private VulkanHudRenderer renderer() throws IOException {
-        if (renderer == null) { renderer = new VulkanHudRenderer(gpu, cache, target, window); }
+        if (renderer == null) { renderer = new VulkanHudRenderer(gpu, cache.handle(), target, window); }
         return renderer;
     }
 
@@ -242,12 +242,12 @@ final class VulkanBoardUi implements AutoCloseable {
 
     /** One depth-tested world batch survives board replacements. The installed unit renderer borrows it. */
     VulkanShapes bands() throws IOException {
-        if (bands == null) { bands = VulkanShapes.triangles(gpu, cache, target); }
+        if (bands == null) { bands = VulkanShapes.triangles(gpu, cache.handle(), target); }
         return bands;
     }
 
     void prepareOutline() throws IOException {
-        if (outline == null) { outline = new VulkanShapes(gpu, cache, target); }
+        if (outline == null) { outline = new VulkanShapes(gpu, cache.handle(), target); }
     }
 
     void hover(VulkanBoardRenderer board, GpuBoardClicks.Pick pick) {

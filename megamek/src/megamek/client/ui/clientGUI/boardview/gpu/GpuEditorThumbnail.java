@@ -2,6 +2,9 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -77,6 +80,25 @@ record GpuEditorThumbnail(String id, String asset) {
     static void cache(String id, FrameBuffer drawn) {
         try { write(drawn, file(cache(), id)); }
         catch (RuntimeException failure) { LOGGER.warn(failure, "No kept editor picture of {}", id); }
+    }
+
+    /** Vulkan readbacks already run top to bottom. Publish only complete PNGs to the palette. */
+    static void cache(String id, byte[] rgba, int width, int height) {
+        var file = file(cache(), id).toPath();
+        try {
+            Files.createDirectories(file.getParent());
+            var temporary = Files.createTempFile(file.getParent(), "card-", ".tmp");
+            try {
+                var image = new Pixmap(width, height, Pixmap.Format.RGBA8888);
+                try {
+                    image.getPixels().put(rgba).flip();
+                    PixmapIO.writePNG(new FileHandle(temporary.toFile()), image, Deflater.BEST_SPEED, false);
+                } finally { image.dispose(); }
+                Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+            } finally { Files.deleteIfExists(temporary); }
+        } catch (IOException | RuntimeException failure) {
+            LOGGER.warn(failure, "No kept editor picture of {}", id);
+        }
     }
 
     /** Forgets the kept pictures: what they show may have changed. */

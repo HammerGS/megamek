@@ -13,12 +13,15 @@ interface GpuEditorPreviews extends Disposable {
     Future<byte[]> terrain(Supplier<BoardScene> scene, boolean theme);
     Future<byte[]> model(String asset, int sides, int tracks, boolean top);
 
-    static Texture texture(byte[] rgba, int width, int height) {
+    void cache(String id, byte[] rgba, int width, int height);
+
+    default Texture texture(String id, byte[] rgba, int width, int height) {
         var image = new Pixmap(width, height, Pixmap.Format.RGBA8888);
         try {
             image.getPixels().put(rgba).flip();
             var texture = new Texture(image);
             texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+            if (id != null) { cache(id, rgba, width, height); }
             return texture;
         } finally { image.dispose(); }
     }

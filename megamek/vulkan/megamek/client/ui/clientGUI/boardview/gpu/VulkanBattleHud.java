@@ -12,6 +12,7 @@ import com.badlogic.gdx.scenes.scene2d.Stage;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.common.board.Coords;
 import org.megamek.render.vulkan.VulkanDevice;
+import org.megamek.render.vulkan.VulkanPipelineCache;
 import org.megamek.render.vulkan.VulkanTarget;
 
 /** One instance of the client HUD, with Scene2D drawing directly into the Vulkan UI pass. */
@@ -41,7 +42,7 @@ final class VulkanBattleHud implements AutoCloseable {
     private float scale;
     private int width, height;
 
-    VulkanBattleHud(VulkanDevice gpu, long cache, VulkanTarget target, VulkanHudRenderer renderer, BoardCamera camera,
+    VulkanBattleHud(VulkanDevice gpu, VulkanPipelineCache cache, VulkanTarget target, VulkanHudRenderer renderer, BoardCamera camera,
           BoardSource source, GpuPlaybackHistory history) throws IOException {
         this.target = target;
         this.camera = camera;
@@ -49,7 +50,7 @@ final class VulkanBattleHud implements AutoCloseable {
         game = source instanceof GpuBoardSource client ? client : null;
         cues = game == null ? null : new GpuBattleCues(history);
         keys = new GpuBoardKeys(camera);
-        fieldOfView = game == null ? null : new VulkanFieldOfView(gpu, cache, target);
+        fieldOfView = game == null ? null : new VulkanFieldOfView(gpu, cache.handle(), target);
         this.renderer = renderer;
         batch = renderer.batch;
         services = renderer.services;
@@ -60,7 +61,7 @@ final class VulkanBattleHud implements AutoCloseable {
             hud = game == null ? null : new GpuHud(game, skin, batch, camera, tuning, history);
             ui = hud != null ? hud : new GpuMapHud(source, skin, batch, camera, tuning, history, () -> null);
             if (source.isEditor() && ui instanceof GpuMapHud map) {
-                map.previews(new VulkanEditorPreviews(gpu.name()));
+                map.previews(new VulkanEditorPreviews(gpu, cache));
             }
         } catch (RuntimeException | Error failure) {
             if (fieldOfView != null) { fieldOfView.close(); }

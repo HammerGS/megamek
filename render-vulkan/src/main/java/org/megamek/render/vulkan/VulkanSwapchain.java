@@ -233,7 +233,7 @@ public final class VulkanSwapchain implements AutoCloseable {
                 info.pNext(VkSwapchainPresentFenceInfoEXT.calloc(stack).sType$Default()
                       .pFences(stack.longs(fences[slot])));
             }
-            status = vkQueuePresentKHR(gpu.queue(), info);
+            synchronized (gpu.queue()) { status = vkQueuePresentKHR(gpu.queue(), info); }
             // Out-of-date and surface-lost results still enqueue the semaphore wait.
             presenting[slot] = fences[slot] != 0 && (status == VK_SUCCESS || status == VK_SUBOPTIMAL_KHR
                   || status == VK_ERROR_OUT_OF_DATE_KHR || status == VK_ERROR_SURFACE_LOST_KHR);
@@ -296,7 +296,9 @@ public final class VulkanSwapchain implements AutoCloseable {
         if (swapchain == 0) { return; }
         await();
         // Without maintenance1 there is no direct presentation completion fence. Only on teardown or resize.
-        if (!gpu.presentFences()) { check(vkQueueWaitIdle(gpu.queue()), "Drain presentation queue"); }
+        if (!gpu.presentFences()) {
+            synchronized (gpu.queue()) { check(vkQueueWaitIdle(gpu.queue()), "Drain presentation queue"); }
+        }
     }
 
     private void destroyChain() {
