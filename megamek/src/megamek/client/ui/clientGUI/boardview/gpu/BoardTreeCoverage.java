@@ -57,6 +57,11 @@ final class BoardTreeCoverage {
     /** Rigid colonies retain their independent collision-safe packing budget. */
     static int colonyLimit(int density) { return density >= 3 ? 36 : density == 2 ? 20 : 8; }
 
+    static boolean broadleaf(String asset) {
+        return asset.startsWith("vegetation/birch") || asset.startsWith("vegetation/willow")
+              || asset.startsWith("vegetation/tree") && !bare(asset);
+    }
+
     static boolean bare(String asset) { return asset.startsWith("vegetation/tree-dead"); }
     static int bareLimit(int density) { return Math.clamp(density, 1, 3) * 2; }
 

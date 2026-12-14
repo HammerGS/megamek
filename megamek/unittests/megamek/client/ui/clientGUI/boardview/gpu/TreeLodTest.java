@@ -58,6 +58,27 @@ class TreeLodTest {
     }
 
     @Test
+    void broadleafCrownsUseSimplerSpraysWithoutMovingTheDistantSwitches() {
+        for (String name : new String[] { "tree", "tree-broad-snow", "tree-volcano-spire", "birch", "willow-arching" }) {
+            var thresholds = TreeLod.pixels("vegetation/" + name);
+            assertEquals(0, TreeLod.level(thresholds, 177, 1));
+            assertEquals(1, TreeLod.level(thresholds, 160, 1));
+            assertEquals(0, TreeLod.level(thresholds, 160, 0));
+            assertEquals(1, TreeLod.level(thresholds, 143, 0));
+            assertEquals(2, TreeLod.level(thresholds, 43, 1));
+            assertEquals(1, TreeLod.level(thresholds, 53, 2));
+            assertEquals(2, TreeLod.level(thresholds, 22, 2));
+            assertEquals(3, TreeLod.level(thresholds, 21, 2));
+            assertEquals(2, TreeLod.level(thresholds, 27, 3));
+        }
+        for (String name : new String[] { "pine", "pine-tall-snow", "tree-dead", "palm", "cactus" }) {
+            var thresholds = TreeLod.pixels("vegetation/" + name);
+            assertEquals(0, TreeLod.level(thresholds, 90, 1));
+            assertEquals(1, TreeLod.level(thresholds, 60, 2));
+        }
+    }
+
+    @Test
     void buildingsAndEffectsKeepThreeLevels() {
         assertEquals(1, TreeLod.level(TreeLod.PROPS, 50, 0));
         assertEquals(2, TreeLod.level(TreeLod.PROPS, 10, 0));

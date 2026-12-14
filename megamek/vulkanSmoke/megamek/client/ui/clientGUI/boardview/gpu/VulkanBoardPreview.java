@@ -962,7 +962,10 @@ public final class VulkanBoardPreview {
                     t.coords().getY() - scene.height() / 2.0))).orElseThrow();
         camera.center(BoardGeometry.center(focus.coords(), focus.groundLevel()));
         var transition = new KitTransition(WIDTH, HEIGHT);
+        boolean broadleaf = focus.features().stream().anyMatch(f -> f.kind() == BoardScene.FeatureKind.TREE
+              && BoardTreeCoverage.broadleaf(f.asset()) && !f.authoredPlacement() && f.decoration() == null);
         int[] widths = industrial ? new int[] { 320, 255, 95, 65, 30, 20, 19, 14 }
+              : broadleaf ? new int[] { 288, 150, 104, 54, 48, 25, 40, 21 }
               : new int[] { 160, 95, 96, 55, 48, 25, 40, 21 };
         boolean drewImpostors = false;
         for (int index = 0; index < widths.length; index++) {

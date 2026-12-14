@@ -124,7 +124,7 @@ class GpuTreeInstancesTest {
 
     @Test
     void denseStandsMatchIndividualTreeLevelsThroughZoomReversals() {
-        for (String species : new String[] { "tree", "scatter/bush" }) {
+        for (String species : new String[] { "vegetation/pine", "vegetation/tree", "scatter/bush" }) {
             var stand = new GpuTreeInstances.Stand(16);
             float[] record = new float[16];
             int[] levels = new int[128];

@@ -557,8 +557,7 @@ final class BoardFeatures {
     }
 
     private static float treeCrown(String tree, float height) {
-        if (tree.startsWith("vegetation/birch") || tree.startsWith("vegetation/willow")
-              || tree.startsWith("vegetation/tree") && !tree.startsWith("vegetation/tree-dead")) {
+        if (BoardTreeCoverage.broadleaf(tree)) {
             return .9f * (height >= 3 ? 1.2f : 1);
         }
         return 1.7f;
@@ -569,8 +568,7 @@ final class BoardFeatures {
 
     /** Choose a form within the already selected family; never filter the list that determines regional stands. */
     static String canopyVariant(String selected, int density, int placed, long seed) {
-        if (!(selected.startsWith("vegetation/tree") && !BoardTreeCoverage.bare(selected)
-              || selected.startsWith("vegetation/birch") || selected.startsWith("vegetation/willow")
+        if (!(BoardTreeCoverage.broadleaf(selected)
               || selected.startsWith("vegetation/pine") || selected.startsWith("vegetation/palm"))) { return selected; }
         boolean palm = selected.startsWith("vegetation/palm");
         boolean snow = selected.endsWith("-snow");
