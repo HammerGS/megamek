@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -172,6 +173,94 @@ class BoardFlowTest {
                   new Coords[] { new Coords(14, 12), new Coords(14, 11) })) {
                 assertTrue(scene.tile(reach[0]).elevation() > scene.tile(reach[1]).elevation());
                 assertDownstream(currents.get(reach[0]), reach[0], reach[1]);
+            }
+        }
+    }
+
+    @Test
+    void bothLiquidsCrossTheWideDomeVentJunctionAndFeedBothArms() {
+        BoardScene scene = BoardScenes.scene(new File("data/boards/Map Pack Volcanic/16x17 Dome Vent 1.board"));
+        assertJunctionFlow(scene, true, .025f);
+        assertJunctionFlow(BoardWaterfallTest.withWater(scene), false, .1f);
+    }
+
+    private static void assertJunctionFlow(BoardScene scene, boolean molten, float speed) {
+        var currents = BoardFlow.calculate(scene);
+        var field = new GpuWaterShader.Pools(scene, currents, Map.of(), molten);
+        // Both sides of the fork used to stop completely in the level-3 basin.
+        for (List<Coords> path : List.of(
+              List.of(new Coords(12, 10), new Coords(12, 9), new Coords(11, 9), new Coords(10, 9)),
+              List.of(new Coords(13, 9), new Coords(13, 8), new Coords(14, 8), new Coords(15, 7)))) {
+            for (int i = 1; i < path.size(); i++) {
+                Coords from = path.get(i - 1), to = path.get(i);
+                Vector2 heading = direction(from, to);
+                var a = BoardGeometry.center(from, scene.tile(from).elevation());
+                var b = BoardGeometry.center(to, scene.tile(to).elevation());
+                var values = new float[4];
+                var previous = new Vector2();
+                // A shallow feeder tapers across one metre at the foot of its drop. Sample every 5 cm
+                // to distinguish that smooth deceleration from a step at a section boundary.
+                int intervals = molten ? 32 : 512;
+                for (int step = 0; step <= intervals; step++) {
+                    var at = a.cpy().lerp(b, step / (float) intervals);
+                    field.sample(at.x, at.y, values);
+                    var current = new Vector2(values[1], values[2]);
+                    assertTrue(current.dot(heading) > .2f * speed, "Stalled branch at " + from + " toward " + to);
+                    if (step > 0) {
+                        assertTrue(previous.dst(current) < .16f * speed,
+                              "Abrupt current change at " + from + " toward " + to);
+                    }
+                    previous = current;
+                }
+            }
+        }
+    }
+
+    @Test
+    void aLavaParcelCanTraceAcrossTheJunctionFromEitherChunk() {
+        BoardScene scene = BoardScenes.scene(new File("data/boards/Map Pack Volcanic/16x17 Dome Vent 1.board"));
+        var currents = BoardFlow.calculate(scene);
+        Coords upper = new Coords(12, 9), lower = new Coords(12, 10);
+        var a = GpuWaterShader.Field.prepare(scene, currents,
+              Map.of(upper, new BoardSurface(scene, scene.tile(upper))), true);
+        var b = GpuWaterShader.Field.prepare(scene, currents,
+              Map.of(lower, new BoardSurface(scene, scene.tile(lower))), true);
+        // Trace at the common edge, including the far taps needed by bilinear interpolation.
+        float x = BoardGeometry.centerX(upper), y = (BoardGeometry.centerY(upper) + BoardGeometry.centerY(lower)) / 2;
+        float reach = BoardRelief.metres(10.51f);
+        for (int row = (int) Math.floor((y - reach) / a.spacing() - .5f);
+              row <= Math.ceil((y + reach) / a.spacing() - .5f); row++) {
+            for (int col = (int) Math.floor(x / a.spacing()) - 4; col <= Math.floor(x / a.spacing()) + 4; col++) {
+                int first = fieldIndex(a, col, row), second = fieldIndex(b, col, row);
+                assertTrue(Arrays.equals(a.pixels(), first, first + 4, b.pixels(), second, second + 4),
+                      "The sampled river must continue identically on either side of the edge");
+            }
+        }
+    }
+
+    private static int fieldIndex(GpuWaterShader.Field.Prepared field, int col, int row) {
+        int x = col - field.firstX(), y = row - field.firstY();
+        assertTrue(x >= 0 && x < field.width() && y >= 0 && y < field.height(), "Trace left the current field");
+        return 4 * (y * field.width() + x);
+    }
+
+    @Test
+    void bothLiquidsSlowAsTheChannelWidensAndGatherSpeedWhenItNarrows() {
+        Map<Coords, Integer> levels = new HashMap<>();
+        for (int y = 1; y <= 13; y++) { levels.put(new Coords(5, y), y == 1 ? 2 : y == 13 ? 0 : 1); }
+        for (int x : List.of(4, 6)) {
+            for (int y = 5; y <= 10; y++) { levels.put(new Coords(x, y), 1); }
+        }
+        Map<Coords, BoardLiquid> lava = new HashMap<>();
+        levels.keySet().forEach(at -> lava.put(at, new BoardLiquid(BoardLiquid.Kind.MAGMA, "", 0)));
+        var molten = scene(11, 15, levels, lava, Set.of());
+        for (var reach : List.of(molten, BoardWaterfallTest.withWater(molten))) {
+            var currents = BoardFlow.calculate(reach);
+            float middle = speed(currents.get(new Coords(5, 7)));
+            assertTrue(middle > .005f);
+            for (int y : List.of(3, 12)) {
+                assertTrue(speed(currents.get(new Coords(5, y))) > 1.15f * middle,
+                      "The same flow should travel faster in the narrow channel");
             }
         }
     }

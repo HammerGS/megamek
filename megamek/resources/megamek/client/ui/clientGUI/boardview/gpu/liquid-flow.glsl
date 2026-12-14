@@ -1,5 +1,5 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
-// Water and lava share their advection. Each phase resets only at zero weight; material layers use the same UVs.
+// Water advection. Each phase resets only at zero weight and material layers use the same UVs.
 struct LiquidFlow {
     vec2 phase;
     vec2 weight;

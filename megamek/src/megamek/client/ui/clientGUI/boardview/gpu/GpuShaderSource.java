@@ -170,7 +170,7 @@ final class GpuShaderSource {
     }
 
     static String magma(boolean flowing) {
-        return (flowing ? "#define magmaEmissionMapFlag\n" + read("liquid-flow.glsl") : "") + read("terrain-magma.glsl",
+        return (flowing ? "#define magmaEmissionMapFlag\n" : "") + read("terrain-magma.glsl",
               Map.of("MAGMA_CONDITION", flowing ? "magma-flow.glsl" : "magma-solid.glsl"));
     }
 

@@ -72,6 +72,12 @@ final class GpuMagmaShader extends Attribute {
                 }
             }
         });
+        shader.register("u_magmaCrustLayers", new BaseShader.GlobalSetter() {
+            @Override
+            public void set(BaseShader target, int id, Renderable renderable, Attributes attributes) {
+                target.set(id, CRUST_LAYERS[0], CRUST_LAYERS[1], CRUST_LAYERS[2]);
+            }
+        });
         shader.register("u_magmaEmissionScale", new BaseShader.LocalSetter() {
             @Override
             public void set(BaseShader target, int id, Renderable renderable, Attributes attributes) {

@@ -62,10 +62,9 @@ class GpuMagmaFlowSmokeTest {
                   vec4 waves = vec4(0.0);
                   if (u_magmaOceanScale > 0.0) {
                       waves = texture(u_magmaOcean, world.xy * u_magmaOceanScale);
-                      world.xy -= waves.zw * .30;
                   }
-                  Volcanic material = magmaSurface(world, u_face, u_face,
-                        magmaDrift(u_face, u_current, 1.0, waves), 1.0, waves);
+                  float shore = .4, bank;
+                  Volcanic material = magmaFlowSurface(world, u_face, u_face, u_current, waves, shore, bank);
                   // Independent channels catch a moving heat layer detached from the visible cooling skin.
                   fragColor = vec4(material.albedo.r, material.heat.x, 0.0, 1.0);
               }
@@ -79,6 +78,8 @@ class GpuMagmaFlowSmokeTest {
             shader.setUniformi("u_fullSizeColor", 2);
             float[] layers = GpuAssets.magmaLayers(true);
             shader.setUniformf("u_magmaLayers", layers[0], layers[1], layers[2], layers[3]);
+            float[] crust = GpuAssets.magmaLayers(false);
+            shader.setUniformf("u_magmaCrustLayers", crust[0], crust[1], crust[2]);
             shader.setUniformi("u_magmaOcean", 1);
             shader.setUniformf("u_magmaOceanScale", 0);
             shader.setUniformf("u_magmaCoverage", assets.coverage(GpuAssets.magmaName(true)));
@@ -110,17 +111,31 @@ class GpuMagmaFlowSmokeTest {
             shader.setUniformf("u_face", Vector3.Z);
             shader.setUniformf("u_right", Vector3.X);
             shader.setUniformf("u_up", Vector3.Y);
+            // The 12 m view resolves six different speeds in an accelerating reach. Fixed-speed layers
+            // previously locked several adjacent currents to the same screen displacement.
+            for (int pixels = 2; pixels <= 7; pixels++) {
+                float speed = pixels * 12f / SIZE / .1f;
+                shader.setUniformf("u_current", speed / 96, 0);
+                assertEquals(pixels, assertMotion(shader, quad, 1, 0, "speed ramp " + pixels, 2.1f), .6,
+                      "The crust and melt must accelerate with the local current");
+            }
             shader.setUniformf("u_current", .025f, 0);
             byte[] start = render(shader, quad, .17f);
             for (float time : new float[] { 1.17f, 2.57f, 4.17f, 8.17f, 12.17f }) {
                 assertTrue(difference(start, render(shader, quad, time)) > 3,
                       "The material must advance, not repeat a stationary short loop at " + time);
             }
-            // A short pair alone missed the one-second rocking regression. Check transport throughout several
-            // resets, and sample across phase boundaries for a flash, with the actual colour and heat textures.
+            // The old handoff moved downstream in short pairs, yet the same patches returned every 1.4 s.
+            // Compare several starting times. A longer trip should not bring the river back to its starting image.
+            double halfPeriod = 0, period = 0;
             for (int step = 0; step < 12; step++) {
-                assertMotion(shader, quad, 1, 0, "sustained river at " + step, .17f + step * 1.07f);
+                float time = .17f + step * 1.07f;
+                assertMotion(shader, quad, 1, 0, "sustained river at " + step, time);
+                byte[] before = render(shader, quad, time);
+                halfPeriod += difference(before, render(shader, quad, time + .7f));
+                period += difference(before, render(shader, quad, time + 1.4f));
             }
+            assertTrue(period > .9 * halfPeriod, "Periodic return of the river texture: " + period / halfPeriod);
             double largestJump = 0;
             for (int step = 0; step < 160; step++) {
                 float time = step * .05f;
@@ -128,7 +143,15 @@ class GpuMagmaFlowSmokeTest {
                       difference(render(shader, quad, time), render(shader, quad, time + .001f)));
             }
             System.out.println("Largest 1 ms material change across 8 seconds: " + largestJump);
-            assertTrue(largestJump < .8, "Phase resets must not flash the material: " + largestJump);
+            assertTrue(largestJump < .8, "Continuous flow must not flash the material: " + largestJump);
+
+            // Two nearby slow currents differ by less than a centimetre per second. Scaling a texture
+            // jump by local speed used to sweep many texels between them, drawing rings around still spots.
+            shader.setUniformf("u_current", .003f, 0);
+            byte[] weak = render(shader, quad, 5.6f);
+            shader.setUniformf("u_current", .0031f, 0);
+            double shear = difference(weak, render(shader, quad, 5.6f));
+            assertTrue(shear < 3, "A small change in current must preserve neighbouring features: " + shear);
             shader.setUniformf("u_current", 0, 0);
             assertArrayEquals(render(shader, quad, .17f), render(shader, quad, 12.27f),
                   "A closed pool has convection from its wave field, not an invented global current");
@@ -137,19 +160,15 @@ class GpuMagmaFlowSmokeTest {
                 byte[] previous = null;
                 for (int step = 0; step < 9; step++) {
                     float time = .17f + step;
-                    ocean.update(time, Vector3.Zero, BoardAtmosphere.STANDARD_GRAVITY);
-                    assertNotNull(ocean.texture(), "Use the real FFT in zero-current pools");
-                    maps.data().bind(0); maps.color().bind(2);
-                    ocean.texture().bind(1);
-                    shader.bind();
-                    shader.setUniformf("u_magmaOceanScale", 1f / GpuOcean.LAVA_PATCH);
-                    byte[] now = render(shader, quad, time);
+                    byte[] now = renderPool(shader, quad, ocean, maps, time);
                     if (previous != null) {
                         double change = difference(previous, now);
                         System.out.println("Zero-current pool at " + time + " mean material change: " + change);
                         assertTrue(change > 6, "Both the skin and melt must visibly circulate in a still pool");
                     }
                     assertArrayEquals(now, render(shader, quad, time), "Rendering another view cannot advance the pool");
+                    double delta = difference(now, renderPool(shader, quad, ocean, maps, time + 1f / 60));
+                    assertTrue(delta < 3, "Pool detail must move continuously over a single frame: " + delta);
                     previous = now;
                 }
             } finally { ocean.dispose(); }
@@ -157,12 +176,24 @@ class GpuMagmaFlowSmokeTest {
         } finally { shader.dispose(); quad.dispose(); assets.dispose(); }
     }
 
+    private static byte[] renderPool(ShaderProgram shader, Mesh quad, GpuOcean ocean, GpuAssets.MaterialArrays maps,
+          float time) {
+        ocean.update(time, Vector3.Zero, BoardAtmosphere.STANDARD_GRAVITY);
+        assertNotNull(ocean.texture(), "Use the real FFT in zero-current pools");
+        maps.data().bind(0); maps.color().bind(2);
+        ocean.texture().bind(1);
+        shader.bind();
+        shader.setUniformf("u_magmaOceanScale", 1f / GpuOcean.LAVA_PATCH);
+        return render(shader, quad, time);
+    }
+
     private static void assertMotion(ShaderProgram shader, Mesh quad, float x, float y, String description) {
         assertMotion(shader, quad, x, y, description, .17f);
     }
 
-    private static void assertMotion(ShaderProgram shader, Mesh quad, float x, float y, String description, float time) {
+    private static double assertMotion(ShaderProgram shader, Mesh quad, float x, float y, String description, float time) {
         byte[] before = render(shader, quad, time), after = render(shader, quad, time + .1f);
+        double displacement = 0;
         for (int channel = 0; channel < 2; channel++) {
             int bestX = 0, bestY = 0;
             double bestError = Double.POSITIVE_INFINITY;
@@ -181,11 +212,13 @@ class GpuMagmaFlowSmokeTest {
                 }
             }
             double distance = Math.hypot(bestX, bestY);
+            displacement += distance;
             System.out.println(description + " channel " + channel + " motion: " + bestX + ", " + bestY);
             assertTrue(distance >= 2, description + " must visibly transport its texture");
             assertTrue((bestX * x + bestY * y) / distance > .85,
                   description + " must carry colour and heat downstream; got " + bestX + ", " + bestY);
         }
+        return displacement / 2;
     }
 
     private static double difference(byte[] first, byte[] second) {

@@ -1466,6 +1466,11 @@ class GpuMagmaSmokeTest {
                     length(vec3(0.0, 0.0, -1.0) + face * face.z), .25);
               """);
         var overrides = new HashMap<>(sources);
+        // Record whether the surface traces a parcel. A still pool returns before this point.
+        String flow = sources.getOrDefault("magma-flow.glsl", GpuShaderSource.readDisk("magma-flow.glsl"));
+        String transport = "Volcanic melt = magmaParcel(";
+        overrides.put("magma-flow.glsl", "float magmaSheetWeight = 0.0;\n"
+              + GpuShaderSource.replaceOnce(flow, transport, "magmaSheetWeight = 1.0;\n    " + transport, "lava"));
         overrides.put("terrain-magma-flow.frag", probe);
         var change = manager.apply(overrides);
         assertTrue(change.success(), change.message());

@@ -223,9 +223,24 @@ leaves by; the editor's Current row on the hex's water card, stored as the
 lowest-ground choice: the level water runs to the mouth reached first from the hex
 that current leaves into, and is a river whatever its width. Height still comes
 first: water with a higher inlet or a lower outlet follows its fall.
-Lake bodies
-keep their local waves rather than translating as a whole. Water and lava use
-this same routing and the same continuous current-field sampler.
+Closed lakes keep their local waves. Water and lava share the river routing,
+the pressure calculation and the continuous current-field sampler.
+
+On a level stretch with an inlet, an outlet and more than one possible path,
+`BoardFlow` estimates steady flow when the board changes. Each open edge carries
+flux proportional to the pressure difference between its ends. The solver
+starts from the routing distances and balances inflow and outflow at each hex
+for up to 48 passes. This carries a current across a wide section between
+drops even when the width alone would suggest a lake. The current can divide
+at a fork, slow as a channel widens and accelerate as it narrows. Simple
+channels keep their routed velocities. Closed pools need no pressure solve.
+
+Terrain chunks sample the resulting vectors into their existing fields.
+Water retains its rapids and waterfall approach speeds. [Lava](gpu-magma.md)
+has a lower speed, more drag at the banks and a different surface treatment.
+The approximation moves visible material over a fixed liquid surface. It
+does not evolve liquid volume, flood neighbouring hexes or affect game rules.
+
 For drops of one or two levels, `BoardSurface` projects each sample along the
 line between the two pool centres. The bed and surface follow the same eased
 profile through the mouth. Its exact shared heights take precedence at bends and

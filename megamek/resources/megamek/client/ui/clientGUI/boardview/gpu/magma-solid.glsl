@@ -35,7 +35,7 @@ vec2 magmaRelief(vec2 uv, vec2 dx, vec2 dy, vec4 surface, vec2 parallax) {
     return uv;
 }
 
-Volcanic magmaPhaseSample(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec2 downhill, vec3 random) {
+Volcanic magmaLayer(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec2 downhill, vec3 random) {
     return magmaSample(uv, dx, dy, eye, true);
 }
 

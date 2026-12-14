@@ -52,6 +52,8 @@ final class GpuWaterShader extends Attribute {
     private static final float SHORE_RANGE = 0.4f;
     /** Currents are encoded in hex widths per second; the fastest approach to a fall stays well inside it. */
     private static final float CURRENT_RANGE = 1;
+    // Lava moves much more slowly. Use the available signed bytes for speeds up to 1/16 hex per second.
+    private static final float LAVA_CURRENT_RANGE = 1f / 16;
     /** Radius of the kernel that blends neighbouring currents and rapids, in hex widths. */
     private static final float BLEND_RADIUS = 0.9f;
     /** A river's surface disturbance fades through connected still water over this many hexes. */
@@ -637,9 +639,13 @@ final class GpuWaterShader extends Attribute {
             }
             if (minX > maxX) { return null; }
             float spacing = BoardGeometry.height() / 16;
-            int firstX = (int) Math.floor(minX / spacing) - 1, firstY = (int) Math.floor(minY / spacing) - 1;
-            int width = (int) Math.ceil(maxX / spacing) - firstX + 2;
-            int height = (int) Math.ceil(maxY / spacing) - firstY + 2;
+            // A lava midpoint can reach 8.62 m plus 1.89 m of convection beyond the surface. Leave room
+            // for both bilinear taps and their bank gradients, including at the next chunk's edge.
+            int padding = molten ? 8 : 1;
+            int firstX = (int) Math.floor(minX / spacing) - padding, firstY = (int) Math.floor(minY / spacing) - padding;
+            int width = (int) Math.ceil(maxX / spacing) - firstX + padding + 1;
+            int height = (int) Math.ceil(maxY / spacing) - firstY + padding + 1;
+            float range = molten ? LAVA_CURRENT_RANGE : CURRENT_RANGE;
             // Texels carry a one-texel ring beyond the texture, so the depth blur agrees across chunk borders too.
             int span = width + 2;
             Pool[] owners = new Pool[span * (height + 2)];
@@ -654,8 +660,8 @@ final class GpuWaterShader extends Attribute {
                     if (row < 0 || row == height || column < 0 || column == width) { continue; }
                     int index = (row * width + column) * 4;
                     buffer.put(index, unit(0.5f + 0.5f * sample[0] / SHORE_RANGE));
-                    buffer.put(index + 2, unit(0.5f + 0.5f * sample[1] / CURRENT_RANGE));
-                    buffer.put(index + 3, unit(0.5f + 0.5f * sample[2] / CURRENT_RANGE));
+                    buffer.put(index + 2, unit(0.5f + 0.5f * sample[1] / range));
+                    buffer.put(index + 3, unit(0.5f + 0.5f * sample[2] / range));
                 }
             }
             float[] depth = depths(pools, owners, span, firstX - 1, firstY - 1, spacing);
@@ -679,7 +685,30 @@ final class GpuWaterShader extends Attribute {
                     buffer.put((row * width + column) * 4 + 1, unit(blurred / 16 / DEPTH_RANGE));
                 }
             }
+            if (molten) { guideLavaAlongBanks(pixels, width, height, spacing); }
             return new Prepared(width, height, spacing, firstX, firstY, pixels, pools);
+        }
+
+        /** The signed distance gradient points across the bank. Dampen that component first, then
+         * slow the sliding crust near the wall. Bake both into the current so tracing costs no extra reads. */
+        private static void guideLavaAlongBanks(byte[] pixels, int width, int height, float spacing) {
+            int stride = width * 4;
+            float gradient = 255 * spacing / (SHORE_RANGE * BoardGeometry.width());
+            for (int y = 1; y < height - 1; y++) {
+                for (int x = 1; x < width - 1; x++) {
+                    int p = y * stride + 4 * x;
+                    float shore = (Byte.toUnsignedInt(pixels[p]) / 255f * 2 - 1) * SHORE_RANGE;
+                    if (shore >= .24f) { continue; }
+                    float wall = 1 - BoardRelief.smooth(shore / .24f);
+                    float nx = Byte.toUnsignedInt(pixels[p + 4]) - Byte.toUnsignedInt(pixels[p - 4]);
+                    float ny = Byte.toUnsignedInt(pixels[p + stride]) - Byte.toUnsignedInt(pixels[p - stride]);
+                    float vx = Byte.toUnsignedInt(pixels[p + 2]) - 128, vy = Byte.toUnsignedInt(pixels[p + 3]) - 128;
+                    float cross = wall * (vx * nx + vy * ny) / Math.max(gradient * gradient, nx * nx + ny * ny);
+                    float drag = 1 - .55f * wall;
+                    pixels[p + 2] = (byte) (128 + Math.round((vx - cross * nx) * drag));
+                    pixels[p + 3] = (byte) (128 + Math.round((vy - cross * ny) * drag));
+                }
+            }
         }
 
         /**
@@ -824,7 +853,7 @@ final class GpuWaterShader extends Attribute {
                 }
                 // Several descents can meet at a junction. Keep their combined visual current inside the field's
                 // encoding range, while the ordinary flat-reach current and agitation remain independently blended.
-                if (molten) { acceleration.scl(.2f); }
+                if (molten) { acceleration.scl(.065f); }
                 acceleration.limit(.5f);
                 acceleration.add(result[1], result[2]).limit(CURRENT_RANGE);
                 result[1] = acceleration.x;

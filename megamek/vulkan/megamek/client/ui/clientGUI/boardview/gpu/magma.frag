@@ -17,6 +17,7 @@ layout(set=1,binding=0) uniform sampler2D u_magmaOcean;
 #define u_magmaCoverage u_magmaParams.x
 #define u_magmaEmissionScale u_magmaParams.y
 const vec4 u_magmaLayers = vec4(0.0, 0.0, 1.0, 2.0);
+const vec3 u_magmaCrustLayers = vec3(1.0, 3.0, 4.0);
 #define magmaEmissionMapFlag
 #define specularAntialiasingFlag
 #define MAGMA_PASS
@@ -28,13 +29,12 @@ void main() {
     vec3 face = normalize(direction);
     if (dot(face, geometric) < 0.0) { face = -face; }
     vec4 field = magmaField(world.xy);
-    vec2 current = (field.ba * 255.0 - 128.0) / 127.0;
+    vec2 current = magmaCurrent(field);
     float shore = magmaShore(field);
-    float bank = smoothstep(-.01, .08, shore);
+    float bank;
     vec3 position = world / u_boardScale.z;
     vec4 waves = textureLod(u_magmaOcean, position.xy / WAVE_METRES, 0.0);
-    position.xy -= waves.zw * .30 * bank;
-    Volcanic material = magmaSurface(position, face, V, magmaDrift(face, current, bank, waves), bank, waves);
+    Volcanic material = magmaFlowSurface(position, face, V, current, waves, shore, bank);
     material = magmaChill(material, shore);
     float variance = specularVariance(material.normal);
     vec3 N = shadingNormal(material.normal, geometric, V);

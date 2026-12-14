@@ -40,7 +40,7 @@ vec4 magmaField(vec2 world) {
 #ifdef VK_BOARD
     return textureLod(u_magmaField, vec3(uv, 0.0), 0.0);
 #else
-    return texture(u_magmaField, uv);
+    return textureLod(u_magmaField, uv, 0.0);
 #endif
 }
 
@@ -86,6 +86,12 @@ Volcanic magmaMix(Volcanic a, Volcanic b, float weight) {
           mix(a.surface, b.surface, weight), mix(a.heat, b.heat, weight), mix(a.emission, b.emission, weight));
 }
 
+// Capture the warped finite derivatives before any per-pixel palette coverage decision.
+struct MagmaProjection {
+    vec3 position, dx, dy;
+    mat3 domain;
+};
+
 // MAGMA_CONDITION
 
 vec3 magmaHash(vec2 cell) {
@@ -94,8 +100,8 @@ vec3 magmaHash(vec2 cell) {
     return fract((p.xxy + p.yzz) * p.zyx);
 }
 
-Volcanic magmaPatch(vec2 uv, vec2 dx, vec2 dy, vec2 cell, vec3 eye, vec2 downhill) {
-    vec3 random = magmaHash(cell + vec2(17.0, 83.0));
+Volcanic magmaPatch(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec2 downhill, vec3 skin) {
+    vec3 random = magmaHash(vec2(17.0, 83.0));
     float angle = random.x * 6.2831853;
     mat2 rotation = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
     float scale = mix(.8, 1.2, random.z);
@@ -103,23 +109,14 @@ Volcanic magmaPatch(vec2 uv, vec2 dx, vec2 dy, vec2 cell, vec3 eye, vec2 downhil
     dx = rotation * dx * scale;
     dy = rotation * dy * scale;
     eye.xy = rotation * eye.xy * scale;
-    Volcanic material = magmaPhaseSample(uv, dx, dy, eye, rotation * downhill * scale, random);
+    skin.xy = rotation * skin.xy * scale;
+    Volcanic material = magmaLayer(uv, dx, dy, eye, rotation * downhill * scale, skin);
     // Rotate the height gradient back with the texture. Rotating colour alone mislights the fissures.
     material.normal.xy = transpose(rotation) * material.normal.xy * (scale * 12.0 / magmaRepeatMetres())
           / max(material.normal.z, .15);
     material.normal.z = 0.0;
     return material;
 }
-
-Volcanic magmaProjection(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec2 downhill) {
-    // One coherent textured surface, with the existing normal, relief, heat and two-phase flow.
-    return magmaPatch(uv, dx, dy, vec2(0.0), eye, downhill);
-}
-// Capture the warped finite derivatives before any per-pixel palette coverage decision.
-struct MagmaProjection {
-    vec3 position, dx, dy;
-    mat3 domain;
-};
 
 MagmaProjection magmaProjectionFor(vec3 world) {
     vec3 position = world / magmaTileMetres();
@@ -135,6 +132,8 @@ Volcanic magmaSurface(MagmaProjection projection, vec3 face, vec3 eye, vec3 uphi
     vec3 textureEye = domain * eye, textureUphill = domain * uphill;
     // Smooth triplanar projection covers every slope orientation, including curved lava lips and vertical cuts.
     // Prepared derivatives retain stable mip levels through projection and palette coverage branches.
+    vec3 slip = domain * vec3(waves.zw, 0.0) / magmaTileMetres();
+    float chill = 1.0 - bank;
     vec3 weights = pow(abs(face), vec3(4.0));
     weights /= dot(weights, vec3(1.0));
     vec3 pigment = vec3(0.0), gradient = vec3(0.0);
@@ -150,7 +149,8 @@ Volcanic magmaSurface(MagmaProjection projection, vec3 face, vec3 eye, vec3 uphi
         vec2 dv = vec2(dot(dy, tangent), dot(dy, bitangent));
         vec3 localEye = vec3(dot(textureEye, tangent), dot(textureEye, bitangent), dot(eye, face));
         vec2 downhill = vec2(dot(textureUphill, tangent), dot(textureUphill, bitangent));
-        Volcanic material = magmaProjection(uv, du, dv, localEye, downhill);
+        vec3 skin = vec3(dot(slip, tangent), dot(slip, bitangent), chill);
+        Volcanic material = magmaPatch(uv, du, dv, localEye, downhill, skin);
         pigment += material.albedo * weights[axis];
         surface += material.surface * weights[axis];
         heat += material.heat * weights[axis];

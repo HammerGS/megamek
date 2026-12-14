@@ -1,11 +1,14 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
-// Moving pools and falls: two-phase advection, convection and orange molten heat.
+// Molten pools, rivers and falls. The current carries the rafts while the FFT supplies local convection.
 #ifndef VK_BOARD
+uniform float u_metre;
 uniform float u_magmaTime; // gravity-scaled flow time, advanced once by the board's shared animation
 uniform sampler2D u_magmaOcean; // shared inverse FFT: RG slope, BA horizontal displacement in metres
 uniform float u_magmaOceanScale;
+uniform vec3 u_magmaCrustLayers; // basalt colour, normal and relief in the same full-size arrays
+#else
+#define u_metre u_boardScale.z
 #endif
-const float MAGMA_CYCLE = 4.0;
 // The molten pattern spans larger, readable rafts. Solid crust retains its authored 12 m repeat.
 float magmaRepeatMetres() { return 24.0; }
 // BoardFlow already slows lava to a quarter of water's speed. This keeps its ordinary reach near 2.4 m/s at 1g.
@@ -15,30 +18,42 @@ vec2 magmaRelief(vec2 uv, vec2 dx, vec2 dy, vec4 surface, vec2 parallax) {
     return uv - parallax * (surface.r - .5);
 }
 
-Volcanic magmaPhaseSample(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec2 velocity, vec3 random) {
-    // Both phases carry the complete material downstream, including heat. Refreshing the source window at hidden
-    // resets avoids repeating the same short loop while keeping local displacement bounded around bends.
-    // Water staggers resets with its broad noise map. Lava uses a broad analytic seed without another map read.
-    float stagger = random.z + .21 * sin(dot(uv, vec2(.71, .43))) + .17 * sin(dot(uv, vec2(-.37, .91)));
-    LiquidFlow flow = liquidFlow(u_magmaTime, MAGMA_CYCLE, stagger);
-    // Source offsets are uniform in texture space, so they cannot accumulate shear in a varying current field.
-    // A new offset is revealed only as its phase fades in. Still pools retain only their physical convection.
-    float moving = smoothstep(.002, .02, length(velocity));
-    vec2 jump = vec2(.75487766, .56984029);
-    vec2 first = liquidFlowUv(uv, velocity, flow, 0, jump, moving);
-    vec2 second = liquidFlowUv(uv, velocity, flow, 1, jump, moving);
-    Volcanic a = magmaSample(first, dx, dy, eye, true);
-    Volcanic b = magmaSample(second, dx, dy, eye, true);
-    // Blend emitted light rather than applying a nonlinear heat ramp to an averaged temperature: that would
-    // pulse at each crossfade. Each phase's cooling skin remains opaque and dark.
-    float exposedA = smoothstep(.28, .56, a.heat.x);
-    float exposedB = smoothstep(.28, .56, b.heat.x);
-    // Exposed melt emits; only its cooling skin carries reflected pigment. Apply coverage before the
-    // phase blend, just like emission, so the two moving phases cannot pump brightness at their resets.
-    a.albedo *= 1.0 - exposedA;
-    b.albedo *= 1.0 - exposedB;
-    return magmaMix(a, b, flow.weight.y);
+// XY is the skin's slip relative to the melt, Z the amount of bank cooling. The hot layer keeps its
+// authored spectrum. Raised slabs obscure that light, with the hottest seams visible in broken rock.
+Volcanic magmaLayer(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec2 travel, vec3 skin) {
+    uv -= travel / magmaTileMetres();
+    Volcanic melt = magmaSample(uv, dx, dy, eye, true);
+    vec2 cap = uv + skin.xy;
+    // A broader, turned sample of the same relief groups the small fragments into drifting rafts.
+    // Relative height leaves a uniform material unchanged. The basalt's own clefts split each raft.
+    const mat2 plates = mat2(.385, .312, -.312, .385);
+    float height = magmaTexel(MAGMA_SURFACE, plates * cap, plates * dx, plates * dy).r;
+    const float scale = 1.82;
+    vec2 p = cap * scale, du = dx * scale, dv = dy * scale;
+    vec4 rock = magmaTexel(u_magmaCrustLayers.z, p, du, dv);
+    float ridge = height - melt.surface.r;
+    float thickness = max(ridge, 0.0) + .19 * skin.z - 1.05 * max(.80 - rock.r, 0.0);
+    float solid = smoothstep(.018, .14, thickness);
+    float cold = max(solid, .79 * smoothstep(.035, .21, -ridge));
+
+    vec3 basalt = textureGrad(u_fullSizeColor, vec3(p, u_magmaCrustLayers.x), du, dv).rgb;
+    melt.albedo *= 1.0 - smoothstep(.28, .56, melt.heat.x);
+    melt.albedo = mix(melt.albedo, basalt * mix(.38, .86, skin.z), cold);
+    if (u_normalMaps > .5) {
+        vec3 grain = (magmaTexel(u_magmaCrustLayers.y, p, du, dv).rgb * 255.0 - 128.0) / 127.0;
+        grain.xy *= scale;
+        melt.normal = mix(melt.normal, grain, cold);
+    }
+    // A thin cooling film glows red before becoming opaque. Coverage never multiplies the source a second time.
+    melt.emission *= mix(vec3(1.0), vec3(.28, .028, .026), smoothstep(0.0, .11, thickness)) * (1.0 - solid);
+    melt.heat.x *= 1.0 - solid;
+    melt.surface.r = max(height, melt.surface.r);
+    melt.surface.b = mix(melt.surface.b, rock.b, cold);
+    return melt;
 }
+
+// The field stores signed XY in sixteenths of a hex per second (GpuWaterShader.Field).
+vec2 magmaCurrent(vec4 field) { return (field.ba * 255.0 - 128.0) / (127.0 * 16.0); }
 
 mat3 magmaDomain(inout vec3 position) {
     // Two successive shears bend the source's long cooling rafts into irregular currents.
@@ -57,37 +72,81 @@ mat3 magmaDomain(inout vec3 position) {
     return shearY * shearX;
 }
 
-vec3 magmaDrift(vec3 face, vec2 current, float bank, vec4 waves) {
+vec3 magmaDrift(vec3 face, vec2 current, float bank) {
     // The same bank/current field as water carries branches and bends in world XY. Keep that direction on
     // level reaches; gravity takes over on steep falls. Projection works on either side of a liquid sheet.
     vec3 velocity = vec3(current * (30.0 * MAGMA_CURRENT_SPEED), 0.0);
     velocity = (velocity - face * dot(velocity, face)) * bank;
-    // The field also contains slope acceleration. Bound its artistic speed before phase offsets can span a raft.
-    velocity *= min(1.0, 8.4 / max(length(velocity), .001));
+    // Limit the slope acceleration in the board field before applying gravity on steep sheets.
+    velocity *= min(1.0, 3.6 / max(length(velocity), .001));
     vec3 down = vec3(0.0, 0.0, -1.0) + face * face.z;
-    velocity = mix(velocity, down * 4.8, smoothstep(.05, .7, length(down)));
-    // A still pool is still molten. The existing wave-height gradient rotated by 90 degrees gives local
-    // circulation, rather than translating every pool in an arbitrary direction. Carry the whole material with
-    // it through the shared advection; fade it out on currents, banks and falls so downhill transport wins.
-    vec3 convection = vec3(-waves.y, waves.x, 0.0) * 6.0;
-    convection *= min(1.0, 1.2 / max(length(convection), .001));
-    convection -= face * dot(convection, face);
-    velocity += convection * bank * (1.0 - smoothstep(.004, .020, length(current)))
-          * smoothstep(.75, .95, abs(face.z));
-    // The shared liquid engine samples against this physical velocity (texture repeats per second).
-    // magmaPatch transforms it with the same domain/rotation as every map, preventing vertical counterflow.
-    return velocity / magmaTileMetres();
+    return mix(velocity, down * 4.8, smoothstep(.05, .7, length(down)));
 }
 
-// The existing shore distance makes a coherent hot interior and a cooler red margin around retained dark rafts.
+MagmaProjection magmaProjectionFor(vec3 world);
+Volcanic magmaSurface(MagmaProjection projection, vec3 face, vec3 eye, vec3 travel, float bank, vec4 waves);
+
+// One midpoint step follows a parcel around the bend. This reads the same static field as the surface
+// and works in either time direction. The vertical component follows the sheet's tangent.
+Volcanic magmaParcel(MagmaProjection projection, vec3 position, vec3 face, vec3 eye, vec3 velocity,
+      float bank, vec4 waves, float source, float age) {
+    if (u_magmaFieldMap.x > 0.0) {
+        vec2 halfway = position.xy - .5 * age * velocity.xy;
+        vec4 field = magmaField(halfway * u_metre);
+        velocity = magmaDrift(face, magmaCurrent(field), bank);
+    }
+    // Each reference time starts with fresh material. The offset is constant over the whole river.
+    projection.position += fract(source * vec3(.414214, .754878, .569840));
+    return magmaSurface(projection, face, eye, velocity * age, bank, waves);
+}
+
+Volcanic magmaFlowSurface(vec3 position, vec3 face, vec3 eye, vec2 current, vec4 waves,
+      inout float shore, out float bank) {
+    // A fast reach feeding a drop can touch the edge of the level field. Keep that lip hot and flowing.
+    float feed = max(smoothstep(.012, .047, length(current)), smoothstep(.06, .6, length(face.xy)));
+    shore = mix(shore, max(shore, .16), feed);
+    bank = smoothstep(-.01, .08, shore);
+
+    // The displacement field supplies both spreading and circulation. Bound their combined reach to
+    // under two metres and pin it to the shore. The cooler floating skin follows less of the spreading.
+    vec2 shift = 1.35 * waves.zw + 1.38 * vec2(-waves.w, waves.z);
+    float mobility = smoothstep(0.0, .18, shore) * inversesqrt(1.0 + .28 * dot(shift, shift));
+    position.xy -= shift * mobility;
+    waves.zw *= mobility;
+    MagmaProjection projection = magmaProjectionFor(position);
+    vec3 velocity = magmaDrift(face, current, bank);
+    float speed = length(velocity);
+    if (speed < .0001) return magmaSurface(projection, face, eye, vec3(0.0), bank, waves);
+
+    // Trace from nearby reference times to bound shear. Vary the replacement time across the surface,
+    // keeping the actual travel times independent of that variation. Both samples follow the same current.
+    const float span = 3.6;
+    float clock = u_magmaTime / span;
+    float stagger = .255 * sin(dot(position, vec3(.17, .29, .19)))
+                  + .225 * sin(dot(position, vec3(-.24, .11, .16)));
+    // Overlap 70% of the interval, centred on the two reference times' midpoint. The height bias
+    // saturates even for plates a full height unit apart before the earlier sample drops out.
+    float phase = clock + stagger + .15;
+    float source = floor(phase);
+    float fade = fract(phase);
+    float age = (clock - source) * span;
+    Volcanic melt = magmaParcel(projection, position, face, eye, velocity, bank, waves, source, age);
+    if (fade > .30) {
+        Volcanic fresh = magmaParcel(projection, position, face, eye, velocity, bank, waves, source + 1.0, age - span);
+        float contact = fresh.surface.r - melt.surface.r + 4.0 * (fade - .65);
+        melt = magmaMix(melt, fresh, smoothstep(-.4, .4, contact));
+    }
+    if (speed < .6) {
+        Volcanic pool = magmaSurface(projection, face, eye, vec3(0.0), bank, waves);
+        melt = magmaMix(pool, melt, smoothstep(0.0, .6, speed));
+    }
+    return melt;
+}
+
 Volcanic magmaChill(Volcanic material, float shore) {
-    float chill = 1.0 - smoothstep(0.0, MAGMA_MARGIN, shore);
-    // A wider thermal margin follows the actual channel. Scale linear radiance, keeping phase blending
-    // energy-preserving and cold rafts cold instead of adding a uniform yellow layer over the texture.
-    float core = smoothstep(.02, .25, shore);
-    material.emission *= mix(vec3(.30, .035, .06), vec3(1.0), core);
-    material.albedo = mix(material.albedo, vec3(dot(material.albedo, vec3(.3, .59, .11)) * .6), chill);
-    material.surface.g = mix(material.surface.g, max(material.surface.g, .8), chill);
+    float core = smoothstep(.01, .22, shore);
+    material.emission *= mix(vec3(.28, .028, .035), vec3(1.0), core);
+    material.surface.g = max(material.surface.g, .92);
     return material;
 }
 

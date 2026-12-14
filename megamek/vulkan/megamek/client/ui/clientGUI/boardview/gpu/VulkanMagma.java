@@ -61,12 +61,11 @@ record VulkanMagma(int size, int levels, int layers, ByteBuffer color, ByteBuffe
                 throw new IllegalArgumentException("Negative lava emission energy in " + lava.material.file);
             }
         }
-        if (crust) {
-            var solid = Surface.load(assets, false);
-            parameters[6] = solid.coverage;
-            parameters[7] = surfaces.size();
-            surfaces.add(solid);
-        }
+        // Molten surfaces also use the basalt maps for their moving skin, even on a board without solid banks.
+        var solid = Surface.load(assets, false);
+        parameters[6] = solid.coverage;
+        parameters[7] = surfaces.size();
+        surfaces.add(solid);
 
         int size = surfaces.stream().mapToInt(Surface::size).max().orElseThrow();
         int levels = GpuTextureCompression.levelCount(size, size);

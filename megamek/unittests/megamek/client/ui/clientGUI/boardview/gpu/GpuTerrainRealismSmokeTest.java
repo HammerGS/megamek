@@ -886,7 +886,7 @@ class GpuTerrainRealismSmokeTest {
         if (detail || diagnostics.contains("solidRelief")) {
             materialProbe(result, "solid-relief", Map.of("magma-solid.glsl",
                   functionBody(GpuShaderSource.readDisk("magma-solid.glsl"),
-                        "Volcanic magmaPhaseSample(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec2 downhill, vec3 random)",
+                        "Volcanic magmaLayer(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec2 downhill, vec3 random)",
                         "return magmaSample(uv, dx, dy, eye, false);")));
             report.append("Solid-relief removes crust/bank relief tracing and displaced surface reread. ")
                   .append("All four material maps and flowing lava remain; displaced texture values/coverage change.\n");
@@ -894,21 +894,17 @@ class GpuTerrainRealismSmokeTest {
         if (detail || diagnostics.contains("solidMaterial")) {
             materialProbe(result, "solid-material", Map.of("magma-solid.glsl",
                   functionBody(GpuShaderSource.readDisk("magma-solid.glsl"),
-                        "Volcanic magmaPhaseSample(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec2 downhill, vec3 random)",
+                        "Volcanic magmaLayer(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec2 downhill, vec3 random)",
                         "return Volcanic(vec3(.2), vec3(0.0, 0.0, 1.0), vec4(.5, .92, 1.0, 0.0), vec2(.1, .1), vec3(0.0));")));
             report.append("Solid-material neutralizes static volcanic sampling/relief, keeping volcanic identity ")
                   .append("and the flowing shader. Constant-dependent projection work can fold; height/lighting change.\n");
         }
         if (detail || diagnostics.contains("lavaPhase")) {
             String flow = GpuShaderSource.readDisk("magma-flow.glsl");
-            String phase = "Volcanic magmaPhaseSample(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec2 velocity, vec3 random)";
-            int start = flow.indexOf('{', flow.indexOf(phase)) + 1;
-            int second = flow.indexOf("    Volcanic b =", start);
-            assertTrue(start > 0 && second > start, "Expected the first complete advected phase before the second");
             materialProbe(result, "lava-phase", Map.of("magma-flow.glsl",
-                  functionBody(flow, phase, flow.substring(start, second) + "return a;")));
-            report.append("Lava-phase retains the first advected complete material and its cooling response. ")
-                  .append("It removes the second phase and plate contact; the visible combined pattern changes.\n");
+                  GpuShaderSource.replaceOnce(flow, "if (fade > .30)", "if (false)", "lava-phase")));
+            report.append("Lava-phase times one midpoint trace per moving surface. ")
+                  .append("Skipping the overlap exposes the change of reference material.\n");
         }
         if (detail || diagnostics.contains("contactNoise")) {
             materialProbe(result, "contact-noise", Map.of("ground-material.glsl",

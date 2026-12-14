@@ -18,6 +18,7 @@ import megamek.common.board.HexAppearance;
 /** Visual currents inferred from connected surface elevations. Never supplies game movement or terrain rules. */
 final class BoardFlow {
     private static final int WATERFALL_APPROACH_HEXES = 3;
+    private static final float LAVA_SPEED = .025f;
 
     /** Texture displacement per second; zero leaves the authored surface animation in place. */
     record Current(float u, float v) {
@@ -51,6 +52,7 @@ final class BoardFlow {
             level.forEach(other -> lakes.add(other.coords()));
         }
         Map<Coords, Coords> downstream = new HashMap<>();
+        Map<Coords, Vector2> balanced = new HashMap<>();
         Set<Coords> visited = new HashSet<>();
         for (BoardScene.Tile start : scene.tiles()) {
             if (!neighbors.containsKey(start.coords()) || !visited.add(start.coords())) { continue; }
@@ -94,7 +96,9 @@ final class BoardFlow {
             // Height is the first source of direction. Carry an incoming descent along every branch of its flat
             // receiving reach; routing everything back from one outlet instead turns the other arms into sources.
             if (!inlets.isEmpty()) {
-                spreadFromInlets(scene, plateau, inlets, neighbors, downstream, lakes);
+                distance.clear();
+                spreadFromInlets(scene, plateau, inlets, neighbors, downstream, lakes, distance);
+                balanceFlow(scene, plateau, neighbors, downstream, distance, true, balanced);
                 continue;
             }
             // With no height evidence, a narrow river entering at the map edge feeds a wider lake/ocean, and the open
@@ -133,32 +137,40 @@ final class BoardFlow {
                     }
                 }
             }
+            if (!boundary.isEmpty() && distance.size() == plateau.size()
+                  && plateau.stream().noneMatch(tile -> lakes.contains(tile.coords()))) {
+                balanceFlow(scene, plateau, neighbors, downstream, distance, false, balanced);
+            }
         }
         Map<Coords, Current> result = new HashMap<>();
-        for (var entry : downstream.entrySet()) {
-            BoardScene.Tile tile = scene.tile(entry.getKey()), target = scene.tile(entry.getValue());
-            if (lakes.contains(tile.coords()) && (target == null || target.elevation() == tile.elevation())) { continue; }
-            Vector2 direction = direction(tile.coords(), entry.getValue());
-            Vector2 incoming = new Vector2();
-            for (BoardScene.Tile neighbor : neighbors.get(tile.coords())) {
-                if (tile.coords().equals(downstream.get(neighbor.coords()))) { incoming.add(direction(neighbor.coords(), tile.coords())); }
+        for (var entry : neighbors.entrySet()) {
+            Coords at = entry.getKey(), next = downstream.get(at);
+            Vector2 flow = balanced.get(at);
+            if (flow == null && next == null) { continue; }
+            var tile = scene.tile(at);
+            if (flow == null) {
+                BoardScene.Tile target = scene.tile(next);
+                if (lakes.contains(at) && (target == null || target.elevation() == tile.elevation())) { continue; }
+                flow = direction(at, next);
+                Vector2 incoming = new Vector2();
+                for (var neighbor : entry.getValue()) {
+                    if (at.equals(downstream.get(neighbor.coords()))) { incoming.add(direction(neighbor.coords(), at)); }
+                }
+                if (!incoming.isZero()) { flow.add(incoming.nor()).nor(); }
+                // A closed river head runs slowly. An opening at the board edge runs into the hex beyond.
+                if (entry.getValue().size() <= 1 && !edge(scene, at)) { flow.scl(.4f); }
             }
-            if (!incoming.isZero()) { direction.add(incoming.nor()).nor(); }
-            float speed = tile.liquid().molten() ? 0.025f : 0.10f + 0.04f * tile.liquid().rapids();
+            float speed = tile.liquid().molten() ? LAVA_SPEED : .10f + .04f * tile.liquid().rapids();
             speed *= waterfallSpeed(scene, tile, downstream, lakes);
-            // A river's head, where it ends against its own banks inside the board, runs slow. At the board's edge the
-            // water runs on as if into the hex beyond.
-            if (neighbors.get(tile.coords()).size() <= 1 && !edge(scene, tile.coords())) { speed *= .4f; }
             // UV V points toward world -Y. Offsetting against the velocity moves the painted features downstream.
-            result.put(tile.coords(), new Current(-direction.x * speed, direction.y * speed * BoardGeometry.width() / BoardGeometry.height()));
+            result.put(at, new Current(-flow.x * speed, flow.y * speed * BoardGeometry.width() / BoardGeometry.height()));
         }
         return Collections.unmodifiableMap(result);
     }
 
     private static void spreadFromInlets(BoardScene scene, List<BoardScene.Tile> plateau,
           List<BoardScene.Tile> inlets, Map<Coords, List<BoardScene.Tile>> neighbors,
-          Map<Coords, Coords> downstream, Set<Coords> lakes) {
-        Map<Coords, Integer> distance = new HashMap<>();
+          Map<Coords, Coords> downstream, Set<Coords> lakes, Map<Coords, Integer> distance) {
         ArrayDeque<BoardScene.Tile> pending = new ArrayDeque<>(inlets);
         inlets.forEach(tile -> distance.put(tile.coords(), 0));
         while (!pending.isEmpty()) {
@@ -189,6 +201,78 @@ final class BoardFlow {
                     if (scene.tile(outside) == null) { downstream.put(tile.coords(), outside); break; }
                 }
             }
+        }
+    }
+
+    /**
+     * Steady viscous flow across a level reach between drops. Each open edge conducts in proportion to the
+     * pressure difference. Balancing incoming and outgoing flux lets the current cross a wide basin and divide
+     * between exits without choosing a single downstream neighbour. Solve once when the terrain changes.
+     */
+    private static void balanceFlow(BoardScene scene, List<BoardScene.Tile> plateau,
+          Map<Coords, List<BoardScene.Tile>> neighbors, Map<Coords, Coords> downstream, Map<Coords, Integer> distance,
+          boolean fromInlets, Map<Coords, Vector2> balanced) {
+        // A simple channel has only one possible route. Retain its normal speed and waterfall approach.
+        if (plateau.stream().noneMatch(tile -> neighbors.get(tile.coords()).size() > 2)) { return; }
+        int level = plateau.getFirst().elevation();
+        Map<Coords, Float> boundary = new HashMap<>();
+        boolean drains = false;
+        for (var tile : plateau) {
+            Coords at = tile.coords(), next = downstream.get(at);
+            if (next == null) { continue; }
+            var target = scene.tile(next);
+            if (target == null) { boundary.put(at, 0f); }
+            else if (!fromInlets && edge(scene, at) && distance.get(at) > 0) { boundary.put(at, 1f); }
+            drains |= target == null || target.elevation() < level;
+        }
+        if (!drains || (!fromInlets && !boundary.containsValue(1f))) { return; }
+        // Leave the last hex of a fed blind arm still and let the arm run into it.
+        for (var tile : plateau) {
+            Coords at = tile.coords();
+            if (neighbors.get(at).size() == 1 && !downstream.containsKey(at)) { boundary.put(at, 0f); }
+        }
+
+        // Unit pressure at inlets, zero at outlets. Start from the known routing distances so
+        // even a long straight channel has a pressure gradient before the bounded relaxation passes.
+        float span = Collections.max(distance.values()) + 2;
+        Map<Coords, Float> pressure = new HashMap<>();
+        distance.forEach((at, steps) -> {
+            float fraction = (steps + 1) / span;
+            pressure.put(at, fromInlets ? 1 - fraction : fraction);
+        });
+        for (int pass = 0; pass < 48; pass++) {
+            float change = 0;
+            for (var tile : plateau) {
+                Coords at = tile.coords();
+                var adjacent = neighbors.get(at);
+                float sum = boundary.getOrDefault(at, 0f);
+                for (var other : adjacent) {
+                    sum += pressure.getOrDefault(other.coords(), other.elevation() > level ? 1f : 0f);
+                }
+                float next = sum / (adjacent.size() + (boundary.containsKey(at) ? 1 : 0));
+                change = Math.max(change, Math.abs(next - pressure.put(at, next)));
+            }
+            if (change < .00001f) { break; }
+        }
+
+        for (var tile : plateau) {
+            Coords at = tile.coords();
+            Vector2 flux = new Vector2();
+            for (var other : neighbors.get(at)) {
+                float head = pressure.getOrDefault(other.coords(), other.elevation() > level ? 1f : 0f);
+                // Gravity turns the velocity toward the descending faces before the lip.
+                float pull = other.elevation() < level ? 1.6f : 1;
+                flux.mulAdd(direction(at, other.coords()), (pressure.get(at) - head) * pull);
+            }
+            if (boundary.containsKey(at)) {
+                if (!downstream.containsKey(at)) { continue; }
+                if (boundary.get(at) == 0) { flux.mulAdd(direction(at, downstream.get(at)), pressure.get(at)); }
+                else { flux.scl(2); }
+            }
+            if (flux.len2() < 1e-8f) { continue; }
+            // A straight, single-hex channel contributes two equal edges. Limit extremes at constrictions.
+            float flow = flux.len() * span * .5f;
+            balanced.put(at, flux.nor().scl((float) Math.sqrt(2 * flow / (1 + flow))));
         }
     }
 
