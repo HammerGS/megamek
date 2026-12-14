@@ -11,6 +11,7 @@ import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.model.MeshPart;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.Disposable;
@@ -21,9 +22,12 @@ final class GpuGeysers implements Disposable {
     private static final int CAPACITY = 4096;
     private static final int MAX_PER_SOURCE = 96;
     private static final float DROP_DRIFT = 6;
+    private static final float STREAK_SECONDS = .035f;
     private final GpuEffectBatch spray = new GpuEffectBatch(CAPACITY, "geyser-spray");
     private final List<Emitter> visible = new ArrayList<>();
     private final Vector3 point = new Vector3(), end = new Vector3(), width = new Vector3(), length = new Vector3();
+
+    private final Vector2 travel = new Vector2(), tip = new Vector2();
 
     /** Chunk-owned positions, replaced atomically with the scenery that owns them. */
     record Emitter(Vector3 origin, float scale, float phase, boolean active, boolean magma) { }
@@ -63,7 +67,8 @@ final class GpuGeysers implements Disposable {
     }
 
     /** A droplet sampled from launch to return. Changing cameras cannot restart or move its trajectory. */
-    static Vector3 droplet(Emitter source, int index, float seconds, float gravity, Vector3 wind, Vector3 out) {
+    void droplet(Emitter source, int index, float seconds, float gravity, BoardWind.Trail wind, Vector3 head,
+          Vector3 tail) {
         float seed = index * 2.399963f + source.phase() * 31;
         float gravityScale = Math.max(.05f, gravity / BoardAtmosphere.STANDARD_GRAVITY);
         float g = gravityScale * 32 * source.scale();
@@ -71,22 +76,36 @@ final class GpuGeysers implements Disposable {
         float vertical = (float) Math.sqrt(2 * g * height), life = 2 * vertical / g;
         float t = phase(seconds / life + noise(seed)) * life;
         float spread = (1.0f + 2.3f * noise(seed + 8)) * source.scale() * (float) Math.sqrt(gravityScale);
-        float drift = DROP_DRIFT * (t / life) * (t / life) * source.scale();
-        return out.set(source.origin()).add(
-              MathUtils.cos(seed) * spread * t + wind.x * wind.z * drift,
-              MathUtils.sin(seed) * spread * t + wind.y * wind.z * drift,
+        float vx = MathUtils.cos(seed) * spread, vy = MathUtils.sin(seed) * spread;
+        // The quadratic response to a steady wind is unchanged. Both endpoints share one launch time.
+        float drag = DROP_DRIFT * source.scale() / (life * life);
+        wind.travel(t, travel);
+        head.set(source.origin()).add(t * (vx + travel.x * drag), t * (vy + travel.y * drag),
               Math.max(0, vertical * t - .5f * g * t * t));
+        t -= STREAK_SECONDS;
+        if (t >= 0) {
+            travel.sub(wind.travel(STREAK_SECONDS, tip));
+            tail.set(source.origin()).add(t * (vx + travel.x * drag), t * (vy + travel.y * drag),
+                  Math.max(0, vertical * t - .5f * g * t * t));
+        }
+        // Keep a short head at launch and cap fast streaks under high gravity.
+        if (t < 0 || head.dst2(tail) > 9 * source.scale() * source.scale()) {
+            tail.set(head).add(0, 0, .4f * source.scale());
+        }
     }
 
-    void render(Camera camera, float seconds, float gravity, Vector3 wind, Color light) {
+    void render(Camera camera, float seconds, float gravity, BoardWind.Trail wind, Color light) {
         spray.setSmokeLight(light);
         collect(camera, seconds, gravity, wind);
         spray.render(camera, spray.size());
     }
 
     /** Both backends consume the same culled, depth-sorted geometry. No graphics context is needed here. */
-    GpuEffectBatch collect(Camera camera, float seconds, float gravity, Vector3 wind) {
+    GpuEffectBatch collect(Camera camera, float seconds, float gravity, BoardWind.Trail wind) {
         spray.begin();
+        if (visible.isEmpty()) { return spray; }
+        // Time from the vent to the jet's nominal apex, using the droplets' gravity and 25-unit rise.
+        float rise = (float) Math.sqrt(50 / (32 * Math.max(.05f, gravity / BoardAtmosphere.STANDARD_GRAVITY)));
         visible.sort(Comparator.comparingDouble((Emitter e) -> e.origin().dot(camera.direction)).reversed());
         // Keep nearby vents at the fixed budget, then draw those back to front.
         for (int n = Math.max(0, visible.size() - CAPACITY / MAX_PER_SOURCE); n < visible.size(); n++) {
@@ -98,40 +117,44 @@ final class GpuGeysers implements Disposable {
                 width.set(6.7f * scale, 0, 0); length.set(0, 6.7f * scale, 0);
                 spray.quad(point, width, length, -1, 400 + phase(seconds / 8 + seed), .46f);
             }
-            // Match the jet tip to the droplets at their apex, halfway through the flight.
-            float tip = .25f * DROP_DRIFT * wind.z * scale;
+            float tipSpeed = .25f * DROP_DRIFT * scale / rise;
             int wisps = source.active() ? 20 : 8;
             for (int i = 0; i < wisps; i++) {
                 float angle = seed + i * 2.399963f;
-                float age = phase(seconds / (3.5f + noise(angle) * 2) + noise(angle + 5));
+                float life = 3.5f + noise(angle) * 2;
+                float age = phase(seconds / life + noise(angle + 5));
                 float top = source.active() && i >= 8 ? 21 : 0;
                 float drift = (1 + age * 4) * scale;
-                float travel = wind.z * age * 8 * scale + (top > 0 ? tip : 0);
-                point.set(source.origin()).add(MathUtils.cos(angle) * drift + wind.x * travel,
-                      MathUtils.sin(angle) * drift + wind.y * travel,
+                wind.travel(age * life, travel);
+                if (top > 0) {
+                    // Steam left the jet where its tip was at birth. The plume keeps this offset as it drifts.
+                    wind.travel(age * life + rise, tip).sub(travel).scl(tipSpeed);
+                }
+                travel.scl(8 * scale / life);
+                if (top > 0) { travel.add(tip); }
+                point.set(source.origin()).add(MathUtils.cos(angle) * drift + travel.x,
+                      MathUtils.sin(angle) * drift + travel.y,
                       (top + age * (source.active() ? 10 : 6)) * scale);
                 float alpha = MathUtils.sin(age * MathUtils.PI);
                 spray.billboard(camera, point, (2 + age * (top > 0 ? 5 : 3)) * scale,
                       200 + i + age, alpha * alpha * (source.active() ? .25f : .11f) * detail);
             }
             if (!source.active() || gravity <= 0) { continue; }
+            wind.travel(rise, tip).scl(tipSpeed);
             // Several narrow, overlapping aerated ribbons form the continuous jet.
             // Fine turbulence is shaded within them, without an opaque mesh column.
             for (int i = 0; i < 3; i++) {
                 float angle = seed + i * 2.399963f;
                 point.set(source.origin()).add(MathUtils.cos(angle) * .45f * scale, MathUtils.sin(angle) * .45f * scale, 0);
-                end.set(point).add(MathUtils.sin(seconds * 1.3f + angle) * 1.1f * scale + wind.x * tip,
-                      MathUtils.cos(seconds * 1.1f + angle) * .8f * scale + wind.y * tip,
+                end.set(point).add(MathUtils.sin(seconds * 1.3f + angle) * 1.1f * scale + tip.x,
+                      MathUtils.cos(seconds * 1.1f + angle) * .8f * scale + tip.y,
                       (25 + 2 * MathUtils.sin(seconds * 1.7f + angle)) * scale);
                 spray.ribbon(camera, point, end, (1.15f + i * .32f) * scale,
                       100 + i + phase(seconds / 3 + source.phase()), .73f);
             }
             int drops = Math.max(12, Math.round(40 * detail));
             for (int i = 0; i < drops; i++) {
-                droplet(source, i, seconds, gravity, wind, point);
-                droplet(source, i, seconds - .035f, gravity, wind, end);
-                // Hide the discontinuity where a completed ballistic path starts again at the nozzle.
-                if (point.dst2(end) > 9 * scale * scale) { end.set(point).add(0, 0, .4f * scale); }
+                droplet(source, i, seconds, gravity, wind, point, end);
                 float size = (.12f + .15f * noise(i + seed)) * scale;
                 spray.ribbon(camera, end, point, size, 300 + i, .58f * detail);
             }

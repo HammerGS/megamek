@@ -5,9 +5,17 @@
 uniform float u_rainTime;
 uniform float u_metre;
 uniform float u_gravity;
-uniform vec3 u_wind;
+uniform vec4 u_sprayPath[5];
 uniform vec3 u_cameraDirection;
 uniform vec3 u_cameraUp;
+#endif
+
+#ifdef waterSprayFlag
+// Each vec4 holds two XY offsets. Only mist survives long enough for the wind to carry it.
+vec2 sprayOffset(int tick) {
+    vec4 pair = u_sprayPath[tick / 2];
+    return (tick & 1) == 0 ? pair.xy : pair.zw;
+}
 #endif
 
 void waterSpray(inout vec4 pos) {
@@ -30,8 +38,12 @@ void waterSpray(inout vec4 pos) {
     vec3 p = pos.xyz + vec3(jitter * 2.0 * u_metre, 0.0);
     p += flight * (speed * t) * (1.0 - mist);
     p.z -= 0.5 * gravity * t * t * (1.0 - mist);
-    vec3 drift = vec3(flight.xy * 0.8 * u_metre + u_wind.xy * u_wind.z * 2.0 * u_metre, speed);
-    p += drift * t * mist;
+    if (mist > 0.5) {
+        float tick = min(t * 2.0, 9.0);
+        int first = min(int(tick), 8);
+        vec2 carried = mix(sprayOffset(first), sprayOffset(first + 1), tick - float(first));
+        p += vec3((flight.xy * (0.8 * t) + 2.0 * carried) * u_metre, speed * t);
+    }
     float age = t / life;
     float alive = step(t, life);
     float puff = mix(0.9, 2.0, a_color.g) * (0.7 + 0.9 * age);

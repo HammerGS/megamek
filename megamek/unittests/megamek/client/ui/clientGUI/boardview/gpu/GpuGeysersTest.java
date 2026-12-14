@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -12,8 +13,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Hex;
 import megamek.common.board.BoardSceneryLayouts;
 import megamek.common.board.Coords;
@@ -62,17 +65,62 @@ class GpuGeysersTest {
     @Test
     void dropletsAdvanceOnTheSharedClockAndStayWithinTheCullingEnvelope() {
         var source = GpuGeysers.emitter("scenery/geysers/water-erupting", new Matrix4(), .84f);
-        Vector3 first = GpuGeysers.droplet(source, 4, .5f, 9.8f, Vector3.Zero, new Vector3());
-        assertEquals(first, GpuGeysers.droplet(source, 4, .5f, 9.8f, Vector3.Zero, new Vector3()));
-        assertNotEquals(first, GpuGeysers.droplet(source, 4, .9f, 9.8f, Vector3.Zero, new Vector3()));
-        Vector3 sample = new Vector3();
-        for (float gravity : new float[] { .16f, 1, 4 }) {
-            for (int drop = 0; drop < 40; drop++) for (int frame = 0; frame < 120; frame++) {
-                GpuGeysers.droplet(source, drop, frame * .071f, gravity * BoardAtmosphere.STANDARD_GRAVITY,
-                      new Vector3(1, 0, 1), sample);
-                assertTrue(sample.z >= source.origin().z && sample.z <= source.origin().z + 34.001f);
-                assertTrue(Math.abs(sample.x) < 20 && Math.abs(sample.y) < 20);
+        var geysers = new GpuGeysers();
+        var motion = new BoardWind.Motion();
+        var breeze = new Vector3();
+        var sample = new Vector3();
+        var tail = new Vector3();
+        motion.update(Vector3.Zero, .5f, breeze);
+        var wind = motion.trail();
+        geysers.droplet(source, 4, .5f, 9.8f, wind, sample, tail);
+        var first = sample.cpy();
+        geysers.droplet(source, 4, .5f, 9.8f, wind, sample, tail);
+        assertEquals(first, sample);
+        motion.update(Vector3.Zero, .9f, breeze);
+        geysers.droplet(source, 4, .9f, 9.8f, wind, sample, tail);
+        assertNotEquals(first, sample);
+        var east = new Vector3(1, 0, 1);
+        for (int frame = 0; frame < 120; frame++) {
+            float seconds = 1 + frame * .071f;
+            motion.update(east, seconds, breeze);
+            for (float gravity : new float[] { .05f, .16f, 1, 4 }) {
+                for (int drop = 0; drop < 40; drop++) {
+                    geysers.droplet(source, drop, seconds, gravity * BoardAtmosphere.STANDARD_GRAVITY, wind, sample, tail);
+                    assertTrue(sample.z >= source.origin().z && sample.z <= source.origin().z + 34.001f);
+                    assertTrue(Math.abs(sample.x) < 20 && Math.abs(sample.y) < 20);
+                    assertTrue(tail.dst2(sample) <= 9, "A streak must not connect consecutive flights");
+                }
             }
         }
+    }
+
+    @Test
+    void changingWindDoesNotMoveExistingSteamJetOrSprayAtTheInstantOfTheTurn() {
+        GdxNativesLoader.load();
+        var camera = new OrthographicCamera(200, 200);
+        camera.position.set(0, 0, 50);
+        camera.update();
+        var geysers = new GpuGeysers();
+        geysers.add(List.of(GpuGeysers.emitter("scenery/geysers/water-erupting", new Matrix4(), .84f)), camera);
+        var motion = new BoardWind.Motion();
+        var breeze = new Vector3();
+        motion.update(new Vector3(1, 0, .8f), 5, breeze);
+        var spray = geysers.collect(camera, 5, 9.8f, motion.trail());
+        assertTrue(spray.size() > 25);
+        float[] before = spray.vertices().clone();
+        motion.update(Vector3.Zero, 5, breeze);
+        assertArrayEquals(before, geysers.collect(camera, 5, 9.8f, motion.trail()).vertices(), .0001f);
+        var calm = new BoardWind.Motion();
+        calm.update(Vector3.Zero, 5, breeze);
+        var still = geysers.collect(camera, 5, 9.8f, calm.trail());
+        boolean steam = false, jet = false, drops = false;
+        for (int i = 0; i < still.size() * 32; i += 8) {
+            if (Math.abs(before[i] - still.vertices()[i]) < .01f) { continue; }
+            int kind = (int) still.vertices()[i + 5];
+            steam |= kind >= 200 && kind < 300;
+            jet |= kind >= 100 && kind < 200;
+            drops |= kind >= 300 && kind < 400;
+        }
+        assertTrue(steam && jet && drops, "Each layer must retain its own downwind travel");
     }
 }

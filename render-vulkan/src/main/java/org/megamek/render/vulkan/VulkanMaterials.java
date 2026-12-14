@@ -31,6 +31,8 @@ public final class VulkanMaterials implements AutoCloseable {
     private final VulkanWaveField ocean;
     private final float[] exposureMap;
     private static final int OVERLAY_FLOATS = 24;
+    private static final int SPRAY_OFFSET = LIGHT_OFFSET + LIGHT_FLOATS + 8 + 16;
+    private static final int SPRAY_FLOATS = 20;
     private final VulkanDevice gpu;
     private final VulkanShadow shadow;
     private final Sky sky;
@@ -179,7 +181,7 @@ public final class VulkanMaterials implements AutoCloseable {
             check(vkCreateSampler(device, info, null, result), "Create layer sampler");
             overlaySampler = result.get(0);
             int extra = cover == null ? 0 : cover.parameters.length;
-            parameterBytes = (LIGHT_OFFSET + LIGHT_FLOATS + EMPTY_CROP.length + CLEAR_SKY.length + extra) * Float.BYTES;
+            parameterBytes = (SPRAY_OFFSET + SPRAY_FLOATS + extra) * Float.BYTES;
             var bindings = VkDescriptorSetLayoutBinding.calloc(CUTOUT_FILTER + 1, stack);
             for (int i = 0; i < bindings.capacity(); i++) {
                 int stages = VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -289,6 +291,7 @@ public final class VulkanMaterials implements AutoCloseable {
         var target = current.board.mapped().asFloatBuffer();
         putLight(target.position(LIGHT_OFFSET - 6), light, vegetationPhase);
         target.put(crop).put(clouds == null ? CLEAR_SKY : projection);
+        target.position(SPRAY_OFFSET + SPRAY_FLOATS);
         // The three light rows and three live vegetation vectors precede the static layer table.
         if (target.hasRemaining()) { target.put(camera, 20, 12).put(cover, 12, 12); }
     }
@@ -300,6 +303,11 @@ public final class VulkanMaterials implements AutoCloseable {
         else { target.put(0).put(0); }
         // The illumination vectors start on a std140 vec4 boundary.
         target.put(vegetationPhase).put(0).put(light, 0, LIGHT_FLOATS);
+    }
+
+    /** Reuse the frame's board buffer. The path is read only by the spray vertex shader. */
+    public void sprayPath(float[] offsets) {
+        current.board.mapped().asFloatBuffer().position(SPRAY_OFFSET).put(offsets, 0, SPRAY_FLOATS);
     }
 
     /** The sea follows an eased bearing. Only its short-wave slopes respond immediately to gusts. */
@@ -478,7 +486,7 @@ public final class VulkanMaterials implements AutoCloseable {
         target.put(hexWidth).put(levelHeight).put(metre).put(overlaySlot).put(exposureMap);
         target.put(sky.mapping).put(0).put(0).put(0).put(1).put(1).put(0);
         putLight(target, light, 0);
-        target.put(EMPTY_CROP).put(CLEAR_SKY);
+        target.put(EMPTY_CROP).put(CLEAR_SKY).position(SPRAY_OFFSET + SPRAY_FLOATS);
         if (cover != null) { target.put(cover.parameters); }
         if (target.hasRemaining()) { throw new IllegalArgumentException("Incomplete material parameters"); }
     }

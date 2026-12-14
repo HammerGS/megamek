@@ -546,7 +546,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             pointer = null;
         }
         if (combat != null) {
-            combat.collect(board, units, damage, seconds, eid || board.tactical() ? null : breeze);
+            combat.collect(board, units, damage, seconds, eid || board.tactical() ? null : weather.surfaceWind);
         }
         damage.bind(cmd, materials, combat);
         snapshot.setBounds(0, 0, 0, 0);
@@ -622,6 +622,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         // Camera-facing strips derive their axes from the projection. Use the spare eye slot for gravity.
         sprayParams[16] = atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY;
         sprayParams[19] = seconds;
+        materials.sprayPath(weather.surfaceWind.trail().offsets);
         spray.draw(cmd, target, sprayParams);
         return 1;
     }

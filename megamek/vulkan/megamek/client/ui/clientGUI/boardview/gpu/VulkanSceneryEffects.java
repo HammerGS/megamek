@@ -10,7 +10,6 @@ import java.util.List;
 
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Vector3;
 import org.megamek.render.vulkan.VulkanEffects;
 import org.megamek.render.vulkan.VulkanTarget;
 
@@ -44,7 +43,7 @@ final class VulkanSceneryEffects {
         gravity = gravityScale * BoardAtmosphere.STANDARD_GRAVITY;
     }
 
-    int collect(Camera camera, float seconds, Vector3 wind) {
+    int collect(Camera camera, float seconds, BoardWind.Trail wind) {
         int count = 0;
         if (fungus != null) {
             fungus.begin();

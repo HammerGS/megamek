@@ -189,11 +189,14 @@ class GpuFungusSmokeTest {
                 }
             }
             var source = GpuFungus.emitters(BoardFungus.CUPS.getFirst(), new Matrix4()).getFirst();
+            var wind = new BoardWind.Motion();
+            var breeze = new Vector3();
             for (int step = 0; step < 2; step++) {
                 output.begin(0, 0, 0, 1);
                 mist.begin();
                 mist.add(List.of(source), camera.camera);
-                mist.render(camera.camera, step * 2, Vector3.Zero);
+                wind.update(Vector3.Zero, step * 2, breeze);
+                mist.render(camera.camera, step * 2, wind.trail());
                 assertTrue(mist.particles() > 0);
                 output.display();
                 Pixmap current = Pixmap.createFromFrameBuffer(0, 0, Gdx.graphics.getWidth(), Gdx.graphics.getHeight());

@@ -8,6 +8,7 @@ import java.util.List;
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.Disposable;
@@ -20,6 +21,7 @@ final class GpuFungus implements Disposable {
     private final GpuEffectBatch mist = new GpuEffectBatch(CAPACITY, "fungus-spores");
     private final List<Emitter> visible = new ArrayList<>();
     private final Vector3 point = new Vector3();
+    private final Vector2 travel = new Vector2();
 
     /** Owned by the terrain chunk, replaced with its props. Radius and phase survive camera/LOD changes. */
     record Emitter(Vector3 origin, float radius, float rise, float phase, boolean cloud) { }
@@ -71,13 +73,13 @@ final class GpuFungus implements Disposable {
         }
     }
 
-    void render(Camera camera, float seconds, Vector3 wind) {
+    void render(Camera camera, float seconds, BoardWind.Trail wind) {
         collect(camera, seconds, wind);
         mist.render(camera, mist.size());
     }
 
     /** Both backends consume the same culled, depth-sorted geometry. No graphics context is needed here. */
-    GpuEffectBatch collect(Camera camera, float seconds, Vector3 wind) {
+    GpuEffectBatch collect(Camera camera, float seconds, BoardWind.Trail wind) {
         mist.begin();
         // Alpha-blended mist shares the scene depth. Sorting the small overlapping plumes prevents dark seams.
         visible.sort(Comparator.comparingDouble((Emitter e) -> e.origin().dot(camera.direction)).reversed());
@@ -86,16 +88,18 @@ final class GpuFungus implements Disposable {
             Emitter source = visible.get(index);
             float pixels = source.radius() * BoardCamera.pixelsPerUnit(camera, source.origin());
             float detail = MathUtils.clamp((pixels - 1.5f) / 5, 0, 1);
+            float life = 7 + source.phase() * 3;
             for (int puff = 0; puff < PUFFS; puff++) {
                 float seed = source.phase() * 19 + puff * 2.399963f;
-                float age = seconds / (7 + source.phase() * 3) + source.phase() + puff / (float) PUFFS;
+                float age = seconds / life + source.phase() + puff / (float) PUFFS;
                 age -= (float) Math.floor(age);
                 float radius = source.radius();
                 // Broad cloudlets mill around the hex; cup wisps expand and fade above their opening.
                 float drift = source.cloud() ? radius * .6f : age * radius * .18f;
+                wind.travel(age * life, travel).scl(.3f * drift / life);
                 point.set(source.origin()).add(
-                      MathUtils.cos(seed + age * .7f) * drift + wind.x * wind.z * drift * age * .3f,
-                      MathUtils.sin(seed + age * .7f) * drift + wind.y * wind.z * drift * age * .3f,
+                      MathUtils.cos(seed + age * .7f) * drift + travel.x,
+                      MathUtils.sin(seed + age * .7f) * drift + travel.y,
                       age * source.rise());
                 float fade = MathUtils.sin(age * MathUtils.PI);
                 float size = source.cloud() ? .85f + age * .4f : .35f + age * .9f;

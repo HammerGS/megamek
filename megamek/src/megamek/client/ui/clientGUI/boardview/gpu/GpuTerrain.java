@@ -446,6 +446,7 @@ final class GpuTerrain implements Disposable {
                 private final int groundScorchUniform = register("u_groundScorch");
                 private final int rainScaleUniform = register("u_rainScale");
                 private final int rainTimeUniform = register("u_rainTime");
+                private final int sprayPathUniform = register("u_sprayPath[0]");
                 private final int rippleDetailUniform = register("u_rippleDetail");
                 private final int rainDetailUniform = register("u_rainDetail");
                 private final int skyUniform = register("u_rainSky");
@@ -737,6 +738,9 @@ final class GpuTerrain implements Disposable {
                     // BaseShader skips uniforms absent from a program. All lit surfaces share the same rain clock.
                     set(rainScaleUniform, 1f / BoardGeometry.width());
                     set(rainTimeUniform, clock);
+                    if (has(sprayPathUniform)) {
+                        program.setUniform4fv(loc(sprayPathUniform), windMotion.trail().offsets, 0, 20);
+                    }
                     Color sky = atmosphere == null ? GpuColor.linear(Color.GRAY) : atmosphere.sky();
                     Color horizon = atmosphere == null ? GpuColor.linear(Color.LIGHT_GRAY) : atmosphere.horizon();
                     set(skyUniform, sky.r, sky.g, sky.b);
@@ -11409,8 +11413,8 @@ final class GpuTerrain implements Disposable {
             fungus.add(chunk.spores, camera);
             geysers.add(chunk.geysers, camera);
         }
-        fungus.render(camera, clock, breeze);
-        geysers.render(camera, clock, gravity, breeze, atmosphere == null ? Color.WHITE : atmosphere.groundLight());
+        fungus.render(camera, clock, windMotion.trail());
+        geysers.render(camera, clock, gravity, windMotion.trail(), atmosphere == null ? Color.WHITE : atmosphere.groundLight());
     }
 
     int geyserParticles() { return geysers.particles(); }

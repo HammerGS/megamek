@@ -73,7 +73,7 @@ record VulkanVentCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffer
     }
 
     private ByteBuffer frame(float seconds) {
-        var data = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), readback, seconds, 0);
+        var data = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), readback, seconds);
         return data.slice(0, 3 * BYTES).order(data.order());
     }
 
@@ -83,19 +83,23 @@ record VulkanVentCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffer
         Files.createDirectories(path);
         board.setGrass(false, 1);
         frame(0);
-        var first = frame(1);
+        var first = frame(16);
         var reference = ByteBuffer.allocate(3 * BYTES).order(first.order()).put(0, first, 0, 3 * BYTES);
         VulkanBoardPreview.save(first, path.resolve("vents-east.png"), WIDTH, HEIGHT);
         checkPicks(first);
-        if (!reference.equals(frame(1))) { throw new AssertionError("Paused vents kept moving"); }
-        checkMotion(reference, frame(2), "time");
+        if (!reference.equals(frame(16))) { throw new AssertionError("Paused vents kept moving"); }
+        checkMotion(reference, frame(17), "time");
+        if (!reference.equals(frame(16))) { throw new AssertionError("Vent replay changed colour, IDs or depth"); }
+        // Wind can change while paused. Emitted particles must keep their positions, then drift with the new air.
         board.atmosphere(wind(270));
-        var west = frame(1);
+        if (!reference.equals(frame(16))) { throw new AssertionError("Wind change moved a paused plume"); }
+        // Replay the same emission ages with a full history of the opposite wind.
+        frame(0);
+        var west = frame(16);
         checkMotion(reference, west, "wind reversal");
         checkPicks(west);
         VulkanBoardPreview.save(west, path.resolve("vents-west.png"), WIDTH, HEIGHT);
         board.atmosphere(wind(90));
-        if (!reference.equals(frame(1))) { throw new AssertionError("Vent replay changed colour, IDs or depth"); }
         board.eid(true);
         var held = frame(1);
         checkPicks(held);

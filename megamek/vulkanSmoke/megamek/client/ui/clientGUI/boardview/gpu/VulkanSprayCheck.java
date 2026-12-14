@@ -65,7 +65,13 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
             int visible = compare(reference, frame(1, 1));
             reference.put(0, readback.mapped(), 0, BYTES);
             int moving = compare(reference, frame(2, 1));
-            double east = center(.8f, 90), still = center(0, 90), west = center(.8f, 270);
+            double east = center(4);
+            board.atmosphere(wind(.8f, 270));
+            if (center(4) != east) { throw new AssertionError("Wind reversal moved suspended mist while paused"); }
+            double west = center(9);
+            board.atmosphere(wind(0, 90));
+            if (center(9) != west) { throw new AssertionError("Mist snapped back to the falls as the wind stopped"); }
+            double still = center(14);
             if (!(west + 1 < still && still + 1 < east)) {
                 throw new AssertionError("Spray drift west/calm/east " + west + "/" + still + "/" + east);
             }
@@ -89,9 +95,8 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
     }
 
     /** Accumulate one cycle on black to exclude reflections and changing waves from the centre of brightness. */
-    private double center(float strength, float direction) {
-        view.board().atmosphere(wind(strength, direction));
-        var pixels = frame(0, 5);
+    private double center(float seconds) {
+        var pixels = frame(0, 5, seconds);
         long sum = 0, moment = 0;
         for (int i = 0; i < BYTES; i += Integer.BYTES) {
             int light = pixels.get(i) & 255;
@@ -103,9 +108,13 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
 
     /** Freeze the entire scene, then draw just the spray again at another point in its cycle. */
     private ByteBuffer frame(float time, int expected) {
+        return frame(time, expected, 4);
+    }
+
+    private ByteBuffer frame(float time, int expected, float windSeconds) {
         var commands = view.commands();
         var cmd = commands.begin();
-        view.board().render(cmd, view.target(), 4, 4, null);
+        view.board().render(cmd, view.target(), windSeconds, windSeconds, null);
         if (expected > 1) {
             view.target().begin(cmd, 0, 0, 0);
             view.target().end(cmd);
