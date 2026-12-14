@@ -178,6 +178,139 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         planting.survey(scene);
     }
 
+    /** One editor window owns this snapshot. A cancelled build never publishes partial geometry. */
+    static final class EditCache {
+        private Snapshot last;
+        int reused() { return last == null ? 0 : last.reused; }
+    }
+
+    private record Range(Coords owner, int count, BoundingBox box, float diameter) { }
+    private record Plant(Coords owner, String species, Matrix4 pose) { }
+
+    /** Ground before texture layers, indirect draw offsets and per-chunk LOD indices are assigned. */
+    private record Section(float[] vertices, int[] indices, List<Range> ranges, List<Plant> plants,
+          Map<Coords, BoardTacticalGeometry.Surface> picking, List<String> slots, int terrainSlots, boolean crust) {
+        long bytes() {
+            return 4L * (vertices.length + indices.length) + 192L * (ranges.size() + plants.size()) + 128L * picking.size();
+        }
+
+        void append(VulkanScene builder, VulkanProps props, Map<Coords, BoardTacticalGeometry.Surface> hits) {
+            hits.putAll(picking);
+            builder.chunk = new VulkanLod.Group();
+            int base = builder.vertices.size / 16;
+            builder.vertices.addAll(vertices);
+            builder.indices.ensureCapacity(indices.length);
+            int start = 0;
+            for (Range range : ranges) {
+                int end = start + range.count();
+                while (start < end) { builder.indices.add(base + indices[start++]); }
+                builder.owner = range.owner();
+                builder.box.set(range.box());
+                builder.endHex(range.diameter());
+            }
+            for (Plant plant : plants) { props.plant(plant.owner(), plant.species(), plant.pose()); }
+            if (builder.chunk.box.isValid()) { builder.groups.add(builder.chunk); }
+        }
+    }
+
+    private static final class Snapshot {
+        // The picking faces already belong to the installed board. Never retain a Prepared or its scene-backed relief.
+        private static final long LIMIT = 96L << 20;
+        private final Map<Coords, Section> sections = new HashMap<>();
+        private final BoardScene scene;
+        private final TerrainSettings settings;
+        private final TerrainLod lod;
+        private final float floor;
+        private final boolean profile;
+        private final boolean riverbed;
+        private long bytes;
+        private int reused;
+
+        Snapshot(VulkanScene builder, Load load, float floor) {
+            this.scene = builder.scene;
+            this.settings = load.settings;
+            this.lod = load.lod;
+            this.floor = floor;
+            profile = builder.planting.needsProfile();
+            riverbed = builder.planting.riverbed();
+        }
+
+        Map<Coords, Section> candidates(Snapshot previous) {
+            if (previous == null || lod != previous.lod || profile != previous.profile || riverbed != previous.riverbed
+                  || !settings.equals(previous.settings)) { return Map.of(); }
+            var changed = TerrainEdits.changedChunks(previous.scene, scene, previous.floor, floor);
+            if (changed == null) { return Map.of(); }
+            var result = new HashMap<>(previous.sections);
+            changed.forEach(result::remove);
+            return result;
+        }
+
+        void keep(Coords key, Section section) {
+            if (bytes + section.bytes() <= LIMIT) {
+                bytes += section.bytes();
+                sections.put(key, section);
+            }
+        }
+    }
+
+    /** A transient recorder lives only while packing an eligible dry chunk on the loader thread. */
+    private final class Capture {
+        final int vertex = vertices.size;
+        final int index = indices.size;
+        final int slotCount = surfaces.size();
+        final int slots = terrainSlots;
+        final boolean volcanic = crust;
+        final List<Range> ranges = new ArrayList<>();
+        final List<Plant> plants = new ArrayList<>();
+
+        void save(Snapshot next, Coords first, Map<Coords, BoardTacticalGeometry.Surface> hits) {
+            // Rebuild chunks introducing materials so the packed six-bit blend slots keep their discovery order.
+            if (slotCount != surfaces.size() || slots != terrainSlots || volcanic != crust
+                  || next.bytes + 4L * (vertices.size - vertex + indices.size - index) > Snapshot.LIMIT) { return; }
+            var local = Arrays.copyOfRange(indices.items, index, indices.size);
+            for (int i = 0; i < local.length; i++) { local[i] -= vertex / 16; }
+            next.keep(section(first.getX(), first.getY()), new Section(
+                  Arrays.copyOfRange(vertices.items, vertex, vertices.size), local, ranges, plants,
+                  hits, List.copyOf(surfaces.keySet()), slots, volcanic));
+        }
+    }
+
+    private static Coords section(int x, int y) {
+        return new Coords(x / GpuTerrain.CHUNK_SIZE, y / GpuTerrain.CHUNK_SIZE);
+    }
+
+    private boolean cacheable(GpuTerrain.Prepared terrain, List<Coords> owners) {
+        if (owners.isEmpty() || terrain.water() != null || terrain.lava() != null || !terrain.roads().isEmpty()
+              || !terrain.bridgeShapes().isEmpty() || !terrain.authored().isEmpty()) { return false; }
+        for (var plants : terrain.plants().values()) {
+            if (plants.reeds() != null) { return false; }
+        }
+        for (Coords at : owners) {
+            var tile = scene.tile(at);
+            if (!TerrainEdits.local(tile)) { return false; }
+            for (var feature : tile.features()) {
+                if (feature.kind() != BoardScene.FeatureKind.SCATTER
+                      && (feature.kind() != BoardScene.FeatureKind.TREE || BoardFungus.asset(feature.asset()))) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private boolean matches(Section section) {
+        // An earlier edit may append a cliff or bank layer. Only the original prefix addresses these vertices.
+        if (section == null || terrainSlots < section.terrainSlots() || !crust && section.crust()
+              || surfaces.size() < section.slots().size()) { return false; }
+        var names = surfaces.keySet().iterator();
+        for (String name : section.slots()) {
+            if (!name.equals(names.next())) { return false; }
+        }
+        return true;
+    }
+
+    private Capture capture;
+
     /** Capture on the window thread. Only the worker builds meshes, and only the window installs them. */
     static final class Load {
         final VulkanLoadProgress progress;
@@ -217,12 +350,15 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             return TerrainLod.select(BoardGeometry.width() * pixels, null, scale);
         }
 
-        Revision build() { return settings.call(() -> prepare(this)); }
+        Revision build() { return build(null); }
+        Revision build(EditCache cache) {
+            return settings.call(() -> prepare(this, playing ? null : cache));
+        }
         void cancel() { cancelled = true; }
         void check() { if (cancelled) { throw new CancellationException(); } }
     }
 
-    private static Revision prepare(Load load) {
+    private static Revision prepare(Load load, EditCache cache) {
         load.check();
         var scene = load.scene;
         var settings = load.settings;
@@ -231,6 +367,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var props = new VulkanProps(builder);
         load.progress.task.begin("currents", 1);
         float floor = BoardGeometry.floor(scene);
+        var snapshot = cache == null ? null : new Snapshot(builder, load, floor);
+        var candidates = snapshot == null ? Map.<Coords, Section>of() : snapshot.candidates(cache.last);
         var currents = GpuWaterShader.surfaceCurrents(scene, BoardFlow.calculate(scene));
         var water = new VulkanWater(false);
         var magma = new VulkanWater(true);
@@ -251,10 +389,18 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             var packing = load.progress.packing();
             packing.begin("meshes", 5);
             var roadRuns = roads.queueMasks(prepared, workers);
+            if (snapshot != null && snapshot.bytes < Snapshot.LIMIT && builder.cacheable(prepared, owners)) {
+                builder.capture = builder.new Capture();
+            }
             VulkanGround.emit(scene, prepared, owners, builder, load.planting);
+            if (snapshot != null) { builder.endHex(); }
             builder.reeds.collect(scene, prepared, owners);
             packing.advance();
             props.collect(scene, prepared, owners, load.planting);
+            if (builder.capture != null) {
+                builder.capture.save(snapshot, owners.getFirst(), prepared.topography());
+                builder.capture = null;
+            }
             packing.advance();
             if (builder.chunk.box.isValid()) { builder.groups.add(builder.chunk); }
             roads.collect(roadRuns);
@@ -285,6 +431,25 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 for (int y = 0; y < scene.height(); y += GpuTerrain.CHUNK_SIZE) {
                     load.check();
                     int column = x, row = y;
+                    // A pending predecessor can introduce a new material. Resolve it before reading packed slots.
+                    if (!candidates.isEmpty()) {
+                        var key = section(x, y);
+                        var saved = candidates.get(key);
+                        if (saved != null) {
+                            if (previous != null) {
+                                emit.accept(previous.join(), workers);
+                                previous = null;
+                            }
+                            if (builder.matches(saved)) {
+                                load.progress.start();
+                                saved.append(builder, props, picking);
+                                snapshot.keep(key, saved);
+                                snapshot.reused++;
+                                load.progress.finish();
+                                continue;
+                            }
+                        }
+                    }
                     var section = load.progress.start();
                     var next = workers.submit(() -> settings.call(() -> GpuTerrain.preparePersistent(scene, column, row,
                           floor, load.lod, currents, settings, paint, load::check, section, masks, load.roots)));
@@ -302,7 +467,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var hits = new Picking(scene, Collections.unmodifiableMap(picking), Collections.unmodifiableMap(builder.bridges),
               List.copyOf(builder.buildings),
               floor, settings);
-        return builder.finish(hits, roads, water, magma, load, sky, currents, props);
+        var revision = builder.finish(hits, roads, water, magma, load, sky, currents, props);
+        load.check();
+        if (cache != null) { cache.last = snapshot; }
+        return revision;
     }
 
     static int id(BoardScene scene, Coords owner) {
@@ -688,6 +856,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     @Override
     public void endHex(float stoneDiameter) {
         if (indices.size == firstIndex) { return; }
+        if (capture != null) {
+            capture.ranges.add(new Range(owner, indices.size - firstIndex, new BoundingBox(box), stoneDiameter));
+        }
         box.getCenter(center);
         bounds.add(center.x, center.y, center.z, center.dst(box.max));
         extent.ext(box);
@@ -856,6 +1027,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     @Override
     public void tree(Coords at, String species, VulkanModel[] levels, Matrix4 transform, BoundingBox placed) {
+        if (capture != null) { capture.plants.add(new Plant(at, species, new Matrix4(transform))); }
         // Retain the placed object's near pick proxy, independent of visual wind and camera LOD.
         if (receiver != null) { placedPlants.add(pick(at, transform, levels[0])); }
         treeModels.putIfAbsent(species, levels);

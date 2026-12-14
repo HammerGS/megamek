@@ -6,10 +6,13 @@ import static org.lwjgl.vulkan.VK11.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 import java.awt.event.InputEvent;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
+import java.util.Arrays;
+import java.util.Objects;
 import java.util.concurrent.FutureTask;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
@@ -20,8 +23,10 @@ import org.megamek.render.vulkan.VulkanTarget;
 
 /** Apply real editor commands on the EDT and compare each installed revision with its depth and picking attachments. */
 final class VulkanEditorCheck {
-    private static final Coords CENTER = new Coords(2, 2);
+    private static final Coords CENTER = new Coords(3, 11);
+    private static final Coords CORNER = new Coords(7, 7);
     private static final int WIDTH = 320, HEIGHT = 240;
+    private final VulkanScene.EditCache cache = new VulkanScene.EditCache();
     private final BoardCamera camera = new BoardCamera();
     private final VulkanPlayback timeline = new VulkanPlayback();
     private final GpuMapSource source;
@@ -40,7 +45,8 @@ final class VulkanEditorCheck {
     static void verify(String device, boolean offsets) throws Exception {
         var setup = new FutureTask<>(() -> {
             var editor = new BoardEditorSession();
-            editor.open(Board.createEmptyBoard(5, 5), null);
+            // Three chunks per axis leave distant partial chunks beyond the corner edit's neighbours.
+            editor.open(Board.createEmptyBoard(17, 17), null);
             editor.command(new Command(Action.TOOL, BoardEditorSession.Tool.SCULPT.name()), null);
             return new GpuMapSource(editor.game(), null, editor);
         });
@@ -50,7 +56,8 @@ final class VulkanEditorCheck {
             var check = new VulkanEditorCheck(source);
             VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, check.camera,
                   ignored -> check.revision(), false, offsets, null, check::sample);
-            System.out.println("Verified Vulkan editor sculpt, undo, redo and Ctrl-click against depth and ground picks");
+            System.out.println("Verified Vulkan editor depth and picks through sculpt, undo, redo and Ctrl-click,"
+                  + " plus cache parity for interior, corner and FAR builds");
         } finally {
             SwingUtilities.invokeAndWait(source::close);
         }
@@ -67,34 +74,84 @@ final class VulkanEditorCheck {
             throw new IOException(failure.getCause());
         }
         timeline.take(source, 0);
-        return new VulkanScene.Load(timeline.scene(), camera, timeline.atmosphere()).build();
+        var load = new VulkanScene.Load(timeline.scene(), camera, timeline.atmosphere());
+        var revision = load.build(cache);
+        if (step == 1 && cache.reused() <= 0) {
+            throw new AssertionError("Interior sculpt did not reuse any distant terrain chunks");
+        }
+        if (step == 6 && (load.lod != TerrainLod.FAR || cache.reused() != 0)) {
+            throw new AssertionError("Zooming out should rebuild all terrain at FAR");
+        }
+        if (step == 1 || step == 5 || step == 6) {
+            compare(revision, new VulkanScene.Load(timeline.scene(), camera, timeline.atmosphere()).build());
+        }
+        return revision;
+    }
+
+    private void compare(VulkanScene.Revision cached, VulkanScene.Revision fresh) {
+        var a = cached.batch();
+        var b = fresh.batch();
+        if (!equalBits(a.vertices(), b.vertices()) || !Arrays.equals(a.indices(), b.indices())
+              || !equalBits(a.instances(), b.instances()) || !Arrays.equals(a.jobs(), b.jobs())
+              || !Arrays.equals(a.parts(), b.parts()) || !equalBits(a.bounds(), b.bounds())
+              || !Arrays.equals(a.commands(), b.commands())) {
+            throw new AssertionError("Cached batch differs from fresh build at step " + step);
+        }
+        var actual = cached.textures();
+        var expected = fresh.textures();
+        if (!equalBits(cached.terrain(), fresh.terrain()) || cached.scorchSlot() != fresh.scorchSlot()
+              || !equalBits(cached.cover().parameters(), fresh.cover().parameters())
+              || !equalBits(actual.relief(), expected.relief()) || actual.layers() != expected.layers()
+              || !actual.albedo().equals(expected.albedo()) || !actual.finish().equals(expected.finish())
+              || !Objects.equals(actual.metal(), expected.metal())) {
+            throw new AssertionError("Cached material slots differ from fresh build at step " + step);
+        }
+        if (cached.picking().floor() != fresh.picking().floor()
+              || !cached.picking().surfaces().equals(fresh.picking().surfaces())) {
+            throw new AssertionError("Cached picking geometry differs from fresh build at step " + step);
+        }
+    }
+
+    private static boolean equalBits(float[] a, float[] b) {
+        if (a.length != b.length) { return false; }
+        for (int i = 0; i < a.length; i++) {
+            if (Float.floatToRawIntBits(a[i]) != Float.floatToRawIntBits(b[i])) { return false; }
+        }
+        return true;
+    }
+
+    private Ray centerRay() {
+        return VulkanCamera.ray(camera, WIDTH / 2, HEIGHT / 2, WIDTH, HEIGHT);
     }
 
     private boolean sample(VulkanBoardSession view) {
         var board = view.board();
         var scene = board.scene();
-        int level = step % 2;
-        if (scene.tile(CENTER).elevation() != level) {
-            throw new AssertionError("Wrong editor level at step " + step + ": " + scene.tile(CENTER).elevation());
+        var at = step < 5 ? CENTER : CORNER;
+        int level = step < 5 ? step % 2 : 1;
+        if (scene.tile(at).elevation() != level) {
+            throw new AssertionError("Wrong editor level at step " + step + ": " + scene.tile(at).elevation());
         }
         board.setGrass(false, 1);
-        var ray = VulkanCamera.ray(camera, WIDTH / 2, HEIGHT / 2, WIDTH, HEIGHT);
+        var ray = centerRay();
         var hit = board.picking().hit(ray);
-        if (hit == null || !CENTER.equals(hit.coords()) || hit.face() == null) {
+        if (hit == null || !at.equals(hit.coords()) || hit.face() == null) {
             throw new AssertionError("Missing editor ground at step " + step + ": " + hit);
         }
         var point = ray.getEndPoint(new Vector3(), (float) Math.sqrt(hit.distance()));
         float expected = (1 - point.prj(camera.camera.combined).z) * .5f;
-        try (var readback = new VulkanBuffer(view.gpu(), view.target().readbackBytes(), VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
+        try (var readback = new VulkanBuffer(view.gpu(), view.target().readbackBytes(),
+              VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
             var pixels = VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 0);
             int count = WIDTH * HEIGHT, pixel = count / 2 + WIDTH / 2;
             int id = pixels.getInt(Integer.BYTES * (count + pixel));
             float depth = pixels.getFloat(Float.BYTES * (2 * count + pixel));
-            if (id != VulkanScene.id(scene, CENTER) || !(Math.abs(depth - expected) <= 4 * Math.ulp(1f))) {
-                throw new AssertionError("Editor pick disagrees with ID " + id + " or depth " + depth + " at step " + step);
+            if (id != VulkanScene.id(scene, at) || !(Math.abs(depth - expected) <= 4 * Math.ulp(1f))) {
+                throw new AssertionError("Editor pick disagrees with ID " + id + " or depth " + depth
+                      + " at step " + step);
             }
             if (step < 2) { depths[level] = depth; }
-            if (depths[level] != depth || step > 0 && depths[1] <= depths[0]) {
+            if (step < 5 && (depths[level] != depth || (step > 0 && depths[1] <= depths[0]))) {
                 throw new AssertionError("Editor depth did not follow the document at step " + step);
             }
         }
@@ -104,6 +161,11 @@ final class VulkanEditorCheck {
             case 1 -> source.editorCommand(new Command(Action.UNDO), frame.boardGeneration());
             case 2 -> source.editorCommand(new Command(Action.REDO), frame.boardGeneration());
             case 3 -> VulkanInput.editGround(source, frame, board, ray, InputEvent.CTRL_DOWN_MASK);
+            case 4 -> {
+                camera.center(BoardGeometry.center(CORNER, 0));
+                VulkanInput.editGround(source, frame, board, centerRay(), 0);
+            }
+            case 5 -> camera.look(BoardGeometry.center(CORNER, 0), BoardGeometry.width() / 6);
             default -> { return false; }
         }
         return true;

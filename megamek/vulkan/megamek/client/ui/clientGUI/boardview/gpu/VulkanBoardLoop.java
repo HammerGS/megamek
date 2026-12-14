@@ -37,6 +37,7 @@ final class VulkanBoardLoop {
     private boolean eid;
     private VulkanBoardRenderer.Time time;
     private TerrainLod installedDetail;
+    private VulkanScene.EditCache edits;
 
     VulkanBoardLoop(VulkanWindow window, int limit, long start) {
         this.window = window;
@@ -130,6 +131,8 @@ final class VulkanBoardLoop {
             if (timeline.replaced()) { time = null; }
             long began = System.nanoTime();
             var state = boardState();
+            if (!source.isEditor()) { edits = null; }
+            else if (edits == null || timeline.replaced()) { edits = new VulkanScene.EditCache(); }
             var request = new VulkanScene.Load(scene, camera, lighting.apply(sky), state,
                   timeline.playback.reviewing() || timeline.history.replaying(), view.ui().switches(source.uiPreferences()));
             var revision = load(view, request);
@@ -151,7 +154,7 @@ final class VulkanBoardLoop {
     private VulkanScene.Revision load(VulkanBoardSession view, VulkanScene.Load job) throws IOException {
         try (var loader = Executors.newSingleThreadExecutor(Thread.ofPlatform().name("Vulkan board loader").factory())) {
             try {
-                return await(view, loader.submit(job::build), job.progress);
+                return await(view, loader.submit(() -> job.build(edits)), job.progress);
             } finally {
                 // Terrain uses nested fork/join tasks. Cancel cooperatively and let the executor drain them.
                 job.cancel();

@@ -286,7 +286,7 @@ final class VulkanProps {
             if (surface == null || prepared.reused().contains(owner)) { continue; }
             var tile = scene.tile(owner);
             if (planting.field(tile)) {
-                for (var shrub : surface.relief.shrubs()) { shrub(owner, shrub.asset(), shrub.transform()); }
+                for (var shrub : surface.relief.shrubs()) { plant(owner, shrub.asset(), shrub.transform()); }
             }
             Colony colony = null;
             for (var feature : planting.features(tile)) {
@@ -317,7 +317,7 @@ final class VulkanProps {
                     if (!tile.liquid().present() && surface.ramps == 0) {
                         var support = prepared.plantSupports().getOrDefault(owner, surface);
                         var transform = GpuScatter.bush(tile, support, feature);
-                        if (transform != null) { shrub(owner, BoardScatter.plantAsset(tile.surface()), transform); }
+                        if (transform != null) { plant(owner, BoardScatter.plantAsset(tile.surface()), transform); }
                     }
                 } else if (BoardIndustrial.supports(feature)) {
                     sink.beginStructure(feature);
@@ -512,7 +512,7 @@ final class VulkanProps {
         }
     }
 
-    private void shrub(Coords owner, String asset, Matrix4 transform) {
+    void plant(Coords owner, String asset, Matrix4 transform) {
         var plant = trees.computeIfAbsent(asset, this::tree);
         sink.tree(owner, asset, plant.levels(), transform, placed.set(plant.bounds()).mul(transform));
     }

@@ -53,7 +53,7 @@ final class TerrainEdits {
     }
 
     /** A tree or stone is placed again on its support. Routes and authored objects can span other chunks. */
-    private static boolean local(BoardScene.Tile tile) {
+    static boolean local(BoardScene.Tile tile) {
         if (tile.liquid().present() || tile.frozen() || tile.ultraSublevel() || tile.backdrop().present()
               || tile.surface() == BoardScene.Surface.CONCRETE || tile.road() != BoardRoad.Kind.NONE
               || tile.deckRoad() != BoardRoad.Kind.NONE || tile.wayExits() != 0
