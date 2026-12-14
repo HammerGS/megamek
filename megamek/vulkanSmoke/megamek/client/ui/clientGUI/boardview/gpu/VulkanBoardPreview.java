@@ -85,6 +85,7 @@ public final class VulkanBoardPreview {
                 VulkanWakeCheck.verifyModel(args[0], Boolean.getBoolean("explicitOffsets"), fixture);
                 VulkanRailCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
                 VulkanEditorCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
+                VulkanStrokeCheck.verify(args[0], window, Boolean.getBoolean("explicitOffsets"));
                 VulkanUpdateCheck.verify(fixture, args[0], window, Boolean.getBoolean("explicitOffsets"));
                 return;
             }

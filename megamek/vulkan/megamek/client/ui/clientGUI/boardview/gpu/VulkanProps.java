@@ -138,7 +138,7 @@ final class VulkanProps {
             if (bounds != null) {
                 placed.min.set(bounds[0], bounds[1], bounds[2]);
                 placed.max.set(bounds[3], bounds[4], bounds[5]);
-                fungus(at, asset, pose, placed.set(placed.min, placed.max).mul(pose));
+                fungus(at, asset, pose, VulkanModel.transformBounds(placed.set(placed.min, placed.max), pose));
             }
         }
     }
@@ -209,7 +209,7 @@ final class VulkanProps {
                       && key.label().isEmpty() && key.parts() == 0 && GpuTreeInstances.placeable(pose)) {
                     var plant = trees.computeIfAbsent(key.path(), this::tree);
                     if (plant != null) {
-                        sink.tree(at, key.path(), plant.levels(), pose, placed.set(plant.bounds()).mul(pose));
+                        sink.tree(at, key.path(), plant.levels(), pose, VulkanModel.transformBounds(placed.set(plant.bounds()), pose));
                         continue;
                     }
                 }
@@ -343,7 +343,7 @@ final class VulkanProps {
                     if (colony == null) { colony = new Colony(scene, tile); }
                     var support = prepared.plantSupports().getOrDefault(owner, surface);
                     if (colony.place(tile, feature, support, tree.bounds().getDepth(), world)) {
-                        placed.set(tree.bounds()).mul(world);
+                        VulkanModel.transformBounds(placed.set(tree.bounds()), world);
                         sink.tree(owner, feature.asset(), tree.levels(), world, placed);
                         if (BoardFungus.COVER.contains(feature.asset())) { fungus(owner, feature.asset(), world, placed); }
                     }
@@ -352,7 +352,7 @@ final class VulkanProps {
                     if (tree == null) { continue; }
                     var support = prepared.plantSupports().getOrDefault(owner, surface);
                     place(owner, feature, support, tree.bounds().getDepth(), false);
-                    sink.tree(owner, feature.asset(), tree.levels(), world, placed.set(tree.bounds()).mul(world));
+                    sink.tree(owner, feature.asset(), tree.levels(), world, VulkanModel.transformBounds(placed.set(tree.bounds()), world));
                 }
             }
         }
@@ -514,7 +514,7 @@ final class VulkanProps {
 
     void plant(Coords owner, String asset, Matrix4 transform) {
         var plant = trees.computeIfAbsent(asset, this::tree);
-        sink.tree(owner, asset, plant.levels(), transform, placed.set(plant.bounds()).mul(transform));
+        sink.tree(owner, asset, plant.levels(), transform, VulkanModel.transformBounds(placed.set(plant.bounds()), transform));
     }
 
     private Tree tree(String asset) {

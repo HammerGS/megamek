@@ -8,6 +8,7 @@ import static org.lwjgl.glfw.GLFW.glfwWaitEventsTimeout;
 import java.io.IOException;
 import java.util.Objects;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -38,6 +39,7 @@ final class VulkanBoardLoop {
     private VulkanBoardRenderer.Time time;
     private TerrainLod installedDetail;
     private VulkanScene.EditCache edits;
+    private VulkanScene.Revision preparedEdit;
 
     VulkanBoardLoop(VulkanWindow window, int limit, long start) {
         this.window = window;
@@ -125,6 +127,13 @@ final class VulkanBoardLoop {
     }
 
     private VulkanScene.Revision prepare(VulkanBoardSession view) throws IOException {
+        if (preparedEdit != null) {
+            // Already checked against the current document in the presentation loop.
+            var revision = preparedEdit;
+            preparedEdit = null;
+            return revision;
+        }
+        if (source.isEditor()) { view.input().clearPick(); }
         while (!source.isClosed() && timeline.scene() != null) {
             var scene = timeline.scene();
             var sky = timeline.atmosphere();
@@ -191,12 +200,72 @@ final class VulkanBoardLoop {
             Thread.currentThread().interrupt();
             throw new IOException("Interrupted loading board", interrupted);
         } catch (ExecutionException failed) {
-            if (failed.getCause() instanceof Error error) { throw error; }
-            if (failed.getCause() instanceof RuntimeException cause) { throw cause; }
-            throw new IOException("Cannot load board", failed.getCause());
+            throw loadFailure(failed);
         } finally {
             view.ui().clear();
             view.input().clearPick();
+        }
+    }
+
+    private static IOException loadFailure(ExecutionException failed) {
+        if (failed.getCause() instanceof Error error) { throw error; }
+        if (failed.getCause() instanceof RuntimeException cause) { throw cause; }
+        return new IOException("Cannot load board", failed.getCause());
+    }
+
+    /**
+     * One writer to the editor cache. While that job runs, subsequent publications replace the desired
+     * scene on the render thread. No queue of stale brush samples builds up behind a slow terrain build.
+     */
+    private final class EditLoad implements AutoCloseable {
+        private final ExecutorService loader =
+              Executors.newSingleThreadExecutor(Thread.ofPlatform().name("Vulkan editor loader").factory());
+        private VulkanScene.Load request;
+        private Future<VulkanScene.Revision> pending;
+        private VulkanEditorStroke stroke;
+
+        boolean ready(BoardSwitches switches, VulkanEditorStroke active) throws IOException {
+            var desired = timeline.scene();
+            if (pending != null) {
+                if (!pending.isDone()) { return false; }
+                VulkanScene.Revision result;
+                try {
+                    result = pending.get();
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Interrupted loading editor terrain", interrupted);
+                } catch (ExecutionException failed) {
+                    throw loadFailure(failed);
+                }
+                pending = null;
+                // A held brush can show intermediate progress. On release or undo only the latest image wins.
+                if (request.scene.tiles() == desired.tiles() || stroke != null && stroke == active) {
+                    installedDetail = request.lod;
+                    preparedEdit = result;
+                    return true;
+                }
+            }
+            stroke = active;
+            request = new VulkanScene.Load(desired, camera, lighting.apply(timeline.atmosphere()), null, false, switches);
+            var job = request;
+            pending = loader.submit(() -> job.build(edits));
+            return false;
+        }
+
+        void discard() {
+            if (pending != null) {
+                request.cancel();
+                pending = null;
+                request = null;
+                stroke = null;
+            }
+        }
+
+        @Override
+        public void close() {
+            discard();
+            // Drain nested terrain work before handing the cache to another loader or releasing the session.
+            loader.close();
         }
     }
 
@@ -256,6 +325,13 @@ final class VulkanBoardLoop {
             }
             return false;
         }
+        try (var update = source.isEditor() ? new EditLoad() : null) {
+            return draw(view, update);
+        }
+    }
+
+    private boolean draw(VulkanBoardSession view, EditLoad update) throws IOException {
+        var board = view.board();
         view.ui().prepareOutline();
         boolean withHud = source instanceof GpuBoardSource || host != null && host.preview();
         if (withHud) {
@@ -293,22 +369,32 @@ final class VulkanBoardLoop {
                       || installedDetail == TerrainLod.COARSE && (detailScale > 1) != (scale > 1);
                 detailScale = scale;
             }
-            if (rebuild || !matches(installed, settings, state, switches) || !updateUnits(view, first)) {
-                source.setHover(null);
+            boolean upToDate = !rebuild && matches(installed, settings, state, switches);
+            boolean editing = !upToDate && update != null && !rebuild && !timeline.replaced()
+                  && timeline.scene() != null && !timeline.busy() && timeline.frame().timeline().isEmpty()
+                  && settings.revision() == BoardGeometry.liveRevision()
+                  && VulkanScene.sameLayers(settings.switches(), switches);
+            // An undo can restore the installed tiles before the outstanding job completes.
+            if (upToDate && update != null) { update.discard(); }
+            boolean replace = editing ? update.ready(switches, view.input().stroke())
+                  : !upToDate || !updateUnits(view, first);
+            if (replace) {
+                if (preparedEdit == null) { source.setHover(null); }
                 eid = board.eid();
                 time = board.time();
                 return true;
             }
             board.switches(switches);
-            installed = timeline.scene();
+            if (upToDate) { installed = timeline.scene(); }
             if (visibleRevision != camera.revision()) {
-                source.setVisibleArea(camera.visibleArea(timeline.scene()));
+                source.setVisibleArea(camera.visibleArea(installed));
                 visibleRevision = camera.revision();
             }
             var size = window.metrics();
             var overlays = preferences.overlays();
             boolean map = !source.isGameplay() && !source.isEditor();
-            var frame = timeline.frame();
+            // Keep labels, pointer hits and callbacks on the geometry actually visible during a rebuild.
+            var frame = upToDate ? timeline.frame() : timeline.frame().withScene(installed);
             float factor = size.framebufferScale(preference);
             view.ui().update(board, map && withHud ? timeline.scene() : null, overlays.hexTypes(),
                   overlays.hexLabelOutline(), map && !withHud ? frame.tooltip() : "", factor, frame.panels().los());

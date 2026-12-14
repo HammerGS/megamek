@@ -141,7 +141,7 @@ final class VulkanTrees {
                     pose.val[Matrix4.M01] = -y * scale;
                     pose.val[Matrix4.M11] = x * scale;
                     pose.val[Matrix4.M22] = data[i + 6];
-                    box.set(local).mul(pose);
+                    VulkanModel.transformBounds(box.set(local), pose);
                     if (box.intersects(reach)) { output.add(new BoundingBox(box)); }
                 }
             }
@@ -162,7 +162,7 @@ final class VulkanTrees {
             for (int i = 0; i < MESH_LEVELS; i++) { bounds.local.ext(levels[i].box()); }
             return bounds;
         });
-        var box = crown.set(group.local).mul(transform);
+        var box = VulkanModel.transformBounds(crown.set(group.local), transform);
         float root = transform.val[Matrix4.M23];
         float reach = MAX_LEAN * Math.max(0, box.max.z - root);
         group.reach = Math.max(group.reach, reach);

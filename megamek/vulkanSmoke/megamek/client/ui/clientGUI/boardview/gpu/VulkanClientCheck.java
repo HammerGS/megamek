@@ -407,7 +407,8 @@ final class VulkanClientCheck {
             if (corner >= 0) { point.lerp(BoardGeometry.corner(destination, elevation, corner), .55f); }
             point.prj(projection);
             int x = (int) ((1 + point.x) * w / 2), y = (int) ((1 - point.y) * h / 2);
-            if (x < 0 || x >= w || y < 0 || y >= h || session.input().battle().hud.hit(x, y)) { continue; }
+            var battle = session.input().battle();
+            if (x < 0 || x >= w || y < 0 || y >= h || battle != null && battle.ui.hit(x, y)) { continue; }
             var hit = board.selection(x, y, w, h);
             if (destination.equals(hit.coords()) && (!clear || hit.entityId() == Entity.NONE)) {
                 return new Vector2(x, y);

@@ -56,7 +56,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             var empty = host.empty();
             while (host.install(prepare.load(empty), wireframe, offsets, gameplay, frames)) {
                 ui.clear();
-                if (input != null) { input.clearPick(); }
+                if (input != null) { input.retireBoard(); }
             }
             System.out.printf("Vulkan pipeline cache loaded %s saved %s%n", cache.loaded(), cache.save());
         }

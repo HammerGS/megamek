@@ -17,7 +17,7 @@ record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, Boun
     enum Query { IMPACT, SELECTION, FLOOR }
 
     VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, BoundingBox box, Faces shell) {
-        this(owner, new Matrix4(transform), receiver, new BoundingBox(box).mul(transform), shell, null, null);
+        this(owner, new Matrix4(transform), receiver, VulkanModel.transformBounds(new BoundingBox(box), transform), shell, null, null);
     }
 
     VulkanBuildingPick(Coords owner, Matrix4 transform, VulkanModel shell, List<Vector3> roof, VulkanModel floors) {
@@ -25,7 +25,7 @@ record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, Boun
               new BoundingBox(shell.box()), Faces.of(shell), roof, floors == null ? null : Faces.of(floors));
         if (floors != null) { bounds.ext(floors.box()); }
         if (roof != null) { roof.forEach(bounds::ext); }
-        bounds.mul(transform);
+        VulkanModel.transformBounds(bounds, transform);
     }
 
     /** Parts of one hex are emitted consecutively. Reject a whole plant or kit before testing its individual pieces. */
@@ -63,7 +63,7 @@ record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, Boun
                 inverse.set(part.transform).inv();
                 local.origin.set(ray.origin).mul(inverse);
                 local.direction.set(ray.direction).rot(inverse).nor();
-                float t = part.distance(local, query, hit);
+                float t = part.distance(local, query);
                 if (Float.isFinite(t)) {
                     distance = Math.min(distance, ray.origin.dst2(local.getEndPoint(hit, t).mul(part.transform)));
                 }
@@ -79,19 +79,16 @@ record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, Boun
             return Float.NEGATIVE_INFINITY;
         }
         var inverse = new Matrix4(transform).inv();
-        var local = new Ray(new Vector3(x, y, bounds.max.z + 1), new Vector3(0, 0, -1)).mul(inverse);
-        var hit = new Vector3();
-        float t = distance(local, Query.FLOOR, hit);
-        return Float.isFinite(t) ? local.getEndPoint(hit, t).mul(transform).z : Float.NEGATIVE_INFINITY;
+        var local = new Ray();
+        local.origin.set(x, y, bounds.max.z + 1).mul(inverse);
+        local.direction.set(0, 0, -1).rot(inverse).nor();
+        float t = distance(local, Query.FLOOR);
+        return Float.isFinite(t) ? local.getEndPoint(new Vector3(), t).mul(transform).z : Float.NEGATIVE_INFINITY;
     }
 
-    private float distance(Ray local, Query query, Vector3 hit) {
-        float t = Float.POSITIVE_INFINITY;
-        if (query != Query.FLOOR || roof == null) {
-            t = shell.distance(local);
-        } else if (!roof.isEmpty() && Intersector.intersectRayTriangles(local, roof, hit)) {
-            t = local.origin.dst(hit);
-        }
+    private float distance(Ray local, Query query) {
+        // Placement and live picking can overlap. Avoid Intersector's shared triangle scratch vectors.
+        float t = query == Query.FLOOR && roof != null ? Faces.distance(local, null, roof) : shell.distance(local);
         if (floors != null) { t = Math.min(t, floors.distance(local)); }
         return t;
     }
@@ -113,16 +110,25 @@ record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, Boun
 
         /** Two-sided Möller–Trumbore. A vertical ray coplanar with a thin slab edge must pass through it.
          * Intersector's coplanar fallback can otherwise return the ray origin far above the building. */
-        float distance(Ray ray) {
+        float distance(Ray ray) { return distance(ray, this, null); }
+
+        private static float distance(Ray ray, Faces mesh, List<Vector3> roof) {
+            int count = roof == null ? mesh.indices.length : roof.size();
             var a = new Vector3();
             var ab = new Vector3();
             var ac = new Vector3();
             var p = new Vector3();
             float nearest = Float.POSITIVE_INFINITY;
-            for (int i = 0; i < indices.length; i += 3) {
-                vertex(i, a);
-                vertex(i + 1, ab).sub(a);
-                vertex(i + 2, ac).sub(a);
+            for (int i = 0; i < count; i += 3) {
+                if (roof == null) {
+                    mesh.vertex(i, a);
+                    mesh.vertex(i + 1, ab).sub(a);
+                    mesh.vertex(i + 2, ac).sub(a);
+                } else {
+                    a.set(roof.get(i));
+                    ab.set(roof.get(i + 1)).sub(a);
+                    ac.set(roof.get(i + 2)).sub(a);
+                }
                 p.set(ray.direction).crs(ac);
                 float det = ab.dot(p);
                 if (Math.abs(det) < 1e-6f) { continue; }

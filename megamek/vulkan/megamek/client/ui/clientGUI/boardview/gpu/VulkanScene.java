@@ -958,7 +958,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
         // Fit a label to the complete near assembly, independent of the view's current detail level.
         if ((mask & (VulkanLod.NEAR | VulkanLod.authored(VulkanLod.NEAR))) != 0) {
-            structure.ext(model.box(), transform);
+            VulkanModel.extendBounds(structure, model.box(), transform);
         }
     }
 
