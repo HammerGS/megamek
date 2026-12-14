@@ -24,7 +24,12 @@ vec4 sampleWave(int row, int i) {
     if (axis == 1) { return rows[index]; }
     if (gravity <= 0.0) { return vec4(0.0); }
 #ifdef WAVE_PATCHES
-    vec4 initial = mix(seed[index].start, seed[index].target, blend);
+    // The whole dispatch shares this branch. Use the exact settled spectrum, with no
+    // rounding from the outgoing wind or extra source read after the turn finishes.
+    vec4 initial;
+    if (blend >= 1.0) { initial = seed[index].target; }
+    else if (blend <= 0.0) { initial = seed[index].start; }
+    else { initial = mix(seed[index].start, seed[index].target, blend); }
     float metres = WAVE_PATCHES[cascade];
     const bool water = true;
 #else

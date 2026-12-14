@@ -26,16 +26,16 @@ class BoardWindTest {
     @Test
     void gustsVeerBothWaysAndStayWithinTheScenarioBearingAndStrengthRange() {
         var air = new Vector3();
-        var path = new Vector2();
         for (float strength : new float[] { 0, .01f, .5f, .99f, 1 }) {
+            var path = new BoardWind.Motion();
             var effects = wind(strength, 359);
             var mean = effects.windVector(new Vector3());
             float min = 1, max = 0, left = 0, right = 0;
             for (int i = 0; i < 36000; i++) {
-                BoardWind.travel(effects, i * .1f, air, path);
+                path.update(mean, i * .1f, air);
                 if (strength == 0) {
                     assertEquals(mean, air);
-                    assertTrue(path.isZero());
+                    assertTrue(path.travel.isZero());
                     continue;
                 }
                 assertTrue(air.z > 0 && air.z <= 1);
@@ -87,6 +87,34 @@ class BoardWindTest {
         assertEquals(replay, volume.travel);
         volume.wind(reversed, 692.02f);
         assertTrue(volume.travel.cpy().sub(replay).epsilonEquals(volume.velocity.cpy().scl(.02f), .001f));
+    }
+
+    @Test
+    void surfaceDriftFollowsPrecipitationThroughTurnsCalmAndReplay() {
+        var path = new BoardWind.Motion();
+        var volume = new GpuWeatherParticles.Volume();
+        var air = new Vector3();
+        var mean = new Vector3();
+        var east = wind(.67f, 90);
+        var west = wind(1, 270);
+        var calm = wind(0, 0);
+        for (var effects : new BoardAtmosphere.Effects[] { east, west, calm }) {
+            var before = path.travel.cpy();
+            path.update(effects.windVector(mean), 170, air);
+            if (effects != east) { assertTrue(path.travel.epsilonEquals(before, .0001f)); }
+            volume.wind(effects, 170);
+            assertTrue(volume.travel.epsilonEquals(path.travel.cpy().scl(5), .0001f));
+        }
+        var stationary = path.travel.cpy();
+        path.update(calm.windVector(mean), 800, air);
+        assertEquals(stationary, path.travel);
+        path.update(west.windVector(mean), 800, air);
+        path.update(mean, 804, air);
+        assertTrue(path.travel.x < stationary.x);
+        var replay = path.travel.cpy();
+        path.update(mean, 812, air);
+        path.update(mean, 804, air);
+        assertEquals(replay, path.travel);
     }
 
     @Test

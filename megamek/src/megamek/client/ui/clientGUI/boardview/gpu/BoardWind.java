@@ -33,9 +33,28 @@ final class BoardWind {
         return resolve(prevailing, seconds, out, null);
     }
 
-    /** Also integrate velocity from time zero so that precipitation can be replayed at arbitrary times. */
-    static void travel(BoardAtmosphere.Effects effects, float seconds, Vector3 out, Vector2 distance) {
-        resolve(effects.windVector(out), seconds, out, distance);
+    /**
+     * Integrated travel along the prevailing bearing and its gusts, in full-strength wind seconds.
+     * Keep the current position through a live change of direction or strength, even late in a game.
+     */
+    static final class Motion {
+        private final Vector3 previous = new Vector3();
+        private final Vector2 shift = new Vector2();
+        final Vector2 travel = new Vector2();
+        private boolean started;
+
+        void update(Vector3 prevailing, float seconds, Vector3 breeze) {
+            boolean turn = started && !previous.equals(prevailing);
+            if (turn) {
+                resolve(previous, seconds, breeze, travel);
+                shift.add(travel);
+            }
+            previous.set(prevailing);
+            started = true;
+            resolve(prevailing, seconds, breeze, travel);
+            if (turn) { shift.sub(travel); }
+            travel.add(shift);
+        }
     }
 
     private static Vector3 resolve(Vector3 prevailing, float seconds, Vector3 out, Vector2 distance) {

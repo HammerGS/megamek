@@ -49,7 +49,7 @@ final class VulkanCamera {
         var wind = settings.effects().windVector(new Vector3());
         return new float[] { sun.r, sun.g, sun.b, light.shadowStrength(), sky.r, sky.g, sky.b,
               light.exposure(settings.exposure()), wind.x, wind.y, wind.z, BoardAtmosphere.wetness(settings),
-              wind.x, wind.y };
+              wind.x, wind.y, 0, 0 };
     }
 
     float lightSpan() { return sun.viewportWidth; }

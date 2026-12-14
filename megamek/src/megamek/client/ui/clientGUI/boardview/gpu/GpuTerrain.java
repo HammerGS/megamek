@@ -612,10 +612,10 @@ final class GpuTerrain implements Disposable {
                     set(windUniform, breeze);
                     set(prevailingUniform, wind.x, wind.y);
                     set(waterGustUniform, ocean.gust());
-                    // Water follows the ocean's eased wind, so its ripples, gusts and foam turn with the waves.
+                    // The swell turns slowly. Wind patches and wetland ripples travel with the air above it.
                     Vector3 waterWind = ocean.wind();
                     set(waterWindUniform, waterWind == null ? wind : waterWind);
-                    set(waterDriftUniform, ocean.drift());
+                    set(waterDriftUniform, windMotion.travel);
                     set(waterStormUniform, ocean.gain());
                     set(vegetationPhaseUniform, vegetationPhase);
                     set(levelClockUniform, clock);
@@ -1455,6 +1455,7 @@ final class GpuTerrain implements Disposable {
     private long scatterScorchRevision = -1;
     private int scatterBoardId;
     private final Vector3 wind = new Vector3(0, 1, 0);
+    private final BoardWind.Motion windMotion = new BoardWind.Motion();
     private final Vector3 breeze = new Vector3(0, 1, 0);
     // Pure CPU geometry may follow model lifetime; native meshes always have explicit render-thread owners.
     private final Map<Model, List<Vector3>> featureTriangles = new java.util.WeakHashMap<>();
@@ -8926,7 +8927,7 @@ final class GpuTerrain implements Disposable {
         hideBuildings(tactical ? occupiedBuildings(units) : Set.of());
         elapsedSeconds += delta;
         clock = (float) elapsedSeconds;
-        BoardWind.sample(wind, clock, breeze);
+        windMotion.update(wind, clock, breeze);
         frames++;
         // The chunks that wait for their plants' list take this frame's share of uploads in turn (takePlants).
         for (Chunk chunk : chunks) {
@@ -12196,7 +12197,7 @@ final class GpuTerrain implements Disposable {
 
     void setWind(BoardAtmosphere.Effects effects) {
         effects.windVector(wind);
-        BoardWind.sample(wind, clock, breeze);
+        windMotion.update(wind, clock, breeze);
     }
 
     private void chunkTiles(BoardScene scene, int index, List<BoardScene.Tile> destination) {

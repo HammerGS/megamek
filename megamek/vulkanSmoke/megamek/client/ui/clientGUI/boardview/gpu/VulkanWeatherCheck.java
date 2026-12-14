@@ -30,7 +30,9 @@ final class VulkanWeatherCheck {
     private VulkanWeatherCheck() { }
 
     static void verify(String device) throws IOException {
-        var lakes = List.of(field(16, false), field(20, false)).iterator();
+        var reservoir = field(20, false);
+        var lakes = List.of(field(16, false), reservoir, reservoir).iterator();
+        var beforeReload = new int[1][];
         var dry = field(-1, false);
         var fields = List.of(dry, field(-1, true), dry).iterator();
         var reference = new int[2][];
@@ -50,6 +52,15 @@ final class VulkanWeatherCheck {
                 if (!view.board().scene().tile(CENTER).liquid().present()) {
                     checkPlumes(view, readback, camera, reference);
                     return fields.hasNext();
+                }
+                if (beforeReload[0] != null) {
+                    view.board().atmosphere(wind(90));
+                    if (!Arrays.equals(beforeReload[0], sample(view, readback, 64, 64))) {
+                        throw new AssertionError("Water drift jumped on terrain reload after a wind turn");
+                    }
+                    System.out.println("Verified continuous water drift across terrain reload");
+                    checkCloseWeather(view, readback, camera);
+                    return true;
                 }
                 var clear = frame(view, readback, BoardAtmosphere.DEFAULTS, 0);
                 var inverse = new Matrix4();
@@ -88,9 +99,12 @@ final class VulkanWeatherCheck {
                     throw new AssertionError("Clear weather did not restore scene");
                 }
                 System.out.printf("Verified fog, sand, precipitation and surface depth at z=%.2f%n", z);
-                if (!lakes.hasNext()) {
+                if (view.board().scene() == reservoir) {
                     checkWaves(view, readback, clear);
-                    checkCloseWeather(view, readback, camera);
+                    // Changing the wind late in the session must survive replacing the terrain mesh.
+                    view.board().atmosphere(wind(90));
+                    sample(view, readback, 32, 32);
+                    beforeReload[0] = sample(view, readback, 64, 64);
                 }
             }
             return fields.hasNext();

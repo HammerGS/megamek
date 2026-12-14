@@ -27,8 +27,9 @@ void main() {
     int i = (cascade * WAVE_SIZE + index.y) * WAVE_SIZE + index.x;
     vec4 next = oceanInitial(cascade, index);
     vec4 start = next;
-    if (previousBlend >= 0.0) {
-        start = mix(seed[i].start, seed[i].target, previousBlend);
-    }
+    // Keep the same exact endpoints as sampleWave when the wind is retargeted.
+    if (previousBlend >= 1.0) { start = seed[i].target; }
+    else if (previousBlend > 0.0) { start = mix(seed[i].start, seed[i].target, previousBlend); }
+    else if (previousBlend == 0.0) { start = seed[i].start; }
     seed[i] = Pair(start, next);
 }

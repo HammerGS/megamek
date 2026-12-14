@@ -1184,7 +1184,8 @@ class GpuBattleView extends ApplicationAdapter {
         }
         // A building stays solid over a unit inside, which shows by its outline. In the Tactical View, whose ground
         // layer marks its roof, an occupied building goes altogether, so no token is covered.
-        terrain.animate(Gdx.graphics.getDeltaTime(), occupants, boardCamera.tactical());
+        // Keep the gust phase in step with GpuAtmosphere after a hitch or a long window drag.
+        terrain.animate(Math.min(Gdx.graphics.getDeltaTime(), .1f), occupants, boardCamera.tactical());
         editorPreview.prepare(scene, terrain, ghosts());
         renderStage("geometry shadows");
         // The Tactical View's icons cast nothing.

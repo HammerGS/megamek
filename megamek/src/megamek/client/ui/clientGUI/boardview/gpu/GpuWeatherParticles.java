@@ -137,27 +137,17 @@ final class GpuWeatherParticles implements Disposable {
     static final class Volume {
         final Vector3 origin = new Vector3(), extent = new Vector3();
         final Vector2 velocity = new Vector2(), travel = new Vector2();
-        private final Vector3 breeze = new Vector3();
-        private final Vector2 originShift = new Vector2();
-        private BoardAtmosphere.Effects previous;
+        private final Vector3 prevailing = new Vector3(), breeze = new Vector3();
+        private final BoardWind.Motion motion = new BoardWind.Motion();
         private WeakReference<List<BoardScene.Tile>> tiles = new WeakReference<>(null);
         private final float[] pose = new float[16];
         private float level, bottom, top;
 
-        // Particle coordinates use terrain levels. Keep travel continuous when a live control changes
-        // the prevailing wind, even if the view has been running for many minutes.
+        // Particle coordinates use terrain levels, with five levels per second at full wind.
         void wind(BoardAtmosphere.Effects effects, float seconds) {
-            boolean turn = previous != null && (previous.wind() != effects.wind()
-                  || previous.windDirection() != effects.windDirection());
-            if (turn) {
-                BoardWind.travel(previous, seconds, breeze, travel);
-                originShift.add(travel);
-            }
-            BoardWind.travel(effects, seconds, breeze, travel);
-            if (turn) { originShift.sub(travel); }
-            previous = effects;
+            motion.update(effects.windVector(prevailing), seconds, breeze);
             velocity.set(breeze.x, breeze.y).scl(5 * breeze.z);
-            travel.add(originShift).scl(5);
+            travel.set(motion.travel).scl(5);
         }
 
         boolean update(Camera camera, BoardScene scene, BoardAtmosphere.Effects effects, float seconds) {

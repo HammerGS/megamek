@@ -12,6 +12,8 @@ import org.megamek.render.vulkan.VulkanVolumes;
 final class VulkanWeather {
     final VulkanVolumes volumes;
     final BoardClouds clouds = new BoardClouds();
+    // A new terrain mesh must inherit the wind turns already seen by the rain and water.
+    final BoardWind.Motion surfaceWind = new BoardWind.Motion();
     private final VulkanCloudField field;
     private boolean cloudy, direct;
     private final VulkanPrecipitation precipitation;

@@ -37,7 +37,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final float lightSpan;
     private Vector3 worldSun;
     private float[] worldLight;
-    private final Vector3 breeze = new Vector3();
+    private final Vector3 prevailing = new Vector3(), breeze = new Vector3();
     private boolean sunMoved;
     private final VulkanBackground background;
     private final VulkanWeather weather;
@@ -429,10 +429,15 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         }
         var light = tacticalShadow ? TACTICAL_LIGHT : worldLight;
         if (!tacticalShadow) {
-            BoardWind.sample(atmosphere.effects(), seconds, breeze);
+            prevailing.set(light[12], light[13], atmosphere.effects().wind());
+            weather.surfaceWind.update(prevailing, liquidSeconds, breeze);
+            // Captures can hold liquid motion still while the air and vegetation advance.
+            if (seconds != liquidSeconds) { BoardWind.sample(prevailing, seconds, breeze); }
             light[8] = breeze.x;
             light[9] = breeze.y;
             light[10] = breeze.z;
+            light[14] = weather.surfaceWind.travel.x;
+            light[15] = weather.surfaceWind.travel.y;
         }
         // Explicit samples may use a different time from the presentation clock.
         float phase = (float) ((gust + (seconds - (float) this.seconds) * gustRate) % MathUtils.PI2);

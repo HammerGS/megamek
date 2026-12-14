@@ -132,7 +132,7 @@ vec2 soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float sa
         vec2 ripple = vec2(0.0);
         float visible = 1.0 - smoothstep(.15, .55, pixelMetres);
         if (visible > 0.0) {
-            vec2 drift = u_prevailingDirection * (u_levelClock * .015);
+            vec2 drift = wetlandDrift(u_waterDrift, u_levelClock);
             vec2 detail = textureGrad(u_detail, vec3(worldMetres.xy * .20 - drift, 0.0), dx.xy * .20, dy.xy * .20).rg - .5;
             ripple = wetlandRipple(worldMetres.xy, wet.bare, max(CALM_BREEZE, u_wind.z), u_levelClock, detail) * visible;
         }

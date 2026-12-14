@@ -83,8 +83,8 @@ void main() {
     vec4 broad = textureLod(u_surfaceNoise, rainNoiseAt(p * .008 + .29), 0.0);
     // A coherent crosswind bends short crests over tens of metres. Keep the bending fixed in world
     // space as the wind turns, and filter the actual footprint before any divergent branches.
-    vec3 gust = textureLod(u_surfaceNoise, rainNoiseAt(p * .035), 0.0).rgb;
-    vec2 bend = (gust.gb - .5) * .12;
+    vec3 turbulence = textureLod(u_surfaceNoise, rainNoiseAt(p * .035), 0.0).rgb;
+    vec2 bend = (turbulence.gb - .5) * .12;
     vec2 bendDx = dFdx(bend), bendDy = dFdy(bend);
     LiquidFlow flow = liquidFlow(u_levelClock, 2.4, broad.g);
     vec2 wx = CROSSING * dx, wy = CROSSING * dy;
@@ -158,7 +158,14 @@ void main() {
             vec4 fetch = waterFetch(world.xy);
             vec3 energy = waterWaveEnergy(world.xy, field, fetch);
             float openWater = smoothstep(0.0, 4.0, dot(fetch, vec4(1.0)));
-            vec3 lit = waveLighting(field, energy, openWater, flowing, smoothstep(.975, .995, N.z), shore, gust.r);
+            // Wind patches fade into the stationary calm ripple pattern as the swell settles.
+            // Reuse the bend lookup in calm air, including after a zero-gravity reset.
+            float gust = turbulence.r;
+            if (u_waterWind.z > CALM_BREEZE) {
+                float moving = textureLod(u_surfaceNoise, rainNoiseAt(p * .035 - u_waterDrift * .006), 0.0).r;
+                gust = mix(gust, moving, smoothstep(CALM_BREEZE, 2.0 * CALM_BREEZE, u_waterWind.z));
+            }
+            vec3 lit = waveLighting(field, energy, openWater, flowing, smoothstep(.975, .995, N.z), shore, gust);
             // Reconstruct the rest point from the long band's horizontal displacement. The physical board,
             // depth and picking stay on the canonical surface, including at waterfall lips and board cuts.
             vec2 offset = vec2(0.0);

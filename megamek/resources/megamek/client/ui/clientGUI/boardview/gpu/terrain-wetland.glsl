@@ -81,9 +81,15 @@ WetlandFloor wetlandFloor(vec3 world, vec3 worldDx, vec3 worldDy, vec3 face, boo
 }
 
 // Swell keeps its world direction as the wind changes. Detail is the signed slope at the drifting sample.
+// A slow capillary ripple travels along the same axis as the broad crests even in still air.
+// The short ripples ride the integrated wind without rotating the whole pool on a change of bearing.
+const vec2 WETLAND_AXIS = vec2(.8, .6);
+vec2 wetlandDrift(vec2 travel, float time) {
+    return (travel + WETLAND_AXIS * (.18 * time)) * .015;
+}
+
 vec2 wetlandRipple(vec2 world, float bare, float wind, float time, vec2 detail) {
     float windStrength = wind * mix(.35, 1.0, bare);
-    vec2 axis = vec2(.8, .6);
     return detail * (.012 + windStrength * .035)
-          + axis * sin(dot(world, axis) * 5.0 - time * 1.6) * windStrength * .012;
+          + WETLAND_AXIS * sin(dot(world, WETLAND_AXIS) * 5.0 - time * 1.6) * windStrength * .012;
 }

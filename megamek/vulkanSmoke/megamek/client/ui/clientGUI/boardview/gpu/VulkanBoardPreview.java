@@ -893,8 +893,14 @@ public final class VulkanBoardPreview {
             // Isolate liquid motion from vegetation, rain and wetland highlights.
             var later = render(board, target, commands, readback, 0, 1.25f);
             animated = verifyLiquids(scene, first, later, picks);
-            if (first.mismatch(render(board, target, commands, readback, 0)) != -1) {
-                throw new AssertionError("Replaying the same frame changed a pixel");
+            var replay = render(board, target, commands, readback, 0);
+            int mismatch = first.mismatch(replay);
+            if (mismatch >= 0) {
+                int p = mismatch / Integer.BYTES % count;
+                int offset = mismatch & ~3;
+                throw new AssertionError("Replay changed " + path + " at (" + p % WIDTH + "," + p / WIDTH
+                      + "), plane " + offset / (4 * count) + ", ID " + first.getInt(4 * (count + p))
+                      + ", " + Integer.toHexString(first.getInt(offset)) + " to " + Integer.toHexString(replay.getInt(offset)));
             }
         }
         System.out.printf("Board %s: %d visible hex IDs, %d pixels, %d ground picks, %d water picks, %d lava picks, %d bridge picks, "

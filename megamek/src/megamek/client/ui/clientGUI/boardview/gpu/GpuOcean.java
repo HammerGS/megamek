@@ -111,8 +111,6 @@ final class GpuOcean implements Disposable {
     private boolean failed;
     /** Winds as direction XY and strength Z: where the sea comes from, where it is heading, and between them now. */
     private final Vector3 fromWind = new Vector3(), toWind = new Vector3(), target = new Vector3(), eased = new Vector3();
-    /** Downwind travel of the eased wind, seconds times its direction, wrapped every {@link #LOOP_SECONDS}. */
-    private final Vector2 drift = new Vector2();
     private final Gust gust = new Gust();
     private float previousTime = Float.NaN;
     /** Acceleration used to seed and evolve this simulation, in metres per second squared. */
@@ -156,9 +154,6 @@ final class GpuOcean implements Disposable {
      * turn with the waves. Null until the first update.
      */
     Vector3 wind() { return seeded ? eased : null; }
-
-    /** How far the eased wind has carried the surface: seconds along its direction, continuous as the wind turns. */
-    Vector2 drift() { return drift; }
 
     Vector2 gust() { return gust.slope; }
 
@@ -214,11 +209,7 @@ final class GpuOcean implements Disposable {
         float length = (float) Math.hypot(x, y);
         if (length < .01f) { x = .8f; y = .6f; } else { x /= length; y /= length; }
         target.set(x, y, lava ? .35f : MathUtils.clamp(wind.z, CALM_BREEZE, 1));
-        if (failed) {
-            // The static ripple fallback still rolls its gusts downwind.
-            drift.set((drift.x + x * delta) % LOOP_SECONDS, (drift.y + y * delta) % LOOP_SECONDS);
-            return;
-        }
+        if (failed) { return; }
         retarget = seeded && !target.epsilonEquals(toWind, WIND_EPSILON);
         try {
             if (quad == null) { create(); }
@@ -549,7 +540,6 @@ final class GpuOcean implements Disposable {
             blend = Math.min(1, blend + delta / TRANSITION_SECONDS);
             easeWind(fromWind, toWind, ease(blend), eased);
             gust.update(eased, time);
-            drift.set((drift.x + eased.x * delta) % LOOP_SECONDS, (drift.y + eased.y * delta) % LOOP_SECONDS);
         }
         // The wave spectrum of every cascade at this instant, part-way between two winds while the sea changes.
         ShaderProgram spectrum = this.spectrum.program(), butterfly = this.butterfly.program();
@@ -692,7 +682,6 @@ final class GpuOcean implements Disposable {
         seeded = false;
         from = to = 0;
         blend = 1;
-        drift.setZero();
         gust.slope.set(1, 0);
         previousTime = Float.NaN;
     }

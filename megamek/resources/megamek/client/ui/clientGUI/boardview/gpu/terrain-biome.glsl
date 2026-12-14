@@ -104,13 +104,11 @@ void biomeSurface(vec3 world, vec3 face, bool shore, float above, float foot, fl
             }
             normal = normalize(normal - wet.slope);
         }
-        // The water's eased wind and integrated drift (GpuOcean): a change of wind never makes the ripples jump. The
-        // swell's crests keep one world direction, as turning them would sweep them across the board.
         if (pool > 0.0) {
             vec2 ripple = vec2(0.0);
             float rippleDetail = 1.0 - smoothstep(.15, .55, pixelMetres);
             if (rippleDetail > 0.0) {
-                vec2 drift = u_waterDrift * .015;
+                vec2 drift = wetlandDrift(u_waterDrift, u_rainTime);
                 vec2 detail = textureGrad(u_surfaceNoise, vec3(world.xy * .20 - drift, WATER_DETAIL), rippleDx, rippleDy).rg - .5;
                 ripple = wetlandRipple(world.xy, wet.bare, u_waterWind.z, u_rainTime, detail)
                       + rainRipples(world.xy * .03) * .035;

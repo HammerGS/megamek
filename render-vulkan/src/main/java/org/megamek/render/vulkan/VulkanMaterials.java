@@ -17,7 +17,7 @@ import org.lwjgl.vulkan.*;
 public final class VulkanMaterials implements AutoCloseable {
     // Binding 5 packs retention, terrain, scale, light, weather, shadow crop and optional cover in std140.
     private static final int TERRAIN_FLOATS = 16 + 8 + 64 * 4, LIGHT_FLOATS = 12;
-    private static final int WIND_OFFSET = TERRAIN_FLOATS + 16, LIGHT_OFFSET = WIND_OFFSET + 8;
+    private static final int WIND_OFFSET = TERRAIN_FLOATS + 16, LIGHT_OFFSET = WIND_OFFSET + 12;
     private static final int SHADOW = 3, MASK = 4, PARAMS = 5, FIELD = 6, DETAIL = 7, ATLAS = 8, SHAPE = 9, ARTWORK = 10;
     private static final int NOISE = 11, HEXES = 12, OVERLAY = 13, OVERLAY_PARAMS = 14;
     private static final int MESH_FILTER = 15, GROUND_FILTER = 16, NEAR_SHADOW = 17, CUTOUT_FILTER = 18;
@@ -286,7 +286,7 @@ public final class VulkanMaterials implements AutoCloseable {
             current.writeTerrain();
         }
         var target = current.board.mapped().asFloatBuffer();
-        putLight(target.position(LIGHT_OFFSET - 2), light);
+        putLight(target.position(LIGHT_OFFSET - 6), light);
         target.put(crop).put(clouds == null ? CLEAR_SKY : projection);
         // The three light rows and three live vegetation vectors precede the static layer table.
         if (target.hasRemaining()) { target.put(camera, 20, 12).put(cover, 12, 12); }
@@ -295,7 +295,10 @@ public final class VulkanMaterials implements AutoCloseable {
     private static void putLight(FloatBuffer target, float[] light) {
         if (light.length == LIGHT_FLOATS) { target.put(0).put(1); }
         else { target.put(light, LIGHT_FLOATS, 2); }
-        target.put(light, 0, LIGHT_FLOATS);
+        if (light.length == LIGHT_FLOATS + 4) { target.put(light, LIGHT_FLOATS + 2, 2); }
+        else { target.put(0).put(0); }
+        // The illumination vectors start on a std140 vec4 boundary.
+        target.put(0).put(0).put(light, 0, LIGHT_FLOATS);
     }
 
     /** The sea follows an eased bearing. Only its short-wave slopes respond immediately to gusts. */
@@ -439,8 +442,8 @@ public final class VulkanMaterials implements AutoCloseable {
 
     public void parameters(float[] entries, float hexWidth, float levelHeight, float[] light, float metre,
           int overlaySlot, Cover cover) {
-        if (light.length != LIGHT_FLOATS && light.length != LIGHT_FLOATS + 2) {
-            throw new IllegalArgumentException("Expected light and weather vectors with an optional prevailing direction");
+        if (light.length != LIGHT_FLOATS && light.length != LIGHT_FLOATS + 2 && light.length != LIGHT_FLOATS + 4) {
+            throw new IllegalArgumentException("Expected light and weather vectors with optional prevailing direction and drift");
         }
         if (entries.length > TERRAIN_FLOATS) { throw new IllegalArgumentException("Too many terrain parameters"); }
         clearFrames();
