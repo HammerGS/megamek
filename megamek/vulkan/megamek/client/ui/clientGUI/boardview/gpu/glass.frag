@@ -14,7 +14,11 @@ layout(location=0) out vec4 outColor;
 MODEL_LIGHTING
 
 void main() {
-    vec3 uv = vec3(texCoord, surface.w);
+    // Negative cutoffs identify paint (-1) and its optional world-mapped road fill (-2).
+    // Clamp artwork to its texel centres. The material array sampler repeats for the road and glass layers.
+    vec2 edge = .5 / vec2(textureSize(sampler2DArray(albedoMap, meshFilter), 0).xy);
+    vec2 st = surface.z == -1.0 ? clamp(texCoord, edge, 1.0 - edge) : texCoord;
+    vec3 uv = vec3(st, surface.w);
     vec4 base = texture(sampler2DArray(albedoMap, meshFilter), uv) * tint;
     vec2 finish = texture(sampler2DArray(finishMap, meshFilter), uv).rg;
     vec3 V = towardEye(world);
@@ -22,7 +26,9 @@ void main() {
     vec3 N = shadingNormal(normalize(direction), face, V);
     float variance = specularVariance(N);
     float rough = boardRoughness(clamp(finish.g * surface.x, MIN_ROUGHNESS, 1.0), variance);
-    // Premultiply the pigment alone. The outside surface still reflects the sun and sky at full strength.
-    vec3 lit = boardSurface(base.rgb * base.a, N, face, V, rough, 0.0, finish.r, 0.0);
-    outColor = vec4(exposed(lit), base.a);
+    // Glass reflects at full strength through a transparent pane. Bare patches of a stencil reflect nothing.
+    bool paint = surface.z < 0.0;
+    float opacity = surface.z == -2.0 ? 1.0 : base.a;
+    vec3 lit = boardSurface(base.rgb * (paint ? 1.0 : opacity), N, face, V, rough, 0.0, finish.r, 0.0);
+    outColor = vec4(exposed(lit) * (paint ? opacity : 1.0), opacity);
 }

@@ -25,7 +25,7 @@ final class VulkanCover implements AutoCloseable {
     private final VulkanDrawList draws;
     private final VulkanTarget map;
     private final VulkanMeshPass[] passes;
-    private final int structureDraws;
+    private final int structureDraws, paintDraws;
     private final int[] plainGround;
     private VulkanMeshPass ground, structures, soil, plain;
     private VulkanReeds reeds;
@@ -40,6 +40,7 @@ final class VulkanCover implements AutoCloseable {
         plan = revision.planting();
         var roots = revision.reeds();
         structureDraws = revision.trees().firstDraw() - revision.afterRoad();
+        paintDraws = revision.paintDraws();
         boolean crust = revision.hasCrust();
         boolean profile = plan.needsProfile() || plan.has(GroundCoverPlan.Kind.GRASS);
         plainGround = profile ? revision.plainGround() : new int[0];
@@ -178,8 +179,8 @@ final class VulkanCover implements AutoCloseable {
         planes[7] = window.originX + window.side();
         planes[11] = -window.originY;
         planes[15] = window.originY + window.side();
-        // Use a stable footprint through camera LOD changes. Only water needs the stream beyond the structures.
-        int draws = water == 0 ? afterRoad + structureDraws : opaque + water;
+        // Only the liquid and paint ranges need the prefix beyond the structures.
+        int draws = water + paintDraws == 0 ? afterRoad + structureDraws : opaque + water + paintDraws;
         batch.cullPrefix(cmd, planes, 0, draws, VulkanLod.display(VulkanLod.NEAR));
         VulkanInstancePass.beforeDraw(cmd);
         map.begin(cmd);
@@ -190,6 +191,11 @@ final class VulkanCover implements AutoCloseable {
             push[19] = 1;
             ground.bind(cmd, SIZE, SIZE, push);
             batch.draw(cmd, ground, opaque, water);
+        }
+        if (paintDraws > 0) {
+            push[19] = 2;
+            ground.bind(cmd, SIZE, SIZE, push);
+            batch.draw(cmd, ground, opaque + water, paintDraws);
         }
         if (structures != null) {
             // Lower the actual shell by one blade height. Only pieces reaching the ground clear its growth.

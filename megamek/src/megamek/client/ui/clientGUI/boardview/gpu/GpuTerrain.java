@@ -6139,22 +6139,11 @@ final class GpuTerrain implements Disposable {
 
     private List<BoardSurface.Face> decorationReceivers(String receiver, List<BoardSurface.Face> ground,
           BoardBridge.Shape bridge, List<Prop> supports, BoardScene scene) {
-        if (receiver.equals("ground") || receiver.equals("ice")) {
-            boolean ice = receiver.equals("ice");
-            return ground.stream().filter(f -> (f.finish() == BoardSurface.Finish.ICE) == ice && BoardDecals.upward(f)).toList();
-        }
-        List<BoardSurface.Face> faces = new ArrayList<>();
-        if (receiver.equals("bridge") && bridge != null) {
-            for (var facet : bridge.facets()) {
-                if (facet.part() == BoardBridge.Part.TOP) { faces.add(new BoardSurface.Face(facet.a(), facet.b(), facet.c(), BoardSurface.Finish.TOP)); }
+        return BoardDecals.receivers(receiver, ground, bridge, faces -> {
+            for (Prop prop : supports) {
+                if (receiver.equals(prop.receiver)) { faces.addAll(receiverFaces(prop, scene)); }
             }
-        }
-        // A flat built deck is its GLB prop, the hex's support with receiver "bridge".
-        for (Prop prop : supports) {
-            if (!receiver.equals(prop.receiver)) { continue; }
-            faces.addAll(receiverFaces(prop, scene));
-        }
-        return faces;
+        });
     }
 
     private void placeDecorationPaint(ChunkBuild build, BoardScene.Tile tile, List<BoardSurface.Face> ground,
@@ -6165,7 +6154,7 @@ final class GpuTerrain implements Disposable {
             Texture texture = assets.decorationPaint(object.asset());
             if (texture == null) { continue; }
             var faces = paintFaces(stamp.owner(), object, tile.coords(), ground, bridge, supports, build.scene);
-            build.chunk.tileMeshes.get(tile.coords()).paint.add(new PaintedDecal(stamp, faces, paintLift()));
+            build.chunk.tileMeshes.get(tile.coords()).paint.add(new PaintedDecal(stamp, faces, BoardDecals.paintLift()));
             var uv = BoardDecals.paintUv(object);
             // An elevator's platform is painted diamond plate (BoardElevator), as long as the decal lies square on it.
             boolean plate = BoardFeatures.shaft(tile) && !build.chunk.columns && uv.uy() == 0 && uv.vx() == 0;
@@ -6199,12 +6188,9 @@ final class GpuTerrain implements Disposable {
         return BoardDecals.project(owner, recipient, receivers, object);
     }
 
-    /** Paint lies this far above the faces it is projected on, drawn and picked. */
-    private static float paintLift() { return (BoardDecals.LIFT + .02f) * BoardGeometry.hexScale(); }
-
     /** A decal's own ground on its paint {@code faces} ({@link #paintFaces}): mapped from the world by its material. */
     private static void fillTriangles(Supplier<MeshPartBuilder> meshes, List<BoardSurface.Face> faces) {
-        float lift = paintLift();
+        float lift = BoardDecals.paintLift();
         for (var face : faces) {
             var normal = new Vector3(face.b()).sub(face.a()).crs(new Vector3(face.c()).sub(face.a())).nor();
             meshes.get().triangle(vertex(new Vector3(face.a()).add(0, 0, lift), normal, 0, 0, Color.WHITE),
@@ -6217,7 +6203,7 @@ final class GpuTerrain implements Disposable {
     private static void paintTriangles(Supplier<MeshPartBuilder> meshes, Coords owner,
           megamek.common.board.BoardDecoration object, List<BoardSurface.Face> faces) {
         var uv = BoardDecals.paintUv(object);
-        float lift = paintLift();
+        float lift = BoardDecals.paintLift();
         for (var face : faces) {
             var normal = new Vector3(face.b()).sub(face.a()).crs(new Vector3(face.c()).sub(face.a())).nor();
             meshes.get().triangle(decorationVertex(face.a(), owner, object, uv, normal, lift),
@@ -8275,7 +8261,7 @@ final class GpuTerrain implements Disposable {
     /** The decal's paint {@code faces} on an elevator's platform with the plate's UVs, as {@link #panel} maps the plate. */
     private static void plateTriangles(Supplier<MeshPartBuilder> meshes, megamek.common.board.BoardDecoration object,
           List<BoardSurface.Face> faces) {
-        float repeat = BoardRelief.metres(PLATE_METRES), lift = paintLift();
+        float repeat = BoardRelief.metres(PLATE_METRES), lift = BoardDecals.paintLift();
         String paint = object.colours().slot(0);
         Color colour = paint == null ? Color.WHITE : Color.valueOf(paint);
         for (var face : faces) {

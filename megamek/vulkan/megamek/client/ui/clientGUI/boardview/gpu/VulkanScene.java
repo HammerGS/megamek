@@ -101,8 +101,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             var bed = BoardGeometry.hit(scene, ray, BoardGeometry.rayCandidates(scene, ray), floor, null,
                   surfaces::get, true);
             var struck = new VulkanBuildingPick.Struck();
-            structures(ray, bed, VulkanBuildingPick.Query.IMPACT, null, struck);
-            return objects.owner(struck.part);
+            var surface = structures(ray, bed, VulkanBuildingPick.Query.IMPACT, null, struck);
+            return objects.nearest(ray, struck.part, surface);
         }
 
         private BoardGeometry.Hit structures(Ray ray, BoardGeometry.Hit nearest, VulkanBuildingPick.Query query,
@@ -155,7 +155,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     record Revision(Picking picking, Batch batch, VulkanTextures textures, VulkanRoads.Atlas masks,
           float[] terrain, int scorchSlot, BoundingBox box, int firstRoad, int afterRoad, int[] plainGround,
-          int meshDraws, int firstMagma, int opaqueDraws, int glassDraws, VulkanMagma magma, VulkanMaterials.Water water,
+          int meshDraws, int firstMagma, int opaqueDraws, int translucentDraws, int paintDraws,
+          VulkanMagma magma, VulkanMaterials.Water water,
           BoundingBox waterBox, Map<Coords, BoardFlow.Current> currents, VulkanWater.Spray spray, VulkanFlags flags,
           VulkanTrees trees, VulkanLod.Group[] groups, Map<Coords, BoundingBox> roofs,
           BoardAtmosphere.Settings atmosphere, VulkanMaterials.Cover cover, GroundCoverPlan planting,
@@ -179,6 +180,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private int cliffFamilies;
     private final Map<RigidGlb.Data, Group> shared = new HashMap<>();
     private final List<Group> placements = new ArrayList<>();
+    private final VulkanDecals decals = new VulkanDecals();
     private final List<Group> panes = new ArrayList<>();
     private final Map<String, VulkanModel[]> treeModels = new LinkedHashMap<>();
     private final VulkanTrees trees = new VulkanTrees();
@@ -536,6 +538,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             sky = heights.join();
         }
         props.decorations(scene, picking, builder.bridges, builder.buildings);
+        builder.decals.collect(builder.assets, paint, picking, builder.bridges, builder.buildings, builder.editor);
         builder.prepareFlags(load.atmosphere);
         // Flags already account for these trunks via the tree stands.
         builder.buildings.addAll(builder.placedPlants);
@@ -559,7 +562,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return 1 + owner.getX() * scene.height() + owner.getY();
     }
 
-    private static VulkanModel.Material boardMaterial(String name) {
+    static VulkanModel.Material boardMaterial(String name) {
         var source = new RigidGlb.Data();
         RigidGlb.boardMaterial(source, name, name);
         return VulkanModel.Material.read(source, source.materials.first());
@@ -1327,6 +1330,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             vertexFloats = Math.addExact(vertexFloats, flags.flags.size() * VulkanFlags.POINTS * 16);
             indexCount = Math.addExact(indexCount, flags.flags.size() * VulkanFlags.ORDER.length);
         }
+        decals.materials(materials);
+        vertexFloats = Math.addExact(vertexFloats, decals.vertexFloats);
+        indexCount = Math.addExact(indexCount, decals.indexCount);
         for (var pass : List.of(placements, panes)) {
             for (var group : pass) {
                 var model = group.model();
@@ -1346,6 +1352,23 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         reserveVertices(vertexFloats);
         if (indices.items.length != indexCount) { indices.items = Arrays.copyOf(indices.items, indexCount); }
         return materials;
+    }
+
+    private void appendPaint(VulkanTextures textures) {
+        if (decals.meshes.isEmpty()) { return; }
+        var slots = decals.slots(textures);
+        for (var mesh : decals.meshes) {
+            beginHex(mesh.at());
+            int base = vertices.size / 16;
+            vertices.addAll(mesh.vertices());
+            for (int i = base * 16 + 15; i < vertices.size; i += 16) {
+                vertices.items[i] = slots[(int) vertices.items[i]];
+            }
+            for (int index : mesh.indices()) { indices.add(base + index); }
+            box.ext(mesh.box());
+        }
+        endHex();
+        decals.meshes.clear();
     }
 
     private void appendGroups(List<Group> pass, VulkanTextures textures) {
@@ -1485,7 +1508,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int opaqueDraws = draws.size();
         var liquid = water.pack(this, planting.wetland(), scene);
         endHex();
-        int firstGlass = draws.size();
+        int firstTranslucent = draws.size();
+        appendPaint(textures);
+        int paintDraws = draws.size() - firstTranslucent;
         appendGroups(panes, textures);
         int jobsCount = draws.size() + trees.casterCount();
         int[] jobs = new int[jobsCount * InstancePass.JOB_WORDS];
@@ -1518,7 +1543,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             if (props != null) { props.ext(span.bounds()); }
         });
         return new Revision(picking, batch, textures, atlas, terrain.toArray(), scorch, extent, firstRoad, afterRoad,
-              plainGround(firstRoad), meshDraws, firstMagma, opaqueDraws, draws.size() - firstGlass, volcanic, liquid,
+              plainGround(firstRoad), meshDraws, firstMagma, opaqueDraws, draws.size() - firstTranslucent, paintDraws,
+              volcanic, liquid,
               waterBox, currents, water.spray(), flags, trees, groups.toArray(VulkanLod.Group[]::new),
               Collections.unmodifiableMap(roofs), atmosphere, groundCover, planting, reeds, sky, scenery.geysers(), scenery.spores());
     }

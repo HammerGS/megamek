@@ -22,17 +22,27 @@ vec3 land(int layer) {
 }
 
 void main() {
-    // The map pass uses the cover scale slot for ground (0), water (1) or a structure's negative lift.
+    // Ground (0), water (1), paint (2) or a structure's negative lift.
     bool structure = u_coverPixels < 0.0;
-    bool water = u_coverPixels > .5;
+    bool water = u_coverPixels == 1.0;
+    bool paint = u_coverPixels == 2.0;
+    // Paint on an elevated support should not clear the plants beneath it.
+    if (paint && material.y > .5) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        return;
+    }
     world = structure ? placePoint(place, turn, position) : position;
     direction = normal;
-    vec4 surface = water || structure ? material : terrainMaterial(material, uv.x);
-    bool road = !water && !structure && surface.z < 0.0;
+    vec4 surface = paint || water || structure ? material : terrainMaterial(material, uv.x);
+    bool road = !paint && !water && !structure && surface.z < 0.0;
     // A low-altitude cloud deck has a picking ID but cannot inherit layer zero's grass.
-    owner = water || road || structure || surface.y == -10.0 ? 0u : uint(recordData.y);
+    owner = paint || water || road || structure || surface.y == -10.0 ? 0u : uint(recordData.y);
     maskRegion = road ? vec2(-1.0 - surface.z, surface.y) : vec2(-1.0);
-    if (road || water || structure) {
+    if (paint) {
+        // An asphalt fill clears the entire footprint. The stencil above it only covers the printed parts.
+        if (material.z == -1.0) { maskRegion = vec2(-2.0, material.w); }
+        weights = vec4(uv, 0.0, color.a);
+    } else if (road || water || structure) {
         weights = color; // Road atlas coordinates and local mask UV.
     } else if (surface.w < 0.0) {
         // Mixed ground uses palette slots. Resolve their layers once per vertex.
@@ -43,7 +53,7 @@ void main() {
     } else {
         weights = vec4(land(int(surface.w)), 1.0);
     }
-    float lift = structure ? u_coverPixels : (road ? .25 : water ? .15 : 0.0) * u_boardScale.z;
+    float lift = structure ? u_coverPixels : (road || paint ? .25 : water ? .15 : 0.0) * u_boardScale.z;
     // The map's row zero is the lower edge in world coordinates.
     gl_Position = vec4((world.xy - u_groundMap.xy) * 2.0 * u_groundMap.z - 1.0,
           (world.z + lift - u_groundLevels.x) / -u_groundLevels.y, 1.0);

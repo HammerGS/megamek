@@ -171,7 +171,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         materials, vertex, shader("water.frag"), false, sceneTarget.snapshotLayout()) : null;
                   var spray = revision.spray() == null ? null : new VulkanSprayPass(gpu, cache.handle(), target,
                         materials, revision.spray().launches(), shader("spray.vert"), shader("spray.frag"));
-                  var glass = revision.glassDraws() == 0 ? null : VulkanMeshPass.translucent(gpu, cache.handle(),
+                  var glass = revision.translucentDraws() == 0 ? null : VulkanMeshPass.translucent(gpu, cache.handle(),
                         target, materials, vertex, shader("glass.frag"));
                   var edges = !wireframe && !dynamic ? null : VulkanMeshPass.wireframe(gpu, cache.handle(),
                         target.renderPass(), materials, shader("eid.vert"), shader("eid.frag"), visibility.vertexLayout());

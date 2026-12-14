@@ -125,7 +125,7 @@ record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, Boun
          * Intersector's coplanar fallback can otherwise return the ray origin far above the building. */
         float distance(Ray ray) { return distance(ray, this, null); }
 
-        private static float distance(Ray ray, Faces mesh, List<Vector3> roof) {
+        static float distance(Ray ray, Faces mesh, List<Vector3> roof) {
             int count = roof == null ? mesh.indices.length : roof.size();
             var a = new Vector3();
             var ab = new Vector3();

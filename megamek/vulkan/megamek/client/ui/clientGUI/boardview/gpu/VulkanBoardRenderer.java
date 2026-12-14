@@ -93,7 +93,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private boolean tacticalShadow;
     private final int firstRoad, afterRoad;
     private boolean eid;
-    private final int meshDraws, firstMagma, opaqueDraws, waterDraws, totalDraws;
+    private final int meshDraws, firstMagma, opaqueDraws, waterDraws, paintDraws, totalDraws;
     private final BoundingBox waterBox;
     private final Rectangle snapshot = new Rectangle();
     private final float[] canopy = new float[InstancePass.WIND_FLOATS];
@@ -202,7 +202,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         waterBox = revision.waterBox();
         opaqueDraws = revision.opaqueDraws();
         totalDraws = revision.trees().firstCaster();
-        waterDraws = totalDraws - opaqueDraws - revision.glassDraws();
+        waterDraws = totalDraws - opaqueDraws - revision.translucentDraws();
+        paintDraws = revision.paintDraws();
         this.batch = batch;
         picking = revision.picking();
         hasSpaceTiles = BoardBackdrop.hasSpaceTiles(picking.scene());
@@ -631,6 +632,14 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         calls++;
         target.end(cmd);
         if (timings != null) { timings.mark(cmd); }
+        int firstTranslucent = opaqueDraws + waterDraws;
+        // A submerged stamp belongs to the refracted scene. On dry views share the colour pass with the panes.
+        if (!eid && paintDraws > 0 && (!snapshot.isEmpty() || spray != null)) {
+            glass.beginTranslucent(cmd, target, camera.camera);
+            calls += batch.draw(cmd, glass, firstTranslucent, paintDraws);
+            target.end(cmd);
+            firstTranslucent += paintDraws;
+        }
         if (!snapshot.isEmpty()) {
             long set = target.beginOverlay(cmd, snapshot.x, snapshot.y, snapshot.width, snapshot.height);
             camera.camera[19] = liquidSeconds;
@@ -642,10 +651,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         // Like airborne lava, spray can cross dry ground. It follows scene time when a capture
         // advances the surface alone. Both use the same gravity clock in play.
         calls += drawSpray(cmd, target, seconds);
-        if (!eid && glass != null) {
+        if (!eid && firstTranslucent < totalDraws) {
             glass.beginTranslucent(cmd, target, camera.camera);
-            int first = opaqueDraws + waterDraws;
-            calls += batch.draw(cmd, glass, first, totalDraws - first);
+            calls += batch.draw(cmd, glass, firstTranslucent, totalDraws - firstTranslucent);
             target.end(cmd);
         }
         combatDraws = combat == null ? 0 : combat.draw(cmd, target, board, camera.camera);

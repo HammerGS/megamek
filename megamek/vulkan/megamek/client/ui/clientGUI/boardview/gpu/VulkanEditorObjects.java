@@ -33,16 +33,76 @@ final class VulkanEditorObjects {
 
     private final Map<String, Item> items = new LinkedHashMap<>();
     private final Map<VulkanBuildingPick, Item> owners = new IdentityHashMap<>();
+    private final List<Paint> paint = new ArrayList<>();
     private final Map<Coords, List<GpuTerrain.EditorObject>> byHex = new HashMap<>();
 
     Item get(String id) { return items.get(id); }
-    Item owner(VulkanBuildingPick part) { return owners.get(part); }
 
     List<GpuTerrain.EditorObject> at(Coords at) { return byHex.getOrDefault(at, List.of()); }
 
     private void add(Item item) {
         items.put(item.object().id(), item);
         byHex.computeIfAbsent(item.owner(), ignored -> new ArrayList<>()).add(item.geometry());
+    }
+
+    /** Editor paint retains only the clipped triangles. It never becomes a game obstacle or a placement support. */
+    private static final class Paint {
+        final BoardDecals.Stamp stamp;
+        final Vector3 anchor;
+        final List<Vector3> points = new ArrayList<>();
+        final BoundingBox world = new BoundingBox().inf();
+
+        Paint(BoardDecals.Stamp stamp) {
+            this.stamp = stamp;
+            var object = stamp.object();
+            anchor = new Vector3(BoardGeometry.centerX(stamp.owner()) + (float) object.x() * BoardGeometry.width(),
+                  BoardGeometry.centerY(stamp.owner()) + (float) object.y() * BoardGeometry.height(), Float.NEGATIVE_INFINITY);
+        }
+
+        void add(List<BoardSurface.Face> faces) {
+            for (var face : faces) {
+                for (var corner : List.of(face.a(), face.b(), face.c())) {
+                    var point = new Vector3(corner).add(0, 0, BoardDecals.paintLift());
+                    points.add(point);
+                    world.ext(point);
+                }
+                anchor.z = Math.max(anchor.z, face.height(anchor.x, anchor.y));
+            }
+        }
+
+        Item item() {
+            var object = stamp.object();
+            if (!Float.isFinite(anchor.z)) { anchor.z = world.min.z; }
+            // The projected basis also fits clipped, mirrored and tilted stamps that span multiple chunks.
+            var uv = BoardDecals.paintUv(object);
+            var toLocal = new Matrix4();
+            toLocal.val[Matrix4.M00] = (float) uv.ux();
+            toLocal.val[Matrix4.M01] = (float) uv.uy();
+            toLocal.val[Matrix4.M10] = (float) -uv.vx();
+            toLocal.val[Matrix4.M11] = (float) -uv.vy();
+            toLocal.translate(-anchor.x, -anchor.y, 0);
+            var local = new BoundingBox().inf();
+            var p = new Vector3();
+            for (var point : points) { local.ext(p.set(point).mul(toLocal)); }
+            var outline = new OrientedBoundingBox(local, toLocal.inv());
+            return new Item(stamp.owner(), object, new GpuTerrain.EditorObject(object.id(), world, outline,
+                  anchor.z / BoardGeometry.level(), anchor, object.placement(), true, true));
+        }
+    }
+
+    Item nearest(Ray ray, VulkanBuildingPick part, BoardGeometry.Hit support) {
+        Item closest = owners.get(part);
+        float distance = support == null ? Float.POSITIVE_INFINITY : (float) Math.sqrt(support.distance());
+        for (var decal : paint) {
+            if (!Intersector.intersectRayBoundsFast(ray, decal.world)) { continue; }
+            float depth = VulkanBuildingPick.Faces.distance(ray, null, decal.points);
+            // Different clips triangulate the same supporting plane differently. Resolve roundoff in painter order.
+            if (Float.isFinite(depth) && depth <= distance + 4 * Math.ulp(depth)) {
+                distance = Math.min(distance, depth);
+                closest = get(decal.stamp.object().id());
+            }
+        }
+        return closest;
     }
 
     /** A rotated or stretched mesh may already be baked into world coordinates. Recover the
@@ -93,7 +153,12 @@ final class VulkanEditorObjects {
 
         private final Map<String, ObjectParts> parts = new LinkedHashMap<>();
         private final Map<VulkanFlags.Flag, ObjectParts> flags = new IdentityHashMap<>();
+        private final Map<BoardDecals.Stamp, Paint> paint = new java.util.TreeMap<>(BoardDecals.ORDER);
         private ObjectParts current;
+
+        void paint(BoardDecals.Stamp stamp, List<BoardSurface.Face> faces) {
+            paint.computeIfAbsent(stamp, Paint::new).add(faces);
+        }
 
         void begin(Coords at, BoardDecoration object, Matrix4 transform) {
             current = object == null || BoardFeatures.terrainOwned(object) ? null
@@ -131,6 +196,10 @@ final class VulkanEditorObjects {
                 var item = group.item();
                 result.add(item);
                 for (var part : group.parts) { result.owners.put(part, item); }
+            }
+            for (var decal : paint.values()) {
+                result.add(decal.item());
+                result.paint.add(decal);
             }
             return result;
         }

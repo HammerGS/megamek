@@ -50,7 +50,7 @@ final class BoardDecals {
     /** A decal has one owner and one transform, even when several chunks receive its paint. */
     record Stamp(Coords owner, BoardDecoration object) { }
 
-    private static final Comparator<Stamp> ORDER = Comparator.comparingInt((Stamp stamp) -> stamp.object().drawOrder())
+    static final Comparator<Stamp> ORDER = Comparator.comparingInt((Stamp stamp) -> stamp.object().drawOrder())
           .thenComparing(stamp -> stamp.object().id());
 
     private static void addStamp(Map<Coords, List<Stamp>> targets, BoardScene scene, Stamp stamp) {
@@ -293,6 +293,27 @@ final class BoardDecals {
         }
     }
 
+    /** Paint follows the same receiver and depth offset in both renderers and in editor picking. */
+    static float paintLift() { return (LIFT + .02f) * BoardGeometry.hexScale(); }
+
+    static List<BoardSurface.Face> receivers(String receiver, List<BoardSurface.Face> ground, BoardBridge.Shape bridge,
+          java.util.function.Consumer<List<BoardSurface.Face>> structures) {
+        if (receiver.equals("ground") || receiver.equals("ice")) {
+            boolean ice = receiver.equals("ice");
+            return ground.stream().filter(f -> (f.finish() == BoardSurface.Finish.ICE) == ice && upward(f)).toList();
+        }
+        var faces = new ArrayList<BoardSurface.Face>();
+        if (receiver.equals("bridge") && bridge != null) {
+            for (var facet : bridge.facets()) {
+                if (facet.part() == BoardBridge.Part.TOP) {
+                    faces.add(new BoardSurface.Face(facet.a(), facet.b(), facet.c(), BoardSurface.Finish.TOP));
+                }
+            }
+        }
+        structures.accept(faces);
+        return faces;
+    }
+
     /** Each recipient owns its triangles. UVs still use the owner's transform, so chunk seams stay continuous. */
     static List<BoardSurface.Face> project(Coords owner, Coords recipient, List<BoardSurface.Face> raised,
           BoardDecoration object) {
@@ -427,8 +448,11 @@ final class BoardDecals {
     }
 
     static boolean upward(BoardSurface.Face face) {
-        return (face.b().x - face.a().x) * (face.c().y - face.a().y)
-              - (face.b().y - face.a().y) * (face.c().x - face.a().x) > EPSILON;
+        return upward(face.a(), face.b(), face.c());
+    }
+
+    static boolean upward(Vector3 a, Vector3 b, Vector3 c) {
+        return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) > EPSILON;
     }
 
     private static List<Vector3> above(BoardSurface.Face face, Receiver receiver, float threshold) {
