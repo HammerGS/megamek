@@ -3461,6 +3461,28 @@ final class GpuTerrain implements Disposable {
         checkBuild(generation);
     }
 
+    /** Inputs to BoardFlow, including the land that determines a level river's outlet. */
+    static boolean changesFlow(BoardScene scene, BoardScene.Tile before, BoardScene.Tile tile) {
+        if (!before.coords().equals(tile.coords()) || !before.liquid().equals(tile.liquid())) { return true; }
+        if (tile.liquid().present()) {
+            return before.elevation() != tile.elevation() || before.frozen() != tile.frozen()
+                  || HexAppearance.current(before.appearance()) != HexAppearance.current(tile.appearance());
+        }
+        if (before.elevation() == tile.elevation()) { return false; }
+        // BoardFlow.outlet compares mean land elevations within two hexes of each unfrozen edge mouth.
+        Coords at = tile.coords();
+        int lastX = scene.width() - 1, lastY = scene.height() - 1;
+        if (at.getX() > 2 && at.getX() < lastX - 2 && at.getY() > 2 && at.getY() < lastY - 2) { return false; }
+        for (int x = Math.max(0, at.getX() - 2); x <= Math.min(lastX, at.getX() + 2); x++) {
+            for (int y = Math.max(0, at.getY() - 2); y <= Math.min(lastY, at.getY() + 2); y++) {
+                var mouth = scene.tile(x, y);
+                if (mouth.liquid().present() && !mouth.frozen() && TerrainEdits.boundary(scene, mouth.coords())
+                      && at.distance(x, y) <= 2) { return true; }
+            }
+        }
+        return false;
+    }
+
     private UpdatePlan prepareUpdate(Request request, BoardScene beforeScene, float previousFloor,
           BoardConcrete previousCoast, Map<Coords, BoardFlow.Current> previousCurrents,
           Map<GroundSlot, BoardScene.Pixels> previousColors,
@@ -3527,12 +3549,7 @@ final class GpuTerrain implements Disposable {
                 // Artwork is recomposed for dirtied chunks only, so a hex whose decal or tileset artwork changed is
                 // dirtied here; the atlas comparison that used to notice it now sees just those chunks.
                 if (!same && request.columns() && !sameColumnArt(before, tile)) { changedTiles.add(tile.coords()); }
-                // Currents run between liquid hexes only (BoardFlow); dry ground changes level without moving them.
-                // An author's current is in the water's appearance (BoardFlow#authored).
-                changedFlow |= !same && (!before.coords().equals(tile.coords()) || !before.liquid().equals(tile.liquid())
-                      || tile.liquid().present() && (before.elevation() != tile.elevation() || before.frozen() != tile.frozen()
-                            || megamek.common.board.HexAppearance.current(before.appearance())
-                                  != megamek.common.board.HexAppearance.current(tile.appearance())));
+                if (!changedFlow && !same) { changedFlow = changesFlow(scene, before, tile); }
                 // A dome is fitted to its whole building: a change to one of its hexes refits every hex of it.
                 if (!same && before.coords().equals(tile.coords())) {
                     changedTiles.addAll(BoardMultiHexBuilding.domed(beforeScene, before));
@@ -7722,7 +7739,7 @@ final class GpuTerrain implements Disposable {
     /**
      * The scene's open water ({@link #openWaters}), kept beside its currents: one flood fill for each currents map.
      * The currents are derived again whenever the scene's water changes (prepareUpdate's changedFlow: a liquid, a
-     * water hex's level or ice), and a chunk is built with the currents of its scene.
+     * water hex's level, ice or authored flow, or land elevation near an outlet).
      */
     private synchronized Set<Coords> openWater(BoardScene scene, Map<Coords, BoardFlow.Current> currents) {
         if (currents != openWaterCurrents) {

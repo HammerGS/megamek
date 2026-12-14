@@ -44,6 +44,24 @@ class BoardFlowTest {
     }
 
     @Test
+    void aDryEditTwoHexesFromTheMouthInvalidatesTheWholeRiversCurrent() {
+        Map<Coords, Integer> water = new HashMap<>();
+        for (int y = 0; y < 12; y++) { water.put(new Coords(2, y), 0); }
+        var before = scene(12, 12, water, Map.of(), Set.of());
+        Coords bank = new Coords(4, 11), beyond = new Coords(5, 11), inland = new Coords(3, 6);
+        var raised = scene(12, 12, water, Map.of(), Set.of(), Map.of(bank, 2));
+        Coords middle = new Coords(2, 5);
+        assertDownstream(BoardFlow.calculate(before).get(middle), middle, new Coords(2, 6));
+        assertDownstream(BoardFlow.calculate(raised).get(middle), middle, new Coords(2, 4));
+        assertTrue(GpuTerrain.changesFlow(raised, before.tile(bank), raised.tile(bank)));
+        assertTrue(GpuTerrain.changesFlow(before, raised.tile(bank), before.tile(bank)));
+
+        var other = scene(12, 12, water, Map.of(), Set.of(), Map.of(beyond, 2, inland, 2));
+        assertFalse(GpuTerrain.changesFlow(other, before.tile(beyond), other.tile(beyond)));
+        assertFalse(GpuTerrain.changesFlow(other, before.tile(inland), other.tile(inland)));
+    }
+
+    @Test
     void anAuthorsCurrentTurnsALevelRiverTowardsTheMouthDownstreamOfIt() {
         Map<Coords, Integer> water = new HashMap<>();
         for (int y = 0; y < 12; y++) { water.put(new Coords(2, y), 0); }
