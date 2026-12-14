@@ -200,7 +200,7 @@ final class VulkanBoardUi implements AutoCloseable {
         if (battle == null) {
             battle = new VulkanBattleHud(gpu, cache, target, renderer(), camera, source, history);
             if (source.isEditor()) {
-                ghosts = new VulkanEditorGhosts(bands());
+                ghosts = new VulkanEditorGhosts(bands(), gpu, cache.handle());
                 battle.editor = new VulkanEditorOverlay(renderer, camera, view.input());
             }
             battle.tuning.setUnitDisplayMode(initialMode);
@@ -347,7 +347,7 @@ final class VulkanBoardUi implements AutoCloseable {
     @Override
     public void close() {
         // Release the shared Scene2D host even if a dialog fails to dispose.
-        try (var text = batch; var hover = outline; var ranges = bands; var hud = renderer) {
+        try (var text = batch; var hover = outline; var ranges = bands; var previews = ghosts; var hud = renderer) {
             if (battle != null) { battle.close(); }
         }
     }

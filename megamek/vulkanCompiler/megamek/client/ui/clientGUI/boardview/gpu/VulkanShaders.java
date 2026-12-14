@@ -292,6 +292,9 @@ public final class VulkanShaders {
                 compiler.compile(name + ".vert", shaderc_vertex_shader, falling.replace("// WEATHER_CONDITION", condition));
                 compiler.compile(name + ".frag", shaderc_fragment_shader, particle.replace("// WEATHER_CONDITION", condition));
             }
+            compiler.compile("ghost-paint.vert", shaderc_vertex_shader, read("ghost-paint.vert"));
+            compiler.compile("ghost-paint.frag", shaderc_fragment_shader, read("ghost-paint.frag")
+                  .replace("// LIGHT_MODEL", read("color-space.glsl")));
             compiler.compile("chart.vert", shaderc_vertex_shader, read("chart.vert")
                   .replace("// STAR_POSITION", StartCommandEffects.STARS_VERTEX_BODY));
             compiler.compile("chart.frag", shaderc_fragment_shader, read("chart.frag")

@@ -51,7 +51,7 @@ public final class VulkanSprites implements AutoCloseable {
     private final ArrayDeque<Long> free = new ArrayDeque<>();
     // Three low bits select filtering and wrapping. Upper bits select 1x through 16x anisotropy.
     private final long[] samplers = new long[8 * 16];
-    private long setLayout, layout, pipeline;
+    private long setLayout, layout, pipeline, hidden;
     private Background background;
     private Mesh mesh;
     private VulkanBuffer indices;
@@ -59,10 +59,20 @@ public final class VulkanSprites implements AutoCloseable {
     private int count, used, dirtyStart = Integer.MAX_VALUE, dirtyEnd;
 
     public VulkanSprites(VulkanDevice gpu, long cache, VulkanTarget target) throws IOException {
+        this(gpu, cache, target, VulkanDevice.readShader(VulkanSprites.class, "sprites.vert"),
+              VulkanDevice.readShader(VulkanSprites.class, "sprites.frag"), false);
+    }
+
+    /** A world-space batch uses the same page, sampler and in-flight upload machinery as the HUD. */
+    public static VulkanSprites projected(VulkanDevice gpu, long cache, VulkanTarget target, ByteBuffer vertex,
+          ByteBuffer fragment) {
+        return new VulkanSprites(gpu, cache, target, vertex, fragment, true);
+    }
+
+    private VulkanSprites(VulkanDevice gpu, long cache, VulkanTarget target, ByteBuffer vert, ByteBuffer frag,
+          boolean projected) {
         this.gpu = gpu;
         device = gpu.handle();
-        var vert = VulkanDevice.readShader(VulkanSprites.class, "sprites.vert");
-        var frag = VulkanDevice.readShader(VulkanSprites.class, "sprites.frag");
         try (var stack = MemoryStack.stackPush()) {
             var result = stack.mallocLong(1);
             var descriptor = VkDescriptorSetLayoutBinding.calloc(1, stack).descriptorType(TYPE).descriptorCount(1)
@@ -70,22 +80,36 @@ public final class VulkanSprites implements AutoCloseable {
             check(vkCreateDescriptorSetLayout(device, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
                   .pBindings(descriptor), null, result), "Create sprite descriptors");
             setLayout = result.get(0);
-            var range = VkPushConstantRange.calloc(2, stack);
-            range.get(0).stageFlags(VK_SHADER_STAGE_VERTEX_BIT).size(8);
-            range.get(1).stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT).offset(8).size(4);
+            var range = VkPushConstantRange.calloc(projected ? 1 : 2, stack);
+            range.get(0).stageFlags(VK_SHADER_STAGE_VERTEX_BIT).size(projected ? 72 : 8);
+            if (!projected) { range.get(1).stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT).offset(8).size(4); }
             check(vkCreatePipelineLayout(device, VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
                   .pSetLayouts(stack.longs(setLayout)).pPushConstantRanges(range), null, result),
                   "Create sprite layout");
             layout = result.get(0);
             var binding = VkVertexInputBindingDescription.calloc(1, stack).stride(VERTEX * Float.BYTES);
-            var attributes = VkVertexInputAttributeDescription.calloc(3, stack);
-            attributes.get(0).location(0).format(VK_FORMAT_R32G32_SFLOAT);
-            attributes.get(1).location(1).format(VK_FORMAT_R8G8B8A8_UNORM).offset(2 * Float.BYTES);
-            attributes.get(2).location(2).format(VK_FORMAT_R32G32_SFLOAT).offset(3 * Float.BYTES);
+            var attributes = VkVertexInputAttributeDescription.calloc(projected ? 2 : 3, stack);
+            if (projected) {
+                attributes.get(0).location(0).format(VK_FORMAT_R32G32B32_SFLOAT);
+            } else {
+                attributes.get(0).location(0).format(VK_FORMAT_R32G32_SFLOAT);
+                attributes.get(1).location(1).format(VK_FORMAT_R8G8B8A8_UNORM).offset(2 * Float.BYTES);
+            }
+            int uv = attributes.capacity() - 1;
+            attributes.get(uv).location(uv).format(VK_FORMAT_R32G32_SFLOAT).offset(3 * Float.BYTES);
             var input = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
                   .pVertexBindingDescriptions(binding).pVertexAttributeDescriptions(attributes);
-            pipeline = VulkanGraphicsPipeline.create(gpu, cache, target.uiPass(), layout, vert, frag, input,
-                  VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, null, VulkanGraphicsPipeline.premultiplied(stack));
+            var blend = VulkanGraphicsPipeline.premultiplied(stack);
+            if (projected) {
+                var depth = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default().depthTestEnable(true);
+                hidden = VulkanGraphicsPipeline.create(gpu, cache, target.linePass(), layout, vert, frag, input,
+                      VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, depth.depthCompareOp(VK_COMPARE_OP_LESS), blend);
+                pipeline = VulkanGraphicsPipeline.create(gpu, cache, target.linePass(), layout, vert, frag, input,
+                      VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, depth.depthCompareOp(VK_COMPARE_OP_GREATER_OR_EQUAL), blend);
+            } else {
+                pipeline = VulkanGraphicsPipeline.create(gpu, cache, target.uiPass(), layout, vert, frag, input,
+                      VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, null, blend);
+            }
         } catch (RuntimeException | Error failure) {
             close();
             throw failure;
@@ -277,6 +301,16 @@ public final class VulkanSprites implements AutoCloseable {
         Objects.checkFromIndexSize(offset, length, data.length);
         if (length % QUAD != 0) { throw new IllegalArgumentException("Incomplete sprite quad"); }
         if (length == 0 || width <= 0 || height <= 0) { return; }
+        append(id, data, offset, length, x, y, width, height, 0);
+    }
+
+    /** XYZ and UV triples in drawing order, with a linear RGBA8 tint for each run. */
+    public void triangles(int id, float[] data, int length, int tint) {
+        if (hidden == 0 || length % (3 * VERTEX) != 0) { throw new IllegalArgumentException("Invalid projection"); }
+        if (length > 0) { append(id, data, 0, length, 0, 0, 0, 0, tint); }
+    }
+
+    private void append(int id, float[] data, int offset, int length, int x, int y, int width, int height, int tint) {
         int end = Math.addExact(used, length);
         if (end > vertices.length) { vertices = Arrays.copyOf(vertices, Math.max(end, vertices.length * 2)); }
         if (!Arrays.equals(vertices, used, end, data, offset, offset + length)) {
@@ -286,7 +320,8 @@ public final class VulkanSprites implements AutoCloseable {
         }
         // Do not merge the quads on either side of a fullscreen composite.
         var run = count == 0 || (background != null && background.position == count) ? null : runs.get(count - 1);
-        if (run == null || run.id != id || run.x != x || run.y != y || run.w != width || run.h != height) {
+        if (run == null || run.id != id || run.tint != tint || run.x != x || run.y != y
+              || run.w != width || run.h != height) {
             if (runs.size() == count) { runs.add(new Run()); }
             run = runs.get(count++);
             run.id = id;
@@ -295,15 +330,16 @@ public final class VulkanSprites implements AutoCloseable {
             run.w = width;
             run.h = height;
             run.first = used / VERTEX;
-            run.quads = 0;
+            run.tint = tint;
+            run.vertices = 0;
         }
-        run.quads += length / QUAD;
+        run.vertices += length / VERTEX;
         used = end;
     }
 
     private static final class Run {
         Texture page;
-        int id, first, quads, x, y, w, h;
+        int id, first, vertices, tint, x, y, w, h;
     }
 
     private void createIndices() {
@@ -315,8 +351,7 @@ public final class VulkanSprites implements AutoCloseable {
         }
     }
 
-    /** Record once per slot submission, after the scene. The slot's previous submission must have finished. */
-    public void draw(VkCommandBuffer cmd, VulkanTarget target) {
+    private Slot prepare(VkCommandBuffer cmd) {
         if (dirtyStart < dirtyEnd) {
             for (var slot : slots.values()) {
                 slot.start = Math.min(slot.start, dirtyStart);
@@ -327,9 +362,41 @@ public final class VulkanSprites implements AutoCloseable {
         }
         var slot = slots.computeIfAbsent(cmd, ignored -> new Slot());
         slot.retire();
+        slot.prepare(cmd);
+        return slot;
+    }
+
+    /** Project onto visible surfaces and keep a dimmer silhouette where another surface intervenes. */
+    public void project(VkCommandBuffer cmd, VulkanTarget target, float[] view, float occluded) {
+        var slot = prepare(cmd);
+        if (count == 0) { return; }
+        try (var stack = MemoryStack.stackPush()) {
+            target.beginLines(cmd);
+            VulkanGraphicsPipeline.viewport(cmd, target.width(), target.height(), stack);
+            vkCmdBindVertexBuffers(cmd, 0, stack.longs(slot.buffer.handle()), stack.longs(0));
+            var set = stack.mallocLong(1);
+            var push = stack.malloc(72);
+            push.asFloatBuffer().put(view, 0, 16);
+            for (int pass = 0; pass < 2; pass++) {
+                vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pass == 0 ? hidden : pipeline);
+                push.putFloat(68, pass == 0 ? occluded : 1);
+                for (int i = 0; i < count; i++) {
+                    var run = runs.get(i);
+                    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0,
+                          set.put(0, run.page.set), null);
+                    vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, push.putInt(64, run.tint));
+                    vkCmdDraw(cmd, run.vertices, 1, run.first, 0);
+                }
+            }
+            target.end(cmd);
+        }
+    }
+
+    /** Record once per slot submission, after the scene. The slot's previous submission must have finished. */
+    public void draw(VkCommandBuffer cmd, VulkanTarget target) {
+        var slot = prepare(cmd);
         if (count == 0 && background == null && mesh == null) { return; }
         if (indices == null) { createIndices(); }
-        slot.prepare(cmd);
         try (var stack = MemoryStack.stackPush()) {
             int w = target.width(), h = target.height();
             target.beginUi(cmd);
@@ -383,8 +450,8 @@ public final class VulkanSprites implements AutoCloseable {
                 bound = run.page.set;
                 vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, sets.put(0, bound), null);
             }
-            for (int j = 0; j < run.quads; j += INDEX_QUADS) {
-                vkCmdDrawIndexed(cmd, 6 * Math.min(INDEX_QUADS, run.quads - j), 1, 0, run.first + 4 * j, 0);
+            for (int j = 0; j < run.vertices / 4; j += INDEX_QUADS) {
+                vkCmdDrawIndexed(cmd, 6 * Math.min(INDEX_QUADS, run.vertices / 4 - j), 1, 0, run.first + 4 * j, 0);
             }
         }
     }
@@ -543,6 +610,7 @@ public final class VulkanSprites implements AutoCloseable {
         textures.values().forEach(Texture::release);
         textures.clear();
         if (indices != null) { indices.close(); }
+        vkDestroyPipeline(device, hidden, null);
         vkDestroyPipeline(device, pipeline, null);
         vkDestroyPipelineLayout(device, layout, null);
         for (long pool : pools) { vkDestroyDescriptorPool(device, pool, null); }
@@ -551,6 +619,6 @@ public final class VulkanSprites implements AutoCloseable {
         vkDestroyDescriptorSetLayout(device, setLayout, null);
         for (long sampler : samplers) { vkDestroySampler(device, sampler, null); }
         Arrays.fill(samplers, 0);
-        pipeline = layout = setLayout = 0;
+        hidden = pipeline = layout = setLayout = 0;
     }
 }

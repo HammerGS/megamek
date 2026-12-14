@@ -18,18 +18,21 @@ import megamek.common.board.BoardDecoration;
 import megamek.common.board.Coords;
 import megamek.logging.MMLogger;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanShapes;
 import org.megamek.render.vulkan.VulkanTarget;
 
 /** A brush has one CPU build in flight. Only the current result can reach the command buffer. */
-final class VulkanEditorGhosts {
+final class VulkanEditorGhosts implements AutoCloseable {
     private static final MMLogger LOGGER = MMLogger.create(VulkanEditorGhosts.class);
     private final VulkanShapes meshes, volumes;
+    private final VulkanEditorPaint paint;
     private GpuEditorPreview.Data brush, built;
     private VulkanScene.Picking picking, installed;
     private CompletableFuture<Void> pending;
 
-    VulkanEditorGhosts(VulkanShapes triangles) {
+    VulkanEditorGhosts(VulkanShapes triangles, VulkanDevice gpu, long cache) {
+        paint = new VulkanEditorPaint(gpu, cache);
         volumes = triangles;
         meshes = triangles.retainedTriangles(0);
     }
@@ -76,22 +79,28 @@ final class VulkanEditorGhosts {
             try { pending.join(); }
             catch (CompletionException failure) {
                 meshes.clear();
+                paint.reset();
                 LOGGER.warn(failure, "Could not prepare editor placement");
             }
             pending = null;
+            if (built == brush && installed == picking) { paint.install(target); }
         }
         if (built != brush || installed != picking) {
             var data = built = brush;
             var board = installed = picking;
             meshes.clear();
+            paint.reset();
             if (!data.objects().isEmpty() || !data.routes().isEmpty()) {
                 pending = CompletableFuture.runAsync(() -> board.settings().run(() ->
                       new Builder(meshes, board, data).build()));
             }
         } else {
             meshes.ghost(cmd, target, projection, .22f);
+            paint.draw(cmd, target, projection);
         }
     }
+
+    @Override public void close() { paint.close(); }
 
     void clear() {
         brush = built = null;
@@ -103,7 +112,7 @@ final class VulkanEditorGhosts {
     }
 
     /** Reuse the actual model, receiver, road and junction builders. No materials or device objects on the worker. */
-    private static final class Builder implements VulkanProps.Sink {
+    private final class Builder implements VulkanProps.Sink {
         private static final Color PAINT = new Color(.22f, .94f, .76f, 1), ERASE = new Color(1, .09f, .055f, 1);
         private final VulkanShapes target;
         private final VulkanScene.Picking board;
@@ -131,9 +140,9 @@ final class VulkanEditorGhosts {
                 if (tile == null) { continue; }
                 for (var feature : entry.getValue()) {
                     if (!GpuEditorPreview.objectGhost(tile, feature, erase)) { continue; }
-                    if (++count > GpuEditorPreview.GHOSTS) { target.clear(); return; }
+                    if (++count > GpuEditorPreview.GHOSTS) { target.clear(); paint.reset(); return; }
                     if (feature.decoration() != null && feature.decoration().kind().equals("decal")) {
-                        decal(at, feature.decoration());
+                        paint.add(board, at, feature.decoration(), colour(at));
                     } else { props.preview(at, feature); }
                 }
             }
@@ -171,23 +180,6 @@ final class VulkanEditorGhosts {
                         triangle(target, face.a(), face.b(), face.c(), colour(at), .55f);
                         emitted.add(at);
                     }
-                }
-            }
-        }
-
-        private void decal(Coords owner, BoardDecoration object) {
-            var scene = board.scene();
-            for (var at : BoardDecals.footprint(owner, object, scene.width(), scene.height())) {
-                var surface = board.surfaces().get(at);
-                if (surface == null) { continue; }
-                var receiver = object.placement().receiver().terrain();
-                var raised = BoardDecals.receivers(receiver, surface.faces(), board.bridges().get(at),
-                      faces -> VulkanDecals.addFaces(receiver, board.buildings().stream()
-                            .filter(part -> part.owner().equals(at)).toList(), faces));
-                for (var face : BoardDecals.project(owner, at, raised, object)) {
-                    float z = BoardDecals.paintLift();
-                    triangle(target, a.set(face.a()).add(0, 0, z), b.set(face.b()).add(0, 0, z),
-                          c.set(face.c()).add(0, 0, z), colour(at), .56f);
                 }
             }
         }
