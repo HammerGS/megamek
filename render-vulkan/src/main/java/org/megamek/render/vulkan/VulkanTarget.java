@@ -100,6 +100,7 @@ public final class VulkanTarget implements AutoCloseable {
     public long renderPass() { return pass; }
     public long uiPass() { requireDisplay(); return uiPass; }
     public long colorImage() { return images[0].handle(); }
+    VulkanImage color() { requireDisplay(); return images[0]; }
     boolean hasDepth() { return depthIndex >= 0; }
     VulkanImage mask() {
         if (formats != MASK) { throw new IllegalStateException("Expected an object mask"); }
