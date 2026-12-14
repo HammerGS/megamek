@@ -1350,8 +1350,7 @@ final class BoardSurface {
                 if (neighbor != null && tile.elevation() > neighbor.elevation() && !waterSlope(tile, neighbor)) {
                     lip[edge] = fallLip(BoardGeometry.surfaceZ(tile), BoardGeometry.surfaceZ(neighbor));
                 }
-                plunge[edge] = neighbor != null && neighbor.elevation() > tile.elevation()
-                      && !waterSlope(tile, neighbor);
+                plunge[edge] = receivesFall(neighbor);
             }
         }
         canal = !tile.frozen() && !columns && relief.canalHex();
@@ -1750,6 +1749,22 @@ final class BoardSurface {
         return a != null && b != null && !a.frozen() && !b.frozen()
               && a.liquid().present() && a.joins(b)
               && Math.abs(a.elevation() - b.elevation()) <= 2;
+    }
+
+    private boolean receivesFall(BoardScene.Tile neighbor) {
+        return neighbor != null && neighbor.elevation() > tile.elevation() && !waterSlope(tile, neighbor);
+    }
+
+    /** Distance in hex widths to the cliff behind a lava fall, local to the receiving pool.
+     * Its straight wall gives an exact linear distance across the pool's triangles. */
+    float lavaWallDistance(Vector3 point) {
+        float distance = BoardGeometry.width();
+        for (int edge = 0; edge < 6; edge++) {
+            if (mouth(edge) && receivesFall(neighbor(scene, edge))) {
+                distance = Math.min(distance, edgeDistance(point, edge));
+            }
+        }
+        return distance / BoardGeometry.width();
     }
 
     /** Both halves of an open mouth share its height and ease back to their own centre's water level. */

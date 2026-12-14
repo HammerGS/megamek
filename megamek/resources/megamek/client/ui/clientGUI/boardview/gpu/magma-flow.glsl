@@ -176,7 +176,7 @@ Volcanic magmaRiver(MagmaProjection projection, vec3 face, vec3 eye, vec2 curren
 // Travel time increases from crest to landing. Its spatial derivative shrinks as the fall
 // accelerates, so a single clock stretches each ribbon naturally without accumulating shear.
 // Adjacent mouths agree on the fractional part of U. Use only integer multiples across them.
-Volcanic magmaFall(vec4 sheet, vec2 dx, vec2 dy, vec3 face) {
+Volcanic magmaFall(vec4 sheet, vec2 dx, vec2 dy, vec3 face, float lip, out float coverage) {
     float time = sheet.y;
     vec2 rate = vec2(1.0, .39);
     vec2 uv = vec2(sheet.x, time * rate.y);
@@ -188,19 +188,28 @@ Volcanic magmaFall(vec4 sheet, vec2 dx, vec2 dy, vec3 face) {
     // Thin stretched films expose hot melt between the dragged-out pieces of crust.
     vec2 stream = vec2(1.0, .154);
     vec4 hot = magmaTexel(MAGMA_HEAT, vec2(uv.x, time * stream.y), dx * stream, dy * stream);
-    float exposure = .65 * smoothstep(.21, .42, rope);
+    // Stretching the skin over the lip tears it open before it starts to drop.
+    float exposure = mix(.65 * smoothstep(.21, .42, rope), .8 * smoothstep(.12, .44, rope), lip);
     melt.emission = mix(melt.emission, max(melt.emission, hot.rgb * u_magmaEmissionScale), exposure);
     melt.heat.x = mix(melt.heat.x, max(melt.heat.x, hot.a), exposure);
-    // Real gaps belong to the mesh. Break up the hot skin on thin rivulets without discarding
-    // fragments, so the moving melt never changes the depth or the hex under the pointer.
-    float rim = sheet.w;
-    if (rim < .99) {
+    // Follow the discharge released at the crest at this parcel's departure time. The two banks
+    // of a split share the same coordinate, so a surge can actually close the gap between them.
+    float edge = 0.0;
+    coverage = 1.0;
+    if (sheet.w < 1.0) {
+        float u = sheet.x * 6.283185;
+        // The main surge spans a whole mouth. Shorter folds arrive out of phase so a
+        // broad stream can fill a split before the smaller strands peel away again.
+        float surge = .54 * sin(u + 2.13 * time + .68 * sin(u + .77 * time))
+                    + .22 * cos(2.0 * u - 2.73 * time) + .095 * sin(3.0 * u + 4.47 * time);
         float fold = textureLod(u_fullSizeData, vec3(uv.x, time * .81, MAGMA_SURFACE), 5.0).r;
-        float tear = .63 * smoothstep(.18, .49, fold) + .58 * (rope - melt.surface.r);
-        rim += .21 - tear * smoothstep(.0, .82, sheet.z);
+        float tear = .24 * (smoothstep(.18, .49, fold) - .5) + .31 * (rope - melt.surface.r);
+        float rim = sheet.w - clamp(.255 + surge + tear, -.32, .86);
+        float feather = clamp(length(vec2(dx.x, dy.x)) * 6.0, .018, .12);
+        coverage = smoothstep(-feather, feather, rim);
+        edge = 1.0 - smoothstep(.0, .13, rim);
     }
-    float edge = 1.0 - smoothstep(.0, .28, rim + .63 * (melt.surface.r - rope));
-    float crust = max(edge, smoothstep(.05, .21, rope - melt.surface.r));
+    float crust = max(edge, (1.0 - .78 * lip) * smoothstep(.05, .21, rope - melt.surface.r));
     melt.emission *= mix(vec3(1.0), vec3(.055, .006, .003), crust) * (1.0 - .98 * edge);
     melt.heat.x *= 1.0 - crust;
     melt.albedo *= 1.0 - smoothstep(.28, .56, melt.heat.x);
@@ -210,12 +219,14 @@ Volcanic magmaFall(vec4 sheet, vec2 dx, vec2 dy, vec3 face) {
 }
 
 Volcanic magmaFlowSurface(vec3 position, vec3 face, vec3 eye, vec2 current, vec4 sheet,
-      inout float shore, out float bank) {
+      inout float shore, out float bank, out float coverage) {
     MagmaProjection projection = magmaProjectionFor(position);
+    coverage = 1.0;
+    float lip = 1.0 - smoothstep(0.0, .62, sheet.y);
     // Stagger the material entering a long crest in world space, continuous around shared corners.
     sheet.y += dot(position.xy, vec2(.024, .033)) - u_magmaTime;
     vec2 dx = dFdx(sheet.xy), dy = dFdy(sheet.xy);
-    float weight = smoothstep(0.0, .98, sheet.z);
+    float weight = smoothstep(0.0, mix(.98, .85, lip), sheet.z);
     // The two ends lie on the pools. Keep their currents horizontal as the normal turns
     // through the fillet, so nearby fragments never trace several metres apart.
     Volcanic pool;
@@ -225,7 +236,8 @@ Volcanic magmaFlowSurface(vec3 position, vec3 face, vec3 eye, vec2 current, vec4
         pool = magmaRiver(projection, flowFace, eye, current, shore, bank);
         if (weight <= 0.0) return pool;
     }
-    Volcanic falling = magmaFall(sheet, dx, dy, face);
+    Volcanic falling = magmaFall(sheet, dx, dy, face, lip, coverage);
+    coverage = mix(1.0, coverage, weight);
     shore = mix(shore, .4, weight);
     bank = mix(bank, 1.0, weight);
     return weight >= 1.0 ? falling : magmaMix(pool, falling, weight);

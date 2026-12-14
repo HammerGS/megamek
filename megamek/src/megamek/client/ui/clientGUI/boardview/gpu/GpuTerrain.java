@@ -1234,7 +1234,8 @@ final class GpuTerrain implements Disposable {
                   ? Prepass.OBJECTS : null;
         }
         // The relief's fragment stages never discard; these materials' stages do, or are not relief.
-        if (blend != null || material.has(FloatAttribute.AlphaTest) || material.has(GpuWaterShader.TYPE)
+        if (blend != null && !material.has(GpuMagmaShader.TYPE)
+              || material.has(FloatAttribute.AlphaTest) || material.has(GpuWaterShader.TYPE)
               || material.has(GpuLiquidShader.Frame.TYPE) || material.has(GpuGroundCover.Wind.TYPE)
               || material.has(GpuBiomeVegetation.Kind.TYPE) || material.has(GpuRoads.Mask.TYPE)) { return null; }
         Ground ground = material.get(Ground.class, Ground.TYPE);
@@ -5424,7 +5425,7 @@ final class GpuTerrain implements Disposable {
                     destination.add(water, mesh -> surface(mesh, tile.coords(), face, waterArt, 0));
                 }
             } else {
-                destination.add(water, mesh -> waterSurface(mesh, field, tile.coords(), waterFaces,
+                destination.add(water, mesh -> waterSurface(mesh, field, surface, waterFaces,
                       proceduralWater ? null : waterArt, waterNormals));
             }
             for (BoardSurface.Face face : waterFaces) {
@@ -8051,15 +8052,15 @@ final class GpuTerrain implements Disposable {
 
     /**
      * The water surface keeps its bank outline; the chunk's field supplies depth, bank distance and current per
-     * pixel, so only the blended rapids ride on the vertices. Authored GIF water maps its artwork as before.
+     * pixel. Red holds rapids for water or distance to the receiving pool's cliff for lava.
      */
-    private static void waterSurface(MeshPartBuilder mesh, GpuWaterShader.Field field, Coords coords,
+    private static void waterSurface(MeshPartBuilder mesh, GpuWaterShader.Field field, BoardSurface surface,
           List<BoardSurface.Face> faces, TextureRegion art, Map<Vector3, Vector3> normals) {
         Map<Vector3, Short> indices = new HashMap<>();
         for (BoardSurface.Face face : faces) {
-            short a = indices.computeIfAbsent(face.a(), p -> mesh.vertex(waterVertex(field, coords, p, normals.get(p), art)));
-            short b = indices.computeIfAbsent(face.b(), p -> mesh.vertex(waterVertex(field, coords, p, normals.get(p), art)));
-            short c = indices.computeIfAbsent(face.c(), p -> mesh.vertex(waterVertex(field, coords, p, normals.get(p), art)));
+            short a = indices.computeIfAbsent(face.a(), p -> mesh.vertex(waterVertex(field, surface, p, normals.get(p), art)));
+            short b = indices.computeIfAbsent(face.b(), p -> mesh.vertex(waterVertex(field, surface, p, normals.get(p), art)));
+            short c = indices.computeIfAbsent(face.c(), p -> mesh.vertex(waterVertex(field, surface, p, normals.get(p), art)));
             mesh.triangle(a, b, c);
         }
     }
@@ -8077,11 +8078,12 @@ final class GpuTerrain implements Disposable {
         return vertex(p, Vector3.Z, p.x / BoardGeometry.width(), -p.y / BoardGeometry.width(), new Color(0, below, 1, 1));
     }
 
-    private static MeshPartBuilder.VertexInfo waterVertex(GpuWaterShader.Field field, Coords coords, Vector3 p, Vector3 normal,
-          TextureRegion art) {
-        Color agitation = new Color(field.agitation(p), 0, 0, 1);
-        return art == null ? vertex(p, normal, p.x / BoardGeometry.width(), -p.y / BoardGeometry.width(), agitation)
-              : topVertex(p, coords, art, agitation).setNor(normal);
+    private static MeshPartBuilder.VertexInfo waterVertex(GpuWaterShader.Field field, BoardSurface surface, Vector3 p,
+          Vector3 normal, TextureRegion art) {
+        float red = surface.tile.liquid().molten() ? surface.lavaWallDistance(p) : field.agitation(p);
+        Color data = new Color(red, 0, 0, 1);
+        return art == null ? vertex(p, normal, p.x / BoardGeometry.width(), -p.y / BoardGeometry.width(), data)
+              : topVertex(p, surface.tile.coords(), art, data).setNor(normal);
     }
 
     static float roadResponse(String road) { return "dirt".equals(road) ? .15f : .65f; }

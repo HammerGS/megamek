@@ -55,7 +55,7 @@ class GpuMagmaFlowSmokeTest {
               out vec4 fragColor;
               uniform vec3 u_face, u_right, u_up;
               uniform vec2 u_current;
-              uniform float u_fallSpeed;
+              uniform float u_fallSpeed, u_channels;
               const float u_normalMaps = 0.0;
               """ + GpuShaderSource.magma(true) + """
               void main() {
@@ -63,9 +63,14 @@ class GpuMagmaFlowSmokeTest {
                   float shore = .4, bank;
                   vec4 sheet = u_fallSpeed > 0.0
                         ? vec4(v_position.x, -v_position.y * 6.0 / u_fallSpeed, 1.0, 1.0) : vec4(0.0);
-                  Volcanic material = magmaFlowSurface(world, u_face, u_face, u_current, sheet, shore, bank);
+                  if (u_channels > 0.0) {
+                      sheet.y += 1.2;
+                      sheet.w = abs(fract(v_position.x * 2.0 + .5) * 2.0 - 1.0);
+                  }
+                  float coverage;
+                  Volcanic material = magmaFlowSurface(world, u_face, u_face, u_current, sheet, shore, bank, coverage);
                   // Independent channels catch a moving heat layer detached from the visible cooling skin.
-                  fragColor = vec4(material.albedo.r, material.heat.x, 0.0, 1.0);
+                  fragColor = vec4(material.albedo.r, material.heat.x, coverage, 1.0);
               }
               """);
         try {
@@ -113,6 +118,7 @@ class GpuMagmaFlowSmokeTest {
                 shader.setUniformf("u_fallSpeed", speed);
                 assertEquals(speed * .1 * SIZE / 12, assertMotion(shader, quad, 0, -1, "sheet " + speed, 1.3f), .6);
             }
+            checkSplits(shader, quad);
             shader.setUniformf("u_fallSpeed", 0);
             shader.setUniformf("u_face", Vector3.Z);
             shader.setUniformf("u_right", Vector3.X);
@@ -335,6 +341,28 @@ class GpuMagmaFlowSmokeTest {
             sum += Math.abs((first[i + 1] & 255) - (second[i + 1] & 255));
         }
         return sum / (first.length / 2.0);
+    }
+
+    private static void checkSplits(ShaderProgram shader, Mesh quad) {
+        shader.setUniformf("u_channels", 1);
+        int center = (SIZE / 2 * SIZE + SIZE / 2) * 4 + 2;
+        int narrowest = SIZE, widest = 0;
+        for (int step = 0; step < 32; step++) {
+            byte[] frame = render(shader, quad, step * .25f);
+            byte[] later = render(shader, quad, step * .25f + .125f);
+            int gap = 0;
+            for (int x = -SIZE / 8; x < SIZE / 8; x++) {
+                int at = center + x * 4;
+                if ((frame[at] & 255) < 128) { gap++; }
+                // At 6 m/s the same opening moves down 1/16 of the 12 m view in 1/8 second.
+                assertEquals(frame[at] & 255, later[at - SIZE / 16 * SIZE * 4] & 255, 2);
+            }
+            narrowest = Math.min(narrowest, gap);
+            widest = Math.max(widest, gap);
+        }
+        assertEquals(0, narrowest, "Adjacent streams must rejoin");
+        assertTrue(widest > SIZE / 16, "The same streams must open a visible gap");
+        shader.setUniformf("u_channels", 0);
     }
 
     private static byte[] render(ShaderProgram shader, Mesh quad, float time) {

@@ -243,9 +243,9 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
         indices.clear();
         int at = 0;
         for (var face : faces) {
-            order[at++] = index(face.a(), normals);
-            order[at++] = index(face.b(), normals);
-            order[at++] = index(face.c(), normals);
+            order[at++] = index(face.a(), normals, surface);
+            order[at++] = index(face.b(), normals, surface);
+            order[at++] = index(face.c(), normals, surface);
         }
         for (var face : cuts) {
             var normal = molten ? face.b().cpy().sub(face.a()).crs(face.c().cpy().sub(face.a())).nor() : Vector3.Z;
@@ -269,10 +269,11 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
         patches.add(new Patch(tile.coords(), vertices, order));
     }
 
-    private int index(Vector3 p, Map<Vector3, Vector3> normals) {
+    private int index(Vector3 p, Map<Vector3, Vector3> normals, BoardSurface surface) {
         Integer existing = indices.get(p);
         if (existing != null) { return existing; }
         int index = vertex(p, normals.get(p), SURFACE);
+        if (molten) { vertices[STRIDE * index + 8] = surface.lavaWallDistance(p); }
         indices.put(p, index);
         return index;
     }
@@ -286,7 +287,10 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
         vertices[i + 3] = normal.x;
         vertices[i + 4] = normal.y;
         vertices[i + 5] = normal.z;
-        if (molten) { return next++; }
+        if (molten) {
+            vertices[i + 8] = 1; // Board cuts have no pool wall.
+            return next++;
+        }
         if (mode == CUT) {
             vertices[i + 9] = Math.clamp((top - p.z) / BoardGeometry.level(), 0, GpuWaterShader.DEPTH_RANGE);
         } else {

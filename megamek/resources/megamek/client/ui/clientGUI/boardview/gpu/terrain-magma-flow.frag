@@ -27,7 +27,10 @@ void main() {
     vec4 sheet = vec4(0.0);
 #if defined(volcanicFlag) && defined(colorFlag)
     if (u_magmaMode == 2.0) sheet = vec4(v_magmaUV, v_color.rg);
+    else shore = min(shore, v_color.r);
 #endif
-    Volcanic material = magmaFlowSurface(position, face, eye, current, sheet, shore, bank);
+    float coverage;
+    Volcanic material = magmaFlowSurface(position, face, eye, current, sheet, shore, bank, coverage);
     fragColor = magmaOutput(magmaChill(material, shore), geometric, bank, 1.0);
+    fragColor.a *= coverage;
 }

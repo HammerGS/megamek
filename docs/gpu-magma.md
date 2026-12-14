@@ -106,19 +106,29 @@ after shadowing. The solid basalt retains its dimmer red fissures.
 ### Lava falls and spatter
 
 For drops of three levels or more, `GpuWaterfall.streams` divides a molten
-crest into a broad channel and smaller rivulets. The channels share the
-upper rim, then contract and separate at different heights. Their widths
-and throws depend on the hex and edge, so changing the camera or level of
-detail keeps them in place. Joined mouths retain their shared corner.
+crest into a broad channel and smaller rivulets. Each channel has a rounded
+core with a throw determined by the hex and edge. Adjacent channels meet
+along a common path from lip to pool so they can flow together at high
+discharge. Joined mouths retain their shared corner. The cliff wall at
+the bottom of an open mouth is excluded from the lava field's bank lines.
+Projecting it onto the upper river would slow and cool the entire crest.
+The receiving pool carries its own distance to that wall on its vertices.
 The lower pool keeps more rock at its sides, and each stream spreads onto
 the surface at its own landing height. Water retains a single sheet.
 
 `GpuWaterfall.sheet` sums segment length divided by mean speed, starting at
 2.4 m/s at the crest and gaining speed with lost height. The UVs carry the
 coordinate along the crest and this travel time. Red blends the ends into
-the pools. Green measures the distance into a stream from its free edges.
-OpenGL and Vulkan use the same moving folds to tear thin edges into clots
-while the thick core stays connected. The flow clock accounts for gravity.
+the pools. Green encodes the thickness from the edges to the core. The
+shader varies the width according to the discharge when the melt left
+the crest. A gap can open, travel down the cliff and close as the next
+surge connects the streams. The same gravity clock drives the folds and
+the moving edges. The inlet stays continuous.
+
+OpenGL and Vulkan blend the moving edges over the cliff while keeping
+the full channel geometry for depth and picking. Vulkan devices without
+independent attachment blending show cooling rock in the gaps. The
+animation needs no per-frame mesh updates.
 
 `GpuGeysers` follows each stream from its lip to its landing. Loose fragments
 fall in arcs beside the stream. Short fans of spray continue between larger

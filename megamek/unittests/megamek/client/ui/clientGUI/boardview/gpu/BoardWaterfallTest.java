@@ -27,6 +27,23 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class BoardWaterfallTest {
     @Test
+    void moltenFlowAcrossTheCrestIsClearOfTheWallInTheLowerPool() {
+        var scene = GpuMagmaSmokeTest.scene(false);
+        var surface = new BoardSurface(scene, scene.tile(new Coords(6, 3)));
+        var drop = surface.waterfalls.getFirst();
+        var field = new GpuWaterShader.Pools(scene, BoardFlow.calculate(scene), Map.of(), true);
+        var mouth = surface.waterBoundary(drop.edge());
+        var center = new Vector3(mouth.getFirst()).lerp(mouth.getLast(), .5f);
+        var sample = new float[4];
+        field.sample(center.x, center.y, sample);
+        assertTrue(sample[0] > .1f, "A cliff below an open lip cannot be a cooling bank across it");
+        var below = surface.tile.coords().translated(BoardGeometry.edgeDirection(drop.edge()));
+        var pool = new BoardSurface(scene, scene.tile(below));
+        assertEquals(0f, pool.lavaWallDistance(center), .001f, "The wall still cools its own pool");
+        assertTrue(surface.lavaWallDistance(center) > .1f);
+    }
+
+    @Test
     void moltenSheetTracksTravelTimeFromTheCrestAndRejoinsBothPools() {
         var scene = GpuMagmaSmokeTest.scene(false);
         var surface = new BoardSurface(scene, scene.tile(new Coords(6, 3)));
@@ -40,18 +57,21 @@ class BoardWaterfallTest {
                 var previous = paths.getLast();
                 assertEquals(previous[0], columns[0][0]);
                 assertEquals(previous[1], columns[0][1], "The entire crest is fed by the same pool");
-                int mid = previous.length / 2;
-                assertTrue(previous[mid].dst(columns[0][mid]) > .001f, "Cliff must be visible between the streams");
+                for (int row = 2; row < previous.length; row++) {
+                    assertEquals(previous[row], columns[0][row], "Adjacent flows must meet when a split closes");
+                }
             }
             paths.addAll(List.of(columns));
         }
         var flight = new ArrayList<Float>();
         var weight = new ArrayList<Float>();
+        var thickness = new ArrayList<Float>();
         MeshPartBuilder mesh = mock(MeshPartBuilder.class);
         when(mesh.vertex(any(MeshPartBuilder.VertexInfo.class))).thenAnswer(call -> {
             MeshPartBuilder.VertexInfo vertex = call.getArgument(0);
             flight.add(vertex.uv.y);
             weight.add(vertex.color.r);
+            thickness.add(vertex.color.g);
             return (short) (flight.size() - 1);
         });
         GpuWaterfall.sheet(mesh, surface, drop, null, streams);
@@ -64,6 +84,11 @@ class BoardWaterfallTest {
             assertEquals(0, weight.get(start + rows - 1));
             assertEquals(1, weight.get(start + rows / 2));
             assertEquals(0, flight.get(start + 1), .0001);
+            assertEquals(1, thickness.get(start + 1), "Splits must start below the lip");
+            if (i > 0 && path[1].equals(paths.get(i - 1)[1])) {
+                assertEquals(0, thickness.get(start + rows / 2), "The two banks of a split must be able to open");
+                assertEquals(0, thickness.get(start - rows + rows / 2));
+            }
             float previous = 0;
             for (int r = 2; r < rows; r++) {
                 float dt = flight.get(start + r) - flight.get(start + r - 1);

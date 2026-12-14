@@ -8,6 +8,7 @@ layout(location=5) flat in uint objectID;
 layout(location=6) in vec3 lightPosition;
 layout(location=0) out vec4 outColor;
 layout(location=1) out uint outID;
+layout(constant_id=0) const bool blendStreams = false;
 
 layout(binding=0) uniform texture2DArray albedoMap;
 layout(binding=1) uniform texture2DArray dataMap;
@@ -37,12 +38,16 @@ void main() {
     float bank;
     vec3 position = world / u_boardScale.z;
     vec4 sheet = surface.x == 1.0 ? vec4(texCoord, tint.rg) : vec4(0.0);
-    Volcanic material = magmaFlowSurface(position, face, V, current, sheet, shore, bank);
+    if (surface.x != 1.0) shore = min(shore, tint.r);
+    float coverage;
+    Volcanic material = magmaFlowSurface(position, face, V, current, sheet, shore, bank, coverage);
     material = magmaChill(material, shore);
     float variance = specularVariance(material.normal);
     vec3 N = shadingNormal(material.normal, geometric, V);
     float rough = boardRoughness(clamp(material.surface.g, MIN_ROUGHNESS, 1.0), variance);
     vec3 skin = boardSurface(material.albedo, N, geometric, V, rough, 0.0, material.surface.b, 0.0);
-    outColor = vec4(toDisplay(exposed(skin + magmaRadiance(material, bank, 1.0))), 1.0);
+    vec3 radiance = skin + magmaRadiance(material, bank, 1.0);
+    if (!blendStreams) radiance = mix(skin, radiance, coverage);
+    outColor = vec4(toDisplay(exposed(radiance)), blendStreams ? coverage : 1.0);
     outID = objectID;
 }

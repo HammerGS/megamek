@@ -979,6 +979,10 @@ final class GpuWaterShader extends Attribute {
             }
             for (BoardSurface.Face face : surface.faces) {
                 if (face.finish() == BoardSurface.Finish.ICE || face.finish() == BoardSurface.Finish.DRESSING) { continue; }
+                // The foot of the cliff crosses the lower pool on the open mouth. Its XY projection
+                // would cool and brake the upper river right across the crest in the shared lava field.
+                if (surface.tile.liquid().molten() && face.finish() == BoardSurface.Finish.WALL
+                      && surface.mouth(face.landEdge())) { continue; }
                 waterline(segments, surface, face);
             }
             if (surface.tile.frozen()) {

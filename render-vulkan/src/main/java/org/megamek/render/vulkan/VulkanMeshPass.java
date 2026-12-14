@@ -57,12 +57,12 @@ public final class VulkanMeshPass implements AutoCloseable {
 
     /**
      * A surface with straight alpha and ordinary depth and ID writes. Fragment constant 0 selects blending.
-     * Without independent blending the shader must discard uncovered samples and return opaque color.
+     * Without independent blending the shader supplies an opaque fallback.
      */
     public static VulkanMeshPass coverage(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
-          ByteBuffer vertex, ByteBuffer fragment) {
+          ByteBuffer vertex, ByteBuffer fragment, long set1Layout) {
         boolean blend = gpu.independentBlend();
-        return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, false, 0,
+        return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, false, set1Layout,
               blend ? Input.COVERAGE : Input.MESH, blend ? VK_TRUE : VK_FALSE);
     }
 

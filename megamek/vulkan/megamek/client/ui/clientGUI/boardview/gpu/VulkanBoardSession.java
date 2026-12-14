@@ -154,14 +154,14 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         crust ? volcanic : null, ocean, sky, revision.editing() ? textures : null);
                   var waves = lava == null || lava.field() == null ? null
                         : new VulkanWaveField(gpu, cache.handle(), shader("lava-fft"), GpuOcean.SIZE, GpuOcean.lavaSpectrum());
-                  var magma = waves == null ? null : new VulkanMeshPass(gpu, cache.handle(), target.renderPass(),
-                        volcanic, vertex, shader("magma.frag"), false, waves.layout());
+                  var magma = waves == null ? null : VulkanMeshPass.coverage(gpu, cache.handle(), target.renderPass(),
+                        volcanic, vertex, shader("magma.frag"), waves.layout());
                   var mesh = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
                         vertex, fragment, false);
                   var foliage = revision.trees().firstDraw() == revision.meshDraws() ? null
                         : VulkanMeshPass.specialized(gpu, cache.handle(), target.renderPass(), materials, vertex, fragment, 1);
                   var roads = revision.firstRoad() < revision.afterRoad() ? VulkanMeshPass.coverage(gpu,
-                        cache.handle(), target.renderPass(), materials, vertex, shader("road.frag")) : null;
+                        cache.handle(), target.renderPass(), materials, vertex, shader("road.frag"), 0) : null;
                   var depth = new VulkanMeshPass(gpu, cache.handle(), shadow.renderPass(), materials,
                         shader("shadow.vert"), shader("shadow.frag"), true);
                   var impostors = revision.firstMagma() == revision.meshDraws() ? null

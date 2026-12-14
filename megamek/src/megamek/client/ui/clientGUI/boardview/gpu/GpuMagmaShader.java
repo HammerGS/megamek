@@ -7,11 +7,12 @@ import com.badlogic.gdx.graphics.g3d.Attribute;
 import com.badlogic.gdx.graphics.g3d.Attributes;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Renderable;
+import com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.IntAttribute;
 import com.badlogic.gdx.graphics.g3d.shaders.BaseShader;
 import com.badlogic.gdx.graphics.g3d.shaders.DefaultShader;
 
-/** Opaque solid/flowing magma materials; GpuAssets owns their repeating maps. */
+/** Volcanic surfaces and the coverage of falling streams. GpuAssets owns their repeating maps. */
 final class GpuMagmaShader extends Attribute {
     static final long TYPE = GpuAttributeTypes.BOARD_MAGMA_SURFACE;
     static final int CRUST = 0, LAVA = 1, FALL = 2, BANK = 3;
@@ -57,8 +58,13 @@ final class GpuMagmaShader extends Attribute {
     static Material material(GpuAssets assets, int mode, GpuWaterShader.Field field) {
         boolean molten = mode == LAVA || mode == FALL;
         float emissionScale = molten ? assets.lavaEmission().scale() : 0;
-        return new Material("magma:" + mode, new GpuMagmaShader(mode, field, emissionScale,
+        Material result = new Material("magma:" + mode, new GpuMagmaShader(mode, field, emissionScale,
               assets.coverage(GpuAssets.magmaName(molten))), IntAttribute.createCullFace(GL20.GL_NONE));
+        // Share the flowing program. Only the fall needs the cliff colour already in the scene.
+        if (molten) {
+            result.set(new BlendingAttribute(mode == FALL, GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA, 1));
+        }
+        return result;
     }
 
     static void register(DefaultShader shader, Texture fallback) {

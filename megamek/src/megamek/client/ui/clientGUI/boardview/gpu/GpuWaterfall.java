@@ -115,7 +115,7 @@ final class GpuWaterfall {
         return result;
     }
 
-    /** Each stream owns its sides below the crest. Its first column still indexes the uninterrupted lip. */
+    /** A channel across the uninterrupted lip. Neighbours share their outer column even below the lip. */
     record Stream(int first, Vector3[][] columns) { }
 
     static List<Stream> streams(BoardSurface surface, BoardSurface.Side drop) {
@@ -141,8 +141,8 @@ final class GpuWaterfall {
         return result;
     }
 
-    /** Pull the edges in towards each stream's core as it accelerates. Stagger the splits, round the front
-     * of the stream and let faster cores land farther out. The last three rows spread onto the receiving bed. */
+    /** The envelope of a stream at full discharge. The centre carries farther than its edges. Interior
+     * boundaries coincide so melt can flow across them, while the outside contracts towards the pool. */
     private static Stream lavaStream(BoardSurface surface, BoardSurface.Side drop, Vector3[][] base,
           int first, int last, Random random) {
         int end = base[0].length - 1;
@@ -161,6 +161,8 @@ final class GpuWaterfall {
             column[1] = base[i][1];
             Vector3 outward = crest.normal(i / (float) (base.length - 1));
             float edge = (i - core) / (float) (i < core ? core - first : last - core);
+            float bulge = 1 - edge * edge;
+            boolean bank = i < core ? first == 0 && !joinA : last == base.length - 1 && !joinB;
             // A shared corner must keep the position and flight time of the neighbouring mouth.
             float free = 1;
             if (joinA) { free *= BoardRelief.smooth(i / 3f); }
@@ -172,9 +174,9 @@ final class GpuWaterfall {
                 float spread = Math.max(0, r - ROWS - 1) / 3f;
                 float ripple = MathUtils.sin(phase + t * 11 + edge * 1.5f);
                 float narrow = Math.clamp(pinch + .17f * ripple - .24f * spread, .06f, .85f);
-                Vector3 p = new Vector3(base[i][r]).lerp(base[core][r], split * narrow);
+                Vector3 p = new Vector3(base[i][r]).lerp(base[core][r], split * narrow * (bank ? 1 : bulge));
                 p.lerp(base[base.length / 2][r], gather * t);
-                p.mulAdd(outward, split * (reach * (.97f - .44f * edge * edge) + BoardRelief.metres(.19f * ripple)));
+                p.mulAdd(outward, split * bulge * (reach + BoardRelief.metres(.19f * ripple)));
                 column[r] = p;
             }
             Vector3 foot = column[end];
@@ -270,8 +272,11 @@ final class GpuWaterfall {
                     }
                     v = r == 0 ? -p.dst(lip) / BoardRelief.metres(LAVA_INLET) : flight;
                     data.r = Math.min(1, Math.min(p.dst(grid[i][0]), p.dst(foot)) / BoardRelief.metres(1.6f));
-                    float depth = Math.min(freeA ? i : 3, freeB ? columns - i : 3);
-                    data.g = 1 - (1 - Math.min(1, depth * .49f)) * BoardRelief.smooth((r - 1) / 4f);
+                    // Thickness rises from either seam to the stream's core. Keep the full width
+                    // at the inlet and at a shared corner, and ease into the split during free fall.
+                    float depth = Math.min(freeA ? i : columns, freeB ? columns - i : columns);
+                    float core = Math.min(1, depth / (columns / 2));
+                    data.g = 1 - (1 - core) * BoardRelief.smooth((r - 1) / 4.5f);
                 }
                 index[i][r] = mesh.vertex(new MeshPartBuilder.VertexInfo().setPos(p).setNor(normal)
                       .setUV(across[stream.first() + i], v).setCol(data));
