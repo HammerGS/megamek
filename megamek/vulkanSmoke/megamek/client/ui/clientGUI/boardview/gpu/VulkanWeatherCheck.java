@@ -60,6 +60,7 @@ final class VulkanWeatherCheck {
                     }
                     System.out.println("Verified continuous water drift across terrain reload");
                     checkCloseWeather(view, readback, camera);
+                    checkWeatherZoom(view, readback, camera);
                     return true;
                 }
                 var clear = frame(view, readback, BoardAtmosphere.DEFAULTS, 0);
@@ -205,6 +206,41 @@ final class VulkanWeatherCheck {
                 var later = frame(view, readback, weather, 3);
                 checkGeometry(clear, later);
                 checkCalmRain(clear, pixels, later, covered);
+            }
+        }
+    }
+
+    /** A subpixel zoom must not re-wrap ten minutes of accumulated wind across the view. */
+    private static void checkWeatherZoom(VulkanBoardSession view, VulkanBuffer readback, BoardCamera camera) {
+        float zoom = camera.camera.zoom;
+        var pressure = BoardAtmosphere.DEFAULTS.pressure();
+        var air = new BoardAtmosphere.Effects(0, 0, 0, 0, 0, .65f, 45);
+        var clear = new BoardAtmosphere.Settings(13, 0, 0, 2, 0, 0, air, pressure, 0);
+        for (var kind : GpuWeatherParticles.Kind.values()) {
+            var storm = new BoardAtmosphere.Settings(13, 0, 0, 2, 0, 0, precipitation(kind, .65f), pressure, 0);
+            frame(view, readback, storm, 0);
+            var before = frame(view, readback, clear, 600);
+            var first = frame(view, readback, storm, 600);
+            camera.camera.zoom = zoom * 1.001f;
+            camera.update();
+            var after = frame(view, readback, clear, 600);
+            var second = frame(view, readback, storm, 600);
+            checkGeometry(before, first);
+            checkGeometry(after, second);
+            int covered = 0, retained = 0;
+            for (int i = 0; i < COUNT; i++) {
+                if (first[i] == before[i]) { continue; }
+                covered++;
+                if (second[i] != after[i]) { retained++; }
+            }
+            System.out.printf("%s retained %d/%d pixels after a subpixel zoom at 600 seconds%n", kind, retained, covered);
+            if (covered < 100 || retained < covered * .7) {
+                throw new AssertionError(kind + " moved with the camera after sustained wind");
+            }
+            camera.camera.zoom = zoom;
+            camera.update();
+            if (!Arrays.equals(first, frame(view, readback, storm, 600))) {
+                throw new AssertionError(kind + " did not return to the original pose");
             }
         }
     }

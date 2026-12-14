@@ -54,13 +54,25 @@ void main() {
     // Recycle at zero opacity. Without wind the next drop would otherwise repeat the same path.
     seed.xy = fract(seed.xy + floor(fall) * fract(seed.yx * vec2(13.53, 31.27)));
 #endif
-    // World-anchored motion within a wrapping, camera-bounded volume.
+    // Wrap on world periods, never the exact viewport width. Otherwise resizing by one pixel
+    // moves a drop one pixel for every crossing since the storm started. Stagger the scale
+    // changes per particle and hide the change of period at both ends of each band.
+    vec2 phase = fract(a_position.xy * 17.0 + a_position.z * vec2(13.27, 7.31));
+    vec2 band = 3.0 * log2(u_extent.xy) - phase;
+    vec2 period = exp2((ceil(band) + phase) / 3.0);
+    vec2 weight = smoothstep(vec2(0.0), vec2(.08), .5 - abs(fract(band) - .5));
+    // The wider periods and soft band edges retain about 68% of the original coverage.
+    float fade = 1.38 * weight.x * weight.y;
+    vec2 point = seed.xy * period + mod(u_travel * u_level, period) + particleDrift(seed);
+    vec2 middle = u_origin.xy + .5 * u_extent.xy;
     vec3 center;
-    center.xy = u_origin.xy + mod(seed.xy * u_extent.xy - u_origin.xy + u_travel * u_level, u_extent.xy);
+    center.xy = point + period * floor((middle - point) / period + .5);
     center.z = u_origin.z + height * u_extent.z;
+    // Preserve the scene boundary even when the frustum spans more than the board.
+    vec2 edge = abs(center.xy - middle) / u_extent.xy;
+    fade *= 1.0 - smoothstep(.495, .5, max(edge.x, edge.y));
+    fade *= smoothstep(0.0, 0.12, height) * (1.0 - smoothstep(0.85, 1.0, height));
     vec3 velocity = vec3(u_wind * u_level, -speed);
-    float fade = smoothstep(0.0, 0.12, height) * (1.0 - smoothstep(0.85, 1.0, height));
-    center.xy += particleDrift(seed);
     // The lengths of the first two projection rows convert camera-plane distances to clip space.
     vec3 rowX = vec3(u_projView[0].x, u_projView[1].x, u_projView[2].x);
     vec3 rowY = vec3(u_projView[0].y, u_projView[1].y, u_projView[2].y);
