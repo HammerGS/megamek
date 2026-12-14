@@ -4187,6 +4187,8 @@ final class BoardSurface {
      * T junction across the hex's edge closes the same way.
      */
     private void closeTJunctions(List<List<Face>> lists, Set<Vector3> cuts, List<Vector3> across) {
+        // Without cuts on either side no edge can need splitting. Avoid indexing every triangle.
+        if (cuts.isEmpty() && across.isEmpty()) { return; }
         List<Face> all = new ArrayList<>();
         lists.forEach(list -> list.stream().filter(f -> f.finish() != Finish.DRESSING && f.finish() != Finish.OUTCROP)
               .forEach(all::add));
@@ -4279,6 +4281,7 @@ final class BoardSurface {
 
     /** Grid cuts, road vertices and the points where a cut crosses an interior edge of a level top. */
     private Set<Vector3> joints() {
+        if (reservedRoad.isEmpty() && (bank == null || bank.cut.isEmpty())) { return Set.of(); }
         Set<Vector3> points = Collections.newSetFromMap(new IdentityHashMap<>());
         if (bank != null) { points.addAll(bank.cut); }
         reservedRoad.forEach(f -> points.addAll(List.of(f.a(), f.b(), f.c())));
