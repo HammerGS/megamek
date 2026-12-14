@@ -18,6 +18,7 @@ import java.util.function.Supplier;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.assets.AssetManager;
 import com.badlogic.gdx.assets.loaders.TextureLoader;
+import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
@@ -216,7 +217,11 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     private final Map<Image, String> drawing = new HashMap<>();
     /** A picture file shows as a drawn sample does. */
     private static final TextureLoader.TextureParameter SMOOTH = new TextureLoader.TextureParameter();
-    static { SMOOTH.minFilter = SMOOTH.magFilter = Texture.TextureFilter.Linear; }
+    static {
+        // Opaque PNGs and custom thumbnails use the same format as live cards on both backends.
+        SMOOTH.format = Pixmap.Format.RGBA8888;
+        SMOOTH.minFilter = SMOOTH.magFilter = Texture.TextureFilter.Linear;
+    }
     private final List<UiButton> tools = new ArrayList<>();
     private final UiButton undo, redo;
     /**
