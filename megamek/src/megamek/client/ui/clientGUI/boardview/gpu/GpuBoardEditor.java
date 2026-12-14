@@ -204,6 +204,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     private TextField searchField;
     private final AssetManager thumbnails = new AssetManager();
     GpuEditorPreviews renderer;
+    boolean pendingEdit;
     private final GpuEditorModelPreviews models = new GpuEditorModelPreviews();
     /** The junction card's and gallery's layouts; the library clears its own queue whenever it changes. */
     private final GpuEditorModelPreviews junctions = new GpuEditorModelPreviews();
@@ -708,7 +709,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             installed = board.editorObjects(next.selected()); installedReads++;
         }
         terrainBuilding = building; installedFrom = board;
-        var cuts = board == null ? List.<BoardConcrete.Cut>of() : board.concreteCuts();
+        var cuts = board == null ? section.cuts() : board.concreteCuts();
         if (cuts != shownCuts) { shownCuts = cuts; issuesChanged(); }
         boolean placed = !sameAnchors(installed, installedObjects);
         installedObjects = installed;
@@ -805,7 +806,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         int skipped = GpuShaderProvider.unlinkedDraws();
         boolean shaders = skipped != skippedDraws;
         skippedDraws = skipped;
-        boolean edit = terrain.get() != null && terrain.get().editPending();
+        boolean edit = terrain.get() == null ? pendingEdit : terrain.get().editPending();
         int cards = samples.pending() + models.pending() + junctions.pending();
         float delta = com.badlogic.gdx.Gdx.graphics.getDeltaTime();
         if (shaders || edit || cards > 0) {
@@ -2486,7 +2487,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
                 number(UiKit.text("BoardEditor.heightAboveSurface"), heightOffset(object), 0, 30, .1, Action.OBJECT_VALUE, "offset");
             }
         } else { number(UiKit.text("BoardEditor.paintOrder"), object.drawOrder(), -20, 20, 1, Action.OBJECT_VALUE, "order"); }
-        if (object.kind().equals("prop") && terrain.get() != null) {
+        if (object.kind().equals("prop")) {
             var placed = installedObjects.stream().filter(o -> o.id().equals(object.id())).findFirst();
             text(placed.isEmpty() ? UiKit.text("BoardEditor.anchorWaiting")
                   : UiKit.text("BoardEditor.anchorResolved", UiNumber.format(placed.get().anchorLevel())));

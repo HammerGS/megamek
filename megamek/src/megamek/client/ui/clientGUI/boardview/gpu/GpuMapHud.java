@@ -53,6 +53,8 @@ final class GpuMapHud implements GpuBoardHud {
 
     void previews(GpuEditorPreviews previews) { editor.renderer = previews; }
 
+    void editing(boolean pending) { if (editor != null) { editor.pendingEdit = pending; } }
+
     void install(GpuHexSection.Installed geometry) { editor.install(geometry); }
     private final GpuEditorNorth north;
     /** Below the editor's panels, as the north marker is: a panel over the building covers its handles. */

@@ -78,6 +78,8 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
     private long generation;
     private List<GpuTerrain.EditorObject> objects = List.of();
     interface SideView {
+        GpuTerrain.EditorSectionHit hit(Coords at, com.badlogic.gdx.math.collision.Ray ray, String isolate);
+        com.badlogic.gdx.math.collision.BoundingBox roof(Coords at);
         void draw(Batch batch, OrthographicCamera camera, Coords at, String isolate, boolean changed,
               float left, float bottom, float width, float height);
         boolean bed(Batch batch, List<Vector2> cut, float left, float bottom, float margin, float pixelsPerLevel, float alpha);
@@ -87,8 +89,9 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
           java.util.Map<Coords, BoardTacticalGeometry.Surface> surfaces,
           Function<Coords, List<GpuTerrain.EditorObject>> objects, SideView view) { }
     private Installed installed;
-    private final List<Footprint> footprints = new ArrayList<>();
-    private record Footprint(String key, float left, float bottom, float width, float height) { }
+    List<BoardConcrete.Cut> cuts() {
+        return installed == null ? List.of() : BoardConcrete.of(installed.scene()).cuts();
+    }
 
     void install(Installed next) {
         installed = next;
@@ -270,14 +273,9 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
     /** The level of the geometry under the pointer: a placed object, a picked structure, or the ground cut. */
     private String geometryKey(float x, float y) {
         if (x > plotRight()) { return null; }
-        if (terrain.get() == null) {
-            for (var object : footprints.reversed()) {
-                if (x >= object.left && x <= object.left + object.width
-                      && y >= object.bottom && y <= object.bottom + object.height) { return object.key; }
-            }
-            return groundAt(x, y) ? "ground" : null;
-        }
-        var hit = terrain.get().editorSectionHit(shown(), camera.getPickRay(x, Gdx.graphics.getHeight() - y, 0, 0, getWidth(), getHeight()));
+        var ray = camera.getPickRay(x, Gdx.graphics.getHeight() - y, 0, 0, getWidth(), getHeight());
+        var hit = installed != null ? installed.view().hit(shown(), ray, reveal ? snapshot.object() : "")
+              : terrain.get() == null ? null : terrain.get().editorSectionHit(shown(), ray);
         if (hit != null) { return hit.object().isEmpty() ? hit.component() : hit.object(); }
         return groundAt(x, y) ? "ground" : null;
     }
@@ -404,7 +402,7 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
             for (var object : objects) {
                 low = Math.min(low, object.bounds().min.z / level); top = Math.max(top, object.bounds().max.z / level);
             }
-            var roof = terrain.get() == null ? null : terrain.get().roofBounds(shown());
+            var roof = installed == null ? terrain.get().roofBounds(shown()) : installed.view().roof(shown());
             if (roof != null) { top = Math.max(top, roof.max.z / level); }
             var selected = reveal ? objects.stream().filter(o -> o.id().equals(snapshot.object())).findFirst().orElse(null) : null;
             centreOffset = 0;
@@ -562,22 +560,8 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
     /** Project the picked geometry once per edit, rotation or resize. The ruler and dragging use these same axes. */
     private void projectSection() {
         render = false;
-        footprints.clear();
         profile = reveal ? List.of() : projectCut(false);
         solid = reveal ? List.of() : projectCut(true);
-        float level = BoardGeometry.level();
-        for (var object : objects) {
-            if (reveal && !object.id().equals(snapshot.object())) { continue; }
-            var box = object.bounds();
-            float mid = x((box.getCenterX() - BoardGeometry.centerX(shown())) * right.x
-                  + (box.getCenterY() - BoardGeometry.centerY(shown())) * right.y);
-            float half = (Math.abs(right.x) * box.getWidth() + Math.abs(right.y) * box.getHeight()) * .5f * ppl / level;
-            float left = Math.max(RULER, mid - half), edge = Math.min(plotRight(), mid + half);
-            float bottom = Math.max(BOTTOM, y(box.min.z / level)), top = Math.min(getHeight() - TOP, y(box.max.z / level));
-            if (edge > left && top >= bottom) {
-                footprints.add(new Footprint(object.id(), left, bottom, edge - left, Math.max(2, top - bottom)));
-            }
-        }
     }
 
     private List<Vector2> projectCut(boolean bed) {

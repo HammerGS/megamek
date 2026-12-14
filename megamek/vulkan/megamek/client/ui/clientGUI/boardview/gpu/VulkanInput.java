@@ -528,8 +528,14 @@ final class VulkanInput implements AutoCloseable {
             }
         }
         if (editor != null) {
-            VulkanEditorStroke.preview(editor, editorPicking, px < 0 || py < 0 ? null
-                  : VulkanCamera.ray(camera, px, py, size.pixelWidth(), size.pixelHeight()));
+            var ray = px < 0 || py < 0 ? null
+                  : VulkanCamera.ray(camera, px, py, size.pixelWidth(), size.pixelHeight());
+            VulkanEditorStroke.preview(editor, editorPicking, ray);
+            if (battle != null && battle.ui instanceof GpuMapHud map) {
+                var state = editor.editorState();
+                var object = ray == null || state == null || state.selected() == null ? null : editorPicking.decoration(ray);
+                map.editorBoardHover(object == null || !object.owner().equals(state.selected()) ? "" : object.object().id());
+            }
         }
         var next = px < 0 || py < 0 ? GpuBoardClicks.Pick.NONE
               : board.selection(px, py, size.pixelWidth(), size.pixelHeight());

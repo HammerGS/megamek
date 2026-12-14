@@ -87,6 +87,14 @@ final class VulkanSection implements GpuHexSection.SideView, AutoCloseable {
         this.board = board;
     }
 
+    @Override public com.badlogic.gdx.math.collision.BoundingBox roof(Coords at) { return board.roofBounds(at); }
+
+    @Override
+    public GpuTerrain.EditorSectionHit hit(Coords at, com.badlogic.gdx.math.collision.Ray ray, String isolate) {
+        var picking = board.picking();
+        return picking.objects().sectionHit(picking, at, ray, isolate);
+    }
+
     @Override
     public void draw(Batch batch, OrthographicCamera camera, Coords at, String isolate, boolean changed,
           float left, float bottom, float width, float height) {

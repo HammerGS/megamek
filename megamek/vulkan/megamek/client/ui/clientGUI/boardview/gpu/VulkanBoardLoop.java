@@ -424,6 +424,7 @@ final class VulkanBoardLoop {
                         }
                     }
                     mapHud.print(print);
+                    mapHud.editing(editing);
                 }
                 var pick = timeline.playback.movement() == null
                       ? view.input().hovered() : GpuBoardClicks.Pick.NONE;

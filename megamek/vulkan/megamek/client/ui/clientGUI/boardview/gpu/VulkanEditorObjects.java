@@ -91,6 +91,65 @@ final class VulkanEditorObjects {
         }
     }
 
+    /** Intersect only what the side camera shows. Empty corners of an object's box remain clickable. */
+    GpuTerrain.EditorSectionHit sectionHit(VulkanScene.Picking picking, Coords at, Ray ray, String isolate) {
+        var scene = picking.scene();
+        if (scene.tile(at) == null) { return null; }
+        GpuTerrain.EditorSectionHit result = null;
+        float nearest = Float.POSITIVE_INFINITY;
+        if (isolate.isEmpty()) {
+            var ground = BoardGeometry.hit(scene, ray, List.of(scene.tile(at)), picking.floor(), picking.surfaces()::get);
+            if (ground != null) {
+                nearest = ground.distance();
+                result = new GpuTerrain.EditorSectionHit("", "ground");
+            }
+            var span = picking.bridges().get(at);
+            float distance = span == null ? Float.POSITIVE_INFINITY : span.hit(ray);
+            if (distance < nearest) {
+                nearest = distance;
+                result = new GpuTerrain.EditorSectionHit("", "bridge");
+            }
+        }
+        var inverse = new Matrix4();
+        var local = new Ray();
+        var point = new Vector3();
+        for (var group : picking.structures()) {
+            var parts = picking.buildings();
+            if (!parts.get(group.first()).owner().equals(at)
+                  || !Intersector.intersectRayBoundsFast(ray, group.bounds())) { continue; }
+            for (int i = group.first(); i < group.end(); i++) {
+                var part = parts.get(i);
+                var owner = owners.get(part);
+                String id = owner == null ? "" : owner.object().id();
+                if (!isolate.isEmpty() && !isolate.equals(id) || !Intersector.intersectRayBoundsFast(ray, part.bounds())) {
+                    continue;
+                }
+                inverse.set(part.transform()).inv();
+                local.origin.set(ray.origin).mul(inverse);
+                local.direction.set(ray.direction).rot(inverse).nor();
+                float t = part.shell().distance(local);
+                if (part.floors() != null) { t = Math.min(t, part.floors().distance(local)); }
+                if (!Float.isFinite(t)) { continue; }
+                float distance = ray.origin.dst2(local.getEndPoint(point, t).mul(part.transform()));
+                if (distance >= nearest) { continue; }
+                nearest = distance;
+                String component = "industrial".equals(part.receiver()) ? "industry" : part.receiver();
+                result = new GpuTerrain.EditorSectionHit(id, component);
+            }
+        }
+        for (var decal : paint) {
+            String id = decal.stamp.object().id();
+            if (!decal.stamp.owner().equals(at) || !isolate.isEmpty() && !id.equals(isolate)
+                  || !Intersector.intersectRayBoundsFast(ray, decal.world)) { continue; }
+            float t = VulkanBuildingPick.Faces.distance(ray, null, decal.points);
+            if (Float.isFinite(t) && t * t <= nearest) {
+                nearest = t * t;
+                result = new GpuTerrain.EditorSectionHit(id, "");
+            }
+        }
+        return result;
+    }
+
     Item nearest(Ray ray, VulkanBuildingPick part, BoardGeometry.Hit support) {
         Item closest = owners.get(part);
         float distance = support == null ? Float.POSITIVE_INFINITY : (float) Math.sqrt(support.distance());
