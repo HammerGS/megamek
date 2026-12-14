@@ -200,6 +200,12 @@ public final class VulkanBoardPreview {
             }
             profile(gpu, board, target, commands, "iso", null);
             capture(board, target, commands, readback, scene, camera, path.resolve(name + "-iso.png"));
+            String relief = System.getProperty("checkRelief", "");
+            if (!relief.isEmpty()) {
+                var xy = relief.split(",");
+                var at = new Coords(Integer.parseInt(xy[0]) - 1, Integer.parseInt(xy[1]) - 1);
+                VulkanNormalsCheck.verifyRelief(view, readback, camera, path, name, at);
+            }
             if (Boolean.getBoolean("checkNormals")) {
                 VulkanNormalsCheck.verify(view, readback, camera, path, name);
             }

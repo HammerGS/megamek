@@ -231,6 +231,7 @@ tasks.register('vulkanPreview', JavaExec) {
             systemProperty 'checkLifetime', providers.gradleProperty('checkLifetime').getOrElse('0')
             systemProperty 'checkScatter', providers.gradleProperty('checkScatter').getOrElse('')
             systemProperty 'checkCover', providers.gradleProperty('checkCover').getOrElse('')
+            systemProperty 'checkRelief', providers.gradleProperty('checkRelief').getOrElse('')
             dependsOn 'stageVulkanBoardConfig'
             def updates = providers.gradleProperty('checkUpdates').getOrElse('false').toBoolean()
             systemProperty 'checkUpdates', updates
