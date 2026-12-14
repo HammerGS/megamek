@@ -1,0 +1,138 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import static org.lwjgl.vulkan.VK11.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
+import megamek.common.board.BoardModelBounds;
+import megamek.common.board.Coords;
+import org.megamek.render.vulkan.VulkanBuffer;
+import org.megamek.render.vulkan.VulkanTarget;
+
+/** Turn the sun across the same cutout pine at the native pixel scale of each mesh. */
+record VulkanCanopyCheck(VulkanBoardSession view, VulkanBuffer readback) {
+    private static final int SIZE = 480, BYTES = SIZE * SIZE * Integer.BYTES;
+    private static final Coords ROOT = new Coords(2, 2);
+    private static final String PINE = "vegetation/pine-broad";
+    private static final BoardAtmosphere.Settings MORNING = new BoardAtmosphere.Settings(8, 0, 0, 2, 0, 0);
+    private static final BoardAtmosphere.Settings AFTERNOON = new BoardAtmosphere.Settings(16, 0, 0, 2, 0, 0);
+
+    static void verify(String device, boolean offsets) throws IOException {
+        var pine = new BoardScene.Feature(PINE, 0, 0, 0, 1, 2, 0, BoardScene.FeatureKind.TREE);
+        var ground = BoardScene.Tile.Ground.plain(0, -1, BoardScene.Surface.CONCRETE);
+        var tiles = new ArrayList<BoardScene.Tile>();
+        for (int x = 0; x < 5; x++) {
+            for (int y = 0; y < 5; y++) {
+                var at = new Coords(x, y);
+                tiles.add(new BoardScene.Tile(at, ground, at.equals(ROOT) ? List.of(pine) : List.of(),
+                      BoardScene.Cover.NONE, false, false, List.of(), null, null, BoardFireSmoke.NONE, false, null));
+            }
+        }
+        var scene = new BoardScene(0, 5, 5, tiles, List.of(), List.of(), -1, "", List.of());
+        var camera = new BoardCamera();
+        camera.resize(SIZE, SIZE);
+        camera.setPerspective(false);
+        camera.setIsometric(false);
+        camera.orbit(0, 55);
+        camera.center(BoardGeometry.center(ROOT, 1));
+        VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, camera,
+              ignored -> new VulkanScene.Load(scene, camera, MORNING).build(), false, offsets, null, view -> {
+                  try (var buffer = new VulkanBuffer(view.gpu(), view.target().readbackBytes(),
+                        VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
+                      new VulkanCanopyCheck(view, buffer).check(camera);
+                  }
+                  return false;
+              });
+    }
+
+    private ByteBuffer frame(BoardAtmosphere.Settings sun) {
+        view.board().atmosphere(sun);
+        // A camera cut at zero settles the new mesh immediately. Both lights see the same pose.
+        var data = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), readback, 0);
+        return data.slice(0, 3 * BYTES).order(data.order());
+    }
+
+    private void check(BoardCamera camera) throws IOException {
+        view.board().setGrass(false, 1);
+        var path = Path.of("captures", view.gpu().name().replaceAll("[^A-Za-z0-9-]+", "-"));
+        Files.createDirectories(path);
+        // The unrotated pine has its authored width and a fitted height of two levels.
+        float[] box = BoardModelBounds.bounds(PINE);
+        float scale = BoardGeometry.hexScale();
+        float diameter = new Vector3((box[3] - box[0]) * scale, (box[4] - box[1]) * scale,
+              2 * BoardGeometry.level()).len();
+        var reference = ByteBuffer.allocate(3 * BYTES);
+        double near = 0;
+        int[] sizes = { 320, 64, 38, 21 };
+        for (int level = 0; level < sizes.length; level++) {
+            int pixels = sizes[level];
+            if (TreeLod.level(pixels, 0) != level) { throw new AssertionError("Wrong canopy scale for LOD" + level); }
+            camera.camera.zoom = diameter / pixels;
+            camera.update();
+            var morning = frame(MORNING);
+            if (view.board().drawsImpostors() != (level == TreeLod.IMPOSTOR)) {
+                throw new AssertionError("Incorrect pine representation at LOD" + level);
+            }
+            reference.order(morning.order()).put(0, morning, 0, 3 * BYTES);
+            VulkanBoardPreview.save(reference, path.resolve("pine-lod" + level + ".png"), SIZE, SIZE);
+            int count = measure(level, reference, frame(AFTERNOON));
+            if (!reference.equals(frame(MORNING))) {
+                throw new AssertionError("Canopy replay diverged at LOD" + level);
+            }
+            double coverage = (double) count / (pixels * pixels);
+            if (level == 0) { near = coverage; }
+            if (coverage < .6 * near || coverage > 1.6 * near) {
+                throw new AssertionError("Pine crown coverage at LOD" + level + " relative to near " + coverage / near);
+            }
+        }
+    }
+
+    private int measure(int level, ByteBuffer morning, ByteBuffer afternoon) {
+        if (!morning.slice(BYTES, 2 * BYTES).equals(afternoon.slice(BYTES, 2 * BYTES))) {
+            throw new AssertionError("Relighting changed canopy depth or IDs at LOD" + level);
+        }
+        var inverse = new Matrix4();
+        VulkanCamera.pixelToWorld(inverse, view.board().projection(), SIZE, SIZE);
+        var point = new Vector3();
+        int owner = VulkanScene.id(view.board().scene(), ROOT);
+        int[] values = new int[SIZE * SIZE];
+        int count = 0, brighter = 0, darker = 0;
+        for (int p = 0; p < SIZE * SIZE; p++) {
+            int i = p * Integer.BYTES;
+            float depth = morning.getFloat(2 * BYTES + i);
+            // Only the pine rises above the concrete. Exclude its foot and the cast shadow.
+            if (depth <= 0) { continue; }
+            point.set(p % SIZE + .5f, p / SIZE + .5f, depth).prj(inverse);
+            if (point.z < .5f * BoardGeometry.level()) { continue; }
+            if (morning.getInt(BYTES + i) != owner) { throw new AssertionError("Pine lost its owner at LOD" + level); }
+            int value = luma(morning, i);
+            values[count++] = value;
+            int delta = luma(afternoon, i) - value;
+            if (delta > 1) { brighter++; }
+            if (delta < -1) { darker++; }
+        }
+        if (count < 24) { throw new AssertionError("Missing pine crown at LOD" + level); }
+        Arrays.sort(values, 0, count);
+        int low = values[count / 10], high = values[9 * count / 10];
+        System.out.printf("Pine LOD%d, %d samples, luma p10/50/90 %d/%d/%d, %d brighter and %d darker%n",
+              level, count, low, values[count / 2], high, brighter, darker);
+        // Opposing changes above quantization noise distinguish directional shading from a global exposure shift.
+        if (high - low < 12 || Math.min(brighter, darker) <= count / 12) {
+            throw new AssertionError("Flat pine lighting at LOD" + level);
+        }
+        return count;
+    }
+
+    private static int luma(ByteBuffer rgba, int at) {
+        return (54 * (rgba.get(at) & 255) + 183 * (rgba.get(at + 1) & 255) + 19 * (rgba.get(at + 2) & 255)) >> 8;
+    }
+}

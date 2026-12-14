@@ -46,7 +46,7 @@ vec3 boardBlade(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float film, f
 vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal, float occlusion, float film) {
 #endif
     vec3 L = normalize(-u_light[2].xyz);
-#ifdef CLOTH_LIGHTING
+#ifdef THIN_LIGHTING
     float transmission = max(0.0, -metal);
     metal = max(0.0, metal);
 #endif
@@ -94,8 +94,15 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
 #else
     vec3 indirect = (ambient + reflection) * occlusion;
 #endif
-#ifdef CLOTH_LIGHTING
-    if (transmission > 0.0) {
+#ifdef THIN_LIGHTING
+    if (canopyCard()) {
+        // Only the sky is occluded by the rest of the crown. Direct light already sees its shadow.
+        vec3 through = min(diffuse * transmission, max(1.0 - diffuse, vec3(0.0)));
+        float skyAccess = .85 + .15 * N.z;
+        indirect = (skyAccess * (ambient + ground * (1.0 - specular) * through) + reflection) * occlusion;
+        matte = incidence > 0.0 ? matte : through * diffuseReflectance(-N, L, -V, rough, f0);
+        incidence = abs(incidence);
+    } else if (transmission > 0.0) {
         // The weave scatters part of the light from the opposite side. Share the same shadow lookup.
         matte = mix(matte, diffuse * max(0.0, -dot(N, L)), transmission);
         incidence = abs(incidence);

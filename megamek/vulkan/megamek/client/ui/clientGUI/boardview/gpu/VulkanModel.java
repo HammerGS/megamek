@@ -36,6 +36,8 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                   source.blends.containsKey(id) || model.opacity < 1, source.paintMasks.contains(id));
         }
 
+        boolean canopy() { return GpuTerrain.canopyCard(id); }
+
         private static RigidGlb.Image image(RigidGlb.Data source, ModelMaterial model, int usage) {
             if (model.textures != null) {
                 for (var t : model.textures) {
@@ -156,6 +158,10 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
             var material = range.material();
             float repeat = material.boardUV();
             float layer = textures.coordinate(material);
+            // Branch cards have one broad lobe. Their finish G carries transmission instead of roughness.
+            // Keep [-1,0) reserved for cloth, and distinguish the dry response of snow.
+            float response = material.canopy() ? ("canopy-snow-cutout".equals(material.id()) ? -3 : -2)
+                  : material.metallic();
             for (int index = range.first(); index < range.end(); index++) {
                 int at = offset + index * 16;
                 int src = index * RigidGlb.STRIDE;
@@ -167,8 +173,8 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                     result[at + 8 + c] = material.baseColor()[c] * vertices[src + 6 + c];
                 }
                 if (repeat != 0) { result[at + 11] = -Math.abs(repeat); }
-                result[at + 12] = material.roughness();
-                result[at + 13] = material.metallic();
+                result[at + 12] = response < 0 ? 1 : material.roughness();
+                result[at + 13] = response;
                 result[at + 14] = material.alphaCutoff();
                 result[at + 15] = layer;
             }

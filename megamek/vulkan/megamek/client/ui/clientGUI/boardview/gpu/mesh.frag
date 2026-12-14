@@ -52,6 +52,11 @@ uniform sampler2DArray u_finish;
 #define u_groundFinish u_finish
 #endif
 #define specularAntialiasingFlag
+#ifdef THIN_LIGHTING
+bool canopyCard() {
+    return surface.y <= -2.0 && surface.x >= 0.0 && surface.z >= 0.0 && surface.w >= 0.0;
+}
+#endif
 MODEL_LIGHTING
 #ifndef IMPOSTOR_PASS
 #ifdef VK_BOARD
@@ -423,6 +428,11 @@ void main() {
     vec3 face = visibleFace(wx, wy, V);
     vec3 slopeNormal = normalize(direction);
     vec3 N = slopeNormal;
+#ifdef THIN_LIGHTING
+    // The branch plane supplies UV gradients and coverage. Its winding is unrelated to the foliage normal.
+    bool canopy = canopyCard();
+    if (canopy) { face = dot(N, V) < 0.0 ? -N : N; }
+#endif
     float side = dot(N, face) < 0.0 ? -1.0 : 1.0;
     vec3 orm;
 #ifdef VK_BOARD
@@ -653,6 +663,16 @@ void main() {
         film = max(film, coating * retention);
         absorption = max(absorption, groundAbsorption(wet * (1.0 - saturated), rain.x));
     }
+#ifdef THIN_LIGHTING
+    if (canopy) {
+        // The envelope already averages many individual leaf normals. Snow retains its dry finish.
+        float wet = surface.y == -2.0 ? u_wetness : 0.0;
+        absorption = .2 * wet;
+        film = .15 * wet;
+        orm.b = surface.y == -2.0 ? -orm.g : 0.0;
+        orm.g = 1.0;
+    }
+#endif
     if (absorption > 0.0) { base.rgb = wetAlbedo(base.rgb, absorption); }
     orm.g = mix(orm.g, .06, film);
     if (projected) {
@@ -739,8 +759,10 @@ void main() {
     }
 #endif
     float metal = clamp(orm.b, 0.0, 1.0);
-#ifdef CLOTH_LIGHTING
-    if (!projected && !coat && surface.y < 0.0) {
+#ifdef THIN_LIGHTING
+    if (canopy) {
+        metal = orm.b;
+    } else if (!projected && !coat && surface.y < 0.0) {
         // Doubled fabric at the hem transmits less sunlight. Filter the narrow band at distance.
         vec2 edge = min(texCoord, 1.0 - texCoord) * vec2(1.6, 1.0);
         vec2 pixel = max((abs(du) + abs(dv)) * vec2(1.6, 1.0), vec2(.0001));

@@ -24,6 +24,7 @@ import org.megamek.render.vulkan.VulkanMaterials;
 /**
  * Shared CPU input for the reference and Vulkan draws. Each mip contains every layer in the same order and
  * rows retain the authored UV orientation. Finish packs occlusion, roughness and tangent XY in RGBA8.
+ * On canopy cards the broad leaf lobe has fixed roughness, so G stores the authored transmission.
  * Black and white metal maps need no extra read. Remaining R8 layers form a separate dense array.
  * Impostors store colour and linear normal/depth in a separate pair of native-resolution arrays.
  */
@@ -60,7 +61,7 @@ final class VulkanTextures {
 
     float coordinate(VulkanModel.Material material) {
         int slot = layer(material);
-        return material.metallic() == 0 || impostor(material.id()) ? slot : coordinates[slot];
+        return material.metallic() == 0 || material.canopy() || impostor(material.id()) ? slot : coordinates[slot];
     }
 
     VulkanMaterials.Atlas atlas() {
@@ -105,6 +106,7 @@ final class VulkanTextures {
         Maps(VulkanModel.Material m) {
             // The same file as a tangent map and as a linear RGBA shape needs distinct slots and KTX keys.
             this(m.id().startsWith("flag:") ? m.id()
+                        : m.canopy() ? "canopy:" + key(m.albedo())
                         : GpuBiomeVegetation.SEDGE.equals(m.id()) ? "cutout:" + key(m.albedo()) : key(m.albedo()),
                   impostor(m.id()) ? "impostor-rgba:" + key(m.normal()) : key(m.normal()),
                   key(m.finish()), key(m.occlusion()), m.paintMask());
@@ -130,7 +132,7 @@ final class VulkanTextures {
                 list.add(m);
                 return list.size() - 1;
             });
-            if (!impostor(m.id()) && m.metallic() != 0) { metallic.set(slot); }
+            if (!impostor(m.id()) && !m.canopy() && m.metallic() != 0) { metallic.set(slot); }
         }
         if (slots.isEmpty()) { throw new IllegalArgumentException("No kit materials"); }
         standard = new Planes(SIZE, SIZE, unique.size());
@@ -169,7 +171,7 @@ final class VulkanTextures {
                 }
                 // Repack only after writing the original KTX, and before the worker reuses its read buffer.
                 if (target == standard) {
-                    metals[slot] = packFinish(slot, directions, metallic.get(slot));
+                    metals[slot] = packFinish(slot, directions, metallic.get(slot), m.canopy());
                 }
             }
         });
@@ -321,8 +323,9 @@ final class VulkanTextures {
         var base = standard.layer(standard.finish, 0, slot);
         pixels(base, m.finish(), GpuMaterialMaps.METALLIC_ROUGHNESS_USAGE);
         pixels(auxiliary, m.occlusion(), ModelTexture.USAGE_AMBIENT);
+        boolean ambientTransmission = m.canopy() && m.occlusion() != null;
         for (int at = 0; at < base.capacity(); at += 4) {
-            base.put(at + 3, m.finish() == null ? 0 : base.get(at));
+            base.put(at + 3, m.finish() != null ? base.get(at) : ambientTransmission ? auxiliary.get(at + 2) : 0);
             base.put(at, auxiliary.get(at));
         }
         ByteBuffer[] directions = null;
@@ -351,7 +354,7 @@ final class VulkanTextures {
     }
 
     /** Preserve every authored texel, including the last mip. All-zero and all-white chains need no R8 layer. */
-    private byte[] packFinish(int slot, ByteBuffer[] directions, boolean metallic) {
+    private byte[] packFinish(int slot, ByteBuffer[] directions, boolean metallic, boolean canopy) {
         byte first = metallic ? standard.layer(standard.finish, 0, slot).get(2) : 0;
         byte[] channel = null;
         int pixels = 0;
@@ -365,6 +368,7 @@ final class VulkanTextures {
                     if (first != 0) { Arrays.fill(channel, 0, pixels, first); }
                 }
                 if (channel != null) { channel[pixels] = value; }
+                if (canopy) { packed.put(at + 1, packed.get(at + 3)); }
                 packed.put(at + 2, normal == null ? (byte) 128 : normal.get(at));
                 packed.put(at + 3, normal == null ? (byte) 128 : normal.get(at + 1));
             }

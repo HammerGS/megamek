@@ -1021,7 +1021,7 @@ final class GpuTerrain implements Disposable {
                 @Override
                 public void set(BaseShader target, int id, Renderable renderable, Attributes attributes) {
                     String role = renderable.material.id;
-                    target.set(id, "canopy-cutout".equals(role) || "canopy-snow-cutout".equals(role) ? 1f : 0f);
+                    target.set(id, canopyCard(role) ? 1f : 0f);
                 }
             });
             result.register("u_sculptTiles", new BaseShader.LocalSetter() {
@@ -2225,6 +2225,11 @@ final class GpuTerrain implements Disposable {
 
     /** A scatter plant's shade by its turn, as the bake shaded each bush: 0.88 to 1.12 (tree-instances.glsl). */
     static final float SCATTER_TINT = .12f;
+
+    /** The normal represents a crown envelope independent of the card carrying its cutout. */
+    static boolean canopyCard(String role) {
+        return "canopy-cutout".equals(role) || "canopy-snow-cutout".equals(role);
+    }
 
     private static Model foliage(Model model) { return foliage(model, 0); }
 

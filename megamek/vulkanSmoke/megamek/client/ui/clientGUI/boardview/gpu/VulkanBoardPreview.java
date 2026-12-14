@@ -108,6 +108,7 @@ public final class VulkanBoardPreview {
             VulkanFlagCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
             VulkanTreeShadowCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
             VulkanPlacedWindCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
+            VulkanCanopyCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
             VulkanSprayCheck.verify(args[0]);
             VulkanWeatherCheck.verify(args[0]);
         }

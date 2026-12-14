@@ -62,7 +62,7 @@ public final class VulkanShaders {
                   : "uniform mat4 u_view;\nuniform vec3 u_eye;\nuniform vec4 u_light[3];\n";
         }
         if (shadow) { prefix += "#define SHADOW_PASS\n"; }
-        if (vulkan && !shadow && file.equals("mesh.frag")) { prefix += "#define CLOTH_LIGHTING\n"; }
+        if (vulkan && !shadow && file.equals("mesh.frag")) { prefix += "#define THIN_LIGHTING\n"; }
         if (file.equals("soil.vert")) {
             return prefix + "#define SOIL_PASS\n" + read("board-parameters.glsl") + "\n"
                   + read("mesh.vert").replace("INSTANCE_PLACE", placement());
