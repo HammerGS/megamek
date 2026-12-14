@@ -157,6 +157,7 @@ final class GpuFamilyPrograms {
 
     private final boolean enabled;
     private final boolean singleFamily;
+    private final boolean splitTops;
     private final boolean cacheOnly;
     private final long sculptType;
     private final Function<Material, Object> variantOf;
@@ -183,6 +184,8 @@ final class GpuFamilyPrograms {
     GpuFamilyPrograms(boolean wanted, long sculptType, Function<Material, Object> variantOf) {
         String override = System.getProperty(PROPERTY);
         singleFamily = override == null && !GpuGlsl.integrated();
+        // Switching shader specialization must preserve triangle order at equal-depth top and wall edges.
+        splitTops = wanted && !singleFamily;
         enabled = wanted && (singleFamily ? GpuGlsl.programCache != null && !GpuGlsl.steamDeck(GpuGlsl.renderer())
               : override == null || Boolean.parseBoolean(override));
         cacheOnly = singleFamily && !GpuGlsl.warmingUp();
@@ -490,7 +493,7 @@ final class GpuFamilyPrograms {
     }
 
     /** Keep the generic mesh batches intact for cache-only draws, including boards with no cached variants. */
-    boolean splitTops() { return enabled && !singleFamily; }
+    boolean splitTops() { return splitTops; }
 
     /** Reuse proven from this material's owned uniform values, never family identity alone. */
     static int baseAliases(Material material) {

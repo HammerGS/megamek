@@ -21,6 +21,23 @@ import org.junit.jupiter.api.Test;
 
 class GpuFamilyProgramsTest {
     @Test
+    void genericAndSpecializedShadersKeepTheSameTopBatches() {
+        String previous = System.getProperty(GpuFamilyPrograms.PROPERTY);
+        try {
+            for (String mode : new String[] { "false", "true" }) {
+                System.setProperty(GpuFamilyPrograms.PROPERTY, mode);
+                var board = new GpuFamilyPrograms(true, FloatAttribute.Shininess, material -> 0);
+                var preview = new GpuFamilyPrograms(false, FloatAttribute.Shininess, material -> 0);
+                assertTrue(board.splitTops());
+                assertFalse(preview.splitTops());
+            }
+        } finally {
+            if (previous == null) { System.clearProperty(GpuFamilyPrograms.PROPERTY); }
+            else { System.setProperty(GpuFamilyPrograms.PROPERTY, previous); }
+        }
+    }
+
+    @Test
     void losingTheHelperKeepsTheGenericShaderUntilTheNextLoad() {
         checkRecovery(true);
     }
