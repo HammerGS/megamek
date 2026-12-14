@@ -21,7 +21,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.Input.Keys;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
-import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Actor;
@@ -251,13 +250,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
         hud = new GpuHudKit(boardSkin.skin);
         kit = hud.ui;
         kit.presentation(Presentation.GAME);
-        stage = new Stage(new ScreenViewport()) {
-            @Override
-            public boolean scrolled(float amountX, float amountY) {
-                UiKit.focusScrollAt(this, Gdx.input.getX(), Gdx.input.getY());
-                return super.scrolled(amountX, amountY);
-            }
-        };
+        stage = GpuHost.stage(true);
         kit.cutTips(stage);
         build();
         map(window.lastMap(), true);
@@ -1306,8 +1299,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
     public void render() {
         // The HUD's glyphs follow a display scale that has held (UiTheme#settle): the stage lays its text out again.
         if (boardSkin.uiTheme().settle()) { UiKit.relayout(stage.getRoot()); }
-        Gdx.gl.glClearColor(base.getRed() / 255f, base.getGreen() / 255f, base.getBlue() / 255f, 1);
-        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT);
+        GpuHost.clear(base.getRed() / 255f, base.getGreen() / 255f, base.getBlue() / 255f);
         if (railPending && folded) {
             railPending = false;
             rail.setChecked(true);

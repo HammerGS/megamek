@@ -321,11 +321,13 @@ final class VulkanProps {
             if (surface == null || prepared.reused().contains(owner)) { continue; }
             var tile = scene.tile(owner);
             GpuGeysers.addLava(geysers, scene, surface);
-            if (planting.field(tile)) {
+            if (!surface.columns() && planting.field(tile)) {
                 for (var shrub : surface.relief.shrubs()) { complete &= plant(owner, shrub.asset(), shrub.transform()); }
             }
             Colony colony = null;
             for (var feature : planting.features(tile)) {
+                if (surface.columns() && (feature.kind() == BoardScene.FeatureKind.TREE
+                      || feature.kind() == BoardScene.FeatureKind.SCATTER) && feature.decoration() == null) { continue; }
                 if (GpuAuthoredBuilding.supports(feature)) {
                     var layout = GpuAuthoredBuilding.layout(scene, tile, feature);
                     authored(scene, prepared.authored().get(layout));

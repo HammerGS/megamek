@@ -9702,26 +9702,31 @@ final class GpuTerrain implements Disposable {
         return installedSettings.call(() -> {
             Chunk chunk = chunks.get(coords.getX() / CHUNK_SIZE * chunkRows + coords.getY() / CHUNK_SIZE);
             var surface = tacticalSurface(coverScene, chunk, coords, floor);
-            List<BoardSurface.Face> faces = new ArrayList<>(surface.slopes());
-            if (solid && !coverScene.tile(coords).liquid().molten()) {
-                Set<BoardSurface.Face> liquid = Collections.newSetFromMap(new IdentityHashMap<>());
-                liquid.addAll(surface.water());
-                surface.top().stream().filter(face -> !liquid.contains(face)).forEach(faces::add);
-                surface.faces().stream().filter(face -> face.finish() == BoardSurface.Finish.BED).forEach(faces::add);
-            } else {
-                faces.addAll(surface.top());
-            }
-            List<Vector3> samples = new ArrayList<>();
-            for (int i = 0; i <= 48; i++) {
-                float position = (i / 48f - .5f) * .998f * BoardGeometry.width();
-                float x = BoardGeometry.centerX(coords) + position * axisX;
-                float y = BoardGeometry.centerY(coords) + position * axisY;
-                float z = Float.NEGATIVE_INFINITY;
-                for (var face : faces) { z = Math.max(z, face.height(x, y)); }
-                if (Float.isFinite(z)) { samples.add(new Vector3(x, y, z)); }
-            }
-            return samples;
+            return editorGroundProfile(coverScene, surface, coords, axisX, axisY, solid);
         });
+    }
+
+    static List<Vector3> editorGroundProfile(BoardScene scene, BoardTacticalGeometry.Surface surface, Coords coords,
+          float axisX, float axisY, boolean solid) {
+        List<BoardSurface.Face> faces = new ArrayList<>(surface.slopes());
+        if (solid && !scene.tile(coords).liquid().molten()) {
+            Set<BoardSurface.Face> liquid = Collections.newSetFromMap(new IdentityHashMap<>());
+            liquid.addAll(surface.water());
+            surface.top().stream().filter(face -> !liquid.contains(face)).forEach(faces::add);
+            surface.faces().stream().filter(face -> face.finish() == BoardSurface.Finish.BED).forEach(faces::add);
+        } else {
+            faces.addAll(surface.top());
+        }
+        List<Vector3> samples = new ArrayList<>();
+        for (int i = 0; i <= 48; i++) {
+            float position = (i / 48f - .5f) * .998f * BoardGeometry.width();
+            float x = BoardGeometry.centerX(coords) + position * axisX;
+            float y = BoardGeometry.centerY(coords) + position * axisY;
+            float z = Float.NEGATIVE_INFINITY;
+            for (var face : faces) { z = Math.max(z, face.height(x, y)); }
+            if (Float.isFinite(z)) { samples.add(new Vector3(x, y, z)); }
+        }
+        return samples;
     }
 
     /** A second camera borrows the installed hex meshes, transforms, materials and animation clocks. */

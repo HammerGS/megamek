@@ -15,6 +15,7 @@ final class GpuDisplayScale {
 
     /** The larger of the window's horizontal and vertical content scales, on the GL thread. */
     float contentScale() {
+        if (GpuHost.desktop != null) { return Gdx.graphics.getDensity(); }
         var graphics = (Lwjgl3Graphics) Gdx.graphics;
         GLFW.glfwGetWindowContentScale(graphics.getWindow().getWindowHandle(), scaleX, scaleY);
         return Math.max(scaleX.get(0), scaleY.get(0));

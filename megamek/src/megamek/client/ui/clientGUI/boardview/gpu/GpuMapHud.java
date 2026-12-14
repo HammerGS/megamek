@@ -50,6 +50,8 @@ final class GpuMapHud implements GpuBoardHud {
 
     private final Stage stage;
     private final GpuBoardEditor editor;
+
+    void install(GpuHexSection.Installed geometry) { editor.install(geometry); }
     private final GpuEditorNorth north;
     /** Below the editor's panels, as the north marker is: a panel over the building covers its handles. */
     private final GpuBuildingDesigner designer;

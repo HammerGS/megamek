@@ -194,7 +194,7 @@ final class VulkanGround {
         for (var face : supports) { concrete(sink, owner, face); }
     }
 
-    private static void bridge(Sink sink, Coords owner, BoardBridge.Shape shape, BoardBridge.Deck deck,
+    static void bridge(Sink sink, Coords owner, BoardBridge.Shape shape, BoardBridge.Deck deck,
           boolean guideway) {
         int family = deck.natural() ? shape.surface().ordinal() : BoardScene.Surface.CONCRETE.ordinal();
         var normals = deck.natural() ? BoardSurface.vertexNormals(shape.facets().stream()

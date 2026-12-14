@@ -43,6 +43,7 @@ final class GpuEditorModelPreviews implements Disposable {
     });
     private final ArrayDeque<Request> queue = new ArrayDeque<>();
     private final Map<Image, FrameBuffer> images = new HashMap<>();
+    private final Map<Image, Texture> diagrams = new HashMap<>();
     private Future<ModelData> pending;
     private Request current;
     /** The current request's model and its textures while a program it draws with still links (GpuShaderProvider). */
@@ -65,9 +66,6 @@ final class GpuEditorModelPreviews implements Disposable {
         return light;
     }
 
-    /** Its display program links with the editor's first frames, for framebuffer objects. */
-    GpuEditorModelPreviews() { GpuGlsl.offscreen(() -> display = new GpuSceneDisplay()); }
-
     /** A preview of the model, as a palette entry places it; a route's shows a N-S straight. */
     void add(String asset, Image target) {
         queue.add(new Request(asset, megamek.common.board.RailRoute.side(0) | megamek.common.board.RailRoute.side(3), 0, false, target));
@@ -80,6 +78,41 @@ final class GpuEditorModelPreviews implements Disposable {
 
     /** The previews still to draw. */
     int pending() { return queue.size() + (current == null ? 0 : 1); }
+
+    /** Rail choices without a model framebuffer use the same curves as the authored junction. */
+    void updateDiagrams() {
+        diagrams.entrySet().removeIf(entry -> {
+            if (entry.getKey().getStage() != null) { return false; }
+            entry.getValue().dispose();
+            return true;
+        });
+        while (!queue.isEmpty()) {
+            var card = queue.removeFirst();
+            if (card.target().getStage() == null) { continue; }
+            var image = new java.awt.image.BufferedImage(112, 96, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            var graphics = image.createGraphics();
+            try {
+                graphics.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+                graphics.translate(56, 48);
+                graphics.scale(1.2, -1.2);
+                graphics.setColor(new java.awt.Color(129, 225, 204));
+                graphics.setStroke(new java.awt.BasicStroke(3));
+                for (var line : megamek.common.board.RailRoute.lines(card.sides(), card.tracks())) {
+                    var path = new java.awt.geom.Path2D.Float();
+                    path.moveTo(line.a()[0], line.a()[1]);
+                    for (int i = 1; i <= 24; i++) {
+                        var point = line.at(i / 24f);
+                        path.lineTo(point[0], point[1]);
+                    }
+                    graphics.draw(path);
+                }
+            } finally { graphics.dispose(); }
+            Texture texture = GpuStartScreen.texture(image, false);
+            diagrams.put(card.target(), texture);
+            card.target().setDrawable(new TextureRegionDrawable(texture));
+            card.target().setUserObject("Ready");
+        }
+    }
 
     /** Borrowed: the preview drawn for {@code target}; null while there is none (GpuEditorThumbnail). */
     FrameBuffer drawn(Image target) { return images.get(target); }
@@ -170,7 +203,10 @@ final class GpuEditorModelPreviews implements Disposable {
                 cutoutFade.render(batch, camera, light, List.of(instance), bounds);
             } finally { scene.end(); }
             if (GpuShaderProvider.unlinkedDraws() != skipped) { return false; }
-            try { display.render(scene, image, exposure); } finally { image.end(); }
+            try {
+                if (display == null) { display = new GpuSceneDisplay(); }
+                display.render(scene, image, exposure);
+            } finally { image.end(); }
             TextureRegion region = new TextureRegion(image.getColorBufferTexture()); region.flip(false, true);
             target.setDrawable(new TextureRegionDrawable(region)); target.setUserObject("Ready"); images.put(target, image); image = null;
             return true;
@@ -192,6 +228,7 @@ final class GpuEditorModelPreviews implements Disposable {
         if (pending != null) { pending.cancel(true); pending = null; }
         current = null; release();
         images.values().forEach(FrameBuffer::dispose); images.clear();
+        diagrams.values().forEach(Texture::dispose); diagrams.clear();
     }
     @Override public void dispose() {
         clear(); worker.shutdownNow();

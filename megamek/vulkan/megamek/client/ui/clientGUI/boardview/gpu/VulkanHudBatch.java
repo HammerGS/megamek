@@ -118,10 +118,21 @@ final class VulkanHudBatch implements Batch {
     }
 
     private void use(Texture texture) {
+        use(texture.getTextureObjectHandle());
+    }
+
+    private void use(int id) {
         if (!drawing) { throw new IllegalStateException("Draw outside HUD batch"); }
-        int id = texture.getTextureObjectHandle();
         if (textureId != id || used == vertices.length) { flush(); }
         textureId = id;
+    }
+
+    void view(int id, float x, float y, float width, float height) {
+        use(id);
+        vertex(x, y, packed, 0, 1);
+        vertex(x, y + height, packed, 0, 0);
+        vertex(x + width, y + height, packed, 1, 0);
+        vertex(x + width, y, packed, 1, 1);
     }
 
     private void vertex(float x, float y, float abgr, float u, float v) {

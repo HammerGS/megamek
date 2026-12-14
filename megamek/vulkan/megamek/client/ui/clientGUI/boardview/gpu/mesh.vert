@@ -79,6 +79,15 @@ void main() {
 #else
     surface = material;
 #endif
+#if defined(VK_BOARD) && !defined(SHADOW_PASS) && !defined(CAMERA_DEPTH)
+    // Classic liquid atlas. Select the frame once per vertex, keeping all frames in a single layer.
+    if (material.y == -11.0 && material.w >= 0.0 && material.z == 0.0) {
+        float frame = floor(fract(u_levelClock * color.y) * color.x);
+        texCoord += vec2(mod(frame, color.w), floor(frame / color.w)) * color.z;
+        surface.y = 0.0;
+        tint = vec4(1.0);
+    }
+#endif
 #ifdef CAMERA_DEPTH
     v_levelDissolve = turn.w;
     precise vec4 clip = u_view * p;

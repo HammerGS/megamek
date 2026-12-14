@@ -17,6 +17,7 @@ import java.util.function.BiConsumer;
 import java.util.function.UnaryOperator;
 
 import megamek.client.ui.boardeditor.BoardEditorSession.Tool;
+import megamek.client.ui.clientGUI.BoardGraphics;
 import megamek.client.ui.util.LauncherReadySignal;
 import org.megamek.render.vulkan.VulkanTarget;
 import org.megamek.render.vulkan.VulkanWindow;
@@ -39,8 +40,10 @@ final class VulkanBoardLoop {
     private boolean eid;
     private VulkanBoardRenderer.Time time;
     private TerrainLod installedDetail;
+    private boolean classic;
     private VulkanScene.EditCache edits;
     private VulkanScene.Revision preparedEdit;
+    private GpuBoardPrint print;
 
     VulkanBoardLoop(VulkanWindow window, int limit, long start) {
         this.window = window;
@@ -56,6 +59,7 @@ final class VulkanBoardLoop {
         try {
             return run(device, offsets, host.startStandalone(window.handle()), mode);
         } finally {
+            if (print != null) { print.cancel(); }
             host.endStandalone();
         }
     }
@@ -97,7 +101,7 @@ final class VulkanBoardLoop {
     private boolean events(VulkanBoardSession view) {
         if (host != null) {
             if (!host.gameRequested()) { return false; }
-            if (host.preview()) {
+            if (host.map()) {
                 String next = host.title();
                 if (!next.equals(title)) {
                     glfwSetWindowTitle(window.handle(), next);
@@ -143,8 +147,10 @@ final class VulkanBoardLoop {
             var state = boardState();
             if (!source.isEditor()) { edits = null; }
             else if (edits == null || timeline.replaced()) { edits = new VulkanScene.EditCache(); }
+            var preferences = source.uiPreferences();
+            classic = preferences.graphics() == BoardGraphics.CLASSIC;
             var request = new VulkanScene.Load(scene, camera, lighting.apply(sky), state,
-                  timeline.playback.reviewing() || timeline.history.replaying(), view.ui().switches(source.uiPreferences()));
+                  timeline.playback.reviewing() || timeline.history.replaying(), view.ui().switches(preferences), classic);
             var revision = load(view, request);
             if (revision == null) { return null; }
             // A terrain edit during preparation supersedes this work before it reaches the device.
@@ -247,7 +253,7 @@ final class VulkanBoardLoop {
                 }
             }
             stroke = active;
-            request = new VulkanScene.Load(desired, camera, lighting.apply(timeline.atmosphere()), null, false, switches);
+            request = new VulkanScene.Load(desired, camera, lighting.apply(timeline.atmosphere()), null, false, switches, classic);
             var job = request;
             pending = loader.submit(() -> job.build(edits));
             return false;
@@ -276,12 +282,13 @@ final class VulkanBoardLoop {
     }
 
     private boolean matches(BoardScene installed, TerrainSettings settings, GpuBoardState state, BoardSwitches switches) {
-        if (timeline.replaced() || state != boardState() || settings.revision() != BoardGeometry.liveRevision()
+        if (classic != (source.uiPreferences().graphics() == BoardGraphics.CLASSIC)
+              || timeline.replaced() || state != boardState() || settings.revision() != BoardGeometry.liveRevision()
               || !VulkanScene.sameLayers(settings.switches(), switches)) { return false; }
         var next = timeline.scene();
         // A preview can recapture labels without changing the ground. Compare each new publication just once.
         return next.tiles() == installed.tiles() || host != null && host.preview()
-              && GpuTerrain.sameTerrain(installed.tiles(), next.tiles(), false)
+              && GpuTerrain.sameTerrain(installed.tiles(), next.tiles(), classic)
               && BoardPlumes.sameSources(installed.tiles(), next.tiles());
     }
 
@@ -334,9 +341,15 @@ final class VulkanBoardLoop {
     private boolean draw(VulkanBoardSession view, EditLoad update) throws IOException {
         var board = view.board();
         view.ui().prepareOutline();
-        boolean withHud = source instanceof GpuBoardSource || host != null && host.preview();
+        boolean withHud = source instanceof GpuBoardSource || host != null;
         if (withHud) {
-            timeline.hud(view.ui().battle(view, source, timeline.history, host));
+            var battle = view.ui().battle(view, source, timeline.history, host);
+            timeline.hud(battle);
+            if (source.isEditor() && battle.ui instanceof GpuMapHud map) {
+                var picking = board.picking();
+                map.install(new GpuHexSection.Installed(picking.scene(), picking.settings(), picking.surfaces(),
+                      at -> picking.objects() == null ? java.util.List.of() : picking.objects().at(at)));
+            }
         }
         installations++;
         var installed = board.scene();
@@ -372,6 +385,7 @@ final class VulkanBoardLoop {
             }
             boolean upToDate = !rebuild && matches(installed, settings, state, switches);
             boolean editing = !upToDate && update != null && !rebuild && !timeline.replaced()
+                  && classic == (preferences.graphics() == BoardGraphics.CLASSIC)
                   && timeline.scene() != null && !timeline.busy() && timeline.frame().timeline().isEmpty()
                   && settings.revision() == BoardGeometry.liveRevision()
                   && VulkanScene.sameLayers(settings.switches(), switches);
@@ -401,6 +415,16 @@ final class VulkanBoardLoop {
                   overlays.hexLabelOutline(), map && !withHud ? frame.tooltip() : "", factor, frame.panels().los());
             var battle = withHud ? view.ui().battle(view, source, timeline.history, host) : null;
             if (battle != null) {
+                if (battle.ui instanceof GpuMapHud mapHud) {
+                    if (print != null && print.finished()) { print = null; }
+                    if (print == null) {
+                        var request = source.takePrintRequest();
+                        if (request != null) {
+                            print = VulkanBoardPrint.start(request, lighting.apply(sky), switches, classic, view.gpu().name());
+                        }
+                    }
+                    mapHud.print(print);
+                }
                 var pick = timeline.playback.movement() == null
                       ? view.input().hovered() : GpuBoardClicks.Pick.NONE;
                 battle.prepare(frame, view.units(), pick, timeline.busy(), elapsed, factor);

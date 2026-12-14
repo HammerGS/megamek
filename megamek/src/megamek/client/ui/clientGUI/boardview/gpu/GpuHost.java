@@ -6,6 +6,7 @@ import java.awt.Rectangle;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Application;
@@ -24,17 +25,21 @@ import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.Texture3D;
 import com.badlogic.gdx.graphics.TextureArray;
+import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.GLFrameBuffer;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
+import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.ui.TooltipManager;
 import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import com.badlogic.gdx.scenes.scene2d.utils.TransformDrawable;
 import com.badlogic.gdx.utils.BufferUtils;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.GdxRuntimeException;
+import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.gdx.DisplayScale;
+import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.LauncherReadySignal;
 import megamek.client.ui.util.ScreenFit;
@@ -111,6 +116,41 @@ public final class GpuHost {
     private static volatile boolean keepOpen;
     private static volatile Runnable idle;
     private static volatile Application application;
+    static Consumer<Root> desktopRenderer;
+    static Desktop desktop;
+
+    interface Desktop {
+        Batch batch();
+        void clear(float r, float g, float b);
+        void capture(java.io.File destination);
+        LobbyBoardPreview.Inset preview(BoardCamera camera, BoardSource.Frame frame, BoardSource.UiPreferences preferences);
+    }
+
+    /** Keep each scene's widget tree and the lobby's scroll focus identical across hosts. */
+    static Stage stage(boolean focusScroll) {
+        boolean ownsBatch = desktop == null;
+        return new Stage(new ScreenViewport(), ownsBatch ? new SpriteBatch() : desktop.batch()) {
+            @Override
+            public boolean scrolled(float amountX, float amountY) {
+                if (focusScroll) { UiKit.focusScrollAt(this, Gdx.input.getX(), Gdx.input.getY()); }
+                return super.scrolled(amountX, amountY);
+            }
+
+            @Override
+            public void dispose() {
+                super.dispose();
+                if (ownsBatch) { getBatch().dispose(); }
+            }
+        };
+    }
+
+    static void clear(float r, float g, float b) {
+        if (desktop != null) { desktop.clear(r, g, b); }
+        else {
+            Gdx.gl.glClearColor(r, g, b, 1);
+            Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_STENCIL_BUFFER_BIT);
+        }
+    }
     private static volatile long windowHandle;
     /** A request belongs to one window. Its owner can restore it even while rendering is suspended. */
     private static volatile AtomicBoolean standaloneFocus;
@@ -163,7 +203,9 @@ public final class GpuHost {
      */
     static GpuBoardSkin skin() {
         synchronized (LOCK) {
-            if (Thread.currentThread() != thread || !(application instanceof Lwjgl3Application)) { return null; }
+            if (Thread.currentThread() != thread || desktop == null && !(application instanceof Lwjgl3Application)) {
+                return null;
+            }
         }
         // The palette changed since the last scene (Settings, the UI library): a new skin, as refreshing this one's
         // tokens would leave the textures it replaces undisposed
@@ -427,7 +469,21 @@ public final class GpuHost {
                 Runnable standalone = next == null ? null : next.standalone();
                 if (standalone != null && runStandalone(next, standalone)) { continue; }
                 Root root = new Root(standalone == null ? null : next);
-                runWindow(root);
+                if (desktopRenderer != null && (next == null || !next.board())) {
+                    try {
+                        desktopRenderer.accept(root);
+                    } catch (RuntimeException | LinkageError desktopFailure) {
+                        if (root.started) { throw desktopFailure; }
+                        LOGGER.warn(desktopFailure, "Could not initialize Vulkan desktop, using OpenGL");
+                        desktopRenderer = null;
+                        continue;
+                    } finally {
+                        desktop = null;
+                        application = null;
+                    }
+                } else {
+                    runWindow(root);
+                }
                 if (!root.handoff) { return; }
             }
         } catch (RuntimeException | LinkageError error) {
@@ -445,7 +501,7 @@ public final class GpuHost {
         }
     }
 
-    /** A live scene can return to its regular listener on failure or by withdrawing its standalone runner. */
+    /** On a failed standalone launch, let the regular listener retry the still active scene. */
     private static boolean runStandalone(Scene scene, Runnable runner) {
         synchronized (LOCK) {
             if (requested != scene) { return true; }
@@ -713,12 +769,24 @@ public final class GpuHost {
     }
 
     /** The window's listener: hands each frame to the scene and switches scenes between frames. */
-    private static final class Root implements ApplicationListener {
+    static final class Root implements ApplicationListener {
         /** The scene's own input, which {@link #GUARD} passes events to. */
         private static InputProcessor sceneInput;
         private static final InputProcessor GUARD = new Guard();
         private Scene fallback;
         private boolean handoff;
+        private boolean started;
+
+        boolean closeRequested() {
+            if (current == null) { return !keepOpen; }
+            current.closeRequested();
+            return false;
+        }
+
+        void shown() {
+            everOpened = true;
+            LauncherReadySignal.nativeWindowOpened();
+        }
 
         Root(Scene fallback) {
             this.fallback = fallback;
@@ -728,9 +796,10 @@ public final class GpuHost {
         public void create() {
             // Before any screen or worker builds a material: attribute types take their bits in one fixed order.
             GpuAttributeTypes.registerAll();
-            application = (Lwjgl3Application) Gdx.app;
+            application = Gdx.app;
+            started = true;
             // Its one program links as the window opens, never beside a board's frames.
-            marker = new LinkMarker();
+            if (desktop == null) { marker = new LinkMarker(); }
             tooltipDelay();
         }
 
@@ -752,7 +821,8 @@ public final class GpuHost {
             }
             if (current == null) {
                 Scene next = wanted();
-                if (next != null && next != fallback && next.standalone() != null) {
+                if (next != null && next != fallback && (next.standalone() != null
+                      || (desktop != null ? next.board() : desktopRenderer != null && !next.board()))) {
                     // Leave this request pending. A cancellation during disposal must never start its runner.
                     trackBounds(true);
                     handoff = true;
@@ -771,7 +841,7 @@ public final class GpuHost {
                     return;
                 }
             }
-            trackBounds(false);
+            if (desktop == null) { trackBounds(false); }
             if (listener != null) {
                 try {
                     listener.render();
@@ -780,22 +850,27 @@ public final class GpuHost {
                 }
             }
             if (listener == null) {
-                Gdx.gl.glClearColor(.045f, .065f, .075f, 1);
-                Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_DEPTH_BUFFER_BIT);
+                clear(.045f, .065f, .075f);
             }
-            GpuShaderWarmup.frame();
-            marker.render(current);
+            if (desktop == null) {
+                GpuShaderWarmup.frame();
+                marker.render(current);
+            }
             guardInput();
         }
 
         private void start(Scene scene) {
             LOGGER.info("Native window scene starts: {}", scene.title());
-            GpuShaderWarmup.showing(scene.board());
-            resetGl();
+            if (desktop == null) {
+                GpuShaderWarmup.showing(scene.board());
+                resetGl();
+            }
             Gdx.input.setInputProcessor(null);
             sceneInput = null;
             Gdx.graphics.setForegroundFPS(GpuBoardWindow.DEFAULT_VSYNC ? 0 : 60);
-            if (Gdx.graphics instanceof Lwjgl3Graphics graphics) {
+            if (desktop != null) {
+                GLFW.glfwSetWindowTitle(windowHandle, scene.title());
+            } else if (Gdx.graphics instanceof Lwjgl3Graphics graphics) {
                 graphics.getWindow().setTitle(scene.title());
             }
             try {
@@ -832,7 +907,7 @@ public final class GpuHost {
             }
             Gdx.input.setInputProcessor(null);
             sceneInput = null;
-            resetGl();
+            if (desktop == null) { resetGl(); }
             synchronized (LOCK) {
                 current = null;
                 if (failure != null && requested == scene) {

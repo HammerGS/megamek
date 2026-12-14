@@ -1,5 +1,4 @@
-// Vulkan development uses the game's actual instance format and placement shader.
-// The optional backend, compiler and diagnostics stay off the application's runtime classpath.
+// Keep the Vulkan compiler and diagnostics off the application's runtime classpath.
 sourceSets {
     vulkan {
         java.srcDirs = ['vulkan']
@@ -73,7 +72,13 @@ tasks.register('stageVulkanBoardConfig', Copy) {
     into layout.buildDirectory.dir('vulkan/mmconf')
 }
 
-// The desktop client seals its Java packages. Keep the game and board in one JAR in both launch modes.
+// The desktop client seals its Java packages. Keep the game and board in one JAR in every launch mode.
+def includeVulkanBoard = { Jar archive ->
+    archive.from sourceSets.vulkan.output.classesDirs
+    archive.from(tasks.named('bakeVulkanShaders')) { include '**/*.spv' }
+}
+tasks.named('jar', Jar, includeVulkanBoard)
+
 // Only the desktop runtime needs GL, audio, file dialogs and the rest of the application's native libraries.
 def vulkanPackage = { String mode, String name, String main, libraries ->
     def dir = layout.buildDirectory.dir("vulkan/${mode.toLowerCase(Locale.ROOT)}")
@@ -81,15 +86,14 @@ def vulkanPackage = { String mode, String name, String main, libraries ->
         from libraries
         into dir.map { it.dir('lib') }
     }
-    tasks.register("vulkan${mode}Jar", Jar) {
+    tasks.register("vulkan${mode}Jar", Jar) { archive ->
         group = 'build'
         description = "Package the Vulkan ${mode.toLowerCase(Locale.ROOT)} and its runtime libraries for this host."
         dependsOn libs
         archiveFileName = name
         destinationDirectory = dir
         from sourceSets.main.output
-        from sourceSets.vulkan.output.classesDirs
-        from(tasks.named('bakeVulkanShaders')) { include '**/*.spv' }
+        includeVulkanBoard(archive)
         manifest {
             attributes 'Main-Class': main, 'Sealed': true,
                     'Add-Opens': 'java.base/java.util java.base/java.util.concurrent',
@@ -103,8 +107,8 @@ def vulkanPackage = { String mode, String name, String main, libraries ->
 
 def previewMain = 'megamek.client.ui.clientGUI.boardview.gpu.VulkanMapPreview'
 def previewJar = vulkanPackage('Preview', 'MegaMekVulkanPreview.jar', previewMain, configurations.vulkanRuntimeClasspath)
-def clientMain = 'megamek.client.ui.clientGUI.boardview.gpu.VulkanClient'
-def clientLibraries = configurations.runtimeClasspath + configurations.vulkanRuntimeClasspath
+def clientMain = application.mainClass.get()
+def clientLibraries = configurations.runtimeClasspath
 def clientJar = vulkanPackage('Client', 'MegaMekVulkan.jar', clientMain, clientLibraries)
 
 // The running client can rewrite key bindings, weapon order and bot settings in mmconf.
@@ -137,10 +141,9 @@ def clientScripts = tasks.register('vulkanClientScripts') {
     }
 }
 
-// Keep the experimental desktop build separate from the default distribution.
 tasks.register('vulkanClientZip', Zip) {
     group = 'distribution'
-    description = 'Package an opt-in MegaMek desktop with the Vulkan battle board and OpenGL fallback.'
+    description = 'Package a standalone MegaMek desktop with the Vulkan battle board and OpenGL fallback.'
     dependsOn 'stageDataFiles', clientDefaults
     destinationDirectory = layout.buildDirectory.dir('distributions')
     archiveBaseName = 'MegaMekVulkan'
@@ -162,15 +165,28 @@ tasks.register('vulkanClientZip', Zip) {
 }
 
 // Exercise the packaged class path during development too.
-tasks.register('vulkanClient', JavaExec) {
+def useVulkanClient = { JavaExec launch ->
+    launch.classpath = files(clientJar)
+    launch.mainClass = clientMain
+    launch.systemProperty 'org.lwjgl.system.stackSize', 256
+    launch.systemProperty 'megamek.vulkan.device', providers.gradleProperty('vulkanDevice').getOrElse('')
+}
+
+tasks.named('run', JavaExec) { launch ->
+    description = 'Launch MegaMek with Vulkan by default. Use -Popengl for OpenGL.'
+    if (providers.gradleProperty('opengl').isPresent()) {
+        mainClass = 'megamek.MegaMek'
+    } else {
+        useVulkanClient(launch)
+    }
+}
+
+tasks.register('vulkanClient', JavaExec) { launch ->
     group = 'application'
-    description = 'Launch MegaMek with the experimental Vulkan game board on Windows and Linux.'
+    description = 'Launch MegaMek with the Vulkan game board.'
     dependsOn 'stageDataFiles'
-    classpath = files(clientJar)
-    mainClass = clientMain
     jvmArgs project.ext.mmJvmOptions
-    systemProperty 'org.lwjgl.system.stackSize', 256
-    systemProperty 'megamek.vulkan.device', providers.gradleProperty('vulkanDevice').getOrElse('')
+    useVulkanClient(launch)
 }
 
 tasks.register('vulkanPreview', JavaExec) {

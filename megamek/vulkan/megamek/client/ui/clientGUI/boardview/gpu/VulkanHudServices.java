@@ -13,6 +13,7 @@ import com.badlogic.gdx.Application;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Graphics;
 import com.badlogic.gdx.Input;
+import com.badlogic.gdx.InputProcessor;
 import com.badlogic.gdx.LifecycleListener;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Files;
 import com.badlogic.gdx.graphics.Cursor.SystemCursor;
@@ -41,6 +42,9 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
     final GpuFrameRate frameRate = new GpuFrameRate();
     private long frame;
     private float delta;
+    private InputProcessor processor;
+    int foregroundFps;
+    boolean exiting;
 
     VulkanHudServices(VulkanWindow window, VulkanTarget target, GL20 textures) {
         this.window = window;
@@ -83,12 +87,14 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
         if (code == Input.Keys.UNKNOWN) { return; }
         if (action == GLFW_RELEASE) {
             keys.clear(code);
-            battle.key(code, false, awtModifiers);
+            if (battle != null) { battle.key(code, false, awtModifiers); }
+            else if (processor != null) { processor.keyUp(code); }
             return;
         }
         if (action == GLFW_PRESS) {
             keys.set(code);
-            battle.key(code, true, awtModifiers);
+            if (battle != null) { battle.key(code, true, awtModifiers); }
+            else if (processor != null) { processor.keyDown(code); }
         } else if (action != GLFW_REPEAT || !keys.get(code)) {
             return;
         }
@@ -100,7 +106,10 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
             case Input.Keys.ENTER, Input.Keys.NUMPAD_ENTER -> '\n';
             default -> 0;
         };
-        if (typed != 0) { battle.ui.keyTyped(typed); }
+        if (typed != 0) {
+            if (battle != null) { battle.ui.keyTyped(typed); }
+            else if (processor != null) { processor.keyTyped(typed); }
+        }
     }
 
     /** DefaultLwjgl3Input's key map without its OpenGL window and callback installation. */
@@ -192,10 +201,21 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
                     System.getLogger((String) args[0]).log(System.Logger.Level.INFO, (String) args[1],
                           args.length > 2 ? (Throwable) args[2] : null);
                     return null;
-                case "exit": glfwSetWindowShouldClose(window.handle(), true); return null;
+                case "exit":
+                    if (GpuHost.desktop != null) { exiting = true; }
+                    else { glfwSetWindowShouldClose(window.handle(), true); }
+                    return null;
+                case "setInputProcessor": processor = (InputProcessor) args[0]; return null;
+                case "getInputProcessor": return processor;
+                case "setForegroundFPS": foregroundFps = (int) args[0]; return null;
+                case "setWindowedMode":
+                    if (window == null) { return false; }
+                    window.resize((int) args[0], (int) args[1]);
+                    return true;
                 case "getWidth", "getBackBufferWidth": return metrics.pixelWidth();
                 case "getHeight", "getBackBufferHeight": return metrics.pixelHeight();
-                case "getBackBufferScale", "getDensity": return 1f;
+                case "getBackBufferScale": return 1f;
+                case "getDensity": return metrics.contentScale();
                 case "getFrameId": return frame;
                 case "getDeltaTime", "getRawDeltaTime": return delta;
                 case "getFramesPerSecond": return frameRate.fps();

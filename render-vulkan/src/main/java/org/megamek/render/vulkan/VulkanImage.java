@@ -151,6 +151,27 @@ final class VulkanImage implements AutoCloseable {
 
     /** Replace a sampled 2D texture from staging and generate any lower mip levels. */
     void copy(MemoryStack stack, VkCommandBuffer cmd, long staging, int stagingOffset) {
+        var barrier = beginCopy(stack, cmd);
+        var copy = VkBufferImageCopy.calloc(1, stack).bufferOffset(stagingOffset);
+        copy.imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+        copy.imageExtent().set(width, height, 1);
+        vkCmdCopyBufferToImage(cmd, staging, handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, copy);
+        mipmaps(stack, cmd, barrier);
+    }
+
+    /** A rendered view can populate a sprite directly on the graphics queue. */
+    void copy(MemoryStack stack, VkCommandBuffer cmd, VulkanTarget source) {
+        var barrier = beginCopy(stack, cmd);
+        var copy = VkImageCopy.calloc(1, stack);
+        copy.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+        copy.dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+        copy.extent().set(width, height, 1);
+        vkCmdCopyImage(cmd, source.colorImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, handle,
+              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, copy);
+        mipmaps(stack, cmd, barrier);
+    }
+
+    private VkImageMemoryBarrier.Buffer beginCopy(MemoryStack stack, VkCommandBuffer cmd) {
         var barrier = VkImageMemoryBarrier.calloc(1, stack).sType$Default().image(handle)
               .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
               .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED).newLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
@@ -164,13 +185,8 @@ final class VulkanImage implements AutoCloseable {
             barrier.srcAccessMask(VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);
         }
         vkCmdPipelineBarrier(cmd, source, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, null, null, barrier);
-        var copy = VkBufferImageCopy.calloc(1, stack).bufferOffset(stagingOffset);
-        copy.imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
-        copy.imageExtent().set(width, height, 1);
-        vkCmdCopyBufferToImage(cmd, staging, handle,
-              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, copy);
-        mipmaps(stack, cmd, barrier);
         uploaded = true;
+        return barrier;
     }
 
     /** The base level is ready and the entire image is in transfer destination layout. */

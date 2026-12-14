@@ -2245,7 +2245,7 @@ final class GpuAssets implements Disposable {
     }
 
     /** A themed water's pixel at {@code at}: the plain water's linear luminance in its {@link BoardLiquid.Tone}. */
-    private static void tone(float[] pixels, int at, BoardLiquid.Tone tone) {
+    static void tone(float[] pixels, int at, BoardLiquid.Tone tone) {
         float luminance = .2126f * pixels[at] + .7152f * pixels[at + 1] + .0722f * pixels[at + 2];
         pixels[at] = Math.min(1, luminance * tone.red());
         pixels[at + 1] = Math.min(1, luminance * tone.green());

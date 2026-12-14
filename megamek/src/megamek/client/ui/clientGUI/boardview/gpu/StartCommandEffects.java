@@ -20,7 +20,7 @@ import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.utils.Disposable;
 
@@ -497,7 +497,7 @@ final class StartCommandEffects implements Disposable {
     }
 
     /** Draws the art booting up as a hologram, {@code progress} of the way through the reveal. */
-    void drawHologram(SpriteBatch batch, Texture backdrop, double progress, float time) {
+    void drawHologram(Batch batch, Texture backdrop, double progress, float time) {
         batch.setShader(hologram);
         batch.begin();
         hologram.setUniformf("u_progress", (float) Math.max(0, Math.min(1, progress)));
@@ -863,7 +863,7 @@ final class StartCommandEffects implements Disposable {
      * Draws the light shafts and the live screens over the art at {@code strength} (0 to 1), {@code time} seconds into
      * their motion; a still time holds them still.
      */
-    void drawAmbience(SpriteBatch batch, float time, float strength, float scale) {
+    void drawAmbience(Batch batch, float time, float strength, float scale) {
         if (mask == null || strength <= 0) {
             return;
         }

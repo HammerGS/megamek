@@ -58,7 +58,6 @@ import megamek.client.lobby.UnitDamageForm;
 import megamek.client.ui.Messages;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.clientGUI.AbstractClientGUI;
-import megamek.client.ui.clientGUI.BoardGraphics;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.SBFClientGUI;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
@@ -201,7 +200,7 @@ public final class GpuBoardWindow {
     private static final AtomicBoolean BOT_README_DUE = new AtomicBoolean();
     /** Volatile so that {@link #ask} and {@link #dialogPendingFor} read it without the class monitor. */
     private static volatile GpuBoardWindow active;
-    /** Installed only by the optional game launcher, before creating clients. */
+    /** Installed by the Vulkan launcher for every board window, including editors and previews. */
     static Consumer<GpuBoardWindow> gameRenderer;
     /**
      * The Swing windows the user kept over the battle window (rebuild plan R9, closed by Z1). The last, Client Settings
@@ -218,7 +217,7 @@ public final class GpuBoardWindow {
     private final Supplier<JComponent> panel;
     private final Timer startupTimer;
     private CompletableFuture<?> plantsAhead;
-    private Runnable standalone;
+    private final Runnable standalone;
     private final CompletableFuture<BoardSource> opening;
     private volatile GpuBoardHud gameHud;
     private Consumer<KeyCommandBind> gameCamera;
@@ -328,8 +327,7 @@ public final class GpuBoardWindow {
         this.mapGame = mapGame;
         preview = previewOwner != null && editor == null;
         var renderer = gameRenderer;
-        standalone = renderer != null && (preview || gui instanceof ClientGUI && mapGame == null)
-              ? () -> renderer.accept(this) : null;
+        standalone = renderer == null ? null : () -> renderer.accept(this);
         opening = standalone == null ? null : new CompletableFuture<>();
         initialView = view;
         this.panel = panel;
@@ -766,18 +764,10 @@ public final class GpuBoardWindow {
     }
 
     boolean preview() { return preview; }
+    boolean map() { return mapGame != null; }
     String loadingMessage() { return loadingMessage; }
     String title() { return scene.title(); }
-    boolean gameRequested() {
-        if (closing || !GpuHost.isShowing(scene)) { return false; }
-        // Classic columns and the tiled print pass still need the regular listener. Keep the same preview source.
-        if (preview && source instanceof GpuMapSource map
-              && (map.printPending() || map.uiPreferences().graphics() == BoardGraphics.CLASSIC)) {
-            standalone = null;
-            return false;
-        }
-        return true;
-    }
+    boolean gameRequested() { return !closing && GpuHost.isShowing(scene); }
     void closeRequested() { if (!fileDialogOpen) { scene.closeRequested(); } }
     boolean inputBlocked() { return modalOpen || fileDialogOpen; }
 

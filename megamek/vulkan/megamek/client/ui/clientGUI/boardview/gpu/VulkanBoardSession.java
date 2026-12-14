@@ -29,10 +29,18 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
 
     static void run(String filter, VulkanWindow window, VulkanTarget.Mode mode, BoardCamera camera,
           Prepare prepare, boolean wireframe, boolean offsets, UnitDisplayMode gameplay, Frames frames) throws IOException {
-        int width = (int) camera.camera.viewportWidth, height = (int) camera.camera.viewportHeight;
         try (var gpu = window == null ? VulkanDevice.open(filter) : window.openDevice(filter);
-              var cache = new VulkanPipelineCache(gpu, Path.of("cache"));
-              var commands = new VulkanCommands(gpu);
+              var cache = new VulkanPipelineCache(gpu, Path.of("cache"))) {
+            run(gpu, cache, window, mode, camera, prepare, wireframe, offsets, gameplay, frames);
+            System.out.printf("Vulkan pipeline cache loaded %s saved %s%n", cache.loaded(), cache.save());
+        }
+    }
+
+    static void run(VulkanDevice gpu, VulkanPipelineCache cache, VulkanWindow window, VulkanTarget.Mode mode,
+          BoardCamera camera, Prepare prepare, boolean wireframe, boolean offsets, UnitDisplayMode gameplay,
+          Frames frames) throws IOException {
+        int width = (int) camera.camera.viewportWidth, height = (int) camera.camera.viewportHeight;
+        try (var commands = new VulkanCommands(gpu);
               var target = new VulkanTarget(gpu, width, height, mode);
               var background = new VulkanBackdrop(gpu, cache.handle(), target);
               var smaa = new VulkanSmaa(gpu, cache.handle());
@@ -58,7 +66,6 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                 ui.clear();
                 if (input != null) { input.retireBoard(); }
             }
-            System.out.printf("Vulkan pipeline cache loaded %s saved %s%n", cache.loaded(), cache.save());
         }
     }
 

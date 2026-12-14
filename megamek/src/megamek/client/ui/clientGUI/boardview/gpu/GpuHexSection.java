@@ -77,6 +77,21 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
     private BoardEditorSession.Snapshot snapshot, laidOut;
     private long generation;
     private List<GpuTerrain.EditorObject> objects = List.of();
+    record Installed(BoardScene scene, TerrainSettings settings,
+          java.util.Map<Coords, BoardTacticalGeometry.Surface> surfaces,
+          Function<Coords, List<GpuTerrain.EditorObject>> objects) { }
+    private Installed installed;
+    private final List<Footprint> footprints = new ArrayList<>();
+    private record Footprint(String key, float left, float bottom, float width, float height) { }
+
+    void install(Installed next) {
+        installed = next;
+        stale = true;
+    }
+
+    List<GpuTerrain.EditorObject> placed(Coords at) {
+        return installed == null || at == null ? List.of() : installed.objects().apply(at);
+    }
     private FrameBuffer buffer, sceneBuffer;
     private GpuSceneDisplay display;
     // View-owned scalar copies: the cached image belongs to the last successful lighting draw.
@@ -248,7 +263,14 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
 
     /** The level of the geometry under the pointer: a placed object, a picked structure, or the ground cut. */
     private String geometryKey(float x, float y) {
-        if (x > plotRight() || terrain.get() == null) { return null; }
+        if (x > plotRight()) { return null; }
+        if (terrain.get() == null) {
+            for (var object : footprints.reversed()) {
+                if (x >= object.left && x <= object.left + object.width
+                      && y >= object.bottom && y <= object.bottom + object.height) { return object.key; }
+            }
+            return groundAt(x, y) ? "ground" : null;
+        }
         var hit = terrain.get().editorSectionHit(shown(), camera.getPickRay(x, Gdx.graphics.getHeight() - y, 0, 0, getWidth(), getHeight()));
         if (hit != null) { return hit.object().isEmpty() ? hit.component() : hit.object(); }
         return groundAt(x, y) ? "ground" : null;
@@ -376,7 +398,7 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
             for (var object : objects) {
                 low = Math.min(low, object.bounds().min.z / level); top = Math.max(top, object.bounds().max.z / level);
             }
-            var roof = terrain.get().roofBounds(shown());
+            var roof = terrain.get() == null ? null : terrain.get().roofBounds(shown());
             if (roof != null) { top = Math.max(top, roof.max.z / level); }
             var selected = reveal ? objects.stream().filter(o -> o.id().equals(snapshot.object())).findFirst().orElse(null) : null;
             centreOffset = 0;
@@ -498,14 +520,20 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
 
     @Override public void draw(Batch batch, float parentAlpha) {
         if (getWidth() < 1 || getHeight() < 1) { return; }
-        if (snapshot == null || shown() == null || terrain.get() == null) {
+        if (snapshot == null || shown() == null || terrain.get() == null
+              && (installed == null || !installed.surfaces().containsKey(shown()))) {
             hint.setText(UiKit.text("BoardEditor.section.empty"));
             hint.setBounds(getX(), getY() + getHeight() / 2 - 8, getWidth(), 16); hint.draw(batch, parentAlpha);
             laidOut = null; return;
         }
-        try (TerrainSettings.Scope ignored = TerrainSettings.use(terrain.get().settings())) {
+        try (TerrainSettings.Scope ignored = TerrainSettings.use(installed == null ? terrain.get().settings() : installed.settings())) {
             if (stale || laidOut != snapshot || laidWidth != (int) getWidth() || laidHeight != (int) getHeight()
                   || laidDirection != direction) { layoutView(); }
+            if (installed != null) {
+                if (render) { projectSection(); }
+                drawOverlay(batch, parentAlpha);
+                return;
+            }
             boolean busy = terrain.get().busy();
             boolean lightChanged = lightingChanged();
             if (render || busy || wasBusy || lightChanged) {
@@ -516,6 +544,38 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
             wasBusy = busy;
             drawOverlay(batch, parentAlpha);
         }
+    }
+
+    /** Project the picked geometry once per edit, rotation or resize. The ruler and dragging use these same axes. */
+    private void projectSection() {
+        render = false;
+        footprints.clear();
+        profile = reveal ? List.of() : projectCut(false);
+        solid = reveal ? List.of() : projectCut(true);
+        float level = BoardGeometry.level();
+        for (var object : objects) {
+            if (reveal && !object.id().equals(snapshot.object())) { continue; }
+            var box = object.bounds();
+            float mid = x((box.getCenterX() - BoardGeometry.centerX(shown())) * right.x
+                  + (box.getCenterY() - BoardGeometry.centerY(shown())) * right.y);
+            float half = (Math.abs(right.x) * box.getWidth() + Math.abs(right.y) * box.getHeight()) * .5f * ppl / level;
+            float left = Math.max(RULER, mid - half), edge = Math.min(plotRight(), mid + half);
+            float bottom = Math.max(BOTTOM, y(box.min.z / level)), top = Math.min(getHeight() - TOP, y(box.max.z / level));
+            if (edge > left && top >= bottom) {
+                footprints.add(new Footprint(object.id(), left, bottom, edge - left, Math.max(2, top - bottom)));
+            }
+        }
+    }
+
+    private List<Vector2> projectCut(boolean bed) {
+        var at = shown();
+        var points = GpuTerrain.editorGroundProfile(installed.scene(), installed.surfaces().get(at), at, right.x, right.y, bed);
+        List<Vector2> cut = new ArrayList<>(points.size());
+        for (var point : points) {
+            float offset = (point.x - BoardGeometry.centerX(at)) * right.x + (point.y - BoardGeometry.centerY(at)) * right.y;
+            cut.add(new Vector2(x(offset), y(point.z / BoardGeometry.level())));
+        }
+        return cut;
     }
 
     /** Copy the published uniforms, not Color.equals (which quantizes RGB) or mutable light references. */
@@ -610,7 +670,16 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
         float colour = batch.getPackedColor();
         float left = getX(), bottom = getY(), plotRight = plotRight(), pillLeft = left + getWidth() - PILLS;
         batch.setColor(1, 1, 1, parentAlpha);
-        batch.draw(image, left, bottom, getWidth(), getHeight());
+        if (installed == null) {
+            batch.draw(image, left, bottom, getWidth(), getHeight());
+        } else {
+            ui.fill(batch, BACKDROP, parentAlpha, left, bottom, getWidth(), getHeight());
+            for (var box : footprints) {
+                boolean hot = box.key.equals(highlight) || box.key.equals(snapshot.object());
+                ui.fill(batch, hot ? UiTheme.MINT : UiTheme.MUTED, .6f * parentAlpha,
+                      left + box.left, bottom + box.bottom, box.width, box.height);
+            }
+        }
         // The hint line keeps a plain backdrop; geometry below the plot would run through its text.
         ui.fill(batch, BACKDROP, parentAlpha, left, bottom, getWidth(), BOTTOM);
         // The ground cut: a see-through liquid tinted down to its bed, so what stands in it shows; the solid ground filled

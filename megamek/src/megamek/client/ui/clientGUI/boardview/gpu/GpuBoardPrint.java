@@ -38,7 +38,12 @@ final class GpuBoardPrint implements Disposable {
     static final int HEX_WIDTH_PIXELS = 300;
     static final int PIXELS_PER_HEX = 260;
     static final int DPI = 200;
-    private static final int TILE_SIZE = 1024;
+    static final int TILE_SIZE = 1024;
+
+    /** A full, top-down RGBA tile. The last row and column are cropped by the encoder. */
+    interface Tiles {
+        ByteBuffer render() throws IOException;
+    }
 
     /** Captured on the EDT. Only the render thread consumes the scene; callbacks marshal their own results. */
     record Request(BoardScene scene, Path target, Runnable completed, Consumer<Exception> failed) { }
@@ -71,9 +76,25 @@ final class GpuBoardPrint implements Disposable {
     private BufferedImage band, finishedBand;
     private int printWidth, printHeight;
     private int x, y, tiles;
-    private Progress progress = new Progress(Messages.getString("GpuBoard.print.preparing"), 0);
+    private volatile Progress progress = new Progress(Messages.getString("GpuBoard.print.preparing"), 0);
     private float zoomX, zoomY;
-    private boolean finished, cancelled;
+    private volatile boolean finished, cancelled;
+
+    GpuBoardPrint(Request request, BoardAtmosphere.Settings conditions) {
+        this(request, null, null, null, conditions, null, null);
+    }
+
+    BoardCamera camera() { return camera; }
+    BoardAtmosphere.Settings lighting() { return lighting; }
+    boolean finished() { return finished; }
+    boolean cancelled() { return cancelled; }
+
+    void fail(Exception error) {
+        if (finished) { return; }
+        finished = true;
+        dispose();
+        request.failed().accept(error);
+    }
 
     GpuBoardPrint(Request request, GpuTerrain lender, BitmapFont font, BitmapFont outline,
           BoardAtmosphere.Settings conditions, GpuAtmosphere.Options lightingOptions, ShaderProgram sprites) {
@@ -99,25 +120,31 @@ final class GpuBoardPrint implements Disposable {
      * Never changes the live view's camera or terrain.
      */
     boolean update() {
+        return update(null);
+    }
+
+    boolean update(Tiles renderer) {
         if (finished) { return true; }
         if (cancelled) {
             dispose();
             return true;
         }
         try {
-            if (terrain == null) { initialize(); }
-            terrain.refine(camera.camera);
-            if (terrain.busy() || !terrain.ready(request.scene())) {
-                int built = terrain.buildProgress();
-                progress = new Progress(Messages.getString("GpuBoard.print.preparing"), built < 0 ? 1 : built / 100f);
-                return false;
+            if (jpeg == null) { initialize(renderer); }
+            if (renderer == null) {
+                terrain.refine(camera.camera);
+                if (terrain.busy() || !terrain.ready(request.scene())) {
+                    int built = terrain.buildProgress();
+                    progress = new Progress(Messages.getString("GpuBoard.print.preparing"), built < 0 ? 1 : built / 100f);
+                    return false;
+                }
+                // Its volume is searched on a worker; the first tile waits for it.
+                skyVisibility.update(terrain.environment(), request.scene(), 1);
+                if (!skyVisibility.current()) { return false; }
             }
-            // Its volume is searched on a worker; the first tile waits for it.
-            skyVisibility.update(terrain.environment(), request.scene(), 1);
-            if (!skyVisibility.current()) { return false; }
             if (finishedBand != null) {
                 if (encoding != null) {
-                    if (!encoding.isDone()) { return false; }
+                    if (renderer == null && !encoding.isDone()) { return false; }
                     encoded();
                 }
                 BufferedImage rows = finishedBand;
@@ -126,34 +153,34 @@ final class GpuBoardPrint implements Disposable {
                 finishedBand = null;
             }
             if (y < printHeight) {
-                try (TerrainSettings.Scope ignored = TerrainSettings.use(terrain.settings())) {
-                    renderTile();
-                }
+                if (renderer == null) {
+                    try (TerrainSettings.Scope ignored = TerrainSettings.use(terrain.settings())) { renderTile(null); }
+                } else { renderTile(renderer); }
                 int total = ((printWidth + TILE_SIZE - 1) / TILE_SIZE) * ((printHeight + TILE_SIZE - 1) / TILE_SIZE);
                 progress = new Progress(Messages.getString("GpuBoard.print.rendering"), tiles / (float) total);
                 return false;
             }
             progress = new Progress(Messages.getString("GpuBoard.print.writing"), 1);
-            if (!encoding.isDone()) { return false; }
+            if (renderer == null && !encoding.isDone()) { return false; }
             encoded();
             jpeg.close();
             finished = true;
             dispose();
             request.completed().run();
         } catch (IOException | RuntimeException failure) {
-            finished = true;
-            dispose();
-            request.failed().accept(failure);
+            fail(failure);
         } finally {
-            FrameBuffer.unbind();
-            Gdx.gl.glViewport(0, 0, Gdx.graphics.getBackBufferWidth(), Gdx.graphics.getBackBufferHeight());
-            Gdx.gl.glDepthMask(true);
-            Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
+            if (renderer == null) {
+                FrameBuffer.unbind();
+                Gdx.gl.glViewport(0, 0, Gdx.graphics.getBackBufferWidth(), Gdx.graphics.getBackBufferHeight());
+                Gdx.gl.glDepthMask(true);
+                Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
+            }
         }
         return true;
     }
 
-    private void initialize() {
+    private void initialize(Tiles renderer) {
         BoardScene scene = request.scene();
         long width = ((long) scene.width() * 3 + 1) * HEX_WIDTH_PIXELS / 4;
         long height = ((long) scene.height() * 2 + 1) * PIXELS_PER_HEX / 2;
@@ -173,6 +200,7 @@ final class GpuBoardPrint implements Disposable {
             thread.setDaemon(true);
             return thread;
         });
+        if (renderer != null) { return; }
         terrain = new GpuTerrain(lender);
         // The live view's 3D Graphics (it is ready, so they are installed); a print keeps the fluff of the 3D view.
         terrain.setColumns(lender.columns());
@@ -213,7 +241,7 @@ final class GpuBoardPrint implements Disposable {
         view.update();
     }
 
-    private void renderTile() {
+    private void renderTile(Tiles renderer) throws IOException {
         // Use the completed build's geometry even if tuning was changed while that build was pending.
         zoomX = BoardGeometry.width() / HEX_WIDTH_PIXELS;
         zoomY = BoardGeometry.height() / PIXELS_PER_HEX;
@@ -227,6 +255,51 @@ final class GpuBoardPrint implements Disposable {
                       2L * printWidth * TILE_SIZE * 3 >> 20), failure);
             }
         }
+        if (renderer == null) {
+            if (!drawTile(width, height)) { return; }
+        } else {
+            camera(TILE_SIZE, TILE_SIZE, x, y);
+            copy(renderer.render(), width, height, TILE_SIZE, false);
+        }
+        x += width;
+        tiles++;
+        if (x == printWidth) {
+            if (renderer != null) { drawGrid(); }
+            x = 0;
+            y += height;
+            finishedBand = band;
+            band = null;
+        }
+    }
+
+    /** Draw a single continuous grid across the whole strip, including hexes split between render targets. */
+    private void drawGrid() {
+        float shade = BoardGeometry.tuning().gridShade();
+        if (shade >= 1) { return; }
+        int w = HEX_WIDTH_PIXELS, h = PIXELS_PER_HEX;
+        var cell = new java.awt.Polygon(new int[] { 0, w / 4, 3 * w / 4, w, 3 * w / 4, w / 4 },
+              new int[] { h / 2, 0, 0, h / 2, h, h }, 6);
+        var paint = band.createGraphics();
+        try {
+            paint.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+            // Neighbours stroke each inner edge twice.
+            paint.setColor(new java.awt.Color(0f, 0f, 0f, 1 - (float) Math.sqrt(shade)));
+            paint.setStroke(new java.awt.BasicStroke(1.5f));
+            for (int col = 0; col < request.scene().width(); col++) {
+                int left = col * 3 * w / 4, offset = (col & 1) * h / 2;
+                int first = Math.max(0, (y - offset) / h - 1);
+                for (int row = first; row < request.scene().height(); row++) {
+                    int top = offset + row * h - y;
+                    if (top > band.getHeight()) { break; }
+                    paint.translate(left, top);
+                    paint.draw(cell);
+                    paint.translate(-left, -top);
+                }
+            }
+        } finally { paint.dispose(); }
+    }
+
+    private boolean drawTile(int width, int height) {
         if (target == null || target.getWidth() != width || target.getHeight() != height) {
             if (target != null) { target.dispose(); }
             target = GpuAtmosphere.buffer(width, height, true);
@@ -244,7 +317,7 @@ final class GpuBoardPrint implements Disposable {
         terrain.render(camera.camera);
         terrain.renderTransparent(camera.camera);
         atmosphere.end(camera.camera, terrain, scene, 0, null, false, target);
-        if (GpuShaderProvider.unlinkedDraws() != skipped) { return; }
+        if (GpuShaderProvider.unlinkedDraws() != skipped) { return false; }
         target.begin();
         try {
             grid.render(camera, scene, terrain.columns(), false, GpuBattleStatus.Arc.NONE);
@@ -252,31 +325,26 @@ final class GpuBoardPrint implements Disposable {
             text.render(batch, camera, atmosphere.depthTexture(), 0);
             Pixmap pixels = Pixmap.createFromFrameBuffer(0, 0, width, height);
             try {
-                ByteBuffer rgba = pixels.getPixels();
-                byte[] bgr = ((DataBufferByte) band.getRaster().getDataBuffer()).getData();
-                for (int line = 0; line < height; line++) {
-                    // The framebuffer's rows run upward. A JPEG has no alpha: the straight colour lies on white paper.
-                    int from = (height - line - 1) * width * 4, to = (line * printWidth + x) * 3;
-                    for (int col = 0; col < width; col++, from += 4, to += 3) {
-                        int alpha = rgba.get(from + 3) & 0xFF;
-                        bgr[to] = paper(rgba.get(from + 2), alpha);
-                        bgr[to + 1] = paper(rgba.get(from + 1), alpha);
-                        bgr[to + 2] = paper(rgba.get(from), alpha);
-                    }
-                }
+                copy(pixels.getPixels(), width, height, width, true);
             } finally { pixels.dispose(); }
         } finally {
             target.end();
             Gdx.gl.glDepthMask(true);
             Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
         }
-        x += width;
-        tiles++;
-        if (x == printWidth) {
-            x = 0;
-            y += height;
-            finishedBand = band;
-            band = null;
+        return true;
+    }
+
+    private void copy(ByteBuffer rgba, int width, int height, int stride, boolean flip) {
+        byte[] bgr = ((DataBufferByte) band.getRaster().getDataBuffer()).getData();
+        for (int line = 0; line < height; line++) {
+            int from = (flip ? height - line - 1 : line) * stride * 4, to = (line * printWidth + x) * 3;
+            for (int col = 0; col < width; col++, from += 4, to += 3) {
+                int alpha = rgba.get(from + 3) & 0xFF;
+                bgr[to] = paper(rgba.get(from + 2), alpha);
+                bgr[to + 1] = paper(rgba.get(from + 1), alpha);
+                bgr[to + 2] = paper(rgba.get(from), alpha);
+            }
         }
     }
 

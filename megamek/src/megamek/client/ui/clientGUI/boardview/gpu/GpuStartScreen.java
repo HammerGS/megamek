@@ -29,12 +29,10 @@ import com.badlogic.gdx.Application;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input.Keys;
-import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
-import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Actor;
@@ -176,8 +174,9 @@ final class GpuStartScreen extends ApplicationAdapter {
     UiKit kit;
     Stage stage;
     private boolean inputBlocked;
-    private SpriteBatch batch;
-    private ShapeRenderer shapes;
+    private Batch batch;
+    private Texture white;
+    private final float[] reveal = new float[40];
     private float scale = 1;
     private int bw;
     private int bh;
@@ -268,11 +267,11 @@ final class GpuStartScreen extends ApplicationAdapter {
         hud = new GpuHudKit(boardSkin.skin);
         kit = hud.ui;
         kit.presentation(Presentation.GAME);
-        stage = new Stage(new ScreenViewport());
+        stage = GpuHost.stage(false);
         kit.cutTips(stage);
         Gdx.input.setInputProcessor(inputBlocked ? null : stage);
-        batch = new SpriteBatch();
-        shapes = new ShapeRenderer();
+        batch = stage.getBatch();
+        white = boardSkin.skin.get("white", Texture.class);
         File artFile = content.art();
         art = artFile == null ? null : readImage(artFile);
         BufferedImage logoImage = content.logo();
@@ -285,7 +284,7 @@ final class GpuStartScreen extends ApplicationAdapter {
         for (int i = 0; i < (command ? DUST : EMBERS); i++) {
             particles.add(newParticle(true));
         }
-        if (command) {
+        if (command && GpuHost.desktop == null) {
             effects = new StartCommandEffects(mint);
             if (!effects.ready()) {
                 effects.dispose();
@@ -293,7 +292,7 @@ final class GpuStartScreen extends ApplicationAdapter {
             } else {
                 chartStars();
             }
-        } else {
+        } else if (!command) {
             battle = new StartBattleEffects();
             if (!battle.ready()) {
                 battle.dispose();
@@ -478,13 +477,23 @@ final class GpuStartScreen extends ApplicationAdapter {
 
     /** GPU thread: saves the frame just drawn, {@code width} by {@code height} pixels, as a PNG; false when it can't. */
     static boolean saveFrame(File shot, int width, int height) {
+        if (GpuHost.desktop != null) {
+            GpuHost.desktop.capture(shot);
+            return true;
+        }
         Pixmap pixels = Pixmap.createFromFrameBuffer(0, 0, width, height);
         try {
+            return savePixels(shot, width, height, pixels.getPixels(), true);
+        } finally {
+            pixels.dispose();
+        }
+    }
+
+    static boolean savePixels(File shot, int width, int height, ByteBuffer rgba, boolean flip) {
+        try {
             BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
-            ByteBuffer rgba = pixels.getPixels();
             for (int y = 0; y < height; y++) {
-                // The frame buffer's rows run upward
-                int from = (height - y - 1) * width * 4;
+                int from = (flip ? height - y - 1 : y) * width * 4;
                 for (int x = 0; x < width; x++, from += 4) {
                     image.setRGB(x, y, (rgba.get(from) & 0xFF) << 16 | (rgba.get(from + 1) & 0xFF) << 8
                           | rgba.get(from + 2) & 0xFF);
@@ -499,8 +508,6 @@ final class GpuStartScreen extends ApplicationAdapter {
         } catch (IOException failure) {
             LOGGER.error(failure, "Could not save the shot to {}", shot);
             return false;
-        } finally {
-            pixels.dispose();
         }
     }
 
@@ -1122,15 +1129,26 @@ final class GpuStartScreen extends ApplicationAdapter {
                 }
             }
         }
+        // At high desktop scale leave the window controls and the last tool on distinct rows.
+        if (logo != null && y + taken > h - reserved) {
+            float space = Math.max(0, h - reserved - taken - top - 12);
+            float fitted = Math.min(logo.getHeight(), space);
+            float ratio = fitted / logo.getHeight();
+            logo.setBounds(logo.getX() + logo.getWidth() * (1 - ratio), h - top - fitted,
+                  logo.getWidth() * ratio, fitted);
+            logo.setVisible(fitted > 0 && logoIn > 0);
+            y = Math.max(0, Math.min(top + fitted + 12, h - reserved - taken));
+        }
+        float fit = taken > 0 ? Math.clamp((h - reserved - y) / taken, 0, 1) : 1;
         float offscreen = columnWidth + margin + 40;
         for (int i = 0; i < column.size(); i++) {
             Actor item = column.get(i);
-            float itemHeight = heights[i];
+            float itemHeight = heights[i] * fit;
             double p = slide(i);
             float dx = (float) ((1 - p) * offscreen);
-            y += gapAbove(item);
+            y += gapAbove(item) * fit;
             item.setBounds(left + dx, h - y - itemHeight, columnWidth, itemHeight);
-            y += itemHeight + gapBelow(item, i);
+            y += itemHeight + gapBelow(item, i) * fit;
             item.setVisible(p > 0 && itemHeight > 0);
         }
         // Like the logo, the bottom row only slides in with the greeting and stays put between pages
@@ -1448,8 +1466,7 @@ final class GpuStartScreen extends ApplicationAdapter {
         if (boardSkin.uiTheme().settle()) { UiKit.relayout(stage.getRoot()); }
         double t = introTime();
         float dt = Math.min(0.1f, Gdx.graphics.getDeltaTime());
-        Gdx.gl.glClearColor(base.getRed() / 255f, base.getGreen() / 255f, base.getBlue() / 255f, 1);
-        Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_STENCIL_BUFFER_BIT);
+        GpuHost.clear(base.getRed() / 255f, base.getGreen() / 255f, base.getBlue() / 255f);
         if (motion) {
             stepParticles(dt);
         }
@@ -1498,10 +1515,7 @@ final class GpuStartScreen extends ApplicationAdapter {
     }
 
     private void drawScene(double t) {
-        Gdx.gl.glEnable(GL20.GL_BLEND);
-        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
         batch.setProjectionMatrix(pixels);
-        shapes.setProjectionMatrix(pixels);
         if (effects != null && t < StartTimeline.REVEAL_END) {
             effects.drawStarMap(t, starChart);
         }
@@ -1543,40 +1557,32 @@ final class GpuStartScreen extends ApplicationAdapter {
             boolean masked = t < re;
             if (masked) {
                 double rp = StartTimeline.revealProgress(t);
-                Gdx.gl.glEnable(GL20.GL_STENCIL_TEST);
-                Gdx.gl.glStencilFunc(GL20.GL_ALWAYS, 1, 0xFF);
-                Gdx.gl.glStencilOp(GL20.GL_KEEP, GL20.GL_KEEP, GL20.GL_REPLACE);
-                Gdx.gl.glColorMask(false, false, false, false);
-                shapes.begin(ShapeRenderer.ShapeType.Filled);
+                batch.begin();
+                batch.setColor(1, 1, 1, 1);
                 for (Tile tile : tiles) {
                     double pop = StartTimeline.clamp((rp - tile.at) / StartTimeline.HEX_SPAN);
                     if (pop > 0) {
                         fillTile(tile.x, tile.y, tileR * (0.35 + 0.67 * StartTimeline.ease(pop)));
                     }
                 }
-                shapes.end();
-                Gdx.gl.glColorMask(true, true, true, true);
-                Gdx.gl.glStencilFunc(GL20.GL_EQUAL, 1, 0xFF);
-                Gdx.gl.glStencilOp(GL20.GL_KEEP, GL20.GL_KEEP, GL20.GL_KEEP);
-            }
-            drawArt();
-            if (masked) {
-                Gdx.gl.glDisable(GL20.GL_STENCIL_TEST);
+                batch.end();
+            } else {
+                drawArt();
             }
         }
         if (t >= rs - 0.3 && t < re + 0.5) {
             double rpRaw = (t - rs) / (re - rs);
-            shapes.begin(ShapeRenderer.ShapeType.Filled);
+            batch.begin();
             for (Tile tile : tiles) {
                 double since = rpRaw - tile.at;
                 float a = since < 0 ? (float) (0.22 * StartTimeline.clamp(1 + since / 0.12))
                       : (float) (0.85 * (1 - StartTimeline.clamp((since - StartTimeline.HEX_SPAN) / 0.25)));
                 if (a > 0.01f) {
-                    shapes.setColor(rgba(mint, a));
+                    batch.setColor(rgba(mint, a));
                     outlineTile(tile.x, tile.y, tileR - 1, 1.5f * scale);
                 }
             }
-            shapes.end();
+            batch.end();
         }
     }
 
@@ -1604,22 +1610,20 @@ final class GpuStartScreen extends ApplicationAdapter {
             batch.draw(new TextureRegion(line2.texture(), 0, 0, line2.widths()[n2], line2.texture().getHeight()), x, y,
                   line2.widths()[n2], line2.texture().getHeight());
         }
-        batch.end();
-        shapes.begin(ShapeRenderer.ShapeType.Filled);
         if (t < StartTimeline.REVEAL_START) {
             boolean typing = n2 < line2.widths().length - 1;
             if ((typing || ((int) (t * 3)) % 2 == 0) && t > ts + 0.5) {
                 float cursorX = x + line2.widths()[n2] + 6 * scale;
                 float cursorWidth = Math.max(10 * scale, line2.charWidth() / 2f);
                 float cursorHeight = line2.ascent() - 6 * scale;
-                shapes.setColor(rgba(mint, 1));
-                shapes.rect(cursorX, bh - baseline2, cursorWidth, cursorHeight);
+                batch.setColor(rgba(mint, 1));
+                batch.draw(white, cursorX, bh - baseline2, cursorWidth, cursorHeight);
             }
         }
         double rule = StartTimeline.ease((t - ts - 0.4) / 1.2);
-        shapes.setColor(rgba(muted, 0.6f));
-        shapes.rect(x, bh - baseline2 - 18 * scale - scale, (float) (lineWidth * rule), scale);
-        shapes.end();
+        batch.setColor(rgba(muted, 0.6f));
+        batch.draw(white, x, bh - baseline2 - 18 * scale - scale, (float) (lineWidth * rule), scale);
+        batch.end();
     }
 
     /** The embers rising from a battle, or the dust drifting in a command post's light. */
@@ -1627,20 +1631,20 @@ final class GpuStartScreen extends ApplicationAdapter {
         if (!motion) {
             return;
         }
-        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        batch.begin();
         for (float[] p : particles) {
             float life = p[4] / p[5];
             if (command) {
                 float a = Math.min(1, Math.min(life * 2, (1 - life) * 2)) * 0.4f;
-                shapes.setColor(1f, 0.93f, 0.8f, Math.max(0, a));
+                batch.setColor(1f, 0.93f, 0.8f, Math.max(0, a));
             } else {
                 float a = Math.min(1, Math.min(life * 3, (1 - life) * 4)) * 0.8f;
-                shapes.setColor(1f, (150 + life * 80) / 255f, 60 / 255f, Math.max(0, a));
+                batch.setColor(1f, (150 + life * 80) / 255f, 60 / 255f, Math.max(0, a));
             }
             float size = p[6] * scale;
-            shapes.circle(p[0] * bw + size / 2, bh - (p[1] * bh + size / 2), size / 2, 8);
+            batch.draw(white, p[0] * bw, bh - (p[1] * bh + size), size, size);
         }
-        shapes.end();
+        batch.end();
     }
 
     private void stepParticles(float dt) {
@@ -1680,12 +1684,25 @@ final class GpuStartScreen extends ApplicationAdapter {
         float x = (float) (cx * scale);
         float y = (float) (bh - cy * scale);
         float rr = (float) (r * scale);
-        for (int i = 0; i < 6; i++) {
-            double a0 = Math.PI / 3 * i;
-            double a1 = Math.PI / 3 * (i + 1);
-            shapes.triangle(x, y, x + rr * (float) Math.cos(a0), y - rr * (float) Math.sin(a0),
-                  x + rr * (float) Math.cos(a1), y - rr * (float) Math.sin(a1));
-        }
+        // Both halves sample the same full-screen art. No stencil attachment or additional render pass.
+        float h = rr * .8660254f;
+        corner(0, x - rr, y);
+        corner(5, x - rr * .5f, y + h);
+        corner(10, x + rr * .5f, y + h);
+        corner(15, x + rr, y);
+        corner(20, x - rr * .5f, y - h);
+        corner(25, x - rr, y);
+        corner(30, x + rr, y);
+        corner(35, x + rr * .5f, y - h);
+        batch.draw(backdrop, reveal, 0, reveal.length);
+    }
+
+    private void corner(int at, float x, float y) {
+        reveal[at] = x;
+        reveal[at + 1] = y;
+        reveal[at + 2] = batch.getPackedColor();
+        reveal[at + 3] = x / bw;
+        reveal[at + 4] = 1 - y / bh;
     }
 
     private void outlineTile(double cx, double cy, double r, float width) {
@@ -1694,9 +1711,8 @@ final class GpuStartScreen extends ApplicationAdapter {
         float rr = (float) (r * scale);
         for (int i = 0; i < 6; i++) {
             double a0 = Math.PI / 3 * i;
-            double a1 = Math.PI / 3 * (i + 1);
-            shapes.rectLine(x + rr * (float) Math.cos(a0), y - rr * (float) Math.sin(a0),
-                  x + rr * (float) Math.cos(a1), y - rr * (float) Math.sin(a1), width);
+            batch.draw(white, x + rr * (float) Math.cos(a0), y - rr * (float) Math.sin(a0) - width / 2,
+                  0, width / 2, rr, width, 1, 1, -120 - i * 60, 0, 0, 1, 1, false, false);
         }
     }
 
@@ -1716,7 +1732,7 @@ final class GpuStartScreen extends ApplicationAdapter {
         if (dialogs != null) {
             dialogs.dispose();
         }
-        for (Object disposable : new Object[] { stage, batch, shapes, backdrop, logoTexture, effects, battle }) {
+        for (Object disposable : new Object[] { stage, backdrop, logoTexture, effects, battle }) {
             if (disposable instanceof com.badlogic.gdx.utils.Disposable resource) {
                 resource.dispose();
             }

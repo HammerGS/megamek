@@ -378,6 +378,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         final VulkanProps.Planting planting;
         final BoardPlanting roots;
         final TerrainLod lod;
+        final boolean classic;
         private final boolean playing;
         private final BoardAtmosphere.Settings atmosphere;
         private final TerrainSettings settings;
@@ -394,6 +395,12 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
         Load(BoardScene scene, BoardCamera camera, BoardAtmosphere.Settings atmosphere, GpuBoardState state,
               boolean reviewing, BoardSwitches switches) {
+            this(scene, camera, atmosphere, state, reviewing, switches, false);
+        }
+
+        Load(BoardScene scene, BoardCamera camera, BoardAtmosphere.Settings atmosphere, GpuBoardState state,
+              boolean reviewing, BoardSwitches switches, boolean classic) {
+            this.classic = classic;
             settings = TerrainSettings.capture(switches);
             // Replay can consult the current planting, but cannot remove anything from the live board.
             playing = state != null || !scene.units().isEmpty();
@@ -427,7 +434,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         load.progress.task.begin("currents", 1);
         float floor = BoardGeometry.floor(scene);
         var snapshot = cache == null ? null : new Snapshot(builder, load, floor);
-        var candidates = snapshot == null ? Map.<Coords, Section>of() : snapshot.candidates(cache.last);
+        var classic = load.classic ? new VulkanClassic(scene) : null;
+        var candidates = snapshot == null || load.classic ? Map.<Coords, Section>of() : snapshot.candidates(cache.last);
         var props = new VulkanProps(builder, candidates.isEmpty() ? Map.of() : cache.last.plants);
         if (snapshot != null) { builder.geometry = snapshot.geometry; }
         var previousGeometry = candidates.isEmpty() ? null : cache.last.geometry;
@@ -452,17 +460,20 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             var packing = load.progress.packing();
             packing.begin("meshes", 5);
             var roadRuns = roads.queueMasks(prepared, workers);
-            if (snapshot != null && snapshot.bytes < Snapshot.LIMIT && builder.cacheable(prepared, owners)) {
+            if (!load.classic && snapshot != null && snapshot.bytes < Snapshot.LIMIT && builder.cacheable(prepared, owners)) {
                 builder.capture = builder.new Capture();
             }
             int first = builder.indices.size;
-            VulkanGround.emit(scene, prepared, owners, builder, load.planting);
+            if (classic == null) { VulkanGround.emit(scene, prepared, owners, builder, load.planting); }
+            else { classic.emit(scene, prepared, owners, builder); }
             if (snapshot != null) {
                 builder.endHex();
                 builder.endSection(previousGeometry);
             }
-            if (builder.capture == null) { builder.reeds.collect(scene, prepared, owners); }
-            else { builder.capture.reedSection = builder.reeds.capture(scene, prepared, owners); }
+            if (classic == null) {
+                if (builder.capture == null) { builder.reeds.collect(scene, prepared, owners); }
+                else { builder.capture.reedSection = builder.reeds.capture(scene, prepared, owners); }
+            }
             packing.advance();
             if (!props.collect(scene, prepared, owners, load.planting)) { builder.capture = null; }
             packing.advance();
@@ -528,8 +539,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                         }
                     }
                     var section = load.progress.start();
-                    var next = workers.submit(() -> settings.call(() -> GpuTerrain.preparePersistent(scene, column, row,
-                          floor, load.lod, currents, settings, paint, load::check, section, masks, load.roots)));
+                    var next = workers.submit(() -> settings.call(() -> load.classic
+                          ? GpuTerrain.prepareColumns(scene, column, row, floor, currents, java.util.Set.of(),
+                                Map.of(), paint, load::check, section)
+                          : GpuTerrain.preparePersistent(scene, column, row, floor, load.lod, currents, settings,
+                                paint, load::check, section, masks, load.roots)));
                     if (previous != null) { emit.accept(previous.join(), workers); }
                     previous = next;
                 }
@@ -628,6 +642,31 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         point(a, na, layer, surface, family, sa);
         point(b, nb, layer, surface, family, sb);
         point(c, nc, layer, surface, family, sc);
+    }
+
+    void classic(Coords at, VulkanClassic.Region art, BoardSurface.Face triangle) {
+        beginHex(at);
+        if (!prepareFace(triangle.a(), triangle.b(), triangle.c())) { return; }
+        var layer = surfaces.computeIfAbsent(art.material().id(), id -> new Surface(art.material(), 1, surfaces.size()));
+        classicPoint(at, art, triangle.a(), layer);
+        classicPoint(at, art, triangle.b(), layer);
+        classicPoint(at, art, triangle.c(), layer);
+    }
+
+    private void classicPoint(Coords at, VulkanClassic.Region art, Vector3 p, Surface layer) {
+        float u = (p.x - BoardGeometry.centerX(at)) / BoardGeometry.width();
+        float v = (BoardGeometry.centerY(at) - p.y) / BoardGeometry.height();
+        vertices.add(p.x, p.y, p.z);
+        vertices.add(face.x, face.y, face.z);
+        vertices.add(art.u() + VulkanClassic.Region.SCALE * u, art.v() + VulkanClassic.Region.SCALE * v);
+        if (art.duration() > 0) {
+            vertices.add(VulkanClassic.Region.FRAMES, 1 / art.duration(), VulkanClassic.Region.STEP, VulkanClassic.Region.COLUMNS);
+            vertices.add(.5f, -11, 0, layer.index());
+        } else {
+            vertices.add(1, 1, 1, 1);
+            vertices.add(layer.material().roughness(), 0, 0, layer.index());
+        }
+        weld(p);
     }
 
     private boolean prepareFace(Vector3 a, Vector3 b, Vector3 c) {

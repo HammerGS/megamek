@@ -447,7 +447,7 @@ final class GpuMapSource implements BoardSource {
         }).toList());
     }
 
-    /** EDT entry point; completion and failure return to that same owner after the GL thread has written the file. */
+    /** Completion and failure return to the EDT after the renderer has written the file. */
     void requestPrint(Path target, Runnable completed, Consumer<Exception> failed) {
         if (!SwingUtilities.isEventDispatchThread()) { throw new IllegalStateException("Map capture belongs to the EDT"); }
         if (closed || printing) { return; }
@@ -466,9 +466,6 @@ final class GpuMapSource implements BoardSource {
             refresh();
         }
     }
-
-    // Leave the request queued until the renderer that can produce the whole-board JPEG takes it.
-    boolean printPending() { return printRequest.get() != null; }
 
     @Override public GpuBoardPrint.Request takePrintRequest() { return printRequest.getAndSet(null); }
 

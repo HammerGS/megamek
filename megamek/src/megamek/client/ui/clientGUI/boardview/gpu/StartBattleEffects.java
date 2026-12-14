@@ -19,7 +19,7 @@ import java.util.List;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.utils.Disposable;
 
@@ -173,8 +173,10 @@ final class StartBattleEffects implements Disposable {
 
     private ShaderProgram glow;
     private ShaderProgram haze;
+    private final boolean sprites = GpuHost.desktop != null;
     private Texture mask;
     private Texture blasts;
+    private Texture streak;
     private List<Beam> beams = List.of();
     private final float[] beamEnds = new float[MAX_BEAMS * 4];
     private final float[] beamColours = new float[MAX_BEAMS * 4];
@@ -182,13 +184,14 @@ final class StartBattleEffects implements Disposable {
     private int bh;
 
     StartBattleEffects() {
+        if (sprites) { return; }
         glow = compile(BATCH_VERTEX, GLOW_FRAGMENT);
         haze = compile(BATCH_VERTEX, HAZE_FRAGMENT);
     }
 
     /** Whether the effects can draw; when not, the screen shows the art plainly. */
     boolean ready() {
-        return glow != null && haze != null;
+        return sprites || glow != null && haze != null;
     }
 
     /** After the window's size changes. */
@@ -246,6 +249,11 @@ final class StartBattleEffects implements Disposable {
         for (int i = 0; i < rgb.length; i++) {
             float phase = fires[i] == 0 ? 0 : 0.05f + 0.95f * StartCommandEffects.screenPhase(fires[i]);
             float shade = luminance(shading.getRGB(i % width, i / width));
+            if (sprites) {
+                packed[i] = (byteOf(halo[i] * shade) << 24) | 0xFFA13B;
+                blastPacked[i] = (byteOf(heat[i] * cores[i] * shade * .65f) << 24) | 0xFFF8CF;
+                continue;
+            }
             packed[i] = 0xFF000000 | (byteOf(halo[i] * 1.8f) << 16) | (byteOf(heat[i] * 1.5f) << 8) | byteOf(shade);
             blastPacked[i] = 0xFF000000 | (byteOf(cores[i]) << 16) | (byteOf(phase) << 8);
         }
@@ -258,6 +266,17 @@ final class StartBattleEffects implements Disposable {
         }
         mask = GpuStartScreen.texture(image, false);
         blasts = GpuStartScreen.texture(blastImage, false);
+        if (sprites && streak == null) {
+            var highlight = new BufferedImage(64, 16, BufferedImage.TYPE_INT_ARGB);
+            for (int y = 0; y < 16; y++) {
+                for (int x = 0; x < 64; x++) {
+                    double dx = (x - 31.5) / 14, dy = (y - 7.5) / 3;
+                    int alpha = byteOf((float) Math.exp(-dx * dx - dy * dy));
+                    highlight.setRGB(x, y, (alpha << 24) | 0xFFFFFF);
+                }
+            }
+            streak = GpuStartScreen.texture(highlight, false);
+        }
     }
 
     /**
@@ -495,8 +514,12 @@ final class StartBattleEffects implements Disposable {
      * Draws the heat haze over fires and then the light of the fires and beams over the art, at {@code strength} (0
      * to 1), {@code time} seconds into their motion; {@code backdrop} is the art as the screen shows it.
      */
-    void drawAmbience(SpriteBatch batch, Texture backdrop, float time, float strength) {
+    void drawAmbience(Batch batch, Texture backdrop, float time, float strength) {
         if (mask == null || strength <= 0) {
+            return;
+        }
+        if (sprites) {
+            drawSprites(batch, time, strength);
             return;
         }
         mask.bind(1);
@@ -530,9 +553,37 @@ final class StartBattleEffects implements Disposable {
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
     }
 
+    /** Keep the launcher on its UI pipeline. The two fire layers and the moving glints share the artwork analysis. */
+    private void drawSprites(Batch batch, float time, float strength) {
+        batch.begin();
+        float pulse = (float) (.55 + .14 * Math.sin(time * 3.1) + .1 * Math.sin(time * 7.4));
+        batch.setColor(1, 1, 1, strength * pulse);
+        batch.draw(mask, 0, 0, bw, bh);
+        batch.setColor(1, 1, 1, strength * (float) (.3 + .2 * Math.sin(time * 4.9)));
+        batch.draw(blasts, 0, 0, bw, bh);
+        float width = Math.max(1.5f, bw * .0022f);
+        for (int i = 0; i < beams.size(); i++) {
+            float phase = beamColours[i * 4 + 3];
+            float period = 4.5f + 4 * (phase * 5.3f % 1);
+            float age = (time + phase * period) % period;
+            if (age >= .5f) { continue; }
+            Beam beam = beams.get(i);
+            float u = Math.min(1, age * 2.4f);
+            float dx = (beam.endU() - beam.muzzleU()) * bw;
+            float dy = (beam.muzzleV() - beam.endV()) * bh;
+            float x = beam.muzzleU() * bw + dx * u, y = (1 - beam.muzzleV()) * bh + dy * u;
+            var color = beam.colour();
+            batch.setColor(color[0], color[1], color[2], strength * (1 - age * 2));
+            batch.draw(streak, x - width * 12, y - width * 3, width * 12, width * 3,
+                  width * 24, width * 6, 1, 1, (float) Math.toDegrees(Math.atan2(dy, dx)), 0, 0, 64, 16, false, false);
+        }
+        batch.setColor(1, 1, 1, 1);
+        batch.end();
+    }
+
     @Override
     public void dispose() {
-        for (Disposable disposable : new Disposable[] { glow, haze, mask, blasts }) {
+        for (Disposable disposable : new Disposable[] { glow, haze, mask, blasts, streak }) {
             if (disposable != null) {
                 disposable.dispose();
             }
@@ -541,5 +592,6 @@ final class StartBattleEffects implements Disposable {
         haze = null;
         mask = null;
         blasts = null;
+        streak = null;
     }
 }

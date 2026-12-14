@@ -1,0 +1,116 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.concurrent.CompletableFuture;
+
+import com.badlogic.gdx.graphics.g2d.Batch;
+import com.badlogic.gdx.scenes.scene2d.ui.Image;
+import com.badlogic.gdx.scenes.scene2d.utils.BaseDrawable;
+import megamek.client.ui.clientGUI.BoardGraphics;
+import megamek.common.board.Coords;
+import megamek.common.units.Entity;
+import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.vulkan.*;
+
+/** The lobby inspection is a second render target on the desktop device. Only the scene build runs off-thread. */
+final class VulkanLobbyPreview extends BaseDrawable implements LobbyBoardPreview.Inset {
+    private static final int PAGE = -1;
+    final BoardCamera camera;
+    private final VulkanScene.Load load;
+    private CompletableFuture<VulkanScene.Revision> pending;
+    private VulkanBoardSession session;
+    private final VulkanSwapchain chain;
+    private boolean drawn;
+    boolean closed;
+
+    VulkanLobbyPreview(BoardCamera camera, BoardSource.Frame frame, BoardSource.UiPreferences preferences, VulkanSwapchain chain) {
+        // Image invalidates a previously empty layout when the drawable has an intrinsic size.
+        setMinWidth(1);
+        setMinHeight(1);
+        this.camera = camera;
+        this.chain = chain;
+        load = new VulkanScene.Load(frame.scene(), camera, frame.scenarioAtmosphere(), frame.boardState(), false,
+              preferences.display().switches(), preferences.graphics() == BoardGraphics.CLASSIC);
+        pending = CompletableFuture.supplyAsync(load::build);
+    }
+
+    boolean ready() { return pending != null && pending.isDone() && !pending.isCompletedExceptionally() && !closed; }
+
+    VulkanScene.Revision install() {
+        var revision = pending.join();
+        pending = null;
+        return revision;
+    }
+
+    void attach(VulkanBoardSession view) { session = view; }
+
+    @Override
+    public LobbyBoardPreview.Pick pick(int x, int y) {
+        if (session == null) { return null; }
+        var target = session.target();
+        var board = session.board();
+        var hit = board.pick(x, y, target.width(), target.height());
+        if (hit == null) { return null; }
+        var floor = board.boardPoint(x, y, target.width(), target.height());
+        return new LobbyBoardPreview.Pick(hit.coords(), floor == null ? Float.NaN : floor.z);
+    }
+
+    @Override
+    public boolean update(BoardSource.Frame frame, BoardSource.UiPreferences preferences, float scale, float delta,
+          Coords hovered, float height, GpuLoadingPanel loading, Image image) {
+        if (session == null) {
+            // Report a failed preparation through the lobby's embedded-preview error handler.
+            if (pending != null && pending.isCompletedExceptionally()) { pending.join(); }
+            var progress = load.progress.snapshot();
+            loading.update(progress.percent(), progress.sections(), progress.details());
+            loading.task(progress.task());
+            return false;
+        }
+        var target = session.target();
+        int w = (int) camera.camera.viewportWidth, h = (int) camera.camera.viewportHeight;
+        if (target.width() != w || target.height() != h) {
+            chain.await();
+            session.board().releaseOcclusionTargets();
+            target.resize(w, h);
+        }
+        var board = session.board();
+        board.advance(delta);
+        var overlays = preferences.overlays();
+        try {
+            session.ui().update(board, frame.scene(), overlays.hexTypes(), overlays.hexLabelOutline(), "", scale,
+                  frame.panels().los());
+            session.ui().hover(board, new GpuBoardClicks.Pick(hovered, Entity.NONE, height, hovered != null));
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+        if (image.getDrawable() != this) { image.setDrawable(this); }
+        return true;
+    }
+
+    @Override
+    public void draw(Batch batch, float x, float y, float width, float height) {
+        ((VulkanHudBatch) batch).view(PAGE, x, y, width, height);
+        drawn = true;
+    }
+
+    void render(VkCommandBuffer cmd, VulkanSprites sprites) {
+        if (!drawn || closed) { return; }
+        drawn = false;
+        session.accept(cmd, session.target());
+        sprites.capture(cmd, PAGE, session.target());
+    }
+
+    void detach(VulkanSprites sprites) {
+        chain.await();
+        sprites.remove(PAGE);
+        session = null;
+    }
+
+    @Override
+    public void dispose() {
+        closed = true;
+        if (pending != null) { load.cancel(); }
+    }
+}

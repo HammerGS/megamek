@@ -239,6 +239,8 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     private final Label hexTitle;
     private final UiPopover choices;
     private final GpuHexSection section;
+
+    void install(GpuHexSection.Installed geometry) { section.install(geometry); }
     private final List<UiNumber> numbers = new ArrayList<>(), settingsNumbers = new ArrayList<>();
     private int newWidth = 16, newHeight = 17;
     /**
@@ -695,7 +697,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         // Installed objects change only with a new snapshot or while the terrain builds; the frame after a build reads its result.
         GpuTerrain board = terrain.get();
         boolean building = board != null && board.busy();
-        var installed = board == null ? List.<GpuTerrain.EditorObject>of() : installedObjects;
+        var installed = board == null ? section.placed(next.selected()) : installedObjects;
         if (board != null && (changed || building || terrainBuilding || board != installedFrom)) {
             installed = board.editorObjects(next.selected()); installedReads++;
         }
@@ -758,9 +760,13 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         // Give document edits the GL upload budget before constructing more palette previews.
         if (terrain.get() == null || !terrain.get().busy()) {
             thumbnails.update(2);
-            BoardSwitches switches = terrain.get() == null ? BoardSwitches.BASE : terrain.get().switches();
-            models.update(switches);
-            junctions.update(switches);
+            if (terrain.get() != null) {
+                BoardSwitches switches = terrain.get().switches();
+                models.update(switches);
+                junctions.update(switches);
+            } else {
+                junctions.updateDiagrams();
+            }
             samples.update(terrain.get());
             // A card drawn now leaves its picture for the next time it shows.
             drawing.entrySet().removeIf(card -> {
@@ -1188,7 +1194,10 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     /** A model card's preview; false for no model card (null). */
     private boolean model(GpuEditorThumbnail card, Image image) {
         if (card == null) { return false; }
-        draw(card.id(), image, () -> models.add(card.asset(), image));
+        draw(card.id(), image, () -> {
+            if (terrain.get() == null) { image.setUserObject(UiKit.text("BoardEditor.noPreview")); }
+            else { models.add(card.asset(), image); }
+        });
         return true;
     }
 
@@ -1205,7 +1214,12 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         // An image that showed another card (a theme choice's face) drops that card's picture.
         previews.removeIf(preview -> preview.image() == image); samples.remove(image);
         java.io.File picture = GpuEditorThumbnail.picture(id);
-        if (picture != null) { drawing.remove(image); thumbnail(picture, image); } else { live.run(); drawing.put(image, id); }
+        drawing.remove(image);
+        if (picture != null) { thumbnail(picture, image); }
+        else {
+            live.run();
+            if (terrain.get() != null) { drawing.put(image, id); }
+        }
     }
 
     private void thumbnail(String relative, Image image) {
@@ -1727,7 +1741,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         List<UiTree.Node> rows = new ArrayList<>();
         for (BoardDecoration object : objects) {
             String level = height(object);
-            if (terrain.get() != null) {
+            if (!installedObjects.isEmpty()) {
                 var placed = installedObjects.stream().filter(o -> o.id().equals(object.id())).findFirst();
                 if (placed.isPresent()) { level += " · " + UiKit.text("BoardEditor.level", UiNumber.format(placed.get().anchorLevel())); }
             }

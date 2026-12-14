@@ -84,6 +84,7 @@ final class LobbyBoardPreview extends Table implements Disposable {
     private Coords hovered;
     private float hoverZ = Float.NaN;
     private FrameBuffer target;
+    private Inset inset;
     private boolean installed;
     private boolean loadingDrawn;
     private boolean focusOnReady;
@@ -361,10 +362,19 @@ final class LobbyBoardPreview extends Table implements Disposable {
     }
 
     /** The same picked surface used by the full map preview's hover card and LOS tool. */
-    private record Pick(Coords coords, float height) { }
+    record Pick(Coords coords, float height) { }
+
+    interface Inset extends Disposable {
+        Pick pick(int x, int y);
+        boolean update(BoardSource.Frame frame, BoardSource.UiPreferences preferences, float scale, float delta,
+              Coords hovered, float height, GpuLoadingPanel loading, Image image);
+    }
 
     private Pick pick(float x, float y) {
         float px = x * camera.camera.viewportWidth / image.getWidth();
+        if (inset != null) {
+            return inset.pick((int) px, (int) ((image.getHeight() - y) * camera.camera.viewportHeight / image.getHeight()));
+        }
         // Camera.unproject flips against the window height, even for a smaller, offscreen viewport.
         float py = Gdx.graphics.getHeight() - y * camera.camera.viewportHeight / image.getHeight();
         var ray = camera.camera.getPickRay(px, py, 0, 0, camera.camera.viewportWidth, camera.camera.viewportHeight);
@@ -401,6 +411,7 @@ final class LobbyBoardPreview extends Table implements Disposable {
     }
 
     private void closeSource() {
+        if (inset != null) { inset.dispose(); inset = null; }
         if (los != null) { los.dispose(); los.actor().remove(); los = null; }
         if (menu != null) { menu.cancel(); menu.remove(); menu = null; }
         if (source != null) { source.close(); source = null; }
@@ -433,19 +444,25 @@ final class LobbyBoardPreview extends Table implements Disposable {
         validate();
         if (image.getWidth() < 1 || image.getHeight() < 1) { return; }
         try {
-            GpuGlsl.offscreen(() -> render(delta));
+            if (GpuHost.desktop != null) {
+                render(delta);
+            } else {
+                try {
+                    GpuGlsl.offscreen(() -> render(delta));
+                } finally {
+                    FrameBuffer.unbind();
+                    getStage().getViewport().apply();
+                    Gdx.gl.glDepthMask(true);
+                    Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
+                    Gdx.gl.glDisable(GL20.GL_CULL_FACE);
+                    Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0);
+                }
+            }
         } catch (RuntimeException failure) {
             LOGGER.warn(failure, "The embedded map preview could not render");
             dispose();
             loading.reset(Messages.getString("Lobby.map.inspectUnavailable"));
             loading.setVisible(true);
-        } finally {
-            FrameBuffer.unbind();
-            getStage().getViewport().apply();
-            Gdx.gl.glDepthMask(true);
-            Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
-            Gdx.gl.glDisable(GL20.GL_CULL_FACE);
-            Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0);
         }
     }
 
@@ -453,6 +470,33 @@ final class LobbyBoardPreview extends Table implements Disposable {
         float scale = Gdx.graphics.getBackBufferWidth() / getStage().getViewport().getWorldWidth();
         int width = Math.max(1, Math.round(image.getWidth() * scale));
         int height = Math.max(1, Math.round(image.getHeight() * scale));
+        if (GpuHost.desktop != null) {
+            if (!installed || width != camera.camera.viewportWidth || height != camera.camera.viewportHeight) {
+                camera.resize(width, height, scene, scale);
+            }
+            updateCamera(delta);
+            var preferences = source.uiPreferences();
+            if (inset == null) { inset = GpuHost.desktop.preview(camera, frame, preferences); }
+            if (!inset.update(frame, preferences, scale, delta, hovered, hoverZ, loading, image)) { return; }
+        } else if (!renderGl(width, height, scale, delta)) {
+            return;
+        }
+        overlay();
+    }
+
+    private void updateCamera(float delta) {
+        if (!installed) {
+            camera.reset(scene);
+            installed = true;
+        }
+        camera.advance(delta);
+        if (interactive() && getStage().getKeyboardFocus() == image) {
+            BoardCameraControls.move(camera, cameraKeys.values(), delta * BoardCameraControls.speed(GpuBattleView.modifiers()));
+        }
+        if (interactive() && input.hovering) { input.hover(input.hoverX, input.hoverY); }
+    }
+
+    private boolean renderGl(int width, int height, float scale, float delta) {
         var conditions = frame.scenarioAtmosphere();
         var preferences = source.uiPreferences();
         var display = preferences.display();
@@ -485,15 +529,7 @@ final class LobbyBoardPreview extends Table implements Disposable {
             target.getColorBufferTexture().setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
             camera.resize(width, height, scene, scale);
         }
-        if (!installed) {
-            camera.reset(scene);
-            installed = true;
-        }
-        camera.advance(delta);
-        if (interactive() && getStage().getKeyboardFocus() == image) {
-            BoardCameraControls.move(camera, cameraKeys.values(), delta * BoardCameraControls.speed(GpuBattleView.modifiers()));
-        }
-        if (interactive() && input.hovering) { input.hover(input.hoverX, input.hoverY); }
+        updateCamera(delta);
         atmosphere.updateLight(camera.camera);
         terrain.setAtmosphere(atmosphere.lighting());
         atmosphere.configureClouds(terrain, scene);
@@ -504,7 +540,7 @@ final class LobbyBoardPreview extends Table implements Disposable {
             loading.setVisible(true);
             los.actor().setVisible(false);
             hexCorner.setVisible(false);
-            return;
+            return false;
         }
         try (TerrainSettings.Scope ignored = TerrainSettings.use(terrain.settings())) {
             atmosphere.prepareClouds(terrain, scene, delta);
@@ -535,6 +571,11 @@ final class LobbyBoardPreview extends Table implements Disposable {
             region.flip(false, true);
             image.setDrawable(new TextureRegionDrawable(region));
         }
+        return true;
+    }
+
+    private void overlay() {
+        var preferences = source.uiPreferences();
         loading.setVisible(false);
         if (focusOnReady) {
             focusOnReady = false;

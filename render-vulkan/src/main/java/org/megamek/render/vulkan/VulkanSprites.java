@@ -105,6 +105,20 @@ public final class VulkanSprites implements AutoCloseable {
         int levels = Math.min(maxLevel, last) + 1;
         int mode = (linear ? LINEAR : 0) | (repeatU ? REPEAT_U : 0) | (repeatV ? REPEAT_V : 0);
         if (linear) { mode |= (Math.clamp(anisotropy, 1, maxAnisotropy()) - 1) << 3; }
+        page(id, width, height, format, levels, mode).pixels = pixels.slice(pixels.position(), bytes);
+    }
+
+    /** Copy a completed view before the UI pass. No readback or per-frame descriptor allocation. */
+    public void capture(VkCommandBuffer cmd, int id, VulkanTarget source) {
+        var page = page(id, source.width(), source.height(), Format.RGBA8, 1, LINEAR);
+        try (var stack = MemoryStack.stackPush()) {
+            page.pixels = null;
+            page.allocate(stack);
+            page.image.copy(stack, cmd, source);
+        }
+    }
+
+    private Texture page(int id, int width, int height, Format format, int levels, int mode) {
         var page = textures.get(id);
         if (page == null || page.width != width || page.height != height
               || page.format != format || page.levels != levels || page.mode != mode) {
@@ -112,7 +126,7 @@ public final class VulkanSprites implements AutoCloseable {
             page = new Texture(width, height, format, levels, mode);
             textures.put(id, page);
         }
-        page.pixels = pixels.slice(pixels.position(), bytes);
+        return page;
     }
 
     /** Release the ID immediately. Already submitted frames retain the old page independently. */
@@ -296,12 +310,16 @@ public final class VulkanSprites implements AutoCloseable {
             }
         }
 
+        void allocate(MemoryStack stack) {
+            if (image == null) {
+                image = VulkanImage.sprite(gpu, width, height, levels, format.vk);
+                set = descriptor(stack, image.view(), mode);
+            }
+        }
+
         void copy(VkCommandBuffer cmd, VulkanBuffer staging) {
             try (var stack = MemoryStack.stackPush()) {
-                if (image == null) {
-                    image = VulkanImage.sprite(gpu, width, height, levels, format.vk);
-                    set = descriptor(stack, image.view(), mode);
-                }
+                allocate(stack);
                 staging.mapped().put(stagingOffset, pixels, 0, pixels.remaining());
                 pixels = null;
                 image.copy(stack, cmd, staging.handle(), stagingOffset);
