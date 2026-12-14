@@ -52,6 +52,7 @@ public final class VulkanSprites implements AutoCloseable {
     // Three low bits select filtering and wrapping. Upper bits select 1x through 16x anisotropy.
     private final long[] samplers = new long[8 * 16];
     private long setLayout, layout, pipeline;
+    private Background background;
     private VulkanBuffer indices;
     private float[] vertices = new float[QUAD * 256];
     private int count, used, dirtyStart = Integer.MAX_VALUE, dirtyEnd;
@@ -135,9 +136,65 @@ public final class VulkanSprites implements AutoCloseable {
         if (page != null) { page.release(); }
     }
 
+    /** Fullscreen UI backdrop. The input pages share the sprites' sampler pool and in-flight lifetimes. */
+    public final class Background implements AutoCloseable {
+        private final int[] ids;
+        private final Texture[] inputs;
+        private final int bytes;
+        private long layout, pipeline;
+        private ByteBuffer parameters;
+
+        public Background(long cache, VulkanTarget target, ByteBuffer vertex, ByteBuffer fragment, int pages, int bytes) {
+            ids = new int[pages];
+            inputs = new Texture[pages];
+            this.bytes = bytes;
+            try (var stack = MemoryStack.stackPush()) {
+                var result = stack.mallocLong(1);
+                var sets = stack.mallocLong(pages);
+                for (int i = 0; i < pages; i++) { sets.put(i, setLayout); }
+                var range = VkPushConstantRange.calloc(1, stack).stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT).size(bytes);
+                check(vkCreatePipelineLayout(device, VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
+                      .pSetLayouts(sets).pPushConstantRanges(range), null, result), "Create UI backdrop layout");
+                layout = result.get(0);
+                pipeline = VulkanGraphicsPipeline.create(gpu, cache, target.uiPass(), layout, vertex, fragment,
+                      VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default(), VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
+                      null, VkPipelineColorBlendAttachmentState.calloc(1, stack).colorWriteMask(15));
+            } catch (RuntimeException | Error failure) {
+                close();
+                throw failure;
+            }
+        }
+
+        /** Parameters are borrowed until draw. */
+        public void queue(ByteBuffer parameters, int[] pages) {
+            if (parameters.remaining() != bytes || pages.length != ids.length) {
+                throw new IllegalArgumentException("Incorrect UI backdrop parameters");
+            }
+            this.parameters = parameters;
+            System.arraycopy(pages, 0, ids, 0, pages.length);
+            background = this;
+        }
+
+        private void draw(VkCommandBuffer cmd, MemoryStack stack) {
+            var sets = stack.mallocLong(inputs.length);
+            for (int i = 0; i < inputs.length; i++) { sets.put(i, inputs[i].set); }
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+            vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, parameters);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, sets, null);
+            vkCmdDraw(cmd, 3, 1, 0, 0);
+        }
+
+        @Override public void close() {
+            vkDestroyPipeline(device, pipeline, null);
+            vkDestroyPipelineLayout(device, layout, null);
+            pipeline = layout = 0;
+        }
+    }
+
     /** Start a new list while retaining textures and space for the previous high-water mark. */
     public void clear() {
         for (int i = 0; i < count; i++) { runs.get(i).page = null; }
+        if (background != null) { Arrays.fill(background.inputs, null); background = null; }
         used = count = 0;
     }
 
@@ -198,14 +255,16 @@ public final class VulkanSprites implements AutoCloseable {
         }
         var slot = slots.computeIfAbsent(cmd, ignored -> new Slot());
         slot.retire();
-        if (count == 0) { return; }
+        if (count == 0 && background == null) { return; }
         if (indices == null) { createIndices(); }
         slot.prepare(cmd);
         try (var stack = MemoryStack.stackPush()) {
             int w = target.width(), h = target.height();
             target.beginUi(cmd);
-            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
             VulkanGraphicsPipeline.viewport(cmd, w, h, stack);
+            if (background != null) { background.draw(cmd, stack); }
+            if (count == 0) { target.end(cmd); return; }
+            vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
             vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_VERTEX_BIT, 0, stack.floats(2f / w, -2f / h));
             vkCmdBindVertexBuffers(cmd, 0, stack.longs(slot.buffer.handle()), stack.longs(0));
             vkCmdBindIndexBuffer(cmd, indices.handle(), 0, VK_INDEX_TYPE_UINT16);
@@ -340,7 +399,7 @@ public final class VulkanSprites implements AutoCloseable {
         void prepare(VkCommandBuffer cmd) {
             // Merge edits across intervening frames. Never read back write-combined mapped memory.
             int bytes = Math.multiplyExact(used, Float.BYTES);
-            if (buffer == null || buffer.size() < bytes) {
+            if (bytes > 0 && (buffer == null || buffer.size() < bytes)) {
                 buffer = VulkanBuffer.fit(gpu, buffer, bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT);
                 valid = 0;
             }
@@ -357,11 +416,13 @@ public final class VulkanSprites implements AutoCloseable {
             // A font page can be created or updated while widgets emit their quads. Resolve IDs after layout.
             sequence++;
             int size = 0;
-            for (int i = 0; i < count; i++) {
-                var run = runs.get(i);
-                var page = textures.get(run.id);
-                if (page == null) { throw new IllegalArgumentException("Unknown sprite page " + run.id); }
-                run.page = page;
+            int total = count + (background == null ? 0 : background.ids.length);
+            for (int i = 0; i < total; i++) {
+                int id = i < count ? runs.get(i).id : background.ids[i - count];
+                var page = textures.get(id);
+                if (page == null) { throw new IllegalArgumentException("Unknown sprite page " + id); }
+                if (i < count) { runs.get(i).page = page; }
+                else { background.inputs[i - count] = page; }
                 if (page.lastDraw == sequence) { continue; }
                 page.lastDraw = sequence;
                 page.references++;

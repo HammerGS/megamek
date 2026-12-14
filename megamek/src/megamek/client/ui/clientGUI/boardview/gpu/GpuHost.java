@@ -123,6 +123,7 @@ public final class GpuHost {
         Batch batch();
         void clear(float r, float g, float b);
         void capture(java.io.File destination);
+        void battle(int art, int mask, int blasts, float time, float strength, int count, float[] ends, float[] colours);
         LobbyBoardPreview.Inset preview(BoardCamera camera, BoardSource.Frame frame, BoardSource.UiPreferences preferences);
     }
 

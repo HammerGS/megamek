@@ -278,6 +278,10 @@ public final class VulkanShaders {
                 compiler.compile(name + ".vert", shaderc_vertex_shader, falling.replace("// WEATHER_CONDITION", condition));
                 compiler.compile(name + ".frag", shaderc_fragment_shader, particle.replace("// WEATHER_CONDITION", condition));
             }
+            compiler.compile("battle-menu.frag", shaderc_fragment_shader, read("battle-menu.frag")
+                  .replace("// LIGHT_MODEL", read("color-space.glsl"))
+                  .replace("// BEAM_COUNT", "#define BEAMS " + StartBattleEffects.MAX_BEAMS)
+                  .replace("// BATTLE_EFFECTS", StartCommandEffects.NOISE + StartBattleEffects.HAZE + StartBattleEffects.GLOW));
             // FOV, SMAA and FSR share the vertex-free fullscreen triangle.
             compiler.compile("fov.vert", shaderc_vertex_shader, read("fov.vert"));
             for (String name : new String[] { "smaa-edges.frag", "smaa-weights.frag", "smaa-blend.frag",

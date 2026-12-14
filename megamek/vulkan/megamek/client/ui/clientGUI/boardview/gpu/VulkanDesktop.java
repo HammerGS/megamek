@@ -7,6 +7,8 @@ import static org.lwjgl.vulkan.VK11.*;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.file.Path;
 import java.util.concurrent.locks.LockSupport;
 
@@ -18,6 +20,10 @@ import org.megamek.render.vulkan.*;
 /** The start screen, lobby and gallery share one window, colour attachment and sprite atlas. */
 final class VulkanDesktop implements GpuHost.Desktop {
     private final VulkanHudBatch batch;
+    private final VulkanSprites.Background battle;
+    private final ByteBuffer parameters = ByteBuffer.allocateDirect(16 * (1 + StartBattleEffects.MAX_BEAMS))
+          .order(ByteOrder.nativeOrder());
+    private final int[] pages = new int[3];
     private final VulkanHudTextures textures;
     private final VulkanSwapchain chain;
     private final VulkanPipelineCache cache;
@@ -27,11 +33,32 @@ final class VulkanDesktop implements GpuHost.Desktop {
     private float red, green, blue;
     private File shot;
 
-    private VulkanDesktop(VulkanSprites sprites, VulkanSwapchain chain, VulkanPipelineCache cache) {
+    private VulkanDesktop(VulkanSprites sprites, VulkanSwapchain chain, VulkanPipelineCache cache,
+          VulkanTarget target) throws IOException {
         this.chain = chain;
         this.cache = cache;
+        battle = sprites.new Background(cache.handle(), target, VulkanSpirv.shader("fov.vert"),
+              VulkanSpirv.shader("battle-menu.frag"), pages.length, parameters.capacity());
         batch = new VulkanHudBatch(sprites);
         textures = new VulkanHudTextures(sprites, batch);
+    }
+
+    @Override
+    public void battle(int art, int mask, int blasts, float time, float strength, int count, float[] ends, float[] colours) {
+        pages[0] = art;
+        pages[1] = mask;
+        pages[2] = blasts;
+        // Four pairs of normalized 16-bit values per beam keep the whole block under Vulkan's 128-byte guarantee.
+        parameters.clear().putFloat(time).putFloat(strength).putInt(count).putInt(0);
+        for (int i = 0; i < count * 4; i += 4) {
+            parameters.putInt(pair(ends, i)).putInt(pair(ends, i + 2));
+            parameters.putInt(pair(colours, i)).putInt(pair(colours, i + 2));
+        }
+        battle.queue(parameters.rewind(), pages);
+    }
+
+    private static int pair(float[] values, int offset) {
+        return Math.round(values[offset] * 65535) | Math.round(values[offset + 1] * 65535) << 16;
     }
 
     @Override public Batch batch() { return batch; }
@@ -50,8 +77,8 @@ final class VulkanDesktop implements GpuHost.Desktop {
               var target = new VulkanTarget(gpu, window.width(), window.height(), VulkanTarget.Mode.COLOR);
               var sprites = new VulkanSprites(gpu, cache.handle(), target);
               var chain = new VulkanSwapchain(gpu)) {
-            var desktop = new VulkanDesktop(sprites, chain, cache);
-            try (var services = new VulkanHudServices(window, target, desktop.textures.api())) {
+            var desktop = new VulkanDesktop(sprites, chain, cache, target);
+            try (var battle = desktop.battle; var services = new VulkanHudServices(window, target, desktop.textures.api())) {
                 GpuHost.desktop = desktop;
                 desktop.input(window.handle(), services);
                 chain.vsync(GpuBoardWindow.DEFAULT_VSYNC);

@@ -1524,18 +1524,15 @@ final class GpuStartScreen extends ApplicationAdapter {
     }
 
     private void drawArt() {
-        batch.begin();
-        batch.setColor(1, 1, 1, 1);
-        batch.draw(backdrop, 0, 0, bw, bh);
-        batch.end();
-        if (effects != null) {
-            double t = introTime();
-            float strength = (float) StartTimeline.ease((t - StartTimeline.REVEAL_END) / AMBIENCE_RAMP);
-            effects.drawAmbience(batch, motion ? (float) clock() : 0, strength, scale);
-        }
-        if (battle != null && motion) {
-            float strength = (float) StartTimeline.ease((introTime() - StartTimeline.REVEAL_END) / AMBIENCE_RAMP);
-            battle.drawAmbience(batch, backdrop, (float) clock(), strength);
+        float strength = (float) StartTimeline.ease((introTime() - StartTimeline.REVEAL_END) / AMBIENCE_RAMP);
+        float time = motion ? (float) clock() : 0;
+        if (battle == null || !motion || !battle.drawBackdrop(backdrop, time, strength)) {
+            batch.begin();
+            batch.setColor(1, 1, 1, 1);
+            batch.draw(backdrop, 0, 0, bw, bh);
+            batch.end();
+            if (effects != null) { effects.drawAmbience(batch, time, strength, scale); }
+            if (battle != null && motion) { battle.drawAmbience(batch, backdrop, time, strength); }
         }
         drawMotes();
     }
