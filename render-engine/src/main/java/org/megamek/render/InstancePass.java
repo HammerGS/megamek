@@ -16,7 +16,7 @@ public final class InstancePass {
     public static final int PLANE_FLOATS = 16;
     /** Phase followed by the four components of the optional wind field. */
     public static final int WIND_FLOATS = 5;
-    public static final int CULL_BYTES = (PLANE_FLOATS + 2 + WIND_FLOATS) * Float.BYTES + 5 * Integer.BYTES;
+    public static final int CULL_BYTES = (PLANE_FLOATS + 2 + WIND_FLOATS) * Float.BYTES + 6 * Integer.BYTES;
     private static final int MAX_GROUPS = 65535;
     private static final float SWAY_ROOM = 1.5f;
 
@@ -81,7 +81,7 @@ public final class InstancePass {
         if (target == Target.VULKAN) {
             // The phase at byte 92 brings the final vec4 to its std430 alignment at byte 96.
             parameters += "\nint u_currentMask, u_previousMask;\nfloat u_began;\nint u_levelBase;"
-                  + "\nfloat u_phase;\nvec4 u_windField;";
+                  + "\nfloat u_phase;\nvec4 u_windField;\nuint u_firstCommand;";
             code = "#define INSTANCE_LEVEL_MASKS\n" + code;
         }
         return source(target, code, parameters).replace("INSTANCE_PLACE", placement);
@@ -193,8 +193,12 @@ public final class InstancePass {
                           target[to + 2] = source[at + 2];
                           vec4 record = source[at + 3];
           #ifdef INSTANCE_SWAY
-                          if (record.x > 0.5 && any(notEqual(u_windField.xy, vec2(0.0)))) {
-                              record = windRecord(source[at], record);
+                          if (record.x > 0.5) {
+                              // A masked source may carry a chunk index where the camera expects Y lean.
+                              if (run.w != 0) { record.w = 0.0; }
+                              if (any(notEqual(u_windField.xy, vec2(0.0)))) {
+                                  record = windRecord(source[at], record);
+                              }
                           }
           #endif
                           target[to + 3] = record;
@@ -204,6 +208,9 @@ public final class InstancePass {
                       barrier();
                   }
               }
+          #ifdef INSTANCE_LEVEL_MASKS
+              command += u_firstCommand;
+          #endif
               if (local == 0u) { commands[command * %su + 1u] = total; }
           }
           """.formatted(SOURCE, TARGET, JOBS, COMMANDS, PARTS, BOUNDS, COMMAND_WORDS)

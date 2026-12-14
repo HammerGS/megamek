@@ -88,10 +88,12 @@ public final class VulkanBoardSmoke {
             int at = i * INSTANCE_FLOATS;
             source[at + 3] = source[at + 4] = source[at + 6] = one;
             source[at + 13] = Float.floatToIntBits(100 + i);
+            if (i % 3 == 0) { source[at + 12] = one; } // A tagged plant, even with no wind.
             source[at + 15] = Float.floatToIntBits(i % 4);
             if (i % 4 == 1) { continue; }
             int dest = kept++ * INSTANCE_FLOATS;
             System.arraycopy(source, at, expected, dest, INSTANCE_FLOATS);
+            if (i % 3 == 0) { expected[dest + 15] = 0; }
             expected[dest + 7] = Float.floatToIntBits(i % 4 == 0 ? 2 : i % 4 == 2 ? -1 : 0);
         }
         run(gpu, pass, data, 0, 0, 0, true);

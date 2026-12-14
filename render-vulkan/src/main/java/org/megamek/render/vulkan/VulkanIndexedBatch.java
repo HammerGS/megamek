@@ -331,6 +331,13 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         visibility.cull(cmd, descriptor, planes, radius, 0, count, currentMask, previousMask, began, wind);
     }
 
+    /** Compact one interval in place. Camera and light lists can coexist without a second arena. */
+    public void cullRange(VkCommandBuffer cmd, float[] planes, int first, int draws, int currentMask,
+          int previousMask, float began, float[] wind) {
+        Objects.checkFromIndexSize(first, draws, count);
+        visibility.cull(cmd, descriptor, planes, 0, first, draws, currentMask, previousMask, began, -1, wind, first);
+    }
+
     public void cullWireframe(VkCommandBuffer cmd, float[] planes, int mask) {
         if (wireDescriptor == 0) { throw new IllegalStateException("No wireframe stream"); }
         visibility.cull(cmd, wireDescriptor, planes, 0, 0, wire.draws(), mask, 0, 0);
@@ -342,10 +349,17 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     }
 
     public void cullGroups(VkCommandBuffer cmd, float[] planes, int firstLevel, boolean wireframe, float[] wind) {
+        cullGroups(cmd, planes, firstLevel, wireframe, wind, count);
+    }
+
+    /** Grouped camera runs end before any independently culled light ranges. */
+    public void cullGroups(VkCommandBuffer cmd, float[] planes, int firstLevel, boolean wireframe, float[] wind,
+          int draws) {
+        Objects.checkFromIndexSize(0, draws, count);
         Objects.checkIndex(firstLevel, boundVectors);
         if (wireframe && wireDescriptor == 0) { throw new IllegalStateException("No wireframe stream"); }
         visibility.cullGroups(cmd, wireframe ? wireDescriptor : descriptor, planes, 0, 0,
-              wireframe ? wire.draws() : count, firstLevel, wind);
+              wireframe ? wire.draws() : draws, firstLevel, wind);
     }
 
     /** Each page reads the existing vertex data with the original index stream as a uint attribute. */

@@ -131,7 +131,7 @@ public final class VulkanInstancePass implements AutoCloseable {
     /** An optional wind field supplies phase and four coefficients. Null keeps the source poses. */
     public void cull(VkCommandBuffer cmd, long set, float[] planes, float minRadius, int firstPart, int count,
           int currentMask, int previousMask, float began, float[] wind) {
-        cull(cmd, set, planes, minRadius, firstPart, count, currentMask, previousMask, began, -1, wind);
+        cull(cmd, set, planes, minRadius, firstPart, count, currentMask, previousMask, began, -1, wind, 0);
     }
 
     /**
@@ -146,11 +146,11 @@ public final class VulkanInstancePass implements AutoCloseable {
     public void cullGroups(VkCommandBuffer cmd, long set, float[] planes, float minRadius, int firstPart, int count,
           int firstLevel, float[] wind) {
         if (firstLevel < 0) { throw new IllegalArgumentException("Missing level table"); }
-        cull(cmd, set, planes, minRadius, firstPart, count, -1, 0, 0, firstLevel, wind);
+        cull(cmd, set, planes, minRadius, firstPart, count, -1, 0, 0, firstLevel, wind, 0);
     }
 
-    private void cull(VkCommandBuffer cmd, long set, float[] planes, float minRadius, int firstPart, int count,
-          int currentMask, int previousMask, float began, int firstLevel, float[] wind) {
+    void cull(VkCommandBuffer cmd, long set, float[] planes, float minRadius, int firstPart, int count,
+          int currentMask, int previousMask, float began, int firstLevel, float[] wind, int firstCommand) {
         if (count == 0) { return; }
         try (var stack = MemoryStack.stackPush()) {
             var parameters = stack.malloc(InstancePass.CULL_BYTES);
@@ -159,6 +159,7 @@ public final class VulkanInstancePass implements AutoCloseable {
                   .putFloat(minRadius).putInt(firstPart).putInt(count)
                   .putInt(currentMask).putInt(previousMask).putFloat(began).putInt(firstLevel);
             for (int i = 0; i < InstancePass.WIND_FLOATS; i++) { parameters.putFloat(wind == null ? 0 : wind[i]); }
+            parameters.putInt(firstCommand);
             dispatch(cmd, set, cull, parameters.flip(), count);
         }
     }
