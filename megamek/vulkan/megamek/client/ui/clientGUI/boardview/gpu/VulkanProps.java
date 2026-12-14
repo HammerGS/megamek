@@ -41,8 +41,10 @@ final class VulkanProps {
         VulkanModel unique(Coords owner, RigidGlb.Data model, Matrix4 transform, int mask);
         void glass(Coords owner, RigidGlb.Data model, Matrix4 transform);
         /** Borrow the exact near models for picking. Props have no roof, closed buildings have no floors. */
-        void authored(Coords owner, Matrix4 transform, VulkanModel shell, List<Vector3> roof, VulkanModel floors);
+        void authored(GpuAuthoredBuilding.Layout layout, Matrix4 transform, VulkanModel shell, List<Vector3> roof,
+              VulkanModel floors);
         void beginObjects();
+        void object(Coords at, BoardDecoration object, Matrix4 transform);
         void endObjects();
         void flag(Coords at, BoardDecoration object, Matrix4 pose, Map<Coords, BoardTacticalGeometry.Surface> terrain);
         void beginStructure(BoardScene.Feature feature);
@@ -175,10 +177,6 @@ final class VulkanProps {
                           x, y, owner) + feature.elevation() * BoardGeometry.level();
                     if (!Float.isFinite(z)) { continue; }
                     pose = BoardFeatures.decorationTransform(at, feature, z);
-                    if (BoardFlag.ASSET.equals(feature.asset())) {
-                        sink.flag(at, object, pose, terrain);
-                        continue;
-                    }
                 } else {
                     float cx = BoardGeometry.centerX(at), cy = BoardGeometry.centerY(at);
                     var ground = terrain.get(at).faces();
@@ -197,7 +195,11 @@ final class VulkanProps {
                     pose = BoardFeatures.authoredTransform(cx + feature.x() * BoardGeometry.hexScale(),
                           cy + feature.y() * BoardGeometry.hexScale(), base, BoardGroundCut.fitted(scene, tile, feature));
                 }
-                if (BoardFlag.ASSET.equals(feature.asset())) { continue; }
+                sink.object(at, object, pose);
+                if (BoardFlag.ASSET.equals(feature.asset())) {
+                    if (object != null) { sink.flag(at, object, pose, terrain); }
+                    continue;
+                }
                 if (object != null && BoardBillboard.ASSET.equals(feature.asset())) {
                     float legs = BoardBillboardMesh.legs(object, tile.elevation());
                     for (int i = 0; i < 3; i++) {
@@ -450,7 +452,7 @@ final class VulkanProps {
             var slabs = floors(slice);
             if (slabs != null) { floors = sink.unique(at, slabs, world, VulkanLod.FLOORS); }
         }
-        sink.authored(at, world, shell, layout.height() == 0 ? null : slice.roof(), floors);
+        sink.authored(layout, world, shell, layout.height() == 0 ? null : slice.roof(), floors);
         sink.endStructure(at);
     }
 

@@ -40,10 +40,10 @@ import org.megamek.render.vulkan.VulkanWireframe;
 final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRoads.Sink, VulkanWater.Sink {
     record Picking(BoardScene scene, Map<Coords, BoardTacticalGeometry.Surface> surfaces,
           Map<Coords, BoardBridge.Shape> bridges, List<VulkanBuildingPick> buildings, float floor, TerrainSettings settings,
-          List<VulkanBuildingPick.Group> structures) {
+          List<VulkanBuildingPick.Group> structures, VulkanEditorObjects objects) {
         Picking(BoardScene scene, Map<Coords, BoardTacticalGeometry.Surface> surfaces, Map<Coords, BoardBridge.Shape> bridges,
               List<VulkanBuildingPick> buildings, float floor, TerrainSettings settings) {
-            this(scene, surfaces, bridges, buildings, floor, settings, VulkanBuildingPick.groups(buildings));
+            this(scene, surfaces, bridges, buildings, floor, settings, VulkanBuildingPick.groups(buildings), null);
         }
 
         record Pointed(BoardGeometry.Hit surface, BoardGeometry.Hit floor) { }
@@ -91,8 +91,27 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             return new Pointed(surface, support);
         }
 
+        BoardGeometry.Hit placement(Ray ray) {
+            return structures(ray, ground(ray), VulkanBuildingPick.Query.PLACEMENT, null);
+        }
+
+        /** Honor ground occlusion but allow the editor to grab a submerged object through clear water. */
+        VulkanEditorObjects.Item decoration(Ray ray) {
+            if (objects == null) { return null; }
+            var bed = BoardGeometry.hit(scene, ray, BoardGeometry.rayCandidates(scene, ray), floor, null,
+                  surfaces::get, true);
+            var struck = new VulkanBuildingPick.Struck();
+            structures(ray, bed, VulkanBuildingPick.Query.IMPACT, null, struck);
+            return objects.owner(struck.part);
+        }
+
         private BoardGeometry.Hit structures(Ray ray, BoardGeometry.Hit nearest, VulkanBuildingPick.Query query,
               BoundingBox area) {
+            return structures(ray, nearest, query, area, null);
+        }
+
+        private BoardGeometry.Hit structures(Ray ray, BoardGeometry.Hit nearest, VulkanBuildingPick.Query query,
+              BoundingBox area, VulkanBuildingPick.Struck struck) {
             boolean visible = query != VulkanBuildingPick.Query.FLOOR;
             for (var entry : bridges.entrySet()) {
                 if (area != null && !area.intersects(entry.getValue().bounds())) { continue; }
@@ -101,7 +120,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 if (span != null) { nearest = span; }
             }
             for (var group : structures) {
-                if (area == null || area.intersects(group.bounds())) { nearest = group.pick(buildings, ray, query, nearest); }
+                if (area == null || area.intersects(group.bounds())) {
+                    nearest = group.pick(buildings, ray, query, nearest, struck);
+                }
             }
             return nearest;
         }
@@ -167,6 +188,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final List<VulkanBuildingPick> placedPlants = new ArrayList<>();
     private final Map<VulkanModel, VulkanBuildingPick.Faces> pickMeshes = new IdentityHashMap<>();
     private String receiver;
+    private final VulkanEditorObjects.Builder editor;
     private final Map<Coords, BoundingBox> roofs = new HashMap<>();
     private final BoundingBox structure = new BoundingBox().inf();
     private final List<VulkanLod.Group> groups = new ArrayList<>();
@@ -190,8 +212,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final GroundCoverPlan planting = new GroundCoverPlan();
     private final VulkanReeds.Plan reeds = new VulkanReeds.Plan();
 
-    private VulkanScene(BoardScene scene) {
+    private VulkanScene(BoardScene scene, boolean editing) {
         this.scene = scene;
+        editor = editing ? new VulkanEditorObjects.Builder() : null;
         // Clear space and unlit clouds have no ground to occlude or scorch.
         backdropOnly = scene.tiles().stream().allMatch(tile -> tile.backdrop().present() && tile.features().isEmpty());
         // Survey once before packing relief. The installed revision takes ownership of this run planner.
@@ -398,7 +421,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var scene = load.scene;
         var settings = load.settings;
         load.progress.task.begin("layout", 1);
-        var builder = new VulkanScene(scene);
+        var builder = new VulkanScene(scene, cache != null);
         load.progress.task.begin("currents", 1);
         float floor = BoardGeometry.floor(scene);
         var snapshot = cache == null ? null : new Snapshot(builder, load, floor);
@@ -517,8 +540,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         // Flags already account for these trunks via the tree stands.
         builder.buildings.addAll(builder.placedPlants);
         var hits = new Picking(scene, Collections.unmodifiableMap(picking), Collections.unmodifiableMap(builder.bridges),
-              List.copyOf(builder.buildings),
-              floor, settings);
+              List.copyOf(builder.buildings), floor, settings, VulkanBuildingPick.groups(builder.buildings),
+              builder.editor == null ? null : builder.editor.build());
         if (cache != null && cache.last != null) { water.layout = cache.last.water; }
         var revision = builder.finish(hits, roads, water, magma, load, sky, currents, props);
         load.check();
@@ -990,7 +1013,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     private VulkanBuildingPick pick(Coords at, Matrix4 transform, VulkanModel model) {
         var faces = pickMeshes.computeIfAbsent(model, VulkanBuildingPick.Faces::of);
-        return new VulkanBuildingPick(at, transform, receiver, model.box(), faces);
+        var part = new VulkanBuildingPick(at, transform, receiver, model.box(), faces);
+        if (editor != null) { editor.include(part, model.box()); }
+        return part;
     }
 
     @Override
@@ -1000,7 +1025,13 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     @Override
+    public void object(Coords at, BoardDecoration object, Matrix4 transform) {
+        if (editor != null) { editor.begin(at, object, transform); }
+    }
+
+    @Override
     public void endObjects() {
+        if (editor != null) { editor.end(); }
         if (chunk.box.isValid()) { groups.add(chunk); }
         receiver = null;
         structure.inf();
@@ -1009,12 +1040,13 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     @Override
     public void flag(Coords at, BoardDecoration object, Matrix4 pose, Map<Coords, BoardTacticalGeometry.Surface> terrain) {
         if (flags == null) { flags = new VulkanFlags(); }
-        flags.add(at, object, pose, point -> {
+        var flag = flags.add(at, object, pose, point -> {
             var tile = BoardGeometry.tile(scene, point.x, point.y);
             var surface = tile == null ? null : terrain.get(tile.coords());
             return surface == null ? Float.NEGATIVE_INFINITY
                   : BoardSurface.sampleHeight(surface.faces(), point.x, point.y, BoardGeometry.groundZ(tile), true);
         });
+        if (editor != null) { editor.flag(flag); }
     }
 
     private void prepareFlags(BoardAtmosphere.Settings settings) {
@@ -1030,7 +1062,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             float phase = BoardWind.flagPhase(flag.transform, wind, 0);
             flag.solve(phase, wind, settings.pressure().isVacuum(), List.of());
             // The broad phase uses the full reach. The narrow phase borrows this pose's exact positions.
-            buildings.add(new VulkanBuildingPick(flag.owner, identity, "ground", flag.reach, flag.faces));
+            var part = new VulkanBuildingPick(flag.owner, identity, "ground", flag.reach, flag.faces);
+            buildings.add(part);
+            if (editor != null) { editor.cloth(flag, part); }
         }
     }
 
@@ -1108,8 +1142,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     @Override
-    public void authored(Coords at, Matrix4 transform, VulkanModel shell, List<Vector3> roof, VulkanModel floors) {
-        buildings.add(new VulkanBuildingPick(at, transform, shell, roof, floors));
+    public void authored(GpuAuthoredBuilding.Layout layout, Matrix4 transform, VulkanModel shell, List<Vector3> roof,
+          VulkanModel floors) {
+        var part = new VulkanBuildingPick(layout.cell(), transform, shell, roof, floors);
+        buildings.add(part);
+        if (editor != null) { editor.building(layout, part); }
     }
 
     @Override

@@ -14,7 +14,12 @@ import megamek.common.board.Coords;
 /** Borrowed near geometry, independent of camera LOD. Distinguish authored roof helpers from the visible shell. */
 record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, BoundingBox bounds, Faces shell,
       List<Vector3> roof, Faces floors) {
-    enum Query { IMPACT, SELECTION, FLOOR }
+    enum Query { IMPACT, SELECTION, FLOOR, PLACEMENT }
+
+    /** The editor also needs the individual piece under the pointer, even in a group with a shared owner. */
+    static final class Struck {
+        VulkanBuildingPick part;
+    }
 
     VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, BoundingBox box, Faces shell) {
         this(owner, new Matrix4(transform), receiver, VulkanModel.transformBounds(new BoundingBox(box), transform), shell, null, null);
@@ -48,10 +53,13 @@ record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, Boun
     }
 
     record Group(int first, int end, BoundingBox bounds, String receiver) {
-        BoardGeometry.Hit pick(List<VulkanBuildingPick> parts, Ray ray, Query query, BoardGeometry.Hit nearest) {
-            // GpuTerrain.selectionHit looks through industry. Physical trajectories still strike the machines.
-            if (query != Query.IMPACT && "industrial".equals(receiver)
+        BoardGeometry.Hit pick(List<VulkanBuildingPick> parts, Ray ray, Query query, BoardGeometry.Hit nearest,
+              Struck struck) {
+            // Units walk under machinery, but a prop can sit on a tank or industrial platform.
+            // Another free-standing decoration never supplies a support plane.
+            if (query == Query.SELECTION && "industrial".equals(receiver)
                   || query == Query.FLOOR && !"building".equals(receiver)
+                  || query == Query.PLACEMENT && "ground".equals(receiver)
                   || !Intersector.intersectRayBoundsFast(ray, bounds)) { return nearest; }
             var inverse = new Matrix4();
             var local = new Ray();
@@ -65,7 +73,11 @@ record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, Boun
                 local.direction.set(ray.direction).rot(inverse).nor();
                 float t = part.distance(local, query);
                 if (Float.isFinite(t)) {
-                    distance = Math.min(distance, ray.origin.dst2(local.getEndPoint(hit, t).mul(part.transform)));
+                    float d = ray.origin.dst2(local.getEndPoint(hit, t).mul(part.transform));
+                    if (d < distance) {
+                        distance = d;
+                        if (struck != null) { struck.part = part; }
+                    }
                 }
             }
             if (!Float.isFinite(distance) || nearest != null && distance >= nearest.distance()) { return nearest; }
@@ -88,7 +100,8 @@ record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, Boun
 
     private float distance(Ray local, Query query) {
         // Placement and live picking can overlap. Avoid Intersector's shared triangle scratch vectors.
-        float t = query == Query.FLOOR && roof != null ? Faces.distance(local, null, roof) : shell.distance(local);
+        boolean support = query == Query.FLOOR || query == Query.PLACEMENT;
+        float t = support && roof != null ? Faces.distance(local, null, roof) : shell.distance(local);
         if (floors != null) { t = Math.min(t, floors.distance(local)); }
         return t;
     }

@@ -157,7 +157,9 @@ final class VulkanInput implements AutoCloseable {
             if (widget) { return; }
             if (editor != null && pressed == GLFW_MOUSE_BUTTON_LEFT && !measuring && !modal(editor)
                   && !GpuBoardSource.isMeasurement(GpuBoardClicks.clickModifiers(publication, pressModifiers))) {
-                stroke = VulkanEditorStroke.begin(editor, publication, pressModifiers, true);
+                startX = editorSize.pixelX(px);
+                startY = editorSize.pixelY(py);
+                stroke = VulkanEditorStroke.begin(editor, publication, pressModifiers);
                 if (stroke != null) { sample(px, py); }
             }
             orbiting = BoardCameraControls.orbits(pressed, pressModifiers);
@@ -249,7 +251,12 @@ final class VulkanInput implements AutoCloseable {
             if (battle.hud != null) { battle.hud.facing.interrupt(); }
         }
         if (stroke != null) {
-            finishStroke(modal(editor));
+            boolean interrupted = modal(editor);
+            if (!interrupted && dragged && stroke.marquee() != null) {
+                stroke.marquee().box(editorPicking, camera, editorSize.pixelWidth(), editorSize.pixelHeight(),
+                      startX, startY, (int) (x * editorSize.ratioX()), (int) (y * editorSize.ratioY()));
+            }
+            finishStroke(interrupted);
             return;
         }
         if (dragged || code != GLFW_MOUSE_BUTTON_LEFT && (battle == null || code != GLFW_MOUSE_BUTTON_RIGHT)) { return; }
@@ -661,7 +668,7 @@ final class VulkanInput implements AutoCloseable {
 
     /** Selection and single-click callers use the same hit and document path as a continuous stroke. */
     static void editGround(BoardSource source, BoardSource.Frame frame, VulkanBoardRenderer board, Ray ray, int modifiers) {
-        var gesture = VulkanEditorStroke.begin(source, frame, modifiers, false);
+        var gesture = VulkanEditorStroke.begin(source, frame, modifiers);
         if (gesture != null) {
             gesture.sample(board.picking(), ray);
             gesture.finish(false);

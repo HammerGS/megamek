@@ -120,11 +120,12 @@ final class VulkanFlags {
     private boolean vacuum;
     boolean changed;
 
-    void add(Coords owner, BoardDecoration object, Matrix4 transform, ToDoubleFunction<Vector3> ground) {
+    Flag add(Coords owner, BoardDecoration object, Matrix4 transform, ToDoubleFunction<Vector3> ground) {
         var paint = new Artwork(object.flag(), object.colours());
         var flag = new Flag(owner, transform, paints.computeIfAbsent(paint, Artwork::material), ground);
         flags.add(flag);
         bounds.ext(flag.reach);
+        return flag;
     }
 
     void install(VulkanWireframe pages, VulkanIndexedBatch geometry, VulkanMeshPass shadow) {

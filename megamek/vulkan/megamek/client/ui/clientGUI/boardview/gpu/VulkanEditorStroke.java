@@ -14,26 +14,26 @@ import megamek.common.units.Entity;
 final class VulkanEditorStroke {
     private final BoardSource source;
     private final long generation;
-    private final boolean way, route, sculpt, additive, invert;
+    private final boolean way, route, sculpt, additive, invert, placement;
+    private final Snapshot select;
+    private VulkanEditorSelection selection;
     private Coords last;
     private GpuBoardClicks.Pick hover = GpuBoardClicks.Pick.NONE;
 
-    static VulkanEditorStroke begin(BoardSource source, BoardSource.Frame frame, int modifiers, boolean continuous) {
+    static VulkanEditorStroke begin(BoardSource source, BoardSource.Frame frame, int modifiers) {
         var state = source.editorState();
-        if (state == null || source.editorFilePrompt() != null || continuous && state.tool() == Tool.SELECT) {
-            return null;
-        }
-        if (objectBrush(state)) { return null; }
-        return new VulkanEditorStroke(source, frame.boardGeneration(), modifiers, way(state), state.drawsRoutes(),
-              state.tool() == Tool.SCULPT);
+        if (state == null || source.editorFilePrompt() != null) { return null; }
+        return new VulkanEditorStroke(source, frame.boardGeneration(), modifiers, state);
     }
 
-    private VulkanEditorStroke(BoardSource source, long generation, int modifiers, boolean way, boolean route, boolean sculpt) {
+    private VulkanEditorStroke(BoardSource source, long generation, int modifiers, Snapshot state) {
         this.source = source;
         this.generation = generation;
-        this.way = way;
-        this.route = route;
-        this.sculpt = sculpt;
+        select = state.tool() == Tool.SELECT ? state : null;
+        way = way(state);
+        route = state.drawsRoutes();
+        sculpt = state.tool() == Tool.SCULPT;
+        placement = objectBrush(state);
         additive = (modifiers & InputEvent.SHIFT_DOWN_MASK) != 0;
         invert = (modifiers & InputEvent.CTRL_DOWN_MASK) != 0;
     }
@@ -51,10 +51,9 @@ final class VulkanEditorStroke {
         void publish(BoardSource source) { source.editorHover(at, x, y, receiver); }
     }
 
-    private static Target target(VulkanScene.Picking picking, Ray ray, boolean way) {
-        var pointed = picking.pointed(ray);
-        var hit = way ? pointed.floor() : pointed.surface();
-        if (hit == null || !way && !"ground".equals(hit.receiver())) { return null; }
+    private static Target target(VulkanScene.Picking picking, Ray ray, boolean way, boolean placement) {
+        var hit = placement ? picking.placement(ray) : way ? picking.pointed(ray).floor() : picking.pointed(ray).surface();
+        if (hit == null) { return null; }
         var at = hit.coords();
         var point = ray.getEndPoint(new Vector3(), (float) Math.sqrt(hit.distance()));
         return new Target(at, (point.x - BoardGeometry.centerX(at)) / BoardGeometry.width(),
@@ -64,15 +63,25 @@ final class VulkanEditorStroke {
     static void preview(BoardSource source, VulkanScene.Picking picking, Ray ray) {
         var state = source.editorState();
         var point = ray != null && state != null && (state.tool() == Tool.PAINT || state.tool() == Tool.ERASE)
-              && !objectBrush(state) ? target(picking, ray, way(state)) : null;
+              ? target(picking, ray, way(state), objectBrush(state)) : null;
         if (point == null) { source.editorHover(null, 0, 0, null); }
         else { point.publish(source); }
     }
 
-    GpuBoardClicks.Pick hover() { return hover; }
+    GpuBoardClicks.Pick hover() { return selection == null ? hover : selection.hover(); }
+
+    VulkanEditorSelection marquee() { return selection != null && selection.marquee() ? selection : null; }
 
     void sample(VulkanScene.Picking picking, Ray ray) {
-        var point = target(picking, ray, way);
+        if (select != null) {
+            if (selection == null) {
+                selection = new VulkanEditorSelection(source, generation, additive, invert, select, picking, ray);
+            } else {
+                selection.drag(picking.scene(), ray);
+            }
+            return;
+        }
+        var point = target(picking, ray, way, placement);
         if (point == null) {
             hover = GpuBoardClicks.Pick.NONE;
             source.setHover(null);
@@ -92,6 +101,7 @@ final class VulkanEditorStroke {
     boolean drawingRoute() { return route; }
 
     void finish(boolean interrupted) {
+        if (selection != null) { selection.finish(interrupted); return; }
         if (last == null) { return; }
         if (interrupted && route) { source.cancelEditorStroke(); }
         else { source.endEditorStroke(); }
