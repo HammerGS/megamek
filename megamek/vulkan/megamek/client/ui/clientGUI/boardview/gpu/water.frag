@@ -15,7 +15,49 @@ layout(set=0,binding=8) uniform sampler2DArray u_ocean;
 layout(set=1,binding=0) uniform sampler2D u_scene;
 layout(set=1,binding=1) uniform sampler2D u_depth;
 #define specularAntialiasingFlag
+#define WATER_PASS
 MODEL_LIGHTING
+
+// Only water uses these bindings for contacts. The first 32 bytes describe a field
+// that can persist long after the last hull has cleared the surface.
+layout(set=0,binding=12) uniform sampler2DArray u_waterWake;
+layout(set=0,binding=13) uniform sampler2DArray u_waterCut;
+struct WaterCut { vec4 tile; vec4 wind; vec4 flow; };
+layout(std430,set=0,binding=14) readonly buffer Contacts {
+    vec4 wakeMap;
+    float cutCount;
+    WaterCut cuts[];
+};
+
+// Return foam, churn and shelter. At contact, use the actual submerged cross-section
+// in place of this frame's footprint. All lookups have explicit levels.
+vec4 waterContact(vec2 point) {
+    vec4 wake = textureLod(u_waterWake, vec3(point * wakeMap.xy + wakeMap.zw, 0.0), 0.0);
+    float line = smoothstep(.15, .5, wake.a);
+    if (wake.a > 0.0) {
+        for (int i = 0; i < int(cutCount); i++) {
+            vec4 tile = cuts[i].tile;
+            vec2 at = (point - tile.xy) * tile.z;
+            if (min(at.x, at.y) <= 0.0 || max(at.x, at.y) >= 1.0) continue;
+            vec2 cell = vec2(i % 4, i / 4);
+            // One texel per tile at mip 7. Empty geometry keeps the analytic footprint.
+            if (textureLod(u_waterCut, vec3((cell + .5) * .25, 0.0), 7.0).r == 0.0) break;
+            vec3 uv = vec3((cell + at) * .25, 0.0);
+            vec4 wind = cuts[i].wind, flow = cuts[i].flow;
+            float nearBody = textureLod(u_waterCut, uv, wind.w).r;
+            vec2 outward = normalize(at - .5 + 1e-5);
+            float facing = dot(outward, flow.xy), ahead = max(-facing, 0.0);
+            float shed = max(facing, 1.0 - abs(facing)) * flow.w;
+            float windward = max(-dot(outward, wind.xy), 0.0);
+            float surf = max(max(ahead * ahead * flow.z, shed), windward * sqrt(windward) * wind.z);
+            float reach = smoothstep(0.0, .35, nearBody);
+            wake.rg = max(wake.rg * (1.0 - smoothstep(.05, .35, nearBody)), vec2(surf, shed) * reach);
+            line = smoothstep(.03, .3, textureLod(u_waterCut, uv, tile.w).r);
+            break;
+        }
+    }
+    return vec4(wake.r, wake.g, wake.b, line);
+}
 
 // Project the refracted ray to the bed. Bound the screen-space search at grazing angles.
 // A bridge or bank in front of the local water plane must never be drawn into the pool.
@@ -78,7 +120,9 @@ void main() {
     float running = pool ? flowing * smoothstep(0.0, .04, depth) : 0.0;
     float tilt = length(N.xy);
     float descent = running * smoothstep(.025, .28, tilt);
-    float agitation = pool ? tint.z : 0.0;
+    vec4 wake = vec4(0.0);
+    if (pool && u_wakeEnabled > 0.0) { wake = waterContact(world.xy); }
+    float agitation = pool ? max(tint.z, .48 * wake.g) : 0.0;
     float detail = rainRippleDetail(dx, dy);
     vec4 broad = textureLod(u_surfaceNoise, rainNoiseAt(p * .008 + .29), 0.0);
     // A coherent crosswind bends short crests over tens of metres. Keep the bending fixed in world
@@ -167,6 +211,9 @@ void main() {
                 gust = mix(gust, moving, smoothstep(CALM_BREEZE, 2.0 * CALM_BREEZE, u_waterWind.z));
             }
             vec3 lit = waveLighting(field, energy, openWater, flowing, smoothstep(.975, .995, N.z), shore, gust);
+            float shelter = 1.0 - .85 * wake.b;
+            lit.yz *= shelter;
+            energy.yz *= shelter;
             // Reconstruct the rest point from the long band's horizontal displacement. The physical board,
             // depth and picking stay on the canonical surface, including at waterfall lips and board cuts.
             vec2 offset = vec2(0.0);
@@ -217,6 +264,16 @@ void main() {
                 float limit = 1.0 - .65 * caps;
                 whitecap = smoothstep(limit, limit + mix(.8, .12, detail), .5 + mix(small.b, lace, .6))
                       * smoothstep(0.0, .35, caps) * churn;
+            }
+            if (wake.r > 0.0 || wake.a > 0.0) {
+                // The field carries energy. Only patches of the stretched, aerated surface break white.
+                // Use the same moving slopes and lace as the rapids so the foam tears apart with the current.
+                float ribbons = .82 * river.rapid.b + .64 * small.b + .24 * small.a;
+                float bubbles = .94 * river.capillary.x + .47 * river.capillary.y;
+                float breaking = smoothstep(.24, .47, .32 * wake.r + ribbons + bubbles);
+                float trail = wake.r * mix(.32, .035 + .90 * breaking, detail);
+                float contact = wake.a * clamp(.26 + .68 * wake.r + .56 * ribbons, .04, .93);
+                whitecap = max(whitecap, max(trail, contact));
             }
             foam = max(max(river.rapids, river.drift), max(landing, whitecap)) * churn * wash;
             froth = mix(.78 + .34 * (small.b + .5), 1.25 + small.b, boil);

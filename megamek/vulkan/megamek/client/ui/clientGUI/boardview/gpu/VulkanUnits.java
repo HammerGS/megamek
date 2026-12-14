@@ -103,6 +103,7 @@ final class VulkanUnits implements AutoCloseable {
     private boolean markerLayout;
     private final UnitBounds.Frame posed = new UnitBounds.Frame();
     private List<BoundingBox> physical;
+    VulkanWake wake;
     private final List<BoundingBox> occupied = new ArrayList<>();
     private List<BoardMarker> captured = List.of();
     private Map<Coords, List<BoardMarker>> byHex = Map.of();
@@ -457,6 +458,7 @@ final class VulkanUnits implements AutoCloseable {
             eid = thermal;
             visible = !coins.isEmpty();
             casters.inf();
+            if (wake != null) { wake.reset(); }
             if (flags != null) {
                 if (physical == null) { physical = new ArrayList<>(); }
                 else { physical.clear(); }
@@ -505,6 +507,7 @@ final class VulkanUnits implements AutoCloseable {
                 if ((!rebuild && !symbol) || !run.changed()) { continue; }
                 if (!changed) { batch.beginUpdates(cmd); }
                 if (!relight && !symbol) { relight = run.shadowChanged(); }
+                if (!symbol && wake != null) { wake.invalidate(run); }
                 run.write(cmd, batch);
                 uploadedRuns++;
                 changed = true;
@@ -642,6 +645,7 @@ final class VulkanUnits implements AutoCloseable {
             casters.ext(bounds);
             // Keep physical poses separate from the camera-dependent sensor and marker layout.
             if (physical != null && !unit.sensorContact()) { physical.add(bounds); }
+            if (wake != null && !unit.sensorContact()) { wake.pose(unit, id, instance, bounds); }
         }
         if (assembly != null) {
             models.write(assembly, unit, id, eid);
@@ -650,6 +654,10 @@ final class VulkanUnits implements AutoCloseable {
                   GpuThermalUnits.intensity(unit.heat()));
             token.records[token.used++ * INSTANCE_FLOATS + 15] = id;
         }
+    }
+
+    void stir(VkCommandBuffer cmd, Vector3 wind, float time) {
+        if (wake != null) { wake.update(cmd, materials, wind, time, runs, batch); }
     }
 
     void route(GpuMoveRoute.Ghost next) { plotted = next; }

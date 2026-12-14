@@ -39,7 +39,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final float lightSpan;
     private Vector3 worldSun;
     private float[] worldLight;
-    private final Vector3 prevailing = new Vector3(), breeze = new Vector3();
+    private final Vector3 prevailing = new Vector3(), breeze = new Vector3(), surfaceBreeze = new Vector3();
     private boolean sunMoved;
     private final VulkanBackground background;
     private final VulkanWeather weather;
@@ -455,9 +455,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         var light = tacticalShadow ? TACTICAL_LIGHT : worldLight;
         if (!tacticalShadow) {
             prevailing.set(light[12], light[13], atmosphere.effects().wind());
-            weather.surfaceWind.update(prevailing, liquidSeconds, breeze);
+            weather.surfaceWind.update(prevailing, liquidSeconds, surfaceBreeze);
             // Captures can hold liquid motion still while the air and vegetation advance.
-            if (seconds != liquidSeconds) { BoardWind.sample(prevailing, seconds, breeze); }
+            if (seconds == liquidSeconds) { breeze.set(surfaceBreeze); }
+            else { BoardWind.sample(prevailing, seconds, breeze); }
             light[8] = breeze.x;
             light[9] = breeze.y;
             light[10] = breeze.z;
@@ -506,6 +507,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         var clouds = eid || tacticalShadow ? null : weather.prepareClouds(cmd, !snapshot.isEmpty());
         float[] projection = weather.clouds.projection.val;
         materials.lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection, coverParameters, phase);
+        if (!eid && !tacticalShadow && atmosphere.gravity() > 0) {
+            units.stir(cmd, surfaceBreeze, liquidSeconds);
+        }
         if (!snapshot.isEmpty()) {
             ocean.update(cmd, materials.ocean(), liquidSeconds, atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY,
                   light[12], light[13], tacticalShadow ? 0 : atmosphere.effects().wind());

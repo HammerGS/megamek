@@ -1,0 +1,197 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import static org.lwjgl.vulkan.VK11.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import javax.imageio.ImageIO;
+
+import megamek.common.Configuration;
+import megamek.common.board.Coords;
+import megamek.common.units.EntityMovementType;
+import org.megamek.render.vulkan.VulkanBuffer;
+import org.megamek.render.vulkan.VulkanTarget;
+
+/** Walk a meeple across a still reservoir. Compare the abandoned wake with the same waves at the same times. */
+record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path) {
+    private static final int WIDTH = 640, HEIGHT = 480, BYTES = WIDTH * HEIGHT * Integer.BYTES;
+    private static final Coords START = new Coords(4, 4), END = new Coords(5, 4);
+    private static final int STEPS = 12;
+    private static final float SETTLED = 35;
+
+    static void verify(String device, boolean offsets) throws IOException {
+        var image = ImageIO.read(new File(Configuration.unitImagesDir(), "meks/Atlas_7K.png"));
+        var pose = new BoardScene.Waypoint(START, -1, START.direction(END));
+        var unit = new BoardScene.Unit(1, -1, "Atlas", pose, new BoardScene.Pixels(image), false, null, 2, false);
+        verify(device, offsets, unit);
+    }
+
+    static void verifyModel(String device, boolean offsets, VulkanUnitFixture fixture) throws IOException {
+        var actor = fixture.before().units().stream().filter(u -> u.id() == fixture.id()).findFirst().orElseThrow();
+        if (actor.model() == null) { throw new AssertionError("Missing wading model"); }
+        verify(device, offsets, actor.at(new BoardScene.Waypoint(START, -1, START.direction(END))));
+    }
+
+    private static void verify(String device, boolean offsets, BoardScene.Unit unit) throws IOException {
+        var tiles = new ArrayList<BoardScene.Tile>();
+        var water = BoardScene.Tile.Ground.plain(0, 1, BoardScene.Surface.SAND);
+        for (int x = 0; x < 9; x++) {
+            for (int y = 0; y < 9; y++) {
+                tiles.add(new BoardScene.Tile(new Coords(x, y), water, List.of(), BoardScene.Cover.NONE, true, false,
+                      List.of(), null, null, BoardFireSmoke.NONE, false, null));
+            }
+        }
+        var scene = new BoardScene(0, 9, 9, tiles, List.of(unit), List.of(), -1, "", List.of());
+        var camera = new BoardCamera();
+        camera.resize(WIDTH, HEIGHT);
+        camera.setPerspective(false);
+        camera.setIsometric(false);
+        camera.orbit(0, 43);
+        camera.camera.zoom = 2.25f * BoardGeometry.width() / WIDTH;
+        camera.center(BoardGeometry.center(START, 0).lerp(BoardGeometry.center(END, 0), .5f));
+        VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, camera,
+              ignored -> new VulkanScene.Load(scene, camera, wind(0)).build(), false, offsets, null, view -> {
+                  var path = Path.of("captures", view.gpu().name().replaceAll("[^A-Za-z0-9-]+", "-"));
+                  if (unit.model() != null) {
+                      view.display(UnitDisplayMode.MODELS);
+                      path = path.resolve("models");
+                  }
+                  Files.createDirectories(path);
+                  try (var buffer = new VulkanBuffer(view.gpu(), view.target().readbackBytes(),
+                        VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
+                      new VulkanWakeCheck(view, buffer, path).check(scene, unit);
+                  }
+                  return false;
+              });
+    }
+
+    private static BoardAtmosphere.Settings wind(float strength) {
+        return new BoardAtmosphere.Settings(13, 0, 0, 2, 0, 0,
+              new BoardAtmosphere.Effects(0, 0, 0, 0, 0, strength, 90));
+    }
+
+    private ByteBuffer frame(float time) {
+        var data = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), readback, time);
+        return data.slice(0, 3 * BYTES).order(data.order());
+    }
+
+    private ByteBuffer capture(float time, String name) throws IOException {
+        var data = frame(time);
+        VulkanBoardPreview.save(data, path.resolve("wake-" + name + ".png"), WIDTH, HEIGHT);
+        return ByteBuffer.allocate(data.capacity()).order(data.order()).put(0, data, 0, data.capacity());
+    }
+
+    private void present(BoardScene scene, UnitPlayback playback) {
+        if (!view.board().units(scene, playback)) { throw new AssertionError("Missing resident wader artwork"); }
+    }
+
+    private void check(BoardScene scene, BoardScene.Unit unit) throws IOException {
+        var empty = scene.withUnits(List.of());
+        var idle = new UnitPlayback();
+        var target = new BoardScene.Waypoint(END, -1, unit.location().facing());
+        var destination = scene.withUnits(List.of(unit.at(target)));
+        var walk = new BoardScene.Movement(unit.id(), scene.boardId(), List.of(unit.location(), target),
+              EntityMovementType.MOVE_WALK, 0);
+        var motion = new UnitPlayback();
+        var speed = UnitMotion.Speed.NORMAL;
+        motion.accept(List.of(walk), destination, ignored -> false);
+        motion.advance(0, speed);
+        double duration = motion.motions.get(unit.id()).remainingSeconds() / speed.rate;
+        float arrived = (float) duration;
+
+        // Sample the stationary camera before disturbing the water. The wave clock is deterministic.
+        present(empty, idle);
+        frame(0);
+        var reference = capture(arrived, "clear");
+        var fading = capture(arrived + 1, "clear-later");
+        var settled = capture(SETTLED, "settled");
+        present(scene, idle);
+        frame(0);
+        for (int step = 1; step <= STEPS; step++) {
+            motion.advance(duration / STEPS, speed);
+            present(destination, motion);
+            var data = frame((float) (duration * step / STEPS));
+            if (step == STEPS / 2) { VulkanBoardPreview.save(data, path.resolve("wake-walk.png"), WIDTH, HEIGHT); }
+        }
+        present(empty, idle);
+        var trail = capture(arrived, "trail");
+        int marked = brightWater(reference, trail, scene.tiles().size());
+        if (!trail.equals(frame(arrived))) { throw new AssertionError("Paused wake changed"); }
+        int remaining = brightWater(fading, frame(arrived + 1), scene.tiles().size());
+        if (!settled.equals(frame(SETTLED))) { throw new AssertionError("Water failed to recover after the unit left"); }
+
+        // Turn on an eastward wind without advancing the sea transition. Only the unit can stir the water.
+        present(scene, idle);
+        var calm = ByteBuffer.allocate(reference.capacity()).order(reference.order());
+        calm.put(0, frame(SETTLED), 0, calm.capacity());
+        if (unit.model() != null && view.units().modelsDrawn() != 1) {
+            throw new AssertionError("Wading model fell back to a token");
+        }
+        // A submerged foot can project into the next water hex. Changing just the outline must
+        // leave the whole image unchanged, including the area below the visible part of the unit.
+        var tinted = new BoardScene.Unit(unit.id(), unit.part(), unit.name(), unit.location(), unit.image(), false,
+              unit.annotations(), unit.height(), unit.airborne(), unit.model(), unit.outlineRgb() ^ 0xffffff);
+        present(scene.withUnits(List.of(tinted)), idle);
+        if (!calm.equals(frame(SETTLED))) { throw new AssertionError("Outline leaked through the water surface"); }
+        present(scene, idle);
+        // A trough can be nearly clear. Sample one wave cycle in reverse to erase the previous crest.
+        // End each gust at the same instant it began so the wave spectrum stays unchanged.
+        int foam = 0, least = Integer.MAX_VALUE;
+        for (int step = 0; step < 5; step++) {
+            float time = SETTLED - step;
+            calm.put(0, frame(time), 0, calm.capacity());
+            view.board().atmosphere(wind(1));
+            var surf = frame(time);
+            int pixels = brightWater(calm, surf, scene.tiles().size());
+            least = Math.min(least, pixels);
+            if (pixels > foam) {
+                foam = pixels;
+                VulkanBoardPreview.save(calm, path.resolve("wake-calm.png"), WIDTH, HEIGHT);
+                VulkanBoardPreview.save(surf, path.resolve("wake-surf.png"), WIDTH, HEIGHT);
+            }
+            calm.put(0, surf, 0, calm.capacity());
+            if (!calm.equals(frame(time))) { throw new AssertionError("Paused surf changed"); }
+            view.board().atmosphere(wind(0));
+            frame(time);
+        }
+        if (foam < 64 || foam == least) { throw new AssertionError("Missing surf cycle " + least + " to " + foam); }
+        present(empty, idle);
+        frame(0);
+        if (!reference.equals(frame(arrived))) { throw new AssertionError("Wake survived rewind"); }
+        System.out.printf("Verified %d wake pixels, %d after one second, %d windward surf pixels, pause, fade and picks%n",
+              marked, remaining, foam);
+    }
+
+    private static int brightWater(ByteBuffer before, ByteBuffer after, int tiles) {
+        if (!before.slice(BYTES, 2 * BYTES).equals(after.slice(BYTES, 2 * BYTES))) {
+            throw new AssertionError("Wake changed water depth or IDs");
+        }
+        int count = 0, unit = 0;
+        long foamX = 0, unitX = 0;
+        for (int i = 0; i < BYTES; i += Integer.BYTES) {
+            int id = before.getInt(BYTES + i);
+            int x = i / Integer.BYTES % WIDTH;
+            if (id > tiles) {
+                unit++;
+                unitX += x;
+                continue;
+            }
+            if (id == 0) { continue; }
+            // Foam raises the red channel above the underlying blue-green water.
+            if ((after.get(i) & 255) - (before.get(i) & 255) > 12) {
+                count++;
+                foamX += x;
+            }
+        }
+        if (unit == 0 && count < 64) { throw new AssertionError("Missing wake, only " + count + " bright pixels"); }
+        // North-up camera and eastward wind. Surf must gather west of the stationary unit.
+        if (unit > 0 && count >= 64 && foamX * unit >= unitX * count) { throw new AssertionError("Foam collected downwind"); }
+        return count;
+    }
+}

@@ -57,8 +57,27 @@ final class VulkanUnitRun {
     boolean shadowChanged() {
         if (used != submitted) { return true; }
         for (int i = 0; i < used * INSTANCE_FLOATS; i += INSTANCE_FLOATS) {
-            if (!Arrays.equals(records, i, i + 11, uploaded, i, i + 11)
-                  || !Arrays.equals(records, i + 12, i + 15, uploaded, i + 12, i + 15)) { return true; }
+            if (poseChanged(i)) { return true; }
+        }
+        return false;
+    }
+
+    private boolean poseChanged(int at) {
+        return !Arrays.equals(records, at, at + 11, uploaded, at, at + 11)
+              || !Arrays.equals(records, at + 12, at + 15, uploaded, at + 12, at + 15);
+    }
+
+    /** Ignore motion on land. A part can enter or leave the run when the camera changes detail levels. */
+    boolean sliceChanged(int[] owners, int count) {
+        for (int slot = 0; slot < Math.max(used, submitted); slot++) {
+            int at = slot * INSTANCE_FLOATS;
+            if (slot < used && slot < submitted && records[at + 15] == uploaded[at + 15] && !poseChanged(at)) {
+                continue;
+            }
+            if ((slot < used && Arrays.binarySearch(owners, 0, count, (int) records[at + 15]) >= 0)
+                  || (slot < submitted && Arrays.binarySearch(owners, 0, count, (int) uploaded[at + 15]) >= 0)) {
+                return true;
+            }
         }
         return false;
     }
