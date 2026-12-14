@@ -582,7 +582,7 @@ class GpuTerrainEffectsSmokeTest {
                         }
                         float clock = (Float) closureField(terrain, "magmaClock");
                         assertEquals(.5f, clock, 0, "The shared terrain clock remains fixed across lighting changes");
-                        var motion = (GpuTerrainEffects.Motion) closureField(effects, "motion");
+                        var motion = effects.plumes.motion;
                         Vector3 offset = motion.offset.cpy();
                         for (int warmup = 0; warmup < 3; warmup++) {
                             drawClosure(terrain, effects, depth, atmosphere, board, camera, !lava);

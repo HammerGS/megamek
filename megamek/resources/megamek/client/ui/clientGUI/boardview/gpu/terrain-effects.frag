@@ -1,6 +1,21 @@
 #version 330 core
 layout(location = 0) out vec4 fragColor;
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
+#ifdef VK_BOARD
+layout(location=0) flat in vec4 volume[7];
+layout(input_attachment_index=0, set=0, binding=0) uniform subpassInput u_depth;
+layout(set=0, binding=1) uniform sampler2D u_noise;
+layout(push_constant) uniform Ray { layout(offset=64) mat4 u_pixelToWorld; };
+#define v_origin volume[0]
+#define v_shape volume[1]
+#define u_wind volume[2].xy
+#define u_spread volume[2].z
+#define v_lod volume[2].w
+#define u_offset volume[3].xyz
+#define u_heights volume[4].xy
+#define u_light volume[5].xyz
+#define u_sun volume[6].xyz
+#else
 uniform sampler2D u_depth;
 uniform sampler2D u_noise;
 uniform mat4 u_inverseProjView;
@@ -14,6 +29,7 @@ uniform float u_spread;
 in vec4 v_origin;
 in vec4 v_shape;
 in float v_lod;
+#endif
 // LIGHT_MODEL
 
 // Same periodic, two-channel 3D lookup used by board clouds: one filtered fetch per octave.
@@ -21,7 +37,8 @@ float noise(vec3 p) {
     vec3 cell = floor(p), f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
     vec2 uv = cell.xy + vec2(37.0, 17.0) * cell.z + f.xy;
-    vec2 pair = texture(u_noise, (uv + 0.5) / 256.0).rg;
+    // The noise has one level. The ray march exits per pixel, so implicit derivatives are not defined.
+    vec2 pair = textureLod(u_noise, (uv + 0.5) / 256.0, 0.0).rg;
     return mix(pair.x, pair.y, f.z);
 }
 
@@ -90,9 +107,14 @@ bool clipPlane(vec3 normal, float limit, vec3 origin, vec3 direction, inout vec2
 }
 
 void main() {
+#ifdef VK_BOARD
+    vec4 nearPoint = u_pixelToWorld * vec4(gl_FragCoord.xy, 1.0, 1.0);
+    vec4 endPoint = u_pixelToWorld * vec4(gl_FragCoord.xy, subpassLoad(u_depth).r, 1.0);
+#else
     vec2 uv = gl_FragCoord.xy / u_size;
     vec4 nearPoint = u_inverseProjView * vec4(uv * 2.0 - 1.0, -1.0, 1.0);
     vec4 endPoint = u_inverseProjView * vec4(uv * 2.0 - 1.0, texture(u_depth, uv).r * 2.0 - 1.0, 1.0);
+#endif
     vec3 nearWorld = nearPoint.xyz / nearPoint.w;
     vec3 worldRay = endPoint.xyz / endPoint.w - nearWorld;
     float distance = length(worldRay);

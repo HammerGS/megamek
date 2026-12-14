@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Rectangle;
+import java.util.List;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.graphics.OrthographicCamera;
@@ -86,6 +87,7 @@ class BoardFireSmokeTest {
                     var burning = fixture.source.takeFrame().scene().tile(coords);
                     assertEquals(plain.surface(), burning.surface());
                     assertEquals(new BoardFireSmoke(2, 2), burning.fireSmoke());
+                    assertFalse(BoardPlumes.sameSources(List.of(plain), List.of(burning)));
                     fixture.source.setVisibleArea(new Rectangle(0, 15, 2, 2));
                     fixture.source.refresh();
                     assertEquals(burning.fireSmoke(), fixture.source.takeFrame().scene().tile(coords).fireSmoke());
@@ -127,8 +129,8 @@ class BoardFireSmokeTest {
 
     @Test
     void windUsesBoardTravelBearingIntegratesChangesAndStopsWhenPaused() {
-        var east = new GpuTerrainEffects.Motion();
-        var west = new GpuTerrainEffects.Motion();
+        var east = new BoardPlumes.Motion();
+        var west = new BoardPlumes.Motion();
         for (int i = 0; i < 30; i++) {
             east.advance(wind(1, 90), .1f);
             west.advance(wind(1, 270), .1f);
@@ -142,7 +144,7 @@ class BoardFireSmokeTest {
         assertTrue(east.wind.x > .99);
         east.advance(wind(1, 270), .01f);
         assertTrue(east.wind.x > 0 && east.wind.x < 1, "Bending turns smoothly, without teleporting the plume");
-        var calm = new GpuTerrainEffects.Motion();
+        var calm = new BoardPlumes.Motion();
         calm.advance(BoardAtmosphere.Effects.NONE, .1f);
         assertEquals(0, calm.offset.x);
         assertEquals(0, calm.offset.y);
@@ -151,7 +153,7 @@ class BoardFireSmokeTest {
 
     @Test
     void persistentSmokeFollowsTheBoardGustButFreezesWithPlayback() {
-        var smoke = new GpuTerrainEffects.Motion();
+        var smoke = new BoardPlumes.Motion();
         var weather = wind(.6f, 90);
         var gust = BoardWind.sample(weather, 2, new Vector3());
         smoke.advance(weather, .1f, 2);
@@ -195,13 +197,13 @@ class BoardFireSmokeTest {
 
     @Test
     void allThreeLodsUseHysteresis() {
-        assertEquals(0, GpuTerrainEffects.lod(160, 2));
-        assertEquals(0, GpuTerrainEffects.lod(76, 0));
-        assertEquals(1, GpuTerrainEffects.lod(70, 0));
-        assertEquals(1, GpuTerrainEffects.lod(85, 1));
-        assertEquals(2, GpuTerrainEffects.lod(15, 1));
-        assertEquals(2, GpuTerrainEffects.lod(25, 2));
-        assertEquals(1, GpuTerrainEffects.lod(30, 2));
+        assertEquals(0, BoardPlumes.lod(160, 2));
+        assertEquals(0, BoardPlumes.lod(76, 0));
+        assertEquals(1, BoardPlumes.lod(70, 0));
+        assertEquals(1, BoardPlumes.lod(85, 1));
+        assertEquals(2, BoardPlumes.lod(15, 1));
+        assertEquals(2, BoardPlumes.lod(25, 2));
+        assertEquals(1, BoardPlumes.lod(30, 2));
     }
 
     static BoardAtmosphere.Effects wind(float strength, float direction) {

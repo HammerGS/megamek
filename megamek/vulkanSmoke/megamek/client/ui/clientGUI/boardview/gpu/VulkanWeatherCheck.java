@@ -13,10 +13,12 @@ import java.util.List;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
+import megamek.common.units.Terrains;
+import megamek.server.SmokeCloud;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanTarget;
 
-/** Check cloud shadows and the rendered air column above a lake, independently of riverbed depth. */
+/** Check the air above a reservoir, cloud shadows and wind-driven fire and smoke over dry ground. */
 final class VulkanWeatherCheck {
     static final BoardAtmosphere.Settings CLOUDS = new BoardAtmosphere.Settings(13, .6f, 0, 2, 0, 0,
           new BoardAtmosphere.Effects(0, 0, 0, 0, 0, 1, 90));
@@ -28,18 +30,27 @@ final class VulkanWeatherCheck {
     private VulkanWeatherCheck() { }
 
     static void verify(String device) throws IOException {
-        var lakes = List.of(reservoir(16), reservoir(20)).iterator();
+        var lakes = List.of(field(16, false), field(20, false)).iterator();
+        var dry = field(-1, false);
+        var fields = List.of(dry, field(-1, true), dry).iterator();
+        var reference = new int[2][];
         var camera = new BoardCamera();
         camera.resize(WIDTH, HEIGHT);
         VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, camera, ignored -> {
-            var lake = lakes.next();
+            var scene = lakes.hasNext() ? lakes.next() : fields.next();
+            // Build all three dry revisions at the same terrain LOD after the previous angled view.
+            if (!scene.tile(CENTER).liquid().present()) { camera.setPerspective(false); }
             camera.setIsometric(false);
-            camera.fit(lake);
-            camera.center(BoardGeometry.center(CENTER, 12));
-            return new VulkanScene.Load(lake, camera, BoardAtmosphere.DEFAULTS).build();
+            camera.fit(scene);
+            camera.center(BoardGeometry.center(CENTER, scene.tile(CENTER).elevation()));
+            return new VulkanScene.Load(scene, camera, BoardAtmosphere.DEFAULTS).build();
         }, false, false, null, view -> {
             try (var readback = new VulkanBuffer(view.gpu(), view.target().readbackBytes(),
                   VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
+                if (!view.board().scene().tile(CENTER).liquid().present()) {
+                    checkPlumes(view, readback, camera, reference);
+                    return fields.hasNext();
+                }
                 var clear = frame(view, readback, BoardAtmosphere.DEFAULTS, 0);
                 var inverse = new Matrix4();
                 VulkanCamera.pixelToWorld(inverse, view.board().projection(), WIDTH, HEIGHT);
@@ -82,8 +93,73 @@ final class VulkanWeatherCheck {
                     checkCloseWeather(view, readback, camera);
                 }
             }
-            return lakes.hasNext();
+            return fields.hasNext();
         });
+    }
+
+    /** Reinstall the same dry map before and after a fire. Keep ground animation frozen while the air moves. */
+    private static void checkPlumes(VulkanBoardSession view, VulkanBuffer readback, BoardCamera camera,
+          int[][] reference) {
+        var board = view.board();
+        var scene = board.scene();
+        for (int i = 0; i < reference.length; i++) {
+            camera.setPerspective(i == 1);
+            camera.setIsometric(i == 1);
+            camera.camera.zoom = BoardGeometry.width() / 84;
+            camera.center(BoardGeometry.center(CENTER, 0));
+            var first = frame(view, readback, wind(90), 0);
+            if (!scene.tile(CENTER).fireSmoke().present()) {
+                if (reference[i] == null) { reference[i] = first; }
+                else if (!Arrays.equals(reference[i], first)) {
+                    throw new AssertionError("Stale plume after clearing the board");
+                }
+                continue;
+            }
+            var clear = reference[i];
+            checkGeometry(clear, first);
+            for (int step = 0; step < 20; step++) { board.advance(.1); }
+            var east = sample(view, readback, 0, 0);
+            checkGeometry(clear, east);
+            if (!changed(first, east)) { throw new AssertionError("Smoke did not move at its source"); }
+            // The weather clock may keep running while the player pauses the action timeline.
+            board.advance(.1, 0);
+            if (!Arrays.equals(east, sample(view, readback, 0, 0))) {
+                throw new AssertionError("Smoke or flames moved during pause");
+            }
+            board.atmosphere(wind(270));
+            for (int step = 0; step < 20; step++) { board.advance(.1); }
+            var west = sample(view, readback, 0, 0);
+            checkGeometry(clear, west);
+            double drift = plumeCenter(clear, east) - plumeCenter(clear, west);
+            if (drift < 3) { throw new AssertionError("Plumes did not follow the wind reversal: " + drift); }
+            var pick = board.pick(WIDTH / 2, HEIGHT / 2, WIDTH, HEIGHT);
+            if (pick == null || !CENTER.equals(pick.coords())) { throw new AssertionError("Smoke obscured picking"); }
+            System.out.printf("Verified %s fire, smoke, pause and %.1f px wind response%n",
+                  i == 0 ? "overhead" : "isometric", drift);
+        }
+    }
+
+    private static BoardAtmosphere.Settings wind(float degrees) {
+        return new BoardAtmosphere.Settings(13, 0, 0, 2, 0, 0, new BoardAtmosphere.Effects(0, 0, 0, 0, 0, 1, degrees));
+    }
+
+    /** Both views project east to the right. Ignore single-code differences at the edges of the volume. */
+    private static double plumeCenter(int[] clear, int[] smoky) {
+        int coverage = 0, sum = 0, embers = 0;
+        for (int p = 0; p < COUNT; p++) {
+            int red = (smoky[p] & 255) - (clear[p] & 255);
+            int green = ((smoky[p] >>> 8) & 255) - ((clear[p] >>> 8) & 255);
+            if (red - green > 32 && red > 12) { embers++; }
+            if (Math.abs(red) + Math.abs(green) > 4) {
+                sum += p % WIDTH;
+                coverage++;
+            }
+        }
+        if (coverage < 256 || embers < 8) {
+            throw new AssertionError("Expected smoke and fire, got " + coverage + " changed pixels and "
+                  + embers + " hot pixels");
+        }
+        return (double) sum / coverage;
     }
 
     private static BoardAtmosphere.Effects precipitation(GpuWeatherParticles.Kind kind, float wind) {
@@ -268,16 +344,21 @@ final class VulkanWeatherCheck {
         }
     }
 
-    private static BoardScene reservoir(int depth) {
+    private static BoardScene field(int depth, boolean burning) {
         var tiles = new ArrayList<BoardScene.Tile>();
         for (int x = 0; x < 9; x++) {
             for (int y = 0; y < 9; y++) {
                 var at = new Coords(x, y);
                 int distance = at.distance(CENTER);
-                var ground = BoardScene.Tile.Ground.plain(distance <= 3 ? 12 : 0, distance <= 2 ? depth : -1,
-                      BoardScene.Surface.SAND);
+                var ground = BoardScene.Tile.Ground.plain(depth >= 0 && distance <= 3 ? 12 : 0,
+                      distance <= 2 ? depth : -1, BoardScene.Surface.SAND);
+                var effect = BoardFireSmoke.NONE;
+                if (burning && at.equals(CENTER)) { effect = new BoardFireSmoke(0, SmokeCloud.SMOKE_HEAVY); }
+                if (burning && x == 4 && y == 6) {
+                    effect = new BoardFireSmoke(Terrains.FIRE_LVL_NORMAL, SmokeCloud.SMOKE_NONE);
+                }
                 tiles.add(new BoardScene.Tile(at, ground, List.of(), BoardScene.Cover.NONE, false, false,
-                      List.of(), null, null, BoardFireSmoke.NONE, false, null));
+                      List.of(), null, null, effect, false, null));
             }
         }
         return new BoardScene(0, 9, 9, tiles, List.of(), List.of(), -1, "", List.of());

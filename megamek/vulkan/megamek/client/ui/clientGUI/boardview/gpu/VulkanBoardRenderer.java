@@ -389,7 +389,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         magmaTime = time.magma();
     }
 
-    void advance(double elapsed) {
+    void advance(double elapsed) { advance(elapsed, 1); }
+
+    void advance(double elapsed, double animationRate) {
+        if (combat != null) { combat.advanceTerrain((float) (elapsed * animationRate), (float) seconds); }
         weather.advance(atmosphere.effects(), (float) elapsed, (float) seconds);
         seconds += elapsed;
         magmaTime += elapsed * magmaRate;

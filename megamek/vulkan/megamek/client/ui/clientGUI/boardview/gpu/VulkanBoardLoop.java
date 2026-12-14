@@ -207,7 +207,8 @@ final class VulkanBoardLoop {
         var next = timeline.scene();
         // A preview can recapture labels without changing the ground. Compare each new publication just once.
         return next.tiles() == installed.tiles() || host != null && host.preview()
-              && GpuTerrain.sameTerrain(installed.tiles(), next.tiles(), false);
+              && GpuTerrain.sameTerrain(installed.tiles(), next.tiles(), false)
+              && BoardPlumes.sameSources(installed.tiles(), next.tiles());
     }
 
     private boolean updateUnits(VulkanBoardSession view, boolean first) {
@@ -269,7 +270,8 @@ final class VulkanBoardLoop {
         while (poll(view)) {
             var preferences = source.uiPreferences();
             float preference = preferences.scale();
-            float elapsed = view.update(preference);
+            double animationRate = timeline.playback.clockRunning() ? timeline.history.speed().rate : 0;
+            float elapsed = view.update(preference, animationRate);
             boolean checkArtwork = host != null && host.droppedArtDue();
             timeline.take(source, first ? 0 : elapsed);
             if (source.isClosed()) { return false; }

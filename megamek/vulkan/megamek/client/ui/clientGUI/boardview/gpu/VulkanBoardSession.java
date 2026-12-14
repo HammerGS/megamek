@@ -109,13 +109,17 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             if (!refractive) { target.releaseSnapshot(); }
             if (revision == null) {
                 horizons.close();
+                combat.clearTerrain();
                 damage.reset();
                 return frames.run(empty());
             }
             var scene = revision.picking().scene();
             boolean dynamic = gameplay != null || scene.units().stream().anyMatch(VulkanUnits::drawable);
             boolean drawTokens = dynamic || scene.markers().stream().anyMatch(marker -> GpuMarkers.hasCoin(marker.kind()));
-            if (dynamic) { combat.prepare(gpu, cache.handle(), target, weather.volumes); }
+            boolean plumes = scene.tiles().stream().anyMatch(tile -> tile.fireSmoke().present());
+            if (dynamic || plumes) { combat.prepare(gpu, cache.handle(), target, weather.volumes); }
+            if (plumes) { combat.installTerrain(cache.handle(), target, revision.picking()); }
+            else { combat.clearTerrain(); }
             var vertex = shader("mesh.vert");
             var lava = revision.magma();
             boolean crust = lava != null && lava.crust();
@@ -161,7 +165,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         revision.trees().firstDraw() - revision.afterRoad(), crust);
                   var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, visibility, mesh, shadow,
                         depth, impostors, volcanic, magma, waves, water, glass, edges, tokens, unitDepth, ghost, units, cover,
-                        background, weather, dynamic ? combat : null, damage, offsets)) {
+                        background, weather, dynamic || plumes ? combat : null, damage, offsets)) {
                 // Drop the CPU mesh, masks and direct mip buffers before the event loop. The renderer retains picking.
                 var picking = revision.picking();
                 revision = null;
@@ -215,9 +219,11 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
 
     boolean poll() { return window.poll(target, chain); }
 
-    float update(float preference) {
+    float update(float preference) { return update(preference, 1); }
+
+    float update(float preference, double animationRate) {
         float elapsed = input.update(window.metrics(), preference, board);
-        board.advance(elapsed);
+        board.advance(elapsed, animationRate);
         return elapsed;
     }
 
