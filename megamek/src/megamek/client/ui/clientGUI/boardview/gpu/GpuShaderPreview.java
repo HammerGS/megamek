@@ -211,7 +211,7 @@ final class GpuShaderPreview implements Disposable {
                 if (weather == null) { weather = new GpuWeatherParticles(); }
                 var effects = new BoardAtmosphere.Effects(preset == Preset.RAIN ? .7f : 0,
                       preset == Preset.SNOW ? .7f : 0, preset == Preset.HAIL ? .7f : 0, 0, 0, .15f, 90);
-                weather.render(camera, sampleScene, effects, Color.WHITE, seconds, HEIGHT);
+                weather.render(camera, sampleScene, effects, Color.WHITE, seconds, HEIGHT, null);
             }
             display.render(sceneBuffer, buffer, exposure);
             return new Frame(image(WIDTH, HEIGHT), title + " · drag to orbit · wheel to zoom", preset, seconds);

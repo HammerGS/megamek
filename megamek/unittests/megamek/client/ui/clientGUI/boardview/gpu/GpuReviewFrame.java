@@ -115,7 +115,7 @@ final class GpuReviewFrame implements Disposable {
         }
         ambientOcclusion.end();
         if (water) { terrain.renderTransparent(camera.camera); }
-        atmosphere.renderWeather(camera.camera, scene);
+        atmosphere.renderWeather(camera.camera, scene, water ? terrain.waterDepth() : null);
         atmosphere.end(camera.camera, terrain, scene, 0);
     }
 
@@ -142,7 +142,7 @@ final class GpuReviewFrame implements Disposable {
         timings.stage("transparent");
         terrain.renderTransparent(camera.camera);
         timings.stage("weather");
-        atmosphere.renderWeather(camera.camera, scene);
+        atmosphere.renderWeather(camera.camera, scene, terrain.waterDepth());
         timings.stage("atmosphere composite");
         atmosphere.end(camera.camera, terrain, scene, 0);
         timings.stage(null);

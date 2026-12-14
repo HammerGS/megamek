@@ -643,7 +643,7 @@ class GpuTerrainEffectsSmokeTest {
             depth.begin();
             effects.render(camera.camera, depth, atmosphere.sceneParticleLight(), atmosphere.lighting().direction());
         }
-        atmosphere.renderWeather(camera.camera, board);
+        atmosphere.renderWeather(camera.camera, board, terrain.waterDepth());
         atmosphere.end(camera.camera, terrain, board, 0);
     }
 

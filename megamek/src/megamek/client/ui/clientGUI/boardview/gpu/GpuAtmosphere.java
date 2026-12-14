@@ -1207,12 +1207,16 @@ final class GpuAtmosphere implements Disposable {
         compositeShader.setUniformf("u_sandLight", ground.r * dust.r, ground.g * dust.g, ground.b * dust.b);
     }
 
-    /**
-     * Capture premultiplied linear weather against the scene's existing opaque depth. The composite puts it over
-     * fogged terrain before grading: distant terrain's fog column must not attenuate near-camera precipitation.
-     * As before, weather itself has no per-particle volumetric fog integration.
-     */
     void renderWeather(Camera camera, BoardScene board) {
+        renderWeather(camera, board, null);
+    }
+
+    /**
+     * Capture precipitation against opaque depth and the nearest visible wave. The separate water texture keeps
+     * the scene depth at the bed for unit outlines. Composite over fogged terrain before grading so distant fog
+     * leaves near-camera precipitation clear.
+     */
+    void renderWeather(Camera camera, BoardScene board, Texture waterDepth) {
         if (settings.effects().hasParticles()) {
             if (particles == null) {
                 particles = new GpuWeatherParticles();
@@ -1228,7 +1232,7 @@ final class GpuAtmosphere implements Disposable {
                 weatherLayer.begin();
                 ScreenUtils.clear(0, 0, 0, 0, false);
                 particles.render(camera, board, settings.effects(), sceneParticleLight(), (float) spaceTime,
-                      weatherLayer.getHeight());
+                      weatherLayer.getHeight(), waterDepth);
                 weatherDrawn = true;
             } finally { sceneColor.begin(); }
         }

@@ -10,6 +10,8 @@ layout(location=1) in float v_fade;
 layout(location=2) flat in vec3 v_light;
 #else
 uniform vec3 u_light; // Linear incident light, before exposure.
+uniform sampler2D u_waterDepth;
+uniform bool u_checkWater;
 in vec2 v_uv;
 in float v_fade;
 #endif
@@ -21,6 +23,10 @@ float particleDisc(vec2 uv) {
 // WEATHER_CONDITION
 
 void main() {
+#ifndef VK_BOARD
+    // OpenGL keeps wave depth separate from opaque scene depth. Vulkan already tests both in hardware.
+    if (u_checkWater && gl_FragCoord.z > texelFetch(u_waterDepth, ivec2(gl_FragCoord.xy), 0).r) discard;
+#endif
     vec4 particle = particleAppearance(v_uv);
     vec3 color = toLinear(particle.rgb);
 #ifdef VK_BOARD

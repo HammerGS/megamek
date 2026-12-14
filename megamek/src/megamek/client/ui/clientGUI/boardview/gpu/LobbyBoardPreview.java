@@ -515,7 +515,7 @@ final class LobbyBoardPreview extends Table implements Disposable {
                   () -> ambientOcclusion.render(camera.camera, terrain, atmosphere.depthTexture()));
             ambientOcclusion.end();
             terrain.renderTransparent(camera.camera);
-            atmosphere.renderWeather(camera.camera, scene);
+            atmosphere.renderWeather(camera.camera, scene, terrain.waterDepth());
             atmosphere.endDisplay(camera.camera, terrain, scene, target);
             atmosphere.prepareContrast(camera.camera, scene, 0);
             // The display-sized target keeps labels and LOS sharp even when the scene renders at a lower resolution.

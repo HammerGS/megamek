@@ -11,6 +11,7 @@ import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
+import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.Vector2;
@@ -90,10 +91,11 @@ final class GpuWeatherParticles implements Disposable {
     }
 
     void render(Camera camera, BoardScene scene, BoardAtmosphere.Effects effects, Color light, float clock) {
-        render(camera, scene, effects, light, clock, (int) camera.viewportHeight);
+        render(camera, scene, effects, light, clock, (int) camera.viewportHeight, null);
     }
 
-    void render(Camera camera, BoardScene scene, BoardAtmosphere.Effects effects, Color light, float clock, int height) {
+    void render(Camera camera, BoardScene scene, BoardAtmosphere.Effects effects, Color light, float clock,
+          int height, Texture waterDepth) {
         if (!effects.hasParticles() || !volume.update(camera, scene, effects, clock)) {
             return;
         }
@@ -105,6 +107,7 @@ final class GpuWeatherParticles implements Disposable {
         Gdx.gl.glBlendFuncSeparate(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA,
               GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_ALPHA);
         try {
+            if (waterDepth != null) { waterDepth.bind(0); }
             for (Kind kind : KINDS) {
                 int count = kind.count(effects);
                 if (count > 0) {
@@ -115,6 +118,8 @@ final class GpuWeatherParticles implements Disposable {
                     }
                     ShaderProgram shader = shaders[index];
                     shader.bind();
+                    shader.setUniformi("u_waterDepth", 0);
+                    shader.setUniformi("u_checkWater", waterDepth == null ? 0 : 1);
                     shader.setUniformMatrix("u_projView", camera.combined);
                     shader.setUniformf("u_origin", volume.origin);
                     shader.setUniformf("u_extent", volume.extent);

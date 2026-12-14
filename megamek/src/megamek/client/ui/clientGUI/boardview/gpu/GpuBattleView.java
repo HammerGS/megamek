@@ -1257,7 +1257,7 @@ class GpuBattleView extends ApplicationAdapter {
         }
         if (boardCamera.tactical()) { unitBases.renderBadges(boardCamera.camera); }
         renderStage("weather particles");
-        atmosphere.renderWeather(boardCamera.camera, scene);
+        atmosphere.renderWeather(boardCamera.camera, scene, wireframeView ? null : terrain.waterDepth());
         renderStage("atmosphere composite");
         atmosphere.setFlash(attackEffects.nuclearFlash());
         atmosphere.end(boardCamera.camera, terrain, scene, 0, fieldOfView, !wireframeView);

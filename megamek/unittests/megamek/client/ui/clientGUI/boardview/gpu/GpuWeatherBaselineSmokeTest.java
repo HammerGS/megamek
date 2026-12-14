@@ -101,6 +101,8 @@ class GpuWeatherBaselineSmokeTest {
         var board = scene(0, -1);
         camera.fit(board);
         var pixels = BufferUtils.newFloatBuffer(size * size * 4);
+        var masked = BufferUtils.newFloatBuffer(pixels.capacity());
+        var water = new GpuWaterDepth();
         try {
             for (int kind = 0; kind < 3; kind++) {
                 atmosphere.configure(new BoardAtmosphere.Settings(13, 0, 0, 2.5f, 0, 0, effects(kind)));
@@ -131,6 +133,32 @@ class GpuWeatherBaselineSmokeTest {
                 assertEquals(linearRed * 16 * alpha, pixels.get(sample) / GpuSceneRadiance.SCALE, .035,
                       "Particle colour decodes once and blends linear light with the same coverage alpha");
 
+                // Put the water at the near plane on just the lower half. The upper half should retain
+                // every drop, even though the entire scene's opaque depth stays at the far plane.
+                int previous = water.begin();
+                Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST);
+                Gdx.gl.glScissor(0, 0, size, size / 2);
+                Gdx.gl.glClearDepthf(0);
+                Gdx.gl.glClear(GL20.GL_DEPTH_BUFFER_BIT);
+                Gdx.gl.glClearDepthf(1);
+                Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);
+                Gdx.gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER, previous);
+                atmosphere.renderWeather(camera.camera, board, water.nearest());
+                target.begin();
+                masked.clear();
+                Gdx.gl.glReadPixels(0, 0, size, size, GL20.GL_RGBA, GL20.GL_FLOAT, masked);
+                int hidden = 0, visible = 0;
+                for (int at = 0; at < pixels.capacity(); at += 4) {
+                    boolean underwater = at < pixels.capacity() / 2;
+                    if (pixels.get(at + 3) > 0) {
+                        if (underwater) { hidden++; }
+                        else { visible++; }
+                    }
+                    assertEquals(underwater ? 0 : pixels.get(at + 3), masked.get(at + 3), 0,
+                          "Precipitation must stop at the nearest water surface");
+                }
+                assertTrue(hidden > 0 && visible > 0, "The water edge must split the precipitation");
+
                 var sceneTarget = (com.badlogic.gdx.graphics.glutils.FrameBuffer) sceneField.get(atmosphere);
                 sceneTarget.begin();
                 Gdx.gl.glClearDepthf(0);
@@ -148,6 +176,7 @@ class GpuWeatherBaselineSmokeTest {
         } finally {
             Gdx.gl.glClearDepthf(1);
             com.badlogic.gdx.graphics.glutils.FrameBuffer.unbind();
+            water.dispose();
             atmosphere.dispose();
         }
     }
