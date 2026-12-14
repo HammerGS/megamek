@@ -11,5 +11,10 @@ uniform float u_vegetationPhase;
 float vegetationGust(vec2 root) {
     // Propagate along the prevailing bearing. Rotating the wavefront on each gust would whip
     // distant plants back and forth about the board origin. The bend follows the local wind.
-    return sin(dot(root / u_worldMetre, u_prevailingDirection) * .13 - u_vegetationPhase);
+    vec2 metres = root / u_worldMetre;
+    float wave = dot(metres, u_prevailingDirection) * .13 - u_vegetationPhase;
+    // A shorter oblique front breaks up long, parallel bands. The second harmonic meets the
+    // main wave at the same speed downwind and stays continuous across the phase wrap.
+    float crosswind = dot(metres, vec2(-u_prevailingDirection.y, u_prevailingDirection.x));
+    return .72 * sin(wave) + .28 * sin(2.0 * wave + .68 * crosswind);
 }

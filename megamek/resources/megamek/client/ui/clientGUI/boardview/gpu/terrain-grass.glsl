@@ -352,8 +352,11 @@ bool grassBlade(vec4 samplePoint, out vec3 position, out vec3 normal, out vec4 c
         float acrossLength = length(acrossWind);
         // Equal strength steps turn the blade through equal angles, retaining its length and both endpoint poses.
         // Scaling displacement before normalizing used up most of the visible bend near zero strength.
-        float windAngle = mix(atan(alongWind, acrossLength), atan(alongWind + 12.5 + 9.0 * gust, acrossLength),
-              u_wind.z * (wheat ? .5 : 1.0));
+        // The stiffer wheat stems stay upright through lulls. Taller, more exposed ears yield
+        // farther in the same gust. Bend the angle directly so the field does not saturate at one lean.
+        float bent = wheat ? .53 + .23 * gust + .24 * (variation - .5)
+              : atan(alongWind + 12.5 + 9.0 * gust, acrossLength);
+        float windAngle = mix(atan(alongWind, acrossLength), bent, u_wind.z);
         tip = height * (acrossWind * (cos(windAngle) / acrossLength) + vec3(u_wind.xy * sin(windAngle), 0.0));
         control = vec3(0.0, 0.0, height * (wheat ? .5 : .65));
         // It leaves the ground at a slant and arches over.

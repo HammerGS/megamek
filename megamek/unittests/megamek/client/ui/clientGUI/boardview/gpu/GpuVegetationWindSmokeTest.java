@@ -122,6 +122,9 @@ class GpuVegetationWindSmokeTest {
                     float span = high - low;
                     assertTrue(span > previousSpan + .005f, "Angular sway must grow throughout the slider for kind " + kind);
                     previousSpan = span;
+                    if (kind == 1 && strength == 1) {
+                        assertTrue(span > .23f && high < 1, "A passing gust bends the ears without flattening wheat");
+                    }
                     if (kind == 0 && strength == 1) {
                         assertTrue(high > 1.47f && high < 1.57f, "Maximum grass retains its nearly horizontal bend");
                     }
