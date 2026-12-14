@@ -29,7 +29,8 @@ void main() {
     direction = normal;
     vec4 surface = water || structure ? material : terrainMaterial(material);
     bool road = !water && !structure && surface.z < 0.0;
-    owner = water || road || structure ? 0u : uint(recordData.y);
+    // A low-altitude cloud deck has a picking ID but cannot inherit layer zero's grass.
+    owner = water || road || structure || surface.y == -10.0 ? 0u : uint(recordData.y);
     maskLayer = road ? -1.0 - surface.z : -1.0;
     if (road || water || structure) {
         weights = color; // Road atlas coordinates and local mask UV.

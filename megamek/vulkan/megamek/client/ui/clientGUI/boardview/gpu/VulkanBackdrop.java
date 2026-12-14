@@ -1,0 +1,78 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
+
+import java.io.IOException;
+
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
+import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.vulkan.VulkanBackground;
+import org.megamek.render.vulkan.VulkanDevice;
+import org.megamek.render.vulkan.VulkanTarget;
+
+/** The session keeps only pipelines needed by the boards it has seen. Neither writes depth. */
+final class VulkanBackdrop implements AutoCloseable {
+    private final float[] rays = new float[20];
+    private final Vector3 source = new Vector3();
+    private VulkanBackground gradient, stars;
+    private boolean space;
+
+    void prepare(VulkanDevice gpu, long cache, VulkanTarget target, BoardScene scene) throws IOException {
+        space = scene.tiles().stream().anyMatch(tile -> tile.backdrop() == BoardBackdrop.SPACE);
+        if (space && stars == null) {
+            stars = new VulkanBackground(gpu, cache, target.renderPass(), shader("space.vert"), shader("space.frag"),
+                  rays.length);
+        } else if (!space && gradient == null) {
+            gradient = new VulkanBackground(gpu, cache, target.renderPass(), shader("backdrop.vert"),
+                  shader("backdrop.frag"), 8);
+        }
+    }
+
+    boolean space() { return space; }
+
+    void draw(VkCommandBuffer cmd, VulkanTarget target, BoardCamera board, float[] palette,
+          Vector3 sun, float[] light, float seconds, boolean relative) {
+        if (!space) {
+            gradient.draw(cmd, target, 2 * (GpuAtmosphere.BACKDROP_ROWS + 1), palette);
+            return;
+        }
+        var camera = board.camera;
+        // A parallel camera uses the same angular field at every zoom. Ignore view translation in both
+        // modes. Unprojecting a far and a near position loses precision, especially during long pans.
+        float sy = camera.perspective ? 1 / camera.projection.val[Matrix4.M11] : .85f;
+        float sx = camera.perspective ? 1 / camera.projection.val[Matrix4.M00]
+              : sy * camera.viewportWidth / camera.viewportHeight;
+        float[] view = camera.view.val;
+        source.set(sun);
+        if (relative) {
+            // The camera rotation cancels its inverse exactly in this mode, including at the poles.
+            rays[0] = rays[1] = rays[5] = rays[6] = rays[8] = rays[10] = 0;
+            rays[2] = -1;
+            rays[4] = sx;
+            rays[9] = sy;
+            source.rot(camera.view);
+        } else {
+            for (int i = 0; i < 3; i++) {
+                rays[i] = -view[4 * i + 2];
+                rays[i + 4] = sx * view[4 * i];
+                rays[i + 8] = sy * view[4 * i + 1];
+            }
+        }
+        rays[3] = seconds;
+        rays[12] = source.x;
+        rays[13] = source.y;
+        rays[14] = source.z;
+        float peak = Math.max(light[0], Math.max(light[1], light[2]));
+        rays[15] = Math.min(1, peak);
+        for (int i = 0; i < 3; i++) { rays[16 + i] = light[i] / Math.max(peak, 1e-8f); }
+        stars.draw(cmd, target, 3, rays);
+    }
+
+    @Override
+    public void close() {
+        if (stars != null) { stars.close(); }
+        if (gradient != null) { gradient.close(); }
+    }
+}

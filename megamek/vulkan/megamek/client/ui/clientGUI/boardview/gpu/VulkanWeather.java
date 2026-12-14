@@ -37,12 +37,8 @@ final class VulkanWeather {
 
     void configure(BoardScene scene, BoardAtmosphere.Settings settings, BoardAtmosphere.Lighting lighting,
           boolean space) {
-        direct = lighting.hasDirectLight();
         cloudy = !space && settings.clouds() > 0;
-        if (cloudy) {
-            clouds.configure(settings, lighting, scene,
-                  GpuAtmosphere.Options.DEFAULTS.cloudShadowStrength(settings.clouds()));
-        }
+        if (cloudy) { clouds.strength(GpuAtmosphere.Options.DEFAULTS.cloudShadowStrength(settings.clouds())); }
         var effects = settings.effects();
         scattering = settings.fog() > 0 || settings.haze() > 0 || effects.sand() > 0;
         float exposure = lighting.exposure(settings.exposure());
@@ -50,7 +46,7 @@ final class VulkanWeather {
         lens[4] = haze.r * exposure;
         lens[5] = haze.g * exposure;
         lens[6] = haze.b * exposure;
-        if (effects.hasParticles()) { precipitation.configure(effects, lighting, exposure); }
+        relight(scene, settings, lighting, exposure);
         if (!scattering) { return; }
         bounds.update(scene);
         float level = BoardGeometry.level();
@@ -83,6 +79,12 @@ final class VulkanWeather {
         layer[29] = ground.g * dust.g * exposure;
         layer[30] = ground.b * dust.b * exposure;
         layer[31] = GpuAtmosphere.MAX_SAND_OPACITY;
+    }
+
+    void relight(BoardScene scene, BoardAtmosphere.Settings settings, BoardAtmosphere.Lighting lighting, float exposure) {
+        direct = lighting.hasDirectLight();
+        if (cloudy) { clouds.configure(settings, lighting, scene, clouds.strength()); }
+        if (settings.effects().hasParticles()) { precipitation.configure(settings.effects(), lighting, exposure); }
     }
 
     VulkanCloudField prepareClouds(VkCommandBuffer cmd, boolean water) {

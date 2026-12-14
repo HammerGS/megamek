@@ -127,8 +127,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private record Surface(VulkanModel.Material material, float scale, int index) { }
 
     private static final float BANK_UP = .59f;
+    private static final float SKY = -10;
 
     private final BoardScene scene;
+    private final boolean backdropOnly;
     private final GpuAssets assets = new GpuAssets();
     private final Map<String, Surface> surfaces = new LinkedHashMap<>();
     private final Bank[] banks = new Bank[2 * BoardSurfaceBlend.FAMILIES];
@@ -167,6 +169,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     private VulkanScene(BoardScene scene) {
         this.scene = scene;
+        // Clear space and unlit clouds have no ground to occlude or scorch.
+        backdropOnly = scene.tiles().stream().allMatch(tile -> tile.backdrop().present() && tile.features().isEmpty());
         // Survey once before packing relief. The installed revision takes ownership of this run planner.
         planting.survey(scene);
     }
@@ -267,7 +271,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 load.progress.task.advance();
             }))).join();
             // Sample the terrain and building footprints alongside the chunks. The GPU searches the horizons.
-            var heights = workers.submit(() -> settings.call(() -> scene.tiles().isEmpty()
+            var heights = workers.submit(() -> settings.call(() -> builder.backdropOnly
                   || BoardSkyVisibility.STRENGTH == 0 ? null : BoardSkyVisibility.field(scene)));
             load.progress.task.begin("sections", load.progress.count());
             ForkJoinTask<GpuTerrain.Prepared> previous = null;
@@ -315,6 +319,31 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             endHex();
             owner = next;
         }
+    }
+
+    @Override
+    public void backdrop(BoardScene.Tile tile, BoardSurface surface) {
+        // Space has a selectable CPU plane but contributes no color, depth, or object ID.
+        // Include its extent even if the entire board is transparent.
+        if (tile.backdrop() == BoardBackdrop.SPACE) {
+            for (var face : surface.faces) { extent.ext(face.a()).ext(face.b()).ext(face.c()); }
+            return;
+        }
+        beginHex(tile.coords());
+        for (var face : surface.faces) {
+            skyPoint(face.a());
+            skyPoint(face.b());
+            skyPoint(face.c());
+        }
+    }
+
+    private void skyPoint(Vector3 p) {
+        vertices.add(p.x, p.y, p.z);
+        vertices.add(0, 0, 1);
+        vertices.add(p.x / BoardGeometry.width(), p.y / BoardGeometry.width());
+        vertices.add(1, 1, 1, 1);
+        vertices.add(1, SKY, 0, 0);
+        weld(p);
     }
 
     @Override
@@ -1048,7 +1077,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
         // A match can receive an area strike without another terrain installation.
         int scorch = -1;
-        if (load.playing || scene.tiles().stream().anyMatch(t -> HexAppearance.scorch(t.appearance()) > 0)) {
+        if (!backdropOnly && (load.playing
+              || scene.tiles().stream().anyMatch(t -> HexAppearance.scorch(t.appearance()) > 0))) {
             scorch = terrainSlot("ground-scorch");
         }
         if (terrainSlots > 64) { throw new IllegalArgumentException("Too many terrain palette slots"); }
@@ -1062,7 +1092,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (sedge != null) { reeds.layer = textures.layer(sedge); }
         load.check();
         load.progress.task.begin("meshes", 1);
-        var groundCover = cover(textures, switches, soil, mantle, gravel, arid, cap);
+        var groundCover = backdropOnly && draws.isEmpty() && materials.isEmpty()
+              ? new VulkanMaterials.Cover(1, ByteBuffer.allocateDirect(4), 0, 0, null, new float[0])
+              : cover(textures, switches, soil, mantle, gravel, arid, cap);
         float[] layers = new float[surfaces.size()];
         // The field transform and material scales are shared by the molten sheet and its surrounding banks.
         var terrain = new FloatArray(8 + 16 + terrainSlots * 4);
@@ -1081,7 +1113,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             }
         }
         for (int i = 15; i < vertices.size; i += 16) {
-            if (vertices.items[i] >= 0) { vertices.items[i] = layers[(int) vertices.items[i]]; }
+            if (vertices.items[i] >= 0 && vertices.items[i - 2] != SKY) {
+                vertices.items[i] = layers[(int) vertices.items[i]];
+            }
         }
         appendGroups(placements, textures);
         if (flags != null) { appendFlags(textures); }

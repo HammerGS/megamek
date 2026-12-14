@@ -14,7 +14,6 @@ import megamek.common.board.Coords;
 import megamek.common.units.Entity;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.InstancePass;
-import org.megamek.render.vulkan.VulkanBackground;
 import org.megamek.render.vulkan.VulkanCommands;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanIndexedBatch;
@@ -30,7 +29,6 @@ import org.megamek.render.vulkan.VulkanWaveField;
 
 /** Render-thread view of one installed revision. The owner retires the batch after its last submitted frame. */
 final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTarget>, AutoCloseable {
-    static final int SKY_FLOATS = 8;
     private static final float[] TACTICAL_SKY = palette(BoardAtmosphere.DEFAULTS);
     private static final float[] TACTICAL_LIGHT = VulkanCamera.illumination(BoardAtmosphere.TACTICAL,
           BoardAtmosphere.DEFAULTS);
@@ -38,10 +36,13 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final Vector3 lightCenter;
     private final float lightSpan;
     private Vector3 worldSun;
+    private BoardAtmosphere.Lighting sourceLight;
+    private final Vector3 lightView = new Vector3(), lightUp = new Vector3();
+    private boolean fixedSun, relativeSun;
     private float[] worldLight;
     private final Vector3 prevailing = new Vector3(), breeze = new Vector3(), surfaceBreeze = new Vector3();
     private boolean sunMoved;
-    private final VulkanBackground background;
+    private final VulkanBackdrop background;
     private final VulkanWeather weather;
     private final boolean space;
     private BoardAtmosphere.Settings atmosphere;
@@ -102,7 +103,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
           VulkanShadow shadow, VulkanMeshPass depth, VulkanMeshPass impostors, VulkanMaterials volcanic,
           VulkanMeshPass magma, VulkanWaveField waves, VulkanMeshPass water, VulkanSprayPass spray,
           VulkanMeshPass glass, VulkanMeshPass edges, VulkanMeshPass tokens, VulkanMeshPass unitDepth, VulkanMeshPass ghost,
-          VulkanUnits units, VulkanCover cover, VulkanBackground background, VulkanWeather weather,
+          VulkanUnits units, VulkanCover cover, VulkanBackdrop background, VulkanWeather weather,
           VulkanCombat combat, VulkanDamage damage, boolean offsets) {
         damage.install(revision.picking());
         var materials = mesh.materials();
@@ -145,7 +146,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private VulkanBoardRenderer(VulkanDevice gpu, BoardCamera board, VulkanScene.Revision revision, VulkanIndexedBatch batch,
           VulkanMeshPass mesh, VulkanMeshPass impostors, VulkanMeshPass magma, VulkanWaveField waves,
           VulkanMeshPass water, VulkanSprayPass spray, VulkanMeshPass glass, VulkanMeshPass edges,
-          VulkanMeshPass tokens, VulkanUnits units, VulkanCover cover, VulkanBackground background,
+          VulkanMeshPass tokens, VulkanUnits units, VulkanCover cover, VulkanBackdrop background,
           VulkanShadow shadow, VulkanMeshPass depth,
           VulkanDamage damage, long bytes, int stagingBytes, VulkanWeather weather, VulkanCombat combat) {
         this.gpu = gpu;
@@ -157,7 +158,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         materials = mesh.materials();
         this.damage = damage;
         this.combat = combat;
-        space = revision.picking().scene().tiles().stream().anyMatch(tile -> tile.backdrop() == BoardBackdrop.SPACE);
+        space = background.space();
         this.mesh = mesh;
         this.edges = edges;
         this.tokens = tokens;
@@ -207,6 +208,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         }
         atmosphere = settings;
         var lighting = BoardAtmosphere.lighting(settings);
+        sourceLight = lighting;
+        relativeSun = false;
         var sun = new Vector3(lighting.direction()).scl(-1);
         sunMoved |= !sun.equals(worldSun);
         worldSun = sun;
@@ -220,6 +223,30 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     void tuneWeather(GpuBoardTuning tuning) {
         weather.tune(tuning);
+        fixedSun(tuning.fixedSun());
+    }
+
+    void fixedSun(boolean fixed) { fixedSun = fixed; }
+
+    /** Reproject only on a turn or mode change. Panning must preserve the shadow cache and exposure. */
+    private void orientSun() {
+        boolean relative = fixedSun && !board.tactical() && !board.firstPerson();
+        var view = board.camera;
+        if (relative == relativeSun && (!relative
+              || lightView.equals(view.direction) && lightUp.equals(view.up))) { return; }
+        relativeSun = relative;
+        lightView.set(view.direction);
+        lightUp.set(view.up);
+        var light = relative ? sourceLight.relativeTo(view) : sourceLight;
+        var direction = light.direction();
+        sunMoved |= worldSun.x != -direction.x || worldSun.y != -direction.y || worldSun.z != -direction.z;
+        worldSun.set(direction).scl(-1);
+        var direct = light.direct();
+        worldLight[0] = direct.r;
+        worldLight[1] = direct.g;
+        worldLight[2] = direct.b;
+        weather.relight(picking.scene(), atmosphere, light, worldLight[7]);
+        if (combat != null) { combat.atmosphere(atmosphere, light); }
     }
 
     void depthCues(boolean enabled) { weather.depthCues = enabled; }
@@ -440,6 +467,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         camera.update(board);
         camera.camera[19] = seconds;
         if (timings != null) { timings.begin(cmd); }
+        orientSun();
         // Tactical has its own fixed sun even on bare boards with no scatter.
         boolean refit = !eid && (tacticalShadow != board.tactical() || !tacticalShadow && sunMoved);
         if (refit) { shadow(cmd); }
@@ -530,9 +558,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             tokens.bind(cmd, target.width(), target.height(), camera.camera);
             calls += units.draw(cmd, tokens);
         }
-        if (sky != null) {
-            background.draw(cmd, target, 2 * (GpuAtmosphere.BACKDROP_ROWS + 1), board.tactical() ? TACTICAL_SKY : sky);
-        }
+        background.draw(cmd, target, board, board.tactical() ? TACTICAL_SKY : sky,
+              board.tactical() ? TACTICAL_SUN : worldSun, light, eid ? 0 : seconds, relativeSun);
+        calls++;
         target.end(cmd);
         if (timings != null) { timings.mark(cmd); }
         if (!snapshot.isEmpty()) {

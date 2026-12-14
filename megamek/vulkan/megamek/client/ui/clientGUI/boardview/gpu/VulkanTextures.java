@@ -52,6 +52,8 @@ final class VulkanTextures {
     }
 
     int cachedLayers() { return hits.get(); }
+    int size() { return standard.width; }
+    int levels() { return standard.levels; }
     int layers() { return standard.layers; }
     int layer(VulkanModel.Material material) { return Objects.requireNonNull(slots.get(new Maps(material)), material.id()); }
     ByteBuffer albedo() { return standard.color.duplicate(); }
@@ -134,7 +136,15 @@ final class VulkanTextures {
             });
             if (!impostor(m.id()) && !m.canopy() && m.metallic() != 0) { metallic.set(slot); }
         }
-        if (slots.isEmpty()) { throw new IllegalArgumentException("No kit materials"); }
+        if (slots.isEmpty()) {
+            // A sky or space board can have no textured surfaces. Keep the shared sampler bindings valid.
+            standard = new Planes(1, 1, 1);
+            trees = null;
+            coordinates = new float[0];
+            metalLayers = 0;
+            metal = null;
+            return;
+        }
         standard = new Planes(SIZE, SIZE, unique.size());
         trees = atlases.isEmpty() ? null : new Planes(384, 192, atlases.size());
         coordinates = new float[layers()];

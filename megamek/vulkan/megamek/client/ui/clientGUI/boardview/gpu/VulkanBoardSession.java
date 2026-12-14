@@ -32,8 +32,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               var cache = new VulkanPipelineCache(gpu, Path.of("cache"));
               var commands = new VulkanCommands(gpu);
               var target = new VulkanTarget(gpu, width, height, mode);
-              var background = new VulkanBackground(gpu, cache.handle(), target.renderPass(),
-                    shader("backdrop.vert"), shader("backdrop.frag"), VulkanBoardRenderer.SKY_FLOATS);
+              var background = new VulkanBackdrop();
               var volumes = new VulkanVolumes(gpu, cache.handle(), target,
                     shader("ground-weather.vert"), shader("ground-weather.frag"), shader("depth-focus"));
               var clouds = new VulkanCloudField(gpu, cache.handle(), volumes, shader("cloud-field"), BoardClouds.SIZE);
@@ -97,7 +96,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
 
     private record Host(VulkanDevice gpu, VulkanPipelineCache cache, VulkanCommands commands, VulkanTarget target,
           VulkanWindow window, VulkanSwapchain chain, VulkanInput input, BoardCamera camera, VulkanBoardUi ui,
-          VulkanBackground background, VulkanWeather weather, VulkanCombat combat, VulkanDamage damage, Horizons horizons) {
+          VulkanBackdrop background, VulkanWeather weather, VulkanCombat combat, VulkanDamage damage, Horizons horizons) {
         VulkanBoardSession empty() {
             return new VulkanBoardSession(gpu, commands, target, null, null, window, chain, input, ui);
         }
@@ -114,6 +113,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                 return frames.run(empty());
             }
             var scene = revision.picking().scene();
+            background.prepare(gpu, cache.handle(), target, scene);
             boolean dynamic = gameplay != null || scene.units().stream().anyMatch(VulkanUnits::drawable);
             boolean drawTokens = dynamic || scene.markers().stream().anyMatch(marker -> GpuMarkers.hasCoin(marker.kind()));
             boolean plumes = scene.tiles().stream().anyMatch(tile -> tile.fireSmoke().present());
@@ -202,8 +202,9 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
           VulkanMaterials.Artwork artwork, boolean dynamic, float anisotropy, VulkanMaterials detail,
           VulkanWaveField ocean, VulkanMaterials.Sky sky) {
         var masks = revision.masks();
-        return new VulkanMaterials(gpu, VulkanTextures.SIZE, VulkanTextures.LEVELS, revision.textures().layers(),
-              revision.textures().layers(), revision.textures().metalLayers(), shadow, masks == null ? 0 : masks.width(),
+        var textures = revision.textures();
+        return new VulkanMaterials(gpu, textures.size(), textures.levels(), textures.layers(),
+              textures.layers(), textures.metalLayers(), shadow, masks == null ? 0 : masks.width(),
               masks == null ? 0 : masks.height(), masks == null ? 0 : masks.layers(),
               revision.water(), revision.textures().atlas(), artwork, dynamic, revision.cover(), anisotropy, detail, ocean,
               sky);

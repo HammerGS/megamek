@@ -184,7 +184,8 @@ public final class VulkanShaders {
             } else {
                 lighting += "\nfloat pixelMetres;\n" + read("material-weights.glsl");
                 if (vulkan) {
-                    lighting += "\n" + read("rain-surface.glsl") + "\n" + read("terrain-ground-color.glsl") + "\n#define GROUND_DAMAGE_FRAGMENT\n"
+                    lighting += "\n" + read("backdrop-clouds.glsl") + "\n" + read("rain-surface.glsl")
+                          + "\n" + read("terrain-ground-color.glsl") + "\n#define GROUND_DAMAGE_FRAGMENT\n"
                           + damage() + "\n" + read("scar-material.glsl");
                 }
             }
@@ -222,6 +223,9 @@ public final class VulkanShaders {
             compiler.compile("backdrop.vert", shaderc_vertex_shader, String.join("\n", "#version 450",
                   read("tone-curve.glsl"), read("backdrop-color.glsl"), read("backdrop.vert")));
             compiler.compile("backdrop.frag", shaderc_fragment_shader, read("backdrop.frag"));
+            compiler.compile("space.vert", shaderc_vertex_shader, read("space.vert"));
+            compiler.compile("space.frag", shaderc_fragment_shader, read("space.frag").replace("// SPACE_SKY",
+                  String.join("\n", read("tone-curve.glsl"), read("backdrop-color.glsl"), read("space-sky.glsl"))));
             compiler.compile("sky-volume", shaderc_compute_shader, read("sky-volume.glsl"));
             compiler.compile("cloud-field", shaderc_compute_shader,
                   read("cloud-field.glsl").replace("// CLOUD_INTEGRATION", read("cloud-integration.glsl")));

@@ -36,6 +36,10 @@ class BoardBackdropTest {
                 assertTrue(tile.features().isEmpty());
                 assertFalse(BoardSurfaceBlend.natural(tile));
                 assertFalse(BoardScatter.allowed(tile));
+                assertFalse(GroundCoverPlan.grows(tile));
+                var plan = new GroundCoverPlan();
+                plan.survey(scene);
+                for (var kind : GroundCoverPlan.Kind.values()) { assertFalse(plan.has(kind)); }
                 for (TerrainLod lod : TerrainLod.values()) {
                     var surface = new BoardSurface(scene, tile, lod);
                     assertFalse(surface.relief.sculpted());

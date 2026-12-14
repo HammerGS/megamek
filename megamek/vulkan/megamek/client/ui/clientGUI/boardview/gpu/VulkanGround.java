@@ -30,6 +30,8 @@ final class VulkanGround {
 
     /** Consume borrowed coordinates immediately. Null normals request a flat face normal. */
     interface Sink {
+        void backdrop(BoardScene.Tile tile, BoardSurface surface);
+
         void triangle(Coords owner, Layer material, Vector3 a, Vector3 b, Vector3 c,
               Vector3 na, Vector3 nb, Vector3 nc, BoardSurface surface);
 
@@ -54,7 +56,9 @@ final class VulkanGround {
             var tile = scene.tile(owner);
             var surface = prepared.surfaces().get(owner);
             if (prepared.reused().contains(owner) || surface == null) { continue; }
-            if (!tile.backdrop().present()) {
+            if (tile.backdrop().present()) {
+                sink.backdrop(tile, surface);
+            } else {
                 var plan = prepared.sculpts().get(owner);
                 if (plan == null) {
                     plain(scene, prepared, sink, surface);

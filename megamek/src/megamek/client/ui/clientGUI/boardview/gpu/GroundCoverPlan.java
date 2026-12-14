@@ -97,6 +97,7 @@ final class GroundCoverPlan {
 
         /** Whether a hex can grow it, or lend its ground to a neighbour that does (a blend reaches across an edge). */
         boolean grows(BoardScene.Tile tile) {
+            if (tile.backdrop().present()) { return false; }
             var biome = BoardBiome.kind(tile);
             return switch (this) {
                 case GRASS -> tile.surface() == BoardScene.Surface.GRASS || biome == BoardScene.Biome.TUNDRA;

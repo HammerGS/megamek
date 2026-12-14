@@ -146,7 +146,8 @@ void main() {
         // The illustration uses the reference UI's screen-space gradient in every camera mode.
         sky = backdrop();
     }
-    if (u_spaceBackdrop.x > .5 && u_transparentBackground < .5 && coverage < 1.0) {
+    // Star footprints and the solar disk use derivatives. Evaluate them in uniform control flow.
+    if (u_spaceBackdrop.x > .5 && u_transparentBackground < .5) {
         vec3 direction = normalize(world(1.0) - world(0.0));
         if (u_projectionDepth.w > .5) {
             // Parallel cameras need a distant angular field rather than one repeated ray. This is camera-oriented,
@@ -158,10 +159,8 @@ void main() {
         }
         vec3 source = spaceLight(direction);
         if (u_spaceBackdrop.z > .5) direction = mat3(u_spaceView) * direction;
-        float rotation = u_spaceTime * SPACE_DRIFT_SPEED;
-        float c = cos(rotation), s = sin(rotation);
-        direction.xy = mat2(c, s, -s, c) * direction.xy;
-        sky = backdropRadiance(spaceSky(direction) + source, 1.0) / max(u_exposure * (1.0 + u_lightning), 1e-8);
+        sky = backdropRadiance(spaceSky(spaceTurn(direction, u_spaceTime), coverage < 1.0) + source, 1.0)
+              / max(u_exposure * (1.0 + u_lightning), 1e-8);
     }
     vec3 color = scene.rgb + (sky - u_sky) * (1.0 - coverage);
     // Cutouts start at transparent black and keep foreground RGB associated until the print lays them on paper.

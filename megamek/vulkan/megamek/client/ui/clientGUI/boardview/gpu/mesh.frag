@@ -436,6 +436,12 @@ void main() {
     float side = dot(N, face) < 0.0 ? -1.0 : 1.0;
     vec3 orm;
 #ifdef VK_BOARD
+    // Opaque low-altitude sky occupies the hex. Only SPACE leaves the far plane exposed.
+    if (surface.y == -10.0) {
+        outColor = vec4(toDisplay(exposed(backdropClouds(texCoord))), 1.0);
+        outID = objectID;
+        return;
+    }
     vec2 rain;
     bool projected = mixed || surface.x < 0.0;
 #ifdef CRUST_PASS
