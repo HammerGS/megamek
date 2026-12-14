@@ -1029,7 +1029,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     private void place(FloatArray output, Coords at, Matrix4 transform) {
         GpuTreeInstances.append(output, transform, 0);
-        output.add(0, 0, 0, 0);
+        // The first wind lane is unused before culling. Transfer the editor association to the section index at pack time.
+        output.add(editor == null ? 0 : editor.identifier(), 0, 0, 0);
         output.add(0, id(scene, at), 0, 0);
     }
 
@@ -1584,6 +1585,15 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
         commands = trees.appendCasters(jobs, parts, commands, instances);
         var batch = new Batch(points, order, instances.shrink(), jobs, parts, bounds.shrink(), commands, wire, geometry);
+        if (editor != null) {
+            var section = new VulkanSection.Index(scene, batch, trees, firstTranslucent, editor.identifiers);
+            for (var family : families) {
+                var wall = surfaces.get(VulkanGround.material(family.ordinal(), true).name());
+                if (wall == null) { wall = surfaces.get(VulkanGround.material(family.ordinal(), false).name()); }
+                if (wall != null) { section.layer(family, textures, wall.material(), wall.scale()); }
+            }
+            picking.objects().section = section;
+        }
         bridges.forEach((at, span) -> {
             var props = roofs.putIfAbsent(at, span.bounds());
             if (props != null) { props.ext(span.bounds()); }

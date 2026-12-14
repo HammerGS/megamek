@@ -115,6 +115,10 @@ final class VulkanHudRenderer implements AutoCloseable {
         else if (pulse != null) { pulse(pulse, camera); }
         if (battle != null) { battle.draw(); }
         textures.upload();
+        if (batch.section != null) {
+            batch.section.capture(cmd, sprites);
+            batch.section = null;
+        }
         sprites.draw(cmd, target);
     }
 

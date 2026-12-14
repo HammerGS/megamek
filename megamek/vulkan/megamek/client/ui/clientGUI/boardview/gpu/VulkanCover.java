@@ -209,6 +209,10 @@ final class VulkanCover implements AutoCloseable {
 
     boolean hasSoil() { return soil != null; }
 
+    void bindSoil(VkCommandBuffer cmd, VulkanTarget target, float[] camera) {
+        soil.bindGround(cmd, target.width(), target.height(), camera);
+    }
+
     int drawSoil(VkCommandBuffer cmd, VulkanTarget target, VulkanCamera camera, VulkanIndexedBatch batch, int end) {
         int first = 0, calls = 0;
         for (int i = 0; i <= plainGround.length; i++) {

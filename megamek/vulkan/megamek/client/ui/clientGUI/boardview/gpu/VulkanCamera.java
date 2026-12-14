@@ -23,23 +23,27 @@ final class VulkanCamera {
     /** Refresh just the view. The LOD clock at 19 and the light projection are independent of the camera. */
     void update(BoardCamera board) {
         var view = board.camera;
+        project(view, view.perspective, camera);
+        // GpuTactical.renderPlanes shifts clip depth before conversion from [-w,w] to [w,0].
+        annotationLift = -.5f * view.projection.val[10] * GpuTactical.PLANE_SEE_THROUGH_LEVELS * BoardGeometry.level();
+        GpuIndirectInstances.sidePlanes(board.camera, planes);
+    }
+
+    static void project(Camera view, boolean perspective, float[] camera) {
         System.arraycopy(view.combined.val, 0, camera, 0, 16);
         // Native reversed depth keeps thin road coats distinct from ground even with the flight near plane.
         // For perspective, construct z = near * (far - w) / (far - near) directly. Subtracting the
         // rounded OpenGL clip z from w would already have lost the low bits at large distances.
-        if (view.perspective) {
+        if (perspective) {
             float scale = view.near / (view.far - view.near);
             for (int i = 2; i < 16; i += 4) { camera[i] = -scale * camera[i + 1]; }
             camera[14] += scale * view.far;
         } else {
             for (int i = 2; i < 16; i += 4) { camera[i] = .5f * (camera[i + 1] - camera[i]); }
         }
-        // GpuTactical.renderPlanes shifts clip depth before conversion from [-w,w] to [w,0].
-        annotationLift = -.5f * view.projection.val[10] * GpuTactical.PLANE_SEE_THROUGH_LEVELS * BoardGeometry.level();
-        camera[16] = board.camera.position.x;
-        camera[17] = board.camera.position.y;
-        camera[18] = board.camera.position.z;
-        GpuIndirectInstances.sidePlanes(board.camera, planes);
+        camera[16] = view.position.x;
+        camera[17] = view.position.y;
+        camera[18] = view.position.z;
     }
 
     /** Linear irradiance divided by pi, with the shadow strength and exposure in the spare components. */

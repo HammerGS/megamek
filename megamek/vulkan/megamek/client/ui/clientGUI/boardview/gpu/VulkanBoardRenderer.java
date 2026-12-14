@@ -64,6 +64,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private float[] sky;
     private final BoardCamera board;
     private final VulkanCamera camera = new VulkanCamera();
+    final VulkanSection section;
     private final VulkanLod lod = new VulkanLod();
     private final VulkanTrees trees;
     private final VulkanFlags flags;
@@ -206,6 +207,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         paintDraws = revision.paintDraws();
         this.batch = batch;
         picking = revision.picking();
+        section = picking.objects() == null ? null : new VulkanSection(gpu, this);
         hasSpaceTiles = BoardBackdrop.hasSpaceTiles(picking.scene());
         switches = picking.settings().switches();
         coverParameters = revision.cover().parameters();
@@ -347,6 +349,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     @Override
     public void close() {
+        if (section != null) { section.close(); }
         if (impostorDepth != null) { impostorDepth.close(); }
         if (cameraDepth != null) { cameraDepth.close(); }
         if (occlusion != null) { occlusion.close(); }
@@ -823,6 +826,47 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (timings != null) { timings.mark(cmd); }
         if (cover != null) { calls += cover.draw(cmd, target, board, camera); }
         return calls;
+    }
+
+    BoardAtmosphere.Settings atmosphere() { return atmosphere; }
+
+    /** Reuse this frame's lighting. Only the orthographic camera and the draw ranges change. */
+    void renderSection(VkCommandBuffer cmd, VulkanTarget target, VulkanSection cut, float[] view) {
+        int width = target.width(), height = target.height();
+        System.arraycopy(camera.camera, 19, view, 19, 13);
+        target.begin(cmd, .035f, .055f, .062f);
+        if (cover != null && cover.hasSoil()) { cover.bindSoil(cmd, target, view); }
+        else { mesh.bind(cmd, width, height, view); }
+        cut.draw(cmd, batch, 0, firstRoad);
+        if (roads != null) {
+            roads.bind(cmd, width, height, view);
+            cut.draw(cmd, batch, firstRoad, afterRoad);
+        }
+        mesh.bind(cmd, width, height, view);
+        cut.draw(cmd, batch, afterRoad, trees.firstDraw());
+        if (foliage != null) {
+            foliage.bind(cmd, width, height, view);
+            cut.draw(cmd, batch, trees.firstDraw(), meshDraws);
+        }
+        if (magma != null) {
+            view[19] = magmaSeconds((float) seconds);
+            magma.bind(cmd, width, height, view, waves.set());
+            cut.draw(cmd, batch, firstMagma, opaqueDraws);
+            view[19] = camera.camera[19];
+        }
+        target.end(cmd);
+        int transparent = opaqueDraws + waterDraws;
+        if (water != null && cut.has(opaqueDraws, transparent)) {
+            long set = target.beginOverlay(cmd, 0, 0, width, height);
+            water.bindWater(cmd, width, height, view, set);
+            cut.draw(cmd, batch, opaqueDraws, transparent);
+            target.end(cmd);
+        }
+        if (glass != null && cut.has(transparent, totalDraws)) {
+            glass.beginTranslucent(cmd, target, view);
+            cut.draw(cmd, batch, transparent, totalDraws);
+            target.end(cmd);
+        }
     }
 
     /** A single depth-tested fill computes both the green line and its dark interior on the closest surface. */

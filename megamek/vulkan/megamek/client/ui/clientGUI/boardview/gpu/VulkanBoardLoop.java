@@ -348,7 +348,7 @@ final class VulkanBoardLoop {
             if (source.isEditor() && battle.ui instanceof GpuMapHud map) {
                 var picking = board.picking();
                 map.install(new GpuHexSection.Installed(picking.scene(), picking.settings(), picking.surfaces(),
-                      at -> picking.objects() == null ? java.util.List.of() : picking.objects().at(at)));
+                      picking.objects()::at, board.section));
             }
         }
         installations++;

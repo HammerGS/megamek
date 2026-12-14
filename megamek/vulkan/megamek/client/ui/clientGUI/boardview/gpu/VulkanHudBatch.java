@@ -11,12 +11,14 @@ import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.Affine2;
 import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector2;
 import org.megamek.render.vulkan.VulkanSprites;
 
 /** Scene2D's orthographic stage, in painter's order. The window owns the sprite renderer and its textures. */
 final class VulkanHudBatch implements Batch {
     private static final int QUAD = V4 + 1;
     private final VulkanSprites sprites;
+    VulkanSection section;
     private final float[] vertices = new float[256 * QUAD];
     private final Color color = new Color(Color.WHITE);
     private float packed = Color.WHITE_FLOAT_BITS;
@@ -133,6 +135,15 @@ final class VulkanHudBatch implements Batch {
         vertex(x, y + height, packed, 0, 0);
         vertex(x + width, y + height, packed, 1, 0);
         vertex(x + width, y, packed, 1, 1);
+    }
+
+    void strip(int id, float x, float y, Vector2 a, Vector2 b, float bottom, float scale, float low, float high) {
+        use(id);
+        float ay = Math.max(bottom, a.y), by = Math.max(bottom, b.y);
+        vertex(x + a.x, y + bottom, low, a.x * scale, -bottom * scale);
+        vertex(x + a.x, y + ay, high, a.x * scale, -ay * scale);
+        vertex(x + b.x, y + by, high, b.x * scale, -by * scale);
+        vertex(x + b.x, y + bottom, low, b.x * scale, -bottom * scale);
     }
 
     private void vertex(float x, float y, float abgr, float u, float v) {

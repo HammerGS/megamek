@@ -196,6 +196,9 @@ final class VulkanTrees {
     int casterCount() { return species.size(); }
     int casterDraws() { return casterCount() * MESH_LEVELS; }
     int firstCaster() { return firstCaster; }
+    // The light can simplify a large crown. A section uses the original mesh with that same stable placement run.
+    private int[] nearDraws;
+    int nearDraw(int caster) { return nearDraws[caster - firstCaster]; }
     boolean sways() { return !crowns.isEmpty(); }
 
     int[] appendCasters(int[] jobs, int[] parts, int[] camera, FloatArray instances) {
@@ -213,7 +216,9 @@ final class VulkanTrees {
         var rigid = new Crowns();
         ordered.sort(Comparator.comparingDouble(i -> crowns.getOrDefault(slots.get(i).species, rigid).reach));
         int draw = firstCaster;
+        nearDraws = new int[ordered.size()];
         for (int i : ordered) {
+            nearDraws[draw - firstCaster] = firstDraw + i;
             var slot = slots.get(i);
             casters.add(crowns.getOrDefault(slot.species, rigid));
             int mesh = firstDraw + i;
