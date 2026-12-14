@@ -148,6 +148,7 @@ void main() {
             float bubbles = mix(mix(streams.b, narrow, .35), billow, smoothstep(.42, .98, drop));
             float air = max(.9 * pow(drop, 1.3), 1.0 - exp(-fallen * .14));
             float threshold = mix(.74, .17, air);
+            // Keep the landing covered. The refraction buffer still contains the bed here.
             edge = smoothstep(.05, .9, tint.y + (billow - .5) * .5);
             foam = max(smoothstep(.8, 1.0, drop) * .82, smoothstep(threshold, threshold + .39, bubbles));
             froth = mix(.51, 1.6, bubbles);

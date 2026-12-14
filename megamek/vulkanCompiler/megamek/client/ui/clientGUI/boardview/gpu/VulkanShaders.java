@@ -75,7 +75,8 @@ public final class VulkanShaders {
                   + "\n#define MEAN_FINISHES " + VulkanScene.MEAN_FINISHES + "\n";
         }
         boolean crust = file.endsWith("crust.frag");
-        String source = read(impostor || soil || crust ? "mesh.frag" : file);
+        String source = file.equals("spray.frag") ? read("water-spray.frag").replace("#version 330 core", "")
+              : read(impostor || soil || crust ? "mesh.frag" : file);
         if (crust) {
             prefix += "#define CRUST_PASS\n";
             String solid = read("terrain-magma.glsl").replace("// MAGMA_CONDITION", read("magma-solid.glsl"));
@@ -117,6 +118,11 @@ public final class VulkanShaders {
             return prefix + "#define ICON_DEPTH " + MeepleVisual.ICON_DEPTH + "\n"
                   + (shadow ? "" : read("color-space.glsl") + "\n") + source;
         }
+        if (file.equals("spray.vert")) {
+            String motion = read("water-spray.glsl").replace("@SPRAY_SPEED@", Float.toString(GpuWaterfall.SPRAY_SPEED))
+                  .replace("@STANDARD_GRAVITY@", Float.toString(BoardAtmosphere.STANDARD_GRAVITY));
+            return prefix + read("board-parameters.glsl") + "\n" + source.replace("// SPRAY_MOTION", motion);
+        }
         if (file.endsWith(".vert")) {
             if (file.equals("impostor.vert") || file.equals("eid.vert")) {
                 source = source.replace("// IMPOSTOR_POSITION",
@@ -142,6 +148,9 @@ public final class VulkanShaders {
             if (file.equals("unit.frag")) {
                 return prefix + source.replace("// UNIT_LIGHTING", lighting + "\n" + read("unit-thermal.glsl"));
             }
+            if (file.equals("spray.frag")) {
+                return prefix + source.replace("// SPRAY_LIGHTING", lighting + "\n" + read("water-column.glsl"));
+            }
             if (file.equals("glass.frag")) { return prefix + source.replace("MODEL_LIGHTING", lighting); }
             if (file.equals("magma.frag")) {
                 String molten = read("terrain-magma.glsl").replace("// MAGMA_CONDITION", read("magma-flow.glsl"));
@@ -161,6 +170,7 @@ public final class VulkanShaders {
                 lighting += "\n" + read("rain-surface.glsl");
                 lighting += "\n#define WATER_GRAVITY " + BoardAtmosphere.STANDARD_GRAVITY + "\n";
                 lighting += "\n#define WATER_RADIUS " + VulkanWater.REFRACTION_PIXELS + ".0\n";
+                lighting += "#define CALM_BREEZE " + GpuOcean.CALM_BREEZE + "\n";
                 lighting += """
 
                       #define WATER_WIDTH u_boardScale.x
@@ -264,7 +274,8 @@ public final class VulkanShaders {
             }
             for (String name : new String[] { "impostor.vert", "impostor.frag", "water.frag", "magma.frag", "eid.vert", "eid.frag",
                   "unit.vert", "unit.frag", "map.vert", "map.frag", "cover.frag", "soil.vert", "soil.frag",
-                  "crust.frag", "soil-crust.frag", "glass.frag", "reeds.vert", "reeds.frag" }) {
+                  "crust.frag", "soil-crust.frag", "glass.frag", "reeds.vert", "reeds.frag",
+                  "spray.vert", "spray.frag" }) {
                 int stage = name.endsWith(".vert") ? shaderc_vertex_shader : shaderc_fragment_shader;
                 compiler.compile(name, stage, mesh(name, true, false));
             }

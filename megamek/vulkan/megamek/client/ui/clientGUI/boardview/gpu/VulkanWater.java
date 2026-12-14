@@ -7,17 +7,20 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.utils.MeshBuilder;
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.BoundingBox;
+import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.board.Coords;
 import org.megamek.render.vulkan.VulkanMaterials;
 
 /** Liquid sheets from the same finished surfaces used by board picking. No graphics context is required. */
-final class VulkanWater {
+final class VulkanWater implements GpuWaterfall.SpraySink {
     static final int REFRACTION_PIXELS = 16;
 
     interface Sink {
@@ -35,6 +38,8 @@ final class VulkanWater {
     private final List<Patch> patches = new ArrayList<>();
     private final Map<Vector3, Integer> indices = new HashMap<>();
     private MeshBuilder falls;
+    private final FloatArray launches = new FloatArray();
+    private final BoundingBox sprayBounds = new BoundingBox().inf();
     private float[] vertices;
     private int next, palette;
     private float top;
@@ -107,11 +112,33 @@ final class VulkanWater {
         return new VulkanMaterials.Water(width, height, field, size, detail.flip(), exposure);
     }
 
+    record Spray(float[] launches, BoundingBox bounds) { }
+
+    /** One instance per launch. The vertex stage expands its four corners from the same seeds as the water sheet. */
+    @Override
+    public void launch(Vector3 origin, Vector3 direction, Color data) {
+        launches.add(origin.x, origin.y, origin.z, palette);
+        launches.add(direction.x, direction.y, direction.z);
+        launches.add(data.r, data.g, data.b, data.a);
+        // The arc lasts 2*v*z/g. Speed scales with sqrt(g), so the range is constant across gravity
+        // settings. Include jitter and sprite size, or a full mist lifetime in the strongest wind.
+        float speed = data.b * GpuWaterfall.SPRAY_SPEED;
+        float travel = 2 * speed * speed * direction.z / BoardAtmosphere.STANDARD_GRAVITY;
+        float reach = BoardRelief.metres(data.a > .75f ? 24 : travel + 6);
+        sprayBounds.ext(origin.x - reach, origin.y - reach, origin.z - reach)
+              .ext(origin.x + reach, origin.y + reach, origin.z + reach);
+    }
+
+    Spray spray() {
+        return launches.isEmpty() ? null : new Spray(launches.toArray(), sprayBounds);
+    }
+
     private void emit(BoardScene.Tile tile, BoardSurface surface, BoardTacticalGeometry.Surface picking) {
         // Preserve real openings in ice and the canonical banks and channel heights. Only the wave lattice is visual.
         var faces = molten ? picking.water() : GpuWaterWaves.faces(picking.water(), surface.lod());
         var normals = BoardSurface.vertexNormals(faces);
         var cuts = surface.cutFaces;
+        palette = molten ? 0 : GpuWaterShader.palette(tile.liquid());
         boolean falling = !tile.frozen() && !picking.waterfalls().isEmpty();
         if (falling) {
             if (falls == null) {
@@ -121,13 +148,15 @@ final class VulkanWater {
                       new VertexAttribute(VertexAttributes.Usage.Generic, 4, "a_material")), GL20.GL_TRIANGLES);
             }
             // Use the authored sheet's full vertex layout, leaving its alpha channel for the pool palette.
-            for (var side : picking.waterfalls()) { GpuWaterfall.sheet(falls, surface, side, null); }
+            for (var side : picking.waterfalls()) {
+                GpuWaterfall.sheet(falls, surface, side, null);
+                if (!molten) { GpuWaterfall.spray(surface, side, this); }
+            }
         }
         int[] order = new int[3 * (faces.size() + cuts.size()) + (falling ? falls.getNumIndices() : 0)];
         if (order.length == 0) { return; }
         vertices = new float[STRIDE * (normals.size() + 3 * cuts.size() + (falling ? falls.getNumVertices() : 0))];
         next = 0;
-        palette = molten ? 0 : GpuWaterShader.palette(tile.liquid());
         top = BoardGeometry.waterZ(tile);
         indices.clear();
         int at = 0;

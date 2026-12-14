@@ -100,7 +100,10 @@ public final class VulkanBoardPreview {
                       return false;
                   });
         }
-        if (Boolean.getBoolean("checkWeather")) { VulkanWeatherCheck.verify(args[0]); }
+        if (Boolean.getBoolean("checkWeather")) {
+            VulkanSprayCheck.verify(args[0]);
+            VulkanWeatherCheck.verify(args[0]);
+        }
     }
 
     static BoardAtmosphere.Settings lighting(BoardAtmosphere.Settings sky) {

@@ -224,7 +224,7 @@ final class GpuWaterfall {
     }
 
     /** Fastest launch at 1 g that the spray's vertex colour encodes, in metres per second. */
-    private static final float SPRAY_SPEED = 20;
+    static final float SPRAY_SPEED = 20;
 
     /**
      * Spray where a fall lands: white water bursting up in dense puffs, bright droplets flung out in arcs, both falling
@@ -236,6 +236,20 @@ final class GpuWaterfall {
      * spray higher and farther.
      */
     static void spray(MeshPartBuilder mesh, BoardSurface surface, BoardSurface.Side drop) {
+        spray(surface, drop, (origin, direction, data) -> {
+            short first = mesh.vertex(corner(origin, direction, 0, 0, data));
+            short second = mesh.vertex(corner(origin, direction, 1, 0, data));
+            mesh.rect(first, second, mesh.vertex(corner(origin, direction, 1, 1, data)),
+                  mesh.vertex(corner(origin, direction, 0, 1, data)));
+        });
+    }
+
+    /** The generator reuses its vectors and colour. Each renderer copies the launch into its own vertex format. */
+    interface SpraySink {
+        void launch(Vector3 origin, Vector3 direction, Color data);
+    }
+
+    static void spray(BoardSurface surface, BoardSurface.Side drop, SpraySink sink) {
         BoardSurface.Crest crest = surface.crest(drop);
         float metre = BoardRelief.metres(1), height = BoardGeometry.waterZ(surface.tile) - drop.lowA();
         float fall = Math.max(height, metre) / metre;
@@ -246,10 +260,15 @@ final class GpuWaterfall {
             length += previous.dst(next);
             previous = next;
         }
-        float width = length / metre;
-        int puffs = Math.clamp(Math.round(width / .3f), 16, 80);
-        int droplets = Math.clamp(Math.round(width / .35f), 12, 64);
-        int mists = Math.clamp(Math.round(width / 2.5f), 3, 12);
+        if (length <= .001f * metre) { return; }
+        // The releasing pool supplies the spray. A shallow stream over a wide ledge only carries a
+        // rivulet's volume, regardless of how deep the receiving pool is. Keep the same crest joins.
+        float pouring = FieldShore.pouring(surface.tile.waterDepth(), length);
+        float width = pouring / metre;
+        float energy = (float) Math.sqrt(pouring / Math.max(length, metre));
+        int puffs = Math.clamp(Math.round(width / .3f), 4, 80);
+        int droplets = Math.clamp(Math.round(width / .35f), 3, 64);
+        int mists = Math.clamp(Math.round(width / 2.5f), 1, 12);
         // A free side's spray thins out like the side itself; where the next fall carries on it reaches the corner.
         float from = surface.fallJoins(drop, true) ? 0 : FRAY / 2;
         float to = surface.fallJoins(drop, false) ? 1 : 1 - FRAY / 2;
@@ -279,11 +298,8 @@ final class GpuWaterfall {
                 // Encode at 1 g; the vertex shader scales launch speed with live gravity without rebuilding meshes.
                 speed = (float) Math.sqrt(2 * BoardAtmosphere.STANDARD_GRAVITY * rise) / direction.z;
             }
-            data.set(random.nextFloat(), random.nextFloat(), Math.min(1, speed / SPRAY_SPEED), kind);
-            short first = mesh.vertex(corner(origin, direction, 0, 0, data));
-            short second = mesh.vertex(corner(origin, direction, 1, 0, data));
-            mesh.rect(first, second, mesh.vertex(corner(origin, direction, 1, 1, data)),
-                  mesh.vertex(corner(origin, direction, 0, 1, data)));
+            data.set(random.nextFloat(), random.nextFloat() * energy, Math.min(1, speed * energy / SPRAY_SPEED), kind);
+            sink.launch(origin, direction, data);
         }
     }
 

@@ -183,7 +183,8 @@ public final class VulkanMaterials implements AutoCloseable {
             var bindings = VkDescriptorSetLayoutBinding.calloc(CUTOUT_FILTER + 1, stack);
             for (int i = 0; i < bindings.capacity(); i++) {
                 int stages = VK_SHADER_STAGE_FRAGMENT_BIT;
-                if (cover != null && (i == PARAMS || i == NOISE || i == OVERLAY || i == OVERLAY_PARAMS)) {
+                // Water spray also reads the board scale on maps without vegetation.
+                if (i == PARAMS || cover != null && (i == NOISE || i == OVERLAY || i == OVERLAY_PARAMS)) {
                     stages |= VK_SHADER_STAGE_VERTEX_BIT;
                 }
                 bindings.get(i).binding(i).descriptorCount(1).descriptorType(type(i)).stageFlags(stages);

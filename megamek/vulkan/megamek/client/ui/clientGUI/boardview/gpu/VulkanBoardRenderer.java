@@ -21,6 +21,7 @@ import org.megamek.render.vulkan.VulkanInstancePass;
 import org.megamek.render.vulkan.VulkanMaterials;
 import org.megamek.render.vulkan.VulkanMeshPass;
 import org.megamek.render.vulkan.VulkanShadow;
+import org.megamek.render.vulkan.VulkanSprayPass;
 import org.megamek.render.vulkan.VulkanTarget;
 import org.megamek.render.vulkan.VulkanTimings;
 import org.megamek.render.vulkan.VulkanUploads;
@@ -55,6 +56,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final VulkanWaveField waves;
     private final VulkanOcean ocean;
     private final VulkanMeshPass mesh, impostors, magma, water, glass, edges, tokens;
+    private final VulkanSprayPass spray;
+    private final BoundingBox sprayBounds;
+    private final float[] sprayParams = new float[32];
     private final VulkanUnits units;
     private final VulkanMaterials materials;
     private final VulkanDamage damage;
@@ -94,8 +98,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     static VulkanBoardRenderer install(VulkanDevice gpu, VulkanCommands commands, BoardCamera camera,
           VulkanScene.Revision revision, VulkanInstancePass visibility, VulkanMeshPass mesh,
           VulkanShadow shadow, VulkanMeshPass depth, VulkanMeshPass impostors, VulkanMaterials volcanic,
-          VulkanMeshPass magma, VulkanWaveField waves, VulkanMeshPass water, VulkanMeshPass glass, VulkanMeshPass edges,
-          VulkanMeshPass tokens, VulkanMeshPass unitDepth, VulkanMeshPass ghost,
+          VulkanMeshPass magma, VulkanWaveField waves, VulkanMeshPass water, VulkanSprayPass spray,
+          VulkanMeshPass glass, VulkanMeshPass edges, VulkanMeshPass tokens, VulkanMeshPass unitDepth, VulkanMeshPass ghost,
           VulkanUnits units, VulkanCover cover, VulkanBackground background, VulkanWeather weather,
           VulkanCombat combat, VulkanDamage damage, boolean offsets) {
         damage.install(revision.picking());
@@ -118,7 +122,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             batch = revision.batch().upload(gpu, visibility, uploads, offsets);
             units.upload(gpu, visibility, uploads, offsets, materials, shadow, unitDepth, ghost);
             var renderer = new VulkanBoardRenderer(gpu, camera, revision, batch, mesh, impostors, magma, waves,
-                  water, glass, edges, tokens, units, cover, background, shadow, depth, damage, bytes,
+                  water, spray, glass, edges, tokens, units, cover, background, shadow, depth, damage, bytes,
                   uploads.stagingBytes(), weather, combat);
             materials.parameters(revision.terrain(), BoardGeometry.width(), BoardGeometry.level(),
                   renderer.worldLight, BoardRelief.metres(1), revision.scorchSlot(), revision.cover());
@@ -138,8 +142,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     private VulkanBoardRenderer(VulkanDevice gpu, BoardCamera board, VulkanScene.Revision revision, VulkanIndexedBatch batch,
           VulkanMeshPass mesh, VulkanMeshPass impostors, VulkanMeshPass magma, VulkanWaveField waves,
-          VulkanMeshPass water, VulkanMeshPass glass, VulkanMeshPass edges, VulkanMeshPass tokens, VulkanUnits units,
-          VulkanCover cover, VulkanBackground background, VulkanShadow shadow, VulkanMeshPass depth,
+          VulkanMeshPass water, VulkanSprayPass spray, VulkanMeshPass glass, VulkanMeshPass edges,
+          VulkanMeshPass tokens, VulkanUnits units, VulkanCover cover, VulkanBackground background,
+          VulkanShadow shadow, VulkanMeshPass depth,
           VulkanDamage damage, long bytes, int stagingBytes, VulkanWeather weather, VulkanCombat combat) {
         this.gpu = gpu;
         uploadBytes = bytes;
@@ -166,6 +171,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         this.waves = waves;
         firstMagma = revision.firstMagma();
         this.water = water;
+        this.spray = spray;
+        sprayBounds = spray == null ? null : revision.spray().bounds();
         ocean = water == null ? null : new VulkanOcean();
         this.glass = glass;
         waterBox = revision.waterBox();
@@ -505,6 +512,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             calls += batch.draw(cmd, water, opaqueDraws, waterDraws);
             target.end(cmd);
         }
+        calls += drawSpray(cmd, target, liquidSeconds);
         if (!eid && glass != null) {
             glass.beginTranslucent(cmd, target, camera.camera);
             int first = opaqueDraws + waterDraws;
@@ -522,6 +530,18 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         VulkanInstancePass.beforeRewrite(cmd);
         if (timings != null) { timings.mark(cmd); }
         return calls;
+    }
+
+    /** Water has already written its visible depth. Mist can drift beyond the refraction rectangle. */
+    int drawSpray(VkCommandBuffer cmd, VulkanTarget target, float seconds) {
+        if (spray == null || eid || board.tactical() || atmosphere.gravity() <= 0
+              || !board.camera.frustum.boundsInFrustum(sprayBounds)) { return 0; }
+        System.arraycopy(camera.camera, 0, sprayParams, 0, sprayParams.length);
+        // Camera-facing strips derive their axes from the projection. Use the spare eye slot for gravity.
+        sprayParams[16] = atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY;
+        sprayParams[19] = seconds;
+        spray.draw(cmd, target, sprayParams);
+        return 1;
     }
 
     private void detail(VkCommandBuffer cmd, float seconds) {
