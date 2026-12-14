@@ -258,13 +258,13 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         updateBarrier(cmd, start, bytes, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, stages, reads);
     }
 
-    /** Before changing runs or bounds, order writes after initial uploads and any previous cull reads. */
+    /** Order writes after initial uploads, culling and any direct draws of the unculled source stream. */
     public void beginUpdates(VkCommandBuffer cmd) {
         reserveUpdates(Math.max(layout.runs - layout.source, layout.commands - layout.spheres));
         updateBarrier(cmd, layout.source, layout.commands - layout.source,
-              VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-              VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-              VK_ACCESS_TRANSFER_WRITE_BIT);
+              VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
+              VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT,
+              VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
     }
 
     /** Replace one disjoint run once per update pass. Capacity counts instances, floats counts used array elements. */
@@ -303,11 +303,12 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         }
     }
 
-    /** Publish the updated input stream before the next cull. */
+    /** Publish the input stream to the next cull and to draws using the source instance directly. */
     public void endUpdates(VkCommandBuffer cmd) {
         updateBarrier(cmd, layout.source, layout.commands - layout.source,
               VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
-              VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+              VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
+              VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT);
     }
 
     private void updateBarrier(VkCommandBuffer cmd, int offset, int bytes, int from, int sourceAccess,
@@ -404,9 +405,8 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     }
 
     /**
-     * Draw an indexed range once with an immutable source instance, independent of the last cull.
-     * Bind the indexed mesh pipeline first. VulkanUploads.finish publishes the original indices and instance
-     * to vertex input, and updateVertices publishes later deformations before the pass starts.
+     * Draw an indexed range once with its source instance, independent of the last cull.
+     * Bind the indexed mesh pipeline first. Uploads, endUpdates and updateVertices publish to vertex input.
      */
     public void drawSource(VkCommandBuffer cmd, int firstIndex, int indexCount, int firstInstance, int baseVertex) {
         Objects.checkFromIndexSize(firstIndex, indexCount, this.indexCount);

@@ -35,6 +35,13 @@ final class VulkanImage implements AutoCloseable {
               VK_IMAGE_VIEW_TYPE_2D_ARRAY, levels, layers, VK_FORMAT_UNDEFINED);
     }
 
+    static VulkanImage colorAtlas(VulkanDevice gpu, int side, int levels, int format) {
+        int usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT
+              | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        return new VulkanImage(gpu, side, side, format, usage, VK_IMAGE_ASPECT_COLOR_BIT,
+              VK_IMAGE_VIEW_TYPE_2D_ARRAY, levels, 1, VK_FORMAT_UNDEFINED);
+    }
+
     static VulkanImage field(VulkanDevice gpu, int side) {
         return field(gpu, side, VK_FORMAT_R8G8B8A8_UNORM, 1);
     }
@@ -111,10 +118,10 @@ final class VulkanImage implements AutoCloseable {
                 check(vkCreateImageView(device, viewInfo.format(alternateFormat), null, result),
                       "Create alternate view");
                 alternateView = result.get(0);
-            } else if (levels > 1 && (usage & VK_IMAGE_USAGE_STORAGE_BIT) != 0) {
-                // A storage image writes only the base level. Sampling uses the complete mip chain.
+            } else if (levels > 1 && (usage & (VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT)) != 0) {
+                // Draws and compute write the base level. Sampling uses the complete mip chain.
                 viewInfo.subresourceRange().levelCount(1);
-                check(vkCreateImageView(device, viewInfo, null, result), "Create storage view");
+                check(vkCreateImageView(device, viewInfo, null, result), "Create base level view");
                 alternateView = result.get(0);
             }
         } catch (RuntimeException | Error failure) {

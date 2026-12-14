@@ -308,6 +308,21 @@ public final class VulkanMaterials implements AutoCloseable {
               .put(x).put(y).put(strength).put(storm).put(gustX).put(gustY);
     }
 
+    /** The liquid pass can borrow the ground metadata, damage atlas and directory bindings. */
+    public void waterContacts(VulkanDynamicImage wake, VulkanCrossSection cuts, float[] parameters) {
+        var contacts = VulkanBuffer.fit(gpu, current.contacts, parameters.length * Float.BYTES,
+              VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+        if (contacts != current.contacts || current.wake != wake || current.cuts != cuts) {
+            current.contacts = contacts;
+            current.wake = wake;
+            current.cuts = cuts;
+            current.write(current.water, null);
+        }
+        contacts.mapped().asFloatBuffer().put(parameters);
+        // putLight resets this word before each frame, including views without any contact.
+        current.board.mapped().putFloat((LIGHT_OFFSET - 1) * Float.BYTES, 1);
+    }
+
     private static final float[] CLEAR_SKY = new float[16];
     private static final float[] EMPTY_CROP = new float[8];
     private static final float[] EMPTY_OVERLAY = new float[OVERLAY_FLOATS];
@@ -320,6 +335,9 @@ public final class VulkanMaterials implements AutoCloseable {
               VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
         private VulkanCloudField clouds;
         private long pool, set, ground, units, water, filter;
+        private VulkanBuffer contacts;
+        private VulkanDynamicImage wake;
+        private VulkanCrossSection cuts;
         private VulkanImage image;
 
         Bindings(VulkanImage image) {
@@ -376,11 +394,16 @@ public final class VulkanMaterials implements AutoCloseable {
                     var write = writes.get(i).sType$Default().dstSet(destination).dstBinding(i).descriptorCount(1)
                           .descriptorType(type(i));
                     if (i == PARAMS || i == OVERLAY_PARAMS) {
-                        var buffer = i == PARAMS ? board : params;
+                        var buffer = i == PARAMS ? board : destination == water && contacts != null ? contacts : params;
                         write.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(buffer.handle()).range(buffer.size()));
                     } else if (i == MESH_FILTER || i == GROUND_FILTER || i == CUTOUT_FILTER) {
                         long filter = i == GROUND_FILTER ? groundSampler : i == CUTOUT_FILTER ? overlaySampler : sampler;
                         write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(filter));
+                    } else if (destination == water && contacts != null && (i == HEXES || i == OVERLAY)) {
+                        write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack)
+                              .imageView(i == HEXES ? wake.view() : cuts.view())
+                              .sampler(i == HEXES ? maskSampler : overlaySampler)
+                              .imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
                     } else if (destination == water && (i == ATLAS || i == SHAPE)) {
                         write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack)
                               .imageView(i == ATLAS ? ocean.view() : images[EXPOSURE].view())
@@ -425,6 +448,7 @@ public final class VulkanMaterials implements AutoCloseable {
         public void close() {
             vkDestroyDescriptorPool(device, pool, null);
             if (board != null) { board.close(); }
+            if (contacts != null) { contacts.close(); }
             params.close();
         }
     }
