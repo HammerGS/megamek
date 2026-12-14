@@ -26,7 +26,8 @@ final class VulkanCover implements AutoCloseable {
     private final VulkanTarget map;
     private final VulkanMeshPass[] passes;
     private final int structureDraws;
-    private VulkanMeshPass ground, structures, soil;
+    private final int[] plainGround;
+    private VulkanMeshPass ground, structures, soil, plain;
     private VulkanReeds reeds;
     private VulkanBuffer templates;
     private int indexBytes;
@@ -35,9 +36,13 @@ final class VulkanCover implements AutoCloseable {
     private int redraws;
 
     VulkanCover(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials materials,
-          GroundCoverPlan plan, VulkanReeds.Plan roots, int structureDraws, boolean crust, boolean offsets) throws IOException {
-        this.plan = plan;
-        this.structureDraws = structureDraws;
+          VulkanScene.Revision revision, boolean offsets) throws IOException {
+        plan = revision.planting();
+        var roots = revision.reeds();
+        structureDraws = revision.trees().firstDraw() - revision.afterRoad();
+        boolean crust = revision.hasCrust();
+        boolean profile = plan.needsProfile() || plan.has(GroundCoverPlan.Kind.GRASS);
+        plainGround = profile ? revision.plainGround() : new int[0];
         passes = new VulkanMeshPass[plan.layers.length];
         first = new int[2 * plan.layers.length];
         ends = new int[plan.layers.length + 1];
@@ -47,10 +52,15 @@ final class VulkanCover implements AutoCloseable {
         map = plan.has(GroundCoverPlan.Kind.GRASS) || plan.fields()
               ? new VulkanTarget(gpu, 1, 1, VulkanTarget.Mode.SAMPLED) : null;
         try {
-            if (plan.needsProfile() || plan.has(GroundCoverPlan.Kind.GRASS)) {
+            if (profile) {
                 // Resolve the field and wetland path once when installing the board, alongside its soil texture.
-                soil = VulkanMeshPass.rigid(gpu, cache, renderPass, materials, shader("soil.vert"),
-                      shader(crust ? "soil-crust.frag" : "soil.frag"), plan.needsSoil() ? 1 : 0);
+                var vertex = shader("soil.vert");
+                int detail = plan.needsSoil() ? 1 : 0;
+                soil = VulkanMeshPass.rigid(gpu, cache, renderPass, materials, vertex,
+                      shader(crust ? "soil-crust.frag" : "soil.frag"), detail);
+                if (plainGround.length > 0) {
+                    plain = VulkanMeshPass.rigid(gpu, cache, renderPass, materials, vertex, shader("soil.frag"), detail);
+                }
             } else if (crust) {
                 soil = new VulkanMeshPass(gpu, cache, renderPass, materials, shader("mesh.vert"), shader("crust.frag"), false);
             }
@@ -191,7 +201,22 @@ final class VulkanCover implements AutoCloseable {
         VulkanInstancePass.beforeRewrite(cmd);
     }
 
-    VulkanMeshPass soil() { return soil; }
+    boolean hasSoil() { return soil != null; }
+
+    int drawSoil(VkCommandBuffer cmd, VulkanTarget target, VulkanCamera camera, VulkanIndexedBatch batch, int end) {
+        int first = 0, calls = 0;
+        for (int i = 0; i <= plainGround.length; i++) {
+            int last = i == plainGround.length ? end : plainGround[i];
+            if (last > first) {
+                var pass = (i & 1) == 0 ? soil : plain;
+                pass.bindGround(cmd, target.width(), target.height(), camera.camera);
+                calls += batch.draw(cmd, pass, first, last - first);
+            }
+            first = last;
+        }
+        return calls;
+    }
+
     int redraws() { return redraws; }
 
     int draw(VkCommandBuffer cmd, VulkanTarget target, BoardCamera board, VulkanCamera camera) {
@@ -215,6 +240,7 @@ final class VulkanCover implements AutoCloseable {
         draws.close();
         if (templates != null) { templates.close(); }
         for (var pass : passes) { if (pass != null) { pass.close(); } }
+        if (plain != null) { plain.close(); }
         if (soil != null) { soil.close(); }
         if (structures != null) { structures.close(); }
         if (ground != null) { ground.close(); }

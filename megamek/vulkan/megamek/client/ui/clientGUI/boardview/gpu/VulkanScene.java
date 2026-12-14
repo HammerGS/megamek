@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -132,13 +133,15 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     record Revision(Picking picking, Batch batch, VulkanTextures textures, VulkanRoads.Atlas masks,
-          float[] terrain, int scorchSlot, BoundingBox box, int firstRoad, int afterRoad, int meshDraws, int firstMagma,
-          int opaqueDraws, int glassDraws, VulkanMagma magma, VulkanMaterials.Water water, BoundingBox waterBox,
-          Map<Coords, BoardFlow.Current> currents, VulkanWater.Spray spray, VulkanFlags flags, VulkanTrees trees,
-          VulkanLod.Group[] groups, Map<Coords, BoundingBox> roofs, BoardAtmosphere.Settings atmosphere,
-          VulkanMaterials.Cover cover, GroundCoverPlan planting, VulkanReeds.Plan reeds, BoardSkyVisibility.Field sky,
+          float[] terrain, int scorchSlot, BoundingBox box, int firstRoad, int afterRoad, int[] plainGround,
+          int meshDraws, int firstMagma, int opaqueDraws, int glassDraws, VulkanMagma magma, VulkanMaterials.Water water,
+          BoundingBox waterBox, Map<Coords, BoardFlow.Current> currents, VulkanWater.Spray spray, VulkanFlags flags,
+          VulkanTrees trees, VulkanLod.Group[] groups, Map<Coords, BoundingBox> roofs,
+          BoardAtmosphere.Settings atmosphere, VulkanMaterials.Cover cover, GroundCoverPlan planting,
+          VulkanReeds.Plan reeds, BoardSkyVisibility.Field sky,
           List<GpuGeysers.Emitter> geysers, List<GpuFungus.Emitter> spores) {
         boolean editing() { return batch.geometry() != null; }
+        boolean hasCrust() { return magma != null && magma.crust(); }
     }
 
     private record Group(VulkanModel model, Map<Integer, FloatArray> runs) { }
@@ -180,7 +183,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private Coords owner;
     private int firstIndex;
     private int terrainSlots;
-    private boolean crust;
+    private final BitSet crustDraws = new BitSet();
+    private boolean drawCrust;
     private final float metres = BoardRelief.metres(1);
 
     private final GroundCoverPlan planting = new GroundCoverPlan();
@@ -200,7 +204,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int reused() { return last == null ? 0 : last.reused; }
     }
 
-    private record Range(Coords owner, int count, BoundingBox box, float diameter) { }
+    private record Range(Coords owner, int count, BoundingBox box, float diameter, boolean crust) { }
     private record Plant(Coords owner, String species, Matrix4 pose) { }
 
     /** Ground before texture layers, indirect draw offsets and per-chunk LOD indices are assigned. */
@@ -226,6 +230,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 while (start < end) { builder.indices.add(base + indices[start++]); }
                 builder.owner = range.owner();
                 builder.box.set(range.box());
+                builder.drawCrust = range.crust();
                 builder.endHex(range.diameter());
             }
             for (Plant plant : plants) { props.plant(plant.owner(), plant.species(), plant.pose()); }
@@ -283,7 +288,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         final int index = indices.size;
         final int slotCount = surfaces.size();
         final int slots = terrainSlots;
-        final boolean volcanic = crust;
+        final boolean volcanic = !crustDraws.isEmpty();
         int cliffs;
         final List<Range> ranges = new ArrayList<>();
         final List<Plant> plants = new ArrayList<>();
@@ -292,7 +297,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
         void save(Snapshot next, Coords first, Map<Coords, BoardTacticalGeometry.Surface> hits) {
             // Rebuild chunks introducing materials so the packed six-bit blend slots keep their discovery order.
-            if (slotCount != surfaces.size() || slots != terrainSlots || volcanic != crust
+            if (slotCount != surfaces.size() || slots != terrainSlots || (!volcanic && !crustDraws.isEmpty())
                   || next.bytes + 4L * (vertices.size - vertex + indices.size - index) > Snapshot.LIMIT) { return; }
             var local = Arrays.copyOfRange(indices.items, index, indices.size);
             for (int i = 0; i < local.length; i++) { local[i] -= vertex / 16; }
@@ -329,7 +334,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     private boolean matches(Section section) {
         // An earlier edit may append a cliff or bank layer. Only the original prefix addresses these vertices.
-        if (section == null || terrainSlots < section.terrainSlots() || !crust && section.crust()
+        if (section == null || terrainSlots < section.terrainSlots() || crustDraws.isEmpty() && section.crust()
               || surfaces.size() < section.slots().size()) { return false; }
         var names = surfaces.keySet().iterator();
         for (String name : section.slots()) {
@@ -593,7 +598,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             return;
         }
         var layer = surfaces.computeIfAbsent(material.name(), this::surface);
-        crust |= family >= BoardSurfaceBlend.CRUST;
+        drawCrust |= family >= BoardSurfaceBlend.CRUST;
         point(a, na, layer, surface, family, sa);
         point(b, nb, layer, surface, family, sb);
         point(c, nc, layer, surface, family, sc);
@@ -620,7 +625,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
         beginHex(at);
         if (!prepareFace(a.position, b.position, c.position)) { return; }
-        crust |= palette.volcanic();
+        drawCrust |= palette.volcanic();
         if (wall && naturalBank(a, b, c) && BoardSurfaceBlend.natural(scene.tile(at))) {
             int packed = cliffPalette(base, palette.first(), palette.second(), palette.third());
             cliffPoint(t.a(), palette, packed);
@@ -662,7 +667,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             return;
         }
         var layer = surfaces.computeIfAbsent(material.name(), this::surface);
-        crust |= family >= BoardSurfaceBlend.CRUST;
+        drawCrust |= family >= BoardSurfaceBlend.CRUST;
         groundPoint(a, layer, family);
         groundPoint(b, layer, family);
         groundPoint(c, layer, family);
@@ -920,7 +925,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     public void endHex(float stoneDiameter) {
         if (indices.size == firstIndex) { return; }
         if (capture != null) {
-            capture.ranges.add(new Range(owner, indices.size - firstIndex, new BoundingBox(box), stoneDiameter));
+            capture.ranges.add(new Range(owner, indices.size - firstIndex, new BoundingBox(box), stoneDiameter, drawCrust));
+        }
+        if (drawCrust) {
+            crustDraws.set(draws.size());
+            drawCrust = false;
         }
         box.getCenter(center);
         bounds.add(center.x, center.y, center.z, center.dst(box.max));
@@ -936,6 +945,21 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         draws.add(new Draw(firstIndex, indices.size - firstIndex, 0, first, 1, stoneDiameter > 0 ? VulkanLod.STONES : 0));
         firstIndex = indices.size;
         welded.clear();
+    }
+
+    /** Half-open draw ranges that can skip volcanic shading on a mixed board. Preserve editor and EID order. */
+    private int[] plainGround(int end) {
+        if (crustDraws.isEmpty()) { return new int[0]; }
+        var ranges = new IntArray();
+        // Bound pipeline switches even for a checkerboard of lava. The full shader handles short gaps too.
+        int minimum = Math.max(2, 1 + end / 128);
+        for (int first = crustDraws.nextClearBit(0); first < end; ) {
+            int next = crustDraws.nextSetBit(first);
+            int last = next < 0 ? end : next;
+            if (last - first >= minimum) { ranges.add(first, last); }
+            first = crustDraws.nextClearBit(last);
+        }
+        return ranges.toArray();
     }
 
     private void place(FloatArray output, Coords at, Matrix4 transform) {
@@ -1409,7 +1433,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int firstMagma = draws.size();
         firstIndex = indices.size;
         load.check();
-        var volcanic = magma.magma(this, assets, crust);
+        var volcanic = magma.magma(this, assets, !crustDraws.isEmpty());
         if (volcanic != null) {
             System.arraycopy(volcanic.parameters(), 0, terrain.items, 0, 8);
             // The ground pass uses family IDs in place of the molten sheet's repeat and emission.
@@ -1455,8 +1479,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             if (props != null) { props.ext(span.bounds()); }
         });
         return new Revision(picking, batch, textures, atlas, terrain.toArray(), scorch, extent, firstRoad, afterRoad,
-              meshDraws, firstMagma, opaqueDraws, draws.size() - firstGlass, volcanic, liquid, waterBox, currents,
-              water.spray(), flags, trees, groups.toArray(VulkanLod.Group[]::new),
+              plainGround(firstRoad), meshDraws, firstMagma, opaqueDraws, draws.size() - firstGlass, volcanic, liquid,
+              waterBox, currents, water.spray(), flags, trees, groups.toArray(VulkanLod.Group[]::new),
               Collections.unmodifiableMap(roofs), atmosphere, groundCover, planting, reeds, sky, scenery.geysers(), scenery.spores());
     }
 }

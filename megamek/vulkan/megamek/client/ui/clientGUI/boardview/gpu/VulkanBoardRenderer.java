@@ -764,11 +764,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         int calls = ambient(cmd, target);
         target.begin(cmd);
         int first = 0;
-        if (cover != null && cover.soil() != null) {
+        if (cover != null && cover.hasSoil()) {
             // Only the terrain prefix needs soil, biome and volcanic detail.
-            var soil = cover.soil();
-            soil.bindGround(cmd, target.width(), target.height(), camera.camera);
-            calls += batch.draw(cmd, soil, 0, firstRoad);
+            calls += cover.drawSoil(cmd, target, camera, batch, firstRoad);
             first = firstRoad;
         }
         if (roads != null) {

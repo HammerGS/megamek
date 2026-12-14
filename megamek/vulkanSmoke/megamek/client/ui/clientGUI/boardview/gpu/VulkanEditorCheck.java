@@ -28,6 +28,7 @@ import org.megamek.render.vulkan.VulkanTarget;
 final class VulkanEditorCheck {
     private static final Coords CENTER = new Coords(3, 11);
     private static final Coords CORNER = new Coords(7, 7);
+    private static final Coords CRUST = new Coords(12, 13);
     private static final int WIDTH = 320, HEIGHT = 240;
     private final VulkanScene.EditCache cache = new VulkanScene.EditCache();
     private final BoardCamera camera = new BoardCamera();
@@ -37,6 +38,7 @@ final class VulkanEditorCheck {
     private int step;
     private byte[] shaded, edges;
     private long editedUpload, repeatedUpload;
+    private BoardTacticalGeometry.Surface crust;
 
     private VulkanEditorCheck(GpuMapSource source) {
         this.source = source;
@@ -56,6 +58,9 @@ final class VulkanEditorCheck {
             board.setHex(new Coords(14, 3), new Hex(0, "water:1", ""));
             board.setHex(new Coords(14, 14), new Hex(0, "water:1", ""));
             board.setHex(new Coords(13, 11), new Hex(0, "woods:1", ""));
+            // The second crust patch can be reused after the first one introduces its materials.
+            board.setHex(new Coords(2, 2), new Hex(0, "magma:1", ""));
+            board.setHex(CRUST, new Hex(0, "magma:1", ""));
             editor.open(board, null);
             editor.command(new Command(Action.TOOL, BoardEditorSession.Tool.SCULPT.name()), null);
             return new GpuMapSource(editor.game(), null, editor);
@@ -90,6 +95,10 @@ final class VulkanEditorCheck {
         if ((step == 1 || step == 7) && cache.reused() <= 0) {
             throw new AssertionError("Interior sculpt did not reuse any distant terrain chunks");
         }
+        if (step == 7) { crust = revision.picking().surfaces().get(CRUST); }
+        if (step == 8 && (crust == null || crust != revision.picking().surfaces().get(CRUST))) {
+            throw new AssertionError("Repeating the same edit should reuse the remote crust section");
+        }
         if (step == 6 && (load.lod != TerrainLod.FAR || cache.reused() != 0)) {
             throw new AssertionError("Zooming out should rebuild all terrain at FAR");
         }
@@ -109,7 +118,11 @@ final class VulkanEditorCheck {
         }
         var actual = cached.textures();
         var expected = fresh.textures();
-        if (!equalBits(cached.terrain(), fresh.terrain()) || cached.scorchSlot() != fresh.scorchSlot()
+        if (!cached.hasCrust() || cached.plainGround().length == 0) {
+            throw new AssertionError("Expected separate ordinary and volcanic ground draws");
+        }
+        if (!Arrays.equals(cached.plainGround(), fresh.plainGround())
+              || !equalBits(cached.terrain(), fresh.terrain()) || cached.scorchSlot() != fresh.scorchSlot()
               || !equalBits(cached.cover().parameters(), fresh.cover().parameters())
               || !equalBits(actual.relief(), expected.relief()) || actual.layers() != expected.layers()
               || !actual.albedo().equals(expected.albedo()) || !actual.finish().equals(expected.finish())

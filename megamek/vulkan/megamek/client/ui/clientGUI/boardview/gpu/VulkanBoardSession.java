@@ -133,7 +133,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             var vertex = shader("mesh.vert");
             var fragment = shader("mesh.frag");
             var lava = revision.magma();
-            boolean crust = lava != null && lava.crust();
+            boolean crust = revision.hasCrust();
             float anisotropy = revision.picking().settings().switches().get(BoardSwitch.TERRAIN_ANISOTROPY);
             var sky = horizons.install(gpu, cache.handle(), revision);
             if (revision.editing()) {
@@ -184,8 +184,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         shader("ghost.vert"), shader("ghost.frag"));
                   var outlines = dynamic ? new VulkanUnitVisibility(gpu, cache.handle(), materials, camera) : null;
                   var cover = !crust && revision.cover().parameters().length == 0 && revision.reeds().empty() ? null
-                        : new VulkanCover(gpu, cache.handle(), target.renderPass(), materials, revision.planting(), revision.reeds(),
-                        revision.trees().firstDraw() - revision.afterRoad(), crust, offsets);
+                        : new VulkanCover(gpu, cache.handle(), target.renderPass(), materials, revision, offsets);
                   var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, visibility, mesh, roads,
                         foliage, shadow, depth, impostors, volcanic, magma, waves, water, spray, glass, edges, tokens, unitDepth,
                         ghost, units, cover, background, filters, weather, effects ? combat : null, damage, offsets,
