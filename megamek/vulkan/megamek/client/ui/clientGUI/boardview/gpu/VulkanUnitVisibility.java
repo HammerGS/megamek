@@ -7,6 +7,7 @@ import java.awt.Rectangle;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Arrays;
+import java.util.List;
 
 import com.badlogic.gdx.math.Matrix4;
 import org.lwjgl.vulkan.VkCommandBuffer;
@@ -20,6 +21,7 @@ import org.megamek.render.vulkan.VulkanTarget;
 final class VulkanUnitVisibility implements AutoCloseable {
     // One occupancy bit per 32x32 screen tile skips all texture reads in gaps between separated formations.
     private static final int TILE = 32;
+    private static final int DRY = Float.floatToRawIntBits(Float.MAX_VALUE);
     private final VulkanDevice gpu;
     private final long cache;
     private final VulkanMaterials materials;
@@ -32,7 +34,10 @@ final class VulkanUnitVisibility implements AutoCloseable {
     private VulkanMeshPass capture;
     private VulkanComposite composite;
     private int firstId, count;
+    // Color and possible water plane per owner, screen coverage, then open-water bits only while wading.
     private int[] data;
+    private List<BoardScene.Tile> wetTiles;
+    private int wetStart;
     private int viewportWidth, viewportHeight;
     private GpuUnitInstance[] poses;
     private long version;
@@ -52,10 +57,11 @@ final class VulkanUnitVisibility implements AutoCloseable {
         bounds.begin();
         if (poses == null || poses.length != size) {
             poses = new GpuUnitInstance[size];
-            data = new int[size];
+            data = new int[2 * size];
+            wetTiles = null;
         } else {
-            Arrays.fill(poses, 0, count, null);
-            Arrays.fill(data, 0, size, 0);
+            Arrays.fill(poses, null);
+            Arrays.fill(data, 0, 2 * size, 0);
         }
         count = 0;
         revision = -1;
@@ -66,8 +72,32 @@ final class VulkanUnitVisibility implements AutoCloseable {
         // Casemates hidden behind their own building have no independent silhouette.
         if (model != null && model.state() != null && model.state().structure().building() != null) { return; }
         int height = under == null ? 0 : Math.round(255 * GpuUnitVisibility.ownHex(under));
-        data[id - firstId] = height << 24 | (unit.outlineRgb() & 0xffffff);
-        poses[count++] = pose;
+        int index = id - firstId;
+        data[2 * index] = height << 24 | (unit.outlineRgb() & 0xffffff);
+        data[2 * index + 1] = under != null && open(under) ? Float.floatToRawIntBits(BoardGeometry.waterZ(under)) : DRY;
+        poses[index] = pose;
+        count++;
+    }
+
+    private static boolean open(BoardScene.Tile tile) {
+        return tile.liquid().present() && !tile.liquid().molten() && !tile.frozen();
+    }
+
+    /** Cache one bit per hex across camera and pose changes. Dry banks can cross the water plane too. */
+    private void water(BoardScene scene, int start) {
+        var tiles = scene.tiles();
+        if (wetTiles != tiles || wetStart != start) {
+            wetTiles = tiles;
+            wetStart = start;
+            data = Arrays.copyOf(data, start + Math.ceilDiv(tiles.size(), Integer.SIZE));
+            Arrays.fill(data, start, data.length, 0);
+            for (int i = 0; i < tiles.size(); i++) {
+                if (open(tiles.get(i))) { data[start + i / Integer.SIZE] |= 1 << (i % Integer.SIZE); }
+            }
+        }
+        parameters[28] = scene.width();
+        parameters[29] = scene.height();
+        parameters[30] = start;
     }
 
     private void prepare(VulkanTarget target) {
@@ -95,24 +125,38 @@ final class VulkanUnitVisibility implements AutoCloseable {
               || viewportHeight != height || parameters[20] != step) {
             int columns = Math.ceilDiv(width, TILE);
             int words = Math.ceilDiv(columns * Math.ceilDiv(height, TILE), Integer.SIZE);
-            int length = poses.length + words;
-            if (data.length != length) { data = Arrays.copyOf(data, length); }
-            Arrays.fill(data, poses.length, length, 0);
+            int screen = 2 * poses.length;
+            int length = screen + words;
+            if (data.length < length) { data = Arrays.copyOf(data, length); }
+            Arrays.fill(data, screen, length, 0);
+            boolean wading = false;
             bounds.begin();
             area.setBounds(0, 0, 0, 0);
-            for (int i = 0; i < count; i++) {
+            for (int i = 0; i < poses.length; i++) {
+                if (poses[i] == null) { continue; }
                 var box = bounds.get(poses[i]);
                 if (!camera.frustum.boundsInFrustum(box)) { continue; }
                 frame.project(camera, box, width, height, 2 * step, part);
                 if (part.isEmpty()) { continue; }
+                // Test the settled pose, including the final joint transforms, against the actual liquid height.
+                int at = 2 * i + 1;
+                float plane = Float.intBitsToFloat(data[at]);
+                if (box.min.z < plane && box.max.z > plane) { wading = true; }
+                else { data[at] = DRY; }
                 for (int y = part.y / TILE; y <= (part.y + part.height - 1) / TILE; y++) {
                     for (int x = part.x / TILE; x <= (part.x + part.width - 1) / TILE; x++) {
                         int tile = y * columns + x;
-                        data[poses.length + tile / Integer.SIZE] |= 1 << (tile % Integer.SIZE);
+                        data[screen + tile / Integer.SIZE] |= 1 << (tile % Integer.SIZE);
                     }
                 }
                 if (area.isEmpty()) { area.setBounds(part); }
                 else { area.add(part); }
+            }
+            if (wading) { water(units.scene(), length); }
+            else {
+                parameters[30] = 0;
+                wetTiles = null;
+                if (data.length != length) { data = Arrays.copyOf(data, length); }
             }
             revision = units.poseRevision();
             viewportWidth = width;

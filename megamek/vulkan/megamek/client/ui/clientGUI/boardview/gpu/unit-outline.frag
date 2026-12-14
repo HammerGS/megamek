@@ -11,6 +11,7 @@ layout(push_constant) uniform Outline {
     vec4 board;  // hex size (signed), level, first unit ID
     vec4 effect; // pixel step, world bias, intensity, number of IDs
     vec4 clip;   // near, far, perspective, columns in the 32-pixel tile map
+    vec4 water;  // board dimensions, first open-water word (zero if no unit crosses the surface)
 };
 layout(location=0) out vec4 outColor;
 
@@ -42,11 +43,19 @@ uint hidden(ivec2 p, float unit, ivec2 last) {
     }
     uint id = texelFetch(owners, p, 0).r - uint(board.w);
     if (id >= uint(effect.w)) return 0u;
-    uint color = colors[id];
+    uint color = colors[2u * id];
     vec3 surface = worldAt(p, scene);
+    vec2 hex = boardHex(surface.xy / board.xy);
+    // In an oblique view the ray to a submerged foot may enter the same pool several hexes away.
+    // Only reject water at the wading unit's plane. A dry bank or a higher wall still hides it.
+    if (water.z > 0.0 && abs(surface.z - uintBitsToFloat(colors[2u * id + 1u])) <= effect.y
+          && all(greaterThanEqual(hex, vec2(0))) && all(lessThan(hex, water.xy))) {
+        int cell = int(hex.x) * int(water.y) + int(hex.y);
+        if ((colors[int(water.z) + cell / 32] & (1u << (cell % 32))) != 0u) return 0u;
+    }
     // Relief and grass in the supporting hex must not outline the unit's own feet.
     float top = (float(color >> 24) - 128.0) * 0.25 * board.z;
-    if (surface.z <= top && boardHex(surface.xy / board.xy) == boardHex(worldAt(p, unit).xy / board.xy)) return 0u;
+    if (surface.z <= top && hex == boardHex(worldAt(p, unit).xy / board.xy)) return 0u;
     return color;
 }
 
@@ -58,7 +67,7 @@ uint sampleAt(ivec2 p, ivec2 last) {
 void main() {
     ivec2 p = ivec2(gl_FragCoord.xy), last = textureSize(unitDepth, 0) - 1;
     int tile = (p.y / 32) * int(clip.w) + p.x / 32;
-    if ((colors[int(effect.w) + tile / 32] & (1u << (tile % 32))) == 0u) discard;
+    if ((colors[2 * int(effect.w) + tile / 32] & (1u << (tile % 32))) == 0u) discard;
     float unit = texelFetch(unitDepth, p, 0).r;
     uint color = hidden(p, unit, last);
     if (unit > 0.0 && color == 0u) discard; // Never repaint the visible part of a unit.
