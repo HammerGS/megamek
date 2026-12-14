@@ -120,7 +120,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
           int opaqueDraws, int glassDraws, VulkanMagma magma, VulkanMaterials.Water water, BoundingBox waterBox,
           Map<Coords, BoardFlow.Current> currents, VulkanWater.Spray spray, VulkanFlags flags, VulkanTrees trees,
           VulkanLod.Group[] groups, Map<Coords, BoundingBox> roofs, BoardAtmosphere.Settings atmosphere,
-          VulkanMaterials.Cover cover, GroundCoverPlan planting, VulkanReeds.Plan reeds, BoardSkyVisibility.Field sky) { }
+          VulkanMaterials.Cover cover, GroundCoverPlan planting, VulkanReeds.Plan reeds, BoardSkyVisibility.Field sky,
+          List<GpuGeysers.Emitter> geysers, List<GpuFungus.Emitter> spores) { }
 
     private record Group(VulkanModel model, Map<Integer, FloatArray> runs) { }
     private record Draw(int start, int count, int base, int first, int instances, int mask) { }
@@ -295,7 +296,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         builder.buildings.addAll(builder.placedPlants);
         var hits = new Picking(scene, Map.copyOf(picking), Map.copyOf(builder.bridges), List.copyOf(builder.buildings),
               floor, settings);
-        return builder.finish(hits, roads, water, magma, load, sky, currents);
+        return builder.finish(hits, roads, water, magma, load, sky, currents, props);
     }
 
     static int id(BoardScene scene, Coords owner) {
@@ -1038,7 +1039,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     private Revision finish(Picking picking, VulkanRoads roads, VulkanWater water, VulkanWater magma, Load load,
-          BoardSkyVisibility.Field sky, Map<Coords, BoardFlow.Current> currents) {
+          BoardSkyVisibility.Field sky, Map<Coords, BoardFlow.Current> currents, VulkanProps scenery) {
         load.check();
         // Keep coats in their own draw range, even if the first road shares the last ground hex.
         endHex();
@@ -1167,6 +1168,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return new Revision(picking, batch, textures, atlas, terrain.toArray(), scorch, extent, firstRoad, afterRoad,
               meshDraws, firstMagma, opaqueDraws, draws.size() - firstGlass, volcanic, liquid, waterBox, currents,
               water.spray(), flags, trees, groups.toArray(VulkanLod.Group[]::new),
-              Map.copyOf(roofs), atmosphere, groundCover, planting, reeds, sky);
+              Map.copyOf(roofs), atmosphere, groundCover, planting, reeds, sky, scenery.geysers(), scenery.spores());
     }
 }

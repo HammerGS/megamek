@@ -106,6 +106,7 @@ final class GpuShaderSource {
             case "TONE_CURVE" -> "tone-curve.glsl";
             case "BACKDROP_COLOR" -> "backdrop-color.glsl";
             case "BACKDROP_CLOUDS" -> "backdrop-clouds.glsl";
+            case "EFFECT_NOISE" -> "effect-noise.glsl";
             case "CUTOUT_FADE" -> "cutout-fade.glsl";
             case "LEVEL_DISSOLVE" -> "level-dissolve.glsl";
             case "IMPOSTOR_FRAMES" -> "impostor-frames.glsl";

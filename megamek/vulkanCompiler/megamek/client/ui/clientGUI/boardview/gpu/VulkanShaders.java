@@ -209,6 +209,12 @@ public final class VulkanShaders {
               .replace("in vec2 v_effect;", "layout(location=1) in vec2 v_effect;")
               .replace("in vec4 v_color;", "layout(location=2) in vec4 v_color;")
               .replace("// LIGHT_MODEL", read("color-space.glsl"));
+        if (file.equals("geyser-spray.frag") || file.equals("fungus-spores.frag")) {
+            body = body.replace("// EFFECT_NOISE", read("effect-noise.glsl"))
+                  .replace("uniform vec3 u_light;", "").replace("#version 450", String.join("\n",
+                  "#version 450", "#define VK_BOARD", read("tone-curve.glsl"),
+                  "layout(push_constant) uniform Light { layout(offset=64) vec3 u_light; };"));
+        }
         if (file.equals("particles.frag")) {
             String smoke = read("particles-smoke.glsl").replace("uniform vec3 u_light;",
                   "layout(push_constant) uniform Light { layout(offset=64) vec3 u_light; };");
@@ -303,7 +309,8 @@ public final class VulkanShaders {
             compiler.compile("effect-model.vert", shaderc_vertex_shader, read("effect-model.vert"));
             compiler.compile("missile.frag", shaderc_fragment_shader, effect("missile.frag"));
             compiler.compile("effect-quads.vert", shaderc_vertex_shader, read("effect-quads.vert"));
-            for (String name : new String[] { "particles.frag", "projectiles.frag", "beams.frag" }) {
+            for (String name : new String[] { "particles.frag", "projectiles.frag", "beams.frag",
+                  "geyser-spray.frag", "fungus-spores.frag" }) {
                 compiler.compile(name, shaderc_fragment_shader, effect(name));
             }
             compiler.compile("ghost.vert", shaderc_vertex_shader, read("ghost.vert"));

@@ -23,6 +23,8 @@ import org.megamek.render.vulkan.VulkanVolumes;
 final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     private VulkanEffects quads;
     private VulkanPlumes terrain;
+    private VulkanSceneryEffects scenery;
+    private int sceneryCount;
     private GpuAttackEffects effects;
     private Color light;
     private BoardAtmosphere.Settings atmosphere;
@@ -34,17 +36,35 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     private final FloatArray plain = new FloatArray(), large = new FloatArray();
     private VulkanEffects.Model missile, arrow;
 
-    void prepare(VulkanDevice gpu, long cache, VulkanTarget target, VulkanVolumes field) throws IOException {
-        if (quads == null) {
-            quads = new VulkanEffects(gpu, cache, target, shader("effect-quads.vert"), shader("particles.frag"),
-                  shader("projectiles.frag"), shader("beams.frag"),
-                  shader("effect-model.vert"), shader("missile.frag"), shader("explosion.vert"), shader("explosion.frag"), field);
+    boolean install(VulkanDevice gpu, long cache, VulkanTarget target, VulkanVolumes field,
+          VulkanScene.Revision revision, boolean dynamic) throws IOException {
+        boolean plumes = revision.picking().scene().tiles().stream().anyMatch(tile -> tile.fireSmoke().present());
+        boolean vents = !revision.geysers().isEmpty() || !revision.spores().isEmpty();
+        if (!plumes) { terrain = null; }
+        scenery = null;
+        if (!dynamic && !plumes && !vents) { return false; }
+        if (quads == null) { quads = new VulkanEffects(gpu, field); }
+        if (dynamic && !quads.modelsReady()) {
+            var vertex = shader("effect-quads.vert");
+            var particles = shader("particles.frag");
+            quads.prepareQuad(SMOKE, cache, target, vertex, particles);
+            quads.prepareQuad(GLOW, cache, target, vertex, particles);
+            quads.prepareQuad(PROJECTILE, cache, target, vertex, shader("projectiles.frag"));
+            quads.prepareQuad(BEAM, cache, target, vertex, shader("beams.frag"));
+            quads.prepareModels(cache, target, shader("effect-model.vert"), shader("missile.frag"),
+                  shader("explosion.vert"), shader("explosion.frag"));
         }
+        if (plumes) { installTerrain(cache, target, revision.picking()); }
+        if (vents) { scenery = new VulkanSceneryEffects(revision, quads, cache, target); }
+        return true;
     }
 
-    void clearTerrain() { terrain = null; }
+    void clearTerrain() {
+        terrain = null;
+        scenery = null;
+    }
 
-    void installTerrain(long cache, VulkanTarget target, VulkanScene.Picking picking) throws IOException {
+    private void installTerrain(long cache, VulkanTarget target, VulkanScene.Picking picking) throws IOException {
         if (!quads.terrainReady()) {
             quads.prepareTerrain(cache, target, shader("terrain-effects.vert"), shader("terrain-effects.frag"));
         }
@@ -58,8 +78,9 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         if (terrain != null) { terrain.advance(atmosphere.effects(), delta, windSeconds); }
     }
 
-    void atmosphere(BoardAtmosphere.Settings settings, BoardAtmosphere.Lighting sun) {
+    void atmosphere(BoardAtmosphere.Settings settings, BoardAtmosphere.Lighting sun, float exposure) {
         atmosphere = settings;
+        if (scenery != null) { scenery.lighting(sun, exposure, settings.gravity()); }
         if (terrain != null) { terrain.lighting(sun); }
         if (effects != null) { lighting(sun); }
     }
@@ -101,7 +122,8 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     }
 
     /** Resolve contacts against the current poses before drawing any ground, including completed-only frames. */
-    void collect(BoardCamera camera, VulkanUnits units, VulkanDamage ground, float windSeconds) {
+    void collect(BoardCamera camera, VulkanUnits units, VulkanDamage ground, float windSeconds, Vector3 wind) {
+        sceneryCount = scenery == null || wind == null ? 0 : scenery.collect(camera.camera, windSeconds, wind);
         plain.clear();
         large.clear();
         drawnVolumes = 0;
@@ -129,7 +151,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
 
     int draw(VkCommandBuffer cmd, VulkanTarget target, BoardCamera camera, float[] projection) {
         int plumes = terrain == null || camera.tactical() ? 0 : terrain.pack(camera.camera);
-        if (!active && plumes == 0) { return 0; }
+        if (!active && plumes == 0 && sceneryCount == 0) { return 0; }
         if (active && showVolumes && effects.explosionCount() != 0) {
             if (volumes == null) { volumes = new float[GpuExplosionEffects.CAPACITY * GpuExplosionEffects.STRIDE]; }
             drawnVolumes = effects.explosions().pack(camera.camera, volumes);
@@ -137,7 +159,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         if (plumes + drawnVolumes > 0) {
             VulkanCamera.pixelToWorld(pixelToWorld, projection, target.width(), target.height());
         }
-        int count = plumes + drawnVolumes;
+        int count = plumes + drawnVolumes + sceneryCount;
         if (active) {
             count += effects.exhaust().size() + effects.flames().size() + effects.projectiles().size() + effects.beams().size();
         }
@@ -146,6 +168,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
             int calls = pass.draw(missile, plain.items, plain.size / 12);
             calls += pass.draw(arrow, large.items, large.size / 12);
             if (plumes > 0) { calls += pass.drawTerrain(terrain.instances, plumes, pixelToWorld.val); }
+            if (sceneryCount > 0) { calls += scenery.draw(pass); }
             return active ? calls + drawAttacks(pass) : calls;
         }
     }

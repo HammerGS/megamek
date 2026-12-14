@@ -20,6 +20,7 @@ final class GpuGeysers implements Disposable {
     static final String GEYSERS = "scenery/geysers/";
     private static final int CAPACITY = 4096;
     private static final int MAX_PER_SOURCE = 96;
+    private static final float DROP_DRIFT = 6;
     private final GpuEffectBatch spray = new GpuEffectBatch(CAPACITY, "geyser-spray");
     private final List<Emitter> visible = new ArrayList<>();
     private final Vector3 point = new Vector3(), end = new Vector3(), width = new Vector3(), length = new Vector3();
@@ -70,7 +71,7 @@ final class GpuGeysers implements Disposable {
         float vertical = (float) Math.sqrt(2 * g * height), life = 2 * vertical / g;
         float t = phase(seconds / life + noise(seed)) * life;
         float spread = (1.0f + 2.3f * noise(seed + 8)) * source.scale() * (float) Math.sqrt(gravityScale);
-        float drift = 6 * (t / life) * (t / life) * source.scale();
+        float drift = DROP_DRIFT * (t / life) * (t / life) * source.scale();
         return out.set(source.origin()).add(
               MathUtils.cos(seed) * spread * t + wind.x * wind.z * drift,
               MathUtils.sin(seed) * spread * t + wind.y * wind.z * drift,
@@ -78,8 +79,14 @@ final class GpuGeysers implements Disposable {
     }
 
     void render(Camera camera, float seconds, float gravity, Vector3 wind, Color light) {
-        spray.begin();
         spray.setSmokeLight(light);
+        collect(camera, seconds, gravity, wind);
+        spray.render(camera, spray.size());
+    }
+
+    /** Both backends consume the same culled, depth-sorted geometry. No graphics context is needed here. */
+    GpuEffectBatch collect(Camera camera, float seconds, float gravity, Vector3 wind) {
+        spray.begin();
         visible.sort(Comparator.comparingDouble((Emitter e) -> e.origin().dot(camera.direction)).reversed());
         // Keep nearby vents at the fixed budget, then draw those back to front.
         for (int n = Math.max(0, visible.size() - CAPACITY / MAX_PER_SOURCE); n < visible.size(); n++) {
@@ -91,14 +98,17 @@ final class GpuGeysers implements Disposable {
                 width.set(6.7f * scale, 0, 0); length.set(0, 6.7f * scale, 0);
                 spray.quad(point, width, length, -1, 400 + phase(seconds / 8 + seed), .46f);
             }
+            // Match the jet tip to the droplets at their apex, halfway through the flight.
+            float tip = .25f * DROP_DRIFT * wind.z * scale;
             int wisps = source.active() ? 20 : 8;
             for (int i = 0; i < wisps; i++) {
                 float angle = seed + i * 2.399963f;
                 float age = phase(seconds / (3.5f + noise(angle) * 2) + noise(angle + 5));
                 float top = source.active() && i >= 8 ? 21 : 0;
                 float drift = (1 + age * 4) * scale;
-                point.set(source.origin()).add(MathUtils.cos(angle) * drift + wind.x * wind.z * age * 8 * scale,
-                      MathUtils.sin(angle) * drift + wind.y * wind.z * age * 8 * scale,
+                float travel = wind.z * age * 8 * scale + (top > 0 ? tip : 0);
+                point.set(source.origin()).add(MathUtils.cos(angle) * drift + wind.x * travel,
+                      MathUtils.sin(angle) * drift + wind.y * travel,
                       (top + age * (source.active() ? 10 : 6)) * scale);
                 float alpha = MathUtils.sin(age * MathUtils.PI);
                 spray.billboard(camera, point, (2 + age * (top > 0 ? 5 : 3)) * scale,
@@ -110,8 +120,8 @@ final class GpuGeysers implements Disposable {
             for (int i = 0; i < 3; i++) {
                 float angle = seed + i * 2.399963f;
                 point.set(source.origin()).add(MathUtils.cos(angle) * .45f * scale, MathUtils.sin(angle) * .45f * scale, 0);
-                end.set(point).add(MathUtils.sin(seconds * 1.3f + angle) * 1.1f * scale,
-                      MathUtils.cos(seconds * 1.1f + angle) * .8f * scale,
+                end.set(point).add(MathUtils.sin(seconds * 1.3f + angle) * 1.1f * scale + wind.x * tip,
+                      MathUtils.cos(seconds * 1.1f + angle) * .8f * scale + wind.y * tip,
                       (25 + 2 * MathUtils.sin(seconds * 1.7f + angle)) * scale);
                 spray.ribbon(camera, point, end, (1.15f + i * .32f) * scale,
                       100 + i + phase(seconds / 3 + source.phase()), .73f);
@@ -133,7 +143,7 @@ final class GpuGeysers implements Disposable {
                 spray.quad(point, width, length, -1, age, (1 - age) * .24f);
             }
         }
-        spray.render(camera, spray.size());
+        return spray;
     }
 
     int particles() { return spray.size(); }

@@ -5,6 +5,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -82,6 +83,64 @@ final class VulkanProps {
     private record Asset(String path, BoardDecoration.Colours colours, String label, int parts) { }
     private final Map<Asset, List<ModelData>> objects = new HashMap<>();
     private final List<List<Pending>> deferred = new ArrayList<>();
+    private Map<String, Float> vents;
+    private List<GpuGeysers.Emitter> geysers;
+    private Map<Coords, BoundingBox> colonies;
+    private List<GpuFungus.Emitter> spores;
+
+    List<GpuGeysers.Emitter> geysers() { return geysers == null ? List.of() : List.copyOf(geysers); }
+
+    List<GpuFungus.Emitter> spores() {
+        if (colonies == null) { return List.of(); }
+        var sources = new ArrayList<GpuFungus.Emitter>(spores.size() + colonies.size());
+        sources.addAll(spores);
+        colonies.forEach((at, bounds) -> sources.add(GpuFungus.cloud(at, bounds)));
+        return List.copyOf(sources);
+    }
+
+    private void fungus(Coords at, String asset, Matrix4 pose, BoundingBox bounds) {
+        if (colonies == null) {
+            colonies = new LinkedHashMap<>();
+            spores = new ArrayList<>();
+        }
+        spores.addAll(GpuFungus.emitters(asset, pose));
+        colonies.computeIfAbsent(at, ignored -> new BoundingBox().inf()).ext(bounds);
+    }
+
+    /** Match GpuGeysers.vent on the indexed CPU mesh. The mineral rim is higher than the liquid. */
+    private static float vent(RigidGlb.Data source) {
+        for (var mesh : source.meshes) {
+            for (var part : mesh.parts) {
+                if (!part.id.equals("geyser-water") && !part.id.equals("geyser-lava")) { continue; }
+                float top = Float.NEGATIVE_INFINITY;
+                for (short index : part.indices) {
+                    top = Math.max(top, mesh.vertices[Short.toUnsignedInt(index) * RigidGlb.STRIDE + 2]);
+                }
+                if (Float.isFinite(top)) { return top; }
+            }
+        }
+        return 0;
+    }
+
+    /** Bind a source once, at the near mesh's installed pose, independent of camera and LOD. */
+    private void source(Coords at, String asset, RigidGlb.Data model, Matrix4 pose) {
+        if (asset.startsWith(GpuGeysers.GEYSERS)) {
+            if (vents == null) {
+                vents = new HashMap<>();
+                geysers = new ArrayList<>();
+            }
+            float height = vents.computeIfAbsent(asset, ignored -> vent(model));
+            var emitter = GpuGeysers.emitter(asset, pose, height);
+            if (emitter != null) { geysers.add(emitter); }
+        } else if (BoardFungus.asset(asset) && BoardFungus.COVER.contains(asset)) {
+            var bounds = BoardModelBounds.bounds(asset);
+            if (bounds != null) {
+                placed.min.set(bounds[0], bounds[1], bounds[2]);
+                placed.max.set(bounds[3], bounds[4], bounds[5]);
+                fungus(at, asset, pose, placed.set(placed.min, placed.max).mul(pose));
+            }
+        }
+    }
 
     /** Resolve objects after all chunks have supplied their roofs and decks, including adjacent owners. */
     void decorations(BoardScene scene, Map<Coords, BoardTacticalGeometry.Surface> terrain,
@@ -161,6 +220,7 @@ final class VulkanProps {
                     var mesh = (RigidGlb.Data) levels.get(level);
                     if (!mesh.meshes.isEmpty() && mesh.nodes.size > 0) {
                         sink.add(at, mesh, pose, false, levelMask(level, end, last));
+                        if (level == 0) { source(at, key.path(), mesh, pose); }
                     }
                     level = end + 1;
                 }
@@ -227,6 +287,7 @@ final class VulkanProps {
             if (planting.field(tile)) {
                 for (var shrub : surface.relief.shrubs()) { shrub(owner, shrub.asset(), shrub.transform()); }
             }
+            Colony colony = null;
             for (var feature : planting.features(tile)) {
                 if (GpuAuthoredBuilding.supports(feature)) {
                     var layout = GpuAuthoredBuilding.layout(scene, tile, feature);
@@ -275,8 +336,17 @@ final class VulkanProps {
                     place(owner, feature, surface, 1, true);
                     buildings.computeIfAbsent(key, Building::new).add(scene, tile, feature);
                     sink.endStructure(owner);
+                } else if (feature.kind() == BoardScene.FeatureKind.TREE && BoardFungus.asset(feature.asset())) {
+                    var tree = trees.computeIfAbsent(feature.asset(), this::tree);
+                    if (tree == null) { continue; }
+                    if (colony == null) { colony = new Colony(scene, tile); }
+                    var support = prepared.plantSupports().getOrDefault(owner, surface);
+                    if (colony.place(tile, feature, support, tree.bounds().getDepth(), world)) {
+                        placed.set(tree.bounds()).mul(world);
+                        sink.tree(owner, feature.asset(), tree.levels(), world, placed);
+                        if (BoardFungus.COVER.contains(feature.asset())) { fungus(owner, feature.asset(), world, placed); }
+                    }
                 } else if (feature.kind() == BoardScene.FeatureKind.TREE && !BoardFeatures.rigid(feature.asset())) {
-                    // Rigid colonies need the shared root and collision solver before they can join a stand.
                     var tree = trees.computeIfAbsent(feature.asset(), this::tree);
                     if (tree == null) { continue; }
                     var support = prepared.plantSupports().getOrDefault(owner, surface);
@@ -284,6 +354,42 @@ final class VulkanProps {
                     sink.tree(owner, feature.asset(), tree.levels(), world, placed.set(tree.bounds()).mul(world));
                 }
             }
+        }
+    }
+
+    /** The cliff and road clearances can move already packed fungi into one another. Refit on the
+     * same supported spiral as GpuTerrain.collectFeatures, retaining the original species and size. */
+    private static final class Colony {
+        private final List<BoardRoad> ways;
+        private final List<BoardPlantFootprint> occupied = new ArrayList<>();
+
+        Colony(BoardScene scene, BoardScene.Tile tile) { ways = BoardRoad.nearbyWays(scene, tile); }
+
+        boolean place(BoardScene.Tile tile, BoardScene.Feature feature, BoardSurface surface, float height, Matrix4 pose) {
+            float unit = BoardGeometry.hexScale(), room = BoardRelief.metres(BoardRelief.TREE_ROOM);
+            float cx = BoardGeometry.centerX(tile.coords()), cy = BoardGeometry.centerY(tile.coords());
+            var shape = BoardPlantFootprint.of(feature);
+            for (int attempt = 0; attempt <= 128; attempt++) {
+                float x = cx + feature.x() * unit, y = cy + feature.y() * unit;
+                if (attempt > 0) {
+                    float reach = 32 * unit * (float) Math.sqrt(attempt / 128f);
+                    double angle = Math.toRadians(feature.rotation()) + attempt * 2.399963;
+                    x += reach * (float) Math.cos(angle);
+                    y += reach * (float) Math.sin(angle);
+                }
+                var spot = attempt == 0 ? surface.relief.treeSpot(feature, x, y, room) : surface.relief.settle(x, y, room);
+                x = spot[0];
+                y = spot[1];
+                float base = surface.height(x, y);
+                float z = (base - tile.elevation() * BoardGeometry.level()) / unit;
+                var body = shape.at((x - cx) / unit, (y - cy) / unit, z);
+                if (!body.inside() || BoardRoad.distance(ways, x, y) < BoardRoad.SHOULDER + 2
+                      || occupied.stream().anyMatch(body::overlaps)) { continue; }
+                occupied.add(body);
+                GpuTerrain.placeProp(pose, feature, x, y, base, height, 0, 0, false);
+                return true;
+            }
+            return false;
         }
     }
 

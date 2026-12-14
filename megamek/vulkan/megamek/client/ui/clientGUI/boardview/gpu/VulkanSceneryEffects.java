@@ -1,0 +1,76 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
+import static org.megamek.render.vulkan.VulkanEffects.Style.MIST;
+import static org.megamek.render.vulkan.VulkanEffects.Style.SPRAY;
+
+import java.io.IOException;
+import java.util.List;
+
+import com.badlogic.gdx.graphics.Camera;
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.math.Vector3;
+import org.megamek.render.vulkan.VulkanEffects;
+import org.megamek.render.vulkan.VulkanTarget;
+
+/** The installed outlets survive camera and LOD changes. Only visible quads enter the frame's effects stream. */
+final class VulkanSceneryEffects {
+    private final List<GpuGeysers.Emitter> vents;
+    private final List<GpuFungus.Emitter> spores;
+    private final GpuGeysers geysers;
+    private final GpuFungus fungus;
+    private GpuEffectBatch spray, mist;
+    private Color ground;
+    private float exposure, gravity;
+
+    VulkanSceneryEffects(VulkanScene.Revision revision, VulkanEffects stream, long cache, VulkanTarget target)
+          throws IOException {
+        vents = revision.geysers();
+        spores = revision.spores();
+        geysers = vents.isEmpty() ? null : new GpuGeysers();
+        fungus = spores.isEmpty() ? null : new GpuFungus();
+        if (geysers != null && !stream.ready(SPRAY)) {
+            stream.prepareQuad(SPRAY, cache, target, shader("effect-quads.vert"), shader("geyser-spray.frag"));
+        }
+        if (fungus != null && !stream.ready(MIST)) {
+            stream.prepareQuad(MIST, cache, target, shader("effect-quads.vert"), shader("fungus-spores.frag"));
+        }
+    }
+
+    void lighting(BoardAtmosphere.Lighting sun, float gain, float gravityScale) {
+        ground = sun.groundLight();
+        exposure = gain;
+        gravity = gravityScale * BoardAtmosphere.STANDARD_GRAVITY;
+    }
+
+    int collect(Camera camera, float seconds, Vector3 wind) {
+        int count = 0;
+        if (fungus != null) {
+            fungus.begin();
+            fungus.add(spores, camera);
+            mist = fungus.collect(camera, seconds, wind);
+            count += mist.size();
+        }
+        if (geysers != null) {
+            geysers.begin();
+            geysers.add(vents, camera);
+            spray = geysers.collect(camera, seconds, gravity, wind);
+            count += spray.size();
+        }
+        return count;
+    }
+
+    int draw(VulkanEffects.Pass pass) {
+        int calls = 0;
+        if (mist != null && mist.size() > 0) {
+            pass.light(exposure, exposure, exposure);
+            calls += pass.draw(MIST, mist.vertices(), 0, mist.size());
+        }
+        if (spray != null && spray.size() > 0) {
+            pass.light(ground.r * exposure, ground.g * exposure, ground.b * exposure);
+            calls += pass.draw(SPRAY, spray.vertices(), 0, spray.size());
+        }
+        return calls;
+    }
+}

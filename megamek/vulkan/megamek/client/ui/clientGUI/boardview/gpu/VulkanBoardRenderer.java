@@ -218,7 +218,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         magmaRate = (float) Math.sqrt(settings.gravity());
         gustRate = BoardAtmosphere.Effects.gustRate(settings.effects().wind());
         weather.configure(picking.scene(), settings, lighting, space);
-        if (combat != null) { combat.atmosphere(settings, lighting); }
+        if (combat != null) { combat.atmosphere(settings, lighting, worldLight[7]); }
     }
 
     void tuneWeather(GpuBoardTuning tuning) {
@@ -246,7 +246,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         worldLight[1] = direct.g;
         worldLight[2] = direct.b;
         weather.relight(picking.scene(), atmosphere, light, worldLight[7]);
-        if (combat != null) { combat.atmosphere(atmosphere, light); }
+        if (combat != null) { combat.atmosphere(atmosphere, light, worldLight[7]); }
     }
 
     void depthCues(boolean enabled) { weather.depthCues = enabled; }
@@ -527,7 +527,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (pointer != null && flags != null && flags.changed && Intersector.intersectRayBoundsFast(pointer, flags.bounds)) {
             pointer = null;
         }
-        if (combat != null) { combat.collect(board, units, damage, seconds); }
+        if (combat != null) {
+            combat.collect(board, units, damage, seconds, eid || board.tactical() ? null : breeze);
+        }
         damage.bind(cmd, materials, combat);
         snapshot.setBounds(0, 0, 0, 0);
         if (!eid && waterDraws > 0) {

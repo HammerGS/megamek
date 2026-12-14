@@ -13,7 +13,11 @@ import org.lwjgl.vulkan.*;
 
 /** World-space effects. One mapped upload per frame slot, read-only scene depth, no picking writes. */
 public final class VulkanEffects implements AutoCloseable {
-    public enum Style { SMOKE, GLOW, PROJECTILE, BEAM }
+    public enum Style {
+        SMOKE, GLOW, PROJECTILE, BEAM, SPRAY, MIST;
+
+        private boolean additive() { return this == GLOW || this == PROJECTILE || this == BEAM; }
+    }
 
     // Each quad has four perimeter vertices: position, UV, two effect parameters and packed RGBA8.
     private static final int STRIDE = 8 * Float.BYTES;
@@ -25,9 +29,7 @@ public final class VulkanEffects implements AutoCloseable {
     private final VulkanVolumes volumes;
     private long layout, models, volumePipeline, terrainPipeline;
 
-    public VulkanEffects(VulkanDevice gpu, long cache, VulkanTarget target, ByteBuffer vertex, ByteBuffer particles,
-          ByteBuffer projectiles, ByteBuffer beams, ByteBuffer modelVertex, ByteBuffer modelFragment,
-          ByteBuffer volumeVertex, ByteBuffer volumeFragment, VulkanVolumes volumes) {
+    public VulkanEffects(VulkanDevice gpu, VulkanVolumes volumes) {
         this.gpu = gpu;
         this.volumes = volumes;
         try (var stack = MemoryStack.stackPush()) {
@@ -38,6 +40,15 @@ public final class VulkanEffects implements AutoCloseable {
             check(vkCreatePipelineLayout(gpu.handle(), VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
                   .pSetLayouts(stack.longs(volumes.layout())).pPushConstantRanges(ranges), null, result), "Create effects layout");
             layout = result.get(0);
+        }
+    }
+
+    public boolean ready(Style style) { return pipelines[style.ordinal()] != 0; }
+
+    /** All quad types share one stream. Build a style only when the scene first needs it. */
+    public void prepareQuad(Style style, long cache, VulkanTarget target, ByteBuffer vertex, ByteBuffer fragment) {
+        if (ready(style)) { return; }
+        try (var stack = MemoryStack.stackPush()) {
             var binding = VkVertexInputBindingDescription.calloc(1, stack).stride(QUAD)
                   .inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
             var attributes = VkVertexInputAttributeDescription.calloc(7, stack);
@@ -52,20 +63,22 @@ public final class VulkanEffects implements AutoCloseable {
             var depth = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default().depthTestEnable(true)
                   .depthCompareOp(VK_COMPARE_OP_GREATER_OR_EQUAL);
             var blend = VulkanGraphicsPipeline.premultiplied(stack).srcColorBlendFactor(VK_BLEND_FACTOR_SRC_ALPHA);
-            for (var style : Style.values()) {
-                if (style != Style.SMOKE) {
-                    blend.dstColorBlendFactor(VK_BLEND_FACTOR_ONE).srcAlphaBlendFactor(VK_BLEND_FACTOR_ZERO)
-                          .dstAlphaBlendFactor(VK_BLEND_FACTOR_ONE);
-                }
-                var fragment = switch (style) {
-                    case SMOKE, GLOW -> particles;
-                    case PROJECTILE -> projectiles;
-                    case BEAM -> beams;
-                };
-                pipelines[style.ordinal()] = VulkanGraphicsPipeline.create(gpu, cache, target.linePass(), layout,
-                      vertex, fragment, input, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, depth, blend);
+            if (style.additive()) {
+                blend.dstColorBlendFactor(VK_BLEND_FACTOR_ONE).srcAlphaBlendFactor(VK_BLEND_FACTOR_ZERO)
+                      .dstAlphaBlendFactor(VK_BLEND_FACTOR_ONE);
             }
-            volumePipeline = createVolumePipeline(cache, target, volumeVertex, volumeFragment, 8);
+            pipelines[style.ordinal()] = VulkanGraphicsPipeline.create(gpu, cache, target.linePass(), layout,
+                  vertex, fragment, input, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP, depth, blend);
+        }
+    }
+
+    public boolean modelsReady() { return models != 0; }
+
+    public void prepareModels(long cache, VulkanTarget target, ByteBuffer modelVertex, ByteBuffer modelFragment,
+          ByteBuffer volumeVertex, ByteBuffer volumeFragment) {
+        if (modelsReady()) { return; }
+        if (volumePipeline == 0) { volumePipeline = createVolumePipeline(cache, target, volumeVertex, volumeFragment, 8); }
+        try (var stack = MemoryStack.stackPush()) {
             var bindings = VkVertexInputBindingDescription.calloc(2, stack);
             bindings.get(0).stride(7 * Float.BYTES);
             bindings.get(1).binding(1).stride(POSE).inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
@@ -75,13 +88,13 @@ public final class VulkanEffects implements AutoCloseable {
             for (int i = 0; i < 3; i++) {
                 body.get(2 + i).location(2 + i).binding(1).offset(16 * i).format(VK_FORMAT_R32G32B32A32_SFLOAT);
             }
-            input.pVertexBindingDescriptions(bindings).pVertexAttributeDescriptions(body);
+            var input = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
+                  .pVertexBindingDescriptions(bindings).pVertexAttributeDescriptions(body);
+            var depth = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default().depthTestEnable(true)
+                  .depthCompareOp(VK_COMPARE_OP_GREATER_OR_EQUAL);
             models = VulkanGraphicsPipeline.create(gpu, cache, target.linePass(), layout, modelVertex, modelFragment,
                   input, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, depth,
                   VkPipelineColorBlendAttachmentState.calloc(1, stack).colorWriteMask(15));
-        } catch (RuntimeException | Error failure) {
-            close();
-            throw failure;
         }
     }
 
@@ -212,6 +225,7 @@ public final class VulkanEffects implements AutoCloseable {
 
         public int draw(Style style, float[] source, int first, int count) {
             if (count == 0) { return 0; }
+            if (!ready(style)) { throw new IllegalStateException("Unprepared quad style " + style); }
             append(source, first, count);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines[style.ordinal()]);
             vkCmdDraw(cmd, 4, count, 0, offset);

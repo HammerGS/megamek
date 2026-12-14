@@ -72,6 +72,12 @@ final class GpuFungus implements Disposable {
     }
 
     void render(Camera camera, float seconds, Vector3 wind) {
+        collect(camera, seconds, wind);
+        mist.render(camera, mist.size());
+    }
+
+    /** Both backends consume the same culled, depth-sorted geometry. No graphics context is needed here. */
+    GpuEffectBatch collect(Camera camera, float seconds, Vector3 wind) {
         mist.begin();
         // Alpha-blended mist shares the scene depth. Sorting the small overlapping plumes prevents dark seams.
         visible.sort(Comparator.comparingDouble((Emitter e) -> e.origin().dot(camera.direction)).reversed());
@@ -98,7 +104,7 @@ final class GpuFungus implements Disposable {
                       1 + (int) (seed * 7) + age, alpha * detail);
             }
         }
-        mist.render(camera, mist.size());
+        return mist;
     }
 
     int particles() { return mist.size(); }

@@ -116,10 +116,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             background.prepare(gpu, cache.handle(), target, scene);
             boolean dynamic = gameplay != null || scene.units().stream().anyMatch(VulkanUnits::drawable);
             boolean drawTokens = dynamic || scene.markers().stream().anyMatch(marker -> GpuMarkers.hasCoin(marker.kind()));
-            boolean plumes = scene.tiles().stream().anyMatch(tile -> tile.fireSmoke().present());
-            if (dynamic || plumes) { combat.prepare(gpu, cache.handle(), target, weather.volumes); }
-            if (plumes) { combat.installTerrain(cache.handle(), target, revision.picking()); }
-            else { combat.clearTerrain(); }
+            boolean effects = combat.install(gpu, cache.handle(), target, weather.volumes, revision, dynamic);
             var vertex = shader("mesh.vert");
             var lava = revision.magma();
             boolean crust = lava != null && lava.crust();
@@ -170,7 +167,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, visibility, mesh, shadow,
                         depth, impostors, volcanic, magma, waves, water, spray, glass, edges, tokens, unitDepth, ghost,
                         units, cover,
-                        background, weather, dynamic || plumes ? combat : null, damage, offsets)) {
+                        background, weather, effects ? combat : null, damage, offsets)) {
                 units.outlines = outlines;
                 units.wake = wake;
                 // Drop the CPU mesh, masks and direct mip buffers before the event loop. The renderer retains picking.
