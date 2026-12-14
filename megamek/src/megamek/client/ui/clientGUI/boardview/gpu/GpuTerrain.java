@@ -5720,9 +5720,7 @@ final class GpuTerrain implements Disposable {
                   || f.authoredPlacement() || f.decoration() != null)).toList();
         }
         List<Prop> supports = new ArrayList<>();
-        List<BoardPlantFootprint> colonies = new ArrayList<>();
-        var colonyShapes = new HashMap<BoardPlantFootprint.Key, BoardPlantFootprint>();
-        var colonyWays = features.stream().anyMatch(f -> BoardFeatures.rigid(f.asset())) ? BoardRoad.nearbyWays(scene, tile) : List.<BoardRoad>of();
+        BoardPlantColony colony = null;
         for (BoardScene.Feature feature : features) {
             if (build.chunk.objectsOnlyUpdate && (feature.asset().equals("bridge") || BoardRail.route(feature))) { continue; }
             boolean vegetation = naturalPlant(feature) || feature.kind() == BoardScene.FeatureKind.SCATTER;
@@ -5877,18 +5875,9 @@ final class GpuTerrain implements Disposable {
                 editorBounds.min.z = Math.max(editorBounds.min.z, -BoardBillboardMesh.legs(feature.decoration(), tile.elevation()));
                 editorBounds.set(editorBounds.min, editorBounds.max);
             }
-            boolean coral = feature.asset().startsWith("mars/");
-            // Coral colonies have wide, uneven mineral roots. Embed that root layer while preserving cover height.
-            float rootInset = coral ? bounds.getDepth() * .06f : 0;
-            float coralScale = coral ? feature.height() * BoardGeometry.level() / (bounds.getDepth() - rootInset) : 0;
-            boolean crystal = feature.asset().startsWith("crystal/");
-            float plantingRadius = coral ? build.coralRootRadii.computeIfAbsent(model,
-                  key -> coralRootRadius(key, bounds.min.z + rootInset)) * coralScale
-                        * (float) Math.max(feature.stretch().x(), feature.stretch().y())
-                  : BoardRelief.metres(BoardRelief.TREE_ROOM);
             boolean packedColony = feature.kind() == BoardScene.FeatureKind.TREE && !feature.authoredPlacement()
                   && feature.decoration() == null && BoardFeatures.rigid(feature.asset());
-            var colony = packedColony ? BoardPlantFootprint.of(feature, colonyShapes) : null;
+            if (packedColony && colony == null) { colony = new BoardPlantColony(scene, tile, build::plantSupport); }
             boolean naturalPlant = naturalPlant(feature);
             boolean plantedModel = naturalPlant || feature.kind() == BoardScene.FeatureKind.TREE || foliageModel(model);
             if (planting != null && plantedModel && !planting.allows(tile.coords(), feature)) { continue; }
@@ -5898,81 +5887,29 @@ final class GpuTerrain implements Disposable {
             // Game anchors keep their original support and pose; only editor changes can place them again.
             var plantingSurface = naturalPlant && savedPose == null ? build.plantSupport(tile) : surface;
             float unit = BoardGeometry.hexScale(), cx = BoardGeometry.centerX(tile.coords()), cy = BoardGeometry.centerY(tile.coords());
-            float px = 0, py = 0, base = 0;
-            boolean planted = savedPose != null;
-            if (savedPose != null && packedColony) {
-                Matrix4 pose = savedPose.orElseThrow();
-                float z = pose.val[Matrix4.M23] - feature.elevation() * BoardGeometry.level()
-                      + (coral ? (bounds.min.z + rootInset) * coralScale : 0)
-                      - planting.scene.tile(tile.coords()).elevation() * BoardGeometry.level();
-                colonies.add(colony.at((pose.val[Matrix4.M03] - cx) / unit, (pose.val[Matrix4.M13] - cy) / unit, z / unit));
-            }
-            for (int attempt = 0; savedPose == null && attempt < (packedColony ? 129 : 1); attempt++) {
-                px = cx + feature.x() * unit;
-                py = cy + feature.y() * unit;
-                if (attempt > 0) {
-                    float reach = 32 * unit * (float) Math.sqrt(attempt / 128f);
-                    double angle = Math.toRadians(feature.rotation()) + attempt * 2.399963;
-                    px += reach * (float) Math.cos(angle); py += reach * (float) Math.sin(angle);
-                }
+            float px = cx + feature.x() * unit, py = cy + feature.y() * unit, base = 0;
+            if (savedPose == null && !packedColony) {
                 if (naturalPlant) {
-                    // A tree stands on its hex's own ground, never over a receding rim or a transition's slope.
-                    // Roadside cover keeps its captured route clearance instead of being pulled toward the carriageway.
-                    float room = crystal ? 0
-                          : coral && tile.road() != BoardRoad.Kind.NONE ? BoardRelief.metres(.8f) : plantingRadius;
-                    // A paved tree stands in its planting pit; a colony looking for room elsewhere has left its own.
-                    float[] spot = attempt == 0 ? plantingSurface.relief.treeSpot(feature, px, py, room)
-                          : plantingSurface.relief.settle(px, py, room);
-                    px = spot[0]; py = spot[1];
+                    // Roadside and paved trees stay on the same supported planting spots as the original capture.
+                    var spot = plantingSurface.relief.treeSpot(feature, px, py, BoardRelief.metres(BoardRelief.TREE_ROOM));
+                    px = spot[0];
+                    py = spot[1];
                 }
                 base = naturalPlant ? plantingSurface.height(px, py) : ground.height(px, py);
-                if (crystal && naturalPlant) {
-                    var roots = build.crystalRoots.computeIfAbsent(model,
-                          key -> crystalRoots(key, bounds.min.z + bounds.getDepth() * .04f));
-                    float scale = BoardTreeCoverage.scale(feature, bounds.getDepth()) * unit;
-                    float cosine = (float) Math.cos(Math.toRadians(feature.rotation()));
-                    float sine = (float) Math.sin(Math.toRadians(feature.rotation()));
-                    boolean supported = true;
-                    for (Vector3 root : roots) {
-                        float x = root.x * scale * (float) feature.stretch().x();
-                        float y = root.y * scale * (float) feature.stretch().y();
-                        float rx = px + cosine * x - sine * y, ry = py + sine * x + cosine * y;
-                        if (plantingSurface.relief.clearance(rx, ry) < -.001f) { supported = false; break; }
-                        base = Math.min(base, plantingSurface.height(rx, ry));
-                    }
-                    if (!supported) { continue; }
-                }
-                if (coral) {
-                    // Sample the drawn terrain around the roots; a high point must not suspend the rest of the base.
-                    for (int sample = 0; sample < 8; sample++) {
-                        double angle = sample * Math.PI / 4;
-                        float x = px + plantingRadius * (float) Math.cos(angle);
-                        float y = py + plantingRadius * (float) Math.sin(angle);
-                        var receiving = BoardGeometry.tile(scene, x, y);
-                        var support = receiving == null ? plantingSurface : naturalPlant ? build.plantSupport(receiving)
-                              : surfaces.getOrDefault(receiving.coords(), surface);
-                        base = Math.min(base, support.height(x, y));
-                    }
-                    base -= (bounds.min.z + rootInset) * coralScale;
-                }
+            }
+            if (savedPose != null) {
+                instance.transform.set(savedPose.orElseThrow());
                 if (packedColony) {
-                    // Cliff support can pull separately packed anchors together. Recheck the actual drawn XYZ,
-                    // trying nearby supported positions without changing species, dimensions or earlier members.
-                    float z = base + (coral ? (bounds.min.z + rootInset) * coralScale : 0)
-                          - tile.elevation() * BoardGeometry.level();
-                    var body = colony.at((px - cx) / unit, (py - cy) / unit, z / unit);
-                    if (!body.inside() || BoardRoad.distance(colonyWays, px, py) < BoardRoad.SHOULDER + 2
-                          || colonies.stream().anyMatch(body::overlaps)) { continue; }
-                    colonies.add(body);
+                    colony.retain(feature, bounds, instance.transform, planting.scene.tile(tile.coords()).elevation());
                 }
-                planted = true;
-                break;
-            }
-            if (!planted) {
-                if (poses != null) { poses.put(feature, java.util.Optional.empty()); }
-                continue;
-            }
-            if (authored != null) {
+            } else if (packedColony) {
+                var roots = BoardPlantColony.rooted(feature.asset())
+                      ? build.roots.computeIfAbsent(model, key -> roots(key, feature.asset(), bounds)) : null;
+                if (!colony.place(feature, bounds, roots, plantingSurface, instance.transform)) {
+                    if (poses != null) { poses.put(feature, java.util.Optional.empty()); }
+                    continue;
+                }
+            } else if (authored != null) {
                 instance.transform.setToTranslation(cx, cy, 0).scale(unit, unit, unit);
             } else if (BoardRail.route(feature)) {
                 instance.transform.setToTranslation(BoardGeometry.centerX(tile.coords()), BoardGeometry.centerY(tile.coords()),
@@ -6007,11 +5944,12 @@ final class GpuTerrain implements Disposable {
                       feature.kind() != BoardScene.FeatureKind.TREE && onDeck ? BoardBridge.deckZ(tile) : Float.NEGATIVE_INFINITY);
                 placeAuthored(instance, px, py, base, BoardGroundCut.fitted(scene, tile, feature));
             } else {
-                placeProp(instance.transform, feature, px, py, base, sourceHeight(feature, bounds), bounds.min.z, coralScale,
+                placeProp(instance.transform, feature, px, py, base, sourceHeight(feature, bounds), bounds.min.z, 0,
                       building != null || wallLayout != null || multiHexLayout != null);
             }
-            if (savedPose != null) { instance.transform.set(savedPose.orElseThrow()); }
-            else if (poses != null) { poses.put(feature, java.util.Optional.of(new Matrix4(instance.transform))); }
+            if (savedPose == null && poses != null) {
+                poses.put(feature, java.util.Optional.of(new Matrix4(instance.transform)));
+            }
             bounds.mul(instance.transform);
             if (BoardFlag.ASSET.equals(feature.asset())) { bounds.set(GpuFlag.bounds(instance.transform)); }
             if (metal && !BoardMetalDeposits.accepts(scene, tile, surface, feature)) { continue; }
@@ -6302,37 +6240,16 @@ final class GpuTerrain implements Disposable {
     }
 
     /** The authored root layer determines clearance; upper fans and branches may overhang a narrow terrace. */
-    private static float coralRootRadius(Model model, float rootTop) {
-        float radiusSquared = 0;
+    private static BoardPlantColony.Roots roots(Model model, String asset, BoundingBox bounds) {
+        var roots = new BoardPlantColony.Roots(asset, bounds);
         for (Mesh mesh : model.meshes) {
             int stride = mesh.getVertexSize() / Float.BYTES;
             int position = mesh.getVertexAttribute(VertexAttributes.Usage.Position).offset / Float.BYTES;
             float[] vertices = new float[mesh.getNumVertices() * stride];
             mesh.getVertices(vertices);
-            for (int i = position; i < vertices.length; i += stride) {
-                if (vertices[i + 2] <= rootTop) {
-                    radiusSquared = Math.max(radiusSquared, vertices[i] * vertices[i] + vertices[i + 1] * vertices[i + 1]);
-                }
-            }
+            roots.include(vertices, position, stride);
         }
-        return (float) Math.sqrt(radiusSquared);
-    }
-
-    /** The actual root outline, not its enclosing circle: narrow crystal fans may stand near a hex or cliff edge. */
-    private static List<Vector3> crystalRoots(Model model, float rootTop) {
-        var result = new ArrayList<Vector3>();
-        for (Mesh mesh : model.meshes) {
-            int stride = mesh.getVertexSize() / Float.BYTES;
-            int position = mesh.getVertexAttribute(VertexAttributes.Usage.Position).offset / Float.BYTES;
-            float[] vertices = new float[mesh.getNumVertices() * stride];
-            mesh.getVertices(vertices);
-            for (int i = position; i < vertices.length; i += stride) {
-                if (vertices[i + 2] > rootTop) { continue; }
-                var root = new Vector3(vertices[i], vertices[i + 1], 0);
-                if (result.stream().noneMatch(p -> p.epsilonEquals(root, .001f))) { result.add(root); }
-            }
-        }
-        return List.copyOf(result);
+        return roots;
     }
 
     private final class ChunkBuild {
@@ -6352,8 +6269,7 @@ final class GpuTerrain implements Disposable {
         // Derived once per model while preparing a chunk; no extra model data survives construction.
         /** The beach shoreline in and beside the chunk ({@link #beachShore}), found with its first hex. */
         float[] beachShore;
-        final Map<Model, Float> coralRootRadii = new IdentityHashMap<>();
-        final Map<Model, List<Vector3>> crystalRoots = new IdentityHashMap<>();
+        final Map<Model, BoardPlantColony.Roots> roots = new IdentityHashMap<>();
         final Map<Coords, BoardSurface> plantSupports;
         final Map<String, LiquidSurface> animations = new HashMap<>();
         final Map<Material, Material> reusedMaterials = new java.util.IdentityHashMap<>();

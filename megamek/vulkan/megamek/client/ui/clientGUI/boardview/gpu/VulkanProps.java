@@ -323,6 +323,7 @@ final class VulkanProps {
     private final File root = new File(Configuration.dataDir(), "models/board");
     private final Map<String, Tree> previousTrees;
     private final Map<String, Tree> trees = new LinkedHashMap<>();
+    private final Map<String, BoardPlantColony.Roots> roots = new HashMap<>();
     private final Map<BoardRail.Layout, RigidGlb.Data> rails = new HashMap<>();
     private final Map<PieceKey, RigidGlb.Data> machines = new HashMap<>();
     private final Map<KitKey, Building> buildings = new HashMap<>();
@@ -359,7 +360,14 @@ final class VulkanProps {
             if (!surface.columns() && planting.field(tile)) {
                 for (var shrub : surface.relief.shrubs()) { complete &= plant(owner, shrub.asset(), shrub.transform()); }
             }
-            Colony colony = null;
+            if (!surface.columns() && tile.surface() == BoardScene.Surface.FUNGUS) {
+                var faces = new ArrayList<>(surface.faces);
+                prepared.walls().getOrDefault(owner, Map.of()).values().forEach(faces::addAll);
+                for (var shelf : BoardFungus.cliffs(scene, tile, faces)) {
+                    complete &= plant(owner, shelf.asset(), shelf.transform());
+                }
+            }
+            BoardPlantColony colony = null;
             for (var feature : planting.features(tile)) {
                 if (surface.columns() && (feature.kind() == BoardScene.FeatureKind.TREE
                       || feature.kind() == BoardScene.FeatureKind.SCATTER) && feature.decoration() == null) { continue; }
@@ -424,62 +432,44 @@ final class VulkanProps {
                       || feature.kind() == BoardScene.FeatureKind.METAL
                       && BoardMetalDeposits.accepts(scene, tile, surface, feature))) {
                     rigid(tile, feature, surface);
-                } else if (feature.kind() == BoardScene.FeatureKind.TREE && BoardFungus.asset(feature.asset())) {
-                    var tree = trees.computeIfAbsent(feature.asset(), this::tree);
-                    if (tree == null) { complete = false; continue; }
-                    if (colony == null) { colony = new Colony(scene, tile); }
-                    var support = prepared.plantSupports().getOrDefault(owner, surface);
-                    if (colony.place(tile, feature, support, tree.bounds().getDepth(), world)) {
-                        VulkanModel.transformBounds(placed.set(tree.bounds()), world);
-                        sink.tree(owner, feature.asset(), tree.levels(), world, placed);
-                        if (BoardFungus.COVER.contains(feature.asset())) { fungus(owner, feature.asset(), world, placed); }
+                } else if (feature.kind() == BoardScene.FeatureKind.TREE
+                      || (feature.kind() == BoardScene.FeatureKind.SCATTER && BoardFungus.asset(feature.asset()))) {
+                    boolean scatter = feature.kind() == BoardScene.FeatureKind.SCATTER;
+                    if (scatter && (!BoardScatter.allowed(tile) || tile.liquid().present() || surface.ramps != 0)) {
+                        continue;
                     }
-                } else if (feature.kind() == BoardScene.FeatureKind.TREE && !BoardFeatures.rigid(feature.asset())) {
                     var tree = trees.computeIfAbsent(feature.asset(), this::tree);
                     if (tree == null) { complete = false; continue; }
                     var support = prepared.plantSupports().getOrDefault(owner, surface);
-                    place(owner, feature, support, tree.bounds().getDepth(), false);
-                    sink.tree(owner, feature.asset(), tree.levels(), world, VulkanModel.transformBounds(placed.set(tree.bounds()), world));
+                    if (!scatter && BoardFeatures.rigid(feature.asset())) {
+                        if (colony == null) {
+                            colony = new BoardPlantColony(scene, tile,
+                                  next -> prepared.plantSupports().getOrDefault(next.coords(), support));
+                        }
+                        var root = BoardPlantColony.rooted(feature.asset())
+                              ? roots.computeIfAbsent(feature.asset(), asset -> roots(asset, tree)) : null;
+                        if (!colony.place(feature, tree.bounds(), root, support, world)) { continue; }
+                    } else {
+                        place(owner, feature, support, tree.bounds().getDepth(), false);
+                    }
+                    VulkanModel.transformBounds(placed.set(tree.bounds()), world);
+                    if (scatter) {
+                        var base = world.getTranslation(new Vector3());
+                        if (surface.relief.obstructed(base, Math.max(placed.getWidth(), placed.getHeight()) * .5f,
+                              placed.getDepth()) || !surface.relief.visibleScatter(base, placed.getDepth())) { continue; }
+                    }
+                    sink.tree(owner, feature.asset(), tree.levels(), world, placed);
+                    if (BoardFungus.COVER.contains(feature.asset())) { fungus(owner, feature.asset(), world, placed); }
                 }
             }
         }
         return complete;
     }
 
-    /** The cliff and road clearances can move already packed fungi into one another. Refit on the
-     * same supported spiral as GpuTerrain.collectFeatures, retaining the original species and size. */
-    private static final class Colony {
-        private final List<BoardRoad> ways;
-        private final List<BoardPlantFootprint> occupied = new ArrayList<>();
-
-        Colony(BoardScene scene, BoardScene.Tile tile) { ways = BoardRoad.nearbyWays(scene, tile); }
-
-        boolean place(BoardScene.Tile tile, BoardScene.Feature feature, BoardSurface surface, float height, Matrix4 pose) {
-            float unit = BoardGeometry.hexScale(), room = BoardRelief.metres(BoardRelief.TREE_ROOM);
-            float cx = BoardGeometry.centerX(tile.coords()), cy = BoardGeometry.centerY(tile.coords());
-            var shape = BoardPlantFootprint.of(feature);
-            for (int attempt = 0; attempt <= 128; attempt++) {
-                float x = cx + feature.x() * unit, y = cy + feature.y() * unit;
-                if (attempt > 0) {
-                    float reach = 32 * unit * (float) Math.sqrt(attempt / 128f);
-                    double angle = Math.toRadians(feature.rotation()) + attempt * 2.399963;
-                    x += reach * (float) Math.cos(angle);
-                    y += reach * (float) Math.sin(angle);
-                }
-                var spot = attempt == 0 ? surface.relief.treeSpot(feature, x, y, room) : surface.relief.settle(x, y, room);
-                x = spot[0];
-                y = spot[1];
-                float base = surface.height(x, y);
-                float z = (base - tile.elevation() * BoardGeometry.level()) / unit;
-                var body = shape.at((x - cx) / unit, (y - cy) / unit, z);
-                if (!body.inside() || BoardRoad.distance(ways, x, y) < BoardRoad.SHOULDER + 2
-                      || occupied.stream().anyMatch(body::overlaps)) { continue; }
-                occupied.add(body);
-                GpuTerrain.placeProp(pose, feature, x, y, base, height, 0, 0, false);
-                return true;
-            }
-            return false;
-        }
+    private static BoardPlantColony.Roots roots(String asset, Tree tree) {
+        var roots = new BoardPlantColony.Roots(asset, tree.bounds());
+        roots.include(tree.levels()[0].vertices(), 0, RigidGlb.STRIDE);
+        return roots;
     }
 
     /** The slice has already been rotated, scaled, elevated and clipped to its cell in model units. */
