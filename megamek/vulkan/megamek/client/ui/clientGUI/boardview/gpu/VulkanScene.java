@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -235,7 +236,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var magma = new VulkanWater(true);
         var masks = new GpuRoads.Masks();
         var roads = new VulkanRoads(builder.assets);
-        var picking = new HashMap<Coords, BoardTacticalGeometry.Surface>();
+        // Coords hashes cluster on tall maps. Keep the private chained map when publishing
+        // the revision to avoid quadratic probes in Map.copyOf's linear-probing table.
+        var picking = HashMap.<Coords, BoardTacticalGeometry.Surface>newHashMap(scene.tiles().size());
         var paint = BoardDecals.index(scene);
         BiConsumer<GpuTerrain.Prepared, ForkJoinPool> emit = (prepared, workers) -> {
             load.check();
@@ -296,7 +299,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         builder.prepareFlags(load.atmosphere);
         // Flags already account for these trunks via the tree stands.
         builder.buildings.addAll(builder.placedPlants);
-        var hits = new Picking(scene, Map.copyOf(picking), Map.copyOf(builder.bridges), List.copyOf(builder.buildings),
+        var hits = new Picking(scene, Collections.unmodifiableMap(picking), Collections.unmodifiableMap(builder.bridges),
+              List.copyOf(builder.buildings),
               floor, settings);
         return builder.finish(hits, roads, water, magma, load, sky, currents, props);
     }
@@ -1161,6 +1165,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return new Revision(picking, batch, textures, atlas, terrain.toArray(), scorch, extent, firstRoad, afterRoad,
               meshDraws, firstMagma, opaqueDraws, draws.size() - firstGlass, volcanic, liquid, waterBox, currents,
               water.spray(), flags, trees, groups.toArray(VulkanLod.Group[]::new),
-              Map.copyOf(roofs), atmosphere, groundCover, planting, reeds, sky, scenery.geysers(), scenery.spores());
+              Collections.unmodifiableMap(roofs), atmosphere, groundCover, planting, reeds, sky, scenery.geysers(), scenery.spores());
     }
 }

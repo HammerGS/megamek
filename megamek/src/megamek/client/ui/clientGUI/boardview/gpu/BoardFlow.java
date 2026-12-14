@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -151,7 +152,7 @@ final class BoardFlow {
             // UV V points toward world -Y. Offsetting against the velocity moves the painted features downstream.
             result.put(tile.coords(), new Current(-direction.x * speed, direction.y * speed * BoardGeometry.width() / BoardGeometry.height()));
         }
-        return Map.copyOf(result);
+        return Collections.unmodifiableMap(result);
     }
 
     private static void spreadFromInlets(BoardScene scene, List<BoardScene.Tile> plateau,

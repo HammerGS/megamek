@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.BitSet;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -65,7 +66,7 @@ final class VulkanProps {
                 var features = planting.retainedFeatures(tile);
                 if (features != tile.features()) { changed.put(tile.coords(), features); }
             }
-            retained = Map.copyOf(changed);
+            retained = Collections.unmodifiableMap(changed);
         }
 
         private int index(Coords at) { return at.getX() * height + at.getY(); }
