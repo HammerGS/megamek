@@ -41,7 +41,7 @@ record VulkanNormalsCheck(VulkanBoardSession view, VulkanBuffer readback) {
             // A dry, matte board may have no narrow highlight at this scale. Kozice has sunlit wet banks.
             boolean kozice = name.endsWith("Kozice Valley (CDS).board");
             for (boolean simple : new boolean[] { true, false }) {
-                var edges = switches.with(BoardSwitch.SIMPLE_SHADOWS, simple);
+                var edges = switches.with(BoardSwitch.CONTACT_SHADOWS, !simple);
                 board.switches(edges);
                 mapped.put(0, check.frame(true), 0, mapped.capacity());
                 board.switches(edges.with(option, !edges.on(option)));
@@ -59,7 +59,7 @@ record VulkanNormalsCheck(VulkanBoardSession view, VulkanBuffer readback) {
             if (!mapped.equals(check.frame(false))) {
                 throw new AssertionError("Normal maps changed EID color, depth or IDs");
             }
-            for (var setting : new BoardSwitch[] { option, BoardSwitch.SIMPLE_SHADOWS }) {
+            for (var setting : new BoardSwitch[] { option, BoardSwitch.CONTACT_SHADOWS }) {
                 board.switches(switches.with(setting, !switches.on(setting)));
                 if (!mapped.equals(check.frame(true))) {
                     throw new AssertionError(setting + " changed EID color, depth or IDs");
@@ -94,11 +94,11 @@ record VulkanNormalsCheck(VulkanBoardSession view, VulkanBuffer readback) {
                 board.atmosphere(new BoardAtmosphere.Settings(8, 0, 0, 2, 0, 0));
             }
             for (boolean aa : new boolean[] { false, true }) {
-                var simple = switches.with(BoardSwitch.SIMPLE_SHADOWS, true)
+                var simple = switches.with(BoardSwitch.CONTACT_SHADOWS, false)
                       .with(BoardSwitch.SPECULAR_ANTI_ALIASING, aa);
                 board.switches(simple);
                 reference.put(0, frame(true), 0, reference.capacity());
-                board.switches(simple.with(BoardSwitch.SIMPLE_SHADOWS, false));
+                board.switches(simple.with(BoardSwitch.CONTACT_SHADOWS, true));
                 var filtered = frame(true);
                 compare(reference, filtered, pixels, 0, "shadow filter with specular AA " + (aa ? "on" : "off"),
                       covered -> kozice ? 16 : 0);

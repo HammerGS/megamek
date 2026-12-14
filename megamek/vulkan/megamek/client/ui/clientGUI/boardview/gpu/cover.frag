@@ -49,7 +49,7 @@ void main() {
 
     // Filter the root's finish by the blade's screen footprint. Crops keep their dry leaf finish.
     float rough = .86;
-    if (grounded && !groundOption(MEAN_FINISHES) && u_coverParams.w >= 0.0) {
+    if (grounded && u_coverParams.w >= 0.0) {
         vec4 entry = u_terrain[int(u_coverParams.w)];
         vec2 scale = vec2(entry.y, -entry.y);
         vec3 uv = vec3(v_coverRoot * scale, entry.x);

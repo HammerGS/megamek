@@ -241,7 +241,7 @@ class GpuShadowCacheSmokeTest {
      */
     private static void assertLevelsFollowMovedCasters(GpuTerrain terrain, BoardCamera camera, Model model,
           Vector3 center, BoardAtmosphere.Lighting lighting) throws Exception {
-        terrain.setSwitches(BoardSwitches.of(BoardSwitches.Preset.MEDIUM).with(BoardSwitch.SIMPLE_SHADOWS, false));
+        terrain.setSwitches(BoardSwitches.of(BoardSwitches.Preset.MEDIUM).with(BoardSwitch.CONTACT_SHADOWS, true));
         terrain.setAtmosphere(lighting);
         camera.look(center, .5f);
         var moving = new ModelInstance(model);

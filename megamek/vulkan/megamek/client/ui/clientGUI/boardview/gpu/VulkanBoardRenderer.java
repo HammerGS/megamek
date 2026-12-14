@@ -582,7 +582,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         var clouds = eid || tacticalShadow ? null : weather.prepareClouds(cmd, !snapshot.isEmpty());
         float[] projection = weather.clouds.projection.val;
         boolean specularAA = switches.on(BoardSwitch.SPECULAR_ANTI_ALIASING);
-        boolean softShadows = !switches.on(BoardSwitch.SIMPLE_SHADOWS);
+        boolean softShadows = switches.on(BoardSwitch.CONTACT_SHADOWS);
         materials.lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection,
               coverParameters, phase, normalMaps, parallax, specularAA, softShadows);
         if (!eid && !tacticalShadow && atmosphere.gravity() > 0) {

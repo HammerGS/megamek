@@ -12337,7 +12337,7 @@ final class GpuTerrain implements Disposable {
         shadowMap.invalidate(destruction.takenSince());
         shadowMap.spread = dissolveLevels;
         shadowMap.render(view, units, shadowBounds, environment.shadowMap != null,
-              atmosphere == null || atmosphere.hasDirectLight(), !environmentLighting.has(BoardSwitch.SIMPLE_SHADOWS));
+              atmosphere == null || atmosphere.hasDirectLight(), environmentLighting.has(BoardSwitch.CONTACT_SHADOWS));
         if (environmentLighting.crystals != null) {
             var parts = new ArrayList<Renderable>();
             for (Chunk chunk : chunks) {

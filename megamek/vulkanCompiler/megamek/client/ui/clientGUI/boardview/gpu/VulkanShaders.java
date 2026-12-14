@@ -79,12 +79,6 @@ public final class VulkanShaders {
         }
         boolean impostor = file.equals("impostor.frag");
         boolean soil = file.equals("soil.frag") || file.equals("soil-crust.frag");
-        if (soil || file.equals("cover.frag")) {
-            prefix += "#define GROUND_TONE_PATCHES " + VulkanScene.TONE_PATCHES
-                  + "\n#define GROUND_TWO_SCALE_PATCHES " + VulkanScene.TWO_SCALES
-                  + "\n#define ANALYTIC_SKY " + VulkanScene.ANALYTIC_SKY
-                  + "\n#define MEAN_FINISHES " + VulkanScene.MEAN_FINISHES + "\n";
-        }
         boolean crust = file.endsWith("crust.frag");
         String source = file.equals("spray.frag") ? read("water-spray.frag").replace("#version 330 core", "")
               : read(impostor || soil || crust ? "mesh.frag" : file);

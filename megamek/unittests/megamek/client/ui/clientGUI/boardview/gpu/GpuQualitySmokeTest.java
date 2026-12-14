@@ -3,8 +3,11 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.SwingUtilities;
 
@@ -15,6 +18,7 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.scenes.scene2d.ui.CheckBox;
 import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
 import com.badlogic.gdx.scenes.scene2d.ui.Slider;
+import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Tag;
@@ -27,6 +31,80 @@ import org.junit.jupiter.api.Test;
  */
 @Tag("on-demand")
 class GpuQualitySmokeTest {
+    @Test
+    void displayCheckboxesEnableDetailAndRestoreCustomOnBothRenderers() throws Exception {
+        GUIPreferences preferences = GUIPreferences.getInstance();
+        String quality = preferences.getBoardQuality(), custom = preferences.getBoardQualitySwitches();
+        float resolution = preferences.getBoardRenderResolution(), scale = BoardCamera.renderScale;
+        boolean grass = preferences.getBoardGrass();
+        try {
+            preferences.setBoardGrass(true);
+            GpuHudTestStage.run(hud -> {
+                checkDisplay(new GpuBoardTuning(hud.theme.skin, null, new BoardCamera(), true), false);
+                var vulkan = new GpuBoardTuning(hud.theme.skin, null, new BoardCamera(), true, "1.1", "GPU", null);
+                checkDisplay(vulkan, true);
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+                preferences.setBoardQuality(quality);
+                preferences.setBoardQualitySwitches(custom);
+                preferences.setBoardRenderResolution(resolution);
+                preferences.setBoardGrass(grass);
+            });
+            BoardCamera.renderScale = scale;
+        }
+    }
+
+    private static void checkDisplay(GpuBoardTuning tuning, boolean vulkan) {
+        Table rows = tuning.displayRows();
+        SelectBox<BoardSwitches.Preset> quality = rows.findActor("tuning-quality");
+        BoardSwitches high = BoardSwitches.of(BoardSwitches.Preset.HIGH);
+        for (BoardSwitch s : BoardSwitch.values()) {
+            if (!s.toggle() || s == BoardSwitch.RELIEF_PREPASS) { continue; }
+            CheckBox box = rows.findActor("tuning-" + s.name().toLowerCase(Locale.ROOT).replace('_', '-'));
+            if (!s.available(vulkan)) {
+                assertNull(box, s.name());
+                continue;
+            }
+            assertNotNull(box, s.name());
+            quality.setSelected(BoardSwitches.Preset.HIGH);
+            if (s == BoardSwitch.TESSELLATION) { continue; } // Opt-in on every preset.
+            assertTrue(box.isChecked(), s.name());
+            assertFalse(box.isDisabled(), s.name());
+            box.setChecked(false);
+            BoardSwitches changed = high.with(s, false);
+            assertEquals(changed, tuning.displaySettings().switches(), s.name());
+            assertEquals(BoardSwitches.Preset.CUSTOM, quality.getSelected());
+            quality.setSelected(BoardSwitches.Preset.LOW);
+            quality.setSelected(BoardSwitches.Preset.CUSTOM);
+            assertFalse(box.isChecked(), s.name());
+            assertEquals(changed, tuning.switches(), s.name());
+            box.setChecked(true);
+            assertEquals(BoardSwitches.Preset.HIGH, quality.getSelected(), s.name());
+        }
+
+        SelectBox<String> depth = rows.findActor("tuning-relief-prepass");
+        if (vulkan) {
+            assertNull(depth);
+            assertNull(rows.findActor("tuning-impact-shake"));
+            CheckBox second = rows.findActor("tuning-ground-second-layer");
+            CheckBox wear = rows.findActor("tuning-ground-wear-through");
+            second.setChecked(false);
+            assertTrue(wear.isDisabled());
+            second.setChecked(true);
+            assertFalse(wear.isDisabled());
+        } else {
+            assertNotNull(rows.findActor("tuning-impact-shake"));
+            assertTrue(depth.isDisabled());
+            quality.setSelected(BoardSwitches.Preset.MEDIUM);
+            assertFalse(depth.isDisabled());
+            assertEquals(1, depth.getSelectedIndex());
+            depth.setSelectedIndex(0);
+            assertFalse(tuning.switches().on(BoardSwitch.RELIEF_PREPASS));
+            assertEquals(BoardSwitches.Preset.CUSTOM, quality.getSelected());
+        }
+    }
+
     @Test
     void presetsSetTheSwitchesAndASwitchMakesItCustom() throws Exception {
         AtomicReference<Throwable> failure = new AtomicReference<>();

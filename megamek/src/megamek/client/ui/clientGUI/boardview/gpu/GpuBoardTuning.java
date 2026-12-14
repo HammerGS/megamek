@@ -129,7 +129,8 @@ final class GpuBoardTuning {
     /** The quality preset the switches' values are (Custom for any other set); picking one sets the switches. */
     private final SelectBox<BoardSwitches.Preset> quality;
     private final SelectBox<String> antiAliasing;
-    /** One control a quality switch, in BoardSwitch order: a check box for an on/off switch, a slider for a value. */
+    /** Optional OpenGL overdraw optimization. */
+    private SelectBox<String> reliefPrepass;
     private final Map<BoardSwitch, CheckBox> switchBoxes = new EnumMap<>(BoardSwitch.class);
     private final Map<BoardSwitch, Control> switchSliders = new EnumMap<>(BoardSwitch.class);
     /** The set picking Custom restores: the last Custom set shown or saved, or null before there is one. */
@@ -264,12 +265,9 @@ final class GpuBoardTuning {
         display = rows = new Table();
         rows.top().defaults().pad(0, 3, 0, 3);
         quality = choice(skin, "Quality", "tuning-quality", BoardSwitches.Preset.values(), this::applyPreset);
-        quality.addListener(new TextTooltip("Low, Medium and High are sets of the quality switches below: Medium shades "
-              + "the board with cheaper light and materials, coarser distant terrain and fewer grass blades, for a higher "
-              + "frame rate on a similar look; Low does the same with no grass blades at all and a quarter fewer plants "
-              + "in fields. Changing a switch makes the choice Custom; picking Custom brings back your last Custom set. "
-              + "A change of the shading switches rebuilds the board's shaders. The choice is saved for the next "
-              + "session.", skin, "menu"));
+        quality.addListener(new TextTooltip("High enables more detailed lighting and materials. Medium reduces "
+              + "terrain detail and grass density. Low also hides grass blades and reduces field plants. "
+              + "Select Custom to restore your last set of adjustments.", skin, "menu"));
         displayMode = choice(skin, "Display mode", "tuning-display-mode", new String[] { "Windowed", "Fullscreen" },
               this::applyDisplayMode);
         vsync = checkbox(skin, "VSync", "tuning-vsync");
@@ -351,17 +349,21 @@ final class GpuBoardTuning {
                 SwingUtilities.invokeLater(() -> GUIPreferences.getInstance().setBoardVignette(enabled));
             }
         });
-        impactShake = checkbox(skin, "Impact shake", "tuning-impact-shake");
-        impactShake.setChecked(saved.getBoardImpactShake());
-        impactShake.addListener(new TextTooltip("Briefly shake the board on impacts of " + (int) ImpactShake.MIN_DAMAGE
-              + " damage or more. Heavier hits give a stronger kick.", skin, "menu"));
-        impactShake.addListener(new ChangeListener() {
-            @Override
-            public void changed(ChangeEvent event, Actor actor) {
-                boolean enabled = impactShake.isChecked();
-                SwingUtilities.invokeLater(() -> saved.setBoardImpactShake(enabled));
-            }
-        });
+        if (vulkan) {
+            impactShake = null;
+        } else {
+            impactShake = checkbox(skin, "Impact shake", "tuning-impact-shake");
+            impactShake.setChecked(saved.getBoardImpactShake());
+            impactShake.addListener(new TextTooltip("Briefly shake the board on impacts of "
+                  + (int) ImpactShake.MIN_DAMAGE + " damage or more. Heavier hits give a stronger kick.", skin, "menu"));
+            impactShake.addListener(new ChangeListener() {
+                @Override
+                public void changed(ChangeEvent event, Actor actor) {
+                    boolean enabled = impactShake.isChecked();
+                    SwingUtilities.invokeLater(() -> saved.setBoardImpactShake(enabled));
+                }
+            });
+        }
         grass = checkbox(skin, "Grass blades", "tuning-grass");
         // The saved choice (on until one is saved); like anti-aliasing, Defaults leaves it alone.
         grass.setChecked(GUIPreferences.getInstance().getBoardGrass());
@@ -860,16 +862,11 @@ final class GpuBoardTuning {
     }
 
     private CheckBox checkbox(Skin skin, String label, String name) {
-        CheckBox checkbox = newCheckbox(skin, label, name);
-        rows.add(checkbox).colspan(3).left().height(20).row();
-        return checkbox;
-    }
-
-    private static CheckBox newCheckbox(Skin skin, String label, String name) {
         CheckBox checkbox = new CheckBox(label, skin, "menu");
         checkbox.setName(name);
         checkbox.getImage().setScaling(Scaling.fit);
         checkbox.getImageCell().size(14).padRight(5);
+        rows.add(checkbox).colspan(3).left().height(20).row();
         return checkbox;
     }
 
@@ -1261,7 +1258,7 @@ final class GpuBoardTuning {
     }
 
     boolean impactShake() {
-        return impactShake.isChecked();
+        return impactShake != null && impactShake.isChecked();
     }
 
     /** The window's physical size, after a resize: the render resolution shows the scene size it gives. */
@@ -1271,19 +1268,20 @@ final class GpuBoardTuning {
         showRenderSize();
     }
 
-    /**
-     * One control a quality switch, in BoardSwitch order, named {@code tuning-} and the switch's name in kebab case: a
-     * check box for an on/off switch, a slider for a value. A change shows the preset the values are, or Custom.
-     */
+    /** Display only active features. The depth pre-pass is a performance choice with no effect on image quality. */
     private void switchControls(Skin skin) {
         for (BoardSwitch s : BoardSwitch.values()) {
+            if (!s.available(vulkan)) { continue; }
             String name = "tuning-" + s.name().toLowerCase(Locale.ROOT).replace('_', '-');
-            if (s.toggle()) {
-                // Hidden controls still hold their preset values.
-                boolean hidden = (GroundFamilies.Rule.has(s) && !GroundFamilies.ON)
-                      || (vulkan && s == BoardSwitch.TESSELLATION);
-                CheckBox box = hidden ? newCheckbox(skin, s.label, name) : checkbox(skin, s.label, name);
-                box.addListener(new TextTooltip(s.help, skin, "menu"));
+            String label = s.label(vulkan);
+            TextTooltip tip = new TextTooltip(s.help(vulkan), skin, "menu");
+            if (s == BoardSwitch.RELIEF_PREPASS) {
+                reliefPrepass = choice(skin, label, name, new String[] { "Required only", "Optimize overdraw" },
+                      () -> applySwitch(s));
+                reliefPrepass.addListener(tip);
+            } else if (s.toggle()) {
+                CheckBox box = checkbox(skin, label, name);
+                box.addListener(tip);
                 box.addListener(new ChangeListener() {
                     @Override
                     public void changed(ChangeEvent event, Actor actor) {
@@ -1292,10 +1290,10 @@ final class GpuBoardTuning {
                 });
                 switchBoxes.put(s, box);
             } else {
-                Control control = controls(skin, List.of(new Knob(s.label, s.min, s.max, s.step, s.step < 1 ? "%.2f" : "%.0f")),
-                      () -> applySwitch(s), 0).getFirst();
+                Knob knob = new Knob(label, s.min, s.max, s.step, s.step < 1 ? "%.2f" : "%.0f");
+                Control control = controls(skin, List.of(knob), () -> applySwitch(s), 0).getFirst();
                 control.slider().setName(name);
-                control.slider().addListener(new TextTooltip(s.help, skin, "menu"));
+                control.slider().addListener(tip);
                 switchSliders.put(s, control);
             }
         }
@@ -1305,7 +1303,10 @@ final class GpuBoardTuning {
     private void showSwitches(BoardSwitches set) {
         activeSwitches = set;
         syncing = true;
-        for (var entry : switchBoxes.entrySet()) { entry.getValue().setChecked(set.on(entry.getKey())); }
+        if (reliefPrepass != null) {
+            reliefPrepass.setSelectedIndex(set.on(BoardSwitch.RELIEF_PREPASS) ? 1 : 0);
+        }
+        switchBoxes.forEach((s, box) -> box.setChecked(set.on(s)));
         for (var entry : switchSliders.entrySet()) { entry.getValue().slider().setValue(set.get(entry.getKey())); }
         quality.setSelected(set.preset());
         syncing = false;
@@ -1322,9 +1323,13 @@ final class GpuBoardTuning {
 
     /** A switch changed: the preset shown follows the values, and a Custom set becomes the one Custom brings back. */
     private void applySwitch(BoardSwitch changed) {
-        activeSwitches = changed.toggle()
-              ? activeSwitches.with(changed, switchBoxes.get(changed).isChecked())
-              : activeSwitches.with(changed, switchSliders.get(changed).slider().getValue());
+        if (changed == BoardSwitch.RELIEF_PREPASS) {
+            activeSwitches = activeSwitches.with(changed, reliefPrepass.getSelectedIndex());
+        } else if (changed.toggle()) {
+            activeSwitches = activeSwitches.with(changed, switchBoxes.get(changed).isChecked());
+        } else {
+            activeSwitches = activeSwitches.with(changed, switchSliders.get(changed).slider().getValue());
+        }
         BoardSwitches.Preset preset = activeSwitches.preset();
         if (preset == BoardSwitches.Preset.CUSTOM) { custom = activeSwitches; }
         syncing = true;
@@ -1341,13 +1346,19 @@ final class GpuBoardTuning {
         SwingUtilities.invokeLater(() -> BoardSwitches.save(GUIPreferences.getInstance(), shown, kept));
     }
 
-    /** Grass blades and their height have nothing to draw without the meadow; tessellation needs OpenGL 4.0. */
+    /** Keep dependent preferences while their effect is unavailable. */
     private void updateSwitchOptions() {
         boolean meadow = switches().get(BoardSwitch.MEADOW_SHARE) > 0;
         grass.setDisabled(!meadow);
-        grassHeight.getFirst().slider().setDisabled(!meadow || !grass.isChecked());
-        // OpenGL 4.0 and later: every Mac's 4.1, current Windows and Linux drivers' 4.6.
-        switchBoxes.get(BoardSwitch.TESSELLATION).setDisabled(vulkan || !GpuTessellation.available());
+        boolean blades = meadow && grass.isChecked();
+        grassHeight.getFirst().slider().setDisabled(!blades);
+        if (vulkan) {
+            boolean secondLayer = switches().on(BoardSwitch.GROUND_SECOND_LAYER);
+            switchBoxes.get(BoardSwitch.GROUND_WEAR_THROUGH).setDisabled(!secondLayer);
+        } else {
+            switchBoxes.get(BoardSwitch.TESSELLATION).setDisabled(!GpuTessellation.available());
+            reliefPrepass.setDisabled(switches().on(BoardSwitch.AMBIENT_OCCLUSION));
+        }
     }
 
     private void applyAntiAliasing() {

@@ -32,6 +32,20 @@ class BoardSwitchesTest {
     }
 
     @Test
+    void vulkanOffersOnlyItsSupportedQualityControls() {
+        for (BoardSwitch s : BoardSwitch.values()) {
+            boolean unsupported = switch (s) {
+                case TESSELLATION, TERRAIN_PARALLAX, DETAILED_GROUND, DETAILED_FINISHES, LAYERED_COVER, RELIEF_PREPASS,
+                     GROUND_TONE_PATCHES, GROUND_TWO_SCALE_PATCHES, GROUND_SOIL_MANTLE, GROUND_TURF_LIP,
+                     GROUND_WALL_WEATHERING, GROUND_POCKETS, GROUND_WALL_READS -> true;
+                default -> false;
+            };
+            assertEquals(!unsupported, s.available(true), s.name());
+            assertEquals(GroundFamilies.ON || !GroundFamilies.Rule.has(s), s.available(false), s.name());
+        }
+    }
+
+    @Test
     void theChoiceAndItsCustomSetReadBack() {
         BoardSwitches high = BoardSwitches.of(BoardSwitches.Preset.HIGH);
         BoardSwitches custom = high.with(BoardSwitch.AMBIENT_OCCLUSION, false);

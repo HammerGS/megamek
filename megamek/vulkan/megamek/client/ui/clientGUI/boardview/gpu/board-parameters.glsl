@@ -40,7 +40,7 @@ layout(std140, binding=5) uniform Board {
     vec2 u_cropKeep;
     vec2 u_cropFade;
     float u_soilSlot;
-    float u_groundOptions; // Live quality bits from VulkanScene.coverSettings.
+    float u_directionalSky;
     vec4 u_land[16];
     float u_mantleSlot;
     float u_gravelSlot;
@@ -52,7 +52,6 @@ layout(std140, binding=5) uniform Board {
 };
 #define u_specularAA float(int(u_filters) & 1)
 #if defined(COVER_PASS) || defined(SOIL_PASS)
-bool groundOption(int bit) { return (int(u_groundOptions) & bit) != 0; }
 
 // Profiled terrain has negative W (main slot) and negative X. Its YZ carry distances, never a mask layer.
 // Restore the single-material fast path or the three secondary slots before rasterization.

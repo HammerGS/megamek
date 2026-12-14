@@ -42,12 +42,10 @@ void grassSurface(vec3 worldMetres, mat2 grad, vec4 turf, vec3 face, vec3 fields
     if (u_mantleSlot >= 0.0 && (bankProfile.y >= 0.0 || bankProfile.x > 0.0)) {
         share = wornSoil(worldMetres, grad, fields, turf.a, face, base, orm, N, color);
     }
-    if (groundOption(GROUND_TONE_PATCHES)) {
-        float rim = bankProfile.y < 0.0 ? 0.0 : 1.0 - smoothstep(.1, 1.0 + 2.0 * fields.x, bankProfile.x);
-        vec3 tone = groundToneOf(bvec4(false, false, false, true), color, worldMetres,
-              fields.x, fields.y, fields.z, rim, foot);
-        color = mix(tone, color, share);
-    }
+    float rim = bankProfile.y < 0.0 ? 0.0 : 1.0 - smoothstep(.1, 1.0 + 2.0 * fields.x, bankProfile.x);
+    vec3 tone = groundToneOf(bvec4(false, false, false, true), color, worldMetres,
+          fields.x, fields.y, fields.z, rim, foot);
+    color = mix(tone, color, share);
     if (bankProfile.y == 0.0) {
         N = meadowNormal(N, worldMetres.xy, pixelMetres, turf.a * (1.0 - share));
     }
@@ -70,7 +68,7 @@ void naturalGround(vec3 p, vec3 fields, vec3 face, vec3 normal, ivec4 family, in
         if (id == 5) { snow += response; continue; }
         pigment += response;
         // Grass has its own patches. The first palette entry may have no coverage at this pixel.
-        if (groundOption(GROUND_TONE_PATCHES) && id != 0) {
+        if (id != 0) {
             bvec4 tests = bvec4(id == 2, id == int(DESERT_FAMILY), id == int(MARS_FAMILY), false);
             tone += share * (groundToneOf(tests, vec3(1.0), p, fields.x, fields.y, fields.z, 0.0, 0.0) - 1.0);
         }

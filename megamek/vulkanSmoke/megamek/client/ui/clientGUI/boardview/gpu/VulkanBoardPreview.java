@@ -401,7 +401,7 @@ public final class VulkanBoardPreview {
         if (!tussocks) {
             var before = board.switches();
             // Relight an unchanged blade template. A density change below tests the geometry separately.
-            var option = crops ? BoardSwitch.ANALYTIC_SKY : BoardSwitch.MEAN_FINISHES;
+            var option = BoardSwitch.DETAILED_SKY;
             board.switches(before.with(option, !before.on(option)));
             var relit = render(board, view.target(), view.commands(), readback, 0);
             if (board.coverRedraws() != maps
