@@ -46,6 +46,34 @@ class BoardGeometryTest {
     }
 
     @Test
+    void verticalPicksKeepFlatWaterAtItsExactHeightAndFollowSlopes() {
+        // City Districts hex 4108 at 1279 x 719. The skinny triangle used to return z = -0.78515625.
+        var at = new Coords(40, 7);
+        var scene = BoardScenes.sandScene(41, 0, Map.of(), Map.of(at, 1), false);
+        var ray = new Ray(new Vector3(2536.8613f, -538.25757f, 9981), new Vector3(0, 0, -1));
+        var flat = new BoardSurface.Face(new Vector3(2582.3188f, -549.4277f, -1),
+              new Vector3(2493.5017f, -527.57184f, -1), new Vector3(2493.3574f, -527.65515f, -1),
+              BoardSurface.Finish.TOP);
+        assertWaterHeight(scene, at, ray, flat, -1);
+
+        // Same ray halfway down a slope. Two vertices at the same height do not make a level surface.
+        float x = ray.origin.x, y = ray.origin.y;
+        var slope = new BoardSurface.Face(new Vector3(x - 8, y - 8, -1), new Vector3(x + 8, y - 8, -1),
+              new Vector3(x, y + 8, -3), BoardSurface.Finish.TOP);
+        assertWaterHeight(scene, at, ray, slope, -2);
+    }
+
+    private static void assertWaterHeight(BoardScene scene, Coords at, Ray ray, BoardSurface.Face water, float height) {
+        var surface = new BoardTacticalGeometry.Surface(List.of(water), List.of(), List.of(), List.of(water),
+              List.of(), List.of());
+        var hit = BoardGeometry.hit(scene, ray, List.of(scene.tile(at)), BoardGeometry.floor(scene), ignored -> surface);
+        assertNotNull(hit);
+        assertEquals(at, hit.coords());
+        float distance = ray.origin.z - height;
+        assertEquals(distance * distance, hit.distance());
+    }
+
+    @Test
     void projectedRayCandidatesKeepTheFullBoardsHitsAndSeamOrder() {
         var hill = new Coords(15, 15);
         var lake = new Coords(13, 14);

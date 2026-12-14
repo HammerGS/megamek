@@ -543,7 +543,11 @@ final class BoardGeometry {
         float ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
         float nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
         if (nx * nx + ny * ny + nz * nz <= 1e-10f) { return false; }
-        return Intersector.intersectRayTriangle(ray, a, b, c, hit);
+        if (!Intersector.intersectRayTriangle(ray, a, b, c, hit)) { return false; }
+        // On long, thin triangles the ray distance can lose precision through cancellation. A vertical
+        // ray already fixes XY, and a horizontal triangle gives us its exact height.
+        if (vertical && a.z == b.z && a.z == c.z) { hit.z = a.z; }
+        return true;
     }
 
     /** Preserve the original candidate order when shared-edge triangles have exactly the same hit distance. */
