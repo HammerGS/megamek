@@ -118,8 +118,63 @@ vec3 groundFinish(vec3 uv, mat2 grad, out vec2 normal) {
 #endif
     return finish;
 }
+#if defined(SOIL_PASS) || defined(CRUST_PASS)
+ivec4 paletteSlots;
+vec4 paletteCoverage, groundContact;
+float groundGradient;
+
+// All four families see the same continuous world field on the top and its walls.
+vec4 contactPatches(vec4 shares, ivec4 ids, vec3 n) {
+    vec4 patches = vec4(0.0);
+    vec2 contact = (world.xy + world.z * vec2(.47, .29)) / (21.0 * u_boardScale.z);
+    float strength = mix(1.5, 2.4, 1.0 - smoothstep(.35, .85, n.z));
+    for (int i = 0; i < 4; i++) {
+        if (shares[i] < .0001) { continue; }
+        vec2 uv = contact + float(ids[i]) * vec2(.17, .31);
+        patches[i] = (.5 + (textureLod(u_surfaceNoise, rainNoiseAt(uv), 0.0).r - .5) * .8) * strength;
+    }
+    return patches;
+}
+#endif
 // SOIL_SURFACE
 // CRUST_SURFACE
+
+#if defined(SOIL_PASS) || defined(CRUST_PASS)
+// Resolve the palette once for all three projections. Only sampled height varies with the plane.
+void preparePalette(vec3 n) {
+    int palette = int(-1.0 - surface.w);
+    ivec4 ids = (ivec4(palette) >> ivec4(6, 10, 14, 18)) & 15;
+    vec4 raw = max(tint, vec4(0.0));
+#ifdef CRUST_PASS
+    bool molten = any(greaterThan(solidSlots, vec4(0.0)));
+    if (molten) { raw = crustCoverage; }
+#endif
+#ifdef SOIL_PASS
+    if (texCoord.x < 0.0) {
+        prepareCliff(ids, n, raw);
+#ifdef CRUST_PASS
+        // Preserve the volcanic material and heat mask when families expand into layer pairs.
+        if (molten) {
+            ivec2 pair = cliff.indices;
+            solidSlots = vec4(vec2(solidSlots[pair.x]), vec2(solidSlots[pair.y]));
+            bankSlots = vec4(vec2(bankSlots[pair.x]), vec2(bankSlots[pair.y]));
+        }
+#endif
+        return;
+    }
+#endif
+    paletteSlots = ivec4(palette & 63, surface.xyz);
+    paletteCoverage = raw / max(dot(raw, vec4(1.0)), .00001);
+    groundGradient = .55;
+#ifdef SOIL_PASS
+#ifdef CRUST_PASS
+    if (!molten)
+#endif
+    { groundGradient = coverGradient(paletteCoverage, ids); }
+#endif
+    groundContact = groundGradient < 1.0 ? contactPatches(paletteCoverage, ids, n) : vec4(0.0);
+}
+#endif
 
 #ifdef VK_BOARD
 // A page denotes a cell on one signed face of one receiver. The sparse directory is built by VulkanDamage.
@@ -164,15 +219,20 @@ vec4 mixedGround(vec2 projected, float shift, mat2 grad, out vec4 color, out vec
       out vec2 rain, float axisWeight, out float solid) {
     solid = 0.0;
     int palette = int(-1.0 - surface.w);
+#if defined(SOIL_PASS) || defined(CRUST_PASS)
+    ivec4 slots = paletteSlots;
+    vec4 coverage = paletteCoverage;
+#else
     ivec4 slots = ivec4(palette & 63, surface.xyz);
     vec4 coverage = tint / max(dot(tint, vec4(1.0)), .00001);
-#ifdef CRUST_PASS
-    bool crustPalette = any(greaterThan(solidSlots, vec4(0.0)));
-    if (crustPalette) { coverage = crustCoverage; }
 #endif
-    vec4 samples[4];
+#ifdef SOIL_PASS
+    bool wall = texCoord.x < 0.0;
+#endif
+    // Component vectors avoid a dynamically indexed local array of texels across height competition.
+    vec4 red = vec4(0.0), green = vec4(0.0), blue = vec4(0.0);
     vec4 height = vec4(0.0);
-#ifndef CRUST_PASS
+#if !defined(CRUST_PASS) && !defined(SOIL_PASS)
     // Material weights add at most .38 * .45 to any share (height <= 1, 4*c*(1-c) <= 1).
     // Skip even the height read if this cannot reach the leading cover's blend interval.
     float leading = max(max(coverage.x, coverage.y), max(coverage.z, coverage.w));
@@ -183,55 +243,79 @@ vec4 mixedGround(vec2 projected, float shift, mat2 grad, out vec4 color, out vec
         // Crust palettes retain some raw coverage below the materialWeights cutoff.
         if (coverage[i] <= 0.0) { continue; }
         if (solidSlots[i] > 0.0) {
+            red[i] = crust.albedo.r;
+            green[i] = crust.albedo.g;
+            blue[i] = crust.albedo.b;
             height[i] = crust.surface.r;
             continue;
         }
+#elif defined(SOIL_PASS)
+        if (coverage[i] <= 0.0) { continue; }
 #else
         if (coverage[i] < cutoff) { continue; }
 #endif
         vec4 entry = u_terrain[slots[i]];
         vec3 uv = vec3(projected * entry.y + shift, entry.x);
-        samples[i] = textureGrad(u_groundAlbedo, uv, grad[0] * entry.y, grad[1] * entry.y);
-        height[i] = samples[i].a;
+        vec4 pigment = textureGrad(u_groundAlbedo, uv, grad[0] * entry.y, grad[1] * entry.y);
+        red[i] = pigment.r;
+        green[i] = pigment.g;
+        blue[i] = pigment.b;
+        height[i] = pigment.a;
     }
     vec4 weights;
+#if defined(SOIL_PASS) || defined(CRUST_PASS)
+#ifdef SOIL_PASS
+    if (wall) { weights = cliffWeights(height, axisWeight); }
+    else
+#endif
+    {
+        weights = mix(materialWeights(coverage, height * .45 + groundContact), coverage, groundGradient);
+#ifdef SOIL_PASS
+        coverShares += weights * axisWeight;
+#endif
+    }
+#else
+    weights = materialWeights(coverage, height * .45);
+#endif
 #ifdef CRUST_PASS
-    if (crustPalette) {
-        weights = mix(materialWeights(coverage, height * .45 + patches), coverage, .55);
+    if (any(greaterThan(solidSlots, vec4(0.0)))) {
         solid = clamp(dot(weights, solidSlots), 0.0, 1.0);
         if (solid > 0.0) {
             volcanic += axisWeight * solid;
             float strength = solid - dot(weights, bankSlots) * (1.0 - bankHeat);
             heat += axisWeight * magmaEmission(crust.heat, strength);
         }
-    } else
-#endif
-    { weights = materialWeights(coverage, height * .45); }
-#ifdef SOIL_PASS
-    coverShares += weights * axisWeight;
+    }
 #endif
     rain = vec2(0.0);
-    color = vec4(0.0, 0.0, 0.0, dot(weights, height));
+    color = vec4(dot(red, weights), dot(green, weights), dot(blue, weights), dot(height, weights));
     orm = vec3(0.0);
     xy = vec2(0.0);
     vec4 turf = vec4(0.0);
+#ifdef SOIL_PASS
+    vec4 grass = weights * vec4(equal(slots, ivec4(int(u_coverParams.w))));
+#ifdef CRUST_PASS
+    grass *= 1.0 - solidSlots;
+#endif
+    turf = vec4(dot(red, grass), dot(green, grass), dot(blue, grass), dot(grass, vec4(1.0)));
+#endif
     for (int i = 0; i < 4; i++) {
         if (weights[i] <= 0.0) { continue; }
 #ifdef CRUST_PASS
         if (solidSlots[i] > 0.0) {
-            color.rgb += weights[i] * crust.albedo;
             orm += weights[i] * crustFinish();
             continue;
         }
 #endif
         vec4 entry = u_terrain[slots[i]];
         vec3 uv = vec3(projected * entry.y + shift, entry.x);
-        vec3 pigment = weights[i] * samples[i].rgb;
+        if (u_wetness > 0.0) {
+            int family = i;
 #ifdef SOIL_PASS
-        if (slots[i] == int(u_coverParams.w)) { turf += vec4(pigment, weights[i]); }
+            if (wall) { family = cliff.indices[i / 2]; }
 #endif
-        if (u_wetness > 0.0) { rain += weights[i] * rainResponse((palette >> (6 + i * 4)) & 15); }
-        color.rgb += pigment;
+            rain += weights[i] * rainResponse((palette >> (6 + family * 4)) & 15);
+        }
         vec2 normal;
         orm += weights[i] * groundFinish(uv, grad * entry.y, normal) * vec3(1.0, entry.zw);
         xy += weights[i] * normal;
@@ -268,7 +352,7 @@ vec4 groundDeposit(float slot, float frequency, vec2 wx, vec2 wy, out vec3 finis
 
 // Wet and dry banks retain the same foot distance on both sides of a cliff. Let fine debris
 // collect across that join, then break it up into islands as turf returns on the gentler slope.
-void bankDeposits(vec3 p, vec3 fields, float desert, float earth, vec3 face, float side, vec2 wx, vec2 wy,
+void bankDeposits(vec3 p, vec3 fields, float desert, float earth, int apron, vec3 face, float side, vec2 wx, vec2 wy,
       inout vec4 base, inout vec3 orm, inout vec3 normal) {
     float up = clamp(face.z, 0.0, 1.0);
     float below = bankProfile.y < 0.0 ? 99.0 : bankProfile.x;
@@ -289,6 +373,18 @@ void bankDeposits(vec3 p, vec3 fields, float desert, float earth, vec3 face, flo
         float plates = (1.0 - cover) * max(smoothstep(.82, .97, up), rim * smoothstep(.25, .90, up));
         want = max(plates, scree) * desert;
         slot = plates > scree ? u_desertCap : u_aridGravel.x;
+    }
+    // Continue the wall's talus over the level ground with the same noise, repeat and height competition.
+    if (apron >= 0) {
+        vec4 ramp, trim;
+        vec3 kind;
+        cliffFamily(float(apron), ramp, trim, kind);
+        float scale = kind.z > 0.0 ? mix(.25, 1.0, rockiness(lowerCover.x)) : kind.y;
+        float debris = exp(-above / (1.5 + 6.0 * variation)) * smoothstep(.28, .64, variation) * scale;
+        if (debris > want) {
+            slot = u_cliffLayers[apron].z;
+            want = debris;
+        }
     }
     float slip = 0.0;
     if (earth > 0.0) {
@@ -340,6 +436,12 @@ vec4 projectedGround(vec3 n, vec3 wx, vec3 wy, out vec4 color, out vec3 orm, out
     }
 #endif
     float scale = texCoord.x;
+#if defined(SOIL_PASS) || defined(CRUST_PASS)
+    if (surface.w < 0.0) {
+        preparePalette(n);
+        scale = 1.0 / u_boardScale.z;
+    }
+#endif
     // Single-layer tops bypass the wall and palette loops entirely.
     if (surface.w >= 0.0 && n.z >= .87) {
         vec2 uvScale = vec2(scale, -scale);
@@ -631,19 +733,23 @@ void main() {
     // never paint these deposits onto paving, snow, or volcanic rock.
     vec2 bankFields = vec2(.5);
     float earth = 0.0, sandstone = 0.0;
+    int apron = -1;
     float up = slopeNormal.z;
     bool weathered = bankProfile.y < 0.0 ? bankProfile.x > -1.0 : bankProfile.y == 0.0 || up > .75;
-    if (natural && up >= .25) {
+    if (natural && texCoord.x >= 0.0 && up >= .25) {
         if (u_desertCap >= 0.0 && bankProfile.y >= 0.0 && min(bankProfile.x, bankProfile.z) < 7.0) {
             sandstone = desert;
         }
-        if (u_gravelSlot >= 0.0 && up < .99 && bankProfile.z < (bankProfile.y > 0.0 ? 4.8 : 8.6)) {
+        if (bankProfile.y == 0.0 && bankProfile.z < 10.0 && lowerCover.x > 0.0) {
+            int id = families[dominantPair(coverShares).x];
+            if (id != 4 && u_cliffLayers[id].z >= 0.0) { apron = id; }
+        } else if (u_gravelSlot >= 0.0 && up < .99 && bankProfile.z < (bankProfile.y > 0.0 ? 4.8 : 8.6)) {
             earth = desert + dot(coverShares, vec4(lessThanEqual(families, ivec4(3))));
         }
     }
     if (natural && (weathered || turf.a > 0.0 || earth > 0.0 || sandstone > 0.0)) {
         vec3 p = world / u_metre;
-        vec3 fields = groundPatches(p);
+        vec3 fields = texCoord.x < 0.0 ? cliff.fields : groundPatches(p);
         bankFields = fields.xy;
         if (turf.a > 0.0) {
             mat2 grad = mat2(wx.xy * vec2(1, -1), wy.xy * vec2(1, -1)) / u_metre;
@@ -651,8 +757,8 @@ void main() {
             grassSurface(p, grad, turf, slopeNormal, fields, foot, base, orm, N);
         }
         naturalGround(p, fields, slopeNormal, N, families, mixed ? 4 : 1, base, orm);
-        if (earth > 0.0 || sandstone > 0.0) {
-            bankDeposits(p, fields, sandstone, earth, slopeNormal, side, wx.xy, wy.xy, base, orm, N);
+        if (earth > 0.0 || sandstone > 0.0 || apron >= 0) {
+            bankDeposits(p, fields, sandstone, earth, apron, slopeNormal, side, wx.xy, wy.xy, base, orm, N);
         }
     }
     // A bare wall can carry peat down from a marsh even when its rock layer cannot grow vegetation.

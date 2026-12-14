@@ -1,5 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
-layout(location=8) in vec3 bankProfile; // rim or water distance, wall/shore tag, distance to foot
+layout(location=8) in vec4 bankProfile; // rim or water distance, wall/shore tag, distance to foot, authored blend
+layout(location=10) in vec4 lowerCover;
 layout(binding=7) uniform sampler2DArray u_detail;
 
 // Read the second layer only where its tallest grains can reach the surface. At lower quality the board
@@ -35,11 +36,110 @@ float wornSoil(vec3 worldMetres, mat2 grad, vec3 fields, float weight, vec3 face
 
 vec4 coverShares = vec4(0.0);
 
+// A bank can carry two adjacent ground families. Keep their two strongest layers each, so
+// a snow / grass contact costs at most the same four samples per plane as a mixed top.
+struct Cliff {
+    ivec2 indices;
+    vec3 fields;
+    float share;
+    float gradient;
+    float contactNoise;
+};
+Cliff cliff;
+
+ivec2 dominantPair(vec4 shares) {
+    int ab = shares.x >= shares.y ? 0 : 1;
+    int cd = shares.z >= shares.w ? 2 : 3;
+    if (max(shares.x, shares.y) >= max(shares.z, shares.w)) {
+        return ivec2(ab, min(shares.x, shares.y) >= max(shares.z, shares.w) ? 1 - ab : cd);
+    }
+    return ivec2(cd, max(shares.x, shares.y) >= min(shares.z, shares.w) ? ab : 5 - cd);
+}
+
+float coverGradient(vec4 shares, ivec4 ids) {
+    float tropical = dot(shares, vec4(equal(ids, ivec4(int(TROPICAL_FAMILY)))));
+    return mix(.55, 1.0, bankProfile.w) * (1.0 - bankProfile.w * smoothstep(0.0, .15, tropical));
+}
+
+void prepareCliff(ivec4 ids, vec3 n, vec4 raw) {
+    vec3 p = world / u_metre;
+    if (dot(lowerCover, vec4(1.0)) > 0.0) {
+        float tongue = .7 * biomeNoise(p.xy / 5.3 + vec2(37, -23)) + .3 * biomeNoise(p.xy / 1.7 + vec2(-11, 29));
+        raw -= min(raw, lowerCover) * smoothstep(0.0, FOOT_METRES * (.2 + .8 * tongue), bankProfile.z);
+    }
+    cliff.indices = dominantPair(raw);
+    int a = cliff.indices.x, b = cliff.indices.y;
+    cliff.share = raw[b] / max(raw[a] + raw[b], .00001);
+    paletteSlots = ivec4(0);
+    paletteCoverage = vec4(0.0);
+    if (cliff.share < .02) {
+        cliff.share = 0.0;
+        // Below the lip, a fully exposed upright face has no cover, soil or debris.
+        if (texCoord.x <= -2.0 && n.z <= .1 && bankProfile.x >= 3.0 && ids[a] != 4
+#ifdef CRUST_PASS
+              && ids[a] < int(u_magmaParams.x)
+#endif
+        ) {
+            paletteCoverage.x = 1.0;
+            paletteSlots.x = int(u_cliffLayers[ids[a]].w);
+            return;
+        }
+    } else {
+        cliff.gradient = coverGradient(raw / max(dot(raw, vec4(1.0)), .00001), ids);
+        // Orient the contact by family so swapping the leading cover does not invert its noise.
+        float noise = GROUND_NOISE((p.xy + p.z * vec2(.47, .29)) / 9.5).b;
+        cliff.contactNoise = (noise - .5) * (ids[a] < ids[b] ? .3 : -.3);
+    }
+    cliff.fields = groundPatches(p);
+    float rock = clamp(-1.0 - texCoord.x, 0.0, 1.0);
+    for (int i = 0; i < 2; i++) {
+        if (i == 1 && cliff.share == 0.0) { break; }
+        int id = ids[cliff.indices[i]];
+#ifdef CRUST_PASS
+        if (id >= int(u_magmaParams.x)) {
+            paletteCoverage[i * 2] = 1.0;
+            continue;
+        }
+#endif
+        float variation, foot, rim, sod, plates;
+        vec4 roles = cliffRoles(float(id), p, clamp(n.z, 0.0, 1.0), bankProfile.z, bankProfile.x, rock,
+              cliff.fields, 0.0, 0.0, true, 0.0, world.z, variation, foot, rim, sod, plates);
+        ivec2 pair = dominantPair(roles);
+        vec4 layers = u_cliffLayers[id];
+        int j = i * 2;
+        paletteSlots[j] = int(layers[pair.x]);
+        paletteSlots[j + 1] = int(layers[pair.y]);
+        float first = roles[pair.x], second = roles[pair.y];
+        paletteCoverage[j] = first;
+        // The weaker role can only reach the contact if its tallest grains clear this threshold.
+        if (second > .02 && second + 1.52 * second * (1.0 - second) > first - materialBlendWidth() - .0001) {
+            paletteCoverage[j + 1] = second;
+        }
+    }
+}
+
+vec4 cliffWeights(vec4 height, float axisWeight) {
+    vec4 raw = paletteCoverage;
+    vec4 score = raw + height * 1.52 * raw * (1.0 - raw);
+    vec4 weights = max(score - max(score.xxzz, score.yyww) + materialBlendWidth(), vec4(0.0))
+          * step(vec4(.0001), raw);
+    weights /= max(weights.xxzz + weights.yyww, vec4(.00001));
+    float t = 0.0;
+    if (cliff.share > 0.0) {
+        float relief = dot(weights.zw, height.zw) - dot(weights.xy, height.xy);
+        float contact = smoothstep(.4, .6, cliff.share + relief * .45 + cliff.contactNoise);
+        t = mix(contact, cliff.share, cliff.gradient);
+    }
+    coverShares[cliff.indices.x] += axisWeight * (1.0 - t);
+    coverShares[cliff.indices.y] += axisWeight * t;
+    return weights * vec4(1.0 - t, 1.0 - t, t, t);
+}
+
 void grassSurface(vec3 worldMetres, mat2 grad, vec4 turf, vec3 face, vec3 fields, float foot,
       inout vec4 base, inout vec3 orm, inout vec3 N) {
     vec3 color = turf.rgb;
     float share = 0.0;
-    if (u_mantleSlot >= 0.0 && (bankProfile.y >= 0.0 || bankProfile.x > 0.0)) {
+    if (texCoord.x >= 0.0 && u_mantleSlot >= 0.0 && (bankProfile.y >= 0.0 || bankProfile.x > 0.0)) {
         share = wornSoil(worldMetres, grad, fields, turf.a, face, base, orm, N, color);
     }
     float rim = bankProfile.y < 0.0 ? 0.0 : 1.0 - smoothstep(.1, 1.0 + 2.0 * fields.x, bankProfile.x);

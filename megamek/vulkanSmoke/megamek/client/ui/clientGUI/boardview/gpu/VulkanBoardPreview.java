@@ -98,6 +98,9 @@ public final class VulkanBoardPreview {
             }
             var mode = present ? VulkanTarget.Mode.DISPLAY : VulkanTarget.Mode.READBACK;
             String name = input.getFileName().toString();
+            if (Boolean.getBoolean("checkFireIce")) {
+                VulkanFireIceCheck.prepare(camera, scene, name, present);
+            }
             boolean wind = !present && Boolean.getBoolean("checkWeather") && name.endsWith("Kozice Valley (CDS).board");
             boolean edges = visible || eid || wind || Boolean.getBoolean("checkSmaa")
                   || Boolean.getBoolean("checkScale") || Boolean.getBoolean("checkNormals");
@@ -170,6 +173,10 @@ public final class VulkanBoardPreview {
             var path = Path.of("captures", gpu.name().replaceAll("[^A-Za-z0-9-]+", "-"));
             if (System.getProperty("megamek.vulkan.width") != null) { path = path.resolve(WIDTH + "x" + HEIGHT); }
             Files.createDirectories(path);
+            if (Boolean.getBoolean("checkFireIce")) {
+                new VulkanFireIceCheck(view, readback, camera, path).verify();
+                camera.reset(scene);
+            }
             if (fixture.movement() != null) {
                 VulkanUnitCheck.verify(view, readback, fixture, camera, path, name);
                 return;

@@ -48,6 +48,7 @@ layout(std140, binding=5) uniform Board {
     vec4 u_groundFamilies;
     float u_volcanoFamily;
     float u_desertCap;
+    vec4 u_cliffLayers[14]; // Ground, mantle, debris, exposed rock per natural family.
 #endif
 };
 #define u_specularAA float(int(u_filters) & 1)
@@ -55,8 +56,20 @@ layout(std140, binding=5) uniform Board {
 
 // Profiled terrain has negative W (main slot) and negative X. Its YZ carry distances, never a mask layer.
 // Restore the single-material fast path or the three secondary slots before rasterization.
-vec4 terrainMaterial(vec4 m) {
+vec4 terrainMaterial(vec4 m, float scale) {
     if (m.w >= 0.0 || m.x >= 0.0) { return m; }
+    if (scale < 0.0) {
+        // A natural wall encodes families instead of slots. The planting map needs their ground layers.
+        int palette = int(-1.0 - m.w);
+        ivec4 ids = (ivec4(palette) >> ivec4(6, 10, 14, 18)) & 15;
+        int mainSlot = (palette & ~63) | int(u_cliffLayers[ids.x].x);
+#ifdef COVER_PASS
+        return vec4(u_cliffLayers[ids.y].x, u_cliffLayers[ids.z].x, u_cliffLayers[ids.w].x, -1 - mainSlot);
+#else
+        // The color pass resolves the two visible families per fragment.
+        return vec4(0.0, 0.0, 0.0, -1 - mainSlot);
+#endif
+    }
     if (m.x == -1.0) {
         vec4 entry = u_terrain[int(-1.0 - m.w)];
         return vec4(-1.0 - entry.z, entry.w, 0.0, entry.x);

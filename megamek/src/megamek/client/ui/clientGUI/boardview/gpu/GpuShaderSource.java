@@ -125,6 +125,7 @@ final class GpuShaderSource {
             case "TERRAIN_PATTERNS" -> "terrain-patterns.glsl";
             case "FIELD_FLOOR" -> "terrain-field-floor.glsl";
             case "WETLAND_FLOOR" -> "terrain-wetland.glsl";
+            case "CLIFF_ROLES" -> "terrain-cliff.glsl";
             case "BEACH_SHORE" -> "terrain-beach.glsl";
             case "COAST_FIELD" -> "coast-field.glsl";
             case "CLOUD_INTEGRATION" -> "cloud-integration.glsl";

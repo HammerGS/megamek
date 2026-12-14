@@ -102,7 +102,10 @@ public final class VulkanShaders {
                   #define MARS_FAMILY u_groundFamilies.z
                   #define TROPICAL_FAMILY u_groundFamilies.w
                   #define VOLCANO_FAMILY u_volcanoFamily
-                  """, read("terrain-weathering.glsl"), read("board-fields.glsl")));
+                  #define IF_MEDIUM(condition) if (condition)
+                  #define isFamily(id, f) (abs((id) - (f)) < .5)
+                  """, "#define FOOT_METRES " + BoardSurfaceBlend.FOOT_METRES, read("terrain-weathering.glsl"),
+                  read("terrain-rockiness.glsl"), read("terrain-cliff.glsl"), read("board-fields.glsl")));
         }
         if (file.equals("map.frag")) {
             String growth = biomes() + "\n" + read("ground-map.frag").replace("#version 330 core", "");

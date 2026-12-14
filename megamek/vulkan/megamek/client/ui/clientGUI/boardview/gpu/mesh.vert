@@ -9,7 +9,8 @@ layout(location=2) out vec2 texCoord;
 layout(location=3) out vec4 tint;
 layout(location=4) flat out vec4 surface;
 #ifdef SOIL_PASS
-layout(location=8) out vec3 bankProfile;
+layout(location=8) out vec4 bankProfile;
+layout(location=10) out vec4 lowerCover;
 #endif
 #if !defined(SHADOW_PASS) || defined(VK_BOARD)
 layout(location=12) in vec4 recordData;
@@ -50,17 +51,31 @@ void main() {
     tint = color;
 #ifdef SOIL_PASS
     // Decode before interpolation. Keep the distance from the toe across the wall and its adjoining floor.
-    bankProfile = vec3(99.0, 0.0, 99.0);
+    bankProfile = vec4(99.0, 0.0, 99.0, 0.0);
+    lowerCover = vec4(0.0);
     if (material.w < 0.0 && material.x < 0.0) {
         float tag = material.z;
-        if (tag > 0.0) { bankProfile = vec3(material.y, tag, tag - 1.0); }
-        else if (tag <= -3.0) { bankProfile = vec3(material.y, 0.0, -3.0 - tag); }
-        else {
+        if (uv.x < 0.0) {
+            int lower = int(-2.0 - material.x);
+            lowerCover = vec4((ivec4(lower) >> ivec4(0, 6, 12, 18)) & 63) / 63.0;
+            bankProfile.w = float(int(-1.0 - material.w) & 63) / 63.0;
+        } else if (material.x <= -2.0) {
+            // Mixed surfaces project in metres. Use their constant scale slot for authored transitions.
+            bankProfile.w = uv.x - 1.0;
+            texCoord.x = 1.0 / u_boardScale.z;
+        }
+        if (tag > 0.0) { bankProfile.xyz = vec3(material.y, tag, tag - 1.0); }
+        else if (tag <= -3.0) {
+            // Level ground only needs the adjacent step height, never the wall's lower shares.
+            float levels = floor((-3.0 - tag) / 128.0);
+            lowerCover.x = levels;
+            bankProfile.xyz = vec3(material.y, 0.0, -3.0 - tag - levels * 128.0);
+        } else {
             float kind = ceil(tag * 2.0) * .5;
-            bankProfile = vec3(material.y, kind, (kind - tag) * 256.0);
+            bankProfile.xyz = vec3(material.y, kind, (kind - tag) * 256.0);
         }
     }
-    surface = terrainMaterial(material);
+    surface = terrainMaterial(material, uv.x);
 #else
     surface = material;
 #endif

@@ -9,7 +9,7 @@ layout(binding=9) uniform sampler2DArray u_fullSizeData;
 
 // One triplanar evaluation per fragment, shared by the bank and crust slots on all slopes.
 Volcanic crust;
-vec4 solidSlots, bankSlots, crustCoverage, patches;
+vec4 solidSlots, bankSlots, crustCoverage;
 float bankHeat;
 vec3 heat = vec3(0.0);
 
@@ -33,16 +33,6 @@ void prepareCrust(vec3 n, vec3 V) {
     crustCoverage /= max(dot(crustCoverage, vec4(1.0)), .00001);
     if (dot(crustCoverage, solidSlots) > 0.0) {
         crust = magmaSurface(projection, n, V, vec3(0.0), 1.0, vec4(0.0));
-    }
-    if (mixed) {
-        // Match coverPatch. All four families see the same continuous contact field on the top and its walls.
-        vec2 contact = (p.xy + p.z * vec2(.47, .29)) / 21.0;
-        float strength = mix(1.5, 2.4, 1.0 - smoothstep(.35, .85, n.z));
-        for (int i = 0; i < 4; i++) {
-            if (crustCoverage[i] <= 0.0) { patches[i] = 0.0; continue; }
-            vec2 uv = contact + float(family[i]) * vec2(.17, .31);
-            patches[i] = (.5 + (textureLod(u_surfaceNoise, rainNoiseAt(uv), 0.0).r - .5) * .8) * strength;
-        }
     }
 }
 

@@ -27,7 +27,7 @@ void main() {
     bool water = u_coverPixels > .5;
     world = structure ? placePoint(place, turn, position) : position;
     direction = normal;
-    vec4 surface = water || structure ? material : terrainMaterial(material);
+    vec4 surface = water || structure ? material : terrainMaterial(material, uv.x);
     bool road = !water && !structure && surface.z < 0.0;
     // A low-altitude cloud deck has a picking ID but cannot inherit layer zero's grass.
     owner = water || road || structure || surface.y == -10.0 ? 0u : uint(recordData.y);
