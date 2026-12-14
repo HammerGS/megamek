@@ -229,6 +229,9 @@ public final class VulkanShaders {
                 compiler.compile(name + ".frag", shaderc_fragment_shader, particle.replace("// WEATHER_CONDITION", condition));
             }
             compiler.compile("fov.vert", shaderc_vertex_shader, read("fov.vert"));
+            compiler.compile("unit-mask.frag", shaderc_fragment_shader, read("unit-mask.frag"));
+            compiler.compile("unit-outline.frag", shaderc_fragment_shader, read("unit-outline.frag")
+                  .replace("// OUTLINE_COMMON", String.join("\n", read("color-space.glsl"), read("ground-layer.glsl"))));
             compiler.compile("fov.frag", shaderc_fragment_shader, read("fov.frag").replace("// FIELD_OF_VIEW",
                   String.join("\n", read("color-space.glsl"), read("ground-layer.glsl"), read("atmosphere-fov.glsl"))));
             String wave = String.join("\n", "#version 450", "#define WAVE_SIZE " + GpuOcean.SIZE,

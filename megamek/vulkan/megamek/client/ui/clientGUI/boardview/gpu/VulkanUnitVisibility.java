@@ -1,0 +1,152 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
+
+import java.awt.Rectangle;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.Arrays;
+
+import com.badlogic.gdx.math.Matrix4;
+import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.vulkan.VulkanComposite;
+import org.megamek.render.vulkan.VulkanDevice;
+import org.megamek.render.vulkan.VulkanMaterials;
+import org.megamek.render.vulkan.VulkanMeshPass;
+import org.megamek.render.vulkan.VulkanTarget;
+
+/** Show only the obscured parts of presented units. Reuse the camera-culled instance stream, including posed rigs. */
+final class VulkanUnitVisibility implements AutoCloseable {
+    // One occupancy bit per 32x32 screen tile skips all texture reads in gaps between separated formations.
+    private static final int TILE = 32;
+    private final VulkanDevice gpu;
+    private final long cache;
+    private final VulkanMaterials materials;
+    private final BoardCamera board;
+    private final float[] parameters = new float[32];
+    private final Matrix4 inverse = new Matrix4();
+    private final Rectangle area = new Rectangle(), part = new Rectangle();
+    private final UnitBounds.Frame bounds = new UnitBounds.Frame();
+    private VulkanTarget mask;
+    private VulkanMeshPass capture;
+    private VulkanComposite composite;
+    private int firstId, count;
+    private int[] data;
+    private int viewportWidth, viewportHeight;
+    private GpuUnitInstance[] poses;
+    private long version;
+    private long view = -1;
+    private int revision = -1;
+
+    VulkanUnitVisibility(VulkanDevice gpu, long cache, VulkanMaterials materials, BoardCamera board) {
+        this.gpu = gpu;
+        this.cache = cache;
+        this.materials = materials;
+        this.board = board;
+    }
+
+    void begin(BoardScene scene) {
+        firstId = scene.tiles().size() + 1;
+        int size = scene.units().size();
+        bounds.begin();
+        if (poses == null || poses.length != size) {
+            poses = new GpuUnitInstance[size];
+            data = new int[size];
+        } else {
+            Arrays.fill(poses, 0, count, null);
+            Arrays.fill(data, 0, size, 0);
+        }
+        count = 0;
+        revision = -1;
+    }
+
+    void add(int id, BoardScene.Unit unit, BoardScene.Tile under, GpuUnitInstance pose) {
+        var model = unit.model();
+        // Casemates hidden behind their own building have no independent silhouette.
+        if (model != null && model.state() != null && model.state().structure().building() != null) { return; }
+        int height = under == null ? 0 : Math.round(255 * GpuUnitVisibility.ownHex(under));
+        data[id - firstId] = height << 24 | (unit.outlineRgb() & 0xffffff);
+        poses[count++] = pose;
+    }
+
+    private void prepare(VulkanTarget target) {
+        if (mask != null) {
+            mask.resize(target.width(), target.height());
+            return;
+        }
+        // Empty deployments and offscreen units need neither a mask nor an additional pair of pipelines.
+        try {
+            mask = new VulkanTarget(gpu, target.width(), target.height(), VulkanTarget.Mode.MASK);
+            capture = VulkanMeshPass.units(gpu, cache, mask.renderPass(), materials,
+                  shader("unit.vert"), shader("unit-mask.frag"));
+            composite = new VulkanComposite(gpu, cache, target, shader("fov.vert"), shader("unit-outline.frag"), mask);
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+    }
+
+    int draw(VkCommandBuffer cmd, VulkanTarget target, VulkanCamera frame, VulkanUnits units) {
+        if (count == 0) { return 0; }
+        int width = target.width(), height = target.height();
+        var camera = board.camera;
+        int step = Math.max(1, Math.round(GpuUnitVisibility.OUTLINE_STEP * BoardCamera.scenePixelScale()));
+        if (revision != units.poseRevision() || view != board.revision() || viewportWidth != width
+              || viewportHeight != height || parameters[20] != step) {
+            int columns = Math.ceilDiv(width, TILE);
+            int words = Math.ceilDiv(columns * Math.ceilDiv(height, TILE), Integer.SIZE);
+            int length = poses.length + words;
+            if (data.length != length) { data = Arrays.copyOf(data, length); }
+            Arrays.fill(data, poses.length, length, 0);
+            bounds.begin();
+            area.setBounds(0, 0, 0, 0);
+            for (int i = 0; i < count; i++) {
+                var box = bounds.get(poses[i]);
+                if (!camera.frustum.boundsInFrustum(box)) { continue; }
+                frame.project(camera, box, width, height, 2 * step, part);
+                if (part.isEmpty()) { continue; }
+                for (int y = part.y / TILE; y <= (part.y + part.height - 1) / TILE; y++) {
+                    for (int x = part.x / TILE; x <= (part.x + part.width - 1) / TILE; x++) {
+                        int tile = y * columns + x;
+                        data[poses.length + tile / Integer.SIZE] |= 1 << (tile % Integer.SIZE);
+                    }
+                }
+                if (area.isEmpty()) { area.setBounds(part); }
+                else { area.add(part); }
+            }
+            revision = units.poseRevision();
+            viewportWidth = width;
+            viewportHeight = height;
+            version++;
+            view = board.revision();
+            System.arraycopy(VulkanCamera.pixelToWorld(inverse, frame.camera, width, height), 0, parameters, 0, 16);
+            parameters[16] = BoardGeometry.width();
+            parameters[17] = -BoardGeometry.height();
+            parameters[18] = BoardGeometry.level();
+            parameters[19] = firstId;
+            parameters[20] = step;
+            parameters[21] = .05f * BoardGeometry.hexScale();
+            parameters[22] = GpuUnitVisibility.DEFAULT_OUTLINE_INTENSITY;
+            parameters[23] = poses.length;
+            parameters[24] = camera.near;
+            parameters[25] = camera.far;
+            parameters[26] = camera.perspective ? 1 : 0;
+            parameters[27] = columns;
+        }
+        if (area.isEmpty()) { return 0; }
+        prepare(target);
+        mask.begin(cmd);
+        capture.bind(cmd, width, height, frame.camera);
+        int calls = units.draw(cmd, capture);
+        mask.end(cmd);
+        composite.draw(cmd, target, parameters, data, version, area.x, area.y, area.width, area.height);
+        return calls + 1;
+    }
+
+    @Override
+    public void close() {
+        if (composite != null) { composite.close(); }
+        if (capture != null) { capture.close(); }
+        if (mask != null) { mask.close(); }
+    }
+}

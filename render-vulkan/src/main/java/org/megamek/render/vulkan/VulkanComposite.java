@@ -13,26 +13,38 @@ import org.lwjgl.vulkan.*;
 /**
  * Fullscreen triangle over a completed scene. Fragment set 0 provides a table of 32-bit words at binding 0,
  * reversed depth at binding 1 (input attachment 0) and the encoded UNORM scene color at binding 2.
+ * For a mask overlay, bindings 1 through 3 are sampled scene depth, mask IDs and mask depth.
  * Output linear color to the sRGB view. Depth and IDs are preserved.
  */
 public final class VulkanComposite implements AutoCloseable {
-    private static final int[] TYPES = { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT,
-          VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER };
+    private static final int SAMPLE = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     private static final int FLOATS = 32;
 
     private final VulkanDevice gpu;
     private final VkDevice device;
+    private final VulkanTarget mask;
+    private final int[] types;
     private final IdentityHashMap<VkCommandBuffer, Slot> slots = new IdentityHashMap<>();
     private long descriptors, sampler, layout, pipeline;
 
     public VulkanComposite(VulkanDevice gpu, long cache, VulkanTarget target, ByteBuffer vertex, ByteBuffer fragment) {
+        this(gpu, cache, target, vertex, fragment, null);
+    }
+
+    /** A mask overlay blends premultiplied linear color directly without copying the scene color. */
+    public VulkanComposite(VulkanDevice gpu, long cache, VulkanTarget target, ByteBuffer vertex, ByteBuffer fragment,
+          VulkanTarget mask) {
+        this.mask = mask;
+        types = mask == null
+              ? new int[] { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, SAMPLE }
+              : new int[] { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, SAMPLE, SAMPLE, SAMPLE };
         this.gpu = gpu;
         device = gpu.handle();
         try (var stack = MemoryStack.stackPush()) {
             var result = stack.mallocLong(1);
-            var bindings = VkDescriptorSetLayoutBinding.calloc(TYPES.length, stack);
-            for (int i = 0; i < TYPES.length; i++) {
-                bindings.get(i).binding(i).descriptorType(TYPES[i]).descriptorCount(1)
+            var bindings = VkDescriptorSetLayoutBinding.calloc(types.length, stack);
+            for (int i = 0; i < types.length; i++) {
+                bindings.get(i).binding(i).descriptorType(types[i]).descriptorCount(1)
                       .stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT);
             }
             check(vkCreateDescriptorSetLayout(device, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
@@ -53,7 +65,8 @@ public final class VulkanComposite implements AutoCloseable {
                   VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default(),
                   VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
                   VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default(),
-                  VkPipelineColorBlendAttachmentState.calloc(1, stack).colorWriteMask(15));
+                  mask == null ? VkPipelineColorBlendAttachmentState.calloc(1, stack).colorWriteMask(15)
+                        : VulkanGraphicsPipeline.premultiplied(stack));
         } catch (RuntimeException | Error failure) {
             close();
             throw failure;
@@ -62,6 +75,11 @@ public final class VulkanComposite implements AutoCloseable {
 
     /** Call once per command recording outside a pass. Change revision whenever the table contents change. */
     public void draw(VkCommandBuffer cmd, VulkanTarget target, float[] parameters, int[] data, long revision) {
+        draw(cmd, target, parameters, data, revision, 0, 0, target.width(), target.height());
+    }
+
+    public void draw(VkCommandBuffer cmd, VulkanTarget target, float[] parameters, int[] data, long revision,
+          int x, int y, int width, int height) {
         if (parameters.length != FLOATS || data.length == 0) {
             throw new IllegalArgumentException("Invalid composite data");
         }
@@ -71,11 +89,17 @@ public final class VulkanComposite implements AutoCloseable {
                 slot = new Slot(stack);
                 slots.put(cmd, slot);
             }
-            var color = target.copyColor(cmd);
+            var color = mask == null ? target.copyColor(cmd) : mask.mask();
             slot.update(stack, target.depth(), color, data, revision);
             target.beginLines(cmd);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
             VulkanGraphicsPipeline.viewport(cmd, target.width(), target.height(), stack);
+            if (width != target.width() || height != target.height()) {
+                var scissor = VkRect2D.calloc(1, stack);
+                scissor.offset().set(x, y);
+                scissor.extent().set(width, height);
+                vkCmdSetScissor(cmd, 0, scissor);
+            }
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, stack.longs(slot.set), null);
             vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, stack.floats(parameters));
             vkCmdDraw(cmd, 3, 1, 0, 0);
@@ -91,8 +115,8 @@ public final class VulkanComposite implements AutoCloseable {
         private VulkanImage depth, color;
 
         Slot(MemoryStack stack) {
-            var sizes = VkDescriptorPoolSize.calloc(TYPES.length, stack);
-            for (int i = 0; i < TYPES.length; i++) { sizes.get(i).type(TYPES[i]).descriptorCount(1); }
+            var sizes = VkDescriptorPoolSize.calloc(types.length, stack);
+            for (int i = 0; i < types.length; i++) { sizes.get(i).type(types[i]).descriptorCount(1); }
             var result = stack.mallocLong(1);
             check(vkCreateDescriptorPool(device, VkDescriptorPoolCreateInfo.calloc(stack).sType$Default()
                   .maxSets(1).pPoolSizes(sizes), null, result), "Create composite descriptor pool");
@@ -116,15 +140,20 @@ public final class VulkanComposite implements AutoCloseable {
                 version = revision;
             }
             if (words == data.length && this.depth == depth && this.color == color) { return; }
-            var writes = VkWriteDescriptorSet.calloc(TYPES.length, stack);
-            for (int i = 0; i < TYPES.length; i++) {
-                writes.get(i).sType$Default().dstSet(set).dstBinding(i).descriptorCount(1).descriptorType(TYPES[i]);
+            var writes = VkWriteDescriptorSet.calloc(types.length, stack);
+            for (int i = 0; i < types.length; i++) {
+                writes.get(i).sType$Default().dstSet(set).dstBinding(i).descriptorCount(1).descriptorType(types[i]);
             }
             writes.get(0).pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(table.handle()).range(bytes));
             writes.get(1).pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(depth.view())
+                  .sampler(mask == null ? VK_NULL_HANDLE : sampler)
                   .imageLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL));
             writes.get(2).pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(color.view()).sampler(sampler)
                   .imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
+            if (mask != null) {
+                writes.get(3).pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(mask.depth().view())
+                      .sampler(sampler).imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
+            }
             vkUpdateDescriptorSets(device, writes, null);
             words = data.length;
             this.depth = depth;

@@ -129,6 +129,7 @@ final class VulkanUnits implements AutoCloseable {
     private UnitPlayback playback = new UnitPlayback();
     private boolean dirty = true, tactical, eid, overhead, visible;
     private int poseRevision;
+    VulkanUnitVisibility outlines;
     private float growth;
     private int uploadedRuns, shadowPasses;
 
@@ -457,6 +458,7 @@ final class VulkanUnits implements AutoCloseable {
             var attacks = playback.attacks();
             combat.clear();
             terrain(attacks);
+            if (outlines != null) { outlines.begin(scene); }
             int id = scene.tiles().size();
             for (var unit : scene.units()) {
                 id++;
@@ -542,6 +544,9 @@ final class VulkanUnits implements AutoCloseable {
             if (group.poses[slot] == null) { group.poses[slot] = new GpuUnitInstance(group.model); }
             instance = group.poses[slot];
             if (unit.sensorContact()) {
+                if (outlines != null && unit != placing && GpuMarkers.outlineEnabled(BoardMarker.Kind.SENSOR_CONTACT)) {
+                    outlines.add(id, unit, null, instance);
+                }
                 // Only faceSensors supplies this transform. A blip must never enter the combat lookup.
                 group.active[slot] = instance;
                 group.run.records[group.run.used++ * INSTANCE_FLOATS + 15] = id;
@@ -565,6 +570,10 @@ final class VulkanUnits implements AutoCloseable {
             group.assemblies[slot] = assembly;
         }
         group.active[slot] = instance;
+        if (outlines != null && !tactical && (!defer || playback.attacks().stream()
+              .noneMatch(hit -> hit.death() && hit.event.entityId() == unit.id() && hit.seconds >= 0))) {
+            outlines.add(id, unit, under, instance);
+        }
         if (defer) {
             combat.put(unit.id() + ":" + unit.part(), instance);
             pending.add(new CombatPose(unit, instance, assembly, group.run, id));
@@ -675,7 +684,8 @@ final class VulkanUnits implements AutoCloseable {
     }
 
     int drawOverlays(VkCommandBuffer cmd, VulkanTarget target, VulkanCamera camera) {
-        int calls = marks == null ? 0 : marks.draw(cmd, target, camera, tactical);
+        int calls = visible && outlines != null && !tactical ? outlines.draw(cmd, target, camera, this) : 0;
+        if (marks != null) { calls += marks.draw(cmd, target, camera, tactical); }
         if (batch == null || preview == null && plotted == null) { return calls; }
         // A route ghost and a walk-on preview share the retained geometry. Neither changes IDs or shadows.
         batch.beginOverlay(cmd, target, ghost);

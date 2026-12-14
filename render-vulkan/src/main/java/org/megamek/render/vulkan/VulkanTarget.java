@@ -12,8 +12,10 @@ import org.lwjgl.vulkan.*;
  * queue. The caller owns the command buffer, readback buffer and completion fence. Retire only after completion.
  */
 public final class VulkanTarget implements AutoCloseable {
-    /** Flat layers need only color. Display adds depth. Readback and sampled maps also keep object IDs. */
-    public enum Mode { COLOR, DISPLAY, READBACK, SAMPLED }
+    /** Mask keeps only sampled object IDs and reversed depth for a subsequent fragment pass. */
+    public enum Mode { COLOR, DISPLAY, READBACK, SAMPLED, MASK }
+
+    private static final int[] MASK = { VK_FORMAT_R32_UINT, VK_FORMAT_D32_SFLOAT };
 
     private static final int[] COLOR = { VK_FORMAT_R8G8B8A8_UNORM };
     private static final int[] WITH_IDS = { VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R32_UINT, VK_FORMAT_D32_SFLOAT };
@@ -40,10 +42,11 @@ public final class VulkanTarget implements AutoCloseable {
     }
 
     public VulkanTarget(VulkanDevice gpu, int width, int height, Mode mode) {
-        sampled = mode == Mode.SAMPLED;
+        sampled = mode == Mode.SAMPLED || mode == Mode.MASK;
         formats = switch (mode) {
             case COLOR -> COLOR;
             case DISPLAY -> DISPLAY;
+            case MASK -> MASK;
             case READBACK, SAMPLED -> WITH_IDS;
         };
         depthIndex = mode == Mode.COLOR ? -1 : formats.length - 1;
@@ -82,7 +85,7 @@ public final class VulkanTarget implements AutoCloseable {
             check(vkCreateFramebuffer(device, info, null, result), "Create offscreen framebuffer");
             framebuffer = result.get(0);
             if (sampled) {
-                vertexSamples = new Samples(images, VK_SHADER_STAGE_VERTEX_BIT);
+                if (formats != MASK) { vertexSamples = new Samples(images, VK_SHADER_STAGE_VERTEX_BIT); }
             } else {
                 info.renderPass(uiPass).pAttachments(stack.longs(images[0].alternateView()));
                 check(vkCreateFramebuffer(device, info, null, result), "Create UI framebuffer");
@@ -98,6 +101,10 @@ public final class VulkanTarget implements AutoCloseable {
     public long uiPass() { requireDisplay(); return uiPass; }
     public long colorImage() { return images[0].handle(); }
     boolean hasDepth() { return depthIndex >= 0; }
+    VulkanImage mask() {
+        if (formats != MASK) { throw new IllegalStateException("Expected an object mask"); }
+        return images[0];
+    }
     VulkanImage depth() { return images[depthIndex]; }
     public int width() { return width; }
     public int height() { return height; }
@@ -180,6 +187,7 @@ public final class VulkanTarget implements AutoCloseable {
             // Even a discard must wait for the previous consumer. Make the stores and final transitions
             // visible to the next copy or vertex read, including when two frames overlap on this queue.
             int consumer = sampled ? VK_PIPELINE_STAGE_VERTEX_SHADER_BIT : VK_PIPELINE_STAGE_TRANSFER_BIT;
+            if (formats == MASK) { consumer = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT; }
             int access = sampled ? VK_ACCESS_SHADER_READ_BIT : VK_ACCESS_TRANSFER_READ_BIT;
             int stages = hasDepth ? DRAW_STAGES : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
             int writes = hasDepth ? WRITES : VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
@@ -187,14 +195,14 @@ public final class VulkanTarget implements AutoCloseable {
                   | (hasDepth ? VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT : 0);
             if (lines) {
                 stages |= VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
-                reads |= VK_ACCESS_INPUT_ATTACHMENT_READ_BIT;
+                reads |= VK_ACCESS_INPUT_ATTACHMENT_READ_BIT | VK_ACCESS_SHADER_READ_BIT;
             }
             var deps = VkSubpassDependency.calloc(2, stack);
             deps.get(0).srcSubpass(VK_SUBPASS_EXTERNAL).dstSubpass(0)
                   .srcStageMask(stages | consumer).srcAccessMask(writes | access)
                   .dstStageMask(stages).dstAccessMask(writes | reads);
             deps.get(1).srcSubpass(0).dstSubpass(VK_SUBPASS_EXTERNAL).srcStageMask(stages)
-                  .srcAccessMask(lines ? writes | VK_ACCESS_INPUT_ATTACHMENT_READ_BIT : writes)
+                  .srcAccessMask(lines ? writes | reads : writes)
                   .dstStageMask(consumer).dstAccessMask(access);
             var result = stack.mallocLong(1);
             var info = VkRenderPassCreateInfo.calloc(stack).sType$Default().pAttachments(attachments)

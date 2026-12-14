@@ -56,6 +56,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             long backup = view.gpu().memoryUsage().bufferBytes() - sensorBytes;
             if (backup <= 0) { throw new AssertionError("Expected shadow backup on first caster"); }
             System.out.printf("Deferred %d shadow bytes until first visible caster%n", backup);
+            check.outline(fixture, path.resolve(name + "-unit-outline.png"));
             VulkanModelUnitCheck.verify(view, readback, fixture, camera, path, name);
             try {
                 check.replay(fixture, view, path, name);
@@ -629,6 +630,55 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         var restored = frame(timeline, enemy.id(), from, null);
         if (!shown.equals(restored)) { throw new AssertionError("Opponent did not regain its identified appearance"); }
         System.out.println("Verified identified, hidden, anonymous and restored unit visibility");
+    }
+
+    /** Force a ridge on any board by lowering the mover until the camera ray crosses the next hex's ground. */
+    private void outline(VulkanUnitFixture fixture, Path output) throws IOException {
+        var scene = fixture.initial();
+        var actor = scene.units().stream().filter(u -> u.id() == fixture.id()).findFirst().orElseThrow();
+        var point = actor.location();
+        var playback = new UnitPlayback();
+        var lower = new BoardScene.Waypoint(point.coords(),
+              point.elevation() - BoardGeometry.width() / BoardGeometry.level(), point.facing());
+        board.units(scene.withUnits(List.of()), playback);
+        var clean = copyFrame();
+        int pixels = target.width() * target.height(), hidden = 0;
+        for (var pose : List.of(point, lower)) {
+            // Vary just the player's outline color. No visible surface, object ID or depth may change.
+            var red = outlineFrame(scene, actor, pose, playback, 0xff0000);
+            var blue = outlineFrame(scene, actor, pose, playback, 0x0000ff);
+            int changed = 0;
+            for (int p = 0; p < pixels; p++) {
+                int id = 4 * (pixels + p), depth = 4 * (2 * pixels + p);
+                if (red.getInt(id) != blue.getInt(id) || red.getInt(depth) != blue.getInt(depth)) {
+                    throw new AssertionError("Outline changed picking or depth");
+                }
+                if (red.getInt(4 * p) == blue.getInt(4 * p)) { continue; }
+                if (red.getInt(id) > scene.tiles().size() || (red.get(4 * p) & 255) <= (blue.get(4 * p) & 255)
+                      || (red.get(4 * p + 2) & 255) >= (blue.get(4 * p + 2) & 255)) {
+                    throw new AssertionError("Wrong player tint or exposed surface repainted");
+                }
+                changed++;
+            }
+            if (pose == point && changed != 0) { throw new AssertionError("Unobscured unit glows"); }
+            if (pose == lower) {
+                if (changed < 64) { throw new AssertionError("Missing obscured unit outline: " + changed); }
+                hidden = changed;
+                save(blue, output);
+            }
+        }
+        board.units(scene.withUnits(List.of()), playback);
+        if (clean.mismatch(copyFrame()) >= 0) { throw new AssertionError("Outline survived concealment"); }
+        board.units(scene, playback);
+        System.out.printf("Verified %d obscured player-colored pixels, identical IDs, depth and exposed unit%n", hidden);
+    }
+
+    private ByteBuffer outlineFrame(BoardScene scene, BoardScene.Unit actor, BoardScene.Waypoint pose,
+          UnitPlayback playback, int rgb) {
+        var tinted = new BoardScene.Unit(actor.id(), actor.part(), actor.name(), pose, actor.image(), false,
+              actor.annotations(), actor.height(), actor.airborne(), actor.model(), rgb);
+        if (!board.units(scene.withUnits(List.of(tinted)), playback)) { throw new AssertionError("Missing actor"); }
+        return copyFrame();
     }
 
     private static Vector3 center(BoardScene.Waypoint point) {
