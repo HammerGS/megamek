@@ -164,8 +164,62 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
         present(empty, idle);
         frame(0);
         if (!reference.equals(frame(arrived))) { throw new AssertionError("Wake survived rewind"); }
+        checkSwell(scene, unit, idle);
         System.out.printf("Verified %d wake pixels, %d after one second, %d windward surf pixels, pause, fade and picks%n",
               marked, remaining, foam);
+    }
+
+    private void checkSwell(BoardScene scene, BoardScene.Unit unit, UnitPlayback idle) {
+        view.board().atmosphere(wind(.82f));
+        present(scene, idle);
+        frame(0);
+        var units = view.units();
+        int fixed = units.poseRevision();
+        frame(1);
+        if (units.poseRevision() != fixed) { throw new AssertionError("Swell moved grounded unit"); }
+
+        var hull = unit.at(new BoardScene.Waypoint(START, 0, unit.location().facing()));
+        present(scene.withUnits(List.of(hull)), idle);
+        var first = frame(0);
+        int tiles = scene.tiles().size();
+        double initial = centerY(first, hull, tiles);
+        int revision = units.poseRevision(), uploads = units.uploadedRuns();
+        VulkanBoardPreview.render(view.board(), view.target(), view.commands(), readback, 1, 0);
+        if (revision != units.poseRevision() || uploads != units.uploadedRuns()) {
+            throw new AssertionError("Air clock moved a floating unit");
+        }
+        double min = initial, max = initial;
+        for (int second = 1; second <= 5; second++) {
+            var pixels = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), readback, 1, second);
+            double y = centerY(pixels, hull, tiles);
+            min = Math.min(min, y);
+            max = Math.max(max, y);
+        }
+        if (max - min < 1 || centerY(frame(0), hull, tiles) != initial) {
+            throw new AssertionError("Missing or unstable hull motion " + min + " to " + max);
+        }
+        System.out.printf("Verified %.2f px floating motion, bed support, separate clocks, picks and replay%n", max - min);
+    }
+
+    private double centerY(ByteBuffer pixels, BoardScene.Unit unit, int tiles) {
+        long sum = 0;
+        int count = 0, sample = -1;
+        for (int y = 1; y < HEIGHT - 1; y++) {
+            for (int x = 1; x < WIDTH - 1; x++) {
+                int offset = BYTES + (y * WIDTH + x) * Integer.BYTES;
+                int id = pixels.getInt(offset);
+                if (id <= tiles) { continue; }
+                sum += y;
+                count++;
+                if (sample < 0 && VulkanModelUnitCheck.interior(pixels, offset, WIDTH, id)) {
+                    sample = y * WIDTH + x;
+                }
+            }
+        }
+        if (sample < 0 || !unit.equals(view.board().pickUnit(sample % WIDTH, sample / WIDTH, WIDTH, HEIGHT))) {
+            throw new AssertionError("Floating unit missed at " + sample);
+        }
+        return (double) sum / count;
     }
 
     private static int brightWater(ByteBuffer before, ByteBuffer after, int tiles) {

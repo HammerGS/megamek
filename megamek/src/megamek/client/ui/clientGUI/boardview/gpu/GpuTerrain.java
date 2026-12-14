@@ -1456,6 +1456,7 @@ final class GpuTerrain implements Disposable {
     private int scatterBoardId;
     private final Vector3 wind = new Vector3(0, 1, 0);
     private final BoardWind.Motion windMotion = new BoardWind.Motion();
+    private final BoardSwell swell = new BoardSwell();
     private final Vector3 breeze = new Vector3(0, 1, 0);
     // Pure CPU geometry may follow model lifetime; native meshes always have explicit render-thread owners.
     private final Map<Model, List<Vector3>> featureTriangles = new java.util.WeakHashMap<>();
@@ -9574,24 +9575,12 @@ final class GpuTerrain implements Disposable {
         waterCut.render(waders, breeze.z, breeze.x, breeze.y, clock, draw);
     }
 
-    /**
-     * Display only: world units a unit afloat at {@code position} rides above its rest on the swell now. Two analytic
-     * sines, the residual 8 s swell and the wind sea's peak (GpuOcean#sea), travel with the wind; their height grows
-     * from 0.12 m in calm air with the square of the wind (0.28 m in a moderate gale). Afloat means its base lies
-     * within 2 m of the drawn water of an open-water tile; ground units on the bottom lie a level or more below and
-     * keep still.
-     */
+    /** Display-only motion for a hull on the drawn surface. */
     float bob(BoardScene scene, Vector3 position) {
-        BoardScene.Tile tile = BoardGeometry.tile(scene, position.x, position.y);
-        if (tile == null || !proceduralWater || !waterEffects || !tile.liquid().present() || tile.liquid().molten()
-              || tile.frozen() || Math.abs(position.z - BoardGeometry.waterZ(tile)) > BoardRelief.metres(2)) {
-            return 0;
-        }
-        float swell = MathUtils.PI2 / 8, sea = GpuOcean.sea(wind.z, gravity)[0];
-        float along = (position.x * wind.x + position.y * wind.y) / BoardRelief.metres(1);
-        float height = .12f + wind.z * wind.z;
-        return BoardRelief.metres(height * (.6f * MathUtils.sin(swell * swell / gravity * along - swell * clock)
-              + .4f * MathUtils.sin(sea * sea / gravity * along - sea * clock + 1.3f)));
+        if (!proceduralWater || !waterEffects
+              || !BoardSwell.afloat(BoardGeometry.tile(scene, position.x, position.y), position)) { return 0; }
+        swell.update(wind, breeze, gravity, clock);
+        return swell.offset(position);
     }
 
     /**

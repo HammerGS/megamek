@@ -104,6 +104,8 @@ final class VulkanUnits implements AutoCloseable {
     private final UnitBounds.Frame posed = new UnitBounds.Frame();
     private List<BoundingBox> physical;
     VulkanWake wake;
+    private final BoardSwell swell = new BoardSwell();
+    private boolean afloat, wavesChanged;
     private final List<BoundingBox> occupied = new ArrayList<>();
     private List<BoardMarker> captured = List.of();
     private Map<Coords, List<BoardMarker>> byHex = Map.of();
@@ -422,6 +424,10 @@ final class VulkanUnits implements AutoCloseable {
         }
     }
 
+    void waves(Vector3 wind, Vector3 breeze, float gravity, float time) {
+        wavesChanged = wake != null && swell.update(wind, breeze, gravity, time);
+    }
+
     void update(VkCommandBuffer cmd, BoardCamera camera, VulkanCamera frame, boolean thermal, float seconds,
           boolean refit, VulkanCamera nearLight, VulkanShadow near, boolean nearRefit, VulkanFlags flags, VulkanTrees trees) {
         nearShadow = near;
@@ -442,8 +448,9 @@ final class VulkanUnits implements AutoCloseable {
             return;
         }
         float factor = camera.unitGrowth();
-        boolean rebuild = dirty || growth != factor || tactical != camera.tactical() || eid != thermal
-              || overhead != camera.isTopDown();
+        boolean bob = afloat && wavesChanged;
+        boolean rebuild = dirty || bob || growth != factor || tactical != camera.tactical()
+              || eid != thermal || overhead != camera.isTopDown();
         boolean moved = poseView != camera.revision();
         if (!rebuild && (modelsDrawn > 0 || previewAssembly != null) && moved) {
             rebuild = models.detailChanged(camera);
@@ -458,6 +465,7 @@ final class VulkanUnits implements AutoCloseable {
             eid = thermal;
             visible = !coins.isEmpty();
             casters.inf();
+            afloat = false;
             if (wake != null) { wake.reset(); }
             if (flags != null) {
                 if (physical == null) { physical = new ArrayList<>(); }
@@ -473,7 +481,7 @@ final class VulkanUnits implements AutoCloseable {
             }
             preview = null;
             previewAssembly = null;
-            boolean markPoses = marks != null && dirty;
+            boolean markPoses = marks != null && (dirty || bob);
             if (markPoses) { marks.clearPoses(); }
             var stacks = UnitPlacement.stackOffsets(scene, unit -> unit == placing);
             var attacks = playback.attacks();
@@ -573,9 +581,14 @@ final class VulkanUnits implements AutoCloseable {
         var position = travel.position();
         var tile = scene.tile(unit.location().coords());
         var under = BoardGeometry.tile(scene, position.x, position.y);
-        float deck = UnitPlacement.ground(scene, tile, under, position, travel.sample().airborne(unit),
-              ground.bridges()::get);
+        boolean airborne = travel.sample().airborne(unit);
+        float deck = UnitPlacement.ground(scene, tile, under, position, airborne, ground.bridges()::get);
         position.z += deck;
+        if (wake != null && !tactical && !eid && deck == 0 && BoardSwell.canFloat(unit, travel.sample())
+              && BoardSwell.afloat(under, position)) {
+            afloat = true;
+            position.z += swell.offset(position);
+        }
         var assembly = mode == UnitDisplayMode.MODELS && models != null && !tactical
               ? models.pose(camera, unit, travel, playback, seconds) : null;
         GpuUnitInstance instance;

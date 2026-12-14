@@ -493,6 +493,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             flags.visibility(board.camera.frustum, worldSun, picking.floor());
         }
         trees.wind(wind);
+        units.waves(prevailing, surfaceBreeze, atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY, liquidSeconds);
         units.update(cmd, board, camera, eid, seconds, refit, nearLight,
               !eid && shadowCrop[3] > 0 ? nearShadow : null, nearRefit, flags, trees);
         if (pointer != null && flags != null && flags.changed && Intersector.intersectRayBoundsFast(pointer, flags.bounds)) {

@@ -209,7 +209,7 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
         return new Sample(x, y, new Vector2((float) sumX / count + .5f, (float) sumY / count + .5f), projected);
     }
 
-    private static boolean interior(ByteBuffer pixels, int offset, int width, int expected) {
+    static boolean interior(ByteBuffer pixels, int offset, int width, int expected) {
         for (int dy = -1; dy <= 1; dy++) {
             for (int dx = -1; dx <= 1; dx++) {
                 if (pixels.getInt(offset + 4 * (dx + dy * width)) != expected) { return false; }

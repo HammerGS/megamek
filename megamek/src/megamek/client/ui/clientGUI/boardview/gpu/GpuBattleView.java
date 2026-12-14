@@ -1925,7 +1925,10 @@ class GpuBattleView extends ApplicationAdapter {
             // On a kit building's roof it stands on the roof as drawn (GpuTerrain#roofLift): looks only.
             if (!airborne) { position.z += terrain.roofLift(scene, position); }
             // A unit on the bridge stays on the deck while the water moves underneath.
-            if (!airborne) { position.z += deckLift > 0 ? deckLift : terrain.bob(scene, position); }
+            if (deckLift > 0) { position.z += deckLift; }
+            else if (!boardCamera.tactical() && !tuning.wireframe() && BoardSwell.canFloat(unit, sample)) {
+                position.z += terrain.bob(scene, position);
+            }
             float footprintFacing = facing;
             GpuUnitModel visual = unit.sensorContact() ? markers.model(BoardMarker.Kind.SENSOR_CONTACT)
                   : unitModels == null ? null : unitModels.get(unit.model(), unit.id(), unit.part());
