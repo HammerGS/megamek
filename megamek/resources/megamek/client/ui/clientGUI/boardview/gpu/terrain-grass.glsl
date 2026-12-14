@@ -292,12 +292,13 @@ bool grassBlade(vec4 samplePoint, out vec3 position, out vec3 normal, out vec4 c
         return true;
     }
     float meadow = wheat || sward || tussock ? 1.0 : meadowCover(root.xy / u_worldMetre);
+    // Mostly short meadow growth with fewer tall stems. The same field colours the ground below it.
     float height = wheat ? u_levelHeight * CROP_HEIGHT * mix(.9, 1.06, variation)
-          : u_coverHexWidth * mix(.025, GRASS_MAX_HEIGHT, variation) * mix(.55, 1.0, meadow);
+          : u_coverHexWidth * mix(.014, GRASS_MAX_HEIGHT, variation * variation) * mix(.45, 1.0, meadow * meadow);
     float width = wheat ? u_coverHexWidth * (t > WHEAT_EAR.x && t < WHEAT_EAR.y ? .0026 : .0009)
                 * mix(.85, 1.15, grassRandom(seed + 37u))
           // A meadow's blade is a pixel wide at its root or more: hairlines shimmer.
-          : max(u_coverHexWidth * mix(.0015, .0028, grassRandom(seed + 37u)) * mix(.75, 1.0, meadow),
+          : max(u_coverHexWidth * mix(.001, .002, grassRandom(seed + 37u)) * mix(.75, 1.0, meadow),
                 .5 * u_coverHexWidth / pixels) * (1.0 - t);
     vec3 stands = vec3(0.0);
     if (sward) {
@@ -333,6 +334,8 @@ bool grassBlade(vec4 samplePoint, out vec3 position, out vec3 normal, out vec4 c
     } else {
         vec3 rest = vec3(direction * (wheat ? mix(.02, .10, grassRandom(seed + 51u)) : mix(.25, .65, grassRandom(seed + 51u))),
               1.0);
+        // Uneven clumps fan out at rest. The slope and wind still bend the blade from its planted root.
+        if (grass && !sward) { rest.xy *= mix(1.85, 1.1, variation); }
         // The sward lies over, combed one way by the prevailing wind, its tips a little above the ground.
         if (sward) {
             direction = normalize(direction * .75 + vec2(.84, -.54));
