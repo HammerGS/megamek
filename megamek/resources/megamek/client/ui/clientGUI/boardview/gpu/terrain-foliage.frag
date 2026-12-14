@@ -281,7 +281,7 @@ void main() {
     scatter = clamp(scatter, 0.0, 1.0);
 #ifdef branchCardFlag
     if (branch) {
-        branchSurface(uv, uvDx, uvDy, scatter, albedo, roughness);
+        branchSurface(uv, uvDx, uvDy, diffuse.a, scatter, albedo, roughness);
         albedo = materialReflectance(albedo);
     } else
 #endif

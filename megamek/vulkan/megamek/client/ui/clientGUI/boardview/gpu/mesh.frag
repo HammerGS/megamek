@@ -1015,7 +1015,7 @@ void main() {
 #ifdef THIN_LIGHTING
     // Evaluate the leaf finish only on surviving fragments. Its UV footprint was taken before cutout.
     if (branch) {
-        branchSurface(texCoord, du, dv, -orm.b, base.rgb, orm.g);
+        branchSurface(texCoord, du, dv, base.a, -orm.b, base.rgb, orm.g);
         base.rgb = materialReflectance(base.rgb);
     }
 #endif

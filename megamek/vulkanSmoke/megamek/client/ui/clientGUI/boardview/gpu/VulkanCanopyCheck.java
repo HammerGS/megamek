@@ -71,6 +71,8 @@ record VulkanCanopyCheck(VulkanBoardSession view, VulkanBuffer readback) {
         float diameter = new Vector3((box[3] - box[0]) * scale, (box[4] - box[1]) * scale,
               2 * BoardGeometry.level()).len();
         var reference = ByteBuffer.allocate(3 * BYTES);
+        var options = view.board().switches();
+        var alternate = options.with(BoardSwitch.AMBIENT_OCCLUSION, !options.on(BoardSwitch.AMBIENT_OCCLUSION));
         double near = 0;
         int[] sizes = { 320, 64, 38, 21 };
         for (int level = 0; level < sizes.length; level++) {
@@ -85,6 +87,12 @@ record VulkanCanopyCheck(VulkanBoardSession view, VulkanBuffer readback) {
             reference.order(morning.order()).put(0, morning, 0, 3 * BYTES);
             VulkanBoardPreview.save(reference, path.resolve("pine-lod" + level + ".png"), SIZE, SIZE);
             int count = measure(level, reference, frame(AFTERNOON));
+            // Reusing camera depth must admit the same nearest samples, including the impostor's per-texel depth.
+            view.board().switches(alternate);
+            if (!reference.slice(BYTES, 2 * BYTES).equals(frame(MORNING).slice(BYTES, 2 * BYTES))) {
+                throw new AssertionError("Occlusion changed canopy depth or IDs at LOD" + level);
+            }
+            view.board().switches(options);
             if (!reference.equals(frame(MORNING))) {
                 throw new AssertionError("Canopy replay diverged at LOD" + level);
             }
