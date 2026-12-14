@@ -70,6 +70,47 @@ final class GpuRoadMaskAtlas implements Disposable {
      */
     record Cell(int width, int height, int tint, ByteBuffer blocks) { }
 
+    /**
+     * Summed area table over the mask's coverage blocks, built once per distinct mask during scene preparation.
+     * Only an all-zero BC4 block is known to be empty. A constant tint or the three adjacent data channels
+     * have no effect on visibility. A one-block border of zero sums makes rectangle lookups branch free.
+     */
+    static final class Coverage {
+        private final int width, height, stride;
+        private final int[] sums;
+
+        Coverage(Cell cell, int width, int height) {
+            this.width = width;
+            this.height = height;
+            stride = side(width) / 4 + 1;
+            int rows = side(height) / 4;
+            sums = new int[stride * (rows + 1)];
+            for (int y = 0; y < rows; y++) {
+                int covered = 0;
+                for (int x = 0; x < stride - 1; x++) {
+                    if (cell.blocks().getLong((y * (cell.width() / 4) + x) * 8) != 0) { covered++; }
+                    int at = y * stride + x + 1;
+                    sums[at + stride] = sums[at] + covered;
+                }
+            }
+        }
+
+        /** UVs are local to the mask. Include both linear filter taps and its duplicated edge texels. */
+        boolean intersects(float u0, float v0, float u1, float v1, float u2, float v2) {
+            int left = first(u0, u1, u2, width), right = past(u0, u1, u2, width);
+            int top = first(v0, v1, v2, height) * stride, bottom = past(v0, v1, v2, height) * stride;
+            return sums[bottom + right] - sums[top + right] != sums[bottom + left] - sums[top + left];
+        }
+
+        private static int first(float a, float b, float c, int size) {
+            return (int) (Math.clamp(Math.min(a, Math.min(b, c)), 0, 1) * size) / 4;
+        }
+
+        private static int past(float a, float b, float c, int size) {
+            return ((int) Math.ceil(Math.clamp(Math.max(a, Math.max(b, c)), 0, 1) * size) + 1) / 4 + 1;
+        }
+    }
+
     private volatile Pages pages = new Pages();
     /** Masks a chunk being built will draw with, encoded on its worker ({@link #prepare}) until their upload. */
     private final Map<BoardScene.Pixels, Cell> encoded = new WeakHashMap<>();

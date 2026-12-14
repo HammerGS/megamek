@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -56,17 +57,26 @@ final class VulkanRoads {
     void collect(GpuTerrain.Prepared prepared, ForkJoinPool workers) {
         var owners = new ArrayList<>(prepared.roads().keySet());
         owners.sort(Comparator.comparingInt(Coords::getX).thenComparingInt(Coords::getY));
+        // Queue the whole chunk before the first coat needs its coverage. Preserve the original packing order.
+        var sorted = new ArrayList<List<GpuTerrain.RoadPatch>>(owners.size());
         for (Coords owner : owners) {
-            var surface = prepared.surfaces().get(owner);
             var patches = new ArrayList<>(prepared.roads().get(owner));
             patches.sort(Comparator.comparingDouble(p -> p.patch().lift()));
+            sorted.add(patches);
             for (var p : patches) {
+                cells.computeIfAbsent(p.mask().pixels(), pixels -> new Cell(pixels, workers));
+            }
+        }
+        for (int i = 0; i < owners.size(); i++) {
+            Coords owner = owners.get(i);
+            var surface = prepared.surfaces().get(owner);
+            for (var p : sorted.get(i)) {
                 String texture = p.patch().texture();
                 String road = GpuRoads.material(p.source(), p.flat(), texture);
                 String material = road == null ? "terrain/surfaces/" + texture : "roads/" + road;
                 float coverage = road == null ? assets.sculptCoverage(texture) : assets.roadCoverage(material);
                 var mask = new GpuRoads.Mask(LOCAL, p.mask());
-                var cell = cells.computeIfAbsent(p.mask().pixels(), pixels -> new Cell(pixels, workers));
+                var cell = cells.get(p.mask().pixels());
                 // Prepared triangles already carry the lift. A slab side can append four vertices per request.
                 GpuRoads.write(() -> {
                     if (mesh.getNumVertices() + 4 > 65536) { save(owner, material, p, cell); }
@@ -95,34 +105,49 @@ final class VulkanRoads {
         // Only equal corners of this coat share a vertex. Adjacent coats can have different masks.
         compact.clear();
         welded.clear();
-        for (int i = 0; i < indices.length; i++) {
-            indices[i] = (short) welded.add(scratch, Short.toUnsignedInt(indices[i]) * stride);
+        var coverage = cell.task.join().coverage();
+        int kept = 0;
+        for (int i = 0; i < indices.length; i += 3) {
+            int a = Short.toUnsignedInt(indices[i]) * stride;
+            int b = Short.toUnsignedInt(indices[i + 1]) * stride;
+            int c = Short.toUnsignedInt(indices[i + 2]) * stride;
+            if (!coverage.intersects(scratch[a + 8], scratch[a + 9], scratch[b + 8], scratch[b + 9],
+                  scratch[c + 8], scratch[c + 9])) { continue; }
+            indices[kept++] = (short) welded.add(scratch, a);
+            indices[kept++] = (short) welded.add(scratch, b);
+            indices[kept++] = (short) welded.add(scratch, c);
         }
+        if (kept != indices.length) { indices = Arrays.copyOf(indices, kept); }
         int metadata = GpuRoads.finish(patch.patch()) + 8;
         if ("roads/dirt".equals(material)) { metadata |= 16; }
         coats.add(new Coat(owner, material, metadata, cell, compact.toArray(), indices));
     }
 
+    private record Encoded(GpuRoadMaskAtlas.Cell mask, GpuRoadMaskAtlas.Coverage coverage) { }
+
     /** Compress each unique mask once while later terrain sections are preparing. */
     private static final class Cell {
         final int width, height;
-        final ForkJoinTask<GpuRoadMaskAtlas.Cell> task;
+        final ForkJoinTask<Encoded> task;
         int x, y, layer;
 
         Cell(BoardScene.Pixels pixels, ForkJoinPool workers) {
             width = pixels.width();
             height = pixels.height();
-            task = workers.submit(() -> GpuRoadMaskAtlas.encode(pixels));
+            task = workers.submit(() -> {
+                var mask = GpuRoadMaskAtlas.encode(pixels);
+                return new Encoded(mask, new GpuRoadMaskAtlas.Coverage(mask, width, height));
+            });
         }
 
         // One exact 24-bit tint (0xRRGGBB) or the negative stride to the three wear channels, in texels.
         float region() {
-            var mask = task.join();
+            var mask = task.join().mask();
             return mask.tint() >= 0 ? mask.tint() : -((mask.width() / 2 << 12) | mask.height() / 2);
         }
 
         void write(ByteBuffer out, int pageWidth, int pageHeight) {
-            var mask = task.join();
+            var mask = task.join().mask();
             int bytes = mask.width() / 4 * 8;
             int at = ((layer * pageHeight + y - 1) / 4 * (pageWidth / 4) + (x - 1) / 4) * 8;
             for (int row = 0; row < mask.height() / 4; row++) {
@@ -135,10 +160,10 @@ final class VulkanRoads {
     Atlas pack(Sink sink) {
         if (coats.isEmpty()) { return null; }
         var ordered = new ArrayList<>(cells.values());
-        ordered.sort(Comparator.comparingInt((Cell c) -> c.task.join().height()).reversed());
+        ordered.sort(Comparator.comparingInt((Cell c) -> c.task.join().mask().height()).reversed());
         int x = 0, y = 0, bottom = 0, width = 0, height = 0, layer = 0;
         for (Cell cell : ordered) {
-            var mask = cell.task.join();
+            var mask = cell.task.join().mask();
             int w = mask.width(), h = mask.height();
             if (w > PAGE || h > PAGE) { throw new IllegalArgumentException("Road mask exceeds atlas page"); }
             if (x + w > PAGE) { x = 0; y = bottom; }

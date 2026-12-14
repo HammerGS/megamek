@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -23,6 +24,28 @@ import megamek.common.board.Coords;
 import org.junit.jupiter.api.Test;
 
 class GpuRoadMasksTest {
+    @Test
+    void roadCullingPreservesFilteredCoverageIncludingTheLastPaddedBlock() {
+        for (int size = 17; size <= 20; size++) {
+            var image = new BufferedImage(size, 13, BufferedImage.TYPE_INT_ARGB);
+            image.setRGB(3, 3, 0xff000000);
+            image.setRGB(size - 1, 12, 0xff000000);
+            for (boolean variable : new boolean[] { false, true }) {
+                if (variable) { image.setRGB(9, 9, 0x00ffffff); }
+                var cell = GpuRoadMaskAtlas.encode(new BoardScene.Pixels(image));
+                assertEquals(variable, cell.tint() < 0);
+                var bounds = new GpuRoadMaskAtlas.Coverage(cell, size, 13);
+                // The first visible texel lies just across a block boundary from this footprint.
+                float u = 2.75f / size, v = 2.75f / 13;
+                assertTrue(bounds.intersects(0, 0, u, 0, u, v));
+                assertTrue(bounds.intersects(-1, -1, 2, -1, 2, 2));
+                assertTrue(bounds.intersects(1, 1, 2, 1, 1, 2));
+                assertFalse(bounds.intersects(.5f, .65f, .6f, .65f, .6f, .72f));
+                assertFalse(bounds.intersects(-2, 0, -1, 0, -1, 1));
+            }
+        }
+    }
+
     @Test
     void distantRoadMasksKeepTheirWorldBoundsAndCoverage() {
         int reduced = 0;
