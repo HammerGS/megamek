@@ -74,11 +74,15 @@ FieldFloor fieldFloor(vec2 worldXY, vec2 dx, vec2 dy, float pixelSize, float vie
     // Across the screen the view's tilt does not foreshorten the ground. Use the plants' own fade there.
     float thinned = 1.0 - cropPlants(CROP_HEX_METRES / max(length(dx), 1e-4));
     float canopy = thinned * smoothstep(1.6 - soft, 2.8 + soft, headland) * cover / max(fringe, .0001) * .95;
+    vec2 slope = direction * sin(row * 6.2831853) * .3 * visible * cover * tilled;
     if (canopy > 0.0) {
         float tilt = sqrt(max(0.0, 1.0 - viewZ * viewZ));
-        earth = mix(earth, cropCanopy((code & 1) == 1, broad, tilt), canopy);
+        bool maize = (code & 1) == 1;
+        earth = mix(earth, cropCanopy(maize, broad, tilt), canopy);
+        // As the stalks thin out, carry their gust through the canopy highlights. The soil and headlands stay still.
+        float bend = maize ? .055 : .16;
+        slope += u_wind.xy * (bend * amount * canopy * canopyWind(worldXY, pixelSize));
     }
-    vec2 slope = direction * sin(row * 6.2831853) * .3 * visible * cover * tilled;
     float cavity = 1.0 - cover * tilled * (1.0 - ridge) * .30 * visible;
     return FieldFloor(earth, amount, slope, cavity);
 }

@@ -27,11 +27,17 @@ vec2 treeLean(vec2 metres, vec2 prevailing, float phase, vec2 wind) {
 #ifdef MEADOW_SURFACE
 // The same front tips the unresolved blades and the grass mesh. Fade before the short
 // wave (about nine metres between crests) is too narrow for two samples per cycle.
+float canopyWind(vec2 metres, float pixelMetres) {
+    float strength = u_wind.z * (1.0 - smoothstep(1.5, 4.0, pixelMetres));
+    if (strength <= 0.0) { return 0.0; }
+    return strength * windWave(metres, u_prevailingDirection, u_vegetationPhase);
+}
+
 vec3 meadowNormal(vec3 normal, vec2 metres, float pixelMetres, float grass) {
-    float amount = grass * u_wind.z * (1.0 - smoothstep(1.5, 4.0, pixelMetres));
-    if (amount <= 0.0) { return normal; }
-    float wave = windWave(metres, u_prevailingDirection, u_vegetationPhase);
-    return normalize(normal + vec3(u_wind.xy * (.12 * amount * wave), 0.0));
+    if (grass <= 0.0) { return normal; }
+    float wave = canopyWind(metres, pixelMetres);
+    if (wave == 0.0) { return normal; }
+    return normalize(normal + vec3(u_wind.xy * (.12 * grass * wave), 0.0));
 }
 #elif !defined(INSTANCE_SWAY)
 float vegetationGust(vec2 root) {

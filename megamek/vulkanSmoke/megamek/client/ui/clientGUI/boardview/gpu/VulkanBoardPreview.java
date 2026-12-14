@@ -464,8 +464,9 @@ public final class VulkanBoardPreview {
         camera.setTactical(true, scene);
         var off = render(board, view.target(), view.commands(), readback, 0);
         camera.setTactical(false, scene);
-        int n = 0, red = 0, green = 0;
+        int n = 0, red = 0, green = 0, plants = 0;
         int span = (int) (.14f * width);
+        int[] canopy = new int[(2 * span + 1) * (2 * span + 1)];
         for (int y = HEIGHT / 2 - span; y <= HEIGHT / 2 + span; y++) {
             for (int x = WIDTH / 2 - span; x <= WIDTH / 2 + span; x++) {
                 int p = (y * WIDTH + x) * 4;
@@ -476,11 +477,58 @@ public final class VulkanBoardPreview {
                 n++;
                 red += on.get(p) & 255;
                 green += on.get(p + 1) & 255;
+                // Exclude grassy headlands. At this zoom the canopy reaches full strength 4.1 m into a parcel.
+                var point = VulkanCamera.ray(camera, x, y, WIDTH, HEIGHT).origin.scl(1 / BoardRelief.metres(1));
+                if (plantedInterior(point.x, point.y)) { canopy[plants++] = p; }
             }
         }
         if (n == 0) { throw new AssertionError("No distant crop samples at " + at); }
         System.out.printf("Distant crop %s at %.0f pixels/hex, %d ground pixels, mean RG %d/%d%n",
               at, width, n, red / n, green / n);
+        if (plants == 0) { throw new AssertionError("Choose a field away from the headland at " + at); }
+        fieldWind(view, readback, at, on, Arrays.copyOf(canopy, plants));
+    }
+
+    private static boolean plantedInterior(float x, float y) {
+        // Parcels are convex. If all four corners belong to one, the whole square is planted.
+        long parcel = BoardFields.parcel(x - 4.2f, y - 4.2f);
+        return parcel == BoardFields.parcel(x + 4.2f, y - 4.2f)
+              && parcel == BoardFields.parcel(x - 4.2f, y + 4.2f)
+              && parcel == BoardFields.parcel(x + 4.2f, y + 4.2f);
+    }
+
+    /** Only the canopy lighting can move. Hold water, sun and the clear sky fixed through both wind phases. */
+    private static void fieldWind(VulkanBoardSession view, VulkanBuffer readback, Coords at, ByteBuffer ground,
+          int[] canopy) {
+        var board = view.board();
+        var original = board.backdrop();
+        int bytes = WIDTH * HEIGHT * 4;
+        try {
+            for (float wind : new float[] { 0, .8f }) {
+                board.atmosphere(new BoardAtmosphere.Settings(10, 0, 0, 3, 0, 0,
+                      new BoardAtmosphere.Effects(0, 0, 0, 0, 0, wind, 60)));
+                int changed = 0;
+                for (int phase = 0; phase < 2; phase++) {
+                    var image = render(board, view.target(), view.commands(), readback, 1 + phase, 0);
+                    for (int p : canopy) {
+                        if (image.getInt(p + bytes) != ground.getInt(p + bytes)
+                              || image.getInt(p + 2 * bytes) != ground.getInt(p + 2 * bytes)) {
+                            throw new AssertionError("Wind changed field ownership or depth at " + at);
+                        }
+                        if (phase == 0) { ground.putInt(p, image.getInt(p)); }
+                        else if (ground.getInt(p) != image.getInt(p)) { changed++; }
+                    }
+                }
+                if (wind == 0 && changed != 0) { throw new AssertionError("Distant crops moved in calm air at " + at); }
+                if (wind > 0) {
+                    if (changed * 4 < canopy.length) { throw new AssertionError("Static distant crops at " + at); }
+                    System.out.printf("Verified distant crops at %s, %d/%d pixels moved only in wind with stable depth and IDs%n",
+                          at, changed, canopy.length);
+                }
+            }
+        } finally {
+            board.atmosphere(original);
+        }
     }
 
     /** Match the GL close-up at zoom .06. Tactical removes dressing without changing the top-down projection. */
