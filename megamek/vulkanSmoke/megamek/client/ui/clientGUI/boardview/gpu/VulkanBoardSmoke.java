@@ -23,12 +23,13 @@ public final class VulkanBoardSmoke {
     public static void main(String[] args) throws IOException {
         try (var gpu = VulkanDevice.open(args.length > 0 ? args[0] : "");
               // Each fixture uses three descriptor sets, freed with the pass.
-              var pass = new VulkanInstancePass(gpu.handle(), VK_NULL_HANDLE, 12,
+              var pass = new VulkanInstancePass(gpu.handle(), VK_NULL_HANDLE, 15,
                     shader("compact"), shader("cull"))) {
             System.out.println("Vulkan " + gpu.name() + ", portability subset " + gpu.portability());
             verify(gpu.name(), data -> run(gpu, pass, data, 0, 0, 0, false));
             verifyMasks(gpu, pass);
             verifyGroups(gpu, pass);
+            verifySingles(gpu, pass);
         }
         if (Boolean.getBoolean("compareOpenGl")) { OpenGlInstanceCheck.run(); }
     }
@@ -107,8 +108,47 @@ public final class VulkanBoardSmoke {
         System.out.println("Vulkan matched per-group detail levels, transitions and placement order");
     }
 
+    /** Compare packed draws to the scan, including a partial work group and the first long job after it. */
+    private static void verifySingles(VulkanDevice gpu, VulkanInstancePass pass) {
+        int singles = 65, draws = singles + 1, records = singles + 67;
+        int one = Float.floatToIntBits(1), two = Float.floatToIntBits(2);
+        int[] source = new int[records * INSTANCE_FLOATS];
+        int[] commands = new int[(draws + 2) * InstancePass.COMMAND_WORDS];
+        Arrays.fill(commands, -1); // Detect misplaced count writes at either end of the command slice.
+        int[][] data = {
+              source, new int[draws * InstancePass.JOB_WORDS], new int[2 * draws * InstancePass.PART_WORDS],
+              { 0, two, 0, one, one, two, two, 0, two, one, one, 0 },
+              new int[source.length], new int[2 * source.length], commands, commands.clone()
+        };
+        for (int i = 0; i < records; i++) {
+            place(source, i, i % 9 == 0 ? 20 : 0, -12, i % 3 == 0 ? -1 : 1, 1, false, i % 7 == 0);
+            source[i * INSTANCE_FLOATS + 15] = Float.floatToIntBits(i & 1);
+        }
+        for (int i = 0; i < draws; i++) {
+            int length = i == singles ? records - singles : i == 11 ? 0 : 1;
+            InstancePass.writeJob(data[JOBS], i, i, i, length, i == singles - 1 ? 1 : i % 5);
+            InstancePass.writePart(data[PARTS], i, i, 1, 0, i);
+            InstancePass.writePart(data[PARTS], draws + i, i, 1, 0, records + i);
+        }
+        run(gpu, pass, data, 1, 2, 3, false, singles);
+        int diff = Arrays.mismatch(data[VISIBLE], 0, source.length, data[VISIBLE], source.length, 2 * source.length);
+        if (diff >= 0) { throw new AssertionError("Packed placement differs at word " + diff); }
+        int stride = InstancePass.COMMAND_WORDS;
+        if (!Arrays.equals(commands, data[GROUP_B]) || commands[1] != -1 || commands[(draws + 1) * stride + 1] != -1
+              || commands[12 * stride + 1] != 0 || commands[singles * stride + 1] != 1
+              || commands[draws * stride + 1] <= 1) {
+            throw new AssertionError("Packed command counts or offsets differ");
+        }
+        System.out.println("Vulkan matched single-instance commands, masks, wind and the following multi-instance scan");
+    }
+
     private static void run(VulkanDevice gpu, VulkanInstancePass pass, int[][] data,
           int currentMask, int previousMask, float began, boolean groups) {
+        run(gpu, pass, data, currentMask, previousMask, began, groups, 0);
+    }
+
+    private static void run(VulkanDevice gpu, VulkanInstancePass pass, int[][] data,
+          int currentMask, int previousMask, float began, boolean groups, int singles) {
         int alignment = Math.max(16, Math.toIntExact(gpu.storageAlignment()));
         int[] offsets = new int[data.length];
         int size = 0;
@@ -133,7 +173,13 @@ public final class VulkanBoardSmoke {
             int firstCount = data[GROUP_A].length / InstancePass.COMMAND_WORDS;
             pass.compact(cmd, compact, data[JOBS].length / InstancePass.JOB_WORDS);
             int secondCount = data[GROUP_B].length / InstancePass.COMMAND_WORDS;
-            if (groups) {
+            if (singles > 0) {
+                float[] wind = { .25f, .4f, .2f, .1f, .3f };
+                int draws = firstCount - 2;
+                pass.cull(cmd, first, PLANES, MIN_RADIUS, 0, draws, currentMask, previousMask, began, 1, wind, 1, 0);
+                pass.cull(cmd, second, PLANES, MIN_RADIUS, draws, draws, currentMask, previousMask, began, 1, wind, 1,
+                      singles);
+            } else if (groups) {
                 pass.cullGroups(cmd, first, PLANES, MIN_RADIUS, 0, firstCount, 1);
                 pass.cullGroups(cmd, second, PLANES, MIN_RADIUS, firstCount, secondCount, 1);
             } else {

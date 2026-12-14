@@ -37,7 +37,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     private final Layout layout;
     private final int count, boundVectors, indexCount;
     private final int[] firstInstances, offsets;
-    private final int writableRuns;
+    private final int writableRuns, singles;
     private ByteBuffer scratch;
     private FloatBuffer updates;
 
@@ -177,7 +177,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         // Empty static scenes can still draw independent dynamic batches and a background.
         if (count == 0) {
             if (layout.size != 0) { throw new IllegalArgumentException("Unused geometry in empty batch"); }
-            writableRuns = 0;
+            writableRuns = singles = 0;
             arena = null;
             return;
         }
@@ -202,6 +202,10 @@ public final class VulkanIndexedBatch implements AutoCloseable {
                     indirect[edge + 3] = instance;
                 }
             }
+            // A job with one live instance can grow. Only pack draws with at most one reserved record.
+            int prefix = 0;
+            while (prefix < writableRuns && runLimit(prefix) - firstInstances[prefix] <= 1) { prefix++; }
+            singles = prefix;
             descriptor = bindings(layout.commands, count, instances.length, jobs.length, bounds.length);
             if (wire != null && wire.draws() > 0) {
                 wireDescriptor = bindings(layout.edges, wire.draws(), instances.length, jobs.length, bounds.length);
@@ -301,6 +305,11 @@ public final class VulkanIndexedBatch implements AutoCloseable {
               VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
     }
 
+    // Alternative meshes follow the writable jobs and reuse their records.
+    private int runLimit(int draw) {
+        return firstInstances[draw + 1 == writableRuns ? count : draw + 1];
+    }
+
     /**
      * Update one disjoint draw once per pass. Offset and the new total count are in instances.
      * Unwritten instances retain their previous values. A growing run must include its entire new tail.
@@ -308,7 +317,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     public void patchRun(VkCommandBuffer cmd, int draw, int offset, int instances, float[] records, int floats) {
         Objects.checkIndex(draw, writableRuns);
         int first = firstInstances[draw];
-        int limit = draw + 1 == writableRuns ? firstInstances[count] : firstInstances[draw + 1];
+        int limit = runLimit(draw);
         Objects.checkFromIndexSize(first, instances, limit);
         Objects.checkFromIndexSize(0, floats, records.length);
         Objects.checkFromIndexSize(offset, floats / InstancePass.INSTANCE_FLOATS, instances);
@@ -368,7 +377,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     /** Cull only the first draws. Command counts are written relative to the start of the bound stream. */
     public void cullPrefix(VkCommandBuffer cmd, float[] planes, float radius, int draws, int currentMask) {
         Objects.checkFromIndexSize(0, draws, count);
-        visibility.cull(cmd, descriptor, planes, radius, 0, draws, currentMask, 0, 0);
+        cull(cmd, descriptor, planes, radius, 0, draws, currentMask, 0, 0, -1, null);
     }
 
     /** Use a zero previous mask when settled. During a dissolve, began uses the same clock as the mesh pass. */
@@ -379,20 +388,20 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     /** Supply phase and four wind coefficients for visible instances with a sway tag. Null keeps the rest pose. */
     public void cull(VkCommandBuffer cmd, float[] planes, float radius, int currentMask, int previousMask, float began,
           float[] wind) {
-        visibility.cull(cmd, descriptor, planes, radius, 0, count, currentMask, previousMask, began, wind);
+        cull(cmd, descriptor, planes, radius, 0, count, currentMask, previousMask, began, -1, wind);
     }
 
     /** Compact one interval in place. Camera and light lists can coexist without a second arena. */
     public void cullRange(VkCommandBuffer cmd, float[] planes, int first, int draws, int currentMask,
           int previousMask, float began, float[] wind) {
         Objects.checkFromIndexSize(first, draws, count);
-        visibility.cull(cmd, descriptor, planes, 0, first, draws, currentMask, previousMask, began, -1, wind, first);
+        cull(cmd, descriptor, planes, 0, first, draws, currentMask, previousMask, began, -1, wind);
     }
 
     public void cullWireframe(VkCommandBuffer cmd, float[] planes, int mask) {
         if (wire != null && wire.draws() == 0) { return; }
         if (wireDescriptor == 0) { throw new IllegalStateException("No wireframe stream"); }
-        visibility.cull(cmd, wireDescriptor, planes, 0, 0, wire.draws(), mask, 0, 0);
+        cull(cmd, wireDescriptor, planes, 0, 0, wire.draws(), mask, 0, 0, -1, null);
     }
 
     /** Select levels independently within a draw using the table uploaded by updateBounds. */
@@ -410,8 +419,14 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         Objects.checkFromIndexSize(0, draws, count);
         Objects.checkIndex(firstLevel, boundVectors);
         if (wireframe && wireDescriptor == 0) { throw new IllegalStateException("No wireframe stream"); }
-        visibility.cullGroups(cmd, wireframe ? wireDescriptor : descriptor, planes, 0, 0,
-              wireframe ? wire.draws() : draws, firstLevel, wind);
+        cull(cmd, wireframe ? wireDescriptor : descriptor, planes, 0, 0,
+              wireframe ? wire.draws() : draws, -1, 0, 0, firstLevel, wind);
+    }
+
+    private void cull(VkCommandBuffer cmd, long set, float[] planes, float radius, int first, int draws,
+          int current, int previous, float began, int levelBase, float[] wind) {
+        int prefix = Math.clamp(singles - first, 0, draws);
+        visibility.cull(cmd, set, planes, radius, first, draws, current, previous, began, levelBase, wind, first, prefix);
     }
 
     /** Each page reads the existing vertex data with the original index stream as a uint attribute. */

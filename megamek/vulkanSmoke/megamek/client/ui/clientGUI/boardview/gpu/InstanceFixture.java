@@ -101,7 +101,7 @@ final class InstanceFixture {
         };
     }
 
-    private static void place(int[] source, int id, float x, float y, float scale, float height, boolean turn,
+    static void place(int[] source, int id, float x, float y, float scale, float height, boolean turn,
           boolean sway) {
         int at = id * INSTANCE_FLOATS;
         source[at] = bits(x);

@@ -131,7 +131,7 @@ public final class VulkanInstancePass implements AutoCloseable {
     /** An optional wind field supplies phase and four coefficients. Null keeps the source poses. */
     public void cull(VkCommandBuffer cmd, long set, float[] planes, float minRadius, int firstPart, int count,
           int currentMask, int previousMask, float began, float[] wind) {
-        cull(cmd, set, planes, minRadius, firstPart, count, currentMask, previousMask, began, -1, wind, 0);
+        cull(cmd, set, planes, minRadius, firstPart, count, currentMask, previousMask, began, -1, wind, 0, 0);
     }
 
     /**
@@ -146,11 +146,16 @@ public final class VulkanInstancePass implements AutoCloseable {
     public void cullGroups(VkCommandBuffer cmd, long set, float[] planes, float minRadius, int firstPart, int count,
           int firstLevel, float[] wind) {
         if (firstLevel < 0) { throw new IllegalArgumentException("Missing level table"); }
-        cull(cmd, set, planes, minRadius, firstPart, count, -1, 0, 0, firstLevel, wind, 0);
+        cull(cmd, set, planes, minRadius, firstPart, count, -1, 0, 0, firstLevel, wind, 0, 0);
     }
 
-    void cull(VkCommandBuffer cmd, long set, float[] planes, float minRadius, int firstPart, int count,
-          int currentMask, int previousMask, float began, int firstLevel, float[] wind, int firstCommand) {
+    /**
+     * Dispatch a part range into a command slice. Each of the first singles parts must always point to
+     * exactly one job with capacity at most one, including after any in-place instance updates.
+     */
+    public void cull(VkCommandBuffer cmd, long set, float[] planes, float minRadius, int firstPart, int count,
+          int currentMask, int previousMask, float began, int firstLevel, float[] wind, int firstCommand, int singles) {
+        if (singles < 0 || singles > count) { throw new IllegalArgumentException("Invalid single-instance prefix"); }
         if (count == 0) { return; }
         try (var stack = MemoryStack.stackPush()) {
             var parameters = stack.malloc(InstancePass.CULL_BYTES);
@@ -159,8 +164,8 @@ public final class VulkanInstancePass implements AutoCloseable {
                   .putFloat(minRadius).putInt(firstPart).putInt(count)
                   .putInt(currentMask).putInt(previousMask).putFloat(began).putInt(firstLevel);
             for (int i = 0; i < InstancePass.WIND_FLOATS; i++) { parameters.putFloat(wind == null ? 0 : wind[i]); }
-            parameters.putInt(firstCommand);
-            dispatch(cmd, set, cull, parameters.flip(), count);
+            parameters.putInt(firstCommand).putInt(singles);
+            dispatch(cmd, set, cull, parameters.flip(), count - singles + Math.ceilDiv(singles, 64));
         }
     }
 
