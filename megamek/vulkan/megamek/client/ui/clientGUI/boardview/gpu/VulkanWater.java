@@ -59,6 +59,8 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
     private static final int STRIDE = 16;
     private static final int CUT = -1, SURFACE = 0, FALL = 1;
     private final boolean molten;
+    private final GpuLavaMotion motion;
+    private int pool;
     private final List<GpuWaterShader.Field.Prepared> fields = new ArrayList<>();
     private final List<Patch> patches = new ArrayList<>();
     private final List<Patch> curtains = new ArrayList<>();
@@ -81,6 +83,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
 
     VulkanWater(boolean molten, boolean editing) {
         this.molten = molten;
+        motion = molten ? new GpuLavaMotion() : null;
         atlasHash = editing ? sha256() : null;
     }
 
@@ -177,7 +180,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
     VulkanMagma magma(Sink sink, GpuAssets assets, boolean crust) {
         var atlas = patches.isEmpty() ? null : join(fields);
         if (atlas != null) { emit(sink, null); }
-        return VulkanMagma.prepare(assets, atlas, crust);
+        return VulkanMagma.prepare(assets, atlas, crust, motion);
     }
 
     private static GpuWaterShader.Field.Prepared join(List<GpuWaterShader.Field.Prepared> sources) {
@@ -231,6 +234,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
         var cuts = surface.cutFaces;
         palette = molten ? 0 : GpuWaterShader.palette(tile.liquid());
         top = BoardGeometry.waterZ(tile);
+        if (molten) { pool = motion.register(tile.coords()); }
         if (!faces.isEmpty() || !cuts.isEmpty()) {
             int[] order = new int[3 * (faces.size() + cuts.size())];
             vertices = new float[STRIDE * (normals.size() + 3 * cuts.size())];
@@ -281,6 +285,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
                     // fillet into the pool far enough to hide its edge in a moving trough.
                     sheet[i + 13] = sheet[i + 2] < top - .5f * BoardGeometry.level() ? -1 : 1;
                     sheet[i + 14] = 0;
+                    sheet[i + 15] = pool;
                 }
             }
             (molten ? patches : curtains).add(new Patch(tile.coords(), sheet, order));
@@ -309,6 +314,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
         if (molten) {
             vertices[i + 8] = 1; // Board cuts have no pool wall.
             vertices[i + 12] = mode;
+            vertices[i + 15] = pool;
             if (mode == CUT && p.z < top - .001f) { vertices[i + 13] = -1; }
             return next++;
         }

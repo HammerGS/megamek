@@ -290,9 +290,8 @@ final class GpuGeysers implements Disposable {
                 float birth = (cycle - offset) * hop;
                 angle = channel + cycle * 2.399963f;
                 float along = phase(id * .618034f + .23f * noise(angle + 3) + source.phase());
-                float rim = GpuWaterfall.Landing.sample(source.landings(), along, birth, impact);
-                if (rim <= 0) { continue; }
-                strength = BoardRelief.smooth(rim / .80f);
+                strength = GpuWaterfall.Landing.sample(source.landings(), along, birth, impact);
+                if (strength <= 0) { continue; }
                 t = seconds - birth;
                 vz = .5f * g * hop * (.25f + .75f * strength);
                 launch = g * rise * (.24f + (sheet ? .58f : .68f) * strength);
@@ -336,9 +335,8 @@ final class GpuGeysers implements Disposable {
             float cycle = (float) Math.floor(seconds / period + offset);
             float birth = (cycle - offset) * period;
             seed += cycle * 2.399963f;
-            float rim = GpuWaterfall.Landing.sample(source.landings(), noise(seed + 2), birth, impact);
-            if (rim <= 0) { continue; }
-            float strength = BoardRelief.smooth(rim / .80f);
+            float strength = GpuWaterfall.Landing.sample(source.landings(), noise(seed + 2), birth, impact);
+            if (strength <= 0) { continue; }
             var face = banks.get((int) (noise(seed + 4) * banks.size()));
             width.set(face.b()).sub(face.a());
             length.set(face.c()).sub(face.a());

@@ -583,6 +583,16 @@ public final class VulkanMaterials implements AutoCloseable {
         current.board.mapped().putFloat(WAVE_OFFSET * Float.BYTES, wavePixels);
     }
 
+    /** The molten pass uses the overlay binding for local pressure, on the retired frame only. */
+    public void moltenContacts(float[] pulses, int count) {
+        var buffer = VulkanBuffer.fit(gpu, current.params, count * Float.BYTES, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+        if (buffer != current.params) {
+            current.params = buffer;
+            current.write(current.image);
+        }
+        buffer.mapped().asFloatBuffer().put(pulses, 0, count);
+    }
+
     /** Share the mesh albedo and finish slots with water. Each command slot keeps its own descriptors. */
     public void waterReflection(VulkanTarget scene, float[] projection, float top) {
         if (scene != current.reflection) {

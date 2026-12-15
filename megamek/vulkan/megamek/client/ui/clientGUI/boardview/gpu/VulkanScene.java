@@ -1876,6 +1876,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                     volcanic.heat().add(p.x, p.y, p.z + BoardRelief.metres(1.5f), source.size() * .72f,
                           BoardRelief.metres(5.5f));
                 }
+                volcanic.motion().install(scene, scenery.geysers());
                 // Narrow plumes join the upper and lower pools at each falling stream.
                 for (var vent : scenery.geysers()) {
                     if (!vent.magma() || !vent.falling()) { continue; }

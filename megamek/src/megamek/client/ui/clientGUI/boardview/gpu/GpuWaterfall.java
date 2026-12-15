@@ -141,6 +141,16 @@ final class GpuWaterfall {
                   BoardRelief.lerp(delay, other.delay, t), BoardRelief.lerp(thickness, other.thickness, t));
         }
 
+        static Landing at(Landing[] edge, float fraction) {
+            float column = fraction * (edge.length - 1);
+            int index = Math.min((int) column, edge.length - 2);
+            return edge[index].lerp(edge[index + 1], column - index);
+        }
+
+        float load(float seconds) {
+            return lavaLoad(across, delay - seconds, thickness);
+        }
+
         /** Interpolate the same attributes as the last row of triangles, before the pool hides the split. */
         static float sample(Landing[] edge, float fraction, float seconds, Vector3 origin) {
             float column = fraction * (edge.length - 1);
@@ -148,9 +158,13 @@ final class GpuWaterfall {
             float t = column - index;
             Landing a = edge[index], b = edge[index + 1];
             origin.set(a.point).lerp(b.point, t);
-            return lavaRim(BoardRelief.lerp(a.across, b.across, t), BoardRelief.lerp(a.delay, b.delay, t) - seconds,
+            return lavaLoad(BoardRelief.lerp(a.across, b.across, t), BoardRelief.lerp(a.delay, b.delay, t) - seconds,
                   BoardRelief.lerp(a.thickness, b.thickness, t));
         }
+    }
+
+    private static float lavaLoad(float across, float time, float thickness) {
+        return BoardRelief.smooth(lavaRim(across, time, thickness) / .80f);
     }
 
     /** Signed thickness inside the moving rim in magmaFall. The fine texture tears only affect its skin. */
@@ -268,9 +282,7 @@ final class GpuWaterfall {
         float end() { return streams.getFirst().freeB ? 1 - margin : 1; }
 
         Landing at(float s) {
-            float column = s * (landings.length - 1);
-            int i = Math.min((int) column, landings.length - 2);
-            return landings[i].lerp(landings[i + 1], column - i);
+            return Landing.at(landings, s);
         }
 
         void draw(MeshPartBuilder mesh, BoardSurface surface, BoardSurface.Side drop, GpuWaterShader.Pools pools) {

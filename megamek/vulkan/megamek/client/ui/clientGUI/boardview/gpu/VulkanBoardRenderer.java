@@ -99,6 +99,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private boolean tacticalShadow;
     private final int firstRoad, afterRoad;
     private boolean eid;
+    private final GpuLavaMotion melt;
     private final int meshDraws, firstMagma, firstIce, opaqueDraws, waterDraws, paintDraws, totalDraws;
     private final BoundingBox waterBox;
     private final VulkanWaterReflection mirror;
@@ -226,6 +227,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         this.impostors = impostors;
         meshDraws = revision.meshDraws();
         this.magma = magma;
+        melt = magma == null ? null : revision.magma().motion();
         this.shimmer = shimmer;
         heatBounds = shimmer == null ? null : revision.magma().heat().bounds;
         this.ice = ice;
@@ -698,6 +700,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
                   null, 0, 0, 1, normalMaps, false, specularAA, softShadows);
             magma.materials().transport(cmd, flowTime);
             magma.materials().displacement(wavePixels);
+            if (wavePixels > 0) {
+                melt.update(flowTime);
+                magma.materials().moltenContacts(melt.pulses.items, melt.pulses.size);
+            }
         }
         VulkanInstancePass.beforeDraw(cmd);
         if (timings != null) { timings.mark(cmd); }
