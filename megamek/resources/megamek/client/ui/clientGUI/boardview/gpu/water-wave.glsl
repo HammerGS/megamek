@@ -29,12 +29,17 @@ float waterOffshore(vec2 world) {
 
 // WATER_CURRENT
 
-// How much of the wind's waves the water carries for its current (field BA, hex widths per second): all of them on
-// still water. Running water in calm or light air shows only its own current-borne ripples, so a river never seems to
-// run backwards under a gentle opposing wind; a strong wind roughens it too, most of the way in a gale.
-float waterWindShare(vec4 field) {
-    float flowing = waterFlowShare(waterSurfaceCurrent(field));
-    return mix(1.0, .85 * smoothstep(.25, .85, u_waterWind.z), flowing);
+// A river carries its own small ripples, even in a shallow film. Use the routed
+// velocity before bottom drag to distinguish this from a still lake. Waves travelling
+// against the current steepen and break into short chop instead of driving a long swell.
+vec3 waterWindShare(vec4 field) {
+    vec2 current = waterSigned(field.ba);
+    float speed = length(current);
+    float flowing = smoothstep(.004, .075, speed);
+    float along = dot(current, u_waterWind.xy) / max(speed, .004);
+    float following = smoothstep(-.65, .95, along);
+    vec3 bands = mix(vec3(.025, .17, 1.0), vec3(.78, .78, .80), following);
+    return mix(vec3(1.0), bands * smoothstep(.13, .85, u_waterWind.z), flowing);
 }
 
 // Swell, chop and ripple shares, each 0..1.

@@ -141,6 +141,44 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
             throw new AssertionError("River wake downstream/upstream " + behind + "/" + ahead);
         }
         System.out.printf("Verified wake 15-20 m downstream, %d changed pixels, %d upstream%n", behind, ahead);
+
+        // A straight, unobstructed stretch clear of the standing waves and eddies.
+        camera.center(BoardGeometry.center(new Coords(10, 4), 0));
+        checkDrift(0);
+        checkDrift(1);
+    }
+
+    /** A texture feature should match the next frame better downstream than upstream, even in a headwind. */
+    private void checkDrift(float strength) {
+        var board = view.board();
+        board.atmosphere(wind(strength, 270));
+        VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 4);
+        // Allow the wind spectrum to settle. The nominal 3 m/s current travels half a metre per sample.
+        int drift = Math.round(.5f * WIDTH / CHANNEL_METRES) * Integer.BYTES;
+        var previous = ByteBuffer.allocate(BYTES);
+        long downstream = 0;
+        long upstream = 0;
+        for (int frame = 0; frame <= 12; frame++) {
+            float time = 4 + GpuOcean.TRANSITION_SECONDS + frame / 6f;
+            var pixels = VulkanBoardPreview.render(board, view.target(), view.commands(), readback, time);
+            if (frame > 0) {
+                for (int y = HEIGHT / 4; y < 3 * HEIGHT / 4; y += 4) {
+                    for (int x = WIDTH / 4; x < 3 * WIDTH / 4; x += 4) {
+                        int i = (y * WIDTH + x) * Integer.BYTES + 1;
+                        int green = previous.get(i) & 255;
+                        downstream += Math.abs(green - (pixels.get(i + drift) & 255));
+                        upstream += Math.abs(green - (pixels.get(i - drift) & 255));
+                    }
+                }
+            }
+            previous.put(0, pixels, 0, BYTES);
+        }
+        if (downstream >= .9 * upstream) {
+            throw new AssertionError("Ambiguous flow in " + strength + " headwind, downstream/upstream error "
+                  + downstream + "/" + upstream);
+        }
+        System.out.printf("Verified downstream drift in %.1f headwind, matching error %d/%d%n",
+              strength, downstream, upstream);
     }
 
     private int wakePixels(ByteBuffer developed, int metres) {

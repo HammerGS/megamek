@@ -301,6 +301,12 @@ void main() {
             large += river.rapid.rg * (.61 * running + .31 * riffle);
             slope += riverSlope(river, small.rg, running + .54 * riffle, descent, channel + .32 * riffle,
                   agitation, detail, u_waterWind.z);
+            // Shorten the windward face of current-borne ripples. Leave their travel,
+            // the foam backtrace and the underlying stream direction alone.
+            float resistance = smoothstep(0.0, .085, -dot(current, u_waterWind.xy))
+                  * smoothstep(.22, .93, u_waterWind.z) * fetchEnergy.z * level;
+            float windward = max(0.0, dot(slope, u_waterWind.xy));
+            slope += u_waterWind.xy * (.47 * resistance * windward);
             float surf = 0.0;
             // Use the incoming energy before shallow-water damping. Calm ponds and the
             // sheltered side of a headland cannot feed a breaking wave.
@@ -397,6 +403,8 @@ void main() {
                       * (1.0 - smoothstep(.0, reach + .19, distance));
                 surf = max(surf, splash * smoothstep(.15, .53, strands + .32 * run + .17 * river.rapid.g));
             }
+            float breaking = resistance * smoothstep(.038, .19, windward) * smoothstep(.012, .073, ripple.z);
+            whitecap = max(whitecap, breaking * smoothstep(.075, .36, strands + .14 * river.capillary.y));
             float carriedFoam = smoothstep(.08, .52, carried.r) * smoothstep(.24, .54, strands + .43 * carried.r);
             // Air concentrates on the turning rim. The clear core and torn outer edge
             // travel with the eddy, including after the bank is out of reach.
