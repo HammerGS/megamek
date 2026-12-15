@@ -360,7 +360,7 @@ final class GpuTextureCompression {
     static Levels[] readArray(String key, int format, int width, int height, int levels, int count,
           ReadBuffer scratch) {
         if (scratch != null) { scratch.channel = null; }
-        var kept = read(key, null, new Layout(format, width, height, levels, count), scratch);
+        var kept = read(key, null, new Layout(format, width, height, levels, count), scratch, null);
         if (kept != null) { COOKED_HITS.incrementAndGet(); }
         return kept;
     }
@@ -769,19 +769,65 @@ final class GpuTextureCompression {
 
     /** Validate against a model's role before decoding, or an exact layout when known. A miss is rebuilt. */
     private static Levels[] read(String key, Kind model, Layout expected) {
-        return read(key, model, expected, null);
+        return read(key, model, expected, null, null);
     }
 
-    private static Levels[] read(String key, Kind model, Layout expected, ReadBuffer scratch) {
+    /**
+     * Read a cached array directly into caller-owned upload slices in mip order. All slices retain
+     * their positions. On a miss the caller must refill them, including after a stale source check.
+     */
+    static boolean readInto(String key, Levels[] destination) {
+        var first = destination[0];
+        var layout = new Layout(first.format(), first.width(), first.height(), first.data().length, destination.length);
+        var kept = read(key, null, layout, null, destination);
+        if (kept == null) { return false; }
+        COOKED_HITS.incrementAndGet();
+        return true;
+    }
+
+    /** Reverse the gathering write. Only header, source fingerprints and mip lengths need temporary storage. */
+    private static ByteBuffer scatter(FileChannel file, int length, Levels[] destination) throws IOException {
+        var first = destination[0];
+        int levels = first.data().length;
+        for (int i = 0; i < levels; i++) {
+            int bytes = size(Math.max(1, first.width() >> i), Math.max(1, first.height() >> i), first.format());
+            for (var layer : destination) {
+                if (layer.data()[i].remaining() != bytes) { throw new IOException("Wrong upload slice size"); }
+                length -= bytes;
+            }
+        }
+        int header = length - Integer.BYTES * levels;
+        if (header < 64) { throw new IOException("Truncated KTX array"); }
+        var metadata = ByteBuffer.allocateDirect(length);
+        var buffers = new ByteBuffer[1 + levels * (destination.length + 1)];
+        int next = 0;
+        buffers[next++] = metadata.slice(0, header);
+        for (int i = 0; i < levels; i++) {
+            buffers[next++] = metadata.slice(header + i * Integer.BYTES, Integer.BYTES);
+            for (var layer : destination) { buffers[next++] = layer.data()[i].duplicate(); }
+        }
+        for (int start = 0; start < next;) {
+            if (file.read(buffers, start, next - start) <= 0) { throw new IOException("Incomplete KTX read"); }
+            while (start < next && !buffers[start].hasRemaining()) { start++; }
+        }
+        return metadata;
+    }
+
+    private static Levels[] read(String key, Kind model, Layout expected, ReadBuffer scratch, Levels[] destination) {
         Path file = directory().resolve(key + ".ktx");
         ByteBuffer in;
         try (var channel = FileChannel.open(file)) {
             long length = channel.size();
             if (length > Integer.MAX_VALUE) { return damaged(file); }
-            in = scratch == null ? ByteBuffer.allocateDirect((int) length) : scratch.borrow((int) length);
-            if (in == null) { return null; }
-            while (in.hasRemaining() && channel.read(in) >= 0) { }
-            in.flip().order(ByteOrder.LITTLE_ENDIAN);
+            if (destination != null) {
+                in = scatter(channel, (int) length, destination);
+            } else {
+                in = scratch == null ? ByteBuffer.allocateDirect((int) length) : scratch.borrow((int) length);
+                if (in == null) { return null; }
+                while (in.hasRemaining() && channel.read(in) >= 0) { }
+                in.flip();
+            }
+            in.order(ByteOrder.LITTLE_ENDIAN);
         } catch (NoSuchFileException absent) {
             return null;
         } catch (IOException | RuntimeException unreadable) {
@@ -827,10 +873,12 @@ final class GpuTextureCompression {
             if (!unchanged(metadata)) { return null; }
             in.position(end);
             int layers = Math.max(1, count);
-            var data = new ByteBuffer[layers][levels];
+            if (destination != null && in.remaining() != Integer.BYTES * levels) { return damaged(file); }
+            var data = destination == null ? new ByteBuffer[layers][levels] : null;
             for (int level = 0; level < levels; level++) {
                 int size = size(Math.max(1, width >> level), Math.max(1, height >> level), format);
                 if (in.getInt() != size * layers) { return damaged(file); }
+                if (destination != null) { continue; }
                 for (int layer = 0; layer < layers; layer++) {
                     data[layer][level] = in.slice(in.position(), size);
                     in.position(in.position() + size);
@@ -841,6 +889,7 @@ final class GpuTextureCompression {
             } catch (IOException ignored) {
                 // Only its pruning order changes.
             }
+            if (destination != null) { return destination; }
             var result = new Levels[layers];
             for (int layer = 0; layer < layers; layer++) {
                 result[layer] = new Levels(format, width, height, data[layer]);

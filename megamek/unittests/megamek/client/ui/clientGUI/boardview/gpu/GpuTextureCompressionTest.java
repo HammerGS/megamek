@@ -214,6 +214,51 @@ class GpuTextureCompressionTest {
         assertNull(scratch.channel());
     }
 
+    private static GpuTextureCompression.Levels[] twoLayers(ByteBuffer data) {
+        var layers = new GpuTextureCompression.Levels[2];
+        for (int i = 0; i < layers.length; i++) {
+            layers[i] = new GpuTextureCompression.Levels(GpuTextureCompression.RGBA8, 2, 1,
+                  new ByteBuffer[] { data.slice(i * 12, 8), data.slice(i * 12 + 8, 4) });
+        }
+        return layers;
+    }
+
+    @Test
+    void cachedMipsScatterIntoUploadSlicesWithoutAdvancingThem() throws IOException {
+        var source = Files.writeString(cache.resolve("ice.txt"), "v1");
+        var sources = new HashSet<GpuTextureCompression.Source>();
+        GpuTextureCompression.recording(sources, () -> {
+            GpuTextureCompression.used(source.toFile(), new byte[] { 'v', '1' });
+            return true;
+        });
+        var bytes = ByteBuffer.allocate(24);
+        for (int i = 0; i < bytes.capacity(); i++) { bytes.put(i, (byte) (i + 1)); }
+        var original = twoLayers(bytes);
+        String key = GpuTextureCompression.cookKey(List.of("ice upload"));
+        GpuTextureCompression.writeArray(key, original, sources);
+
+        var plane = ByteBuffer.allocateDirect(26);
+        var upload = twoLayers(plane.slice(1, 24));
+        assertTrue(GpuTextureCompression.readInto(key, upload));
+        assertEquals(bytes, plane.slice(1, 24));
+        assertEquals(0, plane.get(0));
+        assertEquals(0, plane.get(25));
+        for (var layer : upload) {
+            for (var mip : layer.data()) { assertEquals(0, mip.position()); }
+        }
+
+        Files.writeString(source, "v2");
+        assertFalse(GpuTextureCompression.readInto(key, upload));
+        Files.writeString(source, "v1");
+        var path = cache.resolve(key + ".ktx");
+        byte[] file = Files.readAllBytes(path);
+        Files.write(path, Arrays.copyOf(file, file.length - 1));
+        assertFalse(GpuTextureCompression.readInto(key, upload));
+        file[file.length - 12] ^= 1; // Last mip length, ahead of its two RGBA pixels.
+        Files.write(path, file);
+        assertFalse(GpuTextureCompression.readInto(key, upload));
+    }
+
     @Test
     void reusedArrayReadsRespectFileBoundsAndLeaveIndependentReadsIntact() throws IOException {
         int format = GpuTextureCompression.RGBA8;

@@ -54,16 +54,10 @@ record VulkanSurfaceMaps(int size, int levels, int layers, ByteBuffer color, Byt
             parts.add(Integer.toString(surface.close(size)));
         }
         var key = GpuTextureCompression.cookKey(Surface.COOKING_CODE, parts);
-        var cached = key == null ? null : GpuTextureCompression.readArray(key, GpuTextureCompression.RGBA8,
-              size, size, levels, MAPS * surfaces.size());
-        var maps = cached == null ? new Levels[MAPS * surfaces.size()] : cached;
+        var maps = new Levels[MAPS * surfaces.size()];
         for (int level = 0, w = size; level < levels; level++, w >>= 1) {
             for (int i = 0; i < maps.length; i++) {
                 var plane = i % MAPS == 0 ? color : data;
-                if (cached != null) {
-                    plane.put(cached[i].data()[level]);
-                    continue;
-                }
                 if (level == 0) {
                     maps[i] = new Levels(GpuTextureCompression.RGBA8, size, size, new ByteBuffer[levels]);
                 }
@@ -72,7 +66,7 @@ record VulkanSurfaceMaps(int size, int levels, int layers, ByteBuffer color, Byt
                 plane.position(plane.position() + length);
             }
         }
-        if (cached == null) {
+        if (key == null || !GpuTextureCompression.readInto(key, maps)) {
             var files = new LinkedHashSet<GpuTextureCompression.Source>();
             GpuTextureCompression.recording(files, () -> {
                 for (int i = 0; i < surfaces.size(); i++) { cook(surfaces.get(i), size, maps, i * MAPS); }
