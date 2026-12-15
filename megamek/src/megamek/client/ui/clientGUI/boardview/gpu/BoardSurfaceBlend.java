@@ -205,6 +205,7 @@ public final class BoardSurfaceBlend {
         if (!blendable(tile)) { return false; }
         for (int direction = 0; direction < 6; direction++) {
             var next = scene.neighbor(tile, direction);
+            if (own.crust() > 0 && aqueous(next)) { return true; }
             if (contact(tile, next) && !cover(next).equals(own)) { return true; }
         }
         return !spans(scene, tile).isEmpty();
@@ -254,8 +255,12 @@ public final class BoardSurfaceBlend {
         return new Sampler(scene, owner).sample(x, y, z);
     }
 
+    private static boolean aqueous(BoardScene.Tile tile) {
+        return tile != null && tile.liquid().present() && !tile.liquid().volcanic();
+    }
+
     private static boolean water(BoardScene.Tile tile) {
-        return tile != null && tile.liquid().present() && !tile.liquid().volcanic() && !tile.frozen();
+        return aqueous(tile) && !tile.frozen();
     }
 
     /**
@@ -273,6 +278,7 @@ public final class BoardSurfaceBlend {
         private final BoardScene scene;
         private final BoardScene.Tile owner;
         private final BoardConcrete coast;
+        private Map<BoardScene.Tile, List<Vector3[]>> cooledEdges;
         private final boolean blendableOwner, waterOwner;
         private final List<Span> spans;
         private final Map<BoardScene.Tile, Contacts> contacts = new IdentityHashMap<>();
@@ -386,11 +392,30 @@ public final class BoardSurfaceBlend {
          */
         Cover scorched(Cover cover, float x, float y, float z) {
             float snow = cover.snow(), turf = cover.grass() + cover.tropical();
-            if (snow + turf <= 0) { return cover; }
+            if (snow + turf + cover.crust() <= 0) { return cover; }
             var at = BoardGeometry.tile(scene, x, y);
             if (at == null) { return cover; }
-            float metre = BoardRelief.metres(1), heat = 0;
-            for (BoardScene.Tile lava : contacts(at).lava()) {
+            float metre = BoardRelief.metres(1);
+            var nearby = contacts(at);
+            float heat = snow + turf > 0 ? heat(nearby, x, y, z, metre) : 0;
+            float basalt = cover.crust() > 0 ? cover.crust() * cooling(nearby, x, y, z, metre) : 0;
+            if (heat <= 0 && basalt <= 0) { return cover; }
+            float[] weights = new float[FAMILIES];
+            for (int family = 0; family < FAMILIES; family++) {
+                float weight = cover.weight(family);
+                int remains = melted(family);
+                weights[family] += remains == family ? weight : weight * (1 - heat);
+                if (remains != family) { weights[remains] += weight * heat; }
+            }
+            // Transfer only crust. The bed, open lava, and unrelated covers keep their full shares.
+            weights[CRUST] -= basalt;
+            weights[BoardScene.Surface.VOLCANO.ordinal()] += basalt;
+            return cover(weights, 1, cover.interpolation());
+        }
+
+        private float heat(Contacts nearby, float x, float y, float z, float metre) {
+            float heat = 0;
+            for (BoardScene.Tile lava : nearby.lava()) {
                 float reach = metre * HEAT_METRES;
                 float rise = Math.max(0, z - BoardGeometry.groundZ(lava));
                 float distance = Math.max(0, distance(lava.coords(), x, y)) + rise * .5f;
@@ -399,15 +424,50 @@ public final class BoardSurfaceBlend {
                 distance += warp * BoardRelief.smooth(distance / reach);
                 heat = Math.max(heat, 1 - BoardRelief.smooth(distance / reach));
             }
-            if (heat <= 0) { return cover; }
-            float[] weights = new float[FAMILIES];
-            for (int family = 0; family < FAMILIES; family++) {
-                float weight = cover.weight(family);
-                int remains = melted(family);
-                weights[family] += remains == family ? weight : weight * (1 - heat);
-                if (remains != family) { weights[remains] += weight * heat; }
+            return heat;
+        }
+
+        // The shared seam can be several metres inland of the hex border. Follow the actual
+        // line where the bank meets the crust, and let the hot rock reappear up a tall cliff.
+        private float cooling(Contacts nearby, float x, float y, float z, float metre) {
+            float nearest = Float.POSITIVE_INFINITY;
+            for (var lava : nearby.lava()) {
+                if (lava.liquid().molten()) { continue; }
+                if (cooledEdges == null) { cooledEdges = new IdentityHashMap<>(); }
+                for (var line : cooledEdges.computeIfAbsent(lava, this::banks)) {
+                    float rise = .54f * Math.max(0, z - line[0].z);
+                    if (rise >= nearest || rise >= WIDTH_METRES * metre) { continue; }
+                    for (int i = 1; i < line.length; i++) {
+                        var a = line[i - 1];
+                        var b = line[i];
+                        nearest = Math.min(nearest, rise + BoardRelief.distance(x, y, a.x, a.y, b.x, b.y));
+                    }
+                }
             }
-            return cover(weights, 1, cover.interpolation());
+            if (nearest >= metre * WIDTH_METRES) { return 0; }
+            float patch = BoardRelief.noise(x / (metre * 3.1f) + 17, y / (metre * 3.1f) - 37);
+            return 1 - BoardRelief.smooth((nearest / metre - .35f) / (2.3f + 3.7f * patch));
+        }
+
+        private List<Vector3[]> banks(BoardScene.Tile lava) {
+            List<Vector3[]> result = new ArrayList<>();
+            BoardRelief relief = null;
+            for (int e = 0; e < 6; e++) {
+                var tile = scene.neighbor(lava, BoardGeometry.edgeDirection(e));
+                if (!aqueous(tile)) { continue; }
+                if (relief == null) {
+                    relief = new BoardRelief(scene, lava, BoardSurface.ramps(scene, lava));
+                }
+                // All detail levels sample one shore. The .35 m shoulder absorbs the short chords
+                // between stations and keeps the edge itself completely cool.
+                int steps = TerrainLod.FULL.steps;
+                Vector3[] line = new Vector3[steps + 1];
+                for (int i = 0; i <= steps; i++) {
+                    line[i] = relief.outlinePoint(e, (float) i / steps, tile.elevation() * BoardGeometry.level());
+                }
+                result.add(line);
+            }
+            return result;
         }
 
         private Contacts contacts(BoardScene.Tile at) {

@@ -3906,6 +3906,8 @@ final class BoardSurface {
               || face.finish() == Finish.OUTCROP) && BoardSurfaceBlend.natural(land) && land.elevation() < tile.elevation()) {
             return gorgeRock;
         }
+        // A crust tile can have an arbitrary ground theme. Its exposed bank is cooled basalt.
+        if (land != null && BoardSurfaceBlend.family(land) == BoardSurfaceBlend.CRUST) { return BoardScene.Surface.VOLCANO; }
         return land != null && !land.liquid().present() ? land.surface() : BoardScene.Surface.values()[relief.family()];
     }
 

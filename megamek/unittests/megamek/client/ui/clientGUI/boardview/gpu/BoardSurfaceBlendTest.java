@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.awt.image.BufferedImage;
+import java.util.List;
 
 import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
@@ -130,6 +131,43 @@ class BoardSurfaceBlendTest {
         assertTrue(cover.lunar() > .05f && cover.rock() > .05f, cover.toString());
         assertEquals(0, cover.crust());
         assertEquals(0, cover.bank());
+    }
+
+    @Test
+    void waterCoolsTheDisplacedCrustEdgeEvenWhenFrozen() {
+        for (boolean frozen : new boolean[] { false, true }) {
+            for (int level : new int[] { 0, 1 }) {
+                // A broad lake moves the shared rim well past the nominal hex edge.
+                var scene = BoardScenes.scene(c -> c.getX() < BoardScenes.CENTER.getX()
+                      ? BoardScenes.newTile(c, 0, 2, frozen, 0, BoardScene.Surface.SNOW, List.of(), List.of())
+                      : BoardScenes.tile(c, BoardSurfaceBlend.CRUST, level));
+                var lava = scene.tile(BoardScenes.CENTER);
+                var pool = scene.tile(BoardScenes.CENTER.translated(5));
+                assertTrue(BoardSurfaceBlend.boundary(scene, lava));
+                var sampler = new BoardSurfaceBlend.Sampler(scene, lava);
+                var relief = new BoardRelief(scene, lava, 0);
+                var center = BoardGeometry.center(lava.coords(), level);
+                assertEquals(1, sampler.sample(center.x, center.y, center.z).crust(), 1e-5f);
+                int checked = 0;
+                for (int e = 0; e < 6; e++) {
+                    if (scene.neighbor(lava, BoardGeometry.edgeDirection(e)) != pool) { continue; }
+                    for (int i = 1; i < 6; i++) {
+                        var p = relief.outlinePoint(e, i / 6f, 0);
+                        var edge = sampler.sampleCliff(p.x, p.y, p.z);
+                        assertEquals(1, edge.volcano(), 1e-5f, edge.toString());
+                        assertEquals(0, edge.crust(), 1e-5f);
+                        var near = new Vector3(p).lerp(center, .2f);
+                        var mix = sampler.sample(near.x, near.y, near.z);
+                        assertEquals(1, mix.volcano() + mix.crust(), 1e-5f);
+                        if (mix.volcano() > 0 && mix.crust() > 0) { checked++; }
+                    }
+                }
+                assertTrue(checked > 0, "Expected a band of partially cooled crust");
+                var lake = new BoardSurface(scene, pool);
+                assertTrue(lake.faces.stream().anyMatch(f -> f.landEdge() >= 0
+                      && lake.family(f) == BoardScene.Surface.VOLCANO));
+            }
+        }
     }
 
     @Test
