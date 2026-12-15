@@ -67,6 +67,8 @@ final class InfantryMotion {
         boolean rested;
         int age;
         float walked;
+        /** The heading it had as it set off into or out of a carrier's bay ({@link #bay}); NaN otherwise. */
+        float bayHeading = Float.NaN;
 
         Member(UnitRig rig, Node node, Node rest, Member previous) {
             this.rig = rig;
@@ -538,6 +540,51 @@ final class InfantryMotion {
               + (member.reversing ? 180 : 0));
         return new Vector3(start).scl(u * u * u).mulAdd(a, 3 * u * u * t).mulAdd(b, 3 * u * t * t)
               .mulAdd(end, t * t * t);
+    }
+
+    /**
+     * Into or out of a carrier's bay: after the formation has taken its spots, its members file one after another
+     * between them and the carrier's door, as they walk to and from their own transports ({@link #passenger}).
+     *
+     * @param door      the door in world space; null when the unit goes through none
+     * @param transform the unit's placement, which takes the door into its members' space
+     * @param progress  how far the whole formation is through the door, from 0 to 1
+     */
+    void bay(Vector3 door, Matrix4 transform, float progress, boolean embarking) {
+        if (door == null) {
+            members.values().forEach(member -> member.bayHeading = Float.NaN);
+            return;
+        }
+        float spacing = members.size() < 2 ? 0 : Math.min(.06f, .4f / (members.size() - 1));
+        float window = 1 - spacing * (members.size() - 1);
+        int order = 0;
+        for (Member member : members.values()) {
+            var toMember = new Matrix4(transform);
+            if (member.node.hasParent()) { toMember.mul(member.node.getParent().globalTransform); }
+            Vector3 spot = new Vector3(member.node.translation);
+            Vector3 entrance = new Vector3(door).mul(toMember.inv());
+            entrance.z = spot.z;
+            boolean first = Float.isNaN(member.bayHeading);
+            if (first) { member.bayHeading = member.heading; }
+            float through = MathUtils.clamp((progress - order++ * spacing) / window, 0, 1);
+            float walk = embarking ? Math.min(1, through / .9f) : Math.min(1, through / .8f);
+            var from = embarking ? spot : entrance;
+            var to = embarking ? entrance : spot;
+            member.node.translation.set(from).lerp(to, smooth(walk));
+            float direction = MathUtils.atan2(to.x - from.x, to.y - from.y) * MathUtils.radiansToDegrees;
+            float turn = embarking ? Math.min(1, through * 7) : Math.max(0, (through - .8f) / .2f);
+            member.orient(embarking ? MathUtils.lerpAngleDeg(member.bayHeading, direction, turn)
+                  : MathUtils.lerpAngleDeg(direction, member.bayHeading, turn));
+            if (embarking && through >= .97f || !embarking && through <= .02f) { member.visible(false); }
+            float gait = Math.min(1, Math.min(walk, 1 - walk) * 10);
+            float standing = embarking ? Math.min(1, through * 6) : 1 - smooth((through - .7f) / .3f);
+            member.step = new Step(gait, from.dst(to) * smooth(walk), standing);
+            if (member.rig.transport()) {
+                if (!first) { member.drivenDistance += member.node.translation.dst(member.lastDrivePosition); }
+                member.lastDrivePosition.set(member.node.translation);
+            }
+        }
+        walking = true;
     }
 
     private static void passenger(Member member, Member vehicle, UnitMotion.Boarding travel, int order) {
