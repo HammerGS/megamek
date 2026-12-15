@@ -635,7 +635,7 @@ final class GpuTerrain implements Disposable {
                     set(coverPixelsUniform, BoardGeometry.width()
                           * Math.abs(camera.projection.val[Matrix4.M11]) * camera.viewportHeight * .5f
                           * Gdx.graphics.getBackBufferHeight() * BoardCamera.renderScale / Math.max(1f, Gdx.graphics.getHeight()));
-                    set(gridShadeUniform, BoardGeometry.tuning().gridShade());
+                    set(gridShadeUniform, BoardGeometry.gridShade());
                     set(levelUniform, BoardGeometry.level());
                     // Authored scorch also shows where combat scars do not (the editor, its previews).
                     boolean damaged = combatScars && groundDamage.marks() > 0
@@ -3463,7 +3463,8 @@ final class GpuTerrain implements Disposable {
     static boolean sameSettings(TerrainSettings a, TerrainSettings b) {
         if (a == null) { return false; }
         BoardGeometry.Tuning x = a.geometry(), y = b.geometry();
-        return x.hexScale() == y.hexScale() && x.levelHeight() == y.levelHeight() && x.gridShade() == y.gridShade()
+        // The frame shade is left out: the programs read it live (BoardGeometry.gridShade).
+        return x.hexScale() == y.hexScale() && x.levelHeight() == y.levelHeight()
               && x.transitions() == y.transitions() && x.padding() == y.padding()
               && a.terrainRevision() == b.terrainRevision();
     }

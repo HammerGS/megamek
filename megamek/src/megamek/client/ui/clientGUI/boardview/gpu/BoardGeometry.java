@@ -69,6 +69,11 @@ final class BoardGeometry {
         boolean stepsBetweenTops() {
             return transitions || padding > 0;
         }
+
+        Tuning withGridShade(float shade) {
+            return new Tuning(hexScale, unitScale, unitHeightScale, levelHeight, shade, multiHexUnitScale, transitions,
+                  padding);
+        }
     }
 
     static final Tuning DEFAULTS = new Tuning(1, 1.0f, 1.0f, MODEL_LEVEL_HEIGHT, 0.8f);
@@ -112,10 +117,18 @@ final class BoardGeometry {
     static float multiHexUnitScale() { return tuning().multiHexUnitScale(); }
     static float unitHeightScale() { return tuning().unitHeightScale(); }
 
+    /**
+     * The hex frame shade the board draws with now. Unlike {@link #tuning()} it ignores a build's captured settings:
+     * the shade only darkens drawn surfaces, so changing it rebuilds nothing.
+     */
+    static float gridShade() { return tuning.gridShade(); }
+
     static void tune(Tuning next) {
         if (next.equals(tuning)) {
             return;
         }
+        // A new frame shade alone keeps the revision: nothing built from the geometry changes.
+        boolean shadeOnly = tuning != null && tuning.withGridShade(next.gridShade()).equals(next);
         tuning = next;
         HEX_SCALE = next.hexScale();
         WIDTH = TILE_WIDTH * HEX_SCALE;
@@ -124,7 +137,7 @@ final class BoardGeometry {
         UNIT_SCALE = next.unitScale();
         MULTI_HEX_UNIT_SCALE = next.multiHexUnitScale();
         UNIT_HEIGHT_SCALE = next.unitHeightScale();
-        revision++;
+        if (!shadeOnly) { revision++; }
     }
 
     /** Current controls even inside the scope of a previously installed terrain build. */

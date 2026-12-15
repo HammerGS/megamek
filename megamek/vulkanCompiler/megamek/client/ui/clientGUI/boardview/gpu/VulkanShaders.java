@@ -403,6 +403,9 @@ public final class VulkanShaders {
                   .replace("// OUTLINE_COMMON", String.join("\n", read("color-space.glsl"), read("ground-layer.glsl"))));
             compiler.compile("fov.frag", shaderc_fragment_shader, read("fov.frag").replace("// FIELD_OF_VIEW",
                   String.join("\n", read("color-space.glsl"), read("ground-layer.glsl"), read("atmosphere-fov.glsl"))));
+            compiler.compile("hex-grid-overlay.frag", shaderc_fragment_shader, read("hex-grid-overlay.frag")
+                  .replace("// GRID_PATTERN", String.join("\n", read("color-space.glsl"), BOARD_HEX,
+                        read("terrain-patterns.glsl"))));
             String wave = String.join("\n", "#version 450", "#define WAVE_SIZE " + GpuOcean.SIZE,
                   "#define WAVE_BITS " + Integer.numberOfTrailingZeros(GpuOcean.SIZE),
                   "#define WAVE_LOOP " + GpuOcean.LOOP_SECONDS) + "\n";

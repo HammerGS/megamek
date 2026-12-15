@@ -275,7 +275,7 @@ final class GpuBoardPrint implements Disposable {
 
     /** Draw a single continuous grid across the whole strip, including hexes split between render targets. */
     private void drawGrid() {
-        float shade = BoardGeometry.tuning().gridShade();
+        float shade = BoardGeometry.gridShade();
         if (shade >= 1) { return; }
         int w = HEX_WIDTH_PIXELS, h = PIXELS_PER_HEX;
         var cell = new java.awt.Polygon(new int[] { 0, w / 4, 3 * w / 4, w, 3 * w / 4, w / 4 },

@@ -15,7 +15,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
       VulkanUnits units, VulkanWindow window, VulkanSwapchain chain, VulkanInput input, VulkanBoardUi ui, Filters filters,
       Assets assets, VulkanBoardPrint printer)
       implements BiConsumer<VkCommandBuffer, VulkanTarget> {
-    record Filters(VulkanSmaa smaa, VulkanFsr fsr, long cache) { }
+    /** {@code grid}: the top view's hex grid over the finished scene; null without a window. */
+    record Filters(VulkanSmaa smaa, VulkanFsr fsr, VulkanComposite grid, long cache) { }
 
     @FunctionalInterface
     interface Frames {
@@ -60,6 +61,9 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               var volumes = new VulkanVolumes(gpu, cache.handle(), target, assets.noise,
                     shader("ground-weather.vert"), shader("ground-weather.frag"), shader("depth-focus"));
               var grade = new VulkanComposite(gpu, cache.handle(), target, shader("fov.vert"), shader("color-grade.frag"));
+              // Prints draw their own grid on each strip (GpuBoardPrint.drawGrid).
+              var grid = window == null ? null : new VulkanComposite(gpu, cache.handle(), target, shader("fov.vert"),
+                    shader("hex-grid-overlay.frag"));
               var clouds = new VulkanCloudField(gpu, cache.handle(), volumes, shader("cloud-field"), BoardClouds.SIZE);
               var precipitation = new VulkanPrecipitation(gpu, cache.handle(), target, volumes);
               var storm = new VulkanStorm(gpu, cache.handle(), volumes, window != null);
@@ -71,8 +75,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               var printer = new VulkanBoardPrint()) {
             if (chain != null) { chain.vsync(GpuBoardWindow.DEFAULT_VSYNC); }
             var host = new Host(gpu, commands, target, window, chain, input, camera, ui, background,
-                  new Filters(smaa, fsr, cache.handle()), new VulkanWeather(volumes, clouds, precipitation, storm, grade), combat,
-                  damage, assets, printer);
+                  new Filters(smaa, fsr, grid, cache.handle()),
+                  new VulkanWeather(volumes, clouds, precipitation, storm, grade), combat, damage, assets, printer);
             var empty = host.empty();
             while (host.install(prepare.load(empty), wireframe, offsets, gameplay, frames)) {
                 ui.clear();

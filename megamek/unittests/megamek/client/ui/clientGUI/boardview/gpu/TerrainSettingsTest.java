@@ -45,6 +45,23 @@ class TerrainSettingsTest {
     }
 
     @Test
+    void aFrameShadeChangeRebuildsNothingAndDrawsAtOnce() {
+        TerrainSettings installed = TerrainSettings.capture();
+        var geometry = installed.geometry();
+        float shade = geometry.gridShade() == .5f ? .3f : .5f;
+        try {
+            BoardGeometry.tune(geometry.withGridShade(shade));
+            // Vulkan compares the revision and OpenGL the settings before rebuilding a board.
+            assertEquals(installed.revision(), BoardGeometry.liveRevision());
+            assertTrue(GpuTerrain.sameSettings(installed, TerrainSettings.capture()));
+            float drawn = installed.call(BoardGeometry::gridShade);
+            assertEquals(shade, drawn, "The installed build's programs draw the new shade");
+        } finally {
+            BoardGeometry.tune(geometry);
+        }
+    }
+
+    @Test
     void aRunningBuildKeepsItsGeometryWhenControlsChangeAndReleasesItsScope() throws Exception {
         GdxNativesLoader.load();
         TerrainSettings original = TerrainSettings.capture();

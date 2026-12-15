@@ -12,6 +12,7 @@ import java.util.function.BiConsumer;
 
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.math.collision.Ray;
@@ -78,6 +79,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final VulkanOcean ocean;
     private final BoundingBox heatBounds;
     private final float[] heatParams = new float[32];
+    private final float[] gridParams = new float[32];
+    private final Matrix4 gridInverse = new Matrix4();
     private final VulkanMeshPass mesh, roads, foliage, impostors, magma, water, fringe, glass, edges, tokens;
     private final VulkanAirPass spray, shimmer;
     private final BoundingBox sprayBounds;
@@ -701,7 +704,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         materials.lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection,
               coverParameters, phase, grassPixels, tacticalShadow ? BoardAtmosphere.TACTICAL.daylight() : sourceLight.daylight(),
               normalMaps, parallax, specularAA, softShadows);
-        materials.gridShade(BoardGeometry.tuning().gridShade());
+        materials.gridShade(BoardGeometry.gridShade());
         if (melt != null && melt.lights.size > 0) {
             materials.thermalLights(melt.lightOffset, melt.lights.items, melt.lights.size, wavePixels > 0);
         }
@@ -808,6 +811,14 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         // LOS reconstructs cliff normals from adjacent depths. A nearest-upscaled 2x2 quad can be flat.
         if (fieldOfView != null) {
             fieldOfView.draw(cmd, target, board, camera);
+            calls++;
+        }
+        // The top view's grid over the finished scene, as GpuHexGrid draws it in OpenGL.
+        if (filters.grid() != null && !eid && !board.tactical() && board.isTopDown() && BoardGeometry.gridShade() < 1) {
+            System.arraycopy(gridInverse.set(camera.camera).inv().val, 0, gridParams, 0, 16);
+            gridParams[16] = BoardGeometry.width();
+            gridParams[17] = BoardGeometry.gridShade();
+            filters.grid().draw(cmd, target, gridParams);
             calls++;
         }
         if (target != output) { calls += filters.fsr().draw(cmd, output); }
