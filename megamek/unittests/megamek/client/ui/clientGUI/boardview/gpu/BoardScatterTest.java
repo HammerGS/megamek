@@ -251,7 +251,7 @@ class BoardScatterTest {
     @Test
     void bushTissueAndPigmentSurvivePlacementAndPackedVertices() throws Exception {
         var place = BoardRelief.class.getDeclaredMethod("place", List.class, BoardShape.class, Vector3.class,
-              float.class, float.class, float.class, float.class, BoardRelief.Kind.class, int.class, boolean.class);
+              float.class, float.class, float.class, float.class, BoardRelief.Kind.class, int.class);
         place.setAccessible(true);
         var encode = GpuTerrain.class.getDeclaredMethod("sculptVertex", Vector3.class, BoardRelief.Shade.class,
               float.class, BoardSurface.class);
@@ -269,7 +269,7 @@ class BoardScatterTest {
                 var faces = new ArrayList<BoardSurface.Face>();
                 // Exercise the real placement/packing path with an unobstructed known transform.
                 place.invoke(surface.relief, faces, bush, BoardGeometry.center(tile.coords(), 0), 0f,
-                      1f, 1f, 1f, BoardRelief.Kind.PLANT, -1, false);
+                      1f, 1f, 1f, BoardRelief.Kind.PLANT, -1);
                 assertEquals(polygons.size(), faces.size(), "Tissue tagging must not change the authored triangles");
                 Map<Set<Vector3>, Vector3> leafSides = new HashMap<>();
                 int leafFaces = 0, woodFaces = 0, reversePairs = 0;

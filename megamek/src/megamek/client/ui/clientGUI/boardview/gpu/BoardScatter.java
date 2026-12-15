@@ -56,7 +56,7 @@ final class BoardScatter {
     /** Replace the complete immutable LOD0 kit. */
     static void reload() { KIT.reload(); }
 
-    /** Cosmetic stones always use the dedicated eight-triangle open-base meshes. */
+    /** Low-poly support and picking mesh, also used by the scatter atlas. */
     static BoardShape rock(BoardScene.Surface surface, int variant, boolean slab) {
         return shape("stone-" + BoardRocks.name(slab || BoardRocks.blocks(surface), variant));
     }

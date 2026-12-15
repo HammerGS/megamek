@@ -82,6 +82,37 @@ final class VulkanEditorCheck {
         }
     }
 
+    /** Check shared prototypes in the dense batch. sameTriangles resolves reserved editor addresses below. */
+    private static void verifyStones(VulkanScene.Revision revision) {
+        var batch = revision.batch();
+        int draws = 0, stones = 0;
+        for (int draw = revision.afterRoad(); draw < revision.meshDraws(); draw++) {
+            int job = draw * InstancePass.JOB_WORDS;
+            if (batch.jobs()[job + 3] != VulkanLod.STONES) { continue; }
+            draws++;
+            int count = batch.jobs()[job + 2];
+            stones += count;
+            for (int i = 0; i < count; i++) {
+                int record = (batch.jobs()[job] + i) * InstancePass.INSTANCE_FLOATS;
+                int group = (int) batch.instances()[record + 15];
+                if (!(batch.instances()[record + 13] > 0 && batch.instances()[record + 3] > 0
+                      && batch.instances()[record + 6] > 0 && revision.groups()[group].stoneDiameter > 0)) {
+                    throw new AssertionError("Missing owner, size or culling group for a loose stone");
+                }
+            }
+            int at = draw * InstancePass.COMMAND_WORDS;
+            int first = batch.commands()[at + 2], base = batch.commands()[at + 3];
+            for (int i = first; i < first + batch.commands()[at]; i++) {
+                int p = (batch.indices()[i] + base) * 16;
+                float x = batch.vertices()[p], y = batch.vertices()[p + 1], z = batch.vertices()[p + 2];
+                if (!(x * x + y * y <= 1.0001f && z >= 0 && z <= 1.0001f && batch.vertices()[p + 12] < 0)) {
+                    throw new AssertionError("Loose rock left its footprint or lost its projected material");
+                }
+            }
+        }
+        if (draws == 0 || stones <= draws) { throw new AssertionError("Loose stones must share meshes"); }
+    }
+
     private static void verifyTops() {
         var board = Board.createEmptyBoard(17, 9);
         board.setHex(new Coords(3, 3), new Hex(3, "", "desert"));
@@ -100,6 +131,7 @@ final class VulkanEditorCheck {
               || !equalBits(edited.cover().parameters(), fresh.cover().parameters())) {
             throw new AssertionError("Incorrect desert material layers after sculpting");
         }
+        verifyStones(fresh);
         var ranges = edited.plainGround();
         if (cache.reused() == 0 || ranges.length != 2 || ranges[0] != 0 || ranges[1] >= edited.firstRoad()
               || !Arrays.equals(ranges, fresh.plainGround()) || !sameTriangles(edited.batch(), fresh.batch())

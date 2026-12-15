@@ -315,6 +315,12 @@ final class BoardRelief {
     /** The field's shrubs, for the scatter stand (#field). */
     List<Plant> shrubs() { return shrubs; }
 
+    /** Accepted field placements. Keep the canonical low-poly faces for terrain sampling and picking. */
+    record Stone(float x, float y, float z, float turn, float radius, float height, int variant) { }
+
+    private List<Stone> stones = List.of();
+    List<Stone> stones() { return stones; }
+
     /** Largest single field stone, for screen and shadow culling. */
     private float stoneDiameter;
     float stoneDiameter() { return stoneDiameter; }
@@ -4248,7 +4254,7 @@ final class BoardRelief {
                 base = new Vector3(spot[0], spot[1], low - height * .35f);
                 top = support + height * .75f;
             }
-            place(destination, rock, base, turn, size, size * across, (top - base.z) / rock.height(), Kind.ROCK, -1, false);
+            place(destination, rock, base, turn, size, size * across, (top - base.z) / rock.height(), Kind.ROCK, -1);
         }
     }
 
@@ -4394,7 +4400,7 @@ final class BoardRelief {
                       || (submergedFoot ? !wet(base.x, base.y) : wet(base.x, base.y))) {
                     continue;
                 }
-                place(destination, rock, base, turn, length, width, height / rock.height(), Kind.ROCK, e, false);
+                place(destination, rock, base, turn, length, width, height / rock.height(), Kind.ROCK, e);
             }
         }
     }
@@ -4485,7 +4491,7 @@ final class BoardRelief {
                       || base.z + height > self.level() * BoardGeometry.level() + headroom(tile)
                       || margin(base.x, base.y, lip ? e : -1) < Math.max(size, width) * .55f) { continue; }
                 place(destination, rock, base, (float) Math.atan2(by - ay, bx - ax) + (random.nextFloat() - .5f),
-                      size * (1 + .5f * random.nextFloat()), width, height / rock.height(), Kind.ROCK, e, false);
+                      size * (1 + .5f * random.nextFloat()), width, height / rock.height(), Kind.ROCK, e);
             }
         }
     }
@@ -4526,7 +4532,7 @@ final class BoardRelief {
             // Running water rounds the loose stones even where the intact plateau breaks into blocks.
             BoardShape rock = BoardRocks.rock(false, random.nextInt(64), detail);
             place(destination, rock, base, turn + random.nextFloat() - .5f, size, size * 1.08f,
-                  height / rock.height(), Kind.ROCK, edge, false);
+                  height / rock.height(), Kind.ROCK, edge);
         }
     }
 
@@ -4581,7 +4587,7 @@ final class BoardRelief {
             Vector3 base = new Vector3(x, y, topHeight(destination, x, y) - (shrub ? .02f * scale : height * .35f));
             if (!Float.isFinite(base.z)) { continue; }
             place(destination, rock, base, turn, scale, shrub ? scale : scale * widthVariation,
-                  height / rock.height(), shrub ? Kind.PLANT : Kind.ROCK, -1, true,
+                  height / rock.height(), shrub ? Kind.PLANT : Kind.ROCK, -1, variant,
                   shrub ? BoardScatter.bushAsset(tile.surface(), variant) : null);
         }
     }
@@ -4785,23 +4791,14 @@ final class BoardRelief {
 
     /** One rock or shrub mass, scaled and turned about z; flat faces with their own vertices, darker at the root. */
     private void place(List<BoardSurface.Face> destination, BoardShape rock, Vector3 base, float turn,
-          float sx, float sy, float sz, Kind kind) {
-        place(destination, rock, base, turn, sx, sy, sz, kind, -1);
-    }
-
-    private void place(List<BoardSurface.Face> destination, BoardShape rock, Vector3 base, float turn,
           float sx, float sy, float sz, Kind kind, int landEdge) {
-        place(destination, rock, base, turn, sx, sy, sz, kind, landEdge, true);
-    }
-
-    private void place(List<BoardSurface.Face> destination, BoardShape rock, Vector3 base, float turn,
-          float sx, float sy, float sz, Kind kind, int landEdge, boolean cosmetic) {
-        place(destination, rock, base, turn, sx, sy, sz, kind, landEdge, cosmetic, null);
+        place(destination, rock, base, turn, sx, sy, sz, kind, landEdge, -1, null);
     }
 
     /** With {@code plant}, a file of the scatter stand: where the checks leave it, it stands there as a plant (#shrubs). */
     private void place(List<BoardSurface.Face> destination, BoardShape rock, Vector3 base, float turn,
-          float sx, float sy, float sz, Kind kind, int landEdge, boolean cosmetic, String plant) {
+          float sx, float sy, float sz, Kind kind, int landEdge, int variant, String plant) {
+        boolean cosmetic = variant >= 0;
         float c = (float) Math.cos(turn), s = (float) Math.sin(turn), m = metres(1);
         float tint = hash(Float.floatToIntBits(base.x), Float.floatToIntBits(base.y));
         float height = rock.height() * sz;
@@ -4888,7 +4885,11 @@ final class BoardRelief {
                   .rotate(new Quaternion(Vector3.Z, (float) Math.toDegrees(turn))).scale(sx, sy, sz)));
             return;
         }
-        if (cosmetic) { stoneDiameter = Math.max(stoneDiameter, (float) Math.hypot(2 * radius, height)); }
+        if (cosmetic) {
+            if (stones.isEmpty()) { stones = new ArrayList<>(2); }
+            stones.add(new Stone(base.x, base.y, base.z, turn, radius, height, variant));
+            stoneDiameter = Math.max(stoneDiameter, (float) Math.hypot(2 * radius, height));
+        }
         for (BoardShape.Polygon polygon : rock.polygons()) {
             // Preserve authored tissue identity once per polygon; wood and unknown roles stay opaque.
             Kind tissue = kind == Kind.PLANT && BoardScatter.leaf(polygon.material()) ? Kind.LEAF : kind;

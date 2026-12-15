@@ -19,12 +19,12 @@ final class VulkanGround {
     // Several families borrow the same cliff texture but retain different surface properties.
     record Layer(String name, int family) { }
 
+    private static final BoardScene.Surface[] FAMILIES = BoardScene.Surface.values();
     private static final Layer[] GROUND = new Layer[BoardSurfaceBlend.FAMILIES];
     private static final Layer[] WALL = new Layer[GROUND.length];
     static {
-        var families = BoardScene.Surface.values();
         for (int i = 0; i < GROUND.length; i++) {
-            var family = i < families.length ? families[i] : BoardScene.Surface.VOLCANO;
+            var family = i < FAMILIES.length ? FAMILIES[i] : BoardScene.Surface.VOLCANO;
             GROUND[i] = new Layer("terrain/surfaces/" + GpuTerrain.groundMaterial(family), i);
             WALL[i] = new Layer("terrain/surfaces/" + GpuTerrain.wallMaterial(family), i);
         }
@@ -45,7 +45,9 @@ final class VulkanGround {
 
         void scatter(Coords owner, int material, VertexInfo a, VertexInfo b, VertexInfo c);
 
-        /** A positive diameter finishes the field stones drawn separately from their supporting ground. */
+        void stone(Coords owner, BoardScene.Surface family, BoardRelief.Stone stone);
+
+        /** A positive diameter finishes the dry grass drawn separately from its supporting ground. */
         void endHex(float stoneDiameter);
     }
 
@@ -130,20 +132,20 @@ final class VulkanGround {
             if (shape != null) {
                 bridge(sink, owner, shape, prepared.bridges().get(owner), BoardBridge.guideway(tile));
             }
-            float diameter = surface.relief.stoneDiameter();
-            if (diameter > 0 && planting.field(tile)) {
-                sink.endHex(0);
-                for (var face : surface.faces) {
-                    if (face.scatter()) { formed(scene, prepared, waters, sink, surface, face); }
-                }
-                sink.endHex(diameter);
+            if (!surface.relief.stones().isEmpty() && planting.field(tile)) {
+                // Match the sculpted bed, including the adjacent land adopted by shallow water.
+                var family = FAMILIES[surface.relief.family()];
+                for (var stone : surface.relief.stones()) { sink.stone(owner, family, stone); }
             } else if (!tile.liquid().present() && surface.ramps == 0) {
                 float largest = 0;
                 for (var feature : planting.features(tile)) {
-                    if (feature.kind() != BoardScene.FeatureKind.SCATTER
-                          || !(BoardScatter.stone(feature.asset()) || feature.asset().equals("scatter-dry-grass"))) {
+                    if (feature.kind() != BoardScene.FeatureKind.SCATTER) { continue; }
+                    if (BoardScatter.stone(feature.asset())) {
+                        var stone = VulkanStone.scatter(tile, surface, feature);
+                        if (stone != null) { sink.stone(owner, FAMILIES[surface.relief.family()], stone); }
                         continue;
                     }
+                    if (!feature.asset().equals("scatter-dry-grass")) { continue; }
                     if (largest == 0) { sink.endHex(0); }
                     largest = Math.max(largest, GpuScatter.diameter(feature));
                     GpuScatter.emit((material, a, b, c) -> sink.scatter(owner, material, a, b, c), tile, surface, feature);

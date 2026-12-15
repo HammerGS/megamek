@@ -730,6 +730,10 @@ void main() {
         shadowOffset = terrainShadowOffset(face);
         pixelMetres = sqrt(max(dot(wx, wx), dot(wy, wy))) / u_boardScale.z;
         turf = projectedGround(slopeNormal, wx, wy, base, orm, N, rain);
+#if defined(THIN_LIGHTING) && !defined(SOIL_PASS)
+        // Projected loose rock has vertex exposure rather than painted layer weights.
+        base.rgb *= tint.rgb;
+#endif
     } else
 #endif
     {

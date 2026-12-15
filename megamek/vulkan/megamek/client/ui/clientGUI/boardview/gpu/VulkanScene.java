@@ -186,9 +186,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final boolean backdropOnly;
     private final GpuAssets assets = new GpuAssets();
     private final Map<String, Surface> surfaces = new LinkedHashMap<>();
+    private final Map<String, VulkanModel.Material> boardMaterials = new HashMap<>();
     private int cliffFamilies;
     private final Map<RigidGlb.Data, Group> shared = new HashMap<>();
     private final List<Group> placements = new ArrayList<>();
+    private final Map<VulkanStone, Group> stones = new HashMap<>();
     private final VulkanDecals decals = new VulkanDecals();
     private final List<Group> panes = new ArrayList<>();
     private final Map<String, VulkanModel[]> treeModels = new LinkedHashMap<>();
@@ -247,14 +249,16 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     private record Range(Coords owner, int count, BoundingBox box, float diameter, boolean crust, int levelCount) { }
     private record Plant(Coords owner, String species, Matrix4 pose) { }
+    private record CachedStone(Coords owner, BoardScene.Surface family, BoardRelief.Stone pose) { }
 
     /** Ground before texture layers, indirect draw offsets and per-chunk LOD indices are assigned. */
     private record Section(float[] vertices, int[] indices, List<Range> ranges, List<Plant> plants,
+          List<CachedStone> stones,
           Map<Coords, BoardTacticalGeometry.Surface> picking, List<String> slots, int terrainSlots, int cliffFamilies, boolean crust,
           VulkanWater.Section water, VulkanReeds.Section reeds) {
         long bytes() {
             return 4L * (vertices.length + indices.length) + 192L * (ranges.size() + plants.size()) + 128L * picking.size()
-                  + (water == null ? 0 : water.bytes()) + (reeds == null ? 0 : reeds.bytes());
+                  + 96L * stones.size() + (water == null ? 0 : water.bytes()) + (reeds == null ? 0 : reeds.bytes());
         }
 
         void append(VulkanScene builder, VulkanProps props, Map<Coords, BoardTacticalGeometry.Surface> hits) {
@@ -274,6 +278,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 builder.drawCrust = range.crust();
                 builder.endHex(range.diameter(), range.levelCount());
             }
+            for (CachedStone stone : stones) { builder.stone(stone.owner(), stone.family(), stone.pose()); }
             for (Plant plant : plants) { props.plant(plant.owner(), plant.species(), plant.pose()); }
             if (builder.chunk.box.isValid()) { builder.groups.add(builder.chunk); }
         }
@@ -335,6 +340,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int cliffs;
         final List<Range> ranges = new ArrayList<>();
         final List<Plant> plants = new ArrayList<>();
+        final List<CachedStone> stones = new ArrayList<>();
         VulkanReeds.Section reedSection;
         VulkanWater.Section waterSection;
 
@@ -345,7 +351,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             var local = Arrays.copyOfRange(indices.items, index, indices.size);
             for (int i = 0; i < local.length; i++) { local[i] -= vertex / 16; }
             next.keep(section(first.getX(), first.getY()), new Section(
-                  Arrays.copyOfRange(vertices.items, vertex, vertices.size), local, ranges, plants,
+                  Arrays.copyOfRange(vertices.items, vertex, vertices.size), local, ranges, plants, stones,
                   hits, List.copyOf(surfaces.keySet()), slots, cliffs, volcanic, waterSection, reedSection));
         }
     }
@@ -604,10 +610,14 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return VulkanModel.Material.read(source, source.materials.first());
     }
 
+    private VulkanModel.Material sharedMaterial(String name) {
+        return boardMaterials.computeIfAbsent(name, VulkanScene::boardMaterial);
+    }
+
     private Surface surface(String name) {
         float repeat = name.startsWith("roads/") ? BoardRelief.detailMetres(1) * assets.roadCoverage(name)
               : BoardRelief.metres(assets.sculptTile(name.substring("terrain/surfaces/".length())));
-        return new Surface(boardMaterial(name), 1 / repeat, surfaces.size());
+        return new Surface(sharedMaterial(name), 1 / repeat, surfaces.size());
     }
 
     private void beginHex(Coords next) {
@@ -916,7 +926,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         String name = GpuScatter.material(material);
         // A swatch uses its authored UVs even when the same rock also has a projected cliff material.
         var layer = surfaces.computeIfAbsent("scatter/" + name,
-              key -> new Surface(boardMaterial(name), 1, surfaces.size()));
+              key -> new Surface(sharedMaterial(name), 1, surfaces.size()));
         scatterPoint(a, layer);
         scatterPoint(b, layer);
         scatterPoint(c, layer);
@@ -1093,6 +1103,29 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             first = crustDraws.nextClearBit(last);
         }
         return ranges.toArray();
+    }
+
+    @Override
+    public void stone(Coords at, BoardScene.Surface family, BoardRelief.Stone pose) {
+        if (capture != null) { capture.stones.add(new CachedStone(at, family, pose)); }
+        var group = stones.computeIfAbsent(VulkanStone.key(family, pose), key -> {
+            var model = key.model(sharedMaterial(key.material()));
+            var created = new Group(model, Map.of(VulkanLod.STONES, new FloatArray()));
+            placements.add(created);
+            return created;
+        });
+        // The model has unit radius and height. Pack the two scales directly into the rigid instance.
+        var output = group.runs().get(VulkanLod.STONES);
+        float radius = pose.radius(), height = pose.height();
+        output.add(pose.x(), pose.y(), pose.z(), radius);
+        output.add((float) Math.cos(pose.turn()), (float) Math.sin(pose.turn()), height, 0);
+        output.add(0, 0, 0, 0);
+        output.add(0, id(scene, at), 0, groups.size());
+        float diameter = (float) Math.hypot(2 * radius, height);
+        chunk.stoneDiameter = Math.max(chunk.stoneDiameter, diameter);
+        center.set(pose.x(), pose.y(), pose.z() + height * .5f);
+        chunk.box.ext(center, diameter * .5f);
+        extent.ext(center, diameter * .5f);
     }
 
     private void place(FloatArray output, Coords at, Matrix4 transform) {
@@ -1503,7 +1536,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 bounds.addAll(model.bounds());
                 instances.addAll(records);
             }
-            model.appendTo(textures, vertices);
+            model.appendTo(textures, vertices, group.runs().containsKey(VulkanLod.STONES));
             indices.addAll(model.indices());
         }
         pass.clear();

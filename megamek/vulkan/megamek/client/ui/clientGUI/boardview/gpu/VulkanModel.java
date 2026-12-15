@@ -293,6 +293,10 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
     int packedSize() { return Math.multiplyExact(vertices.length / RigidGlb.STRIDE, 16); }
 
     void appendTo(VulkanTextures textures, FloatArray stream) {
+        appendTo(textures, stream, false);
+    }
+
+    void appendTo(VulkanTextures textures, FloatArray stream, boolean projected) {
         int offset = stream.size;
         int count = packedSize();
         float[] result = stream.ensureCapacity(count);
@@ -307,6 +311,8 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                   : range.facets() != null ? textures.volume(range.facets()) : material.metallic();
             // The tunnel's baked falloff also extinguishes reflections. Reserve 2 for these two dielectrics.
             if ("tunnel-floor".equals(material.id()) || "tunnel-lining".equals(material.id())) { response = 2; }
+            float roughness = response < 0 ? 1 : material.roughness();
+            if (projected) { roughness = -1 - roughness; }
             for (int index = range.first(); index < range.end(); index++) {
                 int at = offset + index * 16;
                 int src = index * RigidGlb.STRIDE;
@@ -318,7 +324,7 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                     result[at + 8 + c] = material.baseColor()[c] * vertices[src + 6 + c];
                 }
                 if (repeat != 0) { result[at + 11] = -Math.abs(repeat); }
-                result[at + 12] = response < 0 ? 1 : material.roughness();
+                result[at + 12] = roughness;
                 result[at + 13] = response;
                 result[at + 14] = material.alphaCutoff();
                 result[at + 15] = layer;
