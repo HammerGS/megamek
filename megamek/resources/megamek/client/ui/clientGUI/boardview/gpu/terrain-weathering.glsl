@@ -43,6 +43,11 @@ vec3 grassWeathering(vec4 wear) {
     return vec3(.24, .11, .025) * mix(wear.z, wear.w, .70) - vec3(.12, .24, .18) * mix(wear.x, wear.y, .25);
 }
 
+vec3 desertWeathering(vec4 wear) {
+    // Soft sandstone varnish in recesses and abraded plate edges.
+    return vec3(.085, .08, .07) * wear.z - vec3(.20) * wear.x;
+}
+
 // Authored pigment-control deltas, calibrated once at the final albedo multiplication. Roughness keeps
 // these original control strengths; changing pigment contrast must not change the physical surface response.
 // Keep the softened desert baseline: the previous .30 darkening was too strong. These are visual material
@@ -70,8 +75,8 @@ vec3 materialWeathering(float familyId, vec4 wear, vec3 fields, float cavity) {
         recess = vec3(.15); crest = vec3(.10); grain = vec2(.15, .20);
     } else if (abs(familyId - FUNGUS_FAMILY) < .5) { // Fungus: mottled ageing tissue and pale raised skin.
         recess = vec3(.15, .24, .17); crest = vec3(.18, .13, .17); grain = vec2(.15, .65);
-    } else if (abs(familyId - DESERT_FAMILY) < .5) { // Desert: soft sandstone varnish and abraded plates.
-        recess = vec3(.20); crest = vec3(.085, .08, .07); grain = vec2(0.0);
+    } else if (abs(familyId - DESERT_FAMILY) < .5) {
+        return desertWeathering(wear);
     } else if (abs(familyId - MARS_FAMILY) < .5) { // Mars: rusty dust hollows and lighter mineral ridges.
         recess = vec3(.14, .17, .18); crest = vec3(.095, .075, .06); grain = vec2(.25, .35);
     } else if (abs(familyId - VOLCANO_FAMILY) < .5) { // Cold basalt: ash in pores, cooler exposed edges.

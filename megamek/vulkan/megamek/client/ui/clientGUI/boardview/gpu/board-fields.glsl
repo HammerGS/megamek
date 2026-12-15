@@ -232,16 +232,28 @@ void naturalGround(vec3 p, vec3 fields, vec3 face, vec3 normal, ivec4 family, in
     if (bankProfile.y < 0.0) { amount *= 1.0 - smoothstep(0.0, 1.0, -bankProfile.x); }
     if (amount <= 0.0) { return; }
     vec4 wear = terrainWear(fields, base.a, orm.r, face, normal);
-    vec3 pigment = vec3(0.0), tone = vec3(0.0), snow = vec3(0.0);
-    for (int i = 0; i < count; i++) {
-        float share = coverShares[i];
-        if (share <= 0.0) { continue; }
-        int id = family[i];
-        vec3 response = share * materialWeathering(float(id), wear, fields, orm.r);
-        if (id == 5) { snow += response; continue; }
-        pigment += response;
-        // Grass has its own patches. The first palette entry may have no coverage at this pixel.
-        if (id != 0) {
+    // Group the two common families by their surviving shares, even when the first layer has no coverage.
+    // Only the remaining covers need the loop. Turf already received its color patches in grassSurface.
+    vec3 snow = vec3(0.0), tone = vec3(0.0);
+    vec4 grass = vec4(equal(family, ivec4(0))) * coverShares;
+    vec4 other = coverShares - grass;
+    vec3 pigment = dot(grass, vec4(1.0)) * grassWeathering(wear);
+    if (hasDesert) {
+        vec4 dry = vec4(equal(family, ivec4(int(DESERT_FAMILY)))) * coverShares;
+        float desert = dot(dry, vec4(1.0));
+        pigment += desert * desertWeathering(wear);
+        const bvec4 arid = bvec4(false, true, false, false);
+        tone = desert * (groundToneOf(arid, vec3(1.0), p, fields.x, fields.y, fields.z, 0.0, 0.0) - 1.0);
+        other -= dry;
+    }
+    if (any(greaterThan(other, vec4(0.0)))) {
+        for (int i = 0; i < count; i++) {
+            float share = other[i];
+            if (share <= 0.0) { continue; }
+            int id = family[i];
+            vec3 response = share * materialWeathering(float(id), wear, fields, orm.r);
+            if (id == 5) { snow += response; continue; }
+            pigment += response;
             bvec4 tests = bvec4(id == 2, id == int(DESERT_FAMILY), id == int(MARS_FAMILY), false);
             tone += share * (groundToneOf(tests, vec3(1.0), p, fields.x, fields.y, fields.z, 0.0, 0.0) - 1.0);
         }
