@@ -16,6 +16,10 @@ import megamek.common.board.Coords;
 final class GpuLavaMotion {
     private record Impact(GpuWaterfall.Landing landing, float radius, float weight, int[] slots) { }
 
+    // The grid is immutable. A light's centroid must stay inside its installation margin.
+    static final float LIGHT_TRAVEL = .18f;
+    private record Glow(int slot, Vector3 origin, float dx, float dy, float period, float phase) { }
+
     private static final class Pocket {
         final Vector3 anchor;
         final Vector3 point = new Vector3();
@@ -41,6 +45,10 @@ final class GpuLavaMotion {
     private final List<Pocket> ejecta = new ArrayList<>();
     private final Map<Coords, Integer> pools = new HashMap<>();
     private final List<Impact> impacts = new ArrayList<>();
+    private final List<Glow> glows = new ArrayList<>();
+    private final Vector3 fissure = new Vector3();
+    final FloatArray lights = new FloatArray();
+    int lightOffset;
     final List<Vector3> steam = new ArrayList<>();
     final FloatArray pulses = new FloatArray();
 
@@ -48,6 +56,18 @@ final class GpuLavaMotion {
         int slot = pools.size();
         pools.put(owner, slot);
         return slot;
+    }
+
+    void light(Coords at, Vector3 origin, float size, BoardFlow.Current current) {
+        // Keep the stored size verbatim, including its light type. Only the emitting centre moves.
+        lights.add(origin.x, origin.y, origin.z, size);
+        float phase = BoardRelief.hash(at.getX() + 11, at.getY() - 73);
+        float speed = GpuWaterShader.speed(current);
+        float dx = speed > 0 ? -current.u() / speed : (float) Math.cos(phase * Math.PI * 2);
+        float dy = speed > 0 ? current.v() / speed * BoardGeometry.height() / BoardGeometry.width()
+              : (float) Math.sin(phase * Math.PI * 2);
+        float period = (7.6f + 3.8f * phase) / (1 + 38 * speed);
+        glows.add(new Glow(pools.getOrDefault(at, -1), origin, dx, dy, period, phase));
     }
 
     /** Choose a release site inside the actual pool, with clearance for the growing dome and its drift. */
@@ -126,6 +146,50 @@ final class GpuLavaMotion {
             pulse(hit.slots(), p.point(), hit.radius(), -.32f * pressure, .24f * rim,
                   .62f * pressure + .26f * rim, 1.2f * rim);
         }
+        illuminate(seconds);
+    }
+
+    /** Approximate the radiant centre of each patch. Slow convection moves the background, while a
+     * torn seam, impact or burst shifts it toward the same hot spot that the vertex pass exposes. */
+    private void illuminate(float seconds) {
+        float radius = BoardGeometry.width() * LIGHT_TRAVEL;
+        for (int i = 0; i < glows.size(); i++) {
+            var source = glows.get(i);
+            var p = source.origin();
+            float age = seconds / source.period() + source.phase();
+            // Two samples of the same drifting heat field. A hotter parcel brightens the upstream
+            // side first, then the downstream side as it passes. Each patch follows its own current.
+            float front = age * 1.71f;
+            float row = 203 * source.phase();
+            float up = BoardRelief.noise(front + .42f, row);
+            float down = BoardRelief.noise(front - .42f, row);
+            float along = 1.64f * (down - up);
+            float cross = 1.34f * (BoardRelief.noise(front, row + 7) - .5f);
+            float x = radius * (along * source.dx() - cross * source.dy());
+            float y = radius * (along * source.dy() + cross * source.dx());
+            float energy = 0;
+            int link = source.slot() < 0 ? 0 : 4 * (int) pulses.items[source.slot()];
+            while (link > 0) {
+                float dx = pulses.items[link] - p.x, dy = pulses.items[link + 1] - p.y;
+                float weight = 1.45f * pulses.items[link + 6] / (1 + .25f * (dx * dx + dy * dy) / (radius * radius));
+                x += dx * weight;
+                y += dy * weight;
+                energy += weight;
+                link = 4 * (int) pulses.items[link + 3];
+            }
+            float scale = 1 / (float) Math.sqrt(1 + (x * x + y * y) / (radius * radius));
+            lights.items[i * 4] = p.x + x * scale;
+            lights.items[i * 4 + 1] = p.y + y * scale;
+            float heat = up + down - 1;
+            lights.items[i * 4 + 2] = p.z + BoardRelief.metres(.65f * heat + 2.1f * energy / (1 + energy));
+            // Thin crust parts under the same hot parcel. Bound the rupture inside its own patch.
+            if (source.slot() >= 0 && heat > .04f) {
+                fissure.set(p.x + x * scale, p.y + y * scale, p.z);
+                float weight = BoardRelief.smooth((heat - .04f) * 2);
+                stamp(source.slot(), fissure, 1 / BoardRelief.metres(4),
+                      .095f * weight, 0, .49f * weight, .19f * weight);
+            }
+        }
     }
 
     private void expand(Pocket pocket, float seconds) {
@@ -170,11 +234,13 @@ final class GpuLavaMotion {
 
     private void pulse(int[] slots, Vector3 p, float radius, float lift, float rim, float heat, float push) {
         float inverse = 1 / BoardRelief.metres(radius);
-        for (int slot : slots) {
-            int index = pulses.size / 4;
-            pulses.add(p.x, p.y, inverse, pulses.items[slot]);
-            pulses.add(lift, rim, heat, push);
-            pulses.items[slot] = index;
-        }
+        for (int slot : slots) { stamp(slot, p, inverse, lift, rim, heat, push); }
+    }
+
+    private void stamp(int slot, Vector3 p, float inverse, float lift, float rim, float heat, float push) {
+        int index = pulses.size / 4;
+        pulses.add(p.x, p.y, inverse, pulses.items[slot]);
+        pulses.add(lift, rim, heat, push);
+        pulses.items[slot] = index;
     }
 }

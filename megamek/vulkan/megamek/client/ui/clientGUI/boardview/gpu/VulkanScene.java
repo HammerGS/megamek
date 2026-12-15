@@ -1874,7 +1874,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                     if (!tile.liquid().molten() || tile.frozen()) { continue; }
                     var source = GpuLavaLighting.lava(i, tile, assets);
                     if (source == null) { continue; }
-                    lights.add(source, false);
+                    lights.addMelt(source, volcanic.motion(), tile,
+                          currents.getOrDefault(tile.coords(), BoardFlow.Current.STILL));
                     var p = source.position();
                     volcanic.heat().add(p.x, p.y, p.z + BoardRelief.metres(1.5f), source.size() * .72f,
                           BoardRelief.metres(5.5f));

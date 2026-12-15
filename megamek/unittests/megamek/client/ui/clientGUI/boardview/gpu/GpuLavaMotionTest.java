@@ -62,6 +62,41 @@ class GpuLavaMotionTest {
     }
 
     @Test
+    void hotPatchesMoveIndependentlyWithinTheirLightBins() {
+        var a = BoardScenes.CENTER;
+        var b = a.translated(3);
+        var p = BoardGeometry.center(a, 0);
+        var q = BoardGeometry.center(b, 0);
+        var melt = new GpuLavaMotion();
+        melt.register(a);
+        melt.register(b);
+        melt.light(a, p, 42, new BoardFlow.Current(.015f, -.007f));
+        melt.light(b, q, 73, BoardFlow.Current.STILL);
+        float reach = BoardGeometry.width() * GpuLavaMotion.LIGHT_TRAVEL;
+        boolean independent = false, moving = false;
+        melt.update(0);
+        var start = melt.lights.toArray();
+        for (int tick = 1; tick < 1200; tick++) {
+            float seconds = tick / 60f;
+            melt.update(seconds);
+            var v = melt.lights.items;
+            assertEquals(8, melt.lights.size);
+            assertEquals(42, v[3]);
+            assertEquals(73, v[7]);
+            assertTrue(Math.hypot(v[0] - p.x, v[1] - p.y) <= reach);
+            assertTrue(Math.hypot(v[4] - q.x, v[5] - q.y) <= reach);
+            assertTrue(Math.abs(v[2] - p.z) <= BoardRelief.metres(.66f));
+            moving |= Math.hypot(v[0] - start[0], v[1] - start[1]) > .25f * reach;
+            independent |= (v[2] - p.z) * (v[6] - q.z) < 0;
+        }
+        assertTrue(moving && independent);
+        melt.update(0);
+        assertArrayEquals(start, melt.lights.toArray());
+        melt.update(0);
+        assertArrayEquals(start, melt.lights.toArray());
+    }
+
+    @Test
     void localPressureTracksTheStreamAndDoesNotReachTheLip() {
         var low = BoardScenes.CENTER;
         var other = low.translated(3);
@@ -115,5 +150,22 @@ class GpuLavaMotionTest {
             assertArrayEquals(snapshot, motion.pulses.toArray());
         }
         assertTrue(loaded && decaying && empty, "A split must leave a decaying rim and then a quiet gap");
+
+        var still = new GpuLavaMotion();
+        still.register(low);
+        var centre = BoardGeometry.center(low, 0);
+        still.light(low, centre, 1, BoardFlow.Current.STILL);
+        motion.light(low, centre, 1, BoardFlow.Current.STILL);
+        for (int tick = 0; tick < 400; tick++) {
+            float seconds = tick / 30f;
+            motion.update(seconds);
+            still.update(seconds);
+            float load = GpuWaterfall.Landing.sample(edge, .5f, seconds, hit);
+            if (load > .1f) {
+                assertTrue(motion.lights.items[2] > still.lights.items[2]);
+            } else if (load == 0 && motion.pulses.items[right] == 0) {
+                assertArrayEquals(still.lights.toArray(), motion.lights.toArray());
+            }
+        }
     }
 }

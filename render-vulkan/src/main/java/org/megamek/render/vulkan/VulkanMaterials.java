@@ -617,6 +617,13 @@ public final class VulkanMaterials implements AutoCloseable {
         current.board.mapped().putFloat(WAVE_OFFSET * Float.BYTES, wavePixels);
     }
 
+    /** Only update the contiguous molten points on the retired frame. The cell directory and palette stay put. */
+    public void thermalLights(int offset, float[] values, int count, boolean animated) {
+        int start = OVERLAY_FLOATS + offset;
+        current.params.mapped().asFloatBuffer().position(start)
+              .put(animated ? values : relief, animated ? 0 : offset, count);
+    }
+
     /** The molten pass uses the overlay binding for local pressure, on the retired frame only. */
     public void moltenContacts(float[] pulses, int count) {
         var buffer = VulkanBuffer.fit(gpu, current.params, count * Float.BYTES, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);

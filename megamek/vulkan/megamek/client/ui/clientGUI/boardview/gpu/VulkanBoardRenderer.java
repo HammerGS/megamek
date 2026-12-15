@@ -674,6 +674,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
               coverParameters, phase, grassPixels, tacticalShadow ? BoardAtmosphere.TACTICAL.daylight() : sourceLight.daylight(),
               normalMaps, parallax, specularAA, softShadows);
         materials.gridShade(BoardGeometry.tuning().gridShade());
+        if (melt != null && melt.lights.size > 0) {
+            materials.thermalLights(melt.lightOffset, melt.lights.items, melt.lights.size, wavePixels > 0);
+        }
         units.searchlights.write(materials);
         if (!eid && !tacticalShadow && atmosphere.gravity() > 0) {
             units.stir(cmd, surfaceBreeze, liquidSeconds);

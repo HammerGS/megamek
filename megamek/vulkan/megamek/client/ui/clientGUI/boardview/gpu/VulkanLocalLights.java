@@ -6,7 +6,7 @@ import com.badlogic.gdx.utils.FloatArray;
 
 /**
  * Finite lights fixed to the installed board. A cell holds indices into one packed source list.
- * The camera, wind and visual LOD never rebuild that list or move a light away from its near mesh.
+ * The camera, wind and visual LOD never rebuild that list. Molten lights can move within their reserved reach.
  */
 final class VulkanLocalLights {
     // Bound the index in each in-flight storage buffer. A denser board can use larger cells
@@ -31,6 +31,19 @@ final class VulkanLocalLights {
         colours.add(swatch(c.x, c.y, c.z, source.power()));
     }
 
+    // The molten points are a single contiguous range at the end of the board light list.
+    private GpuLavaMotion melt;
+    private int firstMolten = Integer.MAX_VALUE;
+
+    void addMelt(GpuLavaLighting.Source source, GpuLavaMotion motion, BoardScene.Tile tile, BoardFlow.Current current) {
+        if (melt == null) {
+            melt = motion;
+            firstMolten = points.size;
+        }
+        add(source, false);
+        motion.light(tile.coords(), source.position(), points.peek(), current);
+    }
+
     // Repeated lamps and fungal caps share a radiance and power.
     private byte swatch(float r, float g, float b, float power) {
         for (int i = 0; i < palette.size; i += STRIDE) {
@@ -43,7 +56,7 @@ final class VulkanLocalLights {
         return (byte) index;
     }
 
-    /** One prefix sum over the board, then write the lists straight into the immutable surface buffer. */
+    /** One prefix sum over the board, then write the immutable lists straight into the surface buffer. */
     void pack(BoardScene scene, VulkanTextures textures, float[] terrain) {
         if (points.size == 0) { return; }
         float lightsPerTile = (float) colours.size / (scene.width() * scene.height());
@@ -72,6 +85,7 @@ final class VulkanLocalLights {
         int index = storage.size;
         int data = index + starts.length;
         int sources = index + words;
+        if (melt != null) { melt.lightOffset = sources + firstMolten; }
         storage.setSize(sources);
         for (int i = 0; i < starts.length; i++) {
             storage.items[index + i] = Float.intBitsToFloat(data + starts[i]);
@@ -93,6 +107,7 @@ final class VulkanLocalLights {
             float y = 1 - points.items[i + 1] * scale;
             float size = scale * Math.abs(points.items[i + 3]);
             float reach = 2.001f * size;
+            if (point >= firstMolten) { reach += GpuLavaMotion.LIGHT_TRAVEL * size; }
             if (points.items[i + 3] < 0) {
                 i += STRIDE;
                 float dx = points.items[i] - points.items[point];
