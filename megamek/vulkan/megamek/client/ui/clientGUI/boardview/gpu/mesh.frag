@@ -40,10 +40,21 @@ layout(binding=8) uniform sampler2DArray u_albedo;
 layout(binding=0) uniform texture2DArray albedoMap;
 layout(binding=15) uniform sampler meshFilter;
 layout(binding=16) uniform sampler groundFilter;
+layout(binding=18) uniform sampler edgeFilter;
+bool clampedUV() { return surface.w >= 0.0 && fract(surface.w) >= .5; }
+vec4 modelSample(texture2DArray image, vec3 uv, float lod) {
+    return clampedUV() ? textureLod(sampler2DArray(image, edgeFilter), uv, lod)
+                       : textureLod(sampler2DArray(image, meshFilter), uv, lod);
+}
 #define u_albedo sampler2DArray(albedoMap, meshFilter)
 #define u_groundAlbedo sampler2DArray(albedoMap, groundFilter)
 #else
 uniform sampler2DArray u_albedo;
+#define albedoMap u_albedo
+#define finishMap u_finish
+#define metalMap u_metal
+#define modelSample(image, uv, lod) textureLod(image, uv, lod)
+bool clampedUV() { return false; }
 #endif
 #if !defined(IMPOSTOR_PASS) && !defined(OPAQUE_GROUND)
 #ifdef VK_BOARD
@@ -135,7 +146,7 @@ uniform sampler2DArray u_metal;
 // the compact metal or leaf transmission map. The fraction is below 0.5, so all filtered array reads use the original layer.
 // Keep the explicit mesh LOD for alpha coverage. Projected surfaces use both gradient axes at every layer.
 vec3 materialAt(vec3 uv, float lod, mat2 grad, bool projected, out vec2 normal) {
-    vec4 data = projected ? textureGrad(u_groundFinish, uv, grad[0], grad[1]) : textureLod(u_finish, uv, lod);
+    vec4 data = projected ? textureGrad(u_groundFinish, uv, grad[0], grad[1]) : modelSample(finishMap, uv, lod);
     normal = data.ba;
     float metal = fract(uv.z) * 4096.0;
 #ifdef SOIL_PASS
@@ -143,7 +154,7 @@ vec3 materialAt(vec3 uv, float lod, mat2 grad, bool projected, out vec2 normal) 
 #endif
     if (metal >= 2.0) {
         vec3 at = vec3(uv.xy, metal - 2.0);
-        metal = projected ? textureGrad(u_groundMetal, at, grad[0], grad[1]).r : textureLod(u_metal, at, lod).r;
+        metal = projected ? textureGrad(u_groundMetal, at, grad[0], grad[1]).r : modelSample(metalMap, at, lod).r;
     }
     return vec3(data.rg, metal);
 }
@@ -258,7 +269,7 @@ vec3 materialEmission(int at, vec2 uv, float lod, float facing, inout vec3 diffu
     if (strength <= 0.0) { return vec3(0.0); }
     if (properties.z > 0.0) { strength *= clamp(properties.z * (facing - properties.w), 0.0, 1.0); }
     vec4 pigment = materialVector(at);
-    if (pigment.w >= 0.0) { glow.rgb += pigment.rgb * textureLod(u_albedo, vec3(uv, pigment.w), lod).rgb; }
+    if (pigment.w >= 0.0) { glow.rgb += pigment.rgb * modelSample(albedoMap, vec3(uv, pigment.w), lod).rgb; }
     return glow.rgb * strength;
 }
 #endif
@@ -293,9 +304,6 @@ vec4 surfaceDamage(vec3 normal, vec3 wx, vec3 wy) {
     }
 }
 
-#if defined(VK_BOARD) && !defined(IMPOSTOR_PASS)
-layout(location=11) in vec3 v_incident;
-#endif
 // Retention and the share that can take liquid water. Snow contributes neither.
 vec2 rainResponse(int index) {
     if (index >= 12) { return vec2(0.0); }
@@ -955,13 +963,18 @@ layout(location=1) out uint outID;
 // Alpha lies in a UNORM channel. Avoid driver-dependent filtering precision right at the coverage threshold.
 float coverageAt(vec2 uv, int layer, int level) {
     ivec2 size = textureSize(u_albedo, level).xy;
-    vec2 p = fract(uv) * vec2(size) - 0.5;
+    vec2 p = (clampedUV() ? clamp(uv, 0.0, 1.0) : fract(uv)) * vec2(size) - 0.5;
     vec2 f = fract(p);
     // Only one texel can straddle either edge after fract. Avoid per-lane integer division.
     ivec2 a = ivec2(floor(p));
     ivec2 b = a + 1;
-    a += size * ivec2(lessThan(a, ivec2(0)));
-    b -= size * ivec2(equal(b, size));
+    if (clampedUV()) {
+        a = max(a, ivec2(0));
+        b = min(b, size - 1);
+    } else {
+        a += size * ivec2(lessThan(a, ivec2(0)));
+        b -= size * ivec2(equal(b, size));
+    }
     float tl = texelFetch(u_albedo, ivec3(a, layer), level).a;
     float tr = texelFetch(u_albedo, ivec3(b.x, a.y, layer), level).a;
     float bl = texelFetch(u_albedo, ivec3(a.x, b.y, layer), level).a;
@@ -1037,7 +1050,7 @@ void main() {
     vec3 orm = vec3(tint.r, 1.0 - .1 * tint.g, 0.0);
     float variance = 1.0 - coherence;
 #else
-    vec3 uv = vec3(texCoord, surface.w);
+    vec3 uv = vec3(texCoord, surface.w - (clampedUV() ? .5 : 0.0));
     // Pick the same footprint for all maps before the cutout branch. Implicit trilinear LOD
     // approximations on different devices otherwise change which leaf texels pass the cutoff.
     vec2 texels = texCoord * vec2(textureSize(u_albedo, 0).xy);
@@ -1064,7 +1077,7 @@ void main() {
     gl_FragDepth = occluderDepth(gl_FragCoord.z);
 #endif
     if (mixed || surface.z == 0.0) { return; }
-    if (!coat) { base = textureLod(u_albedo, uv, lod) * tint; }
+    if (!coat) { base = modelSample(albedoMap, uv, lod) * tint; }
 #else
     vec2 du = dFdx(texCoord), dv = dFdy(texCoord);
     vec3 V = towardEye(world);
@@ -1168,7 +1181,7 @@ void main() {
         // Keep helper lanes alive through the final mapped normal derivatives when filtering is enabled.
         earlyCutout = foliageOnly && surface.z > 0.0 && u_specularAA < .5;
         if (earlyCutout) {
-            base = textureLod(u_albedo, uv, lod) * tint;
+            base = modelSample(albedoMap, uv, lod) * tint;
             rejectCutout(base, lod);
         }
 #endif
@@ -1184,7 +1197,7 @@ void main() {
         }
 #endif
         if (!earlyCutout) {
-            base = textureLod(u_albedo, uv, lod);
+            base = modelSample(albedoMap, uv, lod);
 #if defined(VK_BOARD) && defined(THIN_LIGHTING) && !defined(IMPOSTOR_PASS)
         if (surface.x >= 16777216.0) { base = modelPaint(int(surface.x - 16777216.0), base); }
         else
@@ -1391,7 +1404,7 @@ void main() {
 #endif
 #if defined(THIN_LIGHTING) && !defined(CRYSTAL_PASS)
     if (!projected && surface.y >= 3.0) {
-        vec3 tissue = textureLod(u_albedo, vec3(uv.xy, surface.y - 3.0), lod).rgb;
+        vec3 tissue = modelSample(albedoMap, vec3(uv.xy, surface.y - 3.0), lod).rgb;
         float pulse = .94 + .06 * sin(u_levelClock * .65 + dot(world.xy / u_boardScale.z, vec2(.073, .051)));
         emission = tissue * (pulse * min(1.0, 10.0 / u_illumination[1].w));
     }
@@ -1540,6 +1553,16 @@ void main() {
 #endif
     if (absorption > 0.0) { base.rgb = wetAlbedo(base.rgb, absorption); }
     if (projected) {
+        float gridWeight = smoothstep(.15, .35, face.z);
+#ifdef SOIL_PASS
+        if (bankProfile.y < 0.0) {
+            gridWeight *= smoothstep(-.25 * u_levelHeight, 0.0, bankProfile.x * u_metre);
+        }
+#endif
+#ifdef CRUST_PASS
+        gridWeight *= 1.0 - volcanic;
+#endif
+        base.rgb *= mix(1.0, terrainGrid(world.xy / u_boardScale.x), gridWeight);
 #ifdef CRUST_PASS
         vec3 ungraded = base.rgb;
 #endif
@@ -1650,8 +1673,9 @@ void main() {
 #ifdef SOIL_PASS
     if (projected) { terrainCavity = orm.r; }
 #endif
-    // Large-scale occlusion attenuates indirect light, independently of the surface microstructure.
-    orm.r *= projected ? min(surfaceOcclusion, localLight.x) : localLight.x;
+    // Projected terrain carries independent microcavities. Model AO estimates the same shade as the screen.
+    if (projected) { orm.r *= min(surfaceOcclusion, localLight.x); }
+    else { skyOcclusion = localLight.x; }
 #endif
     float metal = clamp(orm.b, 0.0, 1.0);
 #ifdef THIN_LIGHTING
@@ -1667,7 +1691,6 @@ void main() {
 #endif
     vec3 linear = boardSurface(base.rgb, N, face, V, rough, metal, orm.r, film) + emission;
 #ifdef VK_BOARD
-    if (u_lightGrid.w > 0.0) { linear += v_incident * base.rgb * (1.0 - clamp(metal, 0.0, 1.0)); }
     if (!topOnly && projected && texCoord.y > 1.5) {
         float light = smoothstep(0.0, .9, texCoord.y - 2.0);
         linear *= light * light;

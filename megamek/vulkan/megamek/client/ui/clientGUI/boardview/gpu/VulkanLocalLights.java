@@ -20,18 +20,15 @@ final class VulkanLocalLights {
     void add(GpuLavaLighting.Source source, boolean night) {
         var p = source.position();
         float size = Math.max(.001f, source.size());
-        // A negative inverse size marks a night lamp. Its extra vector spans the lamp in units
-        // of its size. Billboard rows emit from the closest point along the entire row.
-        points.add(p.x, p.y, p.z, (night ? -1 : 1) / size);
-        float power = source.power();
+        // Negative size marks a night lamp. Its second vector stores the endpoint and normalized tube
+        // radius used by lava-lighting.glsl. A negative radius distinguishes a point from a segment.
+        points.add(p.x, p.y, p.z, night ? -size : size);
         if (night) {
             var end = source.end() == null ? p : source.end();
-            float length = p.dst(end) / size;
-            points.add((end.x - p.x) / size, (end.y - p.y) / size, (end.z - p.z) / size, length * length);
-            power /= 1 + .7f * length;
+            points.add(end.x, end.y, end.z, source.end() == null ? -1 : source.radius() / size);
         }
         var c = source.color();
-        colours.add(swatch(c.x * power, c.y * power, c.z * power, power));
+        colours.add(swatch(c.x, c.y, c.z, source.power()));
     }
 
     // Repeated lamps and fungal caps share a radiance and power.
@@ -94,13 +91,15 @@ final class VulkanLocalLights {
             int point = i;
             float x = 1 + points.items[i] * scale;
             float y = 1 - points.items[i + 1] * scale;
-            float size = scale / Math.abs(points.items[i + 3]);
+            float size = scale * Math.abs(points.items[i + 3]);
             float reach = 2.001f * size;
             if (points.items[i + 3] < 0) {
                 i += STRIDE;
-                x += .5f * size * points.items[i];
-                y -= .5f * size * points.items[i + 1];
-                reach += .5f * size * (float) Math.sqrt(points.items[i + 3]);
+                float dx = points.items[i] - points.items[point];
+                float dy = points.items[i + 1] - points.items[point + 1];
+                x += .5f * scale * dx;
+                y -= .5f * scale * dy;
+                reach += .5f * scale * (float) Math.sqrt(dx * dx + dy * dy);
             }
             int first = Math.max(0, (int) Math.floor(x - reach));
             int last = Math.min(width - 1, (int) Math.floor(x + reach));

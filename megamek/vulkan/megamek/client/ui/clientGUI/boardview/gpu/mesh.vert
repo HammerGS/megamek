@@ -41,50 +41,7 @@ layout(location=10) flat out vec2 stoneTurn;
 layout(location=13) in vec4 crownWavesData;
 #endif
 #if defined(VK_BOARD) && !defined(SHADOW_PASS) && !defined(CAMERA_DEPTH) && !defined(LIQUID_PASS)
-layout(location=11) out vec3 v_incident;
 layout(location=12) flat out float structurePaint;
-// Same buffer as GroundChanges. Bypass its dynamic damage header and address the static part in vec4s.
-layout(std430, binding=14) readonly buffer SurfaceValues {
-    vec4 damageHeader[6];
-    ivec4 lightData[];
-};
-
-// Sample the installed lights once at each vertex. Only a source's finite support enters the cell list.
-vec3 localIrradiance(vec3 p, vec3 n) {
-    ivec2 cell = ivec2(p.xy * vec2(u_lightGrid.z, -u_lightGrid.z) + 1.0);
-    if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, ivec2(u_lightGrid.xy)))) { return vec3(0.0); }
-    int directory = 4 * int(u_lightGrid.w) + cell.y * int(u_lightGrid.x) + cell.x;
-    int first = lightData[directory >> 2][directory & 3];
-    int last = lightData[(directory + 1) >> 2][(directory + 1) & 3];
-    vec4 energy = vec4(0.0);
-    vec4 lamps = vec4(0.0);
-    for (int i = first; i < last; i++) {
-        int record = lightData[i >> 2][i & 3];
-        int index = record & 0xffffff;
-        vec4 source = intBitsToFloat(lightData[index]);
-        int colour = int(u_lightGrid.w) - int(uint(record) >> 24);
-        vec3 ray = (source.xyz - p) * abs(source.w);
-        if (source.w < 0.0) {
-            if (u_daylight >= 1.0) { continue; }
-            vec4 span = intBitsToFloat(lightData[index + 1]);
-            ray += span.xyz * clamp(-dot(ray, span.xyz) / max(span.w, 1e-12), 0.0, 1.0);
-            float distance2 = dot(ray, ray);
-            float reach = max(0.0, 1.0 - .25 * distance2);
-            if (span.w == 0.0) { ray.xy *= max(0.0, 1.0 - .42 / max(length(ray.xy), .001)); }
-            float d2 = dot(ray, ray);
-            float facing = max(0.0, .08 + .92 * dot(n, ray) * inversesqrt(max(d2, .00001)));
-            lamps += intBitsToFloat(lightData[colour]) * (facing * reach * reach / (1.0 + 9.0 * d2));
-            continue;
-        }
-        float d2 = dot(ray, ray);
-        float reach = max(0.0, 1.0 - .25 * d2);
-        float facing = max(0.0, .15 + .85 * dot(n, ray) * inversesqrt(d2 + .10));
-        energy += intBitsToFloat(lightData[colour]) * (facing * reach * reach / (.75 + 4.5 * d2));
-    }
-    // Preserve hue as several adjacent caps illuminate the same stems.
-    lamps *= 1.0 - u_daylight;
-    return energy.rgb / (1.0 + .65 * energy.w) + lamps.rgb * ((1.0 - exp(-lamps.w)) / max(lamps.w, .00001));
-}
 #endif
 INSTANCE_PLACE
 invariant gl_Position;
@@ -185,7 +142,6 @@ void main() {
 #endif
 #if defined(VK_BOARD) && !defined(LIQUID_PASS)
     structurePaint = recordData.x;
-    v_incident = u_lightGrid.w > 0.0 ? localIrradiance(world, normalize(direction)) : vec3(0.0);
 #endif
     objectID = uint(recordData.y);
 #ifdef VK_BOARD

@@ -92,6 +92,7 @@ void main() {
     vec3 L = normalize(-u_light[2].xyz);
     vec3 N = normalize(direction);
     vec2 p = world.xy / WATER_WIDTH;
+    float grid = terrainGrid(p);
     // Capture gradients together before rejecting coverage or choosing the surface program.
     vec3 wxWorld = dFdx(world), wyWorld = dFdy(world);
     vec3 face = visibleFace(wxWorld, wyWorld, V);
@@ -525,6 +526,7 @@ void main() {
         }
         vec3 water = mix(column, reflection, fresnel) + sun * glint * float(dot(face, L) > 0.0);
         vec3 lit = mix(water, white * froth, foam);
+        if (pool) { lit *= mix(grid, 1.0, spill); }
         if (fall) {
             coverage = edge * (1.0 - through);
             if (!blendStreams && coverage <= dissolveThreshold()) discard;

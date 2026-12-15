@@ -8,6 +8,7 @@ layout(location=6) in vec3 lightPosition;
 layout(binding=0) uniform texture2DArray albedoMap;
 layout(binding=1) uniform texture2DArray finishMap;
 layout(binding=15) uniform sampler meshFilter;
+layout(binding=18) uniform sampler edgeFilter;
 layout(location=0) out vec4 outColor;
 
 #define specularAntialiasingFlag
@@ -15,12 +16,14 @@ MODEL_LIGHTING
 
 void main() {
     // Negative cutoffs identify paint (-1) and its optional world-mapped road fill (-2).
-    // Clamp artwork to its texel centres. The material array sampler repeats for the road and glass layers.
-    vec2 edge = .5 / vec2(textureSize(sampler2DArray(albedoMap, meshFilter), 0).xy);
-    vec2 st = surface.z == -1.0 ? clamp(texCoord, edge, 1.0 - edge) : texCoord;
-    vec3 uv = vec3(st, surface.w);
-    vec4 base = texture(sampler2DArray(albedoMap, meshFilter), uv) * tint;
-    vec2 finish = texture(sampler2DArray(finishMap, meshFilter), uv).rg;
+    bool clampLayer = fract(surface.w) >= .5;
+    bool edge = clampLayer || surface.z == -1.0;
+    vec3 uv = vec3(texCoord, surface.w - (clampLayer ? .5 : 0.0));
+    vec4 base = edge ? texture(sampler2DArray(albedoMap, edgeFilter), uv)
+                     : texture(sampler2DArray(albedoMap, meshFilter), uv);
+    base *= tint;
+    vec2 finish = edge ? texture(sampler2DArray(finishMap, edgeFilter), uv).rg
+                       : texture(sampler2DArray(finishMap, meshFilter), uv).rg;
     vec3 V = towardEye(world);
     vec3 face = visibleFace(dFdx(world), dFdy(world), V);
     vec3 N = shadingNormal(normalize(direction), face, V);

@@ -32,6 +32,7 @@ vec3 sunlightAt(vec3 position) {
 }
 
 float contactVisibility = 1.0;
+float skyOcclusion = 1.0;
 
 #if defined(VK_BOARD) && !defined(CRYSTAL_PASS) && (defined(ROAD_PASS) || defined(THIN_LIGHTING))
 #define PORTAL_LIGHTING
@@ -196,14 +197,15 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
     matte = .85 * matte + .15 * diffuseReflectance(-N, L, -V, rough, f0) * diffuse;
     vec3 indirect = ambient * occlusion + reflection * tip;
 #else
-    vec3 indirect = (ambient + reflection) * occlusion;
+    float diffuseAO = min(occlusion, skyOcclusion);
+    vec3 indirect = ambient * diffuseAO + reflection * occlusion;
 #endif
 #ifdef THIN_LIGHTING
     if (canopyCard()) {
         // Only the sky is occluded by the rest of the crown. Direct light already sees its shadow.
         vec3 through = min(diffuse * transmission, max(1.0 - diffuse, vec3(0.0)));
         float skyAccess = .85 + .15 * N.z;
-        indirect = (skyAccess * (ambient + ground * (1.0 - specular) * through) + reflection) * occlusion;
+        indirect = skyAccess * (ambient + ground * (1.0 - specular) * through) * diffuseAO + reflection * occlusion;
         matte = incidence > 0.0 ? matte : through * diffuseReflectance(-N, L, -V, rough, f0);
         incidence = abs(incidence);
     } else if (transmission > 0.0 && scatteringModel()) {
@@ -228,6 +230,13 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
     vec3 sun = directLight(sunlight, incidence);
 #ifdef VK_BOARD
     indirect += searchlights(N, V, diffuse, f0, rough, compensation);
+#ifdef LOCAL_LIGHTS
+    if (u_lightGrid.w > 0.0) {
+        vec3 glint;
+        vec3 local = lavaIrradiance(world, N, V, rough, f0, glint);
+        indirect += local * diffuse * (1.0 - specular) + glint * compensation;
+    }
+#endif
 #endif
 #ifdef PORTAL_LIGHTING
     // Trade direct sun for diffuse light from the aperture, leaving ambient alone deep inside.

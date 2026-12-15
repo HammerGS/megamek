@@ -48,6 +48,7 @@ layout(std140, binding=5) uniform Board {
     vec4 u_aoFootprint; // ZW give the constant and distance-scaled world footprint per pixel.
     float u_reflectionTop; // Highest opaque surface that can intersect a rising reflection ray.
     float u_searchlightCount;
+    float u_gridShade;
     mat4 u_reflectionView; // Extended opaque projection for off-screen water reflections.
     vec4 u_searchlights[3 * MAX_SEARCHLIGHTS];
 #if defined(COVER_PASS) || defined(SOIL_PASS)

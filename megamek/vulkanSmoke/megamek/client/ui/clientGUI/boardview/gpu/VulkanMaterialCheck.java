@@ -90,6 +90,7 @@ final class VulkanMaterialCheck {
                   VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
                 camera.camera.zoom = .27f;
                 camera.center(BoardGeometry.center(new Coords(5, 8), 0));
+                checkGrid(view, buffer);
                 var pixels = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), buffer, 0);
                 // The mud patch has a dark wet finish. Exposed dry soil is much brighter.
                 float mud = mean(pixels, 60, 180, 200, 200);
@@ -125,6 +126,26 @@ final class VulkanMaterialCheck {
             return false;
         });
         System.out.println("Verified billboard lighting, elevator finishes, wet mud, beach sand and colony road lights");
+    }
+
+    /** The live grid setting must reach the installed board without replacing its textures. */
+    private static void checkGrid(VulkanBoardSession view, VulkanBuffer buffer) {
+        var settings = TerrainSettings.current();
+        var tuning = settings.geometry();
+        float dark = 0;
+        for (int shade = 0; shade <= 1; shade++) {
+            var geometry = new BoardGeometry.Tuning(tuning.hexScale(), tuning.unitScale(), tuning.unitHeightScale(),
+                  tuning.levelHeight(), shade, tuning.multiHexUnitScale(), tuning.transitions(), tuning.padding());
+            try (var ignored = TerrainSettings.use(new TerrainSettings(geometry, settings.relief(), settings.revision(),
+                  settings.terrainRevision(), settings.switches()))) {
+                var pixels = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), buffer, 0);
+                float brightness = mean(pixels, 0, 0, WIDTH, HEIGHT);
+                if (shade == 0) { dark = brightness; }
+                else if (brightness <= dark + .1f) {
+                    throw new AssertionError("Board brightness with grid " + dark + ", without " + brightness);
+                }
+            }
+        }
     }
 
     private static float mean(ByteBuffer pixels, int left, int top, int width, int height) {

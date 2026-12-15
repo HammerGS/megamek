@@ -361,6 +361,13 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
             var material = range.material();
             float repeat = material.boardUV();
             float layer = textures.coordinate(material);
+            // The channel selector occupies the low half of the fraction. The high bit selects clamp-to-edge
+            // for mesh UVs across the color, depth and shadow passes. Impostors use their own clamped atlas.
+            var image = material.albedo();
+            if (!projected && !VulkanTextures.impostor(material.id()) && image != null
+                  && image.wrapS() == GL20.GL_CLAMP_TO_EDGE && image.wrapT() == GL20.GL_CLAMP_TO_EDGE) {
+                layer += .5f;
+            }
             // Dielectric branch cards use the metal selector for transmission.
             // Keep [-1,0) reserved for cloth, and distinguish the dry response of snow.
             float response = material.canopy() ? ("canopy-snow-cutout".equals(material.id()) ? -3 : -2)

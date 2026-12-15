@@ -1,6 +1,8 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
+#ifndef VK_BOARD
 uniform float u_gridShade;
 // BOARD_HEX
+#endif
 
 // Shared by physical ground and its living cover: the grid stays visible through the grass. Position in hex widths.
 float terrainGrid(vec2 position) {

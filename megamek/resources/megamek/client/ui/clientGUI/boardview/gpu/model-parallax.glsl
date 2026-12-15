@@ -2,6 +2,9 @@
 // Use the original UV gradients throughout the march. Height is white at the surface.
 float modelDepth(vec3 uv, vec2 ux, vec2 uy) {
 #ifdef VK_BOARD
+#ifdef THIN_LIGHTING
+    if (clampedUV()) { return 1.0 - textureGrad(sampler2DArray(albedoMap, edgeFilter), uv, ux, uy).a; }
+#endif
     return 1.0 - textureGrad(u_albedo, uv, ux, uy).a;
 #else
     return 1.0 - textureGrad(u_modelHeight, uv.xy, ux, uy).r;

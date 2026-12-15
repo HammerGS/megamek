@@ -32,9 +32,11 @@ public final class VulkanShaders {
         return WAVE_PATCHES + read("water-wave.glsl").replace("// WATER_CURRENT", read("water-current.glsl"));
     }
 
+    private static final String BOARD_HEX = "const vec2 BOARD_HEX = vec2(" + BoardGeometry.TILE_WIDTH
+          + ", " + BoardGeometry.TILE_HEIGHT + ");";
+
     private static String biomes() throws IOException {
-        return String.join("\n", read("board-biomes.glsl"),
-              "const vec2 BOARD_HEX = vec2(" + BoardGeometry.TILE_WIDTH + ", " + BoardGeometry.TILE_HEIGHT + ");",
+        return String.join("\n", read("board-biomes.glsl"), BOARD_HEX,
               read("terrain-hexes.glsl"), read("terrain-biome-mask.glsl"));
     }
 
@@ -125,7 +127,8 @@ public final class VulkanShaders {
         }
         if (soil) {
             prefix += "#define SOIL_PASS\n";
-            source = source.replace("// SOIL_SURFACE", String.join("\n", biomes(), read("terrain-beach.glsl"),
+            source = source.replace("// SOIL_SURFACE", String.join("\n", biomes(), read("terrain-patterns.glsl"),
+                  read("terrain-beach.glsl"),
                   "#define BOARD_HEX_ONLY", read("ground-layer.glsl"), read("coast-timing.glsl"),
                   read("shore-wetting.glsl"),
                   "#define CROP_HEX_METRES (u_boardScale.x / u_metre)", "#define CROP_KEEP u_cropKeep",
@@ -199,7 +202,16 @@ public final class VulkanShaders {
                   + (soil ? "\n" + read("water-bed.glsl") : "")
                   + (vulkan ? "\n" + read("cloud-shadow.glsl") + "\n#define skyVisibilityFlag\n" : "\n")
                   + read("sky-visibility.glsl")
-                  + "\n" + read("visibility.glsl") + "\n" + read("board-lighting.glsl");
+                  + "\n" + read("visibility.glsl");
+            if (vulkan && (file.equals("mesh.frag") || soil || crust || file.equals("unit.frag")
+                  || file.equals("glass.frag"))) {
+                lighting += "\n#define LOCAL_LIGHTS\n" + read("lava-lighting.glsl");
+            }
+            lighting += "\n" + read("board-lighting.glsl");
+            if (vulkan && (file.equals("cover.frag") || file.equals("water.frag") || file.equals("mesh.frag")
+                  || crust && !soil)) {
+                lighting += "\n" + BOARD_HEX + "\n" + read("terrain-patterns.glsl");
+            }
             if (!road && file.equals("mesh.frag")) { lighting += "\n" + read("canopy-light.glsl"); }
             if (file.equals("cover.frag")) {
                 lighting += "\n" + read("rain-surface.glsl") + "\n" + read("terrain-ground-color.glsl");

@@ -116,7 +116,7 @@ final class VulkanUnitParts {
     static boolean supported(BoardScene.Unit unit) {
         var model = unit.model();
         return VulkanUnits.drawable(unit) && !unit.sensorContact() && model != null && model.asset() != null
-              && model.state() != null && model.state().structure().anatomy() != null;
+              && model.state() != null;
     }
 
     private static UnitModelState.Camo camo(BoardScene.Unit unit) {

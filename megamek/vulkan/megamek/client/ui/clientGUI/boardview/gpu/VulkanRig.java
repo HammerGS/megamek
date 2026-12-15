@@ -8,7 +8,7 @@ import java.util.function.Supplier;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 
-/** One Mek's pose and paint. The unit library owns the shared meshes, and the view owns the playback clock. */
+/** One unit's pose and paint. The unit library owns the shared meshes, and the view owns the playback clock. */
 final class VulkanRig {
     final GpuUnitInstance instance;
     private final UnitAnimator animator;

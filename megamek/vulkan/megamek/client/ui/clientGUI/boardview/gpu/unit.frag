@@ -20,6 +20,7 @@ layout(binding=12) uniform sampler2DArray u_artwork;
 layout(binding=8) uniform sampler2DArray u_paint;
 layout(location=0) out vec4 outColor;
 layout(location=1) out uint outID;
+#define specularAntialiasingFlag
 // UNIT_LIGHTING
 
 vec4 paintLevel(vec2 uv, float layer, ivec2 size, int level) {
@@ -96,6 +97,8 @@ void main() {
                 vec4 overlay = mirroredArtwork(damageUV(damage.xy), float(textureSize(u_paint, 0).z - layers.y));
                 if (layers.y == 1 || damage.z > .5) { linear = mix(linear, overlay.rgb, overlay.a); }
             }
+            linear = materialReflectance(linear);
+            finish.x = boardRoughness(clamp(finish.x, MIN_ROUGHNESS, 1.0), specularVariance(N));
             N = shadingNormal(N, face, V);
             vec3 emission = mode == -2.0 ? paint : vec3(0.0);
             linear = exposed(boardSurface(linear, N, face, V, finish.x, finish.y, occlusion, 0.0) + emission);

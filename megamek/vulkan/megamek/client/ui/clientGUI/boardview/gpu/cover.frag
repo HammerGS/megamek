@@ -65,6 +65,8 @@ void main() {
     vec3 linear = boardBlade(leafColor, N, N, V, rough, film, v_coverData.y);
 #ifdef REED_PASS
     linear += u_coverRun.rgb;
+#else
+    linear *= terrainGrid(v_coverRoot * (u_boardScale.z / u_boardScale.x));
 #endif
     outColor = vec4(toDisplay(exposed(linear)), 1.0);
     outID = objectID;
