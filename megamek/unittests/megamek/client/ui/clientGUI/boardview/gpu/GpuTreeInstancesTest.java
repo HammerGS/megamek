@@ -79,6 +79,28 @@ class GpuTreeInstancesTest {
     }
 
     @Test
+    void hiddenCalibrationFrameInvalidatesThePreviousDrawList() {
+        var stand = stand(30, 1, 0);
+        int before = stand.runs;
+        assertTrue(stand.visible());
+        try {
+            GpuTreeInstances.Stand.forced = TreeLod.LEVELS - 1;
+            stand.detail(30, 1, 0);
+            assertFalse(stand.visible());
+            assertTrue(stand.runs > before);
+            int hidden = stand.runs;
+            stand.detail(30, 1, 0);
+            assertEquals(hidden, stand.runs);
+            GpuTreeInstances.Stand.forced = TreeLod.IMPOSTOR;
+            stand.detail(30, 1, 0);
+            assertTrue(stand.visible());
+            assertTrue(stand.runs > hidden);
+        } finally {
+            GpuTreeInstances.Stand.forced = -1;
+        }
+    }
+
+    @Test
     void aTreeDrawsAtBothLevelsWhileItDissolvesThenAtItsNewOne() {
         var stand = stand(100, 1, DURATION);
         assertArrayEquals(new float[] { 0 }, dissolves(stand, 0));

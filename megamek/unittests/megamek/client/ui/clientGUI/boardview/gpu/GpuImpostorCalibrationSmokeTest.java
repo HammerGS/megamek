@@ -8,6 +8,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Field;
+import java.nio.FloatBuffer;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -20,48 +21,57 @@ import java.util.concurrent.atomic.AtomicReference;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
+import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.attributes.FloatAttribute;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
+import com.badlogic.gdx.utils.BufferUtils;
 import megamek.common.Configuration;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 /**
- * Where the game switches a plant to its impostor (TreeLod's smallest threshold), the impostor looks as the far mesh it
- * replaces: in the board's own frame (lit, shadowed and composited, every plant alone in its hex), at 8, 13 and 17 h,
- * seen from each height of the impostor's rows of frames (impostor-frames.glsl: 10, 35.26, 60 and 90 degrees above the
- * horizon, in the plant's unscaled axes: a view counts for the rows it shows, by their shares), it covers the pixels
- * the far mesh covers and is as bright. With
- * {@code -Dmegamek.gpu.impostorCalibration=FILE} it writes instead, for each plant file, the alpha cutoff at which its
- * impostors cover what their far meshes cover over all those views, and for each impostor and row of frames the cutoff
- * at which that row alone would, and the ratio of the far mesh's colour to its own; mm-data's
- * tools/calibrate_impostors.py writes them into the GLBs and atlases.
+ * Compare a plant's last mesh and its impostor at the 24-pixel switch. Four bearings at each
+ * tilt sample all four atlas rows. The comparison uses scene depth for coverage and overlapping
+ * pixels for linear RGB under three lights, including the mesh's own shadow.
+ *
+ * With {@code -Dmegamek.gpu.impostorCalibration=FILE}, write the alpha cutoff per plant file
+ * and the colour and coverage corrections per atlas row for mm-data's tools/calibrate_impostors.py.
  */
 @Tag("on-demand")
 class GpuImpostorCalibrationSmokeTest {
     private static final float SWITCH = 24;
-    private static final int SPACING = 3, ROW = 12, CROP = 48, ROWS = 4;
+    private static final int FAR = TreeLod.IMPOSTOR - 1;
+    private static final int HIDDEN = TreeLod.LEVELS - 1;
+    private static final int SPACING = 3, ROW = 12, CROP = 30, ROWS = 4;
+    private static final FloatBuffer DEPTH = BufferUtils.newFloatBuffer(CROP * CROP);
     private static final float[] HOURS = { 8, 13, 17 };
-    /** Each view: the camera's tilt from straight down and its bearing; about each row's height for an unstretched plant. */
-    private record View(float tilt, float bearing) { }
-    private static final List<View> VIEWS = List.of(new View(80, 45), new View(80, 135),
-          new View(BoardCamera.ISOMETRIC_TILT, 45), new View(BoardCamera.ISOMETRIC_TILT, 135),
-          new View(30, 45), new View(30, 135), new View(0, 0));
+    private static final List<View> VIEWS = views();
     /** The rows' heights above the horizon, in degrees (impostor-frames.glsl). */
     private static final float[] ELEVATIONS = { 10, 35.26f, 60, 90 };
-    /** The cutoffs the calibration tries; coverage falls as the cutoff rises. */
-    private static final float[] CUTOFFS = { .1f, .2f, .3f, .4f, .5f, .6f, .7f };
+    /** Coverage falls as the cutoff rises. */
+    private static final float[] CUTOFFS = { .1f, .2f, .3f, .4f, .5f, .6f, .7f, .8f, .9f };
+
+    /** The camera's tilt from straight down and bearing in degrees. */
+    private record View(float tilt, float bearing) { }
+
+    private static List<View> views() {
+        List<View> result = new ArrayList<>();
+        for (float tilt : new float[] { 80, BoardCamera.ISOMETRIC_TILT, 30, 0 }) {
+            for (int bearing = 45; bearing < 360; bearing += 90) { result.add(new View(tilt, bearing)); }
+        }
+        return List.copyOf(result);
+    }
 
     @Test
     void impostorsLookAsTheirFarMeshesAtTheSwitch() {
         AtomicReference<Throwable> failure = new AtomicReference<>();
         var configuration = GpuBoardWindow.configuration(false);
-        configuration.setWindowedMode(1920, 1080);
+        configuration.setWindowedMode(640, 360);
         new Lwjgl3Application(new ApplicationAdapter() {
             @Override
             public void create() {
@@ -95,6 +105,9 @@ class GpuImpostorCalibrationSmokeTest {
         /** The far mesh's and the impostor's linear RGB summed over the pixels both cover, per row. */
         final double[][] mesh = new double[ROWS][3], card = new double[ROWS][3];
         final double[][] swept = new double[ROWS][CUTOFFS.length];
+        // Ground depth and mesh coverage stay fixed across the cutoff sweep and the lighting changes.
+        final float[][] ground = new float[VIEWS.size()][];
+        final int[] silhouette = new int[VIEWS.size()];
 
         Plant(String name, File file) {
             this.name = name;
@@ -114,7 +127,9 @@ class GpuImpostorCalibrationSmokeTest {
             place(owner, plants);
             GpuAssets assets = (GpuAssets) field(owner, "assets");
             // Each form's impostor material: a winter form kept in its plant's file has a model of its own.
-            for (Plant plant : plants) { plant.impostor = alphaTest(assets.lodModel(plant.name, 3).getMaterial("impostor")); }
+            for (Plant plant : plants) {
+                plant.impostor = alphaTest(assets.lodModel(plant.name, TreeLod.IMPOSTOR).getMaterial("impostor"));
+            }
             Map<File, Float> cutoffs = new TreeMap<>();
             if (target != null) {
                 // Each cutoff on the shared models; a terrain's trees copy their materials, so each takes a new one.
@@ -122,18 +137,20 @@ class GpuImpostorCalibrationSmokeTest {
                     for (Plant plant : plants) { plant.impostor.value = CUTOFFS[step]; }
                     GpuTerrain trial = terrain(owner, scene, frame);
                     try {
-                        // At every hour, as the check below: a plant's contrast against its own shadow moves its coverage.
-                        for (float hour : HOURS) {
-                            frame.configure(settings(hour));
-                            for (View view : VIEWS) {
-                                for (Plant plant : plants) {
-                                    BoardCamera camera = camera(scene, plant, view);
-                                    int[] reference = crop(trial, frame, camera, scene, TreeLod.LEVELS);
-                                    double log = Math.log(Math.max(covered(crop(trial, frame, camera, scene, 3), reference), 1)
-                                          / (double) Math.max(covered(crop(trial, frame, camera, scene, 2), reference), 1));
-                                    double[] shares = shares(plant, view);
-                                    for (int row = 0; row < ROWS; row++) { plant.swept[row][step] += shares[row] * log; }
+                        // Depth coverage is independent of the sun. Only the card changes with the cutoff.
+                        for (int i = 0; i < VIEWS.size(); i++) {
+                            View view = VIEWS.get(i);
+                            for (Plant plant : plants) {
+                                BoardCamera camera = camera(scene, plant, view);
+                                if (step == 0) {
+                                    plant.ground[i] = crop(trial, frame, camera, scene, HIDDEN, false).depth;
+                                    plant.silhouette[i] = crop(trial, frame, camera, scene, FAR, false).count(plant.ground[i]);
                                 }
+                                if (plant.silhouette[i] == 0) { continue; }
+                                var card = crop(trial, frame, camera, scene, TreeLod.IMPOSTOR, false);
+                                double log = ratio(card.count(plant.ground[i]), plant.silhouette[i]);
+                                double[] shares = shares(plant, view);
+                                for (int row = 0; row < ROWS; row++) { plant.swept[row][step] += shares[row] * log; }
                             }
                         }
                     } finally {
@@ -155,11 +172,15 @@ class GpuImpostorCalibrationSmokeTest {
             GpuTerrain terrain = calibrated != null ? calibrated : owner;
             for (float hour : HOURS) {
                 frame.configure(settings(hour));
-                for (View view : VIEWS) {
+                for (int i = 0; i < VIEWS.size(); i++) {
+                    View view = VIEWS.get(i);
                     for (Plant plant : plants) {
                         BoardCamera camera = camera(scene, plant, view);
-                        compare(plant, shares(plant, view), crop(terrain, frame, camera, scene, 2),
-                              crop(terrain, frame, camera, scene, 3), crop(terrain, frame, camera, scene, TreeLod.LEVELS));
+                        if (plant.ground[i] == null) {
+                            plant.ground[i] = crop(terrain, frame, camera, scene, HIDDEN, false).depth;
+                        }
+                        compare(plant, shares(plant, view), crop(terrain, frame, camera, scene, FAR, true),
+                              crop(terrain, frame, camera, scene, TreeLod.IMPOSTOR, true), plant.ground[i]);
                     }
                 }
             }
@@ -173,26 +194,25 @@ class GpuImpostorCalibrationSmokeTest {
         }
     }
 
-    /**
-     * One view: the pixels the far mesh and the impostor cover (differ from the frame without them, whose shadow map
-     * still holds the plant at its own level, as the game's does when it switches), and their colours where both cover,
-     * in linear RGB, pooled per row by the view's shares of the rows: a view where both show only a few pixels weighs
-     * as little.
-     */
-    private static void compare(Plant plant, double[] shares, int[] far, int[] impostor, int[] reference) {
-        int farCovers = covered(far, reference);
+    private static double ratio(int card, int mesh) {
+        return Math.log(Math.max(card, 1) / (double) mesh);
+    }
+
+    /** Compare silhouettes by depth, then pool linear RGB over pixels both levels really cover. */
+    private static void compare(Plant plant, double[] shares, Crop far, Crop impostor, float[] reference) {
+        int farCovers = far.count(reference);
         if (farCovers == 0) { return; }
-        double log = Math.log(Math.max(covered(impostor, reference), 1) / (double) farCovers);
+        double log = ratio(impostor.count(reference), farCovers);
         for (int row = 0; row < ROWS; row++) {
             plant.coverage[row] += shares[row] * log;
             plant.views[row] += shares[row];
             plant.pixels[row] += shares[row] * farCovers;
         }
         for (int i = 0; i < reference.length; i++) {
-            if (!differs(far[i], reference[i]) || !differs(impostor[i], reference[i])) { continue; }
+            if (!far.covers(i, reference) || !impostor.covers(i, reference)) { continue; }
             for (int c = 0; c < 3; c++) {
-                float mesh = GpuColor.linear((far[i] >> 16 - 8 * c & 255) / 255f);
-                float card = GpuColor.linear((impostor[i] >> 16 - 8 * c & 255) / 255f);
+                float mesh = GpuColor.linear((far.rgb[i] >> 16 - 8 * c & 255) / 255f);
+                float card = GpuColor.linear((impostor.rgb[i] >> 16 - 8 * c & 255) / 255f);
                 for (int row = 0; row < ROWS; row++) {
                     plant.mesh[row][c] += shares[row] * mesh;
                     plant.card[row][c] += shares[row] * card;
@@ -229,12 +249,14 @@ class GpuImpostorCalibrationSmokeTest {
         List<String> errors = new ArrayList<>(), fitted = new ArrayList<>(), rows = new ArrayList<>();
         for (Plant plant : plants) {
             List<String> values = new ArrayList<>();
+            boolean measured = false;
             for (int row = 0; row < ROWS; row++) {
                 // A row the board's views barely reach (a plant stretched upright shows its lowest row little) keeps its fit.
                 if (plant.views[row] < .5 || luma(plant.mesh[row]) <= 0) {
                     values.add("[1, 1, 1, 0]");
                     continue;
                 }
+                measured = true;
                 double coverage = Math.exp(plant.coverage[row] / plant.views[row]);
                 double brightness = luma(plant.card[row]) / luma(plant.mesh[row]);
                 System.out.printf(Locale.ROOT, "Impostor %s row %d: covers %.2f of its far mesh, %.2f as bright%n", plant.name, row,
@@ -251,6 +273,7 @@ class GpuImpostorCalibrationSmokeTest {
                 values.add(String.format(Locale.ROOT, "[%.4f, %.4f, %.4f, %.3f]", ratio[0], ratio[1], ratio[2],
                       target == null ? 0 : fit(plant.swept[row])));
             }
+            assertTrue(measured, "No overlapping pixels for " + plant.name + " between the mesh and its impostor");
             rows.add(String.format("\"%s\": [%s]", plant.name, String.join(", ", values)));
         }
         if (target == null) {
@@ -334,7 +357,7 @@ class GpuImpostorCalibrationSmokeTest {
         return terrain;
     }
 
-    /** Every plant alone in the middle of its own patch of grass. */
+    /** Separate plants on plain concrete so scatter cannot enter the reference crop. */
     private static BoardScene scene(List<Plant> plants) {
         int columns = ROW * SPACING, rows = (plants.size() + ROW - 1) / ROW * SPACING;
         List<BoardScene.Tile> tiles = new ArrayList<>();
@@ -344,7 +367,7 @@ class GpuImpostorCalibrationSmokeTest {
                 List<BoardScene.Feature> features = x % SPACING == 1 && y % SPACING == 1 && index < plants.size()
                       ? List.of(new BoardScene.Feature(plants.get(index).name, 0, 0, 0, 1, 2, 0, BoardScene.FeatureKind.TREE))
                       : List.of();
-                tiles.add(BoardScenes.newTile(new Coords(x, y), 0, -1, false, 0, BoardScene.Surface.GRASS, features,
+                tiles.add(BoardScenes.newTile(new Coords(x, y), 0, -1, false, 0, BoardScene.Surface.CONCRETE, features,
                       List.of(), BoardLiquid.NONE, null));
             }
         }
@@ -395,25 +418,40 @@ class GpuImpostorCalibrationSmokeTest {
         return camera;
     }
 
-    /** The settled frame's middle with every tree at one level (TreeLod.LEVELS: none), as packed RGB. */
-    private static int[] crop(GpuTerrain terrain, GpuReviewFrame frame, BoardCamera camera, BoardScene scene, int level) {
+    /** The same opaque view at one forced level. Only the final lighting comparison needs a colour readback. */
+    private static Crop crop(GpuTerrain terrain, GpuReviewFrame frame, BoardCamera camera, BoardScene scene,
+          int level, boolean colour) {
         GpuTreeInstances.Stand.forced = level;
         try {
             Field detail = GpuTerrain.class.getDeclaredField("detailPixelsPerUnit");
             detail.setAccessible(true);
             detail.setFloat(terrain, Float.NaN);
+            terrain.refreshShadows();
+            frame.prepare(terrain, camera, scene);
+            long deadline = System.nanoTime() + 600_000_000_000L;
+            while (terrain.refine(camera.camera) || terrain.busy() || !terrain.ready(scene)) {
+                assertTrue(System.nanoTime() < deadline, "The scene did not settle");
+                frame.render(terrain, camera, scene);
+            }
+            frame.renderAndReadDepth(terrain, camera, scene, () -> {
+                var target = frame.depthTexture();
+                Gdx.gl.glReadPixels((target.getWidth() - CROP) / 2, (target.getHeight() - CROP) / 2, CROP, CROP,
+                      GL20.GL_DEPTH_COMPONENT, GL20.GL_FLOAT, DEPTH);
+            });
+            float[] depth = new float[CROP * CROP];
+            DEPTH.get(0, depth);
+            float centre = .5f + .5f * camera.focus.cpy().prj(camera.camera.combined).z;
+            float diameter = SWITCH * camera.camera.zoom / BoardCamera.scenePixelScale();
+            float extent = .7f * diameter / (camera.camera.far - camera.camera.near);
+            return new Crop(colour ? rgb() : null, depth, centre, extent);
         } catch (ReflectiveOperationException error) {
             throw new IllegalStateException(error);
+        } finally {
+            GpuTreeInstances.Stand.forced = -1;
         }
-        // A level change alone keeps the shadow map: redraw it, at the level its texel chooses.
-        terrain.refreshShadows();
-        frame.prepare(terrain, camera, scene);
-        long deadline = System.nanoTime() + 600_000_000_000L;
-        while (terrain.refine(camera.camera) || terrain.busy() || !terrain.ready(scene)) {
-            assertTrue(System.nanoTime() < deadline, "The scene did not settle");
-            frame.render(terrain, camera, scene);
-        }
-        for (int i = 0; i < 3; i++) { frame.render(terrain, camera, scene); }
+    }
+
+    private static int[] rgb() {
         int width = Gdx.graphics.getBackBufferWidth(), height = Gdx.graphics.getBackBufferHeight();
         Pixmap image = Pixmap.createFromFrameBuffer((width - CROP) / 2, (height - CROP) / 2, CROP, CROP);
         try {
@@ -422,22 +460,20 @@ class GpuImpostorCalibrationSmokeTest {
             return pixels;
         } finally {
             image.dispose();
-            GpuTreeInstances.Stand.forced = -1;
         }
     }
 
-    /** Whether a pixel differs from the frame without trees by more than 8 levels in a channel. */
-    private static boolean differs(int pixel, int reference) {
-        for (int shift = 0; shift <= 16; shift += 8) {
-            if (Math.abs((pixel >> shift & 255) - (reference >> shift & 255)) > 8) { return true; }
+    private record Crop(int[] rgb, float[] depth, float centre, float extent) {
+        // At grazing angles a second tree can project into the same crop. Reject it in camera depth.
+        boolean covers(int i, float[] ground) {
+            return Math.abs(depth[i] - centre) < extent && Math.abs(depth[i] - ground[i]) > 1e-6f;
         }
-        return false;
-    }
 
-    private static int covered(int[] pixels, int[] reference) {
-        int count = 0;
-        for (int i = 0; i < pixels.length; i++) { if (differs(pixels[i], reference[i])) { count++; } }
-        return count;
+        int count(float[] ground) {
+            int count = 0;
+            for (int i = 0; i < depth.length; i++) { if (covers(i, ground)) { count++; } }
+            return count;
+        }
     }
 
     private static double luma(double[] rgb) {

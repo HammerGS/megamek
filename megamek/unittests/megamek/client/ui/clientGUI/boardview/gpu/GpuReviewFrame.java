@@ -87,21 +87,26 @@ final class GpuReviewFrame implements Disposable {
 
     /** Hiding the water exposes the bed and bank joins for geometry reviews. */
     void render(GpuTerrain terrain, BoardCamera camera, BoardScene scene, boolean water) {
-        render(terrain, camera, scene, water, List.of(), null, 1);
+        render(terrain, camera, scene, water, List.of(), null, 1, null);
+    }
+
+    /** Read the opaque scene while its own colour and depth targets are still bound. */
+    void renderAndReadDepth(GpuTerrain terrain, BoardCamera camera, BoardScene scene, Runnable readDepth) {
+        render(terrain, camera, scene, true, List.of(), null, 1, readDepth);
     }
 
     /** Review standard unit/prop materials in the same lit scene target as the terrain. */
     void render(GpuTerrain terrain, BoardCamera camera, BoardScene scene, List<ModelInstance> objects, ModelBatch batch) {
-        render(terrain, camera, scene, true, objects, batch, 1);
+        render(terrain, camera, scene, true, objects, batch, 1, null);
     }
 
     /** Exercise the window's existing render-resolution path without changing camera framing or display size. */
     void render(GpuTerrain terrain, BoardCamera camera, BoardScene scene, float scale) {
-        render(terrain, camera, scene, true, List.of(), null, scale);
+        render(terrain, camera, scene, true, List.of(), null, scale, null);
     }
 
     private void render(GpuTerrain terrain, BoardCamera camera, BoardScene scene, boolean water,
-          List<ModelInstance> objects, ModelBatch batch, float scale) {
+          List<ModelInstance> objects, ModelBatch batch, float scale, Runnable readDepth) {
         prepare(terrain, camera, scene);
         terrain.renderShadows(camera.camera, objects);
         atmosphere.prepareClouds(terrain, scene, 0);
@@ -114,6 +119,7 @@ final class GpuReviewFrame implements Disposable {
             batch.end();
         }
         ambientOcclusion.end();
+        if (readDepth != null) { readDepth.run(); }
         if (water) { terrain.renderTransparent(camera.camera); }
         atmosphere.renderWeather(camera.camera, scene, water ? terrain.waterDepth() : null);
         atmosphere.end(camera.camera, terrain, scene, 0);

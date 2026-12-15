@@ -254,8 +254,8 @@ final class GpuTreeInstances {
         private float pixelsPerUnit, now, duration, settles;
         /**
          * For tools that compare detail levels in the board's own frame (GpuImpostorCalibrationSmokeTest): every tree
-         * at this level, none at {@link TreeLod#LEVELS}; -1, the game's, lets each choose. The shadow map keeps the level
-         * its texel chooses (GpuTerrain#renderDepth), as it does when a tree changes level in the game.
+         * at this level. The last level hides the plant. At -1 each chooses its own level as in the game.
+         * The shadow map keeps the level its texel chooses (GpuTerrain#renderDepth).
          */
         static int forced = -1;
         /** The forced level the last split took, so that a change, or its end, splits again. */
@@ -376,13 +376,6 @@ final class GpuTreeInstances {
         }
 
         private FloatArray[] split(String species) {
-            if (forced == TreeLod.LEVELS) {
-                FloatArray[] none = new FloatArray[TreeLod.LEVELS];
-                Arrays.setAll(none, lod -> new FloatArray(1));
-                starts.remove(species);
-                levels.put(species, none);
-                return none;
-            }
             FloatArray sizes = diameters.get(species), all = trees.get(species);
             int[] previous = starts.get(species);
             // New or changed trees start from the nearest level, as a new chunk's did, and dissolve from none.
