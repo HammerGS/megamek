@@ -1318,7 +1318,10 @@ final class BoardRelief {
             if (!waterfall) { return 1; }
             float distance = Float.POSITIVE_INFINITY;
             for (Site site : around) {
-                if (site != null) { distance = Math.min(distance, Math.abs(z - site.level() * BoardGeometry.level())); }
+                // Only the water and intermediate landings need a fixed junction. A dry summit
+                // must retreat with its bank or the rim stretches out to a spike above the lip.
+                if (!site.liquid() && site.level() == high) { continue; }
+                distance = Math.min(distance, Math.abs(z - site.level() * BoardGeometry.level()));
             }
             return smooth(distance / metres(1.5f));
         }

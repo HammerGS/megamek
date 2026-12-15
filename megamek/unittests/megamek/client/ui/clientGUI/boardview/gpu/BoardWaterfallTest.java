@@ -420,6 +420,30 @@ class BoardWaterfallTest {
     }
 
     @ParameterizedTest
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE)
+    void raisedBankKeepsItsSlopeBetweenTwoWaterfalls(TerrainLod lod) {
+        // Lagomortis 4036. A short descent to the upper pool ends in a tall cliff on either side.
+        for (int direction = 0; direction < 6; direction++) {
+            Coords bank = LIP.translated(direction);
+            var scene = BoardScenes.scene(at -> at.equals(bank) ? tile(at, 4, -1) : tile(at, at.equals(LIP) ? 3 : 0, 1));
+            var land = new BoardSurface(scene, scene.tile(bank), lod);
+            var center = BoardGeometry.center(bank, 0);
+            var toward = BoardGeometry.center(LIP, 0).sub(center);
+            float rim = toward.len() * .5f;
+            toward.nor();
+            var top = land.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.TOP).toList();
+            assertFalse(top.isEmpty());
+            for (var f : top) {
+                for (var p : List.of(f.a(), f.b(), f.c())) {
+                    float reach = new Vector3(p).sub(center).dot(toward);
+                    assertTrue(reach < rim - BoardRelief.metres(1),
+                          "A dry tip projects over the bank at " + p + ", direction " + direction);
+                }
+            }
+        }
+    }
+
+    @ParameterizedTest
     @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR draws no cliffs
     void waterfallEndsShareTheAdjoiningCliffShapeAndShading(TerrainLod lod) {
         for (int direction = 0; direction < 6; direction++) {
