@@ -164,12 +164,21 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
           List<GpuGeysers.Emitter> geysers, List<GpuFungus.Emitter> spores) {
         boolean editing() { return batch.geometry() != null; }
         boolean hasCrust() { return magma != null && magma.crust(); }
+
+        int desertLayers() {
+            var params = cover.parameters();
+            if (params.length == 0 || params[DESERT_SLOT] < 0) { return 0; }
+            return params[HARDPAN_SLOT] < 0 ? 1 : 2;
+        }
     }
 
     private record Group(VulkanModel model, Map<Integer, FloatArray> runs) { }
     private record Draw(int start, int count, int base, int first, int instances, int mask) { }
     private record Surface(VulkanModel.Material material, float scale, int index) { }
 
+    // The two scalar slots before the cliff vectors in board-parameters.glsl.
+    private static final int DESERT_SLOT = 98;
+    private static final int HARDPAN_SLOT = 99;
     private static final float BANK_UP = .59f;
     private static final float SKY = -10;
 
@@ -1336,7 +1345,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     /** Board-static inputs. The map itself follows the camera and samples only the installed ground. */
     private VulkanMaterials.Cover cover(VulkanTextures textures, BoardSwitches switches, Surface soil, int mantle,
-          int gravel, int arid, int cap, float[] cliffs) {
+          int gravel, int arid, int cap, int hardpan, float[] cliffs) {
         // Rain can start after installation even on a bare board. Only mapped biomes need the hex table.
         var noise = GpuWaterShader.rainNoisePixels();
         int size = noise.getWidth();
@@ -1363,6 +1372,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         params[95] = BoardScene.Surface.TROPICAL.ordinal();
         params[96] = BoardScene.Surface.VOLCANO.ordinal();
         params[97] = cap;
+        params[DESERT_SLOT] = -1;
+        params[HARDPAN_SLOT] = hardpan;
         coverSettings(params, switches);
         params[15] = -1;
         params[22] = soil == null ? -1 : soil.index();
@@ -1379,6 +1390,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             int flags = ((GpuGroundMap.GRASS & bit) != 0 ? 1 : 0) | ((GpuGroundMap.EARTH & bit) != 0 ? 2 : 0)
                   | ((GpuGroundMap.SNOW & bit) != 0 ? 4 : 0);
             if (family == BoardScene.Surface.SAND) { flags |= 8; }
+            if (family == BoardScene.Surface.DESERT) { params[DESERT_SLOT] = surface.index(); }
             if (flags == 0) { continue; }
             if (layer >= 64) { throw new IllegalArgumentException("Too many ground layers"); }
             params[24 + layer] = (int) params[24 + layer] | flags;
@@ -1522,12 +1534,15 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         boolean grass = surfaces.containsKey(VulkanGround.material(BoardScene.Surface.GRASS.ordinal(), false).name());
         int gravel = planting.riverbed() || (relief && grass)
               ? terrainSlot(GpuTerrain.debrisMaterial(BoardScene.Surface.DIRT)) : -1;
-        int arid = -1, cap = -1;
+        int arid = -1, cap = -1, hardpan = -1;
         if (surfaces.containsKey(VulkanGround.material(BoardScene.Surface.DESERT.ordinal(), false).name())) {
-            if (relief) {
-                cap = terrainSlot(GpuTerrain.mantleMaterial(BoardScene.Surface.DESERT));
+            // Both uniform and mixed tops use the same physical scale and albedo layer.
+            terrainSlot(BoardScene.Surface.DESERT.ordinal(), false);
+            cap = terrainSlot(GpuTerrain.mantleMaterial(BoardScene.Surface.DESERT));
+            if (switches.on(BoardSwitch.GROUND_SECOND_LAYER)) {
+                hardpan = terrainSlot("desert-floor");
             }
-            if (planting.riverbed() || cap >= 0) {
+            if (planting.riverbed() || relief) {
                 arid = terrainSlot(GpuTerrain.debrisMaterial(BoardScene.Surface.DESERT));
             }
         }
@@ -1571,7 +1586,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         load.progress.task.begin("meshes", 1);
         var groundCover = backdropOnly && draws.isEmpty() && materials.isEmpty()
               ? new VulkanMaterials.Cover(1, ByteBuffer.allocateDirect(4), 0, 0, null, new float[0])
-              : cover(textures, switches, soil, mantle, gravel, arid, cap, cliffs);
+              : cover(textures, switches, soil, mantle, gravel, arid, cap, hardpan, cliffs);
         float[] layers = new float[surfaces.size()];
         // The field transform and material scales are shared by the molten sheet and its surrounding banks.
         var terrain = new FloatArray(8 + 16 + terrainSlots * 4);

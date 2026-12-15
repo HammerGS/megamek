@@ -50,6 +50,8 @@ layout(std140, binding=5) uniform Board {
     vec4 u_groundFamilies;
     float u_volcanoFamily;
     float u_desertCap;
+    float u_desertSlot; // Dry earth and hardpan occupy the padding before u_cliffLayers.
+    float u_hardpanSlot;
     vec4 u_cliffLayers[14]; // Ground, mantle, debris, exposed rock per natural family.
 #endif
 };

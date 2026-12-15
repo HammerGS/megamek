@@ -56,14 +56,15 @@ final class VulkanCover implements AutoCloseable {
               ? new VulkanTarget(gpu, 1, 1, VulkanTarget.Mode.SAMPLED) : null;
         try {
             if (profile) {
-                // Resolve the field and wetland path once when installing the board, alongside its soil texture.
+                // Let the driver remove unused material paths once per board without compiling more shader assets.
                 var vertex = shader("soil.vert");
                 int detail = plan.needsSoil() ? 1 : 0;
+                int arid = revision.desertLayers();
                 soil = VulkanMeshPass.rigid(gpu, cache, renderPass, materials, vertex,
-                      shader(crust ? "soil-crust.frag" : "soil.frag"), detail, level ? 1 : 0);
+                      shader(crust ? "soil-crust.frag" : "soil.frag"), detail, level ? 1 : 0, arid);
                 if (plainGround.length > 0) {
                     plain = VulkanMeshPass.rigid(gpu, cache, renderPass, materials, vertex,
-                          shader("soil.frag"), detail, crust ? 0 : 1);
+                          shader("soil.frag"), detail, crust ? 0 : 1, arid);
                 }
             } else if (crust) {
                 soil = new VulkanMeshPass(gpu, cache, renderPass, materials, shader("mesh.vert"), shader("crust.frag"), false);

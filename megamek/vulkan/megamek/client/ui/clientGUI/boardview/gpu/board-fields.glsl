@@ -35,12 +35,65 @@ float wornSoil(vec3 worldMetres, mat2 grad, vec3 fields, float weight, vec3 face
 }
 
 vec4 coverShares = vec4(0.0);
+vec3 groundFields = vec3(.5);
+
+// Colour, relief, roughness and normals must agree on both projections, including along
+// mixed edges. Evaluate the dry earth once, before the palette competes by height.
+struct DesertSample {
+    vec4 pigment;
+    vec4 finish;
+};
+DesertSample desertSample;
+vec4 phaseOffset = vec4(0.0);
+
+void sampleDesert(vec4 ground, vec3 fields, mat2 metres) {
+    vec2 p = world.xy * vec2(1, -1) / u_metre;
+    mat2 grad = metres * ground.y;
+    vec3 uv = vec3(p * ground.y + phaseOffset.xy, ground.x);
+    vec4 fine = textureGrad(u_groundAlbedo, uv, grad[0], grad[1]);
+    vec4 grain = textureGrad(u_groundFinish, uv, grad[0], grad[1]);
+    // Gently veil the fine grains in dust. Retain the high frequency grit in the roughness map.
+    fine.rgb = mix(fine.rgb, vec3(.453, .236, .104), .079);
+    fine.rgb *= authoredPigmentGain(vec3(.956, .952, .941));
+    float grit = grain.g - .91;
+    fine.rgb *= clamp(1.0 + grit * 1.38, .84, 1.16);
+    desertSample.pigment = fine;
+    desertSample.finish = grain;
+    if (desertLayers < 2) { return; }
+
+    // Expose the basin floor in shallow drifts on the plateau. Where the bed is
+    // completely buried in dust, skip both of its texture reads.
+    float low = 1.0 - smoothstep(-u_levelHeight, 0.0, world.z);
+    float cover = dot(fields, vec3(.37, .17, .46));
+    float share = mix(.70 * (1.0 - smoothstep(.316, .67, cover)), .75, low);
+    if (share < .01) { return; }
+    vec4 wide = u_terrain[int(u_hardpanSlot)];
+    float frequency = wide.y / 3.26;
+    mat2 footprint = TURN * metres * frequency;
+    vec3 b = vec3(TURN * p * frequency + .31 + phaseOffset.zw, wide.x);
+    vec4 plate = textureGrad(u_groundAlbedo, b, footprint[0], footprint[1]);
+    vec4 crust = textureGrad(u_groundFinish, b, footprint[0], footprint[1]);
+    plate.rgb *= authoredPigmentGain(mix(vec3(1.042, 1.045, 1.060), vec3(1.0), low));
+    // Retain fractures in the thin dust and rotate the plate slopes back to the ground basis.
+    share = clamp(share + (fine.a - plate.a + .115) * (1.78 * share * (1.0 - share)), 0.0, 1.0);
+    vec2 slope = crust.ba * 2.0 - 1.0;
+    float z = sqrt(max(1e-5, 1.0 - dot(slope, slope)));
+    crust.ba = .5 + .5 * normalize(vec3((slope * TURN) * .67, z)).xy;
+    desertSample.pigment = mix(fine, plate, share);
+    float pores = desertSample.pigment.a - mix(.41, .50, share);
+    desertSample.pigment.rgb *= 1.0 + pores * (.69 * share * (1.0 - share));
+    desertSample.finish = mix(grain, crust, share);
+}
+
+vec3 desertFinish(out vec2 xy) {
+    xy = desertSample.finish.ba;
+    return vec3(mix(.55, 1.0, desertSample.finish.r), desertSample.finish.g, 0.0);
+}
 
 // A bank can carry two adjacent ground families. Keep their two strongest layers each, so
 // a snow / grass contact costs at most the same four samples per plane as a mixed top.
 struct Cliff {
     ivec2 indices;
-    vec3 fields;
     float share;
     float gradient;
     float contactNoise;
@@ -90,7 +143,7 @@ void prepareCliff(ivec4 ids, vec3 n, vec4 raw) {
         float noise = GROUND_NOISE((p.xy + p.z * vec2(.47, .29)) / 9.5).b;
         cliff.contactNoise = (noise - .5) * (ids[a] < ids[b] ? .3 : -.3);
     }
-    cliff.fields = groundPatches(p);
+    groundFields = groundPatches(p, phaseOffset);
     float rock = clamp(-1.0 - texCoord.x, 0.0, 1.0);
     for (int i = 0; i < 2; i++) {
         if (i == 1 && cliff.share == 0.0) { break; }
@@ -103,7 +156,13 @@ void prepareCliff(ivec4 ids, vec3 n, vec4 raw) {
 #endif
         float variation, foot, rim, sod, plates;
         vec4 roles = cliffRoles(float(id), p, clamp(n.z, 0.0, 1.0), bankProfile.z, bankProfile.x, rock,
-              cliff.fields, 0.0, 0.0, true, 0.0, world.z, variation, foot, rim, sod, plates);
+              groundFields, 0.0, 0.0, true, 0.0, world.z, variation, foot, rim, sod, plates);
+        // Sandstone on the lip and the plateau shares one continuous deposit. Keep the rock
+        // projection on the vertical wall, and expose the same dry earth beneath both edges.
+        if (hasDesert && id == int(DESERT_FAMILY) && u_desertCap >= 0.0) {
+            roles.x += roles.y;
+            roles.y = 0.0;
+        }
         ivec2 pair = dominantPair(roles);
         vec4 layers = u_cliffLayers[id];
         int j = i * 2;

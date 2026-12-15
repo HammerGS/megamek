@@ -95,6 +95,11 @@ final class VulkanEditorCheck {
         var scene = GpuEditorTerrainPreviews.scene(board);
         var edited = new VulkanScene.Load(scene, camera, BoardAtmosphere.DEFAULTS).build(cache);
         var fresh = new VulkanScene.Load(scene, camera, BoardAtmosphere.DEFAULTS).build();
+        int layers = fresh.picking().settings().switches().on(BoardSwitch.GROUND_SECOND_LAYER) ? 2 : 1;
+        if (fresh.desertLayers() != layers || edited.desertLayers() != layers
+              || !equalBits(edited.cover().parameters(), fresh.cover().parameters())) {
+            throw new AssertionError("Incorrect desert material layers after sculpting");
+        }
         var ranges = edited.plainGround();
         if (cache.reused() == 0 || ranges.length != 2 || ranges[0] != 0 || ranges[1] >= edited.firstRoad()
               || !Arrays.equals(ranges, fresh.plainGround()) || !sameTriangles(edited.batch(), fresh.batch())

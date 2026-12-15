@@ -2,9 +2,14 @@
 #define GROUND_NOISE(uv) textureLod(u_surfaceNoise, rainNoiseAt(uv), 0.0)
 
 // Use two overlapping scales for the broad color patches, plus fine detail and regional variation.
-vec3 groundPatches(vec3 world) {
-    float broad = GROUND_NOISE(world.xy / 700.0).g * .6 + GROUND_NOISE(world.xy / 430.0 + .19).b * .4;
-    return vec3(broad, GROUND_NOISE(world.xy / 160.0 + .41).b, GROUND_NOISE(world.xy / 2600.0 + .73).r);
+vec3 groundPatches(vec3 world, out vec4 drift) {
+    vec3 broad = GROUND_NOISE(world.xy / 700.0).rgb;
+    vec3 middle = GROUND_NOISE(world.xy / 430.0 + .19).rgb;
+    vec3 region = GROUND_NOISE(world.xy / 2600.0 + .73).rgb;
+    // Independent unused channels move the fine grains and broad fractures continuously across hexes.
+    drift.xy = (broad.rb - .5) * .21 + (middle.rg - .5) * .053 + (region.gb - .5) * .49;
+    drift.zw = (region.bg - .5) * .29 + (middle.gr - .5) * .026;
+    return vec3(broad.g * .6 + middle.b * .4, GROUND_NOISE(world.xy / 160.0 + .41).b, region.r);
 }
 
 // Exposed riverbank and near-water sediment, measured in metres above the local waterline.

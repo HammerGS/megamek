@@ -49,8 +49,7 @@ enum BoardSwitch {
     CROP_SHARE("Field plants", 0, 1, .05f, .75f, 1, 1, Applies.LIVE, null,
           "Set the fraction of crops to draw in fields."),
     GROUND_SECOND_LAYER("Second ground layer", 0, 1, 1, 0, 0, 1, Applies.VULKAN_GROUND, null,
-          "Blend a second material into the ground where grass meets bare soil or gravel mixes with a "
-                + "riverbank."),
+          "Blend in cracked earth on desert flats, worn soil under grass and gravel along riverbanks."),
     GROUND_WEAR_THROUGH("Worn grass", 0, 1, 1, 1, 1, 1, Applies.VULKAN_GROUND, null,
           "Reveal patches of bare soil in worn grass. Requires Second ground layer.");
 
