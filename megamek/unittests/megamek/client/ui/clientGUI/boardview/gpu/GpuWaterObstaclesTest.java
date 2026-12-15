@@ -81,15 +81,19 @@ class GpuWaterObstaclesTest {
                 var water = field(scene, AT, speed);
                 float sign = Math.signum(speed);
                 float free = sign * at(water, center, -10 * sign, 0).x;
-                float peakReturn = 0;
+                float peakReturn = 0, centerReturn = 0;
                 for (int x = 1; x <= 9; x++) {
                     for (int y = -4; y <= 4; y++) {
                         float along = sign * at(water, center, x * sign, y).x;
                         peakReturn = Math.max(peakReturn, -along);
+                        // The exposed outline moves the pocket along the centreline as the rock turns.
+                        if (y == 0 && x <= 6) { centerReturn = Math.max(centerReturn, -along); }
                     }
                 }
+                assertTrue(centerReturn > 1, "Missing return flow directly behind the rock at " + angle);
+                assertEquals(free, sign * at(water, center, 12 * sign, 0).x, 1, "Rejoin the river");
                 // Allow one velocity code for quantization and filtering at the waterline.
-                assertTrue(peakReturn > 0 && peakReturn <= free * .25f + 1,
+                assertTrue(peakReturn <= free * .25f + 1,
                       "Return speed " + peakReturn + " in a current of " + free + " past a rock at " + angle);
             }
         }
@@ -136,7 +140,6 @@ class GpuWaterObstaclesTest {
             assertTrue(at(single, center, -4, side).y * side > 1);
             assertTrue(at(single, center, 0, 3 * side).x > 15);
         }
-        assertTrue(at(single, center, 5, 0).x < -1);
         float inlet = at(pair, center, -10, 0).x;
         float throat = at(pair, center, 0, 0).x;
         assertTrue(throat > 1.25f * inlet && throat <= 2 * inlet, "Bounded jet through the opening");
