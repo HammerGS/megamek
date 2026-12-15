@@ -403,6 +403,64 @@ class BoardFlowTest {
     }
 
     @Test
+    void lavaFlowsFromTheOpenChannelToBothCoolingFronts() {
+        int contacts = 0;
+        for (int map : new int[] { 1, 2 }) {
+            var scene = BoardScenes.scene("Map Pack Volcanic/16x17 Laze Plumes " + map + ".board");
+            var surfaces = new HashMap<Coords, BoardSurface>();
+            for (var tile : scene.tiles()) {
+                if (tile.liquid().molten()) { surfaces.put(tile.coords(), new BoardSurface(scene, tile)); }
+            }
+            var currents = BoardFlow.calculate(scene);
+            var field = GpuWaterShader.Field.prepare(scene, currents, surfaces, true);
+            for (var surface : surfaces.values()) {
+                var at = surface.tile.coords();
+                var center = BoardGeometry.center(at, 0);
+                for (int e = 0; e < 6; e++) {
+                    if (!surface.quenches(e)) { continue; }
+                    var other = at.translated(BoardGeometry.edgeDirection(e));
+                    var normal = direction(at, other);
+                    var rim = surface.waterBoundary(e);
+                    var middle = rim.get(rim.size() / 2);
+                    for (float fraction : new float[] { 0, .5f, .85f, .95f }) {
+                        var p = center.cpy().lerp(middle, fraction);
+                        assertTrue(sampledCurrent(field, p).dot(normal) > 0, "Reversed lava at " + at + " toward " + other);
+                    }
+                    contacts++;
+                }
+            }
+            if (map == 2) {
+                // The north opening supplies two unequal arms. Check their bends well beyond the local rim pull.
+                for (int[] step : new int[][] { { 7, 1, 7, 2 }, { 6, 3, 6, 4 }, { 5, 6, 4, 5 }, { 3, 5, 2, 4 },
+                      { 8, 2, 9, 3 }, { 9, 5, 8, 5 }, { 9, 7, 10, 7 }, { 12, 9, 12, 10 }, { 14, 13, 15, 14 } }) {
+                    var from = new Coords(step[0] - 1, step[1] - 1);
+                    var to = new Coords(step[2] - 1, step[3] - 1);
+                    var v = sampledCurrent(field, BoardGeometry.center(from, 0));
+                    assertTrue(v.dot(direction(from, to)) > 5, "Missing feed at " + from + " to " + to);
+                }
+            }
+        }
+        assertEquals(12, contacts);
+    }
+
+    @Test
+    void quenchingDoesNotPullWaterThroughTheBankOrAttractLavaThroughIceOrWalls() {
+        var lava = new BoardLiquid(BoardLiquid.Kind.MAGMA, "", 0);
+        var a = new Coords(3, 2);
+        var b = a.translated(3);
+        var water = b.translated(3);
+        var levels = Map.of(a, 1, b, 1, water, 1);
+        var liquids = new HashMap<>(Map.of(a, lava, b, lava));
+        var currents = BoardFlow.calculate(scene(8, 8, levels, liquids, Set.of()));
+        assertEquals(Set.of(a, b), currents.keySet());
+        assertDownstream(currents.get(a), a, b);
+        assertDownstream(currents.get(b), b, water);
+        assertTrue(BoardFlow.calculate(scene(8, 8, levels, liquids, Set.of(water))).isEmpty());
+        liquids.put(water, new BoardLiquid(BoardLiquid.Kind.WATER, "", 0, 1));
+        assertTrue(BoardFlow.calculate(scene(8, 8, levels, liquids, Set.of())).isEmpty());
+    }
+
+    @Test
     void fastBendAboveDomeVentFallsKeepsNeighbouringLavaMovingTogether() {
         var scene = BoardScenes.scene(new File("data/boards/Map Pack Volcanic/16x17 Dome Vent 2.board"));
         var bend = new Coords(9, 1);

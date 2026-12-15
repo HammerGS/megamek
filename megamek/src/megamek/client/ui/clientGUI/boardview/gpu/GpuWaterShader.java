@@ -991,7 +991,7 @@ final class GpuWaterShader extends Attribute {
             else if (!molten) { distance = inside.pierShore(x, y, distance); }
             result[0] = distance / BoardGeometry.width();
             blend(x, y, result);
-            outletPull = inside != null && !molten ? draw(x, y, inside, result) : 0;
+            outletPull = inside != null ? draw(x, y, inside, result) : 0;
             if (inside != null || molten) {
                 acceleration.setZero();
                 if (inside != null) {
@@ -1129,14 +1129,15 @@ final class GpuWaterShader extends Attribute {
             List<Float> segments = new ArrayList<>();
             for (int edge = 0; edge < 6; edge++) {
                 List<Vector3> boundary = surface.waterBoundary(edge, water);
-                if (water && surface.mouth(edge)) {
+                boolean cooling = tile.liquid().molten() && surface.quenches(edge);
+                if (cooling || water && surface.mouth(edge)) {
                     var other = scene.neighbor(tile, BoardGeometry.edgeDirection(edge));
-                    if (other != null && !other.frozen() && other.elevation() < tile.elevation()) {
+                    if (other != null && !other.frozen() && (cooling || other.elevation() < tile.elevation())) {
                         var a = boundary.getFirst();
                         var b = boundary.getLast();
                         var normal = BoardFlow.direction(tile.coords(), other.coords());
                         float span = (float) Math.hypot(b.x - a.x, b.y - a.y);
-                        boolean fall = !BoardSurface.waterSlope(tile, other);
+                        boolean fall = !cooling && !BoardSurface.waterSlope(tile, other);
                         float speed = BoardFlow.baseSpeed(tile);
                         // A single lip keeps its full approach speed. Share the kinetic energy at a fork.
                         if (fall) { speed = Math.max(speed, speed(current) / (float) Math.sqrt(surface.waterfalls.size())); }

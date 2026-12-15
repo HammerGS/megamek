@@ -30,6 +30,7 @@ final class BoardFlow {
     static Map<Coords, Current> calculate(BoardScene scene) {
         Map<Coords, List<BoardScene.Tile>> neighbors = new HashMap<>();
         Set<Coords> lakes = new HashSet<>();
+        Map<Coords, BoardScene.Tile> cooling = new HashMap<>();
         for (BoardScene.Tile tile : scene.tiles()) {
             if (!tile.liquid().present() || tile.frozen()) { continue; }
             List<BoardScene.Tile> adjacent = new ArrayList<>();
@@ -37,6 +38,9 @@ final class BoardFlow {
                 BoardScene.Tile neighbor = scene.tile(tile.coords().translated(direction));
                 if (neighbor != null && !neighbor.frozen() && tile.joins(neighbor, direction)) {
                     adjacent.add(neighbor);
+                } else if (tile.liquid().molten() && BoardRelief.quenches(scene, tile, neighbor, direction)) {
+                    // One sink per terminal tile here. The field resolves each exposed face independently.
+                    cooling.putIfAbsent(tile.coords(), neighbor);
                 }
             }
             neighbors.put(tile.coords(), adjacent);
@@ -80,6 +84,7 @@ final class BoardFlow {
                     }
                 }
                 if (hasInlet) { inlets.add(tile); }
+                if (lowest == null) { lowest = cooling.get(tile.coords()); }
                 if (lowest != null) {
                     downstream.put(tile.coords(), lowest.coords());
                     distance.put(tile.coords(), 0);
@@ -225,9 +230,10 @@ final class BoardFlow {
             Coords at = tile.coords(), next = downstream.get(at);
             if (next == null) { continue; }
             var target = scene.tile(next);
-            if (target == null) { boundary.put(at, 0f); }
+            boolean outlet = target == null || !tile.liquid().connects(target.liquid());
+            if (outlet) { boundary.put(at, 0f); }
             else if (!fromInlets && edge(scene, at) && distance.get(at) > 0) { boundary.put(at, 1f); }
-            drains |= target == null || target.elevation() < level;
+            drains |= outlet || target.elevation() < level;
         }
         if (!drains || (!fromInlets && !boundary.containsValue(1f))) { return; }
         // Leave the last hex of a fed blind arm still and let the arm run into it.
@@ -406,7 +412,7 @@ final class BoardFlow {
         for (int distance = 0; distance < WATERFALL_APPROACH_HEXES; distance++) {
             Coords next = downstream.get(tile.coords());
             BoardScene.Tile target = next == null ? null : scene.tile(next);
-            if (target == null) { break; }
+            if (target == null || !tile.liquid().connects(target.liquid())) { break; }
             int drop = tile.elevation() - target.elevation();
             if (drop > 0) {
                 // Sloping streams gather whitewater on their descent, not over the level approach (BoardSurface).

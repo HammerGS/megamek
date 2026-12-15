@@ -3158,20 +3158,22 @@ final class BoardRelief {
 
     /** Whether the water of a hex is a canal (see {@link #canalHex}). */
     private boolean canal(BoardScene.Tile start) {
-        return canals.computeIfAbsent(start.coords(), key -> {
-            // The whole body of water or none of it: a canal's mouths meet only canals, at its one width.
-            Set<Coords> seen = new HashSet<>(List.of(key));
-            ArrayDeque<BoardScene.Tile> pending = new ArrayDeque<>(List.of(start));
-            while (!pending.isEmpty()) {
-                BoardScene.Tile water = pending.remove();
-                if (!canalWater(water) || seen.size() > CANAL_REACH) { return false; }
-                for (int d = 0; d < 6; d++) {
-                    BoardScene.Tile next = scene.tile(water.coords().translated(d));
-                    if (next != null && water.joins(next, d) && seen.add(next.coords())) { pending.add(next); }
-                }
+        return canals.computeIfAbsent(start.coords(), key -> canal(scene, start));
+    }
+
+    private static boolean canal(BoardScene scene, BoardScene.Tile start) {
+        // The whole body of water or none of it: a canal's mouths meet only canals, at its one width.
+        Set<Coords> seen = new HashSet<>(List.of(start.coords()));
+        ArrayDeque<BoardScene.Tile> pending = new ArrayDeque<>(List.of(start));
+        while (!pending.isEmpty()) {
+            BoardScene.Tile water = pending.remove();
+            if (!canalWater(scene, water) || seen.size() > CANAL_REACH) { return false; }
+            for (int d = 0; d < 6; d++) {
+                BoardScene.Tile next = scene.tile(water.coords().translated(d));
+                if (next != null && water.joins(next, d) && seen.add(next.coords())) { pending.add(next); }
             }
-            return true;
-        });
+        }
+        return true;
     }
 
     /**
@@ -3205,7 +3207,7 @@ final class BoardRelief {
     }
 
     /** Whether a water hex among paving stands above some of it (see {@link #canalHex}). */
-    private boolean canalWater(BoardScene.Tile water) {
+    private static boolean canalWater(BoardScene scene, BoardScene.Tile water) {
         if (!water.liquid().present() || water.liquid().molten() || water.frozen()
               || waterFamily(scene, water) != BoardScene.Surface.CONCRETE) { return false; }
         for (int d = 0; d < 6; d++) {
@@ -3829,14 +3831,17 @@ final class BoardRelief {
         }
     }
 
-    /** Water and lava keep separate basins and currents even where they boil against each other. */
     boolean quenches(int edge) {
-        if (!self.liquid() || tile.frozen()) { return false; }
         int direction = BoardGeometry.edgeDirection(edge);
-        var across = scene.tile(tile.coords().translated(direction));
-        return across != null && !across.frozen() && across.liquid().present()
-              && self.molten() != across.liquid().molten() && tile.elevation() == across.elevation()
-              && !tile.separated(across, direction) && !canalHex() && !canal(across);
+        return quenches(scene, tile, scene.neighbor(tile, direction), direction);
+    }
+
+    /** A cooling front is an outlet for the molten current. The water keeps its own basin and flow. */
+    static boolean quenches(BoardScene scene, BoardScene.Tile tile, BoardScene.Tile across, int direction) {
+        return across != null && tile.liquid().present() && across.liquid().present()
+              && !tile.frozen() && !across.frozen() && tile.liquid().molten() != across.liquid().molten()
+              && tile.elevation() == across.elevation() && !tile.separated(across, direction)
+              && !canal(scene, tile.liquid().molten() ? across : tile);
     }
 
     Vector3 quenchRim(int e, int sample) {
