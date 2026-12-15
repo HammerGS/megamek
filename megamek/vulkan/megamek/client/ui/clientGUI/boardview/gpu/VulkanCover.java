@@ -7,14 +7,18 @@ import static org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
 
 import java.io.IOException;
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.IntConsumer;
 
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.utils.IntArray;
+import megamek.logging.MMLogger;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.*;
 
 /** A world-aligned growth, owner and height map under the visible ribbons. Owned by one installed board. */
 final class VulkanCover implements AutoCloseable {
+    private static final MMLogger LOGGER = MMLogger.create(VulkanCover.class);
     private static final int SIZE = GpuGroundMap.SIZE;
     private final GroundCoverPlan plan;
     private final GpuGroundMap.Window window = new GpuGroundMap.Window();
@@ -27,7 +31,10 @@ final class VulkanCover implements AutoCloseable {
     private final VulkanMeshPass[] passes;
     private final int structureDraws, paintDraws;
     private final int[] plainGround;
-    private VulkanMeshPass ground, structures, soil, plain;
+    private VulkanMeshPass ground, structures;
+    private final VulkanMeshPass[] soil = new VulkanMeshPass[2], plain = new VulkanMeshPass[2];
+    private CompletableFuture<Boolean> dry;
+    private int mode;
     private VulkanReeds reeds;
     private VulkanBuffer templates;
     private int indexBytes;
@@ -56,18 +63,38 @@ final class VulkanCover implements AutoCloseable {
               ? new VulkanTarget(gpu, 1, 1, VulkanTarget.Mode.SAMPLED) : null;
         try {
             if (profile) {
-                // Let the driver remove unused material paths once per board without compiling more shader assets.
                 var vertex = shader("soil.vert");
+                var fragment = shader(crust ? "soil-crust.frag" : "soil.frag");
+                var top = crust && plainGround.length > 0 ? shader("soil.frag") : fragment;
                 int detail = plan.needsSoil() ? 1 : 0;
                 int arid = revision.desertLayers();
-                soil = VulkanMeshPass.rigid(gpu, cache, renderPass, materials, vertex,
-                      shader(crust ? "soil-crust.frag" : "soil.frag"), detail, level ? 1 : 0, arid);
-                if (plainGround.length > 0) {
-                    plain = VulkanMeshPass.rigid(gpu, cache, renderPass, materials, vertex,
-                          shader("soil.frag"), detail, crust ? 0 : 1, arid);
+                int metals = revision.terrainMetalMaps() ? 1 : 0;
+                // Do not capture the revision or its upload buffers in the background job.
+                IntConsumer install = index -> {
+                    soil[index] = VulkanMeshPass.rigid(gpu, cache, renderPass, materials, vertex, fragment,
+                          detail, level ? 1 : 0, arid, index, metals);
+                    if (plainGround.length > 0) {
+                        plain[index] = VulkanMeshPass.rigid(gpu, cache, renderPass, materials, vertex, top,
+                              detail, crust ? 0 : 1, arid, index, metals);
+                    }
+                };
+                // Weather and tuning may change on any frame. Make the general pipelines available
+                // immediately, then specialize the same shader bytes without stalling the first switch.
+                install.accept(0);
+                if (simpleLighting(revision.picking().settings().switches())) {
+                    dry = CompletableFuture.supplyAsync(() -> {
+                        try {
+                            install.accept(1);
+                            return true;
+                        } catch (RuntimeException failure) {
+                            LOGGER.warn(failure, "Could not specialize dry ground. Keeping the general terrain shader.");
+                            return false;
+                        }
+                    });
                 }
             } else if (crust) {
-                soil = new VulkanMeshPass(gpu, cache, renderPass, materials, shader("mesh.vert"), shader("crust.frag"), false);
+                soil[0] = new VulkanMeshPass(gpu, cache, renderPass, materials, shader("mesh.vert"),
+                      shader("crust.frag"), false);
             }
             if (!roots.empty()) { reeds = new VulkanReeds(gpu, cache, renderPass, materials, roots, offsets); }
             if (map == null) { return; }
@@ -211,10 +238,19 @@ final class VulkanCover implements AutoCloseable {
         VulkanInstancePass.beforeRewrite(cmd);
     }
 
-    boolean hasSoil() { return soil != null; }
+    private static boolean simpleLighting(BoardSwitches switches) {
+        return !switches.on(BoardSwitch.AMBIENT_OCCLUSION) && !switches.on(BoardSwitch.SPECULAR_ANTI_ALIASING)
+              && !switches.on(BoardSwitch.CONTACT_SHADOWS) && !switches.on(BoardSwitch.TERRAIN_PARALLAX);
+    }
+
+    void lighting(BoardSwitches switches, boolean normals, float wetness) {
+        mode = dry != null && dry.getNow(false) && normals && wetness == 0 && simpleLighting(switches) ? 1 : 0;
+    }
+
+    boolean hasSoil() { return soil[0] != null; }
 
     void bindSoil(VkCommandBuffer cmd, VulkanTarget target, float[] camera) {
-        soil.bindGround(cmd, target.width(), target.height(), camera);
+        soil[mode].bindGround(cmd, target.width(), target.height(), camera);
     }
 
     int drawSoil(VkCommandBuffer cmd, VulkanTarget target, VulkanCamera camera, VulkanIndexedBatch batch, int end) {
@@ -222,7 +258,7 @@ final class VulkanCover implements AutoCloseable {
         for (int i = 0; i <= plainGround.length; i++) {
             int last = i == plainGround.length ? end : plainGround[i];
             if (last > first) {
-                var pass = (i & 1) == 0 ? soil : plain;
+                var pass = (i & 1) == 0 ? soil[mode] : plain[mode];
                 pass.bindGround(cmd, target.width(), target.height(), camera.camera);
                 calls += batch.draw(cmd, pass, first, last - first);
             }
@@ -254,10 +290,15 @@ final class VulkanCover implements AutoCloseable {
         draws.close();
         if (templates != null) { templates.close(); }
         for (var pass : passes) { if (pass != null) { pass.close(); } }
-        if (plain != null) { plain.close(); }
-        if (soil != null) { soil.close(); }
-        if (structures != null) { structures.close(); }
-        if (ground != null) { ground.close(); }
-        if (map != null) { map.close(); }
+        // Both variants borrow the material layouts, render pass and cache until creation finishes.
+        try {
+            if (dry != null) { dry.join(); }
+        } finally {
+            for (var pass : plain) { if (pass != null) { pass.close(); } }
+            for (var pass : soil) { if (pass != null) { pass.close(); } }
+            if (structures != null) { structures.close(); }
+            if (ground != null) { ground.close(); }
+            if (map != null) { map.close(); }
+        }
     }
 }

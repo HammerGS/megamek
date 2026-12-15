@@ -86,6 +86,9 @@ MODEL_LIGHTING
 layout(set=1,binding=0) uniform sampler2D localVisibility;
 
 vec2 screenVisibility(float depth) {
+#ifdef SOIL_PASS
+    if (dryLight) { return vec2(1.0); }
+#endif
     if (u_aoFootprint.z + u_aoFootprint.w <= 0.0) { return vec2(1.0); }
     float range = u_aoDepth.w > 0.0 ? u_aoDepth.w * u_aoDepth.x / (depth + u_aoDepth.w)
                                     : fma(u_aoDepth.y, depth, u_aoDepth.x - u_aoDepth.z);
@@ -125,6 +128,9 @@ vec3 materialAt(vec3 uv, float lod, mat2 grad, bool projected, out vec2 normal) 
     vec4 data = projected ? textureGrad(u_groundFinish, uv, grad[0], grad[1]) : textureLod(u_finish, uv, lod);
     normal = data.ba;
     float metal = fract(uv.z) * 4096.0;
+#ifdef SOIL_PASS
+    if (!metalMaps && projected) { return vec3(data.rg, metal); }
+#endif
     if (metal >= 2.0) {
         vec3 at = vec3(uv.xy, metal - 2.0);
         metal = projected ? textureGrad(u_groundMetal, at, grad[0], grad[1]).r : textureLod(u_metal, at, lod).r;

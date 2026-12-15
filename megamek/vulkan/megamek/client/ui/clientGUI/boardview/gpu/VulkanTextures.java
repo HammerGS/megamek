@@ -33,6 +33,8 @@ final class VulkanTextures {
     static final int SIZE = 512;
     static final int LEVELS = GpuTextureCompression.levelCount(SIZE, SIZE);
 
+    private static final float CHANNEL_SCALE = 4096f;
+
     // Only CPU map decoding, channel packing and mip generation affect the stored RGBA chains.
     // Include new cooking dependencies here. HUD, shader and device changes reuse the same files.
     private static final String COOKING_CODE = GpuTextureCompression.cookingCode(VulkanTextures.class,
@@ -433,9 +435,13 @@ final class VulkanTextures {
 
     // A flat array coordinate can carry the metal selector below the rounding threshold of 0.5. These
     // 11 integer and 12 fractional bits are exact in a float. The mesh stride and terrain slots stay unchanged.
+    static boolean hasChannelMap(float coordinate) {
+        return coordinate - (int) coordinate >= 2f / CHANNEL_SCALE;
+    }
+
     private static float coordinate(int layer, int selector) {
         if (layer >= 2048 || selector >= 2048) { throw new IllegalArgumentException("Too many texture layers"); }
-        return layer + selector / 4096f;
+        return layer + selector / CHANNEL_SCALE;
     }
 
     /** Preserve every authored texel, including the last mip. All-zero and all-white chains need no R8 layer. */

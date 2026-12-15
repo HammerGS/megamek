@@ -22,15 +22,15 @@ layout(std140, binding=5) uniform Board {
 #endif
     vec4 u_illumination[2];
     vec3 u_wind;
-    float u_wetness;
+    float boardWetness;
     vec4 u_shadowCrop; // Light clip XY offset, scale, near weight.
     vec4 u_shadowBlend; // Focus in scaled light space and inner/outer radii.
     mat4 u_cloudProjection; // Zero for a clear or tactical sky.
     vec4 u_sprayPath[5]; // Pairs of XY displacements at half-second intervals.
-    float u_normalMaps;
+    float boardNormals;
     float u_parallax;
     float u_reliefLayers;
-    float u_filters; // Bit 0 filters specular highlights. Bit 1 softens shadows with caster distance.
+    float boardFilters; // Bit 0 filters specular highlights. Bit 1 softens shadows with caster distance.
     float u_fallTime; // Accumulated seconds at standard gravity for currents, falls, spray and foam.
     float u_transmission; // Direct light through static coloured volumes.
     float u_reflectionPixels; // Maximum water ray displacement within the opaque snapshot, zero under tactical masks.
@@ -56,6 +56,16 @@ layout(std140, binding=5) uniform Board {
     vec4 u_cliffLayers[14]; // Ground, mantle, debris, exposed rock per natural family.
 #endif
 };
+#ifdef SOIL_PASS
+// The board can switch between these pipelines when weather or tuning changes.
+layout(constant_id=3) const bool dryLight = false;
+layout(constant_id=4) const bool metalMaps = true;
+#else
+const bool dryLight = false;
+#endif
+#define u_filters (dryLight ? 0.0 : boardFilters)
+#define u_normalMaps (dryLight ? 1.0 : boardNormals)
+#define u_wetness (dryLight ? 0.0 : boardWetness)
 #define u_specularAA float(int(u_filters) & 1)
 #if defined(COVER_PASS) || defined(SOIL_PASS)
 

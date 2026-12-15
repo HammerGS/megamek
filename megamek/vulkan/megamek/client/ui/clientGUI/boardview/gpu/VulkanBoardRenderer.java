@@ -583,6 +583,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             wind[4] = light[13] / BoardRelief.metres(1);
         }
         if (!eid && cover != null) {
+            cover.lighting(switches, normalMaps, light[11]);
             cover.prepare(cmd, batch, picking.scene(), board, switches, afterRoad, firstMagma,
                   opaqueDraws - firstMagma + waterDraws, phase);
         }

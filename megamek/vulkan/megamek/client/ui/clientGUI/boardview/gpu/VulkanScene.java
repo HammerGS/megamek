@@ -154,7 +154,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     record Revision(Picking picking, Batch batch, VulkanTextures textures, VulkanRoads.Atlas masks,
-          float[] terrain, int scorchSlot, BoundingBox box, int firstRoad, int afterRoad, int[] plainGround,
+          float[] terrain, boolean terrainMetalMaps, int scorchSlot, BoundingBox box, int firstRoad,
+          int afterRoad, int[] plainGround,
           int meshDraws, int firstMagma, int opaqueDraws, int translucentDraws, int paintDraws,
           VulkanMagma magma, VulkanMaterials.Water water,
           BoundingBox waterBox, Map<Coords, BoardFlow.Current> currents, VulkanWater.Spray spray, VulkanFlags flags,
@@ -1618,8 +1619,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         for (var family : BoardScene.Surface.values()) {
             terrain.items[8 + family.ordinal()] = GpuTerrain.groundResponse(family);
         }
+        boolean terrainMetalMaps = false;
         for (var surface : surfaces.values()) {
             float layer = textures.coordinate(surface.material());
+            terrainMetalMaps |= VulkanTextures.hasChannelMap(layer);
             layers[surface.index()] = layer;
             if (surface.index() < terrainSlots) {
                 float repeats = surface.scale() * metres;
@@ -1702,9 +1705,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             var props = roofs.putIfAbsent(at, span.bounds());
             if (props != null) { props.ext(span.bounds()); }
         });
-        return new Revision(picking, batch, textures, atlas, terrain.toArray(), scorch, extent, firstRoad, afterRoad,
-              plain, meshDraws, firstMagma, opaqueDraws, draws.size() - firstTranslucent, paintDraws,
-              volcanic, liquid,
+        return new Revision(picking, batch, textures, atlas, terrain.toArray(), terrainMetalMaps, scorch, extent,
+              firstRoad, afterRoad, plain, meshDraws, firstMagma, opaqueDraws, draws.size() - firstTranslucent,
+              paintDraws, volcanic, liquid,
               waterBox, currents, water.spray(), flags, trees, transmitting, groups.toArray(VulkanLod.Group[]::new),
               Collections.unmodifiableMap(roofs), atmosphere, groundCover, planting, reeds, sky, scenery.geysers(), scenery.spores());
     }
