@@ -1,18 +1,24 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.io.File;
+import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
-import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Quaternion;
+import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.FloatArray;
-import com.badlogic.gdx.utils.IntArray;
+import megamek.common.Configuration;
+import megamek.common.board.BoardModelBounds;
 
-/** One closed, world-projected rock per terrain family and variant, shared by all loose stones on the board. */
+/** Chipped rock clusters with a shared footprint and two instanced detail levels. */
 record VulkanStone(BoardScene.Surface family, int variant) {
-    static BoardRelief.Stone scatter(BoardScene.Tile tile, BoardSurface surface, BoardScene.Feature feature) {
+    static BoardRelief.Stone scatter(BoardSurface surface, List<BoardSurface.Face> terrain,
+          BoardScene.Feature feature) {
+        var tile = surface.tile;
         if (!BoardScatter.allowed(tile)) { return null; }
         boolean slab = feature.asset().equals("scatter-slab");
         float scale = BoardGeometry.hexScale();
@@ -22,7 +28,18 @@ record VulkanStone(BoardScene.Surface family, int variant) {
               BoardGeometry.centerY(tile.coords()) + feature.y() * scale, radius);
         // Sink the rounded underside into the top. The highest point keeps the feature's authored elevation.
         float burial = .56f * height;
-        var base = new Vector3(spot[0], spot[1], surface.height(spot[0], spot[1]) - burial);
+        // Sample the terrain beneath the whole cluster. The top of another stone is not a foundation.
+        float ground = BoardSurface.sampleHeight(terrain, spot[0], spot[1], Float.NaN);
+        if (!Float.isFinite(ground)) { return null; }
+        if (Math.abs(ground - BoardGeometry.groundZ(tile)) > burial * .5f) {
+            float bottom = ground - burial;
+            for (int i = 0; i < 4; i++) {
+                float x = spot[0] + (i == 0 ? radius : i == 1 ? -radius : 0);
+                float y = spot[1] + (i == 2 ? radius : i == 3 ? -radius : 0);
+                if (!(BoardSurface.sampleHeight(terrain, x, y, Float.NaN) >= bottom)) { return null; }
+            }
+        }
+        var base = new Vector3(spot[0], spot[1], ground - burial);
         height += burial;
         if (!surface.relief.visibleScatter(base, height) || surface.relief.obstructed(base, radius, height)) {
             return null;
@@ -35,96 +52,57 @@ record VulkanStone(BoardScene.Surface family, int variant) {
         return new VulkanStone(family, Math.floorMod(stone.variant(), BoardRocks.BOULDERS));
     }
 
-    private boolean weathered() { return family == BoardScene.Surface.DESERT && variant % 3 == 0; }
+    private static final BoardKit<Map<String, Geometry>> KIT = new BoardKit<>(VulkanStone::load);
 
-    String material() {
-        return "terrain/surfaces/" + (weathered() ? GpuTerrain.mantleMaterial(family) : GpuTerrain.wallMaterial(family));
+    private record Geometry(float[] corners, int[] triangles, BoundingBox box) { }
+
+    private static Map<String, Geometry> load() {
+        var root = new File(Configuration.dataDir(), "models/board");
+        var path = BoardModelBounds.file(root, "rocks/loose");
+        var mesh = RigidGlb.load(new FileHandle(path), root.toPath()).meshes.first();
+        var kit = new HashMap<String, Geometry>();
+        int[] remap = new int[mesh.vertices.length / RigidGlb.STRIDE];
+        for (var part : mesh.parts) {
+            var box = new BoundingBox().inf();
+            var data = new FloatArray();
+            var triangles = new int[part.indices.length];
+            Arrays.fill(remap, -1);
+            for (int i = 0; i < triangles.length; i++) {
+                int src = Short.toUnsignedInt(part.indices[i]);
+                if (remap[src] < 0) {
+                    remap[src] = data.size / RigidGlb.STRIDE;
+                    int at = src * RigidGlb.STRIDE;
+                    data.addAll(mesh.vertices, at, RigidGlb.STRIDE);
+                    box.ext(mesh.vertices[at], mesh.vertices[at + 1], mesh.vertices[at + 2]);
+                }
+                triangles[i] = remap[src];
+            }
+            kit.put(part.id, new Geometry(data.shrink(), triangles, box));
+        }
+        return Map.copyOf(kit);
     }
 
-    VulkanModel model(VulkanModel.Material surface) {
+    String material() { return "terrain/surfaces/" + GpuTerrain.wallMaterial(family); }
+
+    VulkanModel model(VulkanModel.Material surface, int level) {
+        var rock = KIT.get().get("loose-" + variant + "-lod" + level);
+        var data = rock.corners().clone();
         boolean arid = family == BoardScene.Surface.DESERT || family == BoardScene.Surface.SAND;
-        var kit = new Kit(family.ordinal(), arid, weathered(), variant);
-        int seed = 3 + 7 * variant;
-        kit.add(BoardRocks.rock(false, variant, TerrainLod.MEDIUM), seed, 0, 0, 0, arid ? .78f : 1, 1);
-        if (arid) {
-            // Broken chips share the mesh, stay within one radius and meet both burial depths.
-            for (int i = 0; i < 2 + (variant & 1); i++) {
-                float angle = seed * 1.18f + (i == 0 ? 0 : .65f + .56f * i);
-                float radius = i == 0 ? .32f : .113f + .102f * BoardRelief.hash(seed, 11 + i);
-                float offset = i == 0 ? .625f : .66f + .10f * BoardRelief.hash(seed, 3 + i);
-                var chip = BoardRocks.rock(false, variant + i, TerrainLod.DISTANT);
-                kit.add(chip, variant + i + 15, offset * (float) Math.cos(angle), offset * (float) Math.sin(angle),
-                      .295f, radius, radius * 1.64f);
-            }
+        float repeat = 1 / BoardRelief.metres((arid ? 1.61f : 3.7f) * (.72f + .69f * BoardRelief.hash(variant, 17)));
+        float pigment = arid ? .66f + .43f * BoardRelief.hash(variant, 93) : 1;
+        float warm = BoardRelief.hash(variant, 63);
+        float green = arid ? pigment * (.87f + .12f * warm) : 1;
+        float blue = arid ? pigment * (.79f + .21f * warm) : 1;
+        for (int i = 0; i < data.length; i += RigidGlb.STRIDE) {
+            data[i + 6] *= pigment;
+            data[i + 7] *= green;
+            data[i + 8] *= blue;
+            data[i + 9] = family.ordinal();
+            data[i + 10] = repeat;
         }
-        return kit.build(surface);
-    }
-
-    private static final class Kit {
-        private final int family;
-        private final Vector3 tint;
-        private final float repeat;
-        private final BoundingBox box = new BoundingBox().inf();
-        private final FloatArray data = new FloatArray();
-        private final IntArray indices = new IntArray();
-        private final GeneratedMesh.Welder weld = new GeneratedMesh.Welder(data, RigidGlb.STRIDE);
-
-        Kit(int family, boolean arid, boolean weathered, int variant) {
-            this.family = family;
-            tint = arid ? new Vector3(.87f, .81f, .78f) : new Vector3(1, 1, 1);
-            if (weathered) { tint.scl(.88f, .84f, .80f); }
-            float tile = arid ? (weathered ? .94f : 2.35f) : 5.1f;
-            repeat = 1 / BoardRelief.metres(tile * (.78f + .54f * BoardRelief.hash(variant, 17)));
-        }
-
-        void add(BoardShape rock, int seed, float x, float y, float z, float radius, float height) {
-            // Tumble the rock before fitting it to its tested envelope. Even thin slabs retain broken edges.
-            var rotation = new Quaternion().setEulerAngles(37 + 83 * seed, 63 + 47 * seed, 5 + 29 * seed);
-            var turn = new Matrix4().set(rotation);
-            var local = new BoundingBox().inf();
-            var q = new Vector3();
-            for (var face : rock.polygons()) {
-                for (var p : face.points()) { local.ext(q.set(p).mul(turn)); }
-            }
-            var center = local.getCenter(new Vector3());
-            center.z = local.min.z;
-            float r = 0;
-            for (var face : rock.polygons()) {
-                for (var p : face.points()) {
-                    q.set(p).mul(turn).sub(center);
-                    r = Math.max(r, (float) Math.hypot(q.x, q.y));
-                }
-            }
-            float scale = radius / r;
-            float rise = height / local.getDepth();
-            var n = new Vector3();
-            var slope = new Vector3();
-            // Blend the face normal toward the fitted ellipsoid to round its edges without adding triangles.
-            float vertical = 4 * radius * radius / (height * height);
-            float pigment = .72f + .31f * BoardRelief.hash(seed, 91);
-            for (var face : rock.polygons()) {
-                n.set(face.normal()).mul(turn).scl(rise, rise, scale).nor();
-                for (var p : face.points()) {
-                    q.set(p).mul(turn).sub(center).scl(scale, scale, rise).add(x, y, z);
-                    slope.set(q.x - x, q.y - y, (q.z - z - .5f * height) * vertical);
-                    slope.nor().lerp(n, .46f).nor();
-                    float exposure = Math.clamp((q.z - .25f) * 1.86f, 0, 1);
-                    float shade = pigment * (.30f + .70f * exposure);
-                    box.ext(q);
-                    data.add(q.x, q.y, q.z);
-                    data.add(slope.x, slope.y, slope.z);
-                    data.add(shade * tint.x, shade * tint.y, shade * tint.z, family);
-                    data.add(repeat, .35f + .65f * exposure);
-                    indices.add(weld.weldLast());
-                }
-            }
-        }
-
-        VulkanModel build(VulkanModel.Material material) {
-            var range = new VulkanModel.Range(0, data.size / RigidGlb.STRIDE, material, null);
-            // Unit horizontal radius and unit height, so culling uses the original tested footprint.
-            var sphere = new float[] { 0, 0, .5f, (float) Math.sqrt(1.25) };
-            return new VulkanModel(data.shrink(), indices.shrink(), sphere, box, List.of(range));
-        }
+        var range = new VulkanModel.Range(0, data.length / RigidGlb.STRIDE, surface, null);
+        // Both meshes share the footprint used for placement, frustum and shadow culling.
+        var sphere = new float[] { 0, 0, .5f, (float) Math.sqrt(1.25) };
+        return new VulkanModel(data, rock.triangles(), sphere, rock.box(), List.of(range));
     }
 }

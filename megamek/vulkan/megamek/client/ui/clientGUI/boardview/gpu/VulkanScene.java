@@ -191,7 +191,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private int cliffFamilies;
     private final Map<RigidGlb.Data, Group> shared = new HashMap<>();
     private final List<Group> placements = new ArrayList<>();
-    private final Map<VulkanStone, Group> stones = new HashMap<>();
+    private final Map<VulkanStone, FloatArray> stones = new HashMap<>();
     private final VulkanDecals decals = new VulkanDecals();
     private final List<Group> panes = new ArrayList<>();
     private final Map<String, VulkanModel[]> treeModels = new LinkedHashMap<>();
@@ -1083,7 +1083,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             instances.items[instances.size - 1] = groups.size();
         }
         draws.add(new Draw(groundIndices + firstIndex, end - firstIndex, 0, first, 1,
-              stoneDiameter > 0 ? VulkanLod.STONES : 0));
+              stoneDiameter > 0 ? VulkanLod.STONES | VulkanLod.FINE_STONES : 0));
         firstIndex = end;
     }
 
@@ -1105,14 +1105,14 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     @Override
     public void stone(Coords at, BoardScene.Surface family, BoardRelief.Stone pose) {
         if (capture != null) { capture.stones.add(new CachedStone(at, family, pose)); }
-        var group = stones.computeIfAbsent(VulkanStone.key(family, pose), key -> {
-            var model = key.model(sharedMaterial(key.material()));
-            var created = new Group(model, Map.of(VulkanLod.STONES, new FloatArray()));
-            placements.add(created);
-            return created;
+        var output = stones.computeIfAbsent(VulkanStone.key(family, pose), key -> {
+            var records = new FloatArray();
+            var material = sharedMaterial(key.material());
+            placements.add(new Group(key.model(material, 0), Map.of(VulkanLod.FINE_STONES, records)));
+            placements.add(new Group(key.model(material, 1), Map.of(VulkanLod.STONES, records)));
+            return records;
         });
         // The model has unit radius and height. Pack the two scales directly into the rigid instance.
-        var output = group.runs().get(VulkanLod.STONES);
         float radius = pose.radius(), height = pose.height();
         output.add(pose.x(), pose.y(), pose.z(), radius);
         output.add((float) Math.cos(pose.turn()), (float) Math.sin(pose.turn()), height, 0);
@@ -1527,7 +1527,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 bounds.addAll(model.bounds());
                 instances.addAll(records);
             }
-            model.appendTo(textures, vertices, group.runs().containsKey(VulkanLod.STONES));
+            model.appendTo(textures, vertices, group.runs().containsKey(VulkanLod.STONES)
+                  || group.runs().containsKey(VulkanLod.FINE_STONES));
             indices.addAll(model.indices());
         }
         pass.clear();

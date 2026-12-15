@@ -85,13 +85,15 @@ final class VulkanEditorCheck {
     /** Check shared prototypes in the dense batch. sameTriangles resolves reserved editor addresses below. */
     private static void verifyStones(VulkanScene.Revision revision) {
         var batch = revision.batch();
-        int draws = 0, stones = 0;
+        int draws = 0, stones = 0, fine = 0;
         for (int draw = revision.afterRoad(); draw < revision.meshDraws(); draw++) {
             int job = draw * InstancePass.JOB_WORDS;
-            if (batch.jobs()[job + 3] != VulkanLod.STONES) { continue; }
+            int mask = batch.jobs()[job + 3];
+            if (mask != VulkanLod.STONES && mask != VulkanLod.FINE_STONES) { continue; }
             draws++;
             int count = batch.jobs()[job + 2];
-            stones += count;
+            if (mask == VulkanLod.FINE_STONES) { fine += count; }
+            else { stones += count; }
             for (int i = 0; i < count; i++) {
                 int record = (batch.jobs()[job] + i) * InstancePass.INSTANCE_FLOATS;
                 int group = (int) batch.instances()[record + 15];
@@ -110,7 +112,9 @@ final class VulkanEditorCheck {
                 }
             }
         }
-        if (draws == 0 || stones <= draws) { throw new AssertionError("Loose stones must share meshes"); }
+        if (draws == 0 || stones + fine <= draws || stones != fine) {
+            throw new AssertionError("Loose stones must share meshes at both detail levels");
+        }
     }
 
     private static void verifyTops() {

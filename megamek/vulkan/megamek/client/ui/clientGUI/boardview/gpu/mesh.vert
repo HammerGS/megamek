@@ -32,6 +32,7 @@ layout(location=7) flat out float v_levelDissolve;
 layout(location=9) flat out int surfaceOwner;
 #if !defined(SOIL_PASS) && !defined(CRYSTAL_PASS)
 layout(location=8) out float portalDepth;
+layout(location=10) flat out vec2 stoneTurn;
 #endif
 #endif
 #endif
@@ -132,6 +133,7 @@ void main() {
 #ifdef VK_BOARD
 #if !defined(SOIL_PASS) && !defined(CRYSTAL_PASS)
     // Decode the sub-tag fraction before interpolation (VulkanRoads.portalOffset).
+    stoneTurn = turn.xy;
     portalDepth = -96.0;
     if (material.x >= 0.0 && material.w >= 0.0) {
         if (material.z < 0.0) { portalDepth = fract(-64.0 * material.z) * 512.0 - 96.0; }

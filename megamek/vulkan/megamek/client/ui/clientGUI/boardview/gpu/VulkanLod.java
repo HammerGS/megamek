@@ -9,6 +9,7 @@ final class VulkanLod {
     static final int SHRUBS = 32, STONES = 64;
     // Authored shells occupy the next five bits. Slabs are present at all display levels.
     static final int FLOORS = 1 << 12;
+    static final int FINE_STONES = 1 << 13;
 
     static int authored(int levels) { return levels << 7; }
     static int display(int level) { return level | authored(level) | FLOORS; }
@@ -38,9 +39,10 @@ final class VulkanLod {
 
         boolean select(VulkanLod parallel, float now, boolean dissolve, float[] masks, int at) {
             if (!hasStructures && shrubDiameter == 0 && stoneDiameter == 0) { return false; }
-            if (hasStructures && parallel == null) { structures.update(pixels, now, dissolve); }
-            var lod = hasStructures && parallel != null ? parallel : structures;
-            // Keep dressing in both masks during structure fades. Shrubs carry their own per-instance timestamps.
+            boolean levels = hasStructures || stoneDiameter > 0;
+            if (levels && parallel == null) { structures.update(pixels, now, dissolve); }
+            var lod = levels && parallel != null ? parallel : structures;
+            // Shrubs carry their own per-instance timestamps. Stones use the shared dissolve.
             int current = lod.current(scatter), previous = lod.previous(scatter);
             if (masks[at] == current && masks[at + 1] == previous && masks[at + 2] == lod.began) { return false; }
             masks[at] = current;
@@ -70,9 +72,16 @@ final class VulkanLod {
 
     // The coarser authored roofs can be taller than the near shell and cast stripes onto it.
     // Shadow maps outlive the camera LOD. Use the real roof there, without the interior slabs.
-    int casters(int scatter) { return current | authored(NEAR) | scatter; }
+    int casters(int scatter) { return current | authored(NEAR) | dressing(current, scatter); }
     int current() { return display(current); }
-    int current(int scatter) { return display(current) | scatter; }
-    int previous(int scatter) { return previous == 0 ? 0 : display(previous) | scatter; }
+    int current(int scatter) { return display(current) | dressing(current, scatter); }
+    int previous(int scatter) { return previous == 0 ? 0 : display(previous) | dressing(previous, scatter); }
+
+    // At the fine threshold a typical loose stone spans about 15 pixels. Reuse the chunk's
+    // hysteresis and complementary dissolve, including when the chunk has no buildings.
+    private static int dressing(int level, int scatter) {
+        if (level == FINE && (scatter & STONES) != 0) { return (scatter & ~STONES) | FINE_STONES; }
+        return scatter;
+    }
     float began() { return began; }
 }

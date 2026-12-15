@@ -137,11 +137,13 @@ final class VulkanGround {
                 var family = FAMILIES[surface.relief.family()];
                 for (var stone : surface.relief.stones()) { sink.stone(owner, family, stone); }
             } else if (!tile.liquid().present() && surface.ramps == 0) {
+                List<BoardSurface.Face> terrain = null;
                 float largest = 0;
                 for (var feature : planting.features(tile)) {
                     if (feature.kind() != BoardScene.FeatureKind.SCATTER) { continue; }
                     if (BoardScatter.stone(feature.asset())) {
-                        var stone = VulkanStone.scatter(tile, surface, feature);
+                        if (terrain == null) { terrain = surface.foundation(); }
+                        var stone = VulkanStone.scatter(surface, terrain, feature);
                         if (stone != null) { sink.stone(owner, FAMILIES[surface.relief.family()], stone); }
                         continue;
                     }

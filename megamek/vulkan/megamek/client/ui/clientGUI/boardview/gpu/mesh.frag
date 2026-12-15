@@ -66,6 +66,10 @@ uniform sampler2DArray u_finish;
 #define u_groundFinish u_finish
 #endif
 #define specularAntialiasingFlag
+#if defined(VK_BOARD) && defined(THIN_LIGHTING) && !defined(CRYSTAL_PASS)
+layout(location=10) flat in vec2 stoneTurn;
+#define STONE_TURN
+#endif
 #ifdef THIN_LIGHTING
 bool canopyCard() {
     return surface.y <= -2.0 && surface.x >= 0.0 && surface.z >= 0.0 && surface.w >= 0.0;
@@ -380,9 +384,19 @@ vec3 groundLayer(vec2 p, mat2 grad, out vec4 pigment, out vec2 xy, int desertSlo
         return desertFinish(xy) * vec3(1.0, -1.0 - surface.x, surface.y);
     }
 #endif
+#ifdef STONE_TURN
+    // Loose stones travel with their bedding. Keep the material footprint and normal in the same frame.
+    mat2 turn = mat2(stoneTurn, -stoneTurn.y, stoneTurn.x);
+    p = turn * p;
+    grad = turn * grad;
+#endif
     vec3 uv = vec3(p, surface.w);
     pigment = textureGrad(u_groundAlbedo, uv, grad[0], grad[1]);
-    return groundFinish(uv, grad, xy) * vec3(1.0, -1.0 - surface.x, surface.y);
+    vec3 finish = groundFinish(uv, grad, xy);
+#ifdef STONE_TURN
+    xy = (xy - .5) * turn + .5;
+#endif
+    return finish * vec3(1.0, -1.0 - surface.x, surface.y);
 }
 
 #ifdef SOIL_PASS
