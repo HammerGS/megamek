@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -138,6 +139,88 @@ class BoardRocksTest {
                     if (detail == TerrainLod.DISTANT) { assertTrue(triangles <= 28); }
                 }
             }
+        }
+    }
+
+    @Test
+    void looseRocksPreserveTheirSilhouettesAcrossLods() {
+        for (int kind = 0; kind < 2; kind++) {
+            for (int variant = 0; variant < (kind == 0 ? BoardRocks.BLOCKS : BoardRocks.BOULDERS); variant++) {
+                for (int i = 0; i < 16; i++) {
+                    double azimuth = i * Math.PI / 8;
+                    for (float tilt : new float[] { .1f, .6f, 1.1f, (float) (Math.PI * .5) }) {
+                        float horizontal = (float) Math.cos(tilt);
+                        Vector3 view = new Vector3((float) Math.cos(azimuth) * horizontal,
+                              (float) Math.sin(azimuth) * horizontal, (float) Math.sin(tilt));
+                        float previous = projectedArea(shape(kind, variant, TerrainLod.FULL), view);
+                        for (var lod : List.of(TerrainLod.MEDIUM, TerrainLod.COARSE)) {
+                            float area = projectedArea(shape(kind, variant, lod), view);
+                            assertTrue(area >= .82f * previous && area <= 1.01f * previous,
+                                  "Rock changed silhouette at " + lod + " kind=" + kind + " variant=" + variant);
+                            previous = area;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static float projectedArea(BoardShape shape, Vector3 view) {
+        // Only the front-facing triangles of a convex hull contribute to its silhouette.
+        Vector3 edge = new Vector3(), other = new Vector3();
+        float area = 0;
+        for (var polygon : shape.polygons()) {
+            var points = polygon.points();
+            for (int i = 2; i < points.length; i++) {
+                edge.set(points[i - 1]).sub(points[0]);
+                other.set(points[i]).sub(points[0]);
+                area += Math.max(0, edge.crs(other).dot(view));
+            }
+        }
+        return area * .5f;
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TerrainLod.class, names = { "FULL", "MEDIUM", "COARSE" })
+    void looseRocksTouchTheDrawnCliff(TerrainLod detail) {
+        // Medium keeps the formations on the coarse surface while finer chunks are loading.
+        var settings = TerrainSettings.capture(BoardSwitches.of(BoardSwitches.Preset.MEDIUM));
+        settings.run(() -> checkCliffContact(detail));
+    }
+
+    private static void checkCliffContact(TerrainLod detail) {
+        var scene = BoardScenes.scene("Deserts/16x17 Mines 1.board");
+        float floor = BoardGeometry.floor(scene);
+        // A stepped slope, a corner stitched to a coarse column, and a narrow overhanging rim.
+        for (var at : List.of(new Coords(2, 9), new Coords(6, 0), new Coords(6, 6))) {
+            var surface = new BoardSurface(scene, scene.tile(at), detail);
+            var ground = new ArrayList<BoardSurface.Face>();
+            for (int i = 0; i <= 6; i++) {
+                var tile = scene.tile(i == 6 ? at : at.translated(i));
+                if (tile == null) { continue; }
+                var nearby = i == 6 ? surface : new BoardSurface(scene, tile, detail);
+                ground.addAll(nearby.faces);
+                ground.addAll(nearby.walls(scene, floor));
+            }
+            ground.removeIf(f -> f.finish() == BoardSurface.Finish.OUTCROP
+                  || f.finish() == BoardSurface.Finish.DRESSING);
+            var rocks = new HashSet<Float>();
+            var resting = new HashSet<Float>();
+            for (var face : surface.faces) {
+                if (face.finish() != BoardSurface.Finish.OUTCROP || face.landEdge() < 0) { continue; }
+                var shade = surface.relief.shade(face.a());
+                if (shade.kind() != BoardRelief.Kind.ROCK || resting.contains(shade.tint())) { continue; }
+                // The tint is constant across the triangles of a placed block.
+                rocks.add(shade.tint());
+                for (var p : List.of(face.a(), face.b(), face.c())) {
+                    if (BoardSurface.sampleHeight(ground, p.x, p.y, Float.NaN) >= p.z - BoardRelief.metres(.005f)) {
+                        resting.add(shade.tint());
+                        break;
+                    }
+                }
+            }
+            assertFalse(rocks.isEmpty(), "Expected a cliff formation at " + at);
+            assertEquals(rocks, resting, "Floating debris at " + at + " " + detail);
         }
     }
 

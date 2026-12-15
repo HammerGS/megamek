@@ -864,22 +864,54 @@ final class BoardRelief {
         Edge edge = edge(e);
         // A level quay has only the water hex's submerged wall, with no dry cliff grid above it.
         if (edge.upper == null) { return seam(e, e, t); }
+        return cliffContact(e, t, z, rows(edge.bottom(), edge.top()));
+    }
+
+    private int wallStride(Edge edge) {
+        return edge.lower == null || edge.lower.liquid() || fullRows(edge) ? 1 : detail.rowStride;
+    }
+
+    /** Contact on the triangles of the facing cliff, with t running along the lower hex's edge. */
+    private Vector3 cliffContact(int e, float t, float z, float[] heights) {
+        Edge edge = edge(e);
         int count = samples(edge);
         float along = t * count;
         int column = Math.min((int) along, count - 1);
         float u = along - column;
-        float[] heights = rows(edge.bottom(), edge.top());
         z = Math.clamp(z, edge.bottom(), edge.top());
-        int row = 1;
-        while (row < heights.length - 1 && heights[row] < z) { row++; }
-        float v = (z - heights[row - 1]) / (heights[row] - heights[row - 1]);
-        Vector3 low = edgePoint(edge, canonical(e, column, count), heights[row - 1]);
-        Vector3 high = edgePoint(edge, canonical(e, column + 1, count), heights[row]);
-        // The upper land builds the opposite edge: its quad diagonal runs from this lower-left to upper-right.
-        Vector3 middle = v < u
-              ? edgePoint(edge, canonical(e, column + 1, count), heights[row - 1])
-              : edgePoint(edge, canonical(e, column, count), heights[row]);
-        return low.scl(1 - Math.max(u, v)).mulAdd(middle, Math.abs(u - v)).mulAdd(high, Math.min(u, v));
+        int stride = wallStride(edge);
+        int last = heights.length - 1;
+        while (last > stride && heights[last - stride] >= z) { last -= stride; }
+        int first = Math.max(0, last - stride);
+        // Walk the same strip as canonicalWall, from the opposite hex. The end columns retain every
+        // row. Within a quad the left column descends first, along the lower-left to upper-right diagonal.
+        int left = last, right = last;
+        float upper = heights[last];
+        float a = canonical(e, column, count), b = canonical(e, column + 1, count);
+        while (true) {
+            int nextLeft = column == 0 ? left - 1 : first;
+            int nextRight = column == count - 1 ? right - 1 : first;
+            boolean descendLeft = left > first && (right == first || nextLeft >= nextRight);
+            int previous = descendLeft ? left : right;
+            if (descendLeft) {
+                left = nextLeft;
+            } else {
+                right = nextRight;
+            }
+            float lower = lerp(heights[left], heights[right], u);
+            if (z >= lower || left == first && right == first) {
+                float v = upper <= lower ? 0 : Math.clamp((z - lower) / (upper - lower), 0, 1);
+                Vector3 low = edgePoint(edge, a, heights[left]);
+                Vector3 high = edgePoint(edge, b, heights[right]);
+                if (descendLeft) {
+                    return low.scl((1 - u) * (1 - v)).mulAdd(edgePoint(edge, a, heights[previous]), (1 - u) * v)
+                          .mulAdd(high, u);
+                }
+                return low.scl(1 - u).mulAdd(edgePoint(edge, b, heights[previous]), u * v)
+                      .mulAdd(high, u * (1 - v));
+            }
+            upper = lower;
+        }
     }
 
     /** How far the shore moves this hex's corner k, in world units (x, y): see {@link Corner#move}. */
@@ -4371,6 +4403,7 @@ final class BoardRelief {
             }
             float bank = ROCKS[edge.upper.family()].bank();
             float top = edge.top(), bottom = edge.bottom(), drop = top - bottom, big = prominence(edge.drop);
+            float[] heights = null;
             Random random = new Random(edge.a.key * 1_000_003L + edge.b.key * 31 + (rim ? 7 : 13));
             float yaw = (float) Math.atan2(edge.b.y - edge.a.y, edge.b.x - edge.a.x);
             // Earth banks shed few blocks; rock cliffs many. A transition's wider talus gathers larger blocks.
@@ -4404,12 +4437,17 @@ final class BoardRelief {
                 float length = size * (1f + .7f * random.nextFloat()), width = size * (.55f + .45f * random.nextFloat());
                 float height = size * (.35f + .75f * random.nextFloat());
                 float turn = yaw + (float) random.nextGaussian() * (rim ? .55f : .9f);
+                float local = edge.a == corner(self, e) ? t : 1 - t;
                 Vector3 base;
                 if (rim) {
                     // Standing on the rim, set back by part of its width, its root inside the caprock.
-                    Vector3 p = edgePoint(edge, t, top);
+                    // Follow the sampled lip. Coarse triangles cut across the curved profile.
+                    Vector3[] lip = rims[e];
+                    float u = local * (lip.length - 1);
+                    int i0 = (int) u;
+                    Vector3 p = new Vector3(lip[i0]).lerp(lip[i0 + 1], u - i0);
                     float back = width * (.05f + .5f * random.nextFloat());
-                    base = new Vector3(p.x - edge.nx * back, p.y - edge.ny * back, top - height * (.35f + .35f * random.nextFloat()));
+                    base = p.add(-edge.nx * back, -edge.ny * back, -height * (.35f + .35f * random.nextFloat()));
                     height = Math.min(height, (headroom(tile) * .9f + top - base.z));
                 } else if (submergedFoot) {
                     // The same fallen blocks collect at a drowned cliff's foot, rooted in its actual bed.
@@ -4434,8 +4472,10 @@ final class BoardRelief {
                     // On the talus apron; paved ground beyond it stays clear.
                     float h = talusHeight(drop, lerp(edge.a.x, edge.b.x, t), lerp(edge.a.y, edge.b.y, t))
                           * .45f * random.nextFloat();
-                    Vector3 p = edgePoint(edge, t, bottom + h);
-                    base = new Vector3(p.x + edge.nx * width * .2f, p.y + edge.ny * width * .2f, p.z - height * (.3f + .15f * random.nextFloat()));
+                    // The wall runs between its samples. Pushing a narrow shard beyond it can leave it in midair.
+                    if (heights == null) { heights = rows(bottom, top); }
+                    base = cliffContact(e, local, bottom + h, heights);
+                    base.z -= height * (.3f + .15f * random.nextFloat());
                 } else {
                     // Rolled out onto the ground beyond the apron: smaller.
                     size *= .6f;
@@ -5153,20 +5193,19 @@ final class BoardRelief {
     /** Canonical rows of a wall spanning [bottom, top], including both ends. */
     private float[] rows(float bottom, float top) {
         float level = BoardGeometry.level();
-        List<Float> result = new ArrayList<>();
-        result.add(bottom);
-        int first = (int) Math.floor(bottom / level) - 1, last = (int) Math.ceil(top / level) + 1;
-        for (int l = first; l <= last; l++) {
+        int first = (int) Math.floor(bottom / level), end = (int) Math.ceil(top / level);
+        // ROWS is already sorted and starts at zero. A whole-level cliff fills this array exactly.
+        float[] result = new float[Math.max(2, (end - first) * ROWS.length + 1)];
+        int count = 0;
+        result[count++] = bottom;
+        for (int l = first; l < end; l++) {
             for (float fraction : ROWS) {
                 float z = (l + fraction) * level;
-                if (z > bottom + EPSILON * level && z < top - EPSILON * level) { result.add(z); }
+                if (z > bottom + EPSILON * level && z < top - EPSILON * level) { result[count++] = z; }
             }
         }
-        result.add(top);
-        result.sort(Float::compare);
-        float[] array = new float[result.size()];
-        for (int i = 0; i < array.length; i++) { array[i] = result.get(i); }
-        return array;
+        result[count++] = top;
+        return count == result.length ? result : Arrays.copyOf(result, count);
     }
 
     /**
@@ -5600,7 +5639,7 @@ final class BoardRelief {
         // Interior columns skip rows and stitch to the complete corners without overlapping skirts.
         // Water contact solves against this canonical grid. Board sections also retain its rows: a coarse
         // interior stitched across a curved corner column can fold the artificial cut inward.
-        int stride = edge.lower == null || edge.lower.liquid() || fullRows(edge) ? 1 : detail.rowStride;
+        int stride = wallStride(edge);
         int leftStride = simpleConcreteCorner(corner(self, e)) ? last : 1;
         int rightStride = simpleConcreteCorner(corner(self, e + 1)) ? last : 1;
         for (int i = 0; i < columns; i++) {
