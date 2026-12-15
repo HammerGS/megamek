@@ -172,7 +172,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var ice = revision.ice() == null ? null : new VulkanIcePass(gpu, cache.handle(), sceneTarget,
                         revision, shadow, anisotropy, sky, revision.editing() ? iceTextures : null);
                   var magma = waves == null ? null : VulkanMeshPass.coverage(gpu, cache.handle(), target.renderPass(),
-                        volcanic, vertex, shader("magma.frag"), waves.layout());
+                        volcanic, shader("magma.vert"), shader("magma.frag"), waves.layout());
                   var shimmer = heat ? new VulkanAirPass(gpu, cache.handle(), sceneTarget, null, weather.volumes,
                         lava.heat().plumes.toArray(), shader("lava-heat.vert"), shader("lava-heat.frag")) : null;
                   var mesh = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,

@@ -383,8 +383,9 @@ public final class VulkanMaterials implements AutoCloseable {
             for (int i = 0; i < bindings.capacity(); i++) {
                 int stages = VK_SHADER_STAGE_FRAGMENT_BIT;
                 // Water spray also reads the board scale on maps without vegetation.
-                if (i == PARAMS || i == OVERLAY_PARAMS || ocean != null
-                      && (i == FIELD || i == ATLAS || i == SHAPE || i == HISTORY || i == CUTOUT_FILTER)
+                if (i == PARAMS || i == OVERLAY_PARAMS
+                      || water != null && (i == FIELD || i == HISTORY || i == CUTOUT_FILTER)
+                      || ocean != null && (i == ATLAS || i == SHAPE)
                       || cover != null && (i == NOISE || i == OVERLAY)) {
                     stages |= VK_SHADER_STAGE_VERTEX_BIT;
                 }
@@ -568,7 +569,13 @@ public final class VulkanMaterials implements AutoCloseable {
         current.board.mapped().asFloatBuffer().position(SPRAY_OFFSET).put(offsets, 0, SPRAY_FLOATS);
         current.board.mapped().putFloat((SURFACE_OFFSET + 4) * Float.BYTES, fallTime);
         current.board.mapped().putFloat((SURFACE_OFFSET + 6) * Float.BYTES, reflectionRange);
-        current.board.mapped().asFloatBuffer().position(WAVE_OFFSET).put(wavePixels).put(shoreTime);
+        displacement(wavePixels);
+        current.board.mapped().putFloat((WAVE_OFFSET + 1) * Float.BYTES, shoreTime);
+    }
+
+    /** Projected size at clip W = 1. Shared vertices fade together as a liquid recedes. */
+    public void displacement(float wavePixels) {
+        current.board.mapped().putFloat(WAVE_OFFSET * Float.BYTES, wavePixels);
     }
 
     /** Share the mesh albedo and finish slots with water. Each command slot keeps its own descriptors. */

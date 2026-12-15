@@ -89,8 +89,15 @@ public final class VulkanShaders {
             prefix += "#define ROAD_PASS\n";
         }
         if (!shadow && !road && file.equals("mesh.frag")) { prefix += "#define THIN_LIGHTING\n"; }
+        if (file.equals("magma.vert")) {
+            return prefix + "#define LIQUID_PASS\n#define WAVE_METRES " + GpuOcean.LAVA_PATCH
+                  + "\n#define LAVA_LIFT " + GpuWaterWaves.MAX_LAVA_LIFT + "\n"
+                  + read("board-parameters.glsl") + "\n" + read("liquid-history.glsl") + "\n"
+                  + read("magma-motion.glsl") + "\n" + read("mesh.vert").replace("INSTANCE_PLACE", placement());
+        }
         if (file.equals("water.vert")) {
-            return prefix + "#define WATER_PASS\n#define WAVE_LIMIT " + (.5f * GpuOcean.MAX_WAVE_HEIGHT) + "\n"
+            return prefix + "#define LIQUID_PASS\n#define WATER_PASS\n#define WAVE_LIMIT "
+                  + (.5f * GpuOcean.MAX_WAVE_HEIGHT) + "\n"
                   + "#define CALM_BREEZE " + GpuOcean.CALM_BREEZE + "\n"
                   + read("board-parameters.glsl") + "\n" + waves() + "\n" + read("coast-timing.glsl")
                   + "\n" + read("liquid-history.glsl")
@@ -398,7 +405,7 @@ public final class VulkanShaders {
             }
             for (String name : new String[] { "crystal.vert", "crystal.frag", "impostor.vert", "impostor.frag",
                   "transmission.vert", "transmission.frag", "ice.vert", "ice.frag", "ice-coat.frag",
-                  "water.vert", "water.frag", "magma.frag", "eid.vert", "eid.frag",
+                  "water.vert", "water.frag", "magma.vert", "magma.frag", "eid.vert", "eid.frag",
                   "unit.vert", "unit.frag", "map.vert", "map.frag", "cover.frag", "soil.vert", "soil.frag",
                   "crust.frag", "soil-crust.frag", "glass.frag", "reeds.vert", "reeds.frag",
                   "spray.vert", "spray.frag", "road.frag" }) {

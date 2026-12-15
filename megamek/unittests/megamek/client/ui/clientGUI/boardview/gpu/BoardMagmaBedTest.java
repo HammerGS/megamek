@@ -109,6 +109,29 @@ class BoardMagmaBedTest {
     }
 
     @Test
+    void moltenWaveLatticeKeepsTheBankAndTheShallowBedCovered() {
+        BoardScene scene = BoardScenes.scene(new File("data/boards/Map Pack Volcanic/16x17 Dome Vent 2.board"));
+        int refined = 0;
+        for (var tile : scene.tiles()) {
+            if (!tile.liquid().molten()) { continue; }
+            var surface = new BoardSurface(scene, tile);
+            var source = List.copyOf(surface.waterFaces);
+            var waves = GpuWaterWaves.faces(source, TerrainLod.FULL, true);
+            if (waves.size() > source.size()) { refined++; }
+            // The lowest point of a trough is this unshifted mesh, including at the exposed fall collar.
+            for (var face : source) {
+                for (var p : List.of(face.a(), face.b(), face.c(), face.a().cpy().add(face.b()).add(face.c()).scl(1f / 3))) {
+                    float z = BoardSurface.sampleHeight(waves, p.x, p.y, Float.NaN);
+                    assertEquals(p.z, z, .004f, "Follow the original pool at " + tile.coords());
+                }
+            }
+            assertEquals(source, surface.waterFaces);
+            assertEquals(source, GpuWaterWaves.faces(source, TerrainLod.COARSE, true));
+        }
+        assertTrue(refined > 0, "Close pools need interior samples");
+    }
+
+    @Test
     void descendingDomeVentLavaDoesNotCreateAnInternalOccludingLip() {
         GdxNativesLoader.load();
         BoardScene scene = BoardScenes.scene(new File("data/boards/Map Pack Volcanic/16x17 Dome Vent 1.board"));

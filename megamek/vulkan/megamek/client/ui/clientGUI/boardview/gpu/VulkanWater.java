@@ -225,15 +225,16 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
 
     private void emit(BoardScene.Tile tile, BoardSurface surface, BoardTacticalGeometry.Surface picking) {
         // Preserve real openings in ice and the canonical banks and channel heights. Only the wave lattice is visual.
-        var faces = molten ? picking.water() : GpuWaterWaves.faces(picking.water(), surface.lod());
+        // Close molten crust buckles over shorter distances than water waves.
+        var faces = GpuWaterWaves.faces(picking.water(), surface.lod(), molten);
         var normals = BoardSurface.vertexNormals(faces);
         var cuts = surface.cutFaces;
         palette = molten ? 0 : GpuWaterShader.palette(tile.liquid());
+        top = BoardGeometry.waterZ(tile);
         if (!faces.isEmpty() || !cuts.isEmpty()) {
             int[] order = new int[3 * (faces.size() + cuts.size())];
             vertices = new float[STRIDE * (normals.size() + 3 * cuts.size())];
             next = 0;
-            top = BoardGeometry.waterZ(tile);
             indices.clear();
             int at = 0;
             for (var face : faces) {
@@ -275,7 +276,12 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
             for (int i = 0; i < sheet.length; i += STRIDE) {
                 sheet[i + 12] = FALL + palette;
                 // The shared shadow pass treats material.z as an alpha cutoff.
-                if (molten) { sheet[i + 14] = 0; }
+                if (molten) {
+                    // At the top, follow the same displacement as the inlet. Sink the trailing
+                    // fillet into the pool far enough to hide its edge in a moving trough.
+                    sheet[i + 13] = sheet[i + 2] < top - .5f * BoardGeometry.level() ? -1 : 1;
+                    sheet[i + 14] = 0;
+                }
             }
             (molten ? patches : curtains).add(new Patch(tile.coords(), sheet, order));
             falls.clear();
@@ -302,6 +308,8 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
         vertices[i + 5] = normal.z;
         if (molten) {
             vertices[i + 8] = 1; // Board cuts have no pool wall.
+            vertices[i + 12] = mode;
+            if (mode == CUT && p.z < top - .001f) { vertices[i + 13] = -1; }
             return next++;
         }
         if (mode == CUT) {

@@ -671,8 +671,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             units.stir(cmd, surfaceBreeze, liquidSeconds);
         }
         float flowTime = magmaSeconds(liquidSeconds);
+        float wavePixels = tacticalShadow || eid || atmosphere.gravity() <= 0 ? 0 : hexPixels;
         if (waterDraws > 0) {
-            float wavePixels = tacticalShadow || eid || atmosphere.gravity() <= 0 ? 0 : hexPixels;
             materials.water(weather.surfaceWind.trail().offsets, flowTime, reflection, wavePixels, magmaSeconds(seconds));
         }
         if (waterDraws > 0 && !snapshot.isEmpty()) {
@@ -695,6 +695,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             magma.materials().lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection,
                   null, 0, 0, 1, normalMaps, false, specularAA, softShadows);
             magma.materials().transport(cmd, flowTime);
+            magma.materials().displacement(wavePixels);
         }
         VulkanInstancePass.beforeDraw(cmd);
         if (timings != null) { timings.mark(cmd); }

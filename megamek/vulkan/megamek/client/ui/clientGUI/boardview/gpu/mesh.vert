@@ -36,11 +36,11 @@ layout(location=10) flat out vec2 stoneTurn;
 #endif
 #endif
 #endif
-#if defined(VK_BOARD) && !defined(SOIL_PASS) && !defined(WATER_PASS)
+#if defined(VK_BOARD) && !defined(SOIL_PASS) && !defined(LIQUID_PASS)
 #define CROWN_WIND
 layout(location=13) in vec4 crownWavesData;
 #endif
-#if defined(VK_BOARD) && !defined(SHADOW_PASS) && !defined(CAMERA_DEPTH) && !defined(WATER_PASS)
+#if defined(VK_BOARD) && !defined(SHADOW_PASS) && !defined(CAMERA_DEPTH) && !defined(LIQUID_PASS)
 layout(location=11) out vec3 v_incident;
 layout(location=12) flat out float structurePaint;
 // Same buffer as GroundChanges. Bypass its dynamic damage header and address the static part in vec4s.
@@ -101,7 +101,7 @@ void main() {
         p.xyz += crownOffset(local, lean, crownWavesData, tip, shear);
     }
 #endif
-#ifdef WATER_PASS
+#ifdef LIQUID_PASS
     p.z += waveLift(p, material, color);
 #endif
     vec3 light = vec3(dot(u_light[0], p), dot(u_light[1], p), dot(u_light[2], p));
@@ -179,7 +179,7 @@ void main() {
 #ifdef CROWN_WIND
     direction.z -= dot(direction.xy, shear);
 #endif
-#if defined(VK_BOARD) && !defined(WATER_PASS)
+#if defined(VK_BOARD) && !defined(LIQUID_PASS)
     structurePaint = recordData.x;
     v_incident = u_lightGrid.w > 0.0 ? localIrradiance(world, normalize(direction)) : vec3(0.0);
 #endif

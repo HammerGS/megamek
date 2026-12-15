@@ -89,7 +89,8 @@ public final class VulkanWaveField implements AutoCloseable {
         var bindings = VkDescriptorSetLayoutBinding.calloc(count, stack);
         for (int i = first; i < first + count; i++) {
             bindings.get(i - first).binding(i).descriptorType(TYPES[i]).descriptorCount(1)
-                  .stageFlags(i == 0 ? VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_COMPUTE_BIT);
+                  .stageFlags(i == 0 ? VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT
+                        : VK_SHADER_STAGE_COMPUTE_BIT);
         }
         check(vkCreateDescriptorSetLayout(device, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
               .pBindings(bindings), null, result), "Create wave descriptor layout");
@@ -179,7 +180,7 @@ public final class VulkanWaveField implements AutoCloseable {
         }
         try (var stack = MemoryStack.stackPush()) {
             int compute = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-            int fragment = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+            int readers = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT;
             int transfer = VK_PIPELINE_STAGE_TRANSFER_BIT;
             int readWrite = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
             int cascades = ocean ? CASCADES : 1;
@@ -195,7 +196,7 @@ public final class VulkanWaveField implements AutoCloseable {
             if (ocean) {
                 vkCmdPipelineBarrier(cmd, compute, compute, 0, memory, null, null);
             } else {
-                vkCmdPipelineBarrier(cmd, compute | fragment, compute, 0, memory, null, image);
+                vkCmdPipelineBarrier(cmd, compute | readers, compute, 0, memory, null, image);
             }
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout, 0, stack.longs(set), null);
@@ -212,7 +213,7 @@ public final class VulkanWaveField implements AutoCloseable {
 
             if (ocean) {
                 image.srcAccessMask(readWrite | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);
-                vkCmdPipelineBarrier(cmd, compute | fragment | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | transfer,
+                vkCmdPipelineBarrier(cmd, compute | readers | transfer,
                       compute, 0, memory, null, image);
                 // The finish stage shares the FFT's layout, descriptor set and step constants.
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, finishPipeline);
@@ -225,7 +226,7 @@ public final class VulkanWaveField implements AutoCloseable {
             } else {
                 image.oldLayout(VK_IMAGE_LAYOUT_GENERAL).newLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
                       .srcAccessMask(VK_ACCESS_SHADER_WRITE_BIT).dstAccessMask(VK_ACCESS_SHADER_READ_BIT);
-                vkCmdPipelineBarrier(cmd, compute, fragment, 0, null, null, image);
+                vkCmdPipelineBarrier(cmd, compute, readers, 0, null, null, image);
             }
             previousSeconds = seconds;
             previousGravity = gravity;

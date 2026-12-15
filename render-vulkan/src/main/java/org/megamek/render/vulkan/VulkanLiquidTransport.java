@@ -82,7 +82,7 @@ final class VulkanLiquidTransport implements AutoCloseable {
         boolean reset = latest == Integer.MIN_VALUE || next < latest || next > latest + 4;
         try (var stack = MemoryStack.stackPush()) {
             int compute = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-            int readers = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | (molten ? 0 : VK_PIPELINE_STAGE_VERTEX_SHADER_BIT);
+            int readers = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT;
             int readWrite = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
             var barrier = VkImageMemoryBarrier.calloc(1, stack).sType$Default().image(history.handle())
                   .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)

@@ -6,6 +6,7 @@ layout(location=3) in vec4 tint;
 layout(location=4) flat in vec4 surface;
 layout(location=5) flat in uint objectID;
 layout(location=6) in vec3 lightPosition;
+layout(location=11) in float rise;
 layout(location=0) out vec4 outColor;
 layout(location=1) out uint outID;
 layout(constant_id=0) const bool blendStreams = false;
@@ -36,7 +37,8 @@ void main() {
     vec2 current = magmaCurrent(field);
     float shore = magmaShore(field);
     float bank;
-    vec3 position = world / u_boardScale.z;
+    // Keep the projection attached to the raft as it rises. Only the geometry moves through the light.
+    vec3 position = world / u_boardScale.z - vec3(0.0, 0.0, rise);
     vec4 sheet = surface.x == 1.0 ? vec4(texCoord, tint.rg) : vec4(0.0);
     if (surface.x != 1.0) shore = min(shore, tint.r);
     float coverage;
