@@ -129,9 +129,20 @@ class BoardBillboardMeshTest {
         assertTrue(2 * BoardBillboardMesh.lights(tall).getFirst().size() > tall.height() * METRE, "A light ends at twice its size");
     }
 
+    @Test void printedPanelUsesOnlyItsOwnArtwork() {
+        String art = "decal/billboards/3_1/test-card";
+        var data = BoardBillboardMesh.data(BoardBillboard.DEFAULT.with("decal0", art), 18, 0);
+        var picture = data.materials.select(found -> found.id.equals("billboard-picture:" + art)).iterator().next();
+        assertNull(data.surfaces.get(picture.id).board());
+        assertEquals(2, picture.textures.size);
+        assertEquals(picture.textures.first().fileName, picture.textures.peek().fileName);
+        assertEquals(RigidGlb.Emission.NIGHT, data.emissions.get(picture.id));
+    }
+
     @Test void nightEmissionTakesAnyColourOnOneLayout() {
         var warm = BoardBillboardMesh.data(BoardBillboard.DEFAULT, 18, 0);
         var material = warm.materials.select(found -> found.id.equals("billboard-lens")).iterator().next();
+        assertNull(warm.surfaces.get(material.id).board());
         assertEquals(RigidGlb.Emission.NIGHT, warm.emissions.get("billboard-lens"));
         assertNull(material.emissive, "A colour attribute would select another program");
         RigidGlb.nightEmission(warm, "billboard-lens", 0, .4f, 1);

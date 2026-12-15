@@ -21,11 +21,9 @@ final class GpuScatter {
     private static final int CELL = 256;
     private static final int BORDER = 32;
     private static final int WIDTH = 2 * CELL;
-    // The fifth swatch is unused since the bushes left the bake for the scatter stand; it keeps the others' places.
-    // The sixth shares Mars cliff stone.
-    private static final String[] MATERIALS = { "terrain/surfaces/scatter-stone", "terrain/surfaces/biome-soil",
-          "terrain/surfaces/arid-cliff",
-          "vegetation/palm-fronds", null, "terrain/surfaces/mars-cliff", "terrain/surfaces/volcano-cliff" };
+    // Leave the former soil and bush swatches empty so the remaining atlas coordinates stay fixed.
+    private static final String[] MATERIALS = { "terrain/surfaces/scatter-stone", null, "terrain/surfaces/arid-stone",
+          "vegetation/dry-grass", null, "terrain/surfaces/mars-cliff", "terrain/surfaces/volcano-cliff" };
     private static final int HEIGHT = (MATERIALS.length + 1) / 2 * CELL;
 
     private GpuScatter() { }
@@ -155,7 +153,6 @@ final class GpuScatter {
         }
         int material = stone
               ? switch (tile.surface()) {
-                  case DIRT -> 1;
                   case SAND, DESERT -> 2;
                   case MARS -> 5;
                   case VOLCANO -> 6;

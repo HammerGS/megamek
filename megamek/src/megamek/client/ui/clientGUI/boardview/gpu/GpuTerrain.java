@@ -2323,6 +2323,11 @@ final class GpuTerrain implements Disposable {
         return SCULPT_MATERIALS[family.ordinal()][family == BoardScene.Surface.CONCRETE ? 3 : 2];
     }
 
+    private static final String PAVEMENT = "terrain/surfaces/" + groundMaterial(BoardScene.Surface.CONCRETE);
+    static final String BRIDGE_CONCRETE = "terrain/surfaces/" + wallMaterial(BoardScene.Surface.CONCRETE);
+    static final String BRIDGE_STEEL = "structures/common/painted-steel";
+    static final String RETAINING_CONCRETE = "scenery/tunnel-concrete";
+
     /** Whether sunken ground (level -1 and below) takes its family's floor material from {@link #FLOORS}. */
     static final boolean SUBLEVEL_FLOORS = true;
 
@@ -5356,8 +5361,11 @@ final class GpuTerrain implements Disposable {
         if (!surface.containmentWalls.isEmpty()) {
             var panels = surface.containmentWalls;
             // Precast retaining walls share the tunnel portals' concrete.
-            solid.add(material(assets.material("scenery/tunnel-concrete"), false), mesh -> {
-                for (var face : panels) { panel(mesh, face); }
+            solid.add(material(assets.material(RETAINING_CONCRETE), false), mesh -> {
+                for (var face : panels) {
+                    var corners = precastPanel(face);
+                    mesh.triangle(corners[0], corners[1], corners[2]);
+                }
             });
             for (var face : panels) { chunk.bounds.ext(face.a()).ext(face.b()).ext(face.c()); }
         }
@@ -5405,11 +5413,11 @@ final class GpuTerrain implements Disposable {
                   mesh -> sculptedFaces(mesh, surface, wallFaces, Float.NaN, scene, surfaces));
         }
         if (!bridgeSupports.isEmpty()) {
-            float coverage = assets.coverage("terrain/surfaces/concrete-ground");
-            solid.addTriangles(material(assets.material("terrain/surfaces/concrete-ground"), false), meshes -> {
+            float coverage = assets.coverage(BRIDGE_CONCRETE);
+            solid.addTriangles(material(assets.material(BRIDGE_CONCRETE), false), meshes -> {
                 for (var face : bridgeSupports) {
                     var normal = new Vector3(face.b()).sub(face.a()).crs(new Vector3(face.c()).sub(face.a())).nor();
-                    bridgeFace(meshes.get(), face.a(), face.b(), face.c(), normal, Color.WHITE, coverage);
+                    bridgeFace(meshes.get(), face.a(), face.b(), face.c(), normal, coverage);
                 }
             });
         }
@@ -7391,67 +7399,62 @@ final class GpuTerrain implements Disposable {
      */
     private void builtBridge(GpuTerrainLayer solid, BoardBridge.Shape shape, BoardBridge.Deck bridge,
           BoardScene scene, BoardScene.Tile tile) {
-        Material concrete = material(assets.material("terrain/surfaces/concrete-ground"), false);
+        Material concrete = material(assets.material(BRIDGE_CONCRETE), false);
         if (BoardBridge.guideway(tile)) {
             // The route model draws the beam; these same bridge facets own its picking and its piers.
             var piers = BoardBridge.shape(shape.surface(), shape.level(),
                   shape.facets().stream().filter(f -> f.part() == BoardBridge.Part.PIER).toList());
-            if (!piers.facets().isEmpty()) { bridgeFooting(solid, piers, concrete, concrete, null); }
+            if (!piers.facets().isEmpty()) { bridgeFooting(solid, piers, concrete, concrete); }
             return;
         }
-        Material deck = concrete;
+        Material deck;
         if (bridge.paved()) {
             String road = GpuRoads.material(tile, true, GpuRoads.texture(bridge.kind()));
             deck = roadMaterial(road, false);
             deck.set(GpuIceShader.road(deck, scene, tile));
             deck.set(new BridgeDeck(assets.roadCoverage("roads/" + road)));
+        } else {
+            deck = material(assets.material(PAVEMENT), false);
         }
-        Material steel = bridge.truss() ? new Material(ColorAttribute.createDiffuse(Color.WHITE), new GpuLinearColors()) : null;
-        bridgeFooting(solid, shape, deck, concrete, steel);
+        bridgeFooting(solid, shape, deck, concrete);
     }
 
-    /**
-     * A built deck's terrain facets: its top in the road material, a truss's steel ({@code steel}, null for
-     * the standard kit and piers) in its facets' recoloured colour, everything else in the structure's concrete.
-     */
-    private void bridgeFooting(GpuTerrainLayer solid, BoardBridge.Shape shape, Material deck, Material structure,
-          Material steel) {
-        float coverage = assets.coverage("terrain/surfaces/concrete-ground");
-        for (var part : List.of(BoardBridge.Part.TOP, BoardBridge.Part.STRUCTURE, BoardBridge.Part.STEEL)) {
-            if (part == BoardBridge.Part.STEEL && (steel == null || shape.facets().stream().noneMatch(f -> f.part() == part))) {
-                continue;
-            }
-            Material material = part == BoardBridge.Part.TOP ? deck : part == BoardBridge.Part.STEEL ? steel : structure;
-            if (part == BoardBridge.Part.STEEL) {
-                // The generated facets already carry the span's linear steel colour.
-                material = material.copy();
-                material.set(ColorAttribute.createDiffuse(Color.WHITE), new GpuLinearColors());
-            }
-            solid.addTriangles(material, meshes -> {
+    /** Keep the walking surface, cast supports and painted steel in separate batches. */
+    private void bridgeFooting(GpuTerrainLayer solid, BoardBridge.Shape shape, Material deck, Material structure) {
+        for (var part : List.of(BoardBridge.Part.TOP, BoardBridge.Part.STRUCTURE)) {
+            boolean top = part == BoardBridge.Part.TOP;
+            float coverage = assets.coverage(top ? PAVEMENT : BRIDGE_CONCRETE);
+            solid.addTriangles(top ? deck : structure, meshes -> {
                 for (var face : shape.facets()) {
-                    var drawn = face.part() == BoardBridge.Part.TOP || face.part() == BoardBridge.Part.STEEL && steel != null
-                          ? face.part() : BoardBridge.Part.STRUCTURE;
-                    if (drawn != part) { continue; }
-                    bridgeFace(meshes.get(), face.a(), face.b(), face.c(), face.normal(),
-                          face.colour() == null ? Color.WHITE : face.colour(), coverage);
+                    if (face.part() == BoardBridge.Part.STEEL || (face.part() == BoardBridge.Part.TOP) != top) { continue; }
+                    bridgeFace(meshes.get(), face.a(), face.b(), face.c(), face.normal(), coverage);
                 }
             });
         }
+        if (shape.facets().stream().noneMatch(f -> f.part() == BoardBridge.Part.STEEL)) { return; }
+        Material steel = assets.finish(BRIDGE_STEEL, material(assets.material(BRIDGE_STEEL), false));
+        steel.set(ColorAttribute.createDiffuse(Color.WHITE), new GpuLinearColors());
+        solid.addTriangles(steel, meshes -> {
+            for (var face : shape.facets()) {
+                if (face.part() != BoardBridge.Part.STEEL) { continue; }
+                var corners = steelPanel(face);
+                meshes.get().triangle(corners[0], corners[1], corners[2]);
+            }
+        });
     }
 
     /**
      * Decks, terminals and their supports share one world-space concrete texture scale, widened with the concrete
      * texture ({@code coverage}, GpuAssets.coverage).
      */
-    private static void bridgeFace(MeshPartBuilder mesh, Vector3 a, Vector3 b, Vector3 c, Vector3 normal, Color colour,
-          float coverage) {
+    private static void bridgeFace(MeshPartBuilder mesh, Vector3 a, Vector3 b, Vector3 c, Vector3 normal, float coverage) {
         var points = new MeshPartBuilder.VertexInfo[3];
         int i = 0;
         float repeat = BoardGeometry.width() / 5 * coverage;
         for (var p : List.of(a, b, c)) {
             float u = Math.abs(normal.z) > .5f || Math.abs(normal.x) <= .5f ? p.x : p.y;
             float v = Math.abs(normal.z) > .5f ? -p.y : -p.z;
-            points[i++] = vertex(p, normal, u / repeat, v / repeat, colour);
+            points[i++] = vertex(p, normal, u / repeat, v / repeat, Color.WHITE);
         }
         mesh.triangle(points[0], points[1], points[2]);
     }
@@ -8122,8 +8125,13 @@ final class GpuTerrain implements Disposable {
     }
 
     /** One flat face of a precast wall; its concrete repeats every three metres along and up the wall. */
-    private static void panel(MeshPartBuilder mesh, BoardSurface.Face face) {
-        panel(mesh, face, BoardRelief.metres(3));
+    static MeshPartBuilder.VertexInfo[] precastPanel(BoardSurface.Face face) {
+        return panel(face, BoardRelief.metres(3), p -> Color.WHITE);
+    }
+
+    static MeshPartBuilder.VertexInfo[] steelPanel(BoardBridge.Facet face) {
+        var triangle = new BoardSurface.Face(face.a(), face.b(), face.c(), BoardSurface.Finish.WALL);
+        return panel(triangle, BoardRelief.metres(3), p -> face.colour());
     }
 
     /**
@@ -8158,7 +8166,8 @@ final class GpuTerrain implements Disposable {
             // The whole board material: its normals, finish, occlusion and relief, not its colour alone.
             solid.add(assets.finish(finish, material(assets.material(finish), false)), mesh -> {
                 for (var face : faces) {
-                    panel(mesh, face, repeat, p -> worn ? tint.set(Color.WHITE).lerp(LIFT_GRIME, lift.wear(p)) : Color.WHITE);
+                    var corners = panel(face, repeat, p -> worn ? tint.set(Color.WHITE).lerp(LIFT_GRIME, lift.wear(p)) : Color.WHITE);
+                    mesh.triangle(corners[0], corners[1], corners[2]);
                 }
             });
         }
@@ -8213,16 +8222,12 @@ final class GpuTerrain implements Disposable {
     /** The grime a Solaris lift's paint, steel and iron take where wear gathers (BoardElevator.Lift#wear). */
     private static final Color LIFT_GRIME = new Color(.5f, .41f, .32f, 1);
 
-    private static void panel(MeshPartBuilder mesh, BoardSurface.Face face, float repeat) {
-        panel(mesh, face, repeat, p -> Color.WHITE);
-    }
-
     /**
      * A face of precast or plated work, its material mapped by the face's axis at {@code repeat} world units, each corner
      * tinted by {@code tint}. A lying face on a hex edge ({@code landEdge}), as a band along a platform's rim, runs its
      * material along that edge.
      */
-    private static void panel(MeshPartBuilder mesh, BoardSurface.Face face, float repeat,
+    private static MeshPartBuilder.VertexInfo[] panel(BoardSurface.Face face, float repeat,
           java.util.function.Function<Vector3, Color> tint) {
         Vector3 normal = new Vector3(face.b()).sub(face.a()).crs(new Vector3(face.c()).sub(face.a())).nor();
         boolean lying = Math.abs(normal.z) > .7f;
@@ -8236,7 +8241,7 @@ final class GpuTerrain implements Disposable {
             float v = lying ? p.y * along.x - p.x * along.y : -p.z;
             corners[i] = vertex(p, normal, u / repeat, v / repeat, tint.apply(p));
         }
-        mesh.triangle(corners[0], corners[1], corners[2]);
+        return corners;
     }
 
     private static MeshPartBuilder.VertexInfo surfaceVertex(Vector3 point, Coords coords, Vector3 normal,

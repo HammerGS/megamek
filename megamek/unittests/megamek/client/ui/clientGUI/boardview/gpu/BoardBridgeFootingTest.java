@@ -289,7 +289,7 @@ class BoardBridgeFootingTest {
         var concrete = Files.createDirectories(target.resolve("textures/terrain/surfaces"));
         Files.copy(source.resolve("textures/materials.json"), target.resolve("textures/materials.json"));
         try (var files = Files.list(source.resolve("textures/terrain/surfaces"))) {
-            for (Path file : files.filter(path -> path.getFileName().toString().matches("concrete-ground(\\.tres|_.*\\.png)")).toList()) {
+            for (Path file : files.filter(path -> path.getFileName().toString().matches("concrete-bank(\\.tres|_.*\\.png)")).toList()) {
                 Files.copy(file, concrete.resolve(file.getFileName()));
             }
         }

@@ -929,18 +929,17 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     @Override
-    public void scatter(Coords at, int material, VertexInfo a, VertexInfo b, VertexInfo c) {
+    public void textured(Coords at, String name, VertexInfo a, VertexInfo b, VertexInfo c) {
         beginHex(at);
-        String name = GpuScatter.material(material);
-        // A swatch uses its authored UVs even when the same rock also has a projected cliff material.
-        var layer = surfaces.computeIfAbsent("scatter/" + name,
+        // Explicit UVs and vertex colours are independent of the same finish projected onto terrain.
+        var layer = surfaces.computeIfAbsent("mesh/" + name,
               key -> new Surface(sharedMaterial(name), 1, surfaces.size()));
-        scatterPoint(a, layer);
-        scatterPoint(b, layer);
-        scatterPoint(c, layer);
+        texturedPoint(a, layer);
+        texturedPoint(b, layer);
+        texturedPoint(c, layer);
     }
 
-    private void scatterPoint(VertexInfo v, Surface layer) {
+    private void texturedPoint(VertexInfo v, Surface layer) {
         vertices.add(v.position.x, v.position.y, v.position.z);
         vertices.add(v.normal.x, v.normal.y, v.normal.z);
         vertices.add(v.uv.x, v.uv.y);

@@ -46,7 +46,7 @@ final class VulkanGround {
 
         void blended(Coords owner, GpuSurfaceBlend.Palette palette, GpuSurfaceBlend.Triangle t);
 
-        void scatter(Coords owner, int material, VertexInfo a, VertexInfo b, VertexInfo c);
+        void textured(Coords owner, String material, VertexInfo a, VertexInfo b, VertexInfo c);
 
         void stone(Coords owner, BoardScene.Surface family, BoardRelief.Stone stone);
 
@@ -128,7 +128,10 @@ final class VulkanGround {
                     for (var face : plan.ground()) { sculpt(sink, surface, face, Map.of()); }
                     for (var face : plan.bed()) { sculpt(sink, surface, face, plan.bedNormals()); }
                 }
-                for (var face : surface.containmentWalls) { concrete(sink, owner, face); }
+                for (var face : surface.containmentWalls) {
+                    var corners = GpuTerrain.precastPanel(face);
+                    sink.textured(owner, GpuTerrain.RETAINING_CONCRETE, corners[0], corners[1], corners[2]);
+                }
                 for (var face : surface.pouredWalls) {
                     sink.triangle(owner, CONCRETE_WALL, face.a(), face.b(), face.c(), null, null, null, surface);
                 }
@@ -155,7 +158,8 @@ final class VulkanGround {
                     if (!feature.asset().equals("scatter-dry-grass")) { continue; }
                     if (largest == 0) { sink.endHex(0); }
                     largest = Math.max(largest, GpuScatter.diameter(feature));
-                    GpuScatter.emit((material, a, b, c) -> sink.scatter(owner, material, a, b, c), tile, surface, feature);
+                    GpuScatter.emit((material, a, b, c) -> sink.textured(owner, GpuScatter.material(material), a, b, c),
+                          tile, surface, feature);
                 }
                 if (largest > 0) { sink.endHex(largest); }
             }
@@ -210,8 +214,7 @@ final class VulkanGround {
     }
 
     private static void concrete(Sink sink, Coords owner, BoardSurface.Face face) {
-        sink.triangle(owner, GROUND[BoardScene.Surface.CONCRETE.ordinal()], face.a(), face.b(), face.c(),
-              null, null, null, null);
+        sink.triangle(owner, CONCRETE_WALL, face.a(), face.b(), face.c(), null, null, null, null);
     }
 
     private static void plain(BoardScene scene, GpuTerrain.Prepared prepared, Sink sink, BoardSurface surface) {
@@ -265,9 +268,14 @@ final class VulkanGround {
         for (var f : shape.facets()) {
             // The route mesh includes its own elevated guideway. Only the supports are concrete.
             if (guideway && f.part() != BoardBridge.Part.PIER) { continue; }
+            if (f.part() == BoardBridge.Part.STEEL) {
+                var corners = GpuTerrain.steelPanel(f);
+                sink.textured(owner, GpuTerrain.BRIDGE_STEEL, corners[0], corners[1], corners[2]);
+                continue;
+            }
             // Use the cast finish on the whole parapet, including its cap. The deck's directional paving
             // grooves otherwise catch the sun on a different face as the time of day changes.
-            var layer = material(family, f.part() != BoardBridge.Part.TOP && f.part() != BoardBridge.Part.STEEL);
+            var layer = material(family, f.part() != BoardBridge.Part.TOP);
             sink.triangle(owner, layer, f.a(), f.b(), f.c(),
                   normals == null ? f.normal() : normals.get(f.a()), normals == null ? f.normal() : normals.get(f.b()),
                   normals == null ? f.normal() : normals.get(f.c()), null);

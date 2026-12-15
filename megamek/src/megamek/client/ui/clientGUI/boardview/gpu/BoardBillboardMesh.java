@@ -20,8 +20,6 @@ final class BoardBillboardMesh {
     private static final float METRE = BoardBillboard.UNITS_PER_METRE;
     private static final String STEEL = "structures/common/steel", GRATING = "structures/common/grille",
           CONCRETE = "structures/common/cast-concrete", BLANK = "structures/common/weathered-paint";
-    /** A picture's flat normal and occlusion maps: it shows the printed image, no surface of its own. */
-    private static final String PICTURE_FINISH = "structures/buildings/fortress-far";
     private static final String PICTURE = "billboard-picture:", LENS = "billboard-lens";
     /** Planes along y in metres: the structure's rear, the panel's back sheet, its face, its frame's front. */
     private static final float SHEET = -.34f, FACE = -.5f, FRAME_FRONT = -.56f;
@@ -70,7 +68,7 @@ final class BoardBillboardMesh {
         for (String part : mesh.parts.keySet()) {
             if (part.startsWith(PICTURE)) {
                 float glow = billboard.lights() ? PICTURE_GLOW : 0;
-                RigidGlb.pictureMaterial(materials, part, BoardDecalArt.image(part.substring(PICTURE.length())), PICTURE_FINISH);
+                RigidGlb.pictureMaterial(materials, part, BoardDecalArt.image(part.substring(PICTURE.length())));
                 RigidGlb.nightEmission(materials, part, glow, glow, glow);
             }
             else if (part.equals(LENS)) { lens(materials); }
@@ -206,9 +204,9 @@ final class BoardBillboardMesh {
         mesh.quad(LENS, vertices[0], vertices[1], vertices[2], vertices[3]);
     }
 
-    /** A lamp's glass: the fortress windows' glass, in the lamps' colour. */
+    /** Smoked glass in daylight, lit evenly after dusk. */
     private static void lens(RigidGlb.Data materials) {
-        RigidGlb.boardMaterial(materials, LENS, "structures/buildings/fortress-glass");
+        RigidGlb.plainMaterial(materials, LENS, GpuColor.linear(11 / 255f, 16 / 255f, 17 / 255f), .08f);
         RigidGlb.nightEmission(materials, LENS, 3 * LIGHT.x, 3 * LIGHT.y, 3 * LIGHT.z);
     }
 

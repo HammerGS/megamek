@@ -207,6 +207,20 @@ class BoardScatterTest {
     }
 
     @Test
+    void dryGrassAndLooseStoneUseTheirOwnMaterialsOnDirt() {
+        var scene = BoardScenes.scene(c -> BoardScenes.tile(c, BoardRoad.Kind.NONE, 0, 0, BoardScene.Surface.DIRT));
+        var tile = scene.tile(new Coords(4, 2));
+        var surface = new BoardSurface(scene, tile);
+        for (String asset : List.of("scatter-dry-grass", "scatter-rock", "scatter-slab")) {
+            var materials = new HashSet<String>();
+            var feature = new BoardScene.Feature(asset, 17, 0, 40, 1, .19f, 0, BoardScene.FeatureKind.SCATTER);
+            GpuScatter.emit((index, a, b, c) -> materials.add(GpuScatter.material(index)), tile, surface, feature);
+            assertEquals(Set.of(asset.equals("scatter-dry-grass") ? "vegetation/dry-grass" : "terrain/surfaces/scatter-stone"),
+                  materials, asset);
+        }
+    }
+
+    @Test
     void stoneAtlasPigmentSurvivesEveryThemeAndRotation() {
         for (var family : List.of(BoardScene.Surface.GRASS, BoardScene.Surface.DIRT, BoardScene.Surface.SAND,
               BoardScene.Surface.DESERT, BoardScene.Surface.ROCK, BoardScene.Surface.LUNAR,

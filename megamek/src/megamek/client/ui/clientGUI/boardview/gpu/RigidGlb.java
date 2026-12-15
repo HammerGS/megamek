@@ -814,24 +814,24 @@ final class RigidGlb {
         glow(result, id, colour);
     }
 
-    /**
-     * Adds generated geometry's material {@code id} as an opaque, clamped picture of {@code file}, its image the colour and
-     * emission maps ({@link #nightEmission} sets how it lights up) over the normal and occlusion maps of the board material
-     * {@code finish}. It has the layout of a building's lit windows and draws with their existing programs. It is matte
-     * as printed vinyl, past the roughness where a local light leaves a highlight (lavaLighting's glossy test).
-     */
-    static void pictureMaterial(Data result, String id, File file, String finish) {
-        boardMaterial(result, id, finish);
+    /** A generated, opaque non-metal with a uniform finish. */
+    static ModelMaterial plainMaterial(Data result, String id, Color colour, float roughness) {
+        var target = new ModelMaterial();
+        target.id = id;
+        target.diffuse = colour;
+        result.materials.add(target);
+        result.surfaces.put(id, new Surface(roughness, 0, null));
+        return target;
+    }
+
+    /** Matte printed vinyl. The same clamped picture supplies both the daytime colour and the night light. */
+    static void pictureMaterial(Data result, String id, File file) {
+        var target = plainMaterial(result, id, new Color(Color.WHITE), .85f);
         String path = file.toPath().toAbsolutePath().normalize().toString();
         var image = new Image(path, null, path, GL20.GL_LINEAR_MIPMAP_LINEAR, GL20.GL_LINEAR, GL20.GL_CLAMP_TO_EDGE, GL20.GL_CLAMP_TO_EDGE);
         result.images.put(image.key(), image);
-        var target = result.materials.peek();
-        for (var texture : target.textures) {
-            if (texture.usage == ModelTexture.USAGE_DIFFUSE) { texture.fileName = image.key(); }
-        }
+        texture(target, ModelTexture.USAGE_DIFFUSE, image.key());
         texture(target, ModelTexture.USAGE_EMISSIVE, image.key());
-        var surface = result.surfaces.get(id);
-        result.surfaces.put(id, new Surface(.85f, 0, 0, null, surface.tint(), surface.glow(), null, surface.board()));
     }
 
     /**
