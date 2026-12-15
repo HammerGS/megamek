@@ -6,7 +6,7 @@ layout(location=3) in vec4 tint;
 layout(location=4) flat in vec4 surface;
 layout(location=5) flat in uint objectID;
 layout(location=6) in vec3 lightPosition;
-layout(location=11) in vec2 currentSlope;
+layout(location=11) in vec4 currentShape;
 layout(location=0) out vec4 outColor;
 layout(location=1) out uint outID;
 layout(constant_id=0) const bool blendStreams = false;
@@ -70,7 +70,7 @@ vec2 refractedPixel(vec3 ray, float levels, vec2 planeSlope) {
     vec4 clip = u_view * vec4(world + ray * travel, 1.0);
     if (clip.w <= 0.0) return here;
     vec2 offset = (.5 + vec2(.5, -.5) * clip.xy / clip.w) * size - gl_FragCoord.xy;
-    vec2 sampleAt = gl_FragCoord.xy + offset * inversesqrt(1.0 + dot(offset, offset) / (WATER_RADIUS * WATER_RADIUS));
+    vec2 sampleAt = gl_FragCoord.xy + offset * inversesqrt(1.0 + dot(offset, offset) / (WATER_PROBE_METRES * WATER_PROBE_METRES));
     if (any(lessThan(sampleAt, vec2(0.0))) || any(greaterThanEqual(sampleAt, size))) return here;
     // A bilinear color sample can see four different objects. Reject the whole footprint if any
     // contributor is sky or could be above the water plane. Include the plane slope across one texel.
@@ -160,7 +160,8 @@ void main() {
     vec4 carried = vec4(0.0);
     if (pool && u_transportMix >= 0.0 && dot(current, current) > .002 * .002) {
         carried = liquidHistory(uv);
-        current = waterDeflection(current, waterSigned(carried.ba).x);
+        carried.ba = waterSigned(carried.ba);
+        current += currentShape.zw * length(current);
     }
     float flowing = waterFlowShare(current);
     float running = pool ? flowing * smoothstep(0.0, .04, depth) : 0.0;
@@ -287,13 +288,19 @@ void main() {
             vec2 slope, large;
             float elevation, caps;
             waveSlopes(swell, chop, ripple, energy, lit, flowing, slope, large, elevation, caps);
-            slope += currentSlope;
-            large += currentSlope;
+            slope += currentShape.xy;
+            large += currentShape.xy;
             crest = max(smoothstep(-.1, 1.0, elevation / (.25 + 1.6 * u_waterWind.z)),
                   smoothstep(.15, .55, compression));
             float channel = max(wall, running * smoothstep(.0, .055, shore));
-            large += river.rapid.rg * (.61 * running);
-            slope += riverSlope(river, small.rg, running, descent, channel, agitation, detail, u_waterWind.z);
+            // Bottom drag slows advection on a shoal. A small standing crest still breaks
+            // the surface above the pebbles, especially at the leading face of a pier.
+            float thin = (1.0 - smoothstep(.065, .30, depth)) * smoothstep(.0, .03, depth);
+            float riffle = thin * smoothstep(.0, .013, shore)
+                  * max(smoothstep(.025, .22, carried.r), smoothstep(.002, .025, carried.a));
+            large += river.rapid.rg * (.61 * running + .31 * riffle);
+            slope += riverSlope(river, small.rg, running + .54 * riffle, descent, channel + .32 * riffle,
+                  agitation, detail, u_waterWind.z);
             float surf = 0.0;
             // Use the incoming energy before shallow-water damping. Calm ponds and the
             // sheltered side of a headland cannot feed a breaking wave.
@@ -391,13 +398,23 @@ void main() {
                 surf = max(surf, splash * smoothstep(.15, .53, strands + .32 * run + .17 * river.rapid.g));
             }
             float carriedFoam = smoothstep(.08, .52, carried.r) * smoothstep(.24, .54, strands + .43 * carried.r);
+            // Air concentrates on the turning rim. The clear core and torn outer edge
+            // travel with the eddy, including after the bank is out of reach.
+            float circulation = abs(carried.b);
+            float rim = smoothstep(.05, .25, circulation) * (1.0 - smoothstep(.33, .84, circulation))
+                  * smoothstep(.04, .22, length(currentShape.zw));
+            float strandsAtRim = smoothstep(.08, .41, strands + .19 * carried.r + .12 * rim);
+            carriedFoam = max(carriedFoam, rim * (.08 + .79 * strandsAtRim));
+            wash = max(wash, .61 * max(riffle, thin * rim));
+            float flecks = smoothstep(.115, .39, strands + .13 * carried.r + .06 * riffle + .19 * river.capillary.y);
+            carriedFoam = max(carriedFoam, .78 * riffle * flecks);
             whitecap = max(whitecap, .87 * carriedFoam);
             foam = max(max(river.rapids, river.drift), max(landing, whitecap)) * churn * wash;
             foam = max(foam, min(1.0, surf * churn));
             froth = mix(.78 + .34 * (small.b + .5), 1.25 + small.b, boil);
             aerated = max(agitation * mix(.10, .35, river.rapids) + channel * (.023 + .13 * river.milk),
                   boil * boil * .5) * churn * wash;
-            aerated = max(aerated, max(.10 * carried.r, submergedAir) * wash);
+            aerated = max(aerated, max(.10 * carried.r + .025 * riffle, submergedAir) * wash);
             vec2 footprint = (abs(dx) + abs(dy)) * (OCEAN_SIZE * WATER_WIDTH / (u_metre * WAVE_PATCHES.z));
             rough = clamp(.16 + .04 * u_waterWind.z + .06 * log2(1.0 + max(footprint.x, footprint.y)), .16, .45);
             rough = waterSlopeRoughness(tilt, max(rough, .22 * running));

@@ -10,9 +10,12 @@ vec2 waterSurfaceCurrent(vec4 field) {
     return waterSigned(field.ba) * mix(.2, 1.0, smoothstep(.02, .45, depth));
 }
 
-// A sheltered patch can turn the current sideways without reversing its downhill component.
-vec2 waterDeflection(vec2 current, float turn) {
-    return current + vec2(-current.y, current.x) * (.26 * turn);
+// The curl of a signed stream function turns the water around each travelling core.
+// Both transport and the rendered current use the same radius and smooth speed limit.
+// At most 30% of the local speed: a passing eddy cannot send a jet back upriver.
+const float WATER_PROBE_METRES = 1.15; // metres
+vec2 waterSwirl(vec2 difference) {
+    return vec2(-difference.y, difference.x) * (.90 * inversesqrt(1.0 + 9.0 * dot(difference, difference)));
 }
 
 // Spread reflected sunlight gradually as a channel steepens. Blend GGX alpha from the

@@ -130,6 +130,30 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
         System.out.printf("Verified calm river, rises %.2f/%.2f m, drawdown %.2f m, recovery %.2f m%n",
               left - upstream, right - upstream, upstream - gap, recovery - upstream);
         VulkanBoardPreview.save(pixels, capture, WIDTH, HEIGHT);
+
+        // At the same animation phase, compare an established wake with a cold start.
+        // The moving texture cancels. The carried disturbance should reach the downstream
+        // strip, while the corresponding stretch upstream remains clear.
+        var developed = transport(4);
+        int behind = wakePixels(developed, 15);
+        int ahead = wakePixels(developed, -20);
+        if (behind < 1000 || behind < 8 * ahead) {
+            throw new AssertionError("River wake downstream/upstream " + behind + "/" + ahead);
+        }
+        System.out.printf("Verified wake 15-20 m downstream, %d changed pixels, %d upstream%n", behind, ahead);
+    }
+
+    private int wakePixels(ByteBuffer developed, int metres) {
+        int start = WIDTH / 2 + metres * WIDTH / CHANNEL_METRES;
+        int changed = 0;
+        var cold = readback.mapped();
+        for (int y = HEIGHT / 4; y < 3 * HEIGHT / 4; y++) {
+            for (int x = start; x < start + 5 * WIDTH / CHANNEL_METRES; x++) {
+                int green = (y * WIDTH + x) * Integer.BYTES + 1;
+                if (Math.abs((developed.get(green) & 255) - (cold.get(green) & 255)) > 8) { changed++; }
+            }
+        }
+        return changed;
     }
 
     private float height(Matrix4 inverse, int x, int y) {
@@ -175,17 +199,17 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
             throw new AssertionError("Expected tinted falls and pale spray, got " + tinted + "/" + saturated);
         }
         System.out.printf("Verified lower water between streams, %d lake, %d foam, %d sand pixels%n", lake, foam, sand);
-        transport();
+        transport(1);
     }
 
-    /** Replay the same second with different frame intervals, then seek directly to its end without the history. */
-    private void transport() {
+    /** Replay with different frame intervals, then seek directly to the end without the history. */
+    private ByteBuffer transport(int seconds) {
         var board = view.board();
         var target = view.target();
         var commands = view.commands();
         var reference = ByteBuffer.allocate(3 * BYTES).order(readback.mapped().order());
         for (int frames : new int[] { 12, 4 }) {
-            for (int i = 0; i <= frames; i++) {
+            for (int i = 0; i <= frames * seconds; i++) {
                 VulkanBoardPreview.render(board, target, commands, readback, i / (float) frames);
             }
             if (frames == 12) {
@@ -194,13 +218,14 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
                 throw new AssertionError("Liquid transport depends on frame rate");
             }
         }
-        var paused = VulkanBoardPreview.render(board, target, commands, readback, 1);
+        var paused = VulkanBoardPreview.render(board, target, commands, readback, seconds);
         if (!reference.equals(paused.slice(0, reference.capacity()))) {
             throw new AssertionError("Liquid transport advanced while paused");
         }
         VulkanBoardPreview.render(board, target, commands, readback, 0);
-        int carried = compare(reference, VulkanBoardPreview.render(board, target, commands, readback, 1));
+        int carried = compare(reference, VulkanBoardPreview.render(board, target, commands, readback, seconds));
         System.out.printf("Verified transport in %d pixels, steady pause and identical fixed-step replay%n", carried);
+        return reference;
     }
 
     private void verify(BoardCamera camera, Path capture) throws IOException {

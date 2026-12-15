@@ -2,26 +2,26 @@
 layout(binding=6) uniform sampler2DArray u_field;
 layout(binding=8) uniform sampler2DArray u_ocean;
 
-layout(location=11) out vec2 currentSlope;
+layout(location=11) out vec4 currentShape; // surface slope, then fractional eddy velocity
 
 // Average the surface across a vertex footprint and slope it toward the lower side.
 // The signed height is in metres. Reconstructing the slope here keeps individual
 // history texels out of close-up reflections without extra per-pixel lookups.
 float currentLift(vec2 uv, vec2 scale, float weight) {
-    const float radius = 1.15;
-    vec2 stepUV = scale * radius;
-    vec2 x = waterSigned(vec2(liquidHistory(uv + vec2(stepUV.x, 0.0)).a,
-          liquidHistory(uv - vec2(stepUV.x, 0.0)).a));
-    vec2 y = waterSigned(vec2(liquidHistory(uv + vec2(0.0, stepUV.y)).a,
-          liquidHistory(uv - vec2(0.0, stepUV.y)).a));
-    currentSlope = vec2(x.x - x.y, y.x - y.y) * (weight / (2.0 * radius));
-    return (x.x + x.y + y.x + y.y) * (.25 * weight);
+    vec2 stepUV = scale * WATER_PROBE_METRES;
+    vec2 east = waterSigned(liquidHistory(uv + vec2(stepUV.x, 0.0)).ba);
+    vec2 west = waterSigned(liquidHistory(uv - vec2(stepUV.x, 0.0)).ba);
+    vec2 north = waterSigned(liquidHistory(uv + vec2(0.0, stepUV.y)).ba);
+    vec2 south = waterSigned(liquidHistory(uv - vec2(0.0, stepUV.y)).ba);
+    currentShape.xy = vec2(east.y - west.y, north.y - south.y) * (weight / (2.0 * WATER_PROBE_METRES));
+    currentShape.zw = waterSwirl(vec2(east.x - west.x, north.x - south.x)) * weight;
+    return (east.y + west.y + north.y + south.y) * (.25 * weight);
 }
 
 // Follow only wavelengths the triangulation can carry. The short ripples stay in the normal map.
 // Use the projected size at the shared vertex, independent of the chunk and its mesh LOD.
 float waveLift(vec4 p, vec4 patchData, vec4 contact) {
-    currentSlope = vec2(0.0);
+    currentShape = vec4(0.0);
     float pixels = u_wavePixels / max(abs((u_view * p).w), 1.0);
     float visible = smoothstep(40.0, 90.0, pixels);
     float breeze = smoothstep(CALM_BREEZE, .22, u_waterWind.z);
@@ -60,6 +60,6 @@ float waveLift(vec4 p, vec4 patchData, vec4 contact) {
     float limit = min(WAVE_LIMIT, max(.01, .40 * field.g * 4.0 * u_levelHeight / u_metre));
     float ratio = height / limit;
     float attenuation = visible * inversesqrt(1.0 + ratio * ratio);
-    currentSlope *= attenuation;
+    currentShape *= attenuation;
     return height * attenuation * u_metre;
 }
