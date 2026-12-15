@@ -137,8 +137,10 @@ record BoardLunar(TerrainLod detail, Vector3 centre, List<BoardSurface.Face> top
 
     /** Returns the inner boundary to hold fixed during rim refinement, or null for the ordinary top. */
     Vector3[] carve(BoardScene.Tile tile, List<Vector3> boundary, int[] starts, List<BoardSurface.Face> apron) {
-        if (!BoardSurfaceBlend.natural(tile) || tile.wayExits() != 0 || tile.road() != BoardRoad.Kind.NONE
-              || tile.cover().structure() != 0 || tile.groundCover().lunar() < .97f) { return null; }
+        // Planted mats and wetlands follow the undisturbed top regardless of the underlying theme.
+        if (!BoardSurfaceBlend.natural(tile) || BoardBiome.kind(tile) != BoardScene.Biome.NONE
+              || tile.wayExits() != 0 || tile.road() != BoardRoad.Kind.NONE || tile.cover().structure() != 0
+              || tile.groundCover().lunar() < .97f) { return null; }
         float metre = BoardRelief.metres(1);
         Vector3[] core;
         List<BoardSurface.Face> belt = List.of();

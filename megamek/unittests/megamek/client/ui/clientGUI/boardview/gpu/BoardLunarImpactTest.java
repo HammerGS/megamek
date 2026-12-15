@@ -78,6 +78,17 @@ class BoardLunarImpactTest {
     }
 
     @Test
+    void surfaceBiomesKeepTheirGroundSupportOnALunarMap() {
+        for (var biome : BoardScene.Biome.values()) {
+            var scene = BoardScenes.scene(c -> BoardScenes.newTile(c, 0, -1, false, 0, BoardScene.Surface.LUNAR,
+                  List.of(), List.of(), BoardLiquid.NONE, null, BoardRoad.Kind.NONE, BoardFireSmoke.NONE, biome));
+            var tile = scene.tile(BoardScenes.CENTER);
+            var floor = floors(new BoardSurface(scene, tile), tile, true);
+            assertEquals(biome != BoardScene.Biome.NONE, floor.isEmpty(), biome.name());
+        }
+    }
+
+    @Test
     void distantGroundRoadsAndOtherFamiliesKeepTheirFlatTop() {
         var lunar = BoardScenes.scene(c -> BoardScenes.tile(c, BoardScene.Surface.LUNAR, 0, -1, 0));
         var rock = BoardScenes.scene(c -> BoardScenes.tile(c, BoardScene.Surface.ROCK, 0, -1, 0));
