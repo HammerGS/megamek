@@ -286,6 +286,10 @@ void main() {
             float thin = (1.0 - smoothstep(.065, .30, depth)) * smoothstep(.0, .03, depth);
             float riffle = thin * smoothstep(.0, .013, shore)
                   * max(smoothstep(.025, .22, carried.r), smoothstep(.002, .025, carried.a));
+            // Lift pins the crest to the bed while bubbles continue downriver. Require both
+            // so a banked turn stays smooth and the downstream foam loses its raised lip.
+            float standing = smoothstep(.13, .51, carried.a + .19 * river.rapid.b) * smoothstep(.13, .61, carried.r);
+            riffle = max(riffle, standing);
             large += river.rapid.rg * (.61 * running + .31 * riffle);
             slope += riverSlope(river, small.rg, running + .54 * riffle, descent, channel + .32 * riffle,
                   agitation, detail, u_waterWind.z);
@@ -424,6 +428,10 @@ void main() {
             wash = max(wash, .61 * max(riffle, thin * rim));
             float flecks = smoothstep(.115, .39, strands + .13 * carried.r + .06 * riffle + .19 * river.capillary.y);
             carriedFoam = max(carriedFoam, .78 * riffle * flecks);
+            // The arriving jet folds over the rising face. Let the flat runout show through
+            // the moving lace, even when a strong jump aerates the full width of the river.
+            float rising = smoothstep(-.004, .021, dot(currentShape.xy, current));
+            carriedFoam = max(carriedFoam, standing * smoothstep(-.035, .24, strands + .20 * rising));
             whitecap = max(whitecap, .87 * carriedFoam);
             foam = max(max(river.rapids, river.drift), max(landing, whitecap)) * churn * wash;
             foam = max(foam, min(1.0, surf * churn));
@@ -431,6 +439,7 @@ void main() {
             aerated = max(agitation * mix(.10, .35, river.rapids) + channel * (.023 + .13 * river.milk),
                   boil * boil * .5) * churn * wash;
             aerated = max(aerated, max(.10 * carried.r + .025 * riffle, submergedAir) * wash);
+            aerated = max(aerated, (.17 + .15 * rising) * standing * wash);
             vec2 footprint = (abs(dx) + abs(dy)) * (OCEAN_SIZE * WATER_WIDTH / (u_metre * WAVE_PATCHES.z));
             rough = clamp(.16 + .04 * u_waterWind.z + .06 * log2(1.0 + max(footprint.x, footprint.y)), .16, .45);
             rough = waterSlopeRoughness(tilt, max(rough, .22 * running));

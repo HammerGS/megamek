@@ -52,7 +52,8 @@ vec4 advect(vec2 uv) {
     vec4 head = flowAt(uv - along * scale * .19);
     vec4 left = flowAt(uv + across * scale * .085);
     vec4 right = flowAt(uv - across * scale * .085);
-    float inflow = length(velocity(head, molten));
+    vec2 incoming = velocity(head, molten);
+    float inflow = length(incoming);
     float strain = clamp((speed - inflow) / max(.045, inflow), -1.0, 1.0);
     vec2 leftFlow = velocity(left, molten), rightFlow = velocity(right, molten);
     float shear = clamp((length(rightFlow) - length(leftFlow)) / max(.06, speed), -1.0, 1.0);
@@ -73,6 +74,32 @@ vec4 advect(vec2 uv) {
         float crack = max(split, carried.b * exp(-dt / 2.5) - .5 / 255.0);
         return vec4(age + dt * (heatLoss - renew), fold, crack, 0.0);
     }
+
+    // The surface adjusts to the bed here. Only entrained air travels on with the water.
+    // Use lengths in metres. Liquid time scales speeds by sqrt(gravity), cancelling g in v²/g.
+    const float kinetic = HEX_METRES * HEX_METRES / 9.81;
+    const float column = 4.0 * 6.0; // four levels in field.g, six metres per level
+    vec4 ahead = flowAt(uv + along * scale * .15);
+    vec2 outgoing = waterSurfaceCurrent(ahead);
+    float headWet = smoothstep(.5, .56, head.r);
+    vec2 approach = incoming / max(.025, inflow);
+    vec2 departure = outgoing / max(.025, length(outgoing));
+    float through = headWet * smoothstep(.50, .56, min(field.r, ahead.r))
+          * smoothstep(.0, .65, dot(approach, along));
+    float energy = speed * speed * kinetic;
+    float upstream = inflow * inflow * kinetic;
+    float froude2 = energy / max(.15, field.g * column);
+    float incoming2 = upstream / max(.15, head.g * column);
+    // Fast shallow water running into a slower, deeper pool piles up into a short roller.
+    // Test both sides of critical flow so a uniform rapid cannot turn white everywhere.
+    float jump = through * smoothstep(.67, 1.38, incoming2) * (1.0 - smoothstep(.62, 1.23, froude2))
+          * smoothstep(.08, .42, -strain);
+    // A submerged ledge pushes a standing wave up its leading face. Clear a gap at
+    // dry piers, where the separate bow and wake already account for the obstacle.
+    float rise = (head.g - ahead.g) / max(.035, head.g + ahead.g);
+    float shelf = through * smoothstep(.09, .52, rise) * smoothstep(.12, .82, froude2)
+          * smoothstep(.01, .06, ahead.g);
+    float breaker = max(jump, .68 * shelf);
 
     float obstruction = (1.0 - smoothstep(.49, .57, head.r)) * smoothstep(.5, .64, field.r);
     float collision = smoothstep(.035, .18, head.r - field.r) * bank;
@@ -115,18 +142,27 @@ vec4 advect(vec2 uv) {
     // At a shallow upstream face, it is the arriving water that supplies the air.
     float bow = shallow * collision * smoothstep(.011, .036, inflow);
     float foam = max(churn, .37 * bow) * (.55 + .45 * pulse);
+    foam = max(foam, breaker * (.84 + .16 * pulse));
     // Fine material settles more slowly than entrained air escapes. Strong shear lifts
     // it primarily over shallow beds, keeping deep channels clear.
     float sediment = churn * (1.0 - smoothstep(.06, .4, field.g));
     float bubbles = start ? foam : mix(max(0.0, carried.r * exp(-dt / 3.6) - .5 / 255.0), 1.0, foam * dt * 2.2);
     float silt = start ? .5 * sediment : mix(max(0.0, carried.g * exp(-dt / 8.5) - .5 / 255.0), 1.0, sediment * dt * .53);
     // Convert lost velocity head to a bow wave. A faster throat draws down the free
-    // surface. Liquid time already scales velocity by sqrt(gravity), cancelling g here.
-    // Reject probes through a rock and bound the response of white water and thin films.
-    float pressure = (inflow * inflow - speed * speed) * (HEX_METRES * HEX_METRES / (2.0 * 9.81));
-    pressure *= smoothstep(.004, .024, inflow) * smoothstep(.5, .56, head.r);
+    // surface. Reject probes through a rock and bound the response in thin films.
+    float pressure = .5 * (upstream - energy) * smoothstep(.004, .024, inflow) * headWet;
     float cap = pressure > 0.0 ? .48 : .32;
     float lift = pressure * inversesqrt(1.0 + pressure * pressure / (cap * cap));
+    // Cross-stream slope v²/(gR). The change in direction over the two probes gives
+    // curvature. The nearer bank determines which side rises, even for reversed flow.
+    float turn = dot(departure - approach, across) * smoothstep(.0, .75, dot(departure, along));
+    float outside = clamp((left.r - right.r) * 5.0, -1.0, 1.0);
+    float bankLift = energy * turn * outside * (.12 / .34);
+    lift += through * .22 * bankLift * inversesqrt(.22 * .22 + bankLift * bankLift);
+    // Hold the toe in place. Roughen the lip where streams converge, with a smaller
+    // surface sag just upstream of the transition into slower water.
+    float trough = smoothstep(.85, 1.6, froude2) * smoothstep(.10, .48, 1.0 - dot(outgoing, along) / speed);
+    lift = mix(lift, max(lift, .24), shelf) + jump * .17 + breaker * .065 * pulse - through * .12 * trough;
     lift *= smoothstep(.0, .012, field.g);
 
     return vec4(bubbles, silt, (128.0 + 127.0 * vec2(spin, lift)) / 255.0);
