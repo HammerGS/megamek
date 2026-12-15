@@ -545,7 +545,8 @@ void main() {
         normal = upNormal(detail.rgb, face);
         cavity = detail.a * .6 + .4;
     }
-    if (shore && !natural && family(4.0) && face.z < .6) {
+    bool quay = shore && !natural && family(4.0) && face.z < .6;
+    if (quay) {
         concreteSlab(world, worldDx, worldDy, face, projection, surfaceUV.x, surfaceUV.y,
               albedo, normal, occlusion, cavity, finish);
     }
@@ -664,7 +665,10 @@ void main() {
     if (waterCovered) {
         // Damp sediment stops short of the patchy dry bank, following the same already-sampled fields.
         float dampMargin = shore && natural ? bankMargin * mix(.65, .83 + .16 * fine, beachSand) : .12;
-        shoreAbsorption = .65 * (1.0 - smoothstep(0.0, dampMargin, above))
+        // Spray wets the exposed strip of the submerged panel up to its joint
+        // with the dry wall. Keep the actual waterline for absorption and caustics.
+        float dampHeight = quay && watered ? above - bankMargin : above;
+        shoreAbsorption = .65 * (1.0 - smoothstep(0.0, dampMargin, dampHeight))
               * (1.0 - smoothstep(0.0, .20, biomeDamp));
     }
     if (watered && above < 0.0) {
