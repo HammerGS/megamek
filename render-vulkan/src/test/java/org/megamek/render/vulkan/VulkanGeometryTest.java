@@ -2,6 +2,7 @@
 package org.megamek.render.vulkan;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.megamek.render.InstancePass.COMMAND_WORDS;
 
@@ -53,6 +54,35 @@ class VulkanGeometryTest {
         for (int i = 0; i < 3; i++) { indices[count + i] = vertices + i; }
         int[] commands = { count, 1, 0, 0, 0, 3, 1, count, 0, 1 };
         return pack(geometry, indices, commands, vertices + 3, 2);
+    }
+
+    @Test
+    void fingerprintsIncludeEveryBlockAndKeepIndicesSeparate() {
+        float[] vertices = new float[(2 << 20) + 16];
+        int[] indices = new int[3 * 180_000];
+        var original = sealed(vertices, indices);
+        var copy = sealed(vertices, indices);
+        assertTrue(copy.sameVertices(original, 0));
+        assertTrue(copy.sameIndices(original, 0));
+        for (int at : new int[] { 0, vertices.length / 2, vertices.length - 1 }) {
+            vertices[at] = 1;
+            var changed = sealed(vertices, indices);
+            assertFalse(changed.sameVertices(original, 0));
+            assertTrue(changed.sameIndices(original, 0));
+            vertices[at] = 0;
+        }
+        indices[indices.length - 1] = 1;
+        var reordered = sealed(vertices, indices);
+        assertTrue(reordered.sameVertices(original, 0));
+        assertFalse(reordered.sameIndices(original, 0));
+    }
+
+    private static VulkanGeometry sealed(float[] vertices, int[] indices) {
+        var geometry = new VulkanGeometry();
+        int[] draws = { indices.length, 1, 0, 0, 0 };
+        geometry.prepare(indices, draws, vertices.length / 16, 0);
+        geometry.seal(vertices, indices);
+        return geometry;
     }
 
     @Test

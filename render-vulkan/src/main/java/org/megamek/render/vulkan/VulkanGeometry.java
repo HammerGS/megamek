@@ -10,6 +10,8 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
 
 /**
@@ -120,18 +122,41 @@ public final class VulkanGeometry {
             throw new IllegalArgumentException("Geometry does not match the packed ranges");
         }
         fingerprints = new byte[sections.size() * 2][];
-        // Hash disjoint ranges on the loader, with one scratch buffer per worker. Keep small scenes serial.
+        // A single section (particularly the models and water at the end) can outweigh the rest
+        // of the board. Hash fixed-size blocks independently and compare the complete ordered digest list.
+        var work = new ArrayList<Block>();
+        for (int i = 0; i < sections.size(); i++) {
+            var section = sections.get(i);
+            blocks(work, 2 * i, section.vertices, STRIDE);
+            blocks(work, 2 * i + 1, section.indices, 1);
+        }
         int groups = Math.min(Math.min(8, Runtime.getRuntime().availableProcessors()),
-              Math.min(sections.size(), 1 + vertices.length / (2 << 20)));
-        if (groups == 1) {
-            hash(vertices, indices, 0, sections.size());
+              Math.min(work.size(), 1 + vertices.length / (2 << 20)));
+        var next = new AtomicInteger();
+        if (groups <= 1) {
+            hash(vertices, indices, work, next);
         } else {
-            IntStream.range(0, groups).parallel().forEach(i ->
-                  hash(vertices, indices, sections.size() * i / groups, sections.size() * (i + 1) / groups));
+            IntStream.range(0, groups).parallel().forEach(i -> hash(vertices, indices, work, next));
         }
     }
 
-    private void hash(float[] vertices, int[] indices, int from, int to) {
+    private static final int BLOCK_WORDS = 1 << 19;
+    private static final int SHA256_BYTES = 32;
+
+    private record Block(int slot, int offset, int first, int count) { }
+
+    private void blocks(List<Block> work, int slot, Span span, int stride) {
+        int words = span.count * stride;
+        int blocks = Math.ceilDiv(words, BLOCK_WORDS);
+        fingerprints[slot] = new byte[blocks * SHA256_BYTES];
+        for (int i = 0; i < blocks; i++) {
+            int start = i * BLOCK_WORDS;
+            work.add(new Block(slot, i * SHA256_BYTES, span.first * stride + start,
+                  Math.min(BLOCK_WORDS, words - start)));
+        }
+    }
+
+    private void hash(float[] vertices, int[] indices, List<Block> work, AtomicInteger next) {
         MessageDigest digest;
         try {
             digest = MessageDigest.getInstance("SHA-256");
@@ -141,25 +166,32 @@ public final class VulkanGeometry {
         var bytes = ByteBuffer.allocate(64 << 10).order(ByteOrder.nativeOrder());
         var floats = bytes.asFloatBuffer();
         var ints = bytes.asIntBuffer();
-        for (int i = from; i < to; i++) {
-            var section = sections.get(i);
-            var v = section.vertices;
-            for (int start = v.first * STRIDE, end = start + v.count * STRIDE; start < end;) {
-                int n = Math.min(end - start, floats.capacity());
-                floats.put(0, vertices, start, n);
-                digest.update(bytes.array(), 0, n * Float.BYTES);
-                start += n;
-            }
-            fingerprints[2 * i] = digest.digest();
-            var s = section.indices;
-            for (int start = s.first, end = start + s.count; start < end;) {
+        for (int i; (i = next.getAndIncrement()) < work.size();) {
+            var block = work.get(i);
+            for (int start = block.first, end = start + block.count; start < end;) {
                 int n = Math.min(end - start, ints.capacity());
-                ints.put(0, indices, start, n);
+                if ((block.slot & 1) == 0) { floats.put(0, vertices, start, n); }
+                else { ints.put(0, indices, start, n); }
                 digest.update(bytes.array(), 0, n * Integer.BYTES);
                 start += n;
             }
-            fingerprints[2 * i + 1] = digest.digest();
+            System.arraycopy(digest.digest(), 0, fingerprints[block.slot], block.offset, SHA256_BYTES);
         }
+    }
+
+    boolean sameVertices(VulkanGeometry previous, int section) {
+        var current = sections.get(section).vertices;
+        var old = previous.sections.get(section).vertices;
+        return old.target == current.target && old.count == current.count
+              && Arrays.equals(previous.fingerprints[2 * section], fingerprints[2 * section]);
+    }
+
+    boolean sameIndices(VulkanGeometry previous, int section) {
+        var current = sections.get(section).indices;
+        var old = previous.sections.get(section).indices;
+        return previous.vertices() * STRIDE + old.target == vertices() * STRIDE + current.target
+              && old.count == current.count
+              && Arrays.equals(previous.fingerprints[2 * section + 1], fingerprints[2 * section + 1]);
     }
 
     /**
@@ -218,10 +250,9 @@ public final class VulkanGeometry {
             int saved = 0;
             for (int i = 0; i < layout.sections.size(); i++) {
                 var entry = layout.sections.get(i);
-                var old = resident == null || i >= resident.sections.size() ? null : resident.sections.get(i);
+                boolean present = resident != null && i < resident.sections.size();
                 Span v = entry.vertices;
-                if (!changed.get(i) && old != null && old.vertices.target == v.target && old.vertices.count == v.count
-                      && Arrays.equals(resident.fingerprints[2 * i], layout.fingerprints[2 * i])) {
+                if (!changed.get(i) && present && layout.sameVertices(resident, i)) {
                     saved += v.count * STRIDE * Float.BYTES;
                 } else if (uploads != null && v.count != 0) {
                     uploads.copyTo(arena, v.target * STRIDE * Float.BYTES, v.count * STRIDE,
@@ -229,9 +260,7 @@ public final class VulkanGeometry {
                 }
                 Span t = entry.indices;
                 int target = layout.vertices() * STRIDE + t.target;
-                if (old != null && resident.vertices() * STRIDE + old.indices.target == target
-                      && old.indices.count == t.count
-                      && Arrays.equals(resident.fingerprints[2 * i + 1], layout.fingerprints[2 * i + 1])) {
+                if (present && layout.sameIndices(resident, i)) {
                     saved += t.count * Integer.BYTES;
                 } else if (uploads != null && t.count != 0) {
                     uploads.copyTo(arena, target * Integer.BYTES, t.count,
