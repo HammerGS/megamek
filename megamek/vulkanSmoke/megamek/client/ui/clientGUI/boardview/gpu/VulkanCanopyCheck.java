@@ -33,6 +33,8 @@ record VulkanCanopyCheck(VulkanBoardSession view, VulkanBuffer readback) {
         verify(device, offsets, PINE);
         verify(device, offsets, "vegetation/palm");
         verify(device, offsets, "vegetation/palm-bent");
+        verify(device, offsets, "vegetation/palm-compact");
+        verify(device, offsets, "vegetation/palm-arching");
     }
 
     private static void verify(String device, boolean offsets, String species) throws IOException {
@@ -78,7 +80,7 @@ record VulkanCanopyCheck(VulkanBoardSession view, VulkanBuffer readback) {
         float diameter = new Vector3((box[3] - box[0]) * scale, (box[4] - box[1]) * scale,
               2 * BoardGeometry.level()).len();
         if (PINE.equals(species)) { checkLight(camera, diameter); }
-        checkTransition(camera, diameter, species);
+        checkTransitions(camera, diameter, species);
     }
 
     private void checkLight(BoardCamera camera, float diameter) throws IOException {
@@ -119,28 +121,34 @@ record VulkanCanopyCheck(VulkanBoardSession view, VulkanBuffer readback) {
         }
     }
 
-    /** Straddle the outward LOD switch including hysteresis. Average out individual edge pixels. */
-    private void checkTransition(BoardCamera camera, float diameter, String species) {
-        float threshold = TreeLod.pixels(species)[TreeLod.IMPOSTOR - 1] * (1 - TreeLod.HYSTERESIS);
-        int mesh = 0, card = 0;
-        for (int bearing = 0; bearing < 360; bearing += 45) {
-            camera.orbit(bearing - camera.azimuth(), 0);
-            mesh += crown(camera, diameter, threshold + .1f, false);
-            card += crown(camera, diameter, threshold - .1f, true);
-        }
-        double ratio = (double) card / Math.max(1, mesh);
-        System.out.printf("%s mesh to impostor, %d to %d pixels across eight bearings%n", species, mesh, card);
-        if (ratio < .8 || ratio > 1.2) {
-            throw new AssertionError(species + " coverage jumped at the switch by " + ratio);
+    /** Straddle each outward LOD switch including hysteresis. Average out individual edge pixels. */
+    private void checkTransitions(BoardCamera camera, float diameter, String species) {
+        float[] thresholds = TreeLod.pixels(species);
+        for (int level = 0; level < TreeLod.IMPOSTOR; level++) {
+            float threshold = thresholds[level] * (1 - TreeLod.HYSTERESIS);
+            int before = 0, after = 0;
+            for (int bearing = 0; bearing < 360; bearing += 45) {
+                camera.orbit(bearing - camera.azimuth(), 0);
+                before += crown(camera, diameter, threshold + .1f, level);
+                after += crown(camera, diameter, threshold - .1f, level + 1);
+            }
+            double ratio = (double) after / Math.max(1, before);
+            System.out.printf("%s LOD%d to LOD%d, %d to %d pixels across eight bearings%n",
+                  species, level, level + 1, before, after);
+            if (before == 0 || ratio < .8 || ratio > 1.2) {
+                throw new AssertionError(species + " coverage jumped after LOD" + level + " by " + ratio);
+            }
         }
     }
 
-    private int crown(BoardCamera camera, float diameter, float pixels, boolean impostor) {
+    private int crown(BoardCamera camera, float diameter, float pixels, int level) {
         camera.camera.zoom = diameter / pixels;
         camera.update();
         var sample = frame(MORNING);
-        if (view.board().drawsImpostors() != impostor) { throw new AssertionError("Missed foliage switch at " + pixels); }
-        return measure(impostor ? TreeLod.IMPOSTOR : TreeLod.IMPOSTOR - 1, sample, null);
+        if (view.board().drawsImpostors() != (level == TreeLod.IMPOSTOR)) {
+            throw new AssertionError("Missed foliage switch at " + pixels);
+        }
+        return measure(level, sample, null);
     }
 
     private int measure(int level, ByteBuffer morning, BoardAtmosphere.Settings light) {
