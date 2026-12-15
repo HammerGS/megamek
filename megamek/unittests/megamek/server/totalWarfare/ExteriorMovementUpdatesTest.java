@@ -31,7 +31,9 @@ import megamek.common.net.packets.Packet;
 import megamek.common.options.OptionsConstants;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
+import megamek.common.units.InfantryCompartment;
 import megamek.common.units.UnitLocation;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -103,6 +105,59 @@ class ExteriorMovementUpdatesTest {
             assertEquals(arrival, release.position());
             if (moving) { assertEquals(arrival, release.path().getLast().coords()); }
             if (hexes > 0) { assertEquals(EntityMovementType.MOVE_WALK, release.type()); }
+        } finally { Game.rulesManager = previousRules; }
+    }
+
+    /** As with an unload, a unit loaded on the way is sent after its carrier's route, so it stays until it boards. */
+    @Test
+    void carrierPublishesTheUnitItLoadsAfterItsRoute() throws Exception {
+        var previousRules = Game.rulesManager;
+        try {
+            var manager = spy(new TWGameManager());
+            var updates = new ArrayList<String>();
+            doAnswer(call -> {
+                Packet packet = call.getArgument(0);
+                if (packet.command() == PacketCommand.ENTITY_UPDATE) {
+                    var entity = packet.getEntity(1);
+                    var path = packet.getUnitLocationVector(2);
+                    updates.add(entity.getId() + (path == null || path.isEmpty() ? "" : " route")
+                          + (entity.getTransportId() == Entity.NONE ? "" : " aboard"));
+                }
+                return null;
+            }).when(manager).send(any(Packet.class));
+            doNothing().when(manager).sendServerChat(anyString());
+            var game = manager.getGame();
+            game.initializeRulesManager(OptionsConstants.RULES_CORE);
+            game.addPlayer(0, new Player(0, "Transport review"));
+            game.setBoard(new Board(7, 7, Stream.generate(Hex::new).limit(49).toArray(Hex[]::new)));
+            game.setPhase(GamePhase.MOVEMENT);
+            var carrier = new MekFileParser(new File("testresources/megamek/common/units/Atlas AS7-D.mtf")).getEntity();
+            carrier.setId(1);
+            carrier.setOwner(game.getPlayer(0));
+            carrier.setPosition(new Coords(3, 5));
+            carrier.setDeployed(true);
+            game.addEntity(carrier);
+            var path = new MovePath(game, carrier);
+            path.addStep(MoveStepType.FORWARDS).addStep(MoveStepType.FORWARDS);
+            var armor = new BattleArmor();
+            armor.setId(2);
+            armor.setOwner(game.getPlayer(0));
+            armor.setSquadSize(4);
+            for (int member = 1; member <= 4; member++) { armor.initializeInternal(1, member); }
+            armor.setOriginalWalkMP(1);
+            armor.setPosition(path.getFinalCoords());
+            armor.setDeployed(true);
+            game.addEntity(armor);
+            var compartment = spy(new InfantryCompartment(10));
+            doReturn(true).when(compartment).canLoad(armor);
+            carrier.addTransporter(compartment);
+            path.addStep(MoveStepType.LOAD, armor);
+            assertTrue(path.isMoveLegal());
+
+            new MovePathHandler(manager, carrier, path, null).processMovement();
+
+            assertEquals(carrier.getId(), armor.getTransportId());
+            assertEquals(List.of("1 route", "2 aboard"), updates);
         } finally { Game.rulesManager = previousRules; }
     }
 }

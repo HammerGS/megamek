@@ -631,6 +631,11 @@ final class GpuMovePlan implements AutoCloseable {
             traits = traits.withTransport(carried);
             rolls = Stream.concat(rolls.stream(), plates(carried, path).stream()).toList();
         }
+        Roll stacked = planner && (flight == null) && !aloft && (unloading == Entity.NONE)
+              ? stackingPlate(path, hover, source.currentView().getBoardId()) : null;
+        if (stacked != null) {
+            rolls = Stream.concat(rolls.stream(), Stream.of(stacked)).toList();
+        }
         if (planner) {
             mounts = mounts(md, entity);
             if ((carried != null) && !carried.reachable().isEmpty() && (carried.pick() == null)) {
@@ -1602,6 +1607,22 @@ final class GpuMovePlan implements AutoCloseable {
     }
 
     /**
+     * A coral plate on the hovered hex when the unit can't end its move there for the units already in it
+     * ({@link GpuStacking}); null elsewhere, and on a transport the unit can board.
+     */
+    private @Nullable Roll stackingPlate(MovePath path, @Nullable Coords hover, int boardId) {
+        Game game = source.currentView().game;
+        if ((hover == null) || (game == null)
+              || (MountPathHelper.mountableTransport(path, hover, boardId, game) != null)) {
+            return null;
+        }
+        boolean sameBoard = path.getFinalBoardId() == boardId;
+        String why = GpuStacking.why(path.getEntity(), sameBoard ? path.getFinalCoords() : null,
+              path.getFinalElevation(), hover, boardId, path.getFinalFacing());
+        return (why == null) ? null : plate(hover, boardId, why, Tone.BLOCKED);
+    }
+
+    /**
      * Converts the unit to a mode before it moves ({@link Form}): MegaMek's command for that mode, which clears the
      * route; the unit's starting mode takes the conversion back. In flight, the same through MegaMek's plot.
      */
@@ -1894,7 +1915,13 @@ final class GpuMovePlan implements AutoCloseable {
               && (MountPathHelper.mountableTransport(path, hex, boardId, source.currentView().game) != null);
         if ((cut || !hex.equals(path.getFinalCoords())) && !mount) {
             if (occupied) {
-                toast(md, "GpuBoard.hud.move.hexOccupied", blocked.getPosition().getBoardNum());
+                String why = GpuStacking.why(path.getEntity(), null, blocked.getElevation(), blocked.getPosition(),
+                      blocked.getBoardId(), blocked.getFacing());
+                if (why == null) {
+                    toast(md, "GpuBoard.hud.move.hexOccupied", blocked.getPosition().getBoardNum());
+                } else {
+                    toast(md, "GpuBoard.hud.move.hexStacked", blocked.getPosition().getBoardNum(), why);
+                }
             } else if (mode == Mode.AUTO) {
                 toast(md, vehicle ? "GpuBoard.hud.move.beyondFlankingMp" : "GpuBoard.hud.move.beyondRunningMp");
             } else {

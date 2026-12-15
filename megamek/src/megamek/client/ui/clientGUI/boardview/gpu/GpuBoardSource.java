@@ -218,6 +218,9 @@ final class GpuBoardSource implements BoardSource {
     private volatile GpuBoardWindow.DialogRequest dialog;
     private long dialogSequence;
     private Frame frame;
+    /** The bay passengers of recent captures by their carriers, to tell which carrier a unit that appears has left. */
+    private record Carried(BoardScene scene, Map<Integer, Integer> carriers) { }
+    private final Deque<Carried> carried = new ArrayDeque<>();
     /** Packet-bounded presentation capture only; the game continues to apply its authoritative strike updates. */
     /** A detonation being captured; {@code cause}, the explosion it is nested in, that set it off. */
     private record NuclearCapture(megamek.common.NuclearDetonation strike, Frame before,
@@ -1313,7 +1316,7 @@ final class GpuBoardSource implements BoardSource {
                   .forEach(unit -> previous.putIfAbsent(unit.id(), unit));
             for (var old : previous.values()) {
                 Entity entity = view.game.getEntity(old.id());
-                if (entity != null && (!visible(entity) || sensorContact(entity))) {
+                if (entity != null && (!visible(entity) || sensorContact(entity)) && !aboardInView(entity)) {
                     queueAnimation(new BoardScene.Concealed(old.id(), next.scene().boardId()));
                 }
             }
@@ -1507,21 +1510,6 @@ final class GpuBoardSource implements BoardSource {
               && !UnitMotion.changesPosture(from, to);
     }
 
-    /**
-     * A unit a carrier is loading in its move, still as it was last shown where it stood: the server loads it as it
-     * processes the carrier's path (TWGameManager#loadUnit), before the carrier's update that brings the path. It stays
-     * until the move is done, its own or the carrier's, so it boards once the walk to it has played; null otherwise.
-     */
-    private BoardScene.Unit boarding(Entity entity) {
-        Entity carrier = view.game.getEntity(entity.getTransportId());
-        if (carrier == null || carrier.isDone() || entity.isDone() || frame == null || frame.scene() == null
-              || !view.game.getPhase().isMovement()) {
-            return null;
-        }
-        return frame.scene().units().stream().filter(unit -> unit.id() == entity.getId() && unit.part() < 0
-              && unit.attachment() == null && !unit.sensorContact()).findFirst().orElse(null);
-    }
-
     /** Close carrier movement at its destination before releasing any of its exterior passengers. */
     private void queueAttachments(BoardScene previous, BoardScene next) {
         Map<Integer, BoardScene.Unit> oldUnits = new HashMap<>(), newUnits = new HashMap<>();
@@ -1557,6 +1545,7 @@ final class GpuBoardSource implements BoardSource {
             held.removeIf(unit -> unit.id() == before.id());
             held.add(before);
         }
+        bayChanges(previous, next, oldUnits, newUnits, changes, held);
         var attempts = removalAttempts.values().stream().filter(attempt -> newUnits.containsKey(attempt.entityId())
               && pendingEvents.stream().anyMatch(event -> event instanceof BoardScene.Movement
                     && event.entityId() == attempt.entityId())).toList();
@@ -1595,6 +1584,53 @@ final class GpuBoardSource implements BoardSource {
                   .map(unit -> unit.id() == atWater.id() ? atWater : unit).toList())));
             queueAnimation(continuation);
         }
+    }
+
+    /**
+     * A visible unit that went into a carrier's bay walks from where it stood, or from where its own move into the
+     * carrier's hex ended, to the carrier's door; one that came out of a bay leaves the door for where it now stands,
+     * and is not drawn before.
+     */
+    private void bayChanges(BoardScene previous, BoardScene next, Map<Integer, BoardScene.Unit> oldUnits,
+          Map<Integer, BoardScene.Unit> newUnits, List<BoardScene.AttachmentChange> changes,
+          List<BoardScene.Unit> held) {
+        for (var before : oldUnits.values()) {
+            if (before.sensorContact() || before.attachment() != null || newUnits.containsKey(before.id())) {
+                continue;
+            }
+            Entity passenger = view.game.getEntity(before.id());
+            var carrier = passenger == null ? null : newUnits.get(passenger.getTransportId());
+            if (carrier == null || carrier.sensorContact()
+                  || !EntityVisibilityUtils.detectedOrHasVisual(view.getLocalPlayer(), view.game, passenger)
+                  || sensorContact(passenger)) { continue; }
+            var shown = before;
+            int last = pendingEvents.size() - 1;
+            if (last >= 0 && pendingEvents.get(last) instanceof BoardScene.Movement move
+                  && move.entityId() == before.id() && move.unit() == null) {
+                // Its move was captured once it was already aboard, so it had no appearance to walk with.
+                shown = before.at(move.path().getLast());
+                pendingEvents.set(last, new BoardScene.Movement(move.entityId(), move.boardId(), move.path(),
+                      move.type(), move.jumpMP(), move.movementMP(), shown, move.gravity()));
+            }
+            changes.add(new BoardScene.AttachmentChange(next.boardId(), shown, null, carrier,
+                  BoardScene.Release.EMBARK, shown.location()));
+            held.add(shown);
+        }
+        var carriers = carriers(previous);
+        for (var after : newUnits.values()) {
+            if (after.sensorContact() || after.attachment() != null || oldUnits.containsKey(after.id())) { continue; }
+            var carrier = newUnits.get(carriers.getOrDefault(after.id(), Entity.NONE));
+            if (carrier == null || carrier.sensorContact()) { continue; }
+            changes.add(new BoardScene.AttachmentChange(next.boardId(), after, after, carrier,
+                  BoardScene.Release.DISEMBARK, after.location()));
+            held.removeIf(unit -> unit.id() == after.id());
+        }
+    }
+
+    /** The bay passengers by carrier when {@code scene} was captured; none for a scene no longer remembered. */
+    private synchronized Map<Integer, Integer> carriers(BoardScene scene) {
+        return carried.stream().filter(entry -> entry.scene() == scene).map(Carried::carriers).findFirst()
+              .orElse(Map.of());
     }
 
     static int releaseStep(List<BoardScene.Waypoint> path, BoardScene.Waypoint destination) {
@@ -1809,13 +1845,13 @@ final class GpuBoardSource implements BoardSource {
         var attachments = exteriorAttachments(view.game.getEntitiesVector(), entity ->
               EntityVisibilityUtils.detectedOrHasVisual(view.getLocalPlayer(), view.game, entity) && !sensorContact(entity),
               this::visible);
+        Map<Integer, Integer> carriers = new HashMap<>();
         for (Entity entity : view.game.getEntitiesVector()) {
             var attachment = attachments.get(entity.getId());
+            if (attachment == null && entity.getTransportId() != Entity.NONE) {
+                carriers.put(entity.getId(), entity.getTransportId());
+            }
             if (attachment == null && (!visible(entity) || entity.getTransportId() != Entity.NONE)) {
-                var boarding = boarding(entity);
-                if (boarding != null) {
-                    units.add(boarding);
-                }
                 continue;
             }
             if (attachment != null) {
@@ -2005,6 +2041,10 @@ final class GpuBoardSource implements BoardSource {
         }
         Entity actor = view.game.getEntity(actorId);
         boolean knownActor = actor != null && identified(actor);
+        synchronized (this) {
+            carried.addLast(new Carried(scene, Map.copyOf(carriers)));
+            if (carried.size() > 8) { carried.removeFirst(); }
+        }
         return new Frame(scene, List.of(), nextContext, List.copyOf(nextGlobal), nextTooltip, nextDetails,
               view.getCenterRequest(), boardGeneration,
               sbf != null ? sbf.name(actorId) : knownActor ? actor.getShortName() : "",
@@ -2398,6 +2438,13 @@ final class GpuBoardSource implements BoardSource {
 
     boolean visible(Entity entity) {
         return entity.getPosition() != null && entity.getBoardId() == view.getBoardId()
+              && EntityVisibilityUtils.detectedOrHasVisual(view.getLocalPlayer(), view.game, entity);
+    }
+
+    /** A seen passenger aboard a carrier in view: its bay or hull hides it, but it is not concealed. */
+    private boolean aboardInView(Entity entity) {
+        Entity carrier = entity.getTransportId() == Entity.NONE ? null : view.game.getEntity(entity.getTransportId());
+        return carrier != null && visible(carrier) && !sensorContact(carrier) && !sensorContact(entity)
               && EntityVisibilityUtils.detectedOrHasVisual(view.getLocalPlayer(), view.game, entity);
     }
 

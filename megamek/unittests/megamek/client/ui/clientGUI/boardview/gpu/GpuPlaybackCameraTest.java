@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
@@ -608,6 +609,38 @@ class GpuPlaybackCameraTest {
                     view.dispose();
                 }
             }
+        }
+    }
+
+    @Test
+    void aUnitGettingIntoItsCarrierAfterTheCarriersMoveKeepsThatMovesFrame() throws Exception {
+        var drive = movement(1, 0, 2);
+        var rider = UnitPlaybackFixture.unit(2, 2);
+        var embark = new BoardScene.AttachmentChange(0, rider, null, drive.unit(), BoardScene.Release.EMBARK,
+              rider.location());
+        var view = view(false);
+        view.boardCamera.setReturnAfterPlayback(false);
+        try {
+            var playback = playback(view);
+            var latest = scene(1, drive.unit());
+            view.updateCameraFocus(scene(1, UnitPlaybackFixture.unit(1, 0), rider), INITIAL_CENTER);
+            playback.accept(List.of(drive, embark), latest, ignored -> false);
+            playback.advance(0, UnitMotion.Speed.NORMAL, state -> view.preparePlaybackCamera(state, latest));
+            focus(view, playback, latest);
+            view.boardCamera.advance(BoardCamera.CAMERA_FRAMING_SECONDS);
+            var moveFrame = view.boardCamera.focus.cpy();
+
+            for (int frame = 0; frame < 600 && playback.attachment() == null; frame++) {
+                playback.advance(1 / 60d, UnitMotion.Speed.NORMAL, state -> view.preparePlaybackCamera(state, latest));
+                focus(view, playback, latest);
+                view.boardCamera.advance(1 / 60f);
+            }
+            assertNotNull(playback.attachment(), "The rider gets in right after the carrier's move");
+            focus(view, playback, latest);
+            view.boardCamera.advance(BoardCamera.CAMERA_FRAMING_SECONDS);
+            assertEquals(moveFrame, view.boardCamera.focus, "Getting in must not move the camera again");
+        } finally {
+            view.dispose();
         }
     }
 

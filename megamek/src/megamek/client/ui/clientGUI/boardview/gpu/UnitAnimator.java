@@ -64,6 +64,10 @@ final class UnitAnimator {
     /** The way a falling body's middle comes down beside its feet, in model space, and how far it has, 0 to 1. */
     private final Vector3 fallDirection = new Vector3();
     private float fallReach;
+    /** The carrier's door the formation goes through this frame ({@link #bay}), and how far it is through it. */
+    private Vector3 bayDoor;
+    private float bayProgress;
+    private boolean embarking, walkedBay;
 
     UnitAnimator() { this(new BoardSurface.Cache()); }
 
@@ -220,6 +224,19 @@ final class UnitAnimator {
         return tile == null ? List.of() : surfaces.get(board, tile).stands();
     }
 
+    /**
+     * The carrier's door the unit goes into or comes out of in the next {@link #apply}, in world space; null for none.
+     */
+    void bay(Vector3 door, float progress, boolean embarking) {
+        bayDoor = door;
+        bayProgress = progress;
+        this.embarking = embarking;
+        walkedBay = false;
+    }
+
+    /** Whether the last {@link #apply} walked figures through a door, rather than leaving the unit to go as a whole. */
+    boolean walkedBay() { return walkedBay; }
+
     /** Conventional infantry or battle armor: drawn as a formation of figures, with or without transports. */
     static boolean troops(BoardScene.Unit unit) {
         var family = unit.model() == null || unit.model().state() == null ? null : unit.model().state().structure().family();
@@ -290,6 +307,9 @@ final class UnitAnimator {
         // Troops on the deck lie in their own places, not down in another platoon's hole, where nothing would show them.
         formation.apply(model, unit, motion, stepRoom(unit), posture == ProneCause.VOLUNTARY ? List.of() : stands(unit),
               crowds, seconds, snap);
+        walkedBay = bayDoor != null && !formation.isEmpty();
+        formation.bay(bayDoor, placed.transform, bayProgress, embarking);
+        bayDoor = null;
         for (Body body : bodies) {
             boolean mek = body.rig.mek() && unit.model().state().structure().anatomy() != null;
             var bodyMotion = motion.member(unit.id(), body.rig.container());

@@ -4143,7 +4143,18 @@ public class TWGameManager extends AbstractGameManager {
         // Do not check for elevation during the lobby or deployment
         boolean checkElevation = !(loader instanceof MobileStructure)
               && !getGame().getPhase().isLounge() && !getGame().getPhase().isDeployment();
-        loadUnitWithElevationRule(loader, unit, bayNumber, checkElevation);
+        loadUnitWithElevationRule(loader, unit, bayNumber, checkElevation, true);
+    }
+
+    /**
+     * Have the loader load the indicated unit during its move without publishing either: MovePathHandler sends them
+     * after the loader's route, so clients show the unit where it stands until its carrier has got there, as for
+     * {@link #unloadUnitDuringMovement}.
+     *
+     * @return whether the unit was loaded
+     */
+    boolean loadUnitDuringMovement(Entity loader, Entity unit, int bayNumber) {
+        return loadUnitWithElevationRule(loader, unit, bayNumber, !(loader instanceof MobileStructure), false);
     }
 
     /**
@@ -4155,18 +4166,19 @@ public class TWGameManager extends AbstractGameManager {
      * @param bayNumber the bay to load into
      */
     void loadUnitByCrane(Entity loader, Entity unit, int bayNumber) {
-        loadUnitWithElevationRule(loader, unit, bayNumber, false);
+        loadUnitWithElevationRule(loader, unit, bayNumber, false, true);
     }
 
-    private void loadUnitWithElevationRule(Entity loader, Entity unit, int bayNumber, boolean checkElevation) {
-        if (!megamek.common.units.BuildingFlightDeckRules.canEnterBay(unit)) { return; }
+    private boolean loadUnitWithElevationRule(Entity loader, Entity unit, int bayNumber, boolean checkElevation,
+          boolean publish) {
+        if (!megamek.common.units.BuildingFlightDeckRules.canEnterBay(unit)) { return false; }
         if (loader instanceof MobileStructure mobile && !game.getPhase().isLounge()
               && !game.getPhase().isDeployment() && (unit.getPosition() == null
                     || unit.getBoardId() != mobile.getBoardId()
                     || game.getBoard(unit).getHex(unit.getPosition()) == null
                     || !MobileStructureCargoRules.canMount(mobile, unit, unit.getPosition(),
                           game.getBoard(unit).getHex(unit.getPosition()).getLevel() + unit.getElevation()))) {
-            return;
+            return false;
         }
         // ProtoMeks share a single turn for a Point. When loading one we don't remove its turn unless it's the last
         // unit in the Point to act.
@@ -4200,7 +4212,7 @@ public class TWGameManager extends AbstractGameManager {
                     // Outside the lobby, reject the load
                     entityUpdate(unit.getId());
                     entityUpdate(loader.getId());
-                    return;
+                    return false;
                 }
             }
         }
@@ -4222,7 +4234,7 @@ public class TWGameManager extends AbstractGameManager {
         } catch (IllegalArgumentException e) {
             LOGGER.info(e.getMessage());
             sendServerChat(e.getMessage());
-            return;
+            return false;
         }
         if (removeTurn) {
             // Remove the *last* friendly turn (removing the *first* penalizes
@@ -4240,8 +4252,11 @@ public class TWGameManager extends AbstractGameManager {
         unit.setDeployRound(loader.getDeployRound());
 
         // Update the loaded unit.
-        entityUpdate(unit.getId());
-        entityUpdate(loader.getId());
+        if (publish) {
+            entityUpdate(unit.getId());
+            entityUpdate(loader.getId());
+        }
+        return true;
     }
 
     /**

@@ -294,12 +294,13 @@ final class UnitPlayback {
                 // Shown for a frame, its structures are falling: the next ones give way now.
                 if (collapsesOn() && combatSeconds > 0) { combatDuration = combatSeconds; }
                 UnitMotion motion = active instanceof BoardScene.Movement ? motions.get(active.entityId()) : null;
-                double left = active instanceof BoardScene.AttachmentChange ? UnitAttachmentMotion.DURATION - attachment.seconds
+                double left = active instanceof BoardScene.AttachmentChange ? attachment.duration() - attachment.seconds
                       : conversion != null ? UnitConversion.DURATION_SECONDS - conversion.seconds
                       : motion == null ? combatDuration - combatSeconds : motion.remainingSeconds();
                 double step = Math.min(remaining, Math.max(0, left) / speed.rate);
                 if (active instanceof BoardScene.AttachmentChange) {
-                    attachment.seconds = Math.min(UnitAttachmentMotion.DURATION, attachment.seconds + (float) (step * speed.rate));
+                    attachment.seconds = Math.min(attachment.duration(),
+                          attachment.seconds + (float) (step * speed.rate));
                 } else if (conversion != null) {
                     conversion.seconds = Math.min(UnitConversion.DURATION_SECONDS, conversion.seconds + (float) (step * speed.rate));
                 } else if (motion == null) {
@@ -320,7 +321,7 @@ final class UnitPlayback {
                     }
                     applySceneUpdates();
                     if (attachment != null) {
-                        attachment.seconds = (float) Math.min(UnitAttachmentMotion.DURATION, combatSeconds - attachmentStart);
+                        attachment.seconds = (float) Math.min(attachment.duration(), combatSeconds - attachmentStart);
                     }
                 } else {
                     motion.advance(step, speed.rate);
@@ -1034,8 +1035,8 @@ final class UnitPlayback {
                 pending.removeFirst();
                 attachment = new UnitAttachmentMotion(change);
                 attachmentStart = combatContact;
-                attachment.seconds = (float) Math.min(UnitAttachmentMotion.DURATION, combatSeconds - attachmentStart);
-                combatDuration = Math.max(combatDuration, attachmentStart + UnitAttachmentMotion.DURATION);
+                attachment.seconds = (float) Math.min(attachment.duration(), combatSeconds - attachmentStart);
+                combatDuration = Math.max(combatDuration, attachmentStart + attachment.duration());
             } else { break; }
         }
         // A target pushed off the board goes over the edge and falls before the action completes.
@@ -1136,6 +1137,11 @@ final class UnitPlayback {
                   List.of(endpoint.coords()), attachment.boarding() ? change.after().attachment() : null, before.heat()));
         }
         List<BoardScene.Unit> units = replaced(scene.units(), shown);
+        // A unit still to leave a bay stays inside until its carrier has arrived and it comes out of the door.
+        Set<Integer> inside = pending.stream().filter(event -> event instanceof BoardScene.AttachmentChange change
+              && change.release() == BoardScene.Release.DISEMBARK).map(BoardScene.Animation::entityId)
+              .collect(Collectors.toSet());
+        units.removeIf(unit -> inside.contains(unit.id()));
         retainMotions(units);
         return scene.withUnits(units);
     }
