@@ -41,7 +41,7 @@ final class GpuWaterObstacles {
             float[] next = new float[size];
             for (int step = 1; step <= STEPS; step++) {
                 // Carry the lee of each obstruction downstream, tapering to the undisturbed flow.
-                float shelter = 1.88f * BoardRelief.smooth(1 - (step - 1f) / STEPS);
+                float shelter = BoardRelief.smooth(1 - (step - 1f) / STEPS);
                 for (int n = 0; n < count; n++) {
                     int i = active[n];
                     float u = Byte.toUnsignedInt(pixels[4 * i + 2]) - 128;
@@ -75,11 +75,14 @@ final class GpuWaterObstacles {
             float u = Byte.toUnsignedInt(pixels[p + 2]) - 128, v = Byte.toUnsignedInt(pixels[p + 3]) - 128;
             float speed = (float) Math.sqrt(u * u + v * v);
             float dx = u / speed, dy = v / speed;
-            // In the backflow, turn the returning water out towards the faster streams on either side.
-            float shear = dy * (loss[i + 1] - loss[i - 1]) - dx * (loss[i + width] - loss[i - width]);
-            float turn = .28f * shear * BoardRelief.smooth(loss[i] - .65f);
-            float x = u * (1 - loss[i]) - v * turn + correction(pressure, i, 1);
-            float y = v * (1 - loss[i]) + u * turn + correction(pressure, i, width);
+            // Share the velocity deficit across the four faces. Only the most sheltered water turns
+            // back outwards. Further downstream the side streams close over the wake.
+            float gx = loss[i + 1] - loss[i - 1], gy = loss[i + width] - loss[i - width];
+            float shelter = (2 * loss[i] + loss[i + 1] + loss[i - 1] + loss[i + width] + loss[i - width]) / 6;
+            float forward = 1 - 1.72f * shelter;
+            float turn = .34f * (dy * gx - dx * gy) * BoardRelief.smooth(4 * loss[i] - 3);
+            float x = u * forward - v * turn + correction(pressure, i, 1);
+            float y = v * forward + u * turn + correction(pressure, i, width);
 
             // Compare the local opening with the reach on either side of it. An ordinary straight wall
             // displaces the same amount in all three sections, so it cannot accelerate a parallel current.
@@ -96,6 +99,10 @@ final class GpuWaterObstacles {
             float limit = Math.min(127, 2 * speed);
             float length = (float) Math.sqrt(x * x + y * y);
             if (length * gain > limit) { gain = limit / length; }
+            // Keep the upstream component of either eddy below a quarter of the incoming speed,
+            // even beside an accelerated jet. Preserve its turn as it slows.
+            float returning = -(dx * x + dy * y);
+            if (returning * gain > .25f * speed) { gain = .25f * speed / returning; }
             // At the lip the stream must still pour over its own drop, never recirculate up a chute.
             pixels[p + 2] = (byte) (128 + Math.round(BoardRelief.lerp(x * gain, u, drain[i])));
             pixels[p + 3] = (byte) (128 + Math.round(BoardRelief.lerp(y * gain, v, drain[i])));
@@ -118,7 +125,7 @@ final class GpuWaterObstacles {
     }
 
     private float face(float[] loss, float[] pressure, int i, int j, int outward) {
-        return solids.get(j) ? outward : pressure[j] - pressure[i] + .28f * (loss[i] + loss[j]) * outward;
+        return solids.get(j) ? outward : pressure[j] - pressure[i] + .5f * (loss[i] + loss[j]) * outward;
     }
 
     private float correction(float[] pressure, int i, int step) {

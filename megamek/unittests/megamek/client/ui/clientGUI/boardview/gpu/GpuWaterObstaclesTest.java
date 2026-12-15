@@ -73,6 +73,29 @@ class GpuWaterObstaclesTest {
     }
 
     @Test
+    void theWakeReturnsAtMostAQuarterOfTheIncomingSpeed() {
+        var center = BoardGeometry.center(AT, 0);
+        for (int angle : new int[] { 0, 24, 90 }) {
+            var scene = rocks(boulder(0, angle, 1.85f));
+            for (float speed : new float[] { .11f, -.18f }) {
+                var water = field(scene, AT, speed);
+                float sign = Math.signum(speed);
+                float free = sign * at(water, center, -10 * sign, 0).x;
+                float peakReturn = 0;
+                for (int x = 1; x <= 9; x++) {
+                    for (int y = -4; y <= 4; y++) {
+                        float along = sign * at(water, center, x * sign, y).x;
+                        peakReturn = Math.max(peakReturn, -along);
+                    }
+                }
+                // Allow one velocity code for quantization and filtering at the waterline.
+                assertTrue(peakReturn > 0 && peakReturn <= free * .25f + 1,
+                      "Return speed " + peakReturn + " in a current of " + free + " past a rock at " + angle);
+            }
+        }
+    }
+
+    @Test
     void aThinMaglevPierBetweenTexelCentresStillDivertsTheCurrent() {
         var scene = BoardScenes.scene(at -> at.equals(AT) || at.equals(NEXT)
               ? BridgeScenes.routeTile(at, true, RailRoute.Kind.MAGLEV, 3, 9, true, 0)

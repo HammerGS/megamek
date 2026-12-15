@@ -75,10 +75,12 @@ vec4 advect(vec2 uv) {
     // Two streams of equal speed can be running in opposite directions. Air collects between
     // the returning eddy and the passing jet, even where the speed difference alone is zero.
     float leftAlong = dot(leftFlow, along), rightAlong = dot(rightFlow, along);
-    float roll = smoothstep(.0, .06, -min(leftAlong, rightAlong) * shoal)
-          * smoothstep(.012, .06, speed * shoal)
+    // A slow return can shear against a fast stream. Seed wisps along that seam and leave
+    // the nearly stationary centre of the eddy clear.
+    float roll = smoothstep(.002, .035, -min(leftAlong, rightAlong) * shoal)
+          * smoothstep(.003, .028, speed * shoal)
           * (1.0 - smoothstep(.69, .96, field.r));
-    churn = max(churn, .86 * roll);
+    churn = max(churn, .61 * roll);
     float foam = churn * (.55 + .45 * pulse);
     // Fine material settles more slowly than entrained air escapes. Strong shear lifts
     // it primarily over shallow beds, keeping deep channels clear.

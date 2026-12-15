@@ -114,8 +114,9 @@ RiverDetail riverDetail(vec2 position, vec2 current, LiquidFlow flow, float runn
             // nearer here than a little way upstream) it piles up and trails along it, and in the lee of one (land
             // a little way upstream) it gathers in the eddy: the outside of a bend, a point, a rock in the stream.
             // The open channel carries none, and pays for none: only the water within reach of a bank comes here.
-            vec2 heading = current / max(length(current), 1e-5);
-            vec2 along = heading * fieldPerHex;
+            // Trace at most five seconds of travel. A full-length probe at a stagnation point
+            // sweeps across the whole rock as the flow turns, painting a stationary fan of foam.
+            vec2 along = current * fieldPerHex / max(length(current), .06);
             float upstream = riverShore(fieldUV - along * .3);
             // The long probe can skip a narrow point entirely. Measure how far the bank protrudes
             // into the current between here and upstream. A straight bank has zero deviation.
