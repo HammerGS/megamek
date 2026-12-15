@@ -4432,20 +4432,15 @@ final class BoardRelief {
             // Capture supplies the common fracture direction and each fragment's local variation.
             float turn = (float) Math.toRadians(feature.rotation());
             float c = (float) Math.cos(turn), s = (float) Math.sin(turn), across = outcrop ? 1 : .8f;
-            // Each rock repeats corners across its polygons. Sample each corner once, against only the nearby
-            // ground triangles, rather than rescanning a tall cliff's entire grid for every polygon vertex.
-            List<Vector3> probes = new ArrayList<>();
-            Set<Vector3> corners = Collections.newSetFromMap(new IdentityHashMap<>());
+            // Sample each corner once against the nearby ground triangles.
+            List<Vector3> probes = new ArrayList<>(rock.solid().points().length);
             float minX = spot[0], maxX = spot[0], minY = spot[1], maxY = spot[1];
-            for (BoardShape.Polygon polygon : rock.polygons()) {
-                for (Vector3 p : polygon.points()) {
-                    if (!corners.add(p)) { continue; }
-                    float x = spot[0] + (c * p.x - s * p.y * across) * size;
-                    float y = spot[1] + (s * p.x + c * p.y * across) * size;
-                    probes.add(new Vector3(x, y, 0));
-                    minX = Math.min(minX, x); maxX = Math.max(maxX, x);
-                    minY = Math.min(minY, y); maxY = Math.max(maxY, y);
-                }
+            for (Vector3 p : rock.solid().points()) {
+                float x = spot[0] + (c * p.x - s * p.y * across) * size;
+                float y = spot[1] + (s * p.x + c * p.y * across) * size;
+                probes.add(new Vector3(x, y, 0));
+                minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+                minY = Math.min(minY, y); maxY = Math.max(maxY, y);
             }
             float tolerance = .001f * BoardGeometry.hexScale();
             List<BoardSurface.Face> nearby = new ArrayList<>();
@@ -4549,6 +4544,7 @@ final class BoardRelief {
             float fallen = !rim && (edge.upper.family() == SAND
                   || edge.upper.family() == BoardScene.Surface.DESERT.ordinal()
                   || edge.upper.family() == BoardScene.Surface.MARS.ordinal()) ? 1.8f : 1;
+            boolean fragment = BoardRocks.blocks(family) && !submergedFoot && !stream;
             int count = Math.round((rim ? lerp(.7f, 4.5f, big) : lerp(1.6f, 5.5f, big)) * firm * apron * fallen
                   * (.5f + random.nextFloat()));
             float outlet = !rim && !submergedFoot && big > .5f
@@ -4571,6 +4567,10 @@ final class BoardRelief {
                 BoardShape rock = BoardRocks.rock(family, random.nextInt(64), detail);
                 float length = size * (1f + .7f * random.nextFloat()), width = size * (.55f + .45f * random.nextFloat());
                 float height = size * (.35f + .75f * random.nextFloat());
+                if (fragment) {
+                    width = .52f * width + .5f * size;
+                    height = Math.min(.89f * height, width * (rim ? .84f : .7f));
+                }
                 float turn = yaw + (float) random.nextGaussian() * (rim ? .55f : .9f);
                 float local = edge.a == corner(self, e) ? t : 1 - t;
                 Vector3 base;
@@ -4581,7 +4581,7 @@ final class BoardRelief {
                     float u = local * (lip.length - 1);
                     int i0 = (int) u;
                     Vector3 p = new Vector3(lip[i0]).lerp(lip[i0 + 1], u - i0);
-                    float back = width * (.05f + .5f * random.nextFloat());
+                    float back = width * ((fragment ? .24f : .05f) + .5f * random.nextFloat());
                     base = p.add(-edge.nx * back, -edge.ny * back, -height * (.35f + .35f * random.nextFloat()));
                     height = Math.min(height, (headroom(tile) * .9f + top - base.z));
                 } else if (submergedFoot) {
@@ -5036,7 +5036,9 @@ final class BoardRelief {
           float sx, float sy, float sz, Kind kind, int landEdge, int variant, String plant) {
         boolean cosmetic = variant >= 0;
         float c = (float) Math.cos(turn), s = (float) Math.sin(turn), m = metres(1);
-        float tint = hash(Float.floatToIntBits(base.x), Float.floatToIntBits(base.y));
+        // The sampled cliff lip moves between terrain levels. The seeded rotation is stable.
+        float tint = landEdge >= 0 ? hash(Float.floatToIntBits(turn), landEdge)
+              : hash(Float.floatToIntBits(base.x), Float.floatToIntBits(base.y));
         float height = rock.height() * sz;
         var bridgeApproaches = bridgeApproaches(tile.coords());
         if (tunnels == null) {
@@ -5052,9 +5054,12 @@ final class BoardRelief {
         boolean pitBoundary = adjoining != null && adjoining.ultraSublevel();
         float radius = 0;
         if (cosmetic && plant == null || pitBoundary || !nearbyWays.isEmpty() || !tunnels.isEmpty()
-              || !bridgeApproaches.isEmpty() || !obstacles.isEmpty()) {
-            for (var polygon : rock.polygons()) {
-                for (var p : polygon.points()) { radius = Math.max(radius, (float) Math.hypot(p.x * sx, p.y * sy)); }
+              || !bridgeApproaches.isEmpty() || !obstacles.isEmpty() || self.liquid() && kind == Kind.ROCK) {
+            if (kind == Kind.ROCK) { radius = rock.solid().radius(sx, sy); }
+            else {
+                for (var polygon : rock.polygons()) {
+                    for (var p : polygon.points()) { radius = Math.max(radius, (float) Math.hypot(p.x * sx, p.y * sy)); }
+                }
             }
         }
         if (pitBoundary) {
@@ -5072,8 +5077,13 @@ final class BoardRelief {
             base = besideBridge(destination, base, radius, height);
             if (base == null) { return; }
         }
-        // Keep rocks and shrubs off the carriageway and its shoulder.
-        if (BoardRoad.distance(nearbyWays, base.x, base.y) < BoardRoad.SHOULDER + radius / BoardGeometry.hexScale()) {
+        // The bank can flatten a whole rock into coplanar faces. Leave the level verge and the first
+        // graded grid cell clear. Plants and rough boulders are placed after grading.
+        float shoulder = BoardRoad.SHOULDER;
+        if (landEdge >= 0 && kind == Kind.ROCK && !self.liquid()) {
+            shoulder += BoardRoadBank.VERGE + BoardRoadBank.GRID;
+        }
+        if (BoardRoad.distance(nearbyWays, base.x, base.y) < shoulder + radius / BoardGeometry.hexScale()) {
             return;
         }
         if (self.liquid() && kind == Kind.ROCK) {
@@ -5081,13 +5091,7 @@ final class BoardRelief {
             // the actual bank/bed across its footprint, keeping its visible summit where it was placed.
             // Only the faces under the rock's footprint, with twice the height query's tolerance: any other returns no
             // height for a point of it by its own bounds (BoardSurface.Face#height).
-            float footprint = 0;
-            for (BoardShape.Polygon polygon : rock.polygons()) {
-                for (Vector3 point : polygon.points()) {
-                    footprint = Math.max(footprint, (float) Math.hypot(point.x * sx, point.y * sy));
-                }
-            }
-            float margin = footprint + .002f * BoardGeometry.hexScale(), bx = base.x, by = base.y;
+            float margin = radius + .002f * BoardGeometry.hexScale(), bx = base.x, by = base.y;
             List<BoardSurface.Face> ground = destination.stream().filter(face -> face.finish() != BoardSurface.Finish.OUTCROP
                   && face.finish() != BoardSurface.Finish.DRESSING && face.finish() != BoardSurface.Finish.ICE
                   && Math.max(face.a().x, Math.max(face.b().x, face.c().x)) >= bx - margin
@@ -5095,17 +5099,12 @@ final class BoardRelief {
                   && Math.max(face.a().y, Math.max(face.b().y, face.c().y)) >= by - margin
                   && Math.min(face.a().y, Math.min(face.b().y, face.c().y)) <= by + margin).toList();
             float foundation = Float.POSITIVE_INFINITY;
-            // Flat-shaded polygons repeat their shared corners. Their support height only needs sampling once.
-            Set<Vector3> sampled = new HashSet<>();
-            for (BoardShape.Polygon polygon : rock.polygons()) {
-                for (Vector3 point : polygon.points()) {
-                    if (!sampled.add(point)) { continue; }
-                    float x = base.x + c * point.x * sx - s * point.y * sy;
-                    float y = base.y + s * point.x * sx + c * point.y * sy;
-                    float groundZ = BoardSurface.sampleHeight(ground, x, y, Float.NaN);
-                    if (Float.isFinite(groundZ)) {
-                        foundation = Math.min(foundation, groundZ - height * .3f);
-                    }
+            for (Vector3 point : rock.solid().points()) {
+                float x = base.x + c * point.x * sx - s * point.y * sy;
+                float y = base.y + s * point.x * sx + c * point.y * sy;
+                float groundZ = BoardSurface.sampleHeight(ground, x, y, Float.NaN);
+                if (Float.isFinite(groundZ)) {
+                    foundation = Math.min(foundation, groundZ - height * .3f);
                 }
             }
             if (!Float.isFinite(foundation)) { return; }
@@ -5126,9 +5125,30 @@ final class BoardRelief {
             stones.add(new Stone(base.x, base.y, base.z, turn, radius, height, variant));
             stoneDiameter = Math.max(stoneDiameter, (float) Math.hypot(2 * radius, height));
         }
+        if (kind == Kind.ROCK) {
+            // Adjacent facets share both position and shade. Transform each corner just once per placement.
+            var solid = rock.solid();
+            var points = new Vector3[solid.points().length];
+            for (int i = 0; i < points.length; i++) {
+                var q = solid.points()[i];
+                var n = solid.normals()[i];
+                float x = q.x * sx, y = q.y * sy, z = q.z * sz;
+                points[i] = new Vector3(base.x + c * x - s * y, base.y + s * x + c * y, base.z + z);
+                float nx = n.x / sx, ny = n.y / sy;
+                var normal = new Vector3(c * nx - s * ny, s * nx + c * ny, n.z / sz).nor();
+                float occlusion = .45f + .55f * smooth(z / (height * .7f));
+                shades.put(points[i], new Shade(normal, kind, occlusion, self.level(), z / m, (height - z) / m, tint));
+            }
+            int[] indices = solid.indices();
+            for (int i = 0; i < indices.length; i += 3) {
+                destination.add(new BoardSurface.Face(points[indices[i]], points[indices[i + 1]], points[indices[i + 2]],
+                      BoardSurface.Finish.OUTCROP, landEdge, cosmetic));
+            }
+            return;
+        }
         for (BoardShape.Polygon polygon : rock.polygons()) {
             // Preserve authored tissue identity once per polygon; wood and unknown roles stay opaque.
-            Kind tissue = kind == Kind.PLANT && BoardScatter.leaf(polygon.material()) ? Kind.LEAF : kind;
+            Kind tissue = BoardScatter.leaf(polygon.material()) ? Kind.LEAF : kind;
             Vector3 n = polygon.normal();
             float nx = n.x / sx, ny = n.y / sy;
             Vector3 normal = new Vector3(c * nx - s * ny, s * nx + c * ny, n.z / sz).nor();
@@ -5138,12 +5158,8 @@ final class BoardRelief {
                 float x = q.x * sx, y = q.y * sy, z = q.z * sz;
                 points[i] = new Vector3(base.x + c * x - s * y, base.y + s * x + c * y, base.z + z);
                 float occlusion = .45f + .55f * smooth(z / (height * .7f));
-                if (kind == Kind.PLANT) {
-                    var color = polygon.color();
-                    shades.put(points[i], new Shade(normal, tissue, occlusion, self.level(), color.r, color.g, color.b));
-                } else {
-                    shades.put(points[i], new Shade(normal, kind, occlusion, self.level(), z / m, (height - z) / m, tint));
-                }
+                var color = polygon.color();
+                shades.put(points[i], new Shade(normal, tissue, occlusion, self.level(), color.r, color.g, color.b));
             }
             for (int i = 1; i + 1 < points.length; i++) {
                 destination.add(new BoardSurface.Face(points[0], points[i], points[i + 1],

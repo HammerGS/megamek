@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
@@ -109,6 +110,7 @@ class BoardRocksTest {
             int count = kind == 0 ? BoardRocks.BLOCKS : kind == 1 ? BoardRocks.BOULDERS : BoardRocks.OUTCROPS;
             for (int variant = 0; variant < count; variant++) {
                 BoardShape rock = shape(kind, variant, detail);
+                checkSharedCorners(rock);
                 Map<List<Key>, Integer> edges = new HashMap<>();
                 double volume = 0;
                 int triangles = 0;
@@ -140,6 +142,22 @@ class BoardRocksTest {
                 }
             }
         }
+    }
+
+    private static void checkSharedCorners(BoardShape rock) {
+        var solid = rock.solid();
+        assertNotNull(solid);
+        assertEquals(solid.points().length, solid.normals().length);
+        assertEquals(solid.points().length, new HashSet<>(List.of(solid.points())).size());
+        int corner = 0;
+        for (var triangle : rock.polygons()) {
+            for (var p : triangle.points()) {
+                int index = solid.indices()[corner++];
+                assertSame(p, solid.points()[index]);
+                assertEquals(1, solid.normals()[index].len(), 1e-5);
+            }
+        }
+        assertEquals(corner, solid.indices().length);
     }
 
     @Test
@@ -191,8 +209,9 @@ class BoardRocksTest {
     private static void checkCliffContact(TerrainLod detail) {
         var scene = BoardScenes.scene("Deserts/16x17 Mines 1.board");
         float floor = BoardGeometry.floor(scene);
-        // A stepped slope, a corner stitched to a coarse column, and a narrow overhanging rim.
-        for (var at : List.of(new Coords(2, 9), new Coords(6, 0), new Coords(6, 6))) {
+        // A stepped slope, a stitched corner, an overhanging rim and three level verges beside graded roads.
+        for (var at : List.of(new Coords(2, 9), new Coords(6, 0), new Coords(6, 6),
+              new Coords(2, 4), new Coords(10, 2), new Coords(10, 3))) {
             var surface = new BoardSurface(scene, scene.tile(at), detail);
             var ground = new ArrayList<BoardSurface.Face>();
             for (int i = 0; i <= 6; i++) {
@@ -204,23 +223,23 @@ class BoardRocksTest {
             }
             ground.removeIf(f -> f.finish() == BoardSurface.Finish.OUTCROP
                   || f.finish() == BoardSurface.Finish.DRESSING);
-            var rocks = new HashSet<Float>();
-            var resting = new HashSet<Float>();
+            var contacts = new HashMap<Float, HashSet<Vector3>>();
             for (var face : surface.faces) {
                 if (face.finish() != BoardSurface.Finish.OUTCROP || face.landEdge() < 0) { continue; }
                 var shade = surface.relief.shade(face.a());
-                if (shade.kind() != BoardRelief.Kind.ROCK || resting.contains(shade.tint())) { continue; }
-                // The tint is constant across the triangles of a placed block.
-                rocks.add(shade.tint());
+                if (shade.kind() != BoardRelief.Kind.ROCK) { continue; }
+                // A flattened shard lies on the road plane but has no buried corners.
+                var buried = contacts.computeIfAbsent(shade.tint(), key -> new HashSet<>());
+                if (buried.size() >= 2) { continue; }
                 for (var p : List.of(face.a(), face.b(), face.c())) {
-                    if (BoardSurface.sampleHeight(ground, p.x, p.y, Float.NaN) >= p.z - BoardRelief.metres(.005f)) {
-                        resting.add(shade.tint());
-                        break;
+                    if (BoardSurface.sampleHeight(ground, p.x, p.y, Float.NaN) > p.z + BoardRelief.metres(.005f)) {
+                        buried.add(p);
                     }
                 }
             }
-            assertFalse(rocks.isEmpty(), "Expected a cliff formation at " + at);
-            assertEquals(rocks, resting, "Floating debris at " + at + " " + detail);
+            assertFalse(contacts.isEmpty(), "Expected a cliff formation at " + at);
+            assertTrue(contacts.values().stream().allMatch(points -> points.size() >= 2),
+                  "Unsupported or flattened debris at " + at + " " + detail);
         }
     }
 
@@ -264,6 +283,7 @@ class BoardRocksTest {
             for (int variant = 0; variant < Math.max(BoardRocks.BLOCKS, BoardRocks.BOULDERS); variant++) {
                 for (boolean slab : new boolean[] { false, true }) {
                     BoardShape rock = BoardScatter.rock(family, variant, slab);
+                    checkSharedCorners(rock);
                     Map<List<Key>, Integer> edges = new HashMap<>();
                     var crown = new HashSet<Key>();
                     int triangles = 0;

@@ -82,13 +82,23 @@ record VulkanStone(BoardScene.Surface family, int variant) {
         return Map.copyOf(kit);
     }
 
-    String material() { return "terrain/surfaces/" + GpuTerrain.wallMaterial(family); }
+    private static final String ROCK = "arid-stone";
+    static final String SANDSTONE = "terrain/surfaces/" + ROCK;
 
-    VulkanModel model(VulkanModel.Material surface, int level) {
+    static boolean arid(int family) {
+        return family == BoardScene.Surface.DESERT.ordinal() || family == BoardScene.Surface.SAND.ordinal();
+    }
+
+    String material() {
+        return arid(family.ordinal()) ? SANDSTONE : "terrain/surfaces/" + GpuTerrain.wallMaterial(family);
+    }
+
+    VulkanModel model(VulkanModel.Material surface, GpuAssets assets, int level) {
         var rock = KIT.get().get("loose-" + variant + "-lod" + level);
         var data = rock.corners().clone();
-        boolean arid = family == BoardScene.Surface.DESERT || family == BoardScene.Surface.SAND;
-        float repeat = 1 / BoardRelief.metres((arid ? 1.61f : 3.7f) * (.72f + .69f * BoardRelief.hash(variant, 17)));
+        boolean arid = arid(family.ordinal());
+        float span = arid ? assets.sculptTile(ROCK) : 3.7f;
+        float repeat = 1 / BoardRelief.metres(span * (.72f + .69f * BoardRelief.hash(variant, 17)));
         float pigment = arid ? .66f + .43f * BoardRelief.hash(variant, 93) : 1;
         float warm = BoardRelief.hash(variant, 63);
         float green = arid ? pigment * (.87f + .12f * warm) : 1;

@@ -73,6 +73,6 @@ final class BoardRocks {
                 throw new IllegalArgumentException("Unexpected mesh in rock " + shape + ": " + node);
             }
         }
-        rocks.put(shape, MeshLod.load(shape, 3, levels::get));
+        rocks.put(shape, MeshLod.load(shape, 3, levels::get).stream().map(BoardShape::indexedStone).toList());
     }
 }

@@ -44,7 +44,8 @@ final class BoardScatter {
             if (mesh.size() != 1 || !mesh.containsKey(node)) {
                 throw new IllegalArgumentException("Scatter " + name + " must contain only " + node);
             }
-            shapes.put(name, mesh.get(node));
+            var shape = mesh.get(node);
+            shapes.put(name, name.startsWith("stone-") ? shape.indexedStone() : shape);
         }
         return Map.copyOf(shapes);
     }

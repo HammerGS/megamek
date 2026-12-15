@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -17,9 +18,51 @@ import megamek.common.Configuration;
 import megamek.common.board.BoardDecoration;
 
 /** Shared CPU geometry for the terrain-rock and scatter kits; no GL resources or placement policy. */
-record BoardShape(List<BoardShape.Polygon> polygons, float height) {
+record BoardShape(List<BoardShape.Polygon> polygons, float height, BoardShape.Solid solid) {
     /** One flat face, counter-clockwise seen from outside; linear {@code color}, and its source {@code material}. */
     record Polygon(Vector3[] points, Vector3 normal, Color color, String material) { }
+
+    record Solid(Vector3[] points, Vector3[] normals, int[] indices) {
+        float radius(float sx, float sy) {
+            float radius = 0;
+            for (var point : points) { radius = Math.max(radius, (float) Math.hypot(point.x * sx, point.y * sy)); }
+            return radius;
+        }
+    }
+
+    BoardShape(List<Polygon> polygons, float height) { this(polygons, height, null); }
+
+    /** Weight by corner angle so adding a short triangle along a fracture does not tilt the whole face. */
+    BoardShape indexedStone() {
+        var ids = new IdentityHashMap<Vector3, Integer>();
+        var points = new ArrayList<Vector3>();
+        var normals = new ArrayList<Vector3>();
+        var indices = new int[polygons.size() * 3];
+        int at = 0;
+        var a = new Vector3();
+        var b = new Vector3();
+        for (var polygon : polygons) {
+            var face = polygon.points();
+            for (int i = 0; i < 3; i++) {
+                var p = face[i];
+                Integer index = ids.get(p);
+                if (index == null) {
+                    index = points.size();
+                    ids.put(p, index);
+                    points.add(p);
+                    normals.add(new Vector3());
+                }
+                indices[at++] = index;
+                a.set(face[(i + 1) % 3]).sub(p);
+                b.set(face[(i + 2) % 3]).sub(p);
+                float dot = a.dot(b);
+                normals.get(index).mulAdd(polygon.normal(), (float) Math.atan2(a.crs(b).len(), dot));
+            }
+        }
+        normals.forEach(Vector3::nor);
+        return new BoardShape(polygons, height, new Solid(points.toArray(Vector3[]::new),
+              normals.toArray(Vector3[]::new), indices));
+    }
 
     static Map<String, BoardShape> loadKit(String asset) {
         File root = new File(Configuration.dataDir(), "models/board");

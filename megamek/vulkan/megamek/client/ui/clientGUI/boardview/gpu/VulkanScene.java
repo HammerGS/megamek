@@ -657,6 +657,14 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             cliffPoint(c, sc, palette);
             return;
         }
+        if (sa != null && sa.kind() == BoardRelief.Kind.ROCK && VulkanStone.arid(family)
+              && GpuTerrain.openWater(surface.tile) == null) {
+            var layer = surfaces.computeIfAbsent(VulkanStone.SANDSTONE, this::surface);
+            sandstone(a, na, sa, layer, family);
+            sandstone(b, nb, sb, layer, family);
+            sandstone(c, nc, sc, layer, family);
+            return;
+        }
         var layer = surfaces.computeIfAbsent(material.name(), this::surface);
         drawCrust |= family >= BoardSurfaceBlend.CRUST;
         point(a, na, layer, surface, family, sa);
@@ -938,6 +946,16 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         vertices.add(pigment, pigment, pigment, family);
     }
 
+    private void sandstone(Vector3 p, Vector3 n, BoardRelief.Shade shade, Surface layer, int family) {
+        // Light dust settles on the upper faces of a fragment. Vary its mineral grain at stone scale.
+        float dust = Math.max(0, n == null ? face.z : n.z);
+        float pigment = (.57f + .51f * shade.tint()) * (.79f + .32f * dust);
+        position(p, n, layer.scale() * (.72f + .65f * shade.tint()), shade.occlusion());
+        vertices.add(pigment, pigment * (.92f + .08f * dust), pigment * (.86f + .14f * dust), family);
+        single(layer);
+        weld(p);
+    }
+
     private void point(Vector3 p, Vector3 n, Surface layer, BoardSurface surface, int family, BoardRelief.Shade shade) {
         boolean rock = shade != null && shade.kind() == BoardRelief.Kind.ROCK;
         terrainPoint(p, n, layer, family, shade == null ? 1 : shade.occlusion(), rock ? shade.tint() : 1);
@@ -1113,8 +1131,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var output = stones.computeIfAbsent(VulkanStone.key(family, pose), key -> {
             var records = new FloatArray();
             var material = sharedMaterial(key.material());
-            placements.add(new Group(key.model(material, 0), Map.of(VulkanLod.FINE_STONES, records)));
-            placements.add(new Group(key.model(material, 1), Map.of(VulkanLod.STONES, records)));
+            placements.add(new Group(key.model(material, assets, 0), Map.of(VulkanLod.FINE_STONES, records)));
+            placements.add(new Group(key.model(material, assets, 1), Map.of(VulkanLod.STONES, records)));
             return records;
         });
         // The model has unit radius and height. Pack the two scales directly into the rigid instance.
