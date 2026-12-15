@@ -3444,14 +3444,15 @@ final class BoardRelief {
                 if (site.level() == self.level() && other != null && other.level() != site.level()) {
                     boolean down = other.level() < site.level();
                     (down ? drop : rise).add(new float[] { x0, y0, x1, y1, levels, down ? rim : foot });
-                    // At a waterfall the lower bank bends well inside its nominal edge. Measure to the
-                    // sculpted foot too, so the next row of ground cannot jump several metres from zero.
-                    if (!down && site == self && rims[e] != null && edge(e).profiled
-                          && (ca.stream != null || cb.stream != null)) {
+                    // A sculpted crest can sit metres inside its nominal edge. Measure to the real
+                    // outline as well, so the first row of ground continues the wall's zero rim distance.
+                    // Waterfalls need the same treatment at the foot of the lower bank.
+                    if (site == self && rims[e] != null && edge(e).profiled
+                          && (down || ca.stream != null || cb.stream != null)) {
                         Vector3[] bank = rims[e];
                         for (int i = 1; i < bank.length; i++) {
                             Vector3 a = bank[i - 1], b = bank[i];
-                            rise.add(new float[] { a.x, a.y, b.x, b.y, levels, 0 });
+                            (down ? drop : rise).add(new float[] { a.x, a.y, b.x, b.y, levels, 0 });
                         }
                     }
                 }
@@ -3470,18 +3471,11 @@ final class BoardRelief {
     /** Floats per seam segment: its two ends, its step in levels and its transition room. */
     private static final int SEGMENT = 6;
 
-    /** Distance from (x, y) to the nearest segment's own rim or foot: its line, moved by its transition room. */
-    private static float nearest(float[] segments, float x, float y) {
-        float nearest = Float.POSITIVE_INFINITY;
-        for (int i = 0; i < segments.length; i += SEGMENT) {
-            nearest = Math.min(nearest, distance(x, y, segments[i], segments[i + 1], segments[i + 2], segments[i + 3])
-                  - segments[i + 5]);
-        }
-        return nearest;
-    }
+    /** Horizontal distance to the nearest rim or foot and the height of its step. */
+    private record StepDistance(float metres, float levels) { }
 
-    /** The step height in levels of the segment nearest to (x, y); zero if there is none. */
-    private static float nearestLevels(float[] segments, float x, float y) {
+    // Keep the step height with the winning segment. Resolving the tint must not scan the outline again.
+    private static StepDistance nearest(float[] segments, float x, float y) {
         float nearest = Float.POSITIVE_INFINITY, levels = 0;
         for (int i = 0; i < segments.length; i += SEGMENT) {
             float d = distance(x, y, segments[i], segments[i + 1], segments[i + 2], segments[i + 3]) - segments[i + 5];
@@ -3490,7 +3484,7 @@ final class BoardRelief {
                 levels = segments[i + 4];
             }
         }
-        return levels;
+        return new StepDistance(Math.clamp(nearest / metres(1), 0, 99), levels);
     }
 
     /**
@@ -4987,19 +4981,21 @@ final class BoardRelief {
         }
         for (int i = 0; i < count; i++) {
             Vector3 p = points[i];
-            float[] seam = seamDistances(p.x, p.y);
+            if (drops == null) { segments(); }
+            StepDistance crest = nearest(drops, p.x, p.y), toe = nearest(rises, p.x, p.y);
+            float rim = crest.metres(), base = toe.metres();
             Edge previous = i == 0 ? edge((e + 5) % 6) : null;
             if (drop || previous != null && previous.upper == self && previous.profiled) {
                 // The top and cliff meet at this sculpted rim, which can be metres from the
                 // approximate segment used for interior distances. Both must start their cover here.
-                seam[0] = 0;
+                rim = 0;
             }
             Edge foot = edge.lower == self && edge.profiled ? edge
                   : previous != null && previous.lower == self && previous.profiled ? previous : null;
             if (foot != null) {
                 // These vertices are the actual sculpted cliff foot. The approximate lattice distance
                 // can be metres away and would cut off the cliff's debris exactly at the ground seam.
-                seam[1] = 0;
+                base = 0;
             }
             Vector3 normal;
             if (planar) {
@@ -5016,11 +5012,11 @@ final class BoardRelief {
             if (bridge != null) {
                 float join = bridge.weight(p);
                 normal.lerp(Vector3.Z, join).nor();
-                seam[0] = lerp(seam[0], 99, join);
+                rim = lerp(rim, 99, join);
             }
             // At the foot of a step with room this ground and the step's lowest row take one occlusion, from the step.
             float occlusion = foot != null && foot.footRoom > 0 ? footOcclusion(foot, p)
-                  : groundOcclusion(seam[1]);
+                  : groundOcclusion(base);
             if (edge.a.stream != null || edge.b.stream != null) {
                 float t = canonical(e, i, count);
                 float stream = edge.streamWeight(t);
@@ -5028,11 +5024,11 @@ final class BoardRelief {
                 occlusion = lerp(occlusion, .96f, stream);
                 if (drop && self.liquid()) {
                     // The bank turns downhill here. Only the high plateau carries the exposed cap.
-                    seam[0] = Math.max(seam[0], (edge.top() - p.z) / metres(1));
+                    rim = Math.max(rim, (edge.top() - p.z) / metres(1));
                 }
             }
-            shades.putIfAbsent(p, new Shade(normal, Kind.GROUND, occlusion, self.level(), seam[0], seam[1],
-                  cliffTint(p.x, p.y, seam)));
+            shades.putIfAbsent(p, new Shade(normal, Kind.GROUND, occlusion, self.level(), rim, base,
+                  cliffTint(rim <= base ? crest : toe)));
         }
     }
 
@@ -5059,9 +5055,10 @@ final class BoardRelief {
     }
 
     private Shade groundShade(Vector3 p) {
-        float[] seam = seamDistances(p.x, p.y);
-        return new Shade(groundNormal(p), Kind.GROUND, groundOcclusion(seam[1]), self.level(), seam[0], seam[1],
-              cliffTint(p.x, p.y, seam));
+        if (drops == null) { segments(); }
+        StepDistance crest = nearest(drops, p.x, p.y), toe = nearest(rises, p.x, p.y);
+        return new Shade(groundNormal(p), Kind.GROUND, groundOcclusion(toe.metres()), self.level(),
+              crest.metres(), toe.metres(), cliffTint(crest.metres() <= toe.metres() ? crest : toe));
     }
 
     /**
@@ -5084,20 +5081,9 @@ final class BoardRelief {
         return 1 - .3f * (float) Math.exp(-footMetres / 1.6f);
     }
 
-    /** Distances in metres to the nearest drop (rim) and rise (cliff foot) at this hex's level. */
-    private float[] seamDistances(float x, float y) {
-        if (drops == null) { segments(); }
-        float m = metres(1);
-        return new float[] { Math.clamp(nearest(drops, x, y) / m, 0, 99), Math.clamp(nearest(rises, x, y) / m, 0, 99) };
-    }
-
-    /**
-     * Ground vertex tint: the height in levels of the nearer of the closest drop and rise, as .3 + .1 per level up to
-     * seven. Linear, so it interpolates meaningfully; the shader tells earth banks from rock cliffs by it.
-     */
-    private float cliffTint(float x, float y, float[] seam) {
-        float levels = seam[0] <= seam[1] ? nearestLevels(drops, x, y) : nearestLevels(rises, x, y);
-        return .3f + .1f * Math.min(levels, 7);
+    /** .3 + .1 per level up to seven, interpolated to distinguish earth banks from rock cliffs. */
+    private static float cliffTint(StepDistance step) {
+        return .3f + .1f * Math.min(step.levels(), 7);
     }
 
     // ---- Cliffs -----------------------------------------------------------------------------------------------

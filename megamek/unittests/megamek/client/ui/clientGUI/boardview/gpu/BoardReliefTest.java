@@ -50,6 +50,32 @@ class BoardReliefTest {
     }
 
     @Test
+    void plateauMeasuresFromTheSculptedRimAtEveryDetail() {
+        BoardScene scene = BoardScenes.reliefScene(4, BoardScene.Surface.DESERT);
+        for (var detail : TerrainLod.values()) {
+            if (detail == TerrainLod.FAR) { continue; } // Flat hex fans have no profiled crest.
+            var surface = new BoardSurface(scene, scene.tile(BoardScenes.RELIEF_CENTER), detail);
+            int checked = 0;
+            for (var face : surface.faces) {
+                if (face.finish() != BoardSurface.Finish.TOP) { continue; }
+                var triangle = List.of(face.a(), face.b(), face.c());
+                for (var rim : triangle) {
+                    if (surface.relief.shade(rim).rim() > 0) { continue; }
+                    for (var point : triangle) {
+                        float distance = BoardRelief.metres(surface.relief.shade(point).rim());
+                        if (distance <= 0) { continue; }
+                        // This crest point alone bounds the distance to the closest part of the rim.
+                        assertTrue(distance <= Math.hypot(point.x - rim.x, point.y - rim.y) + .001,
+                              () -> detail + " rim distance jumps from " + rim + " to " + point);
+                        checked++;
+                    }
+                }
+            }
+            assertTrue(checked > 0, () -> "No interior neighbours of the rim at " + detail);
+        }
+    }
+
+    @Test
     void joinedLandformsShareHeightsAcrossFamiliesAndKeepAnchorsLevel() {
         List<BoardScene.Tile> tiles = new ArrayList<>();
         for (int x = 0; x < 5; x++) {
