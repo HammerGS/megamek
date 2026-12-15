@@ -325,6 +325,12 @@ final class VulkanWeatherCheck {
             if (first[p] == later[p] || first[COUNT + p] == 0) { continue; }
             float depth = Float.intBitsToFloat(first[2 * COUNT + p]);
             float above = point.set(p % WIDTH + .5f, p / WIDTH + .5f, depth).prj(inverse).z - line;
+            // The sand meets dry ground one hex-scale unit above the pool. A moving wash that
+            // still has strong contrast up there leaves a hard outline where the bank mesh ends.
+            if (above >= .95f * BoardGeometry.hexScale()
+                  && Math.abs(((later[p] >>> 8) & 255) - ((first[p] >>> 8) & 255)) > 4) {
+                throw new AssertionError("The wet edge reached the outer edge of the sand bank");
+            }
             if (above > BoardRelief.metres(.02f) && above < BoardRelief.metres(1.5f)) { wet++; }
         }
         if (wet < 8) { throw new AssertionError("No moving wet edge above the waterline"); }

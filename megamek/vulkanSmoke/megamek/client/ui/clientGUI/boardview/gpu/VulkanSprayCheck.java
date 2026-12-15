@@ -11,7 +11,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
+import megamek.client.ui.clientGUI.boardview.BoardArtwork;
+import megamek.common.Hex;
 import megamek.common.board.Coords;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
@@ -35,7 +38,14 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
                 int level = y < 3 ? 3 : 0, depth = x != 2 ? -1 : y < 3 ? 0 : 1;
                 if (lake) {
                     // Lagomortis 4336 in miniature. Five falls and one sloping outlet.
-                    level = x == 4 && y == 4 ? -2 : x == 3 && y == 3 ? -4 : -6;
+                    // A green source above a clear lake distinguishes the falling water from its receiver.
+                    if (x == 4 && y == 4) {
+                        var art = new BoardArtwork.HexImage(new Coords(x, y), List.of(), Map.of(), null);
+                        var source = new Hex(-2, "water:1;hazardous_liquid:0", "");
+                        tiles.add(BoardScene.captureTile(source, art, null, new BoardScene.PixelPool(), ignored -> null));
+                        continue;
+                    }
+                    level = x == 3 && y == 3 ? -4 : -6;
                     depth = -1 - level;
                 }
                 var ground = BoardScene.Tile.Ground.plain(level, depth, BoardScene.Surface.SAND);
@@ -76,11 +86,18 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
         VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 0);
         var pixels = VulkanBoardPreview.render(board, view.target(), view.commands(), readback, .17f);
         VulkanBoardPreview.save(pixels, capture, WIDTH, HEIGHT);
-        int sand = 0, lake = 0, foam = 0;
-        for (int y = 255; y < 480; y++) {
-            for (int x = 766; x < 823; x++) {
+        int sand = 0, lake = 0, foam = 0, tinted = 0, saturated = 0;
+        for (int y = 255; y < 590; y++) {
+            for (int x = 766; x < 925; x++) {
                 int i = (y * WIDTH + x) * Integer.BYTES;
                 int r = pixels.get(i) & 255, g = pixels.get(i + 1) & 255, b = pixels.get(i + 2) & 255;
+                // The mist beyond the rightmost stream scatters almost white light, even over a dark lake.
+                int green = g - Math.max(r, b);
+                if (x >= 823 || y >= 480) {
+                    if (green > 70) { saturated++; }
+                    continue;
+                }
+                if (green > 6 && Math.min(r, b) > 90) { tinted++; }
                 if (r > g + 15 && g > b + 8) { sand++; }
                 if (b > r + 12) { lake++; }
                 if (Math.min(r, Math.min(g, b)) > 126) { foam++; }
@@ -88,6 +105,9 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
         }
         if (sand > 500 || lake < 1300 || foam < 400) {
             throw new AssertionError("Waterfall over lower pool, sand/lake/foam " + sand + "/" + lake + "/" + foam);
+        }
+        if (tinted < 1000 || saturated > 30) {
+            throw new AssertionError("Expected tinted falls and pale spray, got " + tinted + "/" + saturated);
         }
         System.out.printf("Verified lower water between streams, %d lake, %d foam, %d sand pixels%n", lake, foam, sand);
         transport();
