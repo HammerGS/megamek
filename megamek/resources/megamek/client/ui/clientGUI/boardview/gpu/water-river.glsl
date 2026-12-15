@@ -155,7 +155,7 @@ RiverDetail riverDetail(vec2 position, vec2 current, LiquidFlow flow, float runn
                 vec2 curl = vec2(fineA.b, fineB.b) * .59 + vec2(fineA.a, fineB.a) * .43;
                 float reach = max(0.0, shore) / (.022 + .055 * energy);
                 vec2 burst = smoothstep(vec2(.12), vec2(.48 + pixel * 8.0),
-                      surge + curl + .52 * small.g + .54 * energy - .62 * reach);
+                      surge + curl + .52 * small.g + .86 * energy - 1.20 * reach);
                 float breaker = wall * dot(burst, flow.weight);
                 drift = max(drift, breaker);
                 milk = max(milk, .67 * breaker + .42 * wall * energy);

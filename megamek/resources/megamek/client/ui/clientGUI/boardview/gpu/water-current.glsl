@@ -34,5 +34,7 @@ float waterFlowShare(vec2 current) { return smoothstep(.001, .10, length(current
 // A wall holds a deep column right up to the edge. Subtract the depth that a
 // sloping beach could have gained over the same distance from shore.
 float riverWall(float depth, float shore) {
-    return smoothstep(.13, .38, depth - 6.0 * max(0.0, shore)) * (1.0 - smoothstep(.0, .106, abs(shore)));
+    // The depth filter spans both sides of the bank. A rocky edge can retain
+    // only a quarter level in that field. Keep the strongest wash at the contact.
+    return smoothstep(.105, .25, depth - 7.0 * max(0.0, shore)) * (1.0 - smoothstep(.0, .088, abs(shore)));
 }
