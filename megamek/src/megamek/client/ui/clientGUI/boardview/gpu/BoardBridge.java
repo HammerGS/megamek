@@ -245,7 +245,14 @@ final class BoardBridge {
     }
 
     static BoardScene.Feature feature(BoardScene.Tile tile) {
-        return tile == null ? null : tile.features().stream().filter(f -> f.asset().equals("bridge")).findFirst().orElse(null);
+        if (tile == null) { return null; }
+        // Terrain probes ask for this on every neighbouring hex, usually with no bridge.
+        var features = tile.features();
+        for (int i = 0; i < features.size(); i++) {
+            var feature = features.get(i);
+            if (feature.asset().equals("bridge")) { return feature; }
+        }
+        return null;
     }
 
     /**
