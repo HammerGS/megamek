@@ -23,9 +23,9 @@ vec3 land(int layer) {
 
 void main() {
     // Ground (0), water (1), paint (2) or a structure's negative lift.
-    bool structure = u_coverPixels < 0.0;
-    bool water = u_coverPixels == 1.0;
-    bool paint = u_coverPixels == 2.0;
+    bool structure = u_mapLayer < 0.0;
+    bool water = u_mapLayer == 1.0;
+    bool paint = u_mapLayer == 2.0;
     // Paint on an elevated support should not clear the plants beneath it.
     if (paint && material.y > .5) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -53,7 +53,7 @@ void main() {
     } else {
         weights = vec4(land(int(surface.w)), 1.0);
     }
-    float lift = structure ? u_coverPixels : (road || paint ? .25 : water ? .15 : 0.0) * u_boardScale.z;
+    float lift = structure ? u_mapLayer : (road || paint ? .25 : water ? .15 : 0.0) * u_boardScale.z;
     // The map's row zero is the lower edge in world coordinates.
     gl_Position = vec4((world.xy - u_groundMap.xy) * 2.0 * u_groundMap.z - 1.0,
           (world.z + lift - u_groundLevels.x) / -u_groundLevels.y, 1.0);

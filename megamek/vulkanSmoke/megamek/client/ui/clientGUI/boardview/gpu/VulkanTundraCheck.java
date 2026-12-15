@@ -47,6 +47,19 @@ final class VulkanTundraCheck {
                     var pixels = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), buffer, 0);
                     verifySward(scene, pixels, width);
                 }
+                // A fresh ground map and the same map reused next frame must grow the same blades.
+                camera.camera.zoom = BoardGeometry.width() / 420;
+                camera.center(center);
+                view.board().setGrass(true, 1);
+                int maps = view.board().coverRedraws();
+                int bytes = WIDTH * HEIGHT * Integer.BYTES;
+                var first = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), buffer, 0);
+                var surface = ByteBuffer.allocate(2 * bytes).put(0, first, bytes, 2 * bytes);
+                if (view.board().coverRedraws() != maps + 1) { throw new AssertionError("Expected fresh cover"); }
+                var next = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), buffer, 0);
+                if (view.board().coverRedraws() != maps + 1 || !surface.equals(next.slice(bytes, 2 * bytes))) {
+                    throw new AssertionError("Tundra or meadow depth and IDs changed after building the cover map");
+                }
             }
             return false;
         });

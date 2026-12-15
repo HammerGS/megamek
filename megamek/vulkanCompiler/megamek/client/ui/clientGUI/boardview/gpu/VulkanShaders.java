@@ -66,7 +66,7 @@ public final class VulkanShaders {
                       vec3 u_eye; float u_coverPixels;
                       vec4 u_groundMap;
                       vec3 u_coverRun; float u_vegetationPhase;
-                      float u_grassHeight;
+                      float u_grassHeight; float u_mapLayer;
                   };
                   """ + read("board-parameters.glsl") + "\n";
         } else {

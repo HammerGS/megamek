@@ -21,6 +21,8 @@ final class VulkanCover implements AutoCloseable {
     private static final int SIZE = GpuGroundMap.SIZE;
     private final GroundCoverPlan plan;
     private final GpuGroundMap.Window window = new GpuGroundMap.Window();
+    // The placement pass can rebuild its map on any frame without changing the blade pass's pixel scale.
+    private static final int MAP_LAYER = 29;
     private final float[] push = new float[32];
     private final float[] planes = { 1, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0 };
     private final int[] first, ends;
@@ -216,22 +218,22 @@ final class VulkanCover implements AutoCloseable {
         batch.cullPrefix(cmd, planes, 0, draws, VulkanLod.display(VulkanLod.NEAR));
         VulkanInstancePass.beforeDraw(cmd);
         map.begin(cmd);
-        push[19] = 0;
+        push[MAP_LAYER] = 0;
         ground.bind(cmd, SIZE, SIZE, push);
         batch.draw(cmd, ground, 0, afterRoad);
         if (water > 0) {
-            push[19] = 1;
+            push[MAP_LAYER] = 1;
             ground.bind(cmd, SIZE, SIZE, push);
             batch.draw(cmd, ground, opaque, water);
         }
         if (paintDraws > 0) {
-            push[19] = 2;
+            push[MAP_LAYER] = 2;
             ground.bind(cmd, SIZE, SIZE, push);
             batch.draw(cmd, ground, opaque + water, paintDraws);
         }
         if (structures != null) {
             // Lower the actual shell by one blade height. Only pieces reaching the ground clear its growth.
-            push[19] = -GroundCoverPlan.MAX_HEIGHT_FRACTION * BoardGeometry.width();
+            push[MAP_LAYER] = -GroundCoverPlan.MAX_HEIGHT_FRACTION * BoardGeometry.width();
             structures.bind(cmd, SIZE, SIZE, push);
             batch.draw(cmd, structures, afterRoad, structureDraws);
         }
