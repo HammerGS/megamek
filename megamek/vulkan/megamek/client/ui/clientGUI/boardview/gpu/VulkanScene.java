@@ -167,6 +167,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
           List<GpuGeysers.Emitter> geysers, List<GpuFungus.Emitter> spores) {
         boolean editing() { return batch.geometry() != null; }
         boolean hasCrust() { return magma != null && magma.crust(); }
+        GpuLavaMotion melt() { return magma == null || magma.field() == null ? null : magma.motion(); }
 
         int desertLayers() {
             var params = cover.parameters();

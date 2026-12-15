@@ -40,7 +40,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     boolean install(VulkanDevice gpu, long cache, VulkanTarget target, VulkanVolumes field,
           VulkanScene.Revision revision, boolean dynamic) throws IOException {
         boolean plumes = revision.picking().scene().tiles().stream().anyMatch(tile -> tile.fireSmoke().present());
-        boolean vents = !revision.geysers().isEmpty() || !revision.spores().isEmpty();
+        boolean vents = revision.melt() != null || !revision.geysers().isEmpty() || !revision.spores().isEmpty();
         if (!plumes) { terrain = null; }
         scenery = null;
         if (!dynamic && !plumes && !vents) { return false; }

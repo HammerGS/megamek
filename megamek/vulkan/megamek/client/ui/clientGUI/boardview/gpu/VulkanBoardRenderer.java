@@ -227,7 +227,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         this.impostors = impostors;
         meshDraws = revision.meshDraws();
         this.magma = magma;
-        melt = magma == null ? null : revision.magma().motion();
+        melt = revision.melt();
         this.shimmer = shimmer;
         heatBounds = shimmer == null ? null : revision.magma().heat().bounds;
         this.ice = ice;
@@ -645,6 +645,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (pointer != null && flags != null && flags.changed && Intersector.intersectRayBoundsFast(pointer, flags.bounds)) {
             pointer = null;
         }
+        float flowTime = magmaSeconds(liquidSeconds);
+        float wavePixels = tacticalShadow || eid || atmosphere.gravity() <= 0 ? 0 : hexPixels;
+        if (melt != null && wavePixels > 0) { melt.update(flowTime); }
         if (combat != null) {
             // Airborne ejecta can cross dry rock. Keep them with the other scene effects when sampling
             // surface motion independently. During play both clocks advance together under the same gravity.
@@ -674,8 +677,6 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (!eid && !tacticalShadow && atmosphere.gravity() > 0) {
             units.stir(cmd, surfaceBreeze, liquidSeconds);
         }
-        float flowTime = magmaSeconds(liquidSeconds);
-        float wavePixels = tacticalShadow || eid || atmosphere.gravity() <= 0 ? 0 : hexPixels;
         if (waterDraws > 0) {
             materials.water(weather.surfaceWind.trail().offsets, flowTime, reflection, wavePixels, magmaSeconds(seconds));
         }
@@ -701,7 +702,6 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             magma.materials().transport(cmd, flowTime);
             magma.materials().displacement(wavePixels);
             if (wavePixels > 0) {
-                melt.update(flowTime);
                 magma.materials().moltenContacts(melt.pulses.items, melt.pulses.size);
             }
         }

@@ -234,7 +234,10 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
         var cuts = surface.cutFaces;
         palette = molten ? 0 : GpuWaterShader.palette(tile.liquid());
         top = BoardGeometry.waterZ(tile);
-        if (molten) { pool = motion.register(tile.coords()); }
+        if (molten) {
+            pool = motion.register(tile.coords());
+            motion.seedGas(surface, field.pools());
+        }
         if (!faces.isEmpty() || !cuts.isEmpty()) {
             int[] order = new int[3 * (faces.size() + cuts.size())];
             vertices = new float[STRIDE * (normals.size() + 3 * cuts.size())];

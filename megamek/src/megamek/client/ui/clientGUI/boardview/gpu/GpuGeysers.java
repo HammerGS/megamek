@@ -324,6 +324,45 @@ final class GpuGeysers implements Disposable {
         }
     }
 
+    /** An overpressured pocket tears the cap into a few short sheets and a spray of incandescent beads. */
+    void burst(Camera camera, Vector3 p, float driftX, float driftY, float size, float age, float phase) {
+        float metre = BoardRelief.metres(1);
+        if (!camera.frustum.sphereInFrustum(p, 8 * metre)) { return; }
+        float pixels = metre * BoardCamera.pixelsPerUnit(camera, p);
+        float visible = BoardRelief.smooth((pixels - 1.3f) / 2);
+        if (visible <= 0) { return; }
+        float budget = Math.min(30, 5 + pixels * 2);
+        float g = BoardAtmosphere.STANDARD_GRAVITY * metre;
+        for (int i = 0; i < budget; i++) {
+            float angle = phase * 51 + 2.399963f * i;
+            float radius = metre * size * (.21f + .51f * noise(angle + 1));
+            // The middle tears first. Pieces from the rim lift off lower and a little later.
+            float rim = noise(angle + 5);
+            float distance = metre * size * 1.74f * rim;
+            float x = p.x + distance * MathUtils.cos(angle);
+            float y = p.y + distance * MathUtils.sin(angle);
+            float t = age - .14f * rim - .095f * noise(angle + 3);
+            if (t <= 0) { continue; }
+            float z = metre * size * (.9f + .39f * noise(angle + 7) - .58f * rim);
+            float vertical = metre * size * (3.5f + 6.5f * noise(angle) - 1.6f * rim);
+            float life = (vertical + (float) Math.sqrt(vertical * vertical + 2 * g * z)) / g;
+            if (t >= life) { continue; }
+            float speed = metre * (1.1f + 3.1f * noise(angle + 9));
+            float vx = MathUtils.cos(angle) * speed + driftX;
+            float vy = MathUtils.sin(angle) * speed + driftY;
+            float f = t / life;
+            float alpha = visible * Math.min(budget - i, Math.min(1, Math.min(f * 21, (1 - f) * 12)));
+            point.set(x + vx * t, y + vy * t, p.z + z + (vertical - .5f * g * t) * t);
+            if (i < 7 && f < .59f) {
+                float tail = Math.max(0, t - .28f);
+                end.set(x + vx * tail, y + vy * tail, p.z + z + (vertical - .5f * g * tail) * tail);
+                spray.ribbon(camera, end, point, radius * 1.15f, 500 + i + f,
+                      alpha * (1 - BoardRelief.smooth((f - .24f) / .35f)));
+            }
+            spray.billboard(camera, point, radius, 600 + i + f, alpha);
+        }
+    }
+
     /** The same parcel leaves the arriving stream, lands and cools in place. Derive its entire life from
      * the launch clock so pausing, seeking and returning to the fall never restart its cooling. */
     private void deposits(Camera camera, Emitter source, List<BoardSurface.Face> banks, float seconds, float g,

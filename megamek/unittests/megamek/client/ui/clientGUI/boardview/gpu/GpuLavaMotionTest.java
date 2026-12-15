@@ -6,11 +6,61 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Map;
 
+import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.GdxNativesLoader;
 import org.junit.jupiter.api.Test;
 
 class GpuLavaMotionTest {
+    @Test
+    void aPocketSwellsBeforeItsBurstAndSettlesAfterTheBeadsLand() {
+        GdxNativesLoader.load();
+        var lava = new BoardLiquid(BoardLiquid.Kind.MAGMA, "", 0);
+        var scene = BoardScenes.scene(at -> BoardScenes.newTile(at, 0, 0, false, 0,
+              BoardScene.Surface.ROCK, List.of(), List.of(), lava, null));
+        var at = BoardScenes.CENTER;
+        var surface = new BoardSurface(scene, scene.tile(at));
+        var motion = new GpuLavaMotion();
+        motion.register(at);
+        motion.seedGas(surface, new GpuWaterShader.Pools(scene, Map.of(), Map.of(at, surface), true));
+        motion.install(scene, List.of());
+        var camera = new OrthographicCamera(90, 90);
+        camera.position.set(BoardGeometry.center(at, 0)).add(0, 0, 50);
+        camera.update();
+        var geysers = new GpuGeysers();
+        var wind = new BoardWind.Motion().trail();
+        boolean quiet = false, rising = false, burst = false, settled = false;
+        for (int tick = 0; tick < 1200; tick++) {
+            float seconds = tick / 30f;
+            motion.update(seconds);
+            var batch = geysers.collect(camera, seconds, seconds, 9.81f, wind);
+            motion.spatter(geysers, camera);
+            assertTrue(batch.size() <= 37);
+            int index = 4 * (int) motion.pulses.first();
+            if (index == 0) {
+                if (batch.size() == 0) {
+                    quiet = true;
+                    if (burst) { settled = true; }
+                }
+            } else {
+                float lift = motion.pulses.items[index + 4];
+                if (quiet && lift > .3f && batch.size() == 0) { rising = true; }
+                if (rising && lift < 0 && batch.size() > 0) {
+                    assertTrue(motion.pulses.items[index + 5] > 0);
+                    assertTrue(motion.pulses.items[index + 6] > 0);
+                    var snapshot = motion.pulses.toArray();
+                    motion.update(seconds + 10);
+                    motion.update(seconds);
+                    assertArrayEquals(snapshot, motion.pulses.toArray());
+                    burst = true;
+                }
+            }
+        }
+        assertTrue(settled, "A dome must rise, give way to a glowing crater and then settle");
+    }
+
     @Test
     void localPressureTracksTheStreamAndDoesNotReachTheLip() {
         var low = BoardScenes.CENTER;

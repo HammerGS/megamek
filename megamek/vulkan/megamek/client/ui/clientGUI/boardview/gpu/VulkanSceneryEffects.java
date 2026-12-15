@@ -19,6 +19,7 @@ final class VulkanSceneryEffects {
     private final List<GpuGeysers.Emitter> vents;
     private final List<GpuFungus.Emitter> spores;
     private final GpuGeysers geysers;
+    private final GpuLavaMotion melt;
     private final GpuFungus fungus;
     private GpuEffectBatch spray, mist;
     private Color ground;
@@ -28,7 +29,8 @@ final class VulkanSceneryEffects {
           throws IOException {
         vents = revision.geysers();
         spores = revision.spores();
-        geysers = vents.isEmpty() ? null : new GpuGeysers();
+        melt = revision.melt();
+        geysers = vents.isEmpty() && melt == null ? null : new GpuGeysers();
         fungus = spores.isEmpty() ? null : new GpuFungus();
         try (var ignored = TerrainSettings.use(revision.picking().settings())) {
             for (var vent : vents) {
@@ -68,6 +70,7 @@ final class VulkanSceneryEffects {
             geysers.begin();
             geysers.add(vents, camera);
             spray = geysers.collect(camera, seconds, magmaSeconds, gravity, wind);
+            if (melt != null && gravity > 0) { melt.spatter(geysers, camera); }
             count += spray.size();
         }
         return count;
