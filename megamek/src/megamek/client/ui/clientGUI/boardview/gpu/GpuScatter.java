@@ -21,8 +21,9 @@ final class GpuScatter {
     private static final int CELL = 256;
     private static final int BORDER = 32;
     private static final int WIDTH = 2 * CELL;
+    static final String GRANITE = "terrain/surfaces/scatter-stone";
     // Leave the former soil and bush swatches empty so the remaining atlas coordinates stay fixed.
-    private static final String[] MATERIALS = { "terrain/surfaces/scatter-stone", null, "terrain/surfaces/arid-stone",
+    private static final String[] MATERIALS = { GRANITE, null, "terrain/surfaces/arid-stone",
           "vegetation/dry-grass", null, "terrain/surfaces/mars-cliff", "terrain/surfaces/volcano-cliff" };
     private static final int HEIGHT = (MATERIALS.length + 1) / 2 * CELL;
 

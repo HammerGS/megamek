@@ -82,15 +82,19 @@ record VulkanStone(BoardScene.Surface family, String shape) {
         return Map.copyOf(kit);
     }
 
-    private static final String ROCK = "arid-stone";
-    static final String SANDSTONE = "terrain/surfaces/" + ROCK;
+    private static final String SANDSTONE = "arid-stone";
 
     static boolean arid(int family) {
         return family == BoardScene.Surface.DESERT.ordinal() || family == BoardScene.Surface.SAND.ordinal();
     }
 
-    String material() {
-        return arid(family.ordinal()) ? SANDSTONE : "terrain/surfaces/" + GpuTerrain.wallMaterial(family);
+    /** A loose fragment shows mineral grain, without the ledges and ground cover of a whole cliff. */
+    static String material(BoardScene.Surface family) {
+        if (arid(family.ordinal())) { return "terrain/surfaces/" + SANDSTONE; }
+        return switch (family) {
+            case LUNAR, FUNGUS, MARS, VOLCANO -> "terrain/surfaces/" + GpuTerrain.wallMaterial(family);
+            default -> GpuScatter.GRANITE;
+        };
     }
 
     VulkanModel model(VulkanModel.Material surface, GpuAssets assets, int level) {
@@ -98,7 +102,7 @@ record VulkanStone(BoardScene.Surface family, String shape) {
         int variant = shape.hashCode();
         var data = rock.corners().clone();
         boolean arid = arid(family.ordinal());
-        float span = arid ? assets.sculptTile(ROCK) : 3.7f;
+        float span = arid ? assets.sculptTile(SANDSTONE) : surface.id().equals(GpuScatter.GRANITE) ? 2.8f : 3.7f;
         float repeat = 1 / BoardRelief.metres(span * (.72f + .69f * BoardRelief.hash(variant, 17)));
         float pigment = arid ? .66f + .43f * BoardRelief.hash(variant, 93) : 1;
         float warm = BoardRelief.hash(variant, 63);

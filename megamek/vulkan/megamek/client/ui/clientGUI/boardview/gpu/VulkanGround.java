@@ -17,21 +17,23 @@ import org.megamek.render.vulkan.VulkanWireframe;
 /** Emits an Enhanced chunk's opaque terrain from the same CPU preparation as drawing and picking. */
 final class VulkanGround {
     // Several families borrow the same cliff texture but retain different surface properties.
-    record Layer(String name, int family) { }
+    record Layer(String name, int family, boolean stone) { }
 
     private static final BoardScene.Surface[] FAMILIES = BoardScene.Surface.values();
     private static final Layer[] GROUND = new Layer[BoardSurfaceBlend.FAMILIES];
     private static final Layer[] WALL = new Layer[GROUND.length];
+    private static final Layer[] STONE = new Layer[GROUND.length];
     static {
         for (int i = 0; i < GROUND.length; i++) {
             var family = i < FAMILIES.length ? FAMILIES[i] : BoardScene.Surface.VOLCANO;
-            GROUND[i] = new Layer("terrain/surfaces/" + GpuTerrain.groundMaterial(family), i);
-            WALL[i] = new Layer("terrain/surfaces/" + GpuTerrain.wallMaterial(family), i);
+            GROUND[i] = new Layer("terrain/surfaces/" + GpuTerrain.groundMaterial(family), i, false);
+            WALL[i] = new Layer("terrain/surfaces/" + GpuTerrain.wallMaterial(family), i, false);
+            STONE[i] = new Layer(VulkanStone.material(family), i, true);
         }
     }
     static final Layer CONCRETE_WALL = WALL[BoardScene.Surface.CONCRETE.ordinal()];
     private static final Layer TREE_MULCH = new Layer("terrain/surfaces/concrete-mulch",
-          BoardScene.Surface.CONCRETE.ordinal());
+          BoardScene.Surface.CONCRETE.ordinal(), false);
 
     private VulkanGround() { }
 
@@ -42,7 +44,7 @@ final class VulkanGround {
         void triangle(Coords owner, Layer material, Vector3 a, Vector3 b, Vector3 c,
               Vector3 na, Vector3 nb, Vector3 nc, BoardSurface surface);
 
-        void ground(Coords owner, Layer material, VertexInfo a, VertexInfo b, VertexInfo c);
+        void ground(Coords owner, Layer material, VertexInfo a, VertexInfo b, VertexInfo c, BoardSurface shore);
 
         void blended(Coords owner, GpuSurfaceBlend.Palette palette, GpuSurfaceBlend.Triangle t);
 
@@ -184,8 +186,11 @@ final class VulkanGround {
             var cover = waters.computeIfAbsent(water,
                   key -> GpuWaterCover.coveringWaters(scene, key, prepared.surfaces()));
             var layer = faceMaterial(surface, face);
-            GpuWaterCover.coveredPolygons(surface, face, cover, polygon ->
-                  GpuWaterCover.fan(polygon, t -> sink.ground(surface.tile.coords(), layer, t.get(0), t.get(1), t.get(2))));
+            // Clipping supplies the wet side. Keep a reference for the dry fringe too, except on
+            // waterfall shoulders where the upper pool would wet an entire cliff below its lip.
+            var shore = layer.stone() && !surface.fallRock(face) && GpuTerrain.clearWater(water.tile) ? water : null;
+            GpuWaterCover.coveredPolygons(surface, face, cover, polygon -> GpuWaterCover.fan(polygon,
+                  t -> sink.ground(surface.tile.coords(), layer, t.get(0), t.get(1), t.get(2), shore)));
         }
     }
 
@@ -200,12 +205,12 @@ final class VulkanGround {
         var shade = surface.relief.shade(face.a());
         // The pit shares the pavement's family. Only the soil inside its concrete kerb carries a low tint.
         if (shade != null && shade.kind() == BoardRelief.Kind.PIT && shade.tint() < .5f) { return TREE_MULCH; }
-        boolean wall = shade == null ? face.finish() == BoardSurface.Finish.WALL
-              : shade.kind().cliff() || shade.kind() == BoardRelief.Kind.ROCK
-                    || shade.kind() == BoardRelief.Kind.SUBMERGED_CLIFF;
         // Sculpted volcanic tops and walls use crust or bank. Exposed bed faces keep their local ground.
         int family = surface.tile.liquid().volcanic() && face.finish() != BoardSurface.Finish.BED
               ? BoardSurfaceBlend.family(surface.tile) : surface.family(face).ordinal();
+        if (shade != null && shade.kind() == BoardRelief.Kind.ROCK) { return STONE[family]; }
+        boolean wall = shade == null ? face.finish() == BoardSurface.Finish.WALL
+              : shade.kind().cliff() || shade.kind() == BoardRelief.Kind.SUBMERGED_CLIFF;
         return material(family, wall);
     }
 
@@ -297,7 +302,7 @@ final class VulkanGround {
             if (mud && (f.part() == BoardBridge.Part.TOP || f.part() == BoardBridge.Part.RIM
                   || f.part() == BoardBridge.Part.SIDE)) {
                 sink.ground(owner, layer, muddyCorner(f.a(), normals, drop), muddyCorner(f.b(), normals, drop),
-                      muddyCorner(f.c(), normals, drop));
+                      muddyCorner(f.c(), normals, drop), null);
                 continue;
             }
             sink.triangle(owner, layer, f.a(), f.b(), f.c(),

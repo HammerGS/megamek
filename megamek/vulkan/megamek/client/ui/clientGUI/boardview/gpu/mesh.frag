@@ -426,27 +426,13 @@ vec3 groundLayer(vec2 p, mat2 grad, out vec4 pigment, out vec2 xy, int desertSlo
         return desertFinish(xy) * vec3(1.0, -1.0 - surface.x, surface.y);
     }
 #endif
-    // Stones reuse the local cliff maps. Turn their bedding independently of the standing cliff,
-    // keeping each projected footprint and its mapped normal in the same frame.
-    bool stone = texCoord.y < 0.0;
-    mat2 turn = mat2(1.0);
-    if (stone) {
-#ifdef STONE_TURN
-        turn = mat2(stoneTurn, -stoneTurn.y, stoneTurn.x);
-#else
-        float dip = .46 * sin(14.0 * texCoord.x * u_boardScale.z);
-        turn = mat2(cos(dip), sin(dip), -sin(dip), cos(dip));
-#endif
-        p = turn * p;
-        grad = turn * grad;
-    }
 #ifdef SOIL_PASS
     if (hasFungus && int(round(tint.a)) == int(FUNGUS_FAMILY)) { p += phaseOffset.xy * .42; }
 #endif
     vec3 uv = vec3(p, surface.w);
     pigment = textureGrad(u_groundAlbedo, uv, grad[0], grad[1]);
     vec3 finish = groundFinish(uv, grad, xy);
-    if (stone) {
+    if (texCoord.y < 0.0) {
         // Resolve fine chips across the broader joints only where the footprint can show them.
         float grain = 1.0 - smoothstep(.008, .036, max(length(grad[0]), length(grad[1])));
         if (grain > 0.0) {
@@ -461,7 +447,6 @@ vec3 groundLayer(vec2 p, mat2 grad, out vec4 pigment, out vec2 xy, int desertSlo
             finish = mix(finish, mineral, .29 * grain);
             xy += .44 * grain * ((detail - .5) * crosscut);
         }
-        xy = (xy - .5) * turn + .5;
     }
     return finish * vec3(1.0, -1.0 - surface.x, surface.y);
 }
@@ -665,13 +650,57 @@ void bankDeposits(vec3 p, vec3 fields, float desert, float earth, int apron, vec
 }
 #endif
 
+// Sample the mineral bands in metres once across all three projections. A vein continues across a
+// broken edge even where the surface grain changes direction. Keep its width stable as it recedes.
+void stoneWeathering(vec3 local, float up, inout vec4 base, inout vec3 orm) {
+    vec3 p = world / u_boardScale.z;
+    vec2 q = p.xy + p.z * vec2(.64, -.79);
+    vec2 crossGrain = p.yz + p.x * vec2(-.54, .76);
+    vec3 chips = textureLod(u_surfaceNoise, rainNoiseAt(crossGrain / 14.0), 0.0).rgb - .5;
+    chips *= 1.0 - smoothstep(.09, .41, pixelMetres);
+    vec3 patches = textureLod(u_surfaceNoise, rainNoiseAt((q + .41 * chips.xy) / 63.0), 0.0).rgb - .5;
+    patches *= 1.0 - smoothstep(.45, 1.8, pixelMetres);
+    float grit = base.a - .5;
+    float tone = .9 * patches.g + .32 * chips.g + .2 * grit;
+    base.rgb *= 1.0 + tone + vec3(.31, .01, -.32) * patches.b;
+    float family = round(tint.a);
+    if (family == 2.0 || family == 8.0) {
+        // Porous beds trap darker iron oxides along the sandstone's grain.
+        float bed = local.z + .11 * patches.b + .047 * chips.r + .06 * grit;
+        vec2 uv = vec2((local.x + .71 * local.y) / 104.0, bed / 12.0);
+        vec2 strata = textureLod(u_surfaceNoise, rainNoiseAt(uv), 0.0).rg;
+        float band = strata.r - .44 - .53 * smoothstep(.59, .88, strata.g + .25 * chips.g);
+        base.rgb *= 1.0 + vec3(.57, .91, 1.04) * band * (1.0 - smoothstep(.04, .23, pixelMetres));
+    } else if (family == 0.0 || family == 1.0 || family == 3.0 || family == 11.0) {
+        float seam = local.z + .41 * local.x + .52 * patches.r + .12 * chips.r + .09 * grit;
+        float offset = abs(fract(seam / 3.7) - .5) * 3.7;
+        float width = .046 + .062 * patches.b;
+        float aa = .018 + .6 * pixelMetres;
+        float quartz = (1.0 - smoothstep(width - aa, width + aa, offset))
+              * smoothstep(-.24, .22, patches.b + .23 * chips.b) * min(1.0, width / aa);
+        base.rgb = mix(base.rgb, vec3(.66, .62, .54) * (1.0 + grit), .66 * quartz);
+        orm.g = mix(orm.g, .48, quartz);
+#ifdef SOIL_PASS
+        // Lichen favours damp, upward-facing pockets above the water. Leave the submerged rock bare.
+        float moisture = bankProfile.y > -1.5
+              ? smoothstep(.03, .29, bankProfile.x) * (1.0 - smoothstep(.6, 2.3, bankProfile.x)) : 0.0;
+        float cover = .49 * patches.r + .41 * chips.b - .4 * grit + .12 * up + .22 * moisture;
+        float lichen = smoothstep(.25, .38, cover) * smoothstep(-.2, .51, up + .61 * moisture);
+        lichen *= smoothstep(.01, .16, bankProfile.x);
+        vec3 crust = mix(vec3(.22, .23, .14), vec3(.073, .102, .022), moisture);
+        base.rgb = mix(base.rgb, crust * (1.0 + grit + .53 * chips.g), .87 * lichen);
+        orm.g = mix(orm.g, .94, lichen);
+#endif
+    }
+}
+
 vec2 groundPlane(vec3 p, vec3 n, int axis) {
     return axis == 2 ? vec2(p.x, -p.y) : vec2(axis == 0 ? p.y * sign(n.x) : -p.x * sign(n.y), -p.z);
 }
 
 // Project only the planes that contribute. Flat ground and vertical axis-aligned faces need a single sample set.
 // Derive the footprint from world gradients so changes of projection and material never enter the derivatives.
-vec4 projectedGround(vec3 n, vec3 wx, vec3 wy, out vec4 color, out vec3 orm, out vec3 normal, inout vec2 rain) {
+vec4 projectedGround(vec3 n, vec3 face, vec3 wx, vec3 wy, out vec4 color, out vec3 orm, out vec3 normal, inout vec2 rain) {
 #ifdef CRUST_PASS
     if (surface.w >= 0.0 && solidSlots.x > 0.0) {
         volcanic = 1.0;
@@ -719,18 +748,46 @@ vec4 projectedGround(vec3 n, vec3 wx, vec3 wy, out vec4 color, out vec3 orm, out
     }
 #endif
     // Single-layer tops bypass the wall and palette loops entirely.
-    if (surface.w >= 0.0 && (topOnly || n.z >= .87)) {
+    bool stone = texCoord.y < 0.0;
+    if (surface.w >= 0.0 && (topOnly || (n.z >= .87 && !stone))) {
         vec2 uvScale = vec2(scale, -scale);
         vec2 xy;
         orm = groundLayer(world.xy * uvScale, mat2(wx.xy * uvScale, wy.xy * uvScale), color, xy, desertSlot);
         normal = u_normalMaps > .5 ? normalize(groundNormal(n, xy, 2)) : n;
         return vec4(0.0);
     }
-    float top = topOnly ? 1.0 : smoothstep(.25, .87, texCoord.y < 0.0 ? abs(n.z) : n.z);
+    float up = n.z;
+    float top = topOnly ? 1.0 : smoothstep(.25, .87, up);
     vec2 axes = n.xy * n.xy;
     axes *= axes;
     float side = axes.x / max(axes.x + axes.y, .00001);
     vec3 weights = vec3((1.0 - top) * side, (1.0 - top) * (1.0 - side), top);
+    vec3 point = world;
+    mat3 frame = mat3(1.0);
+    vec3 planes = n;
+    if (stone) {
+        // Turn the whole stone projection together, including the footprint and the normal maps.
+#ifdef STONE_TURN
+        vec2 turn = stoneTurn;
+#else
+        float strike = 31.0 * scale * u_boardScale.z;
+        vec2 turn = vec2(cos(strike), sin(strike));
+#endif
+        float dip = .6 * sin(14.0 * scale * u_boardScale.z);
+        vec2 tilt = vec2(cos(dip), sin(dip));
+        frame = mat3(turn.x, -turn.y * tilt.x, turn.y * tilt.y,
+                     turn.y, turn.x * tilt.x, -turn.x * tilt.y, 0.0, tilt.y, tilt.x);
+        point = frame * world;
+        wx = frame * wx;
+        wy = frame * wy;
+        // A rounded edge can borrow a steep normal from a neighbour. Weight the grain by the
+        // actual plane of the facet as well so it cannot stretch down the side of a chip.
+        planes = frame * normalize(mix(face, n, .36));
+        n = frame * n;
+        weights = max(abs(planes) - .26, 0.0);
+        weights *= weights;
+        weights /= weights.x + weights.y + weights.z;
+    }
     vec4 turf = vec4(0.0);
     color = vec4(0.0);
     orm = vec3(0.0);
@@ -738,8 +795,8 @@ vec4 projectedGround(vec3 n, vec3 wx, vec3 wy, out vec4 color, out vec3 orm, out
     for (int axis = topOnly ? 2 : 0; axis < 3; axis++) {
         float amount = weights[axis];
         if (amount == 0.0) { continue; }
-        vec2 p = groundPlane(world, n, axis) * scale;
-        mat2 grad = mat2(groundPlane(wx, n, axis), groundPlane(wy, n, axis)) * scale;
+        vec2 p = groundPlane(point, planes, axis) * scale;
+        mat2 grad = mat2(groundPlane(wx, planes, axis), groundPlane(wy, planes, axis)) * scale;
         float shift = axis == 1 ? .37 : 0.0;
         vec4 pigment;
         vec3 finish;
@@ -764,6 +821,10 @@ vec4 projectedGround(vec3 n, vec3 wx, vec3 wy, out vec4 color, out vec3 orm, out
         }
     }
     normal = u_normalMaps > .5 ? normalize(normal) : n;
+    if (stone) {
+        normal = normal * frame;
+        stoneWeathering(point / u_boardScale.z, up, color, orm);
+    }
     return turf;
 }
 #endif
@@ -949,7 +1010,7 @@ void main() {
             // A narrow chipped face can share both its edges with much larger planes. Keep the
             // projection close to its own slope where interpolated normals would smear the grain.
             float alignment = dot(face, slopeNormal);
-            slopeNormal = normalize(mix(face, slopeNormal, smoothstep(-.38, .93, alignment)));
+            slopeNormal = normalize(mix(face, slopeNormal, smoothstep(-.20, 1.0, alignment)));
             side = 1.0;
         }
         shadowOffset = terrainShadowOffset(face);
@@ -969,7 +1030,7 @@ void main() {
                 N = concreteNormal(panel.tangent, slopeNormal, vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy)))));
             }
         } else {
-            turf = projectedGround(slopeNormal, wx, wy, base, orm, N, rain);
+            turf = projectedGround(slopeNormal, face, wx, wy, base, orm, N, rain);
             // Single projections carry linear pigment. Palettes use the same channels for material weights.
             if (!mixed && tint.g >= 0.0) { base.rgb *= tint.rgb; }
         }
@@ -1276,12 +1337,13 @@ void main() {
         float margin = .65 * waterLine;
         absorption = .65 * (1.0 - smoothstep(0.0, margin, bankProfile.x))
               * (1.0 - smoothstep(0.0, .20, damp));
-        if (texCoord.y < 0.0 && bankProfile.y > -1.5) {
-            // Water clings higher in recesses. Keep the sheen close to the water and a wider damp fringe above it.
-            float height = bankProfile.x + .23 * (base.a - .5);
-            absorption = max(absorption, .76 * (1.0 - smoothstep(.04, .36, height)));
-            film = max(film, .56 * (1.0 - smoothstep(.02, .21, height)));
-        }
+    }
+    if (projected && texCoord.y < 0.0 && bankProfile.y > -1.5) {
+        // Both sides of the clipped waterline store the height above the same local surface.
+        // Water clings higher in recesses, with a narrow glossy film inside the damp fringe.
+        float height = bankProfile.x + .29 * (base.a - .5);
+        absorption = max(absorption, .84 * (1.0 - smoothstep(.11, .51, height)));
+        film = max(film, .69 * (1.0 - smoothstep(.04, .27, height)));
     }
     if (u_wavePixels > 0.0 && bankProfile.y != 0.0 && bankProfile.y > -1.5 && !topOnly) {
         vec2 wetEdge = shoreWetting(world, face, bankProfile.xy, surfaceOwner, waterLine,

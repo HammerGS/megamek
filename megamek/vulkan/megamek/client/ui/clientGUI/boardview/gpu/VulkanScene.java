@@ -671,14 +671,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             cliffPoint(c, sc, palette);
             return;
         }
-        if (sa != null && sa.kind() == BoardRelief.Kind.ROCK && VulkanStone.arid(family)
-              && GpuTerrain.openWater(surface.tile) == null) {
-            var layer = surfaces.computeIfAbsent(VulkanStone.SANDSTONE, this::surface);
-            sandstone(a, na, sa, layer, family);
-            sandstone(b, nb, sb, layer, family);
-            sandstone(c, nc, sc, layer, family);
-            return;
-        }
         var layer = surfaces.computeIfAbsent(material.name(), this::surface);
         drawCrust |= family >= BoardSurfaceBlend.CRUST;
         point(a, na, layer, surface, material, sa);
@@ -731,7 +723,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         boolean wall = a.color.b > .375f;
         int base = palette.base();
         if (base == palette.first() && base == palette.second() && base == palette.third()) {
-            ground(at, VulkanGround.material(base, wall), a, b, c);
+            ground(at, VulkanGround.material(base, wall), a, b, c, null);
             return;
         }
         beginHex(at);
@@ -756,7 +748,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     @Override
-    public void ground(Coords at, VulkanGround.Layer material, VertexInfo a, VertexInfo b, VertexInfo c) {
+    public void ground(Coords at, VulkanGround.Layer material, VertexInfo a, VertexInfo b, VertexInfo c,
+          BoardSurface shore) {
         beginHex(at);
         if (!prepareFace(a.position, b.position, c.position)) { return; }
         int family = material.family();
@@ -780,9 +773,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
         var layer = surfaces.computeIfAbsent(material.name(), this::surface);
         drawCrust |= family >= BoardSurfaceBlend.CRUST;
-        groundPoint(a, layer, material);
-        groundPoint(b, layer, material);
-        groundPoint(c, layer, material);
+        groundPoint(a, layer, material, shore);
+        groundPoint(b, layer, material, shore);
+        groundPoint(c, layer, material, shore);
         if (separateTops && level(a) && level(b) && level(c)) { deferTop(); }
     }
 
@@ -855,7 +848,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         weld(v.position);
     }
 
-    private void groundPoint(VertexInfo v, Surface layer, VulkanGround.Layer material) {
+    private void groundPoint(VertexInfo v, Surface layer, VulkanGround.Layer material, BoardSurface shore) {
         if (v.color.b < 0) {
             position(v.position, v.normal, layer.scale(), 1);
             // A negative green channel carries the drop in metres from the walking surface.
@@ -870,11 +863,19 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             slabPoint(v.position, v.normal, layer, groundLight(v), v.uv.x, v.uv.y < 0 ? -1 - v.uv.y : v.uv.y, projection);
         } else {
             // Clipping into a water sheet moves the rock's tint from alpha to the spare UV.
-            float tint = v.color.b >= .875f ? (v.color.b < .999f ? v.uv.y : v.color.a) : -1;
+            float tint = material.stone() ? (v.color.b < .999f ? v.uv.y : v.color.a) : -1;
             terrainPoint(v.position, v.normal, layer, material.family(), groundLight(v), tint);
         }
-        if (planting.needsProfile()) { profile(v, -1, terrainSlot(layer)); }
-        else { single(layer); }
+        if (!planting.needsProfile()) {
+            single(layer);
+        } else if (shore != null && v.color.b >= .999f) {
+            // Dry rocks have no terrain rim. Use that distance for the height above the local
+            // waterline without assigning them an underwater tint or a water column.
+            float height = (v.position.z - shore.bankWaterHeight(v.position)) / metres;
+            vertices.add(-1, height, groundTag(99, 0), -1 - terrainSlot(layer));
+        } else {
+            profile(v, -1, terrainSlot(layer));
+        }
         weld(v.position);
     }
 
@@ -968,10 +969,18 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     private void terrainPoint(Vector3 p, Vector3 n, Surface layer, int family, float occlusion, float rockTint) {
         // Both sides of a clipped waterline must use the same bedding and mineral tint.
-        if (rockTint >= 0) {
-            float pigment = .65f + .45f * rockTint;
-            float warmth = .08f * (2 * rockTint - 1);
-            position(p, n, layer.scale() * (2 + 1.4f * rockTint), -occlusion);
+        if (rockTint >= 0 && VulkanStone.arid(family)) {
+            // Dust settles on the upper faces of a sandstone fragment.
+            float dust = Math.max(0, n == null ? face.z : n.z);
+            float pigment = (.57f + .51f * rockTint) * (.79f + .32f * dust);
+            position(p, n, layer.scale() * (.72f + .65f * rockTint), -occlusion);
+            vertices.add(pigment, pigment * (.92f + .08f * dust), pigment * (.86f + .14f * dust), family);
+        } else if (rockTint >= 0) {
+            boolean granite = layer.material().id().equals(GpuScatter.GRANITE);
+            float pigment = granite ? .52f + .59f * rockTint : .65f + .45f * rockTint;
+            float warmth = .08f * (2 * rockTint - 1) - (granite ? .065f : 0);
+            float grain = granite ? 3.4f + 1.8f * rockTint : 2 + 1.4f * rockTint;
+            position(p, n, layer.scale() * grain, -occlusion);
             vertices.add(pigment * (1 + warmth), pigment, pigment * (1 - warmth), family);
         } else {
             position(p, n, layer.scale(), occlusion);
@@ -986,16 +995,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         position(p, n, layer.scale(), occlusion);
         if (!Float.isFinite(projection)) { projection = (float) Math.atan2(face.y, face.x); }
         vertices.add(-1 - Math.max(0, height), depth, projection, VulkanGround.CONCRETE_WALL.family());
-    }
-
-    private void sandstone(Vector3 p, Vector3 n, BoardRelief.Shade shade, Surface layer, int family) {
-        // Light dust settles on the upper faces of a fragment. Vary its mineral grain at stone scale.
-        float dust = Math.max(0, n == null ? face.z : n.z);
-        float pigment = (.57f + .51f * shade.tint()) * (.79f + .32f * dust);
-        position(p, n, layer.scale() * (.72f + .65f * shade.tint()), -shade.occlusion());
-        vertices.add(pigment, pigment * (.92f + .08f * dust), pigment * (.86f + .14f * dust), family);
-        single(layer);
-        weld(p);
     }
 
     private void point(Vector3 p, Vector3 n, Surface layer, BoardSurface surface, VulkanGround.Layer material,
@@ -1189,7 +1188,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (capture != null) { capture.stones.add(new CachedStone(at, family, pose)); }
         var output = stones.computeIfAbsent(VulkanStone.key(family, pose), key -> {
             var records = new FloatArray();
-            var material = sharedMaterial(key.material());
+            var material = sharedMaterial(VulkanStone.material(key.family()));
             placements.add(new Group(key.model(material, assets, 0), Map.of(VulkanLod.FINE_STONES, records)));
             placements.add(new Group(key.model(material, assets, 1), Map.of(VulkanLod.STONES, records)));
             return records;

@@ -79,6 +79,29 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
         return new BoardScene(0, 15, 9, tiles, List.of(), List.of(), -1, "", List.of());
     }
 
+    /** Check both sides of the waterline, including the exposed strip that darkens near the river. */
+    private static void checkRockShore(BoardScene scene, VulkanScene.Revision revision) {
+        float water = BoardGeometry.waterZ(scene.tile(new Coords(6, 4)));
+        float metre = BoardRelief.metres(1);
+        boolean emerged = false, submerged = false;
+        var vertices = revision.batch().vertices();
+        for (int i = 0; i < vertices.length; i += 16) {
+            // Negative AO and a profiled single material distinguish the rock from the riverbed and props.
+            if (vertices[i + 7] >= 0 || vertices[i + 12] != -1 || vertices[i + 15] >= 0) { continue; }
+            float above = (vertices[i + 2] - water) / metre;
+            // A thin remnant along a clip plane can straddle the water. Its height must still
+            // interpolate continuously, independently of which material tag the triangle carries.
+            boolean dry = vertices[i + 14] <= -3;
+            if (Math.abs(vertices[i + 13] - above) > .001f || (!dry && above > .001f)) {
+                throw new AssertionError("Rock height " + above + " m, profile " + vertices[i + 13]
+                      + " m, dry " + dry);
+            }
+            emerged |= dry && above > .001f;
+            submerged |= !dry && above < -.001f;
+        }
+        if (!emerged || !submerged) { throw new AssertionError("Missing exposed or submerged channel rock"); }
+    }
+
     private static void verify(String device, Site site) throws IOException {
         var scene = site == Site.CHANNEL ? channel() : waterfall(site == Site.LAKE);
         var camera = new BoardCamera();
@@ -87,7 +110,11 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
         camera.setIsometric(false);
         camera.fit(scene);
         VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, camera,
-              ignored -> new VulkanScene.Load(scene, camera, BoardAtmosphere.DEFAULTS).build(),
+              ignored -> {
+                  var revision = new VulkanScene.Load(scene, camera, BoardAtmosphere.DEFAULTS).build();
+                  if (site == Site.CHANNEL) { checkRockShore(scene, revision); }
+                  return revision;
+              },
               true, false, null, view -> {
                   try (var readback = new VulkanBuffer(view.gpu(), view.target().readbackBytes(),
                         VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
