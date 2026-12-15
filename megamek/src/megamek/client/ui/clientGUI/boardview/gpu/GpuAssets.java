@@ -1385,6 +1385,14 @@ final class GpuAssets implements Disposable {
         return model;
     }
 
+    /** A shared through-tunnel mesh per grade, length and width, using the same materials as a closed portal. */
+    List<Model> tunnel(BoardTunnel tunnel) {
+        String asset = tunnel.asset();
+        var bore = tunnel.bore();
+        if (!bore.open()) { return levels(asset); }
+        return List.of(fileModel(asset + "#" + bore, asset, () -> createModel(bore.model(root, asset))));
+    }
+
     /** The model file {@code model}'s mesh came from; null for a generated model. */
     File modelFile(Model model) { return modelFiles.get(model); }
 

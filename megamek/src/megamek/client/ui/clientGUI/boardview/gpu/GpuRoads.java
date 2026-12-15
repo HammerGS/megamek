@@ -592,18 +592,20 @@ final class GpuRoads {
     /** A cast base's lift: over the loose verge, under the carriageway's own paint. */
     private static final float CAST_LIFT = .03f;
 
-    /** A road carried on through a ground portal to the end of its tunnel. */
+    /** A road carried on through the portal as far as its lining. */
     static BoardRoad through(BoardRoad road, BoardTunnel tunnel) {
         List<Float> lengths = new ArrayList<>(List.of(0f, 0f, 0f, 0f, 0f, 0f));
-        lengths.set(tunnel.direction(), BoardTunnel.DEPTH - BoardTunnel.SETBACK);
-        return road.extended(lengths, 1 << tunnel.direction());
+        lengths.set(tunnel.direction(), tunnel.bore().depth() - BoardTunnel.SETBACK);
+        // Opposing coats meet here. A terminal would paint a stop line across the middle of the tunnel.
+        return road.extended(lengths, tunnel.bore().open() ? 0 : 1 << tunnel.direction());
     }
 
     /**
-     * The paint a road {@link #through} a ground portal carries on past its hex's edge: its verges and markings, on the
+     * The paint a road {@link #through} a portal carries on past its hex's edge: its verges and markings, on the
      * tunnel's floor, which carries the road's own surface.
      */
-    static List<Patch> tunnelPatches(BoardScene.Tile tile, BoardRoad road, BoardTunnel tunnel, TerrainLod lod) {
+    static List<Patch> tunnelPatches(BoardScene.Tile tile, BoardRoad road, BoardTunnel tunnel,
+          BoardBridge.Deck deck, TerrainLod lod) {
         float scale = BoardGeometry.hexScale(), cx = BoardGeometry.centerX(tile.coords()), cy = BoardGeometry.centerY(tile.coords());
         Path2D.Float outline = new Path2D.Float();
         for (Vector3 corner : tunnelFloor(tunnel)) {
@@ -612,9 +614,9 @@ final class GpuRoads {
         }
         outline.closePath();
         Area floor = new Area(outline);
-        String surface = slabs(tile, false) ? SLABS : texture(tile.road());
+        String surface = slabs(tile, tunnel.bridge()) ? SLABS : texture(tunnel.kind());
         List<Patch> result = new ArrayList<>();
-        for (var patch : patches(tile, road, lod)) {
+        for (var patch : deck == null ? patches(tile, road, lod) : deckPatches(tile, deck, road, lod)) {
             if (patch.texture().equals(surface)) { continue; }
             Area shape = new Area(patch.shape());
             shape.intersect(floor);
@@ -625,7 +627,7 @@ final class GpuRoads {
         return result;
     }
 
-    /** The floor a tunnel's paint lies on, flat at the portal's base: the opening's width, from the hex's edge in. */
+    /** The floor a tunnel's paint lies on, following the lining's grade and width from the hex edge inward. */
     static List<BoardTacticalGeometry.Triangle> tunnelFloor(BoardTunnel tunnel, Patch patch) {
         var corners = tunnelFloor(tunnel);
         float lift = patch.lift() * BoardGeometry.hexScale();
@@ -638,14 +640,18 @@ final class GpuRoads {
         float scale = BoardGeometry.hexScale(), half = BoardTunnel.HALF_WIDTH * tunnel.widthScale() * scale;
         Vector3 along = tunnel.along(), across = new Vector3(along.y, -along.x, 0);
         List<Vector3> corners = new ArrayList<>();
-        for (float[] c : new float[][] { { -1, BoardTunnel.SETBACK }, { 1, BoardTunnel.SETBACK },
-              { 1, BoardTunnel.DEPTH }, { -1, BoardTunnel.DEPTH } }) {
-            corners.add(new Vector3(tunnel.origin()).mulAdd(across, c[0] * half).mulAdd(along, c[1] * scale));
+        var bore = tunnel.bore();
+        for (int i = 0; i < 4; i++) {
+            boolean end = i >= 2;
+            float side = i == 0 || i == 3 ? -half : half;
+            corners.add(new Vector3(tunnel.origin()).mulAdd(across, side * (end ? bore.endWidth() : 1))
+                  .mulAdd(along, (end ? bore.depth() : BoardTunnel.SETBACK) * scale)
+                  .add(0, 0, end ? bore.rise() * scale : 0));
         }
         return corners;
     }
 
-    /** A tunnel's paint mask, darkening into it as its floor does (BoardTunnel#light). */
+    /** A tunnel's paint mask, darkening into it as its floor does (BoardTunnel.Bore#light). */
     static MaskData tunnelMask(BoardScene.Tile tile, BoardRoad road, Patch patch, BoardTunnel tunnel) {
         float scale = BoardGeometry.hexScale(), cx = BoardGeometry.centerX(tile.coords()), cy = BoardGeometry.centerY(tile.coords());
         return mask(patch, () -> {
@@ -653,10 +659,10 @@ final class GpuRoads {
             return (x, y, scratch) -> {
                 Color tint = color(road, patch, x, y, scratch, sampler);
                 // The shader reads a mask's tint as sRGB.
-                float access = BoardTunnel.light(tunnel.depth(cx + x * scale, cy + y * scale));
+                float access = tunnel.bore().light(tunnel.depth(cx + x * scale, cy + y * scale));
                 float light = (float) Math.pow(access, 1 / 2.2);
                 // Even black paint reflects the sky. Fade the whole coat into the dark floor before the back wall.
-                float opacity = tint.a * BoardRelief.smooth((access - .05f) / .35f);
+                float opacity = tunnel.bore().open() ? tint.a : tint.a * BoardRelief.smooth((access - .05f) / .35f);
                 return tint.set(tint.r * light, tint.g * light, tint.b * light, opacity);
             };
         }, 4);

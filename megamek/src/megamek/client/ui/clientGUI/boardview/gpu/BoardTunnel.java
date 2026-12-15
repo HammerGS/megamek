@@ -1,7 +1,10 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.io.File;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
 import java.util.List;
 
 import com.badlogic.gdx.math.Matrix4;
@@ -11,7 +14,7 @@ import megamek.common.board.RailRoute;
 
 /** Cosmetic portals at authored road exits blocked by a tall wall. Never adds a game connection. */
 record BoardTunnel(Coords road, int direction, Vector3 origin, Vector3 along, BoardRoad.Kind kind, boolean bridge,
-      float widthScale) {
+      float widthScale, Bore bore) {
     static final String ASSET = "scenery/road/road-tunnel";
     static final String BRIDGE_ASSET = "scenery/road/road-tunnel-bridge";
     // Asset contract: mm-data tools/board-models/road-tunnel.md. +Y points into the cliff, Z is up.
@@ -33,6 +36,12 @@ record BoardTunnel(Coords road, int direction, Vector3 origin, Vector3 along, Bo
     static final float WING_EASE = 6, WING_BURY = 3;
 
     static List<BoardTunnel> entrances(BoardScene scene, BoardScene.Tile tile) {
+        var result = mouths(scene, tile);
+        for (int i = 0; i < result.size(); i++) { result.set(i, result.get(i).connect(scene)); }
+        return List.copyOf(result);
+    }
+
+    private static List<BoardTunnel> mouths(BoardScene scene, BoardScene.Tile tile) {
         List<BoardTunnel> result = new ArrayList<>();
         if (BoardRoad.rendered(tile)) {
             entrances(scene, tile, tile.roadExits(), BoardRoadGrade.ground(tile), tile.road(), false, result);
@@ -42,7 +51,7 @@ record BoardTunnel(Coords road, int direction, Vector3 origin, Vector3 along, Bo
         if (feature != null && tile.deckRoad() != BoardRoad.Kind.NONE) {
             entrances(scene, tile, tile.deckRoadExits(), tile.elevation() + feature.elevation(), tile.deckRoad(), true, result);
         }
-        return List.copyOf(result);
+        return result;
     }
 
     private static void entrances(BoardScene scene, BoardScene.Tile tile, int exits, float elevation,
@@ -64,7 +73,7 @@ record BoardTunnel(Coords road, int direction, Vector3 origin, Vector3 along, Bo
                   .filter(route -> RailRoute.kind(route) == RailRoute.Kind.RAIL && RailRoute.onDeck(route))
                   .mapToInt(route -> route.connections()).reduce(0, (a, b) -> a | b) : tile.railExits();
             float half = (rails & 1 << d) != 0 ? BoardRoad.CORRIDOR_HALF : kind.halfWidth;
-            result.add(new BoardTunnel(tile.coords(), d, origin, along, kind, bridge, half / ASSET_ROAD_HALF));
+            result.add(new BoardTunnel(tile.coords(), d, origin, along, kind, bridge, half / ASSET_ROAD_HALF, Bore.CLOSED));
         }
     }
 
@@ -73,12 +82,128 @@ record BoardTunnel(Coords road, int direction, Vector3 origin, Vector3 along, Bo
 
     String asset() { return bridge ? BRIDGE_ASSET : ASSET; }
 
-    /**
-     * The light in a tunnel at a depth in from its opening, in tile pixels: full at the hex's edge, falling off to black at
-     * its end. The GLBs' floor and lining colours follow it.
-     */
-    static float light(float depth) {
-        return (float) Math.pow(Math.clamp(1 - (depth - SETBACK) / (DEPTH - SETBACK), 0, 1), 2.2);
+    /** The closest facing road across one or two intervening hexes. A deck and ground may share an edge. */
+    private BoardTunnel opposite(BoardScene scene) {
+        int reverse = (direction + 3) % 6;
+        for (int distance = 2; distance <= 3; distance++) {
+            var tile = scene.tile(road.translated(direction, distance));
+            if (tile == null) { break; }
+            if (((tile.roadExits() | tile.deckRoadExits()) & (1 << reverse)) != 0) {
+                BoardTunnel best = null;
+                for (var candidate : mouths(scene, tile)) {
+                    if (candidate.direction != reverse) { continue; }
+                    if (best == null || Math.abs(candidate.origin.z - origin.z) < Math.abs(best.origin.z - origin.z)) {
+                        best = candidate;
+                    }
+                }
+                if (best != null) { return best; }
+            }
+            if (tile.liquid().present()) { break; }
+        }
+        return null;
+    }
+
+    private BoardTunnel connect(BoardScene scene) {
+        var other = opposite(scene);
+        // A lower road and a bridge can both face the same mouth. Only join a reciprocal pair.
+        if (other == null || !equals(other.opposite(scene))) { return this; }
+        float scale = BoardGeometry.hexScale();
+        // Use the lattice spacing, independent of world-coordinate rounding, so equivalent portals share a mesh.
+        int span = road.distance(other.road) - 1;
+        float spacing = direction % 3 == 0 ? BoardGeometry.height()
+              : (float) Math.hypot(BoardGeometry.width() * .75f, BoardGeometry.height() * .5f);
+        float rise = (other.origin.z - origin.z) / scale;
+        if (span == 2) {
+            // The roof must fit under both high hexes at the hidden seam, even when the exits differ in level.
+            float cover = Math.min(scene.tile(road.translated(direction)).elevation(),
+                  scene.tile(other.road.translated(other.direction)).elevation()) * BoardGeometry.level();
+            if (cover < (origin.z + other.origin.z) * .5f + (SPRING + ARCH_RISE) * scale) { return this; }
+        }
+        var half = new Bore(SETBACK + spacing * span / (2 * scale), rise * .5f,
+              (widthScale + other.widthScale) * .5f / widthScale, HALF_WIDTH * widthScale > BoardGeometry.TILE_WIDTH / 4);
+        return new BoardTunnel(road, direction, origin, along, kind, bridge, widthScale, half);
+    }
+
+    /** Each approach owns half of a through tunnel, in local model units. Its headwall and wings stay put. */
+    record Bore(float depth, float rise, float endWidth, boolean wide) {
+        static final Bore CLOSED = new Bore(DEPTH, 0, 1, false);
+
+        boolean open() { return depth > DEPTH; }
+
+        /** Light from the two mouths meets at the midpoint. An isolated portal still fades to complete black. */
+        float light(float distance) {
+            float t = Math.clamp((distance - SETBACK) / (depth - SETBACK), 0, 1);
+            float ambient = open() ? .24f * DEPTH / depth : 0;
+            return ambient + (1 - ambient) * (float) Math.pow(1 - t, 2.2);
+        }
+
+        RigidGlb.Data model(File root, String asset) {
+            // Only the near mesh contains the road floor. Keep the complete shell at every distance.
+            var model = (RigidGlb.Data) RigidGlb.loadLods(RigidGlb.source(root, asset), root.toPath()).getFirst();
+            for (var mesh : model.meshes) {
+                var vertices = mesh.vertices;
+                var fitted = new BitSet();
+                for (var part : mesh.parts) {
+                    boolean lining = part.id.equals("tunnel-lining");
+                    if (lining && open()) { part.indices = withoutEndWall(vertices, part.indices); }
+                    boolean floor = part.id.equals("tunnel-floor");
+                    if (!lining && !floor) { continue; }
+                    for (short index : part.indices) {
+                        int vertex = Short.toUnsignedInt(index);
+                        if (fitted.get(vertex)) { continue; }
+                        fitted.set(vertex);
+                        int i = vertex * RigidGlb.STRIDE;
+                        // The shoulder starts .02 below the approach. Continue an uphill grade under the apron
+                        // at the first pier too, or its lower edge rises above the shoulder before the road does.
+                        if (vertices[i + 2] == 0 && Math.abs(vertices[i + 3]) > .99f) {
+                            float drop = Math.max(0, SETBACK - vertices[i + 1]) * Math.max(0, rise) / (depth - SETBACK);
+                            vertices[i + 2] = -.08f - drop;
+                        }
+                        if (open()) { extend(vertices, i, floor); }
+                    }
+                }
+            }
+            return model;
+        }
+
+        private static short[] withoutEndWall(float[] vertices, short[] indices) {
+            int count = 0;
+            for (int i = 0; i < indices.length; i += 3) {
+                if (vertices[Short.toUnsignedInt(indices[i]) * RigidGlb.STRIDE + 1] == DEPTH
+                      && vertices[Short.toUnsignedInt(indices[i + 1]) * RigidGlb.STRIDE + 1] == DEPTH
+                      && vertices[Short.toUnsignedInt(indices[i + 2]) * RigidGlb.STRIDE + 1] == DEPTH) { continue; }
+                System.arraycopy(indices, i, indices, count, 3);
+                count += 3;
+            }
+            return Arrays.copyOf(indices, count);
+        }
+
+        private void extend(float[] v, int i, boolean floor) {
+            float y = v[i + 1];
+            if (y <= SETBACK) {
+                // A rail corridor overhangs the hex corners. Bring the floor and shoulders under the approach.
+                if (wide && v[i + 5] > .99f) {
+                    v[i + 1] = -1.25f;
+                    v[i + 2] = -.065f;
+                } else if (endWidth > 1 && v[i + 5] > .99f && Math.abs(v[i]) == HALF_WIDTH) {
+                    v[i] *= 1 + (endWidth - 1) * SETBACK / (depth - SETBACK);
+                }
+                return;
+            }
+            float t = (y - SETBACK) / (DEPTH - SETBACK);
+            float width = 1 + (endWidth - 1) * t;
+            float shift = v[i] * (endWidth - 1);
+            // The lining wraps around the arch, with one repeat every 24 model units along the wall.
+            if (!floor && v[i + 5] < .5f) { v[i + 10] += (depth - DEPTH) * t / 24; }
+            v[i] *= width;
+            v[i + 1] = SETBACK + (depth - SETBACK) * t;
+            v[i + 2] += rise * t;
+            // Inverse transpose of the local taper, grade and longitudinal stretch.
+            v[i + 3] /= width;
+            v[i + 4] = (v[i + 4] * (DEPTH - SETBACK) - shift * v[i + 3] - rise * v[i + 5]) / (depth - SETBACK);
+            float shade = light(v[i + 1]) * (floor ? 1 : .39f);
+            v[i + 6] = v[i + 7] = v[i + 8] = shade;
+        }
     }
 
     /** How far a world point lies in from the opening, in tile pixels. */

@@ -31,7 +31,8 @@ final class BoardCamera {
     private static final float MAX_ZOOM = 20f;
     static final float ENTRANCE_SECONDS = 1.2f;
     private static final float ENTRANCE_ZOOM = 1.35f;
-    static final float MAX_TILT = 80;
+    // Four degrees above the horizon leaves a sightline through two hexes of tunnel without going horizontal.
+    static final float MAX_TILT = 86;
     static final float DEFAULT_FIELD_OF_VIEW = 45;
     static final float MIN_FIELD_OF_VIEW = 1;
     static final float MAX_FIELD_OF_VIEW = 100;

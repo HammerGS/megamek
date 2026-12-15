@@ -88,7 +88,7 @@ final class VulkanProps {
     }
 
     private record Pending(Coords at, BoardScene.Feature feature) { }
-    private record Portal(String asset, String road) { }
+    private record Portal(String asset, String road, BoardTunnel.Bore bore) { }
     private final Map<Portal, RigidGlb.Data> portals = new HashMap<>();
     private record Asset(String path, BoardDecoration.Colours colours, String label, int parts) { }
     private final Map<Asset, List<ModelData>> objects = new HashMap<>();
@@ -360,19 +360,7 @@ final class VulkanProps {
 
     /** Route ghosts only need the geometry. The installed floor uses the approach road's world-space material. */
     private RigidGlb.Data portal(Portal key, GpuAssets assets) {
-        // Only the near asset includes a floor. Keep this small closed shell at every zoom, as in GpuTerrain.
-        var model = (RigidGlb.Data) RigidGlb.loadLods(RigidGlb.source(root, key.asset()), root.toPath()).getFirst();
-        // The shoulder dips .02 under the approach and has different seams from the lining. Extend the vertical
-        // piers through it so grazing views cannot pick up the sky between the two meshes.
-        for (var mesh : model.meshes) {
-            var vertices = mesh.vertices;
-            for (int i = 0; i < vertices.length; i += RigidGlb.STRIDE) {
-                if (Math.abs(vertices[i]) == BoardTunnel.HALF_WIDTH && vertices[i + 2] == 0
-                      && Math.abs(vertices[i + 3]) > .99f) {
-                    vertices[i + 2] = -.04f;
-                }
-            }
-        }
+        var model = key.bore().model(root, key.asset());
         if (assets != null) {
             for (int i = 0; i < model.materials.size; i++) {
                 if ("tunnel-floor".equals(model.materials.get(i).id)) {
@@ -399,7 +387,7 @@ final class VulkanProps {
             // Match the wall cut exactly, including raised bridge decks and widened road/rail corridors.
             if (tile.roadExits() != 0 || tile.deckRoadExits() != 0) {
                 for (var tunnel : BoardTunnel.entrances(scene, tile)) {
-                    var key = new Portal(tunnel.asset(), GpuRoads.texture(tunnel.kind()));
+                    var key = new Portal(tunnel.asset(), GpuRoads.texture(tunnel.kind()), tunnel.bore());
                     var model = portals.computeIfAbsent(key, k -> portal(k, assets));
                     sink.add(owner, model, tunnel.transform(), false, 0);
                 }

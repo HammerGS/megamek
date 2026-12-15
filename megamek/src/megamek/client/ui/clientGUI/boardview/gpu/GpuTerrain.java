@@ -5030,6 +5030,7 @@ final class GpuTerrain implements Disposable {
                 patches.add(new RoadPatch(mineralGround.patch(), masks.share(mineralGround.mask()),
                       mineralGround.triangles(), false, tile));
             }
+            BoardRoad groundRoad = null;
             for (BoardRoad shared : surface == null ? List.<BoardRoad>of() : painting(scene, surface.tile, columns)) {
                 // The far level paints a road on its own hex only: what spills past the hex's edge is under a pixel.
                 if (lod == TerrainLod.FAR && !shared.coords().equals(tile.coords())) { continue; }
@@ -5049,15 +5050,7 @@ final class GpuTerrain implements Disposable {
                         patches.add(new RoadPatch(patch, masks.share(mask), triangles, false, source));
                     }
                 }
-                // A road into a portal carries its verges and markings on along the tunnel's floor.
-                for (var tunnel : columns || source != tile ? List.<BoardTunnel>of() : BoardTunnel.entrances(scene, tile)) {
-                    if (tunnel.bridge()) { continue; }
-                    BoardRoad through = GpuRoads.through(shared, tunnel);
-                    for (var patch : GpuRoads.tunnelPatches(tile, through, tunnel, lod)) {
-                        patches.add(new RoadPatch(patch, masks.share(GpuRoads.tunnelMask(tile, through, patch, tunnel)),
-                              GpuRoads.tunnelFloor(tunnel, patch), true, tile));
-                    }
-                }
+                if (source == tile) { groundRoad = shared; }
             }
             for (var feature : tile.features()) {
                 if (!feature.asset().equals("bridge")) { continue; }
@@ -5095,6 +5088,20 @@ final class GpuTerrain implements Disposable {
                     if (patch.shape().isEmpty()) { continue; }
                     patches.add(new RoadPatch(patch, masks.share(GpuRoads.mask(road, patch)),
                           GpuRoads.deck(tile, feature, patch, painted, surfaces, shape), true, tile));
+                }
+            }
+            // Continue each approach's own paint to the midpoint, including through tunnels on bridge decks.
+            if (!columns && (groundRoad != null || tile.deckRoadExits() != 0)) {
+                for (var tunnel : BoardTunnel.entrances(scene, tile)) {
+                    var deck = tunnel.bridge() ? bridges.get(tile.coords()) : null;
+                    if (tunnel.bridge() && (deck == null || !tunnel.bore().open())) { continue; }
+                    var approach = deck == null ? groundRoad : deck.road(tile.coords());
+                    if (approach == null) { continue; }
+                    BoardRoad through = GpuRoads.through(approach, tunnel);
+                    for (var patch : GpuRoads.tunnelPatches(tile, through, tunnel, deck, lod)) {
+                        patches.add(new RoadPatch(patch, masks.share(GpuRoads.tunnelMask(tile, through, patch, tunnel)),
+                              GpuRoads.tunnelFloor(tunnel, patch), true, tile));
+                    }
                 }
             }
             if (!patches.isEmpty()) { roads.put(tile.coords(), patches); }
@@ -5513,7 +5520,7 @@ final class GpuTerrain implements Disposable {
     /** Portals belong to their road in every graphics mode. */
     private void collectTunnels(ChunkBuild build, BoardScene.Tile tile) {
         for (var tunnel : BoardTunnel.entrances(build.scene, tile)) {
-            List<Model> levels = assets.levels(tunnel.asset());
+            List<Model> levels = assets.tunnel(tunnel);
             ModelInstance instance = new ModelInstance(levels.getFirst());
             // The road continues inside with the same world UVs, normal/surface maps and weather response as its approach.
             Material tunnelFloor = instance.getMaterial("tunnel-floor");

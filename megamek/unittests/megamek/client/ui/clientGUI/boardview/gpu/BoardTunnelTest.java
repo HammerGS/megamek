@@ -172,6 +172,64 @@ class BoardTunnelTest {
               t.text(), t.liquid(), t.tileset(), t.road()), BoardRoad.Kind.GRAVEL, exits);
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = { 0, 1, 2, 3, 4, 5 })
+    void facingPortalsMeetUnderOneOrTwoHexesWithoutChangingRoadExits(int direction) {
+        var near = BoardScenes.CENTER;
+        int reverse = (direction + 3) % 6;
+        for (int distance : new int[] { 2, 3 }) {
+            var far = near.translated(direction, distance);
+            var scene = BoardScenes.scene(c -> {
+                int exit = c.equals(near) ? 1 << direction : c.equals(far) ? 1 << reverse : 0;
+                return BoardScenes.tile(c, exit == 0 ? BoardRoad.Kind.NONE : BoardRoad.Kind.PAVED, exit,
+                      exit == 0 ? 5 : c.equals(near) ? 0 : 1, BoardScene.Surface.ROCK);
+            });
+            var a = BoardTunnel.entrances(scene, scene.tile(near)).getFirst();
+            var b = BoardTunnel.entrances(scene, scene.tile(far)).getFirst();
+            assertTrue(a.bore().open() && b.bore().open());
+            for (float x : new float[] { -BoardTunnel.HALF_WIDTH, 0, BoardTunnel.HALF_WIDTH }) {
+                var left = new Vector3(x * a.bore().endWidth(), a.bore().depth(), a.bore().rise()).mul(a.transform());
+                var right = new Vector3(-x * b.bore().endWidth(), b.bore().depth(), b.bore().rise()).mul(b.transform());
+                assertTrue(left.epsilonEquals(right, .002f), "A seam would show daylight between the halves");
+            }
+            assertEquals(0, scene.tile(near.translated(direction)).roadExits());
+            assertEquals(1 << direction, scene.tile(near).roadExits());
+        }
+    }
+
+    @Test
+    void anUnrelatedExitOrThreeInterveningHexesLeaveTheBackWallInPlace() {
+        var near = BoardScenes.CENTER;
+        for (int distance : new int[] { 2, 4 }) {
+            var far = near.translated(0, distance);
+            var scene = BoardScenes.scene(c -> {
+                int exit = c.equals(near) ? 1 : c.equals(far) ? distance == 2 ? 4 : 8 : 0;
+                return BoardScenes.tile(c, exit == 0 ? BoardRoad.Kind.NONE : BoardRoad.Kind.PAVED, exit,
+                      exit == 0 ? 5 : 0, BoardScene.Surface.ROCK);
+            });
+            var entrance = BoardTunnel.entrances(scene, scene.tile(near)).getFirst();
+            assertFalse(entrance.bore().open());
+            assertEquals(0, entrance.bore().light(BoardTunnel.DEPTH));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { BoardTunnel.ASSET, BoardTunnel.BRIDGE_ASSET })
+    void onlyPairedMeshesHaveAClearSightlinePastTheOriginalBackWall(String asset) {
+        File root = new File(Configuration.dataDir(), "models/board");
+        for (var bore : List.of(BoardTunnel.Bore.CLOSED, new BoardTunnel.Bore(75, 0, 1, false))) {
+            var model = bore.model(root, asset);
+            var sight = new Ray(new Vector3(2, -1, 5), Vector3.Y);
+            boolean blocked = false;
+            for (var mesh : model.meshes) {
+                for (var part : mesh.parts) {
+                    blocked |= Intersector.intersectRayTriangles(sight, mesh.vertices, part.indices, RigidGlb.STRIDE, null);
+                }
+            }
+            assertEquals(!bore.open(), blocked);
+        }
+    }
+
     @Test
     void minesBouldersLeaveBothTunnelMouthsAndTheirApproachesClear() throws Exception {
         var scene = BoardScenes.minesScene();
