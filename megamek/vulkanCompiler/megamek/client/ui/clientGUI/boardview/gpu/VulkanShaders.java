@@ -209,6 +209,7 @@ public final class VulkanShaders {
                       #define WATER_LEVEL u_boardScale.y
                       """ + read("liquid-flow.glsl") + "\n"
                       + WAVE_PATCHES + read("water-column.glsl") + "\n"
+                      + read("water-optics.glsl") + "\n" + read("coast-field.glsl") + "\n"
                       + read("water-wave.glsl").replace("// WATER_CURRENT", read("water-current.glsl"))
                       + "\n" + read("water-river.glsl");
             } else {

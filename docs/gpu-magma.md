@@ -45,6 +45,10 @@ Falling sheets use the curved path of the waterfall mesh.
 OpenGL and Vulkan both call `magmaFlowSurface`. Water and lava share the
 [steady pressure calculation](gpu-water.md), bank geometry and slope field.
 The board builds separate textures to keep neighbouring liquids independent.
+Vulkan carries a short [surface history](gpu-water.md#streams-falls-and-board-edges)
+through the molten current. Slowing, compressed reaches accumulate cooler crust.
+Stretching opens bright fissures and resets the cooling age of exposed melt.
+These thermal changes affect the skin of the moving lava and leave its speed alone.
 Lava packs the two current components into the same signed bytes as water
 with a smaller range of ±1/16 hex per second. The speed limit applies to
 the whole vector before packing so fast currents keep their direction.

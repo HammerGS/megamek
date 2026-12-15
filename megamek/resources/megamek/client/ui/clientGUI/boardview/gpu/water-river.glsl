@@ -16,6 +16,40 @@ float riverShore(vec2 at) {
 #endif
 }
 
+// A crest slows over the shelf, spills and drains. Return both the broken foam and
+// the receding edge so the two travel with the same incoming wave.
+vec2 coastBreakers(vec2 position, vec2 seaward, float shore, float exposure, float residual,
+      float pixel, inout vec2 slope, inout vec2 broadSlope) {
+    float dist = max(0.0, shore * HEX_METRES);
+    vec2 timing = coastTiming(position - seaward * min(shore, .12));
+    float arriving = max(dot(u_waterWind.xy, -seaward), 0.0);
+    float shallows = (1.0 - smoothstep(2.0, 8.2, dist)) * exposure;
+    float strength = (.23 + .17 * residual + .60 * u_waterWind.z * mix(.15, 1.0, arriving))
+          * (.56 + .64 * timing.y);
+    // The local derivative of this phase is the inverse crest speed, in radians per metre.
+    float march = timing.x + dist * (1.24 - .050 * dist);
+    float age = coastAge(march);
+    float advance = clamp(age, -.85, 2.8) * .8 / (1.24 - .10 * dist);
+    vec3 frothing = coastFoam(position + seaward * (advance / HEX_METRES), pixel * HEX_METRES);
+    float rough = frothing.x - .5;
+    float front = age + .56 * rough + .19 * (frothing.y - .5);
+    float spill = smoothstep(.32, .87, timing.y + .23 * arriving + .74 * rough);
+    // Sharp plunging lip, then torn sheets of aerated water and finally scattered bubbles.
+    float lip = smoothstep(-.24, .01, front) * (1.0 - smoothstep(.05, .45, front));
+    float tail = smoothstep(.0, .3, front) * (1.0 - smoothstep(.32, 2.35, front));
+    float bubbles = smoothstep(.47, .87, frothing.y + frothing.z * .48 + rough * .64 - .16 * front);
+    float zone = 1.0 - smoothstep(1.3, 3.2 + 1.8 * timing.y, dist);
+    float breaker = exposure * zone * spill * (.48 + .59 * strength)
+          * (lip * (.53 + .45 * frothing.y) + tail * bubbles);
+    float crest = cos(march);
+    vec2 wave = -seaward * (strength * sin(march) * (.22 + .14 * crest));
+    float shoal = smoothstep(0.0, .5, dist) * shallows;
+    slope = slope * (1.0 - .61 * shallows) + wave * shoal;
+    broadSlope = broadSlope * (1.0 - .61 * shallows) + wave * shoal;
+    float retreat = shallows * (.45 - coastSurge(timing.x)) * .022;
+    return vec2(breaker, retreat);
+}
+
 struct RiverDetail {
     vec3 rapid;
     vec2 capillary;

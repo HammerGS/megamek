@@ -190,7 +190,8 @@ void main() {
     }
     small.rg = small.rg * CROSSING;
     vec2 fieldPerHex = vec2(WATER_WIDTH * surface.y) / vec2(textureSize(u_field, 0).xy);
-    RiverDetail river = riverDetail(p + bend, current, flow, running, descent, wall, shore, fwidth(shore),
+    float shorePixel = fwidth(shore);
+    RiverDetail river = riverDetail(p + bend, current, flow, running, descent, wall, shore, shorePixel,
           agitation, broad, small, uv, fieldPerHex);
 
     if (cut && !gl_FrontFacing) discard;
@@ -240,7 +241,8 @@ void main() {
                 edge *= 1.0 - smoothstep(0.0, .075, river.drawdown - wet);
             }
             vec4 fetch = waterFetch(world.xy);
-            vec3 energy = waterWaveEnergy(world.xy, field, fetch);
+            vec3 fetchEnergy = waterFetchEnergy(fetch);
+            vec3 energy = waterFieldEnergy(field) * fetchEnergy;
             float openWater = smoothstep(0.0, 4.0, dot(fetch, vec4(1.0)));
             // Wind patches fade into the stationary calm ripple pattern as the swell settles.
             // Reuse the bend lookup in calm air, including after a zero-gravity reset.
@@ -249,7 +251,8 @@ void main() {
                 float moving = textureLod(u_surfaceNoise, rainNoiseAt(p * .035 - u_waterDrift * .006), 0.0).r;
                 gust = mix(gust, moving, smoothstep(CALM_BREEZE, 2.0 * CALM_BREEZE, u_waterWind.z));
             }
-            vec3 lit = waveLighting(field, energy, openWater, flowing, smoothstep(.975, .995, N.z), shore, gust);
+            float level = smoothstep(.975, .995, N.z);
+            vec3 lit = waveLighting(field, energy, openWater, flowing, level, shore, gust);
             float shelter = 1.0 - .85 * wake.b;
             lit.yz *= shelter;
             energy.yz *= shelter;
@@ -287,6 +290,22 @@ void main() {
             float channel = max(wall, running * smoothstep(.0, .055, shore));
             large += river.rapid.rg * (.61 * running);
             slope += riverSlope(river, small.rg, running, descent, channel, agitation, detail, u_waterWind.z);
+            float surf = 0.0;
+            // Use the incoming energy before shallow-water damping. Calm ponds and the
+            // sheltered side of a headland cannot feed a breaking wave.
+            float incoming = max(fetchEnergy.x, fetchEnergy.y * smoothstep(.0, .45, u_waterWind.z));
+            float surfEnergy = incoming * (1.0 - flowing) * level;
+            if (!fall && surfEnergy > .001 && shore < .28) {
+                vec4 bank = coastBank(u_field, uv, fieldPerHex / HEX_METRES, field);
+                float exposure = bank.z * surfEnergy;
+                if (exposure > .001) {
+                    float residual = smoothstep(250.0, WATER_FETCH, max(max(fetch.x, fetch.y), max(fetch.z, fetch.w)));
+                    vec2 seaward = bank.xy / max(length(bank.xy), .45);
+                    vec2 wave = coastBreakers(p, seaward, shore, exposure, residual, shorePixel, slope, large);
+                    surf = wave.x * smoothstep(0.0, .012 + shorePixel, shore);
+                    edge = max(max(wetBank, wall), smoothstep(wave.y, .02 + wave.y, shore));
+                }
+            }
             float boil = 0.0, landing = 0.0, submergedAir = 0.0;
             if (!fall && tint.x < 3.0) {
                 // The impact lattice stores distance to the closest landing in radii. Recover its
@@ -356,6 +375,7 @@ void main() {
             float carriedFoam = smoothstep(.08, .52, carried.r) * smoothstep(.24, .54, strands + .43 * carried.r);
             whitecap = max(whitecap, .87 * carriedFoam);
             foam = max(max(river.rapids, river.drift), max(landing, whitecap)) * churn * wash;
+            foam = max(foam, min(1.0, surf * churn));
             froth = mix(.78 + .34 * (small.b + .5), 1.25 + small.b, boil);
             aerated = max(agitation * mix(.10, .35, river.rapids) + channel * (.023 + .13 * river.milk),
                   boil * boil * .5) * churn * wash;

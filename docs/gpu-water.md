@@ -543,17 +543,21 @@ wind bearing. Waves fade
 before elevation transitions, retaining the existing rounded stream descent. This
 is a rendering approximation, not a hydraulic solver or a change to movement rules.
 
-Near land the water and bank vertices use `coast-field.glsl` to estimate the
+Near land the renderer uses `coast-field.glsl` to estimate the
 shore normal from the signed bank distance. An offshore probe limits surf in narrow inlets.
 The wind raises stronger breakers on exposed shores. Their spacing contracts
 towards land, so the crests slow as they approach. Wave sets arrive at different
 times along a beach. Two scales of the existing water noise travel with
 each breaking crest, leaving patches of foam that thin behind it.
 
-The surface and the sandy bank share the phase in `water-optics.glsl`.
-On the beach a shallow, reflective wash follows the same shore field, with
-the actual bank height limiting run-up. A darker wet margin lingers after the
-retreat. This uses the existing opaque ground and transparent water passes.
+Both backends use `coastBreakers` in `water-river.glsl` for the incoming
+wave, broken foam and retreat. Vulkan samples the shore field in the water
+fragment shader. It uses the incoming swell and wind chop before shallow-water
+damping, so the lee of an island and small calm ponds stay sheltered. The
+gravity-adjusted liquid clock drives the wave sets. The wash moves within
+the water mesh and the terrain shader supplies the darker wet margin.
+OpenGL also projects the wash onto sandy banks using the same timing, with
+the bank height limiting run-up.
 The water level used for picking, movement and support stays fixed.
 
 A current raises its own surface (`water-pool.glsl`, by the current's share
