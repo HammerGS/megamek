@@ -10,7 +10,6 @@ import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.IntConsumer;
 
-import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.utils.IntArray;
 import megamek.logging.MMLogger;
 import org.lwjgl.vulkan.VkCommandBuffer;
@@ -66,7 +65,7 @@ final class VulkanCover implements AutoCloseable {
                 var vertex = shader("soil.vert");
                 var fragment = shader(crust ? "soil-crust.frag" : "soil.frag");
                 var top = crust && plainGround.length > 0 ? shader("soil.frag") : fragment;
-                int detail = plan.needsSoil() ? 1 : 0;
+                int detail = (plan.needsSoil() ? 1 : 0) | (plan.has(GroundCoverPlan.Kind.TUSSOCK) ? 2 : 0);
                 int arid = revision.desertLayers();
                 int altitude = revision.altitudeLayers();
                 int metals = revision.terrainMetalMaps() ? 1 : 0;
@@ -192,7 +191,8 @@ final class VulkanCover implements AutoCloseable {
     }
 
     void prepare(VkCommandBuffer cmd, VulkanIndexedBatch batch, BoardScene scene, BoardCamera board, BoardSwitches switches,
-          int afterRoad, int opaque, int water, float phase) {
+          int afterRoad, int opaque, int water, float phase, float hexPixels) {
+        push[19] = hexPixels;
         push[27] = phase;
         visible = false;
         if (map == null || board.tactical()) { return; }
@@ -270,12 +270,13 @@ final class VulkanCover implements AutoCloseable {
 
     int redraws() { return redraws; }
 
+    float grassPixels() { return grass && visible ? push[19] : 0; }
+
     int draw(VkCommandBuffer cmd, VulkanTarget target, BoardCamera board, VulkanCamera camera) {
         if (board.tactical()) { return 0; }
         int calls = reeds == null ? 0 : reeds.draw(cmd, target, board, camera, push[27]);
         if (!visible) { return calls; }
         System.arraycopy(camera.camera, 0, push, 0, 19);
-        push[19] = BoardGeometry.width() * Math.abs(board.camera.projection.val[Matrix4.M11]) * target.height() * .5f;
         draws.bind(cmd, templates.handle(), indexBytes, 0, tiles.items, tiles.size);
         for (int i = 0; i < passes.length; i++) {
             if (ends[i] == ends[i + 1]) { continue; }

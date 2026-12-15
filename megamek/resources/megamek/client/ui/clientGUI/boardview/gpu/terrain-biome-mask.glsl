@@ -40,6 +40,15 @@ int opaqueWetBiome(vec3 world, vec3 face) {
     return kind >= 2 && kind <= 4 && ((flags >> quarter) & 1) != 0 && biomePlateau(tile, world.z) ? kind : 0;
 }
 
+// BoardBiome.sward: earth tundra's grass covers most of its carpet and leaves openings of lichen, moss and gravel some
+// metres across. The CPU plants the sward's roots by this field, and their ground takes its colour (tundraSurface).
+float tundraSward(vec2 metres) {
+    vec2 p = metres + 6.0 * (vec2(biomeNoise(metres / 19.0 + vec2(7.0, -3.0)),
+          biomeNoise(metres / 19.0 + vec2(-13.0, 5.0))) - .5);
+    float field = .65 * biomeNoise(p / 13.0 + vec2(3.0, 11.0)) + .35 * biomeNoise(p / 4.1 + vec2(-17.0, 23.0));
+    return smoothstep(.18, .50, field);
+}
+
 // One bounded stencil serves both the shoreline treatment and the connected liquid's optical mixture.
 // A negative waterLevel disables the liquid work for dry terrain. No additional textures or per-hex draws.
 void terrainCoverage(vec3 world, float edge, float waterLevel, float fineMix, out vec4 cover, out vec4 fringe, out vec4 liquids,

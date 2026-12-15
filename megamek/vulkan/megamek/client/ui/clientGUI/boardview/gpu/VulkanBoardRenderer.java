@@ -597,10 +597,12 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             wind[3] = light[12] / BoardRelief.metres(1);
             wind[4] = light[13] / BoardRelief.metres(1);
         }
+        // The ground, blades and water all measure hex width at unit clip W, independent of the receiving slope.
+        float hexPixels = BoardGeometry.width() * Math.abs(board.camera.projection.val[5]) * target.height() * .5f;
         if (!eid && cover != null) {
             cover.lighting(switches, normalMaps, light[11]);
             cover.prepare(cmd, batch, picking.scene(), board, switches, afterRoad, firstMagma,
-                  opaqueDraws - firstMagma + waterDraws, phase);
+                  opaqueDraws - firstMagma + waterDraws, phase, hexPixels);
         }
         detail(cmd, seconds, (float) target.height() / output.height());
         if (grouped) {
@@ -639,15 +641,15 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         float[] projection = weather.clouds.projection.val;
         boolean specularAA = switches.on(BoardSwitch.SPECULAR_ANTI_ALIASING);
         boolean softShadows = switches.on(BoardSwitch.CONTACT_SHADOWS);
+        float grassPixels = cover == null ? 0 : cover.grassPixels();
         materials.lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection,
-              coverParameters, phase, normalMaps, parallax, specularAA, softShadows);
+              coverParameters, phase, grassPixels, normalMaps, parallax, specularAA, softShadows);
         if (!eid && !tacticalShadow && atmosphere.gravity() > 0) {
             units.stir(cmd, surfaceBreeze, liquidSeconds);
         }
         float flowTime = magmaSeconds(liquidSeconds);
         if (waterDraws > 0) {
-            float wavePixels = tacticalShadow || eid || atmosphere.gravity() <= 0 ? 0
-                  : BoardGeometry.width() * Math.abs(board.camera.projection.val[5]) * target.height() * .5f;
+            float wavePixels = tacticalShadow || eid || atmosphere.gravity() <= 0 ? 0 : hexPixels;
             materials.water(weather.surfaceWind.trail().offsets, flowTime, reflection, wavePixels, magmaSeconds(seconds));
         }
         if (!snapshot.isEmpty()) {
@@ -662,7 +664,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
                   atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY);
             magma.materials().clearOverlay();
             magma.materials().lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection,
-                  null, 0, normalMaps, false, specularAA, softShadows);
+                  null, 0, 0, normalMaps, false, specularAA, softShadows);
             magma.materials().transport(cmd, flowTime);
         }
         VulkanInstancePass.beforeDraw(cmd);

@@ -127,7 +127,11 @@ public final class VulkanShaders {
                   #define IF_MEDIUM(condition) if (condition)
                   #define isFamily(id, f) (abs((id) - (f)) < .5)
                   """, "#define FOOT_METRES " + BoardSurfaceBlend.FOOT_METRES, read("terrain-weathering.glsl"),
-                  read("terrain-rockiness.glsl"), read("terrain-cliff.glsl"), read("board-fields.glsl")));
+                  read("terrain-rockiness.glsl"), read("terrain-cliff.glsl"),
+                  "#define SWARD_START " + GroundCoverPlan.START_PIXELS,
+                  "#define SWARD_FULL " + (GroundCoverPlan.START_PIXELS + .55f
+                        * (GroundCoverPlan.FULL_PIXELS - GroundCoverPlan.START_PIXELS)),
+                  read("terrain-tundra-sward.glsl"), read("terrain-tundra.glsl"), read("board-fields.glsl")));
         }
         if (file.equals("map.frag")) {
             String growth = biomes() + "\n" + read("ground-map.frag").replace("#version 330 core", "");

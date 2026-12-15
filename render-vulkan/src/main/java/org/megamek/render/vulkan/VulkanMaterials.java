@@ -466,7 +466,8 @@ public final class VulkanMaterials implements AutoCloseable {
 
     /** Finalize the retired slot after overlay uploads. Shadow and field preparation keep the immutable base set. */
     public void lighting(VkCommandBuffer cmd, float[] light, float[] camera, VulkanShadow near, float[] crop,
-          VulkanCloudField clouds, float[] projection, float[] cover, float vegetationPhase, boolean normalMaps,
+          VulkanCloudField clouds, float[] projection, float[] cover, float vegetationPhase,
+          float bladePixels, boolean normalMaps,
           boolean parallax, boolean specularAA, boolean softShadows) {
         if (current == base) {
             current = slot(cmd, null);
@@ -489,6 +490,8 @@ public final class VulkanMaterials implements AutoCloseable {
         // The third word is the immutable vector count before the damage directory.
         target.position(SURFACE_OFFSET).put(normalMaps ? 1 : 0).put(parallax ? 1 : 0);
         target.position(SURFACE_OFFSET + 3).put((specularAA ? 1 : 0) | (softShadows ? 2 : 0));
+        // Projected ground cover uses one word of padding between water timing and occlusion.
+        target.put(WAVE_OFFSET + 2, bladePixels);
         // The three light rows and three live vegetation vectors precede the static layer table.
         target.position(COVER_OFFSET);
         if (target.hasRemaining()) { target.put(camera, 20, 12).put(cover, 12, 12); }

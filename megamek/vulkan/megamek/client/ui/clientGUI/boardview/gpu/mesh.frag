@@ -15,7 +15,9 @@ float occluderDepth(float z) {
 }
 #endif
 #ifdef SOIL_PASS
-layout(constant_id=0) const bool hasBiomes = true;
+layout(constant_id=0) const int biomeLayers = 0;
+const bool hasBiomes = (biomeLayers & 1) != 0;
+const bool hasTundra = (biomeLayers & 2) != 0;
 layout(constant_id=2) const int desertLayers = 0;
 const bool hasDesert = desertLayers > 0;
 layout(constant_id=1) const bool topOnly = false;
@@ -996,9 +998,10 @@ void main() {
         }
     }
     // A bare wall can carry peat down from a marsh even when its rock layer cannot grow vegetation.
-    if (hasBiomes && (mixed || (flags & 2) != 0 || bankProfile.y != 0.0)) {
+    if ((hasTundra && natural) || (hasBiomes && (mixed || (flags & 2) != 0 || bankProfile.y != 0.0))) {
         float sand = (flags & 8) != 0 ? 1.0 : 0.0;
-        vec2 soil = soilSurface(world / u_metre, wx / u_metre, wy / u_metre, slopeNormal, V, sand, base, orm, N);
+        vec2 soil = soilSurface(world / u_metre, wx / u_metre, wy / u_metre, slopeNormal, V, sand,
+              families, base, orm, N);
         film = soil.x;
         damp = soil.y;
     }

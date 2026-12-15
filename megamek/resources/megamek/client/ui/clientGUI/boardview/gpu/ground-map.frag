@@ -37,14 +37,6 @@ ivec2 boardHexAt(vec2 point) {
     return hex;
 }
 
-// Where earth tundra's sward grows between its openings of lichen, moss and gravel (as the ground's
-// thatch in terrain-tundra.glsl).
-float swardOpenings(vec2 p) {
-    vec2 q = p + 6.0 * (vec2(biomeNoise(p / 19.0 + vec2(7.0, -3.0)), biomeNoise(p / 19.0 + vec2(-13.0, 5.0))) - .5);
-    float field = .65 * biomeNoise(q / 13.0 + vec2(3.0, 11.0)) + .35 * biomeNoise(q / 4.1 + vec2(-17.0, 23.0));
-    return smoothstep(.18, .5, field);
-}
-
 // World coordinates in metres, and the shares of grass, earth and snow at this point.
 vec4 groundGrowth(vec3 world, vec3 normal, vec3 land) {
     // Its hex's ground may grow none (the table's blue, GpuBiomeSurface): frozen land is a coat of ice over it (1, or
@@ -69,7 +61,7 @@ vec4 groundGrowth(vec3 world, vec3 normal, vec3 land) {
 #endif
     // Earth tundra: its carpets where no pavement lies, clear of the Snow theme's remnants.
     float earth = tundra * land.y * (1.0 - land.z * smoothstep(.55, .72, biomeNoise(world.xy / 8.0 + 29.0)));
-    float sward = earth * swardOpenings(world.xy);
+    float sward = earth * tundraSward(world.xy);
     // A field's plants stand where it is cultivated and level.
     return vec4(meadow, sward * smoothstep(0.0, .6, sward) * slope, earth * slope, cover.x * smoothstep(.90, .94, up));
 }

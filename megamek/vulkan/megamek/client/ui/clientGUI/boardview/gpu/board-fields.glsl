@@ -264,9 +264,84 @@ void naturalGround(vec3 p, vec3 fields, vec3 face, vec3 normal, ivec4 family, in
     orm.g = mix(orm.g, .98, max(max(strength.r, strength.g), strength.b));
 }
 
+// The sward and the blades sample the same stands and openings in metres. As the blades
+// thin, their tones are left over the local lichen and sedge, even without a planting map.
+void tundraGround(vec2 p, vec2 dx, vec2 dy, vec3 face, ivec4 families, float amount,
+      inout vec4 base, inout vec3 orm, inout vec3 N) {
+    amount *= smoothstep(.08, .65, face.z);
+    if (amount < .0001) { return; }
+    vec3 kinds = vec3(0.0);
+    for (int i = 0; i < 4; i++) {
+        kinds += tundraFamily(float(families[i])) * coverShares[i];
+    }
+    float concrete = dot(coverShares, vec4(equal(families, ivec4(4))));
+    float snow = dot(coverShares, vec4(equal(families, ivec4(5))));
+    float earth = kinds.x;
+    float sward = 0.0;
+    if (earth > .0001) {
+        amount *= 1.0 - snow * smoothstep(.55, .72, biomeNoise(p / 8.0 + 29.0));
+        float pixels = u_bladePixels * gl_FragCoord.w;
+        amount *= 1.0 - max(earth - concrete, 0.0) * sqrt(u_coverParams.x)
+              * smoothstep(SWARD_START, SWARD_FULL, pixels);
+        if (amount < .0001) { return; }
+        sward = max(earth - concrete, 0.0) * tundraSward(p);
+    }
+    tundraLandform = bankProfile.xz;
+    float wet = earth * tundraWetness();
+    vec4 shares = vec4(earth - wet, kinds.yz, wet);
+    vec3 pigment = vec3(0.0), finish = vec3(0.0);
+    vec2 relief = vec2(0.0);
+    const vec3 luma = vec3(.2126, .7152, .0722);
+    float light = dot(base.rgb, luma);
+    float lichen = 0.0;
+    for (int i = 0; i < 4; i++) {
+        if (shares[i] < .0001) { continue; }
+        vec4 mat = u_tundraLayers[i];
+        if (mat.x < 0.0) { return; }
+        vec2 scale = vec2(mat.y, -mat.y);
+        vec3 uv = vec3(p * scale, mat.x);
+        mat2 grad = mat2(dx * scale, dy * scale);
+        vec3 color = textureGrad(u_groundAlbedo, uv, grad[0], grad[1]).rgb;
+        vec2 xy;
+        finish += groundFinish(uv, grad, xy) * vec3(1.0, mat.zw) * shares[i];
+        relief += (xy * 2.0 - 1.0) * shares[i];
+        if (i == 1) {
+            color = mix(base.rgb, color, .88);
+        } else if (i == 2) {
+            vec3 tint = clamp(base.rgb / max(light, .02), vec3(.65), vec3(1.35));
+            color = mix(base.rgb, color * tint * 1.12, .75);
+        } else {
+            mat2 turned = TURN * grad / 2.37;
+            vec3 wide = vec3(TURN * uv.xy / 2.37 + .31, uv.z);
+            color = mix(color, textureGrad(u_groundAlbedo, wide, turned[0], turned[1]).rgb, .5 * groundFields.x);
+            if (concrete > 0.0) {
+                float warmth = (color.r - color.b) / max(color.r + color.b, .001);
+                lichen += smoothstep(.073, .196, dot(color, luma)) * (1.0 - smoothstep(.25, .55, warmth)) * shares[i];
+                color = mix(color, color * toLinear(vec3(.72, .82, .64)), concrete);
+            }
+        }
+        pigment += color * shares[i];
+    }
+    amount *= mix(1.0, lichen / max(earth, .0001), concrete);
+    if (sward > .0001) {
+        vec3 stands = tundraSwardStands(p) * vec3(.85, .85, 1.0);
+        float grain = clamp(dot(pigment, luma) / .21, .45, 1.7);
+        vec3 thatch = tundraSwardColor(stands, .59, .5) * mix(1.0, grain, .49);
+        pigment = mix(pigment, thatch, sward * .9);
+    }
+    base.rgb = mix(base.rgb, pigment, amount);
+    float carpet = amount * (1.0 - .8 * sward);
+    orm = mix(orm, finish, carpet);
+    if (u_normalMaps > .5) {
+        float z = sqrt(max(.001, 1.0 - dot(relief, relief)));
+        vec3 detail = normalize(vec3(face.x + relief.x, face.y - relief.y, face.z * z));
+        N = normalize(mix(N, detail, carpet));
+    }
+}
+
 // Return permanent pool coverage and soil moisture separately for the transient rain film.
 vec2 soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float sand,
-      inout vec4 base, inout vec3 orm, inout vec3 N) {
+      ivec4 families, inout vec4 base, inout vec3 orm, inout vec3 N) {
     vec4 cover, fringe;
     float tundra;
     bool shore = bankProfile.y < 0.0;
@@ -274,7 +349,10 @@ vec2 soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float sa
     float rim = shore ? 99.0 : bankProfile.x;
     biomeCover(worldMetres, face, shore, above, max(bankProfile.y - 1.0, 0.0),
           length(abs(dx.xy) + abs(dy.xy)), cover, fringe, tundra);
-    if (max(fringe.x, fringe.y + fringe.z) < .0001) { return vec2(0.0); }
+    if (hasTundra && !shore && tundra > .0001) {
+        tundraGround(worldMetres.xy, dx.xy, dy.xy, face, families, tundra, base, orm, N);
+    }
+    if (!hasBiomes || max(fringe.x, fringe.y + fringe.z) < .0001) { return vec2(0.0); }
 
     pixelMetres = max(max(length(dx), length(dy)), 1e-4);
     float broad, grain;
