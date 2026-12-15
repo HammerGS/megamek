@@ -35,7 +35,7 @@ vec4 waterPalette(float palette) {
 }
 vec3 waterAbsorption(vec4 weights) {
     return weights.x * mix(vec3(3.0, .66, .5), vec3(3.5, 1.05, 1.6), waterCoast) + weights.y * vec3(.75, 1.25, 2.4)
-          + weights.z * vec3(.7, 1.4, 2.2) + weights.w * vec3(1.8, .9, 2.8);
+          + weights.z * vec3(.7, 1.4, 2.2) + weights.w * vec3(1.8, .82, 2.8);
 }
 vec3 waterAbsorption(float palette) { return waterAbsorption(waterPalette(palette)); }
 
@@ -44,7 +44,7 @@ vec3 waterAbsorption(float palette) { return waterAbsorption(waterPalette(palett
 vec3 waterScatter(vec4 weights) {
     vec3 clear = mix(toLinear(vec3(.012, .13, .26)), toLinear(vec3(.12, .30, .25)), waterCoast * (1.0 - waterOpen));
     return weights.x * clear + weights.y * toLinear(vec3(.46, .26, .10))
-          + weights.z * toLinear(vec3(.40, .16, .065)) + weights.w * toLinear(vec3(.16, .24, .06));
+          + weights.z * toLinear(vec3(.40, .16, .065)) + weights.w * toLinear(vec3(.17, .30, .055));
 }
 vec3 waterScatter(float palette) { return waterScatter(waterPalette(palette)); }
 
@@ -52,9 +52,17 @@ vec3 waterScatter(float palette) { return waterScatter(waterPalette(palette)); }
 vec3 waterShallows(vec4 weights) {
     vec3 clear = mix(toLinear(vec3(.08, .66, .62)), toLinear(vec3(.18, .58, .48)), waterCoast * (1.0 - waterOpen));
     return weights.x * clear + weights.y * toLinear(vec3(.66, .44, .20))
-          + weights.z * toLinear(vec3(.64, .30, .12)) + weights.w * toLinear(vec3(.30, .40, .14));
+          + weights.z * toLinear(vec3(.64, .30, .12)) + weights.w * toLinear(vec3(.32, .50, .12));
 }
 vec3 waterShallows(float palette) { return waterShallows(waterPalette(palette)); }
+
+#ifdef VK_BOARD
+// Bubbles scatter white light. The liquid between them keeps some of its shallow-column colour.
+// Thin mist loses most of the stain while dense sheets and large droplets retain it.
+vec3 waterFroth(vec4 palette, float stain) {
+    return mix(toLinear(vec3(.94, .97, 1.0)), 2.0 * waterShallows(palette), stain * (1.0 - palette.x));
+}
+#endif
 
 // Even depth-zero water has only about .056 levels over its bed. Build the tint within that thin column so it
 // still reads as water, while fading continuously to clear at the actual waterline. The bed shares this curve.

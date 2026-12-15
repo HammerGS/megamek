@@ -442,7 +442,11 @@ void main() {
         float bubbles = dot(river.capillary, vec2(.83, .71)) + .32 * river.rapid.g;
         foam *= 1.0 - steep * detail * .64 * (1.0 - smoothstep(-.36, .12, bubbles));
         froth *= 1.0 + .56 * bubbles * steep * detail;
-        vec3 white = toLinear(vec3(.94, .97, 1.0))
+        // A dense stream carries more colour over the rim. As air fills it on the way down,
+        // it approaches the lighter foam of the landing pool without losing its source palette.
+        float stain = .42 + .16 * steep;
+        if (fall) { stain = mix(stain, .74 + .16 * stream.volume - .39 * clamp(stream.air, .0, 1.0), spill); }
+        vec3 white = waterFroth(palette, stain)
               * mix(light, fallIrradiance(light, sky, sunlight * max(L.z, 0.0)), max(impactLight, max(spill, steep)));
         vec3 bed = vec3(0.0);
         vec3 column = vec3(0.0);

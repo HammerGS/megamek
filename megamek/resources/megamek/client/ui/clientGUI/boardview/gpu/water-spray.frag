@@ -22,9 +22,6 @@ void main() {
 #ifdef VK_BOARD
     waterCoast = 0.0;
     vec4 mixture = waterPalette(palette);
-    vec3 scatter = waterScatter(mixture);
-    vec3 froth = mix(toLinear(vec3(.94, .97, 1.0)), scatter / max(max(scatter.r, scatter.g), scatter.b),
-          mix(.3, .08, mixture.x)) * mix(vec3(1.0), toLinear(vec3(.4, 1.0, .12)), mixture.w);
     vec3 sky = u_illumination[1].rgb;
     vec3 sunlight = sunlightAt(world);
     float incidence = max(0.0, -normalize(u_light[2].xyz).z);
@@ -63,7 +60,9 @@ void main() {
     float density = mix(mix(.76 * mix(.48, 1.0, grain), .97, droplet), .21, mist);
     alpha = shape * fade * density * mix(0.6, 1.0, detail) * effects;
     // Spray scatters sunlight forward: it glows when seen against the sun.
-#ifndef VK_BOARD
+#ifdef VK_BOARD
+    vec3 froth = waterFroth(mixture, .51 + .19 * droplet - .31 * mist);
+#else
     vec3 mistLight = illumination.whiteLight * 1.15;
 #if defined(lightingFlag) && numDirectionalLights > 0
     float against = max(dot(normalize(viewDirection()), -u_dirLights[0].direction), 0.0);
