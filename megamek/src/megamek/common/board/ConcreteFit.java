@@ -38,7 +38,8 @@ public final class ConcreteFit {
           boolean ultraSublevel, boolean fixed, int wayExits, int ramps, int separated) { }
 
     /** A move on the board plane: how far a lattice corner moved, or how far an object must move ({@link #clearance}). */
-    public record Shift(float x, float y) {
+    public record Shift(float x, float y, boolean retaining) {
+        public Shift(float x, float y) { this(x, y, false); }
         public static final Shift ZERO = new Shift(0, 0);
     }
 
@@ -172,11 +173,94 @@ public final class ConcreteFit {
         fit();
         if (plateau == null && everywhere) {
             fitLevels();
+            terraces();
             fitSeparated();
         }
     }
 
     /** Reuse the same contour fitter for each plateau, with one owner for every height boundary. */
+    private Cell at(int x, int y) {
+        int i = index(x, y);
+        return i < 0 ? null : cells.get(i);
+    }
+
+    private static boolean concrete(Cell tile) { return tile != null && paved(tile); }
+
+    private void terraces() {
+        Set<Coords> fitted = new HashSet<>();
+        for (Cell cell : cells) {
+            if (!paved(cell)) { continue; }
+            int left = cell.coords().getX(), top = cell.coords().getY();
+            if (concrete(at(left - 1, top)) || concrete(at(left, top - 1))) { continue; }
+            int right = left, bottom = top;
+            while (concrete(at(right + 1, top))) { right++; }
+            while (concrete(at(left, bottom + 1))) { bottom++; }
+            if (left == 0 || right == width - 1 || top == 0 && bottom == height - 1 || right <= left || bottom <= top || !terrace(left, top, right, bottom)) { continue; }
+            for (int x = left - 1; x <= right + 1; x++) {
+                for (int y = top - 1; y <= bottom + 1; y++) {
+                    Cell near = at(x, y);
+                    if (near != null) { fitted.add(near.coords()); }
+                }
+            }
+            for (int x = left; x <= right; x++) {
+                for (int y = top; y <= bottom; y++) {
+                    Cell t = at(x,y);
+                    Coords c = t.coords();
+                    for (int k = 0; k < 6; k++) {
+                        boolean west = x == left && k >= 2 && k <= 4;
+                        boolean east = x == right && (k <= 1 || k == 5);
+                        boolean north = (k == 1 || k == 2) && (y == top || t.level() != at(x, y-1).level());
+                        boolean south = (k == 4 || k == 5) && (y == bottom || t.level() != at(x, y+1).level());
+                        if (!west && !east && !north && !south) {continue;}
+                        if (cell(c.translated(HexTile.edgeDirection(k))) == null
+                              || cell(c.translated(HexTile.edgeDirection((k + 5) % 6))) == null) { continue; }
+                        Point p = original(c,k);
+                        float dx = west || east ? center(c).x() + (west ? -1 : 1) * .375f * hexWidth - p.x() : 0;
+                        if (west || east) {
+                            if (top == 0) { dx += (west == ((x&1)==0) ? -1 : 1) * hexWidth / 8; }
+                            else if (bottom == height-1) { dx -= (west == ((x&1)==0) ? -1 : 1) * hexWidth / 8; }
+                        }
+                        float dy = north || south ? ((x&1) == 1 ? .25f : -.25f) * hexHeight : 0;
+                        if ((east && k == 0 || west && k == 3)) {
+                            int q = (x&1)==1 ? 1 : -1;
+                            int side=x+(east?1:-1);
+                            if (y+q >= top && y+q<=bottom && at(x,y+q).level()!=t.level()
+                                  && (at(side,y).level()-at(side,y+q).level()) * Integer.signum(t.level()-at(x,y+q).level())>=3 && at(x,y+q).level() - t.level()>=3) {
+                                dy -= q*.1875f*hexHeight;
+                            }
+                        }
+                        shifts[slot(key(p))] = new Shift(dx,dy, west || east || north && y == top || south && y == bottom);
+                    }
+                }
+            }
+        }
+        footprints(fitted);
+    }
+
+    private boolean terrace(int left, int top, int right, int bottom) {
+        boolean stepped = false;
+        for (int row = top + 1; row <= bottom; row++) {
+            stepped |= at(left, top).level() != at(left, row).level();
+        }
+        if (!stepped) { return false; }
+        for (int x=left-1;x<=right+1;x++) {
+            for (int y=top-1;y<=bottom+1;y++) {
+                Cell t=at(x,y);
+                if (t==null) { continue; }
+                boolean inside=x>=left && x<=right && y>=top && y<=bottom;
+                if (inside && !held.isEmpty()) {
+                    for (int k = 0; k < 6; k++) {
+                        if (held.contains(cornerKey(t.coords(), k))) { return false; }
+                    }
+                }
+                if (inside!=paved(t) || t.liquid() || t.molten() || t.frozen() || t.ultraSublevel()
+                      || fixedFootprint(t) || t.separated()!=0 || t.ramps()!=0 || t.wayExits()!=0
+                      || standing.containsKey(t.coords()) || inside && t.level()!=at(left,y).level()) {return false;}
+            }
+        }
+        return true;
+    }
+
     private void fitLevels() {
         Set<Integer> elevations = new TreeSet<>();
         for (Cell tile : cells) {

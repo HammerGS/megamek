@@ -1074,6 +1074,8 @@ final class BoardRelief {
          * corner take transition room and its relief leaves the apron to the band.
          */
         final boolean banded;
+        final boolean retaining;
+        final boolean raisedBank;
         /** Height held fixed beneath a paved slope, or negative infinity without a building below it. */
         final float padHeight;
         /** Length of the corner's fillet along each edge, in world units; zero where the corner stays sharp. */
@@ -1125,6 +1127,7 @@ final class BoardRelief {
             y = cornerY(iy);
             this.around = around;
             ConcreteFit.Shift constructed = coast.shift(key);
+            retaining = constructed.retaining();
             if (constructed.x() != 0 || constructed.y() != 0) { move = new float[] { constructed.x(), constructed.y() }; }
             variation = hash(ix * 7 + 3, iy * 13 - 5);
             boolean anyPinned = false;
@@ -1179,6 +1182,10 @@ final class BoardRelief {
             // Joined curtains keep their shared crest. Free ends can round into dry rock between contact levels.
             anyPinned |= waterStep && !waterfall && !Float.isFinite(gradedContact);
             pinned = anyPinned;
+            raisedBank = retaining && !anyPinned && bankTop > pavingTop
+                  && (around[0].family() == CONCRETE || around[0].level() != pavingTop)
+                  && (around[1].family() == CONCRETE || around[1].level() != pavingTop)
+                  && (around[2].family() == CONCRETE || around[2].level() != pavingTop);
             padHeight = padTop != Integer.MIN_VALUE && pavingTop > padTop
                   ? padTop * BoardGeometry.level() : Float.NEGATIVE_INFINITY;
             boolean natural = BoardGeometry.tuning().stepsBetweenTops();
@@ -1469,7 +1476,7 @@ final class BoardRelief {
     private void cornerOffset(Corner corner, float z, float[] out) {
         // A cast corner over a footing follows its slope alone. Rock relief below the building would
         // pull the adjoining concrete face back and forth across the straight line of the wall.
-        if (corner.pinned || corner.low == corner.high || Float.isFinite(corner.padHeight)) {
+        if (corner.retaining || corner.pinned || corner.low == corner.high || Float.isFinite(corner.padHeight)) {
             out[0] = 0;
             out[1] = 0;
             return;
@@ -1566,6 +1573,10 @@ final class BoardRelief {
         out[1] = cached[1] * weight;
     }
 
+    private static float bankBreadth(float x,float y){
+        return 1.76f+.34f*noise(x/metres(9),y/metres(9))+.10f*noise(x/metres(3),y/metres(3));
+    }
+
     private float[] computeBandOffset(Corner corner, float z) {
         if (corner.around[2] == null) { return boardBandOffset(corner, z); }
         float[] result = new float[2];
@@ -1573,6 +1584,8 @@ final class BoardRelief {
         for (int i = 0; i < 3; i++) {
             Site p = corner.around[i], q = corner.around[(i + 1) % 3];
             if (p == null || q == null) { continue; }
+            if (corner.retaining && !corner.raisedBank && (p.family() != CONCRETE || q.family() != CONCRETE)
+                  || corner.raisedBank && p.family() != CONCRETE && q.family() != CONCRETE) { continue; }
             if (p.level() == q.level() && p.sculpted() && q.sculpted() && !p.liquid() && !q.liquid()) { continue; }
             Site upper = p.level() >= q.level() ? p : q, lower = upper == p ? q : p;
             float bottom = lower.level() * level, top = upper.level() * level;
@@ -1587,6 +1600,10 @@ final class BoardRelief {
             Site third = corner.around[(i + 2) % 3];
             Site foot = !lower.fixedOutline() && third.fixedPaving() && third.level() == lower.level() ? third : lower;
             float b = band(upper, foot, z, corner.x, corner.y);
+            if (corner.raisedBank && upper.family() != CONCRETE) {
+                widest = Math.max(widest,stepRoom()*1.75f);
+                b *= bankBreadth(corner.x+corner.move()[0],corner.y+corner.move()[1]);
+            }
             widest = Math.max(widest, room(upper, foot));
             a11 += weight * nx * nx;
             a12 += weight * nx * ny;
@@ -1606,6 +1623,15 @@ final class BoardRelief {
             result[1] = (a11 * b2 - a12 * b1) / determinant;
         }
         // Seams asking for opposite bands on a narrow angle could otherwise throw the corner far out.
+        if(corner.raisedBank && corner.low<corner.mid && corner.mid<corner.high){
+            for(Site bank:corner.around){
+                if(bank.level()!=corner.high)continue;
+                float x = corner.x+corner.move()[0], y=corner.y+corner.move()[1];
+                float width = .42f*(Math.abs(result[0])+Math.abs(result[1]));
+                if (Math.abs(result[0])<.001f) result[0]=Math.copySign(width,bank.x()-x);
+                if (Math.abs(result[1])<.001f) result[1]=Math.copySign(width,bank.y()-y);
+            }
+        }
         float length = (float) Math.hypot(result[0], result[1]), limit = 1.5f * widest;
         if (length > limit) {
             result[0] *= limit / length;
@@ -2792,6 +2818,9 @@ final class BoardRelief {
         // can double back along a narrow plateau neck. Cast faces also keep their straight slab rims.
         boolean straight = edge.levelJoin || edge.upper != null && (edge.lower == null
               || edge.upper.family() == CONCRETE
+              || edge.lower.family() == CONCRETE && edge.a.retaining && edge.b.retaining && !edge.a.raisedBank && !edge.b.raisedBank
+              || (edge.a.raisedBank||edge.b.raisedBank) && edge.lower.family()!=CONCRETE
+                    && movedLength(edge)<.72f*edge.length
               || edge.upper.pad() != null && edge.straightPavedFoot() && z == edge.bottom());
         if (t > 0 && t < 1 && straight) {
             return naturalPoint(edge, 0, z).lerp(naturalPoint(edge, 1, z), t);
@@ -2841,6 +2870,12 @@ final class BoardRelief {
         boolean taperA = edge.a.stream != null, taperB = edge.b.stream != null;
         float wa = 1 - smooth(along / (taperA && !taperB ? .7f * edge.length : blend));
         float wb = 1 - smooth((edge.length - along) / (taperB && !taperA ? .7f * edge.length : blend));
+        boolean bank = edge.lower!=null && edge.lower.family()==CONCRETE && edge.upper.family()!=CONCRETE
+              && edge.a.retaining && edge.b.retaining;
+        if(bank && edge.a.raisedBank!=edge.b.raisedBank){
+            wa = 1 - smooth(t);
+            wb = 1 - wa;
+        }
         float rest = 1 - wa - wb;
         boolean spans = edge.profiled && z >= edge.bottom() - EPSILON && z <= edge.top() + EPSILON;
         // The transition band offsets the outline as a polygon: along the edge's normal by its own band, turning into
@@ -2858,6 +2893,10 @@ final class BoardRelief {
         float bx = 0, by = 0, tangentRoom = 1 - Math.max(0, Math.max(roundedA, roundedB));
         if (bands) {
             float own = spans && edge.room > 0 ? band(edge.upper, edge.lower, z, px, py) * rest : 0;
+            if (bank && own != 0) {
+                float[] ma = edge.a.move(), mb = edge.b.move();
+                own *= bankBreadth(px + lerp(ma[0], mb[0],t),py + lerp(ma[1], mb[1],t));
+            }
             tangentRoom += Math.min(0, (slideB - slideA) / edge.length);
             float slide = slideA * (1 - t) + slideB * t - slideA * wa - slideB * wb;
             bx = edge.bandNormal.x * own + bandA[0] * wa + bandB[0] * wb + sx * slide;
