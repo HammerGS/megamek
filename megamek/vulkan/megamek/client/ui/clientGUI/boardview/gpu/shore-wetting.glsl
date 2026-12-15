@@ -19,7 +19,7 @@ float cliffSpray(int owner, ivec2 pool) {
 
 // Pigment stays dark after the reflective film drains. Reconstruct the last wash from the same
 // phase as the breakers so pause, rewind and camera motion need no persistent wetness buffer.
-vec2 shoreWetting(vec3 position, vec3 normal, vec2 profile, int owner, float pixel) {
+vec2 shoreWetting(vec3 position, vec3 normal, vec2 profile, int owner, float rim, float pixel) {
     float detail = 1.0 - smoothstep(.35, 1.2, pixel);
     if (detail <= 0.0) return vec2(0.0);
     float above = profile.x;
@@ -67,5 +67,11 @@ vec2 shoreWetting(vec3 position, vec3 normal, vec2 profile, int owner, float pix
         mist = sqrt(spray) * (1.0 - smoothstep(.72, 1.45 + 7.1 * spray, fringe));
     }
     float visible = detail * smoothstep(-.55, -.04, above);
+    if (profile.y < 0.0) {
+        // A beach rises from the drawn water to the surrounding land datum. Even a long surge
+        // must drain before the profile ends there. Walls keep their independent splash height.
+        float soak = .23 + .18 * trail + .27 * runs + .31 * patchiness;
+        visible *= 1.0 - smoothstep(rim * soak, rim, above);
+    }
     return visible * vec2(max(.64 * damp + .18 * film, .90 * mist), max(.84 * film, .89 * mist));
 }
