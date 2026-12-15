@@ -19,18 +19,18 @@ import megamek.common.board.BoardModelBounds;
 final class BoardPlantFootprint {
     private static final int STRIPS = 24, LAYERS = 12;
     private static final Map<File, List<Section>> SHAPES = new ConcurrentHashMap<>();
-    private final List<Section> sections;
+    private final Section[] sections;
     private final float[] edges;
     private final float minX, minY, maxX, maxY;
     private final float x, y, z;
 
     record Key(String asset, float scale, float height, BoardDecoration.Stretch stretch, float rotation) { }
-    private record Shape(float[] points, float minX, float minY, float maxX, float maxY, Map<Shape, float[]> tests) { }
-    private record Section(float bottom, float top, List<Shape> shapes) { }
+    private record Shape(float[] points, float minX, float minY, float maxX, float maxY) { }
+    private record Section(float bottom, float top, Shape[] shapes) { }
 
     private BoardPlantFootprint(BoardScene.Feature plant) {
         x = 0; y = 0; z = 0;
-        sections = new ArrayList<>();
+        var slices = new ArrayList<Section>(LAYERS);
         edges = new float[4];
         java.util.Arrays.fill(edges, Float.NEGATIVE_INFINITY);
         File root = new File(Configuration.dataDir(), "models/board");
@@ -47,9 +47,9 @@ final class BoardPlantFootprint {
         for (var source : SHAPES.computeIfAbsent(file, BoardPlantFootprint::read)) {
             float bottom = Math.max(0, source.bottom * sz - inset), top = source.top * sz - inset;
             if (top <= 0) { continue; }
-            List<Shape> shapes = new ArrayList<>();
-            for (var shape : source.shapes) {
-                float[] points = shape.points.clone();
+            var shapes = new Shape[source.shapes.length];
+            for (int part = 0; part < shapes.length; part++) {
+                float[] points = source.shapes[part].points.clone();
                 for (int i = 0; i < points.length; i += 2) {
                     float px = points[i] * sx, py = points[i + 1] * sy;
                     points[i] = (float) (px * cos - py * sin); points[i + 1] = (float) (px * sin + py * cos);
@@ -62,10 +62,11 @@ final class BoardPlantFootprint {
                 var placed = shape(points);
                 lowX = Math.min(lowX, placed.minX); lowY = Math.min(lowY, placed.minY);
                 highX = Math.max(highX, placed.maxX); highY = Math.max(highY, placed.maxY);
-                shapes.add(placed);
+                shapes[part] = placed;
             }
-            sections.add(new Section(bottom, top, shapes));
+            slices.add(new Section(bottom, top, shapes));
         }
+        sections = slices.toArray(Section[]::new);
         minX = lowX; minY = lowY; maxX = highX; maxY = highY;
     }
 
@@ -84,24 +85,35 @@ final class BoardPlantFootprint {
 
     /** Geometry belongs to one packing search; each candidate position only creates a translated wrapper. */
     static BoardPlantFootprint of(BoardScene.Feature plant, Map<Key, BoardPlantFootprint> prepared) {
-        var key = new Key(plant.asset(), plant.scale(), plant.height(), plant.stretch(), plant.rotation());
+        // Solid colonies fit their height uniformly. The crown width does not enter the rigid transform.
+        float scale = BoardFeatures.solid(plant.asset()) ? 1 : plant.scale();
+        var key = new Key(plant.asset(), scale, plant.height(), plant.stretch(), plant.rotation());
         return prepared.computeIfAbsent(key, ignored -> new BoardPlantFootprint(plant)).at(plant.x(), plant.y(), 0);
     }
 
     /** Recheck the same body after terrain support has settled its actual drawn anchor. */
     BoardPlantFootprint at(float x, float y, float z) { return new BoardPlantFootprint(this, x, y, z); }
 
+    boolean overlapsAny(List<BoardPlantFootprint> others) {
+        for (int i = 0; i < others.size(); i++) {
+            if (overlaps(others.get(i))) { return true; }
+        }
+        return false;
+    }
+
     boolean overlaps(BoardPlantFootprint other) {
         float dx = other.x - x, dy = other.y - y, dz = other.z - z;
         if (maxX <= other.minX + dx || minX >= other.maxX + dx || maxY <= other.minY + dy || minY >= other.maxY + dy) { return false; }
         for (var a : sections) {
+            // Both lists run upward from the roots. No later slice can overlap once we pass this one.
             for (var b : other.sections) {
-                if (a.top <= b.bottom + dz || a.bottom >= b.top + dz) { continue; }
+                if (a.top <= b.bottom + dz) { break; }
+                if (a.bottom >= b.top + dz) { continue; }
                 for (var aa : a.shapes) {
                     for (var bb : b.shapes) {
                         if (aa.maxX <= bb.minX + dx || aa.minX >= bb.maxX + dx || aa.maxY <= bb.minY + dy || aa.minY >= bb.maxY + dy) { continue; }
-                        var ranges = aa.tests.computeIfAbsent(bb, shape -> ranges(aa.points, shape.points));
-                        if (overlaps(ranges, dx, dy)) { return true; }
+                        if (!separated(aa.points, bb.points, dx, dy)
+                              && !separated(bb.points, aa.points, -dx, -dy)) { return true; }
                     }
                 }
             }
@@ -120,35 +132,31 @@ final class BoardPlantFootprint {
         return true;
     }
 
-    /** Fixed shape pairs reuse their projection ranges; candidate positions only shift those intervals. */
-    private static float[] ranges(float[] a, float[] b) {
-        float[] result = new float[(a.length + b.length) * 2];
-        int index = 0;
-        for (float[] axes : new float[][] { a, b }) {
-            for (int i = 0, previous = axes.length - 2; i < axes.length; previous = i, i += 2) {
-                float nx = axes[previous + 1] - axes[i + 1], ny = axes[i] - axes[previous];
-                if (nx == 0 && ny == 0) { continue; }
-                float lowA = Float.POSITIVE_INFINITY, highA = Float.NEGATIVE_INFINITY;
-                float lowB = Float.POSITIVE_INFINITY, highB = Float.NEGATIVE_INFINITY;
-                for (int j = 0; j < a.length; j += 2) {
-                    float p = nx * a[j] + ny * a[j + 1]; lowA = Math.min(lowA, p); highA = Math.max(highA, p);
+    // Test one hull's edge normals at a time. Stop on the first separating axis instead of
+    // building every projection for a pair of sections which rarely meet again.
+    private static boolean separated(float[] a, float[] b, float x, float y) {
+        for (int i = 0, previous = a.length - 2; i < a.length; previous = i, i += 2) {
+            float nx = a[previous + 1] - a[i + 1], ny = a[i] - a[previous];
+            if (nx == 0 && ny == 0) { continue; }
+            float shift = nx * x + ny * y;
+            float lowA = Float.POSITIVE_INFINITY, highA = Float.NEGATIVE_INFINITY;
+            float lowB = Float.POSITIVE_INFINITY, highB = Float.NEGATIVE_INFINITY;
+            for (int j = 0; j < a.length || j < b.length; j += 2) {
+                if (j < a.length) {
+                    float p = nx * a[j] + ny * a[j + 1];
+                    lowA = Math.min(lowA, p);
+                    highA = Math.max(highA, p);
                 }
-                for (int j = 0; j < b.length; j += 2) {
-                    float p = nx * b[j] + ny * b[j + 1]; lowB = Math.min(lowB, p); highB = Math.max(highB, p);
+                if (j < b.length) {
+                    float p = nx * b[j] + ny * b[j + 1];
+                    lowB = Math.min(lowB, p);
+                    highB = Math.max(highB, p);
                 }
-                result[index++] = nx; result[index++] = ny;
-                result[index++] = lowA - highB; result[index++] = highA - lowB;
+                if (shift > lowA - highB && shift < highA - lowB) { break; }
             }
+            if (shift <= lowA - highB || shift >= highA - lowB) { return true; }
         }
-        return java.util.Arrays.copyOf(result, index);
-    }
-
-    private static boolean overlaps(float[] ranges, float x, float y) {
-        for (int i = 0; i < ranges.length; i += 4) {
-            float shift = ranges[i] * x + ranges[i + 1] * y;
-            if (shift <= ranges[i + 2] || shift >= ranges[i + 3]) { return false; }
-        }
-        return true;
+        return false;
     }
 
     private static Shape shape(float[] points) {
@@ -158,7 +166,7 @@ final class BoardPlantFootprint {
             lowX = Math.min(lowX, points[i]); highX = Math.max(highX, points[i]);
             lowY = Math.min(lowY, points[i + 1]); highY = Math.max(highY, points[i + 1]);
         }
-        return new Shape(points, lowX, lowY, highX, highY, new java.util.IdentityHashMap<>());
+        return new Shape(points, lowX, lowY, highX, highY);
     }
 
     private static List<Section> read(File file) {
@@ -199,7 +207,7 @@ final class BoardPlantFootprint {
                           right + .001f, low + (row + 1) * step + .001f });
                 }
             }
-            result.add(new Section(z0 - .001f, z1 + .001f, components(boxes)));
+            result.add(new Section(z0 - .001f, z1 + .001f, components(boxes).toArray(Shape[]::new)));
         }
         return List.copyOf(result);
     }

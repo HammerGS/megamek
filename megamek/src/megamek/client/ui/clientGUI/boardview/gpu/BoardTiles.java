@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
 
@@ -280,8 +281,11 @@ final class BoardTiles implements AutoCloseable {
     }
 
     private static Map<Coords, List<BoardScene.Feature>> search(Board board, Collection<Coords> hexes) {
+        // All stands in this capture share the same finite set of rigid rotations, scales and heights.
+        var prepared = new ConcurrentHashMap<BoardPlantFootprint.Key, BoardPlantFootprint>();
         return hexes.parallelStream().collect(Collectors.toConcurrentMap(coords -> coords, coords -> BoardFeatures.woods(
-              BoardSceneryLayouts.withoutTakenTokens(board.getHex(coords)), coords, board::getHex, BoardTreeDistribution.NATURAL)));
+              BoardSceneryLayouts.withoutTakenTokens(board.getHex(coords)), coords, board::getHex,
+              BoardTreeDistribution.NATURAL, prepared)));
     }
 
     private Hex drawn(Board board, Coords coords) {

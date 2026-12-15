@@ -13,6 +13,8 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.IntStream;
 import javax.imageio.ImageIO;
 
 import com.badlogic.gdx.math.Intersector;
@@ -69,6 +71,20 @@ class BoardTreeCoverageTest {
         var coverage = new BoardTreeCoverage((x, y) -> true);
         for (var tree : trees) { coverage.add(coverage.addition(tree)); }
         return coverage.fraction();
+    }
+
+    @Test
+    void sharingRigidShapesAcrossParallelStandsPreservesPlacement() {
+        var prepared = new ConcurrentHashMap<BoardPlantFootprint.Key, BoardPlantFootprint>();
+        var themes = List.of("mars", "fungus", "desert");
+        IntStream.range(0, 12).parallel().forEach(i -> {
+            var at = new Coords(i + 1, 4);
+            var hex = new Hex(0, "woods:2;foliage_elev:" + (1 + i % 2), themes.get(i % themes.size()), at);
+            var expected = BoardFeatures.woods(hex, at, ignored -> null, true);
+            var placed = BoardFeatures.woods(hex, at, ignored -> null, true, prepared);
+            assertEquals(expected, placed, at.toString());
+        });
+        assertFalse(prepared.isEmpty());
     }
 
     @Test

@@ -27,8 +27,13 @@ final class BoardTreeCoverage {
     private static final int GRID = 32;
     /** Matches the crown mask's margin in tools/prepare_tree_lods.py, about the plant's bounds. */
     private static final float PANEL_MARGIN = 1.04f;
-    private static final Map<File, Crown> CROWNS = new ConcurrentHashMap<>();
-    private final BitSet available = new BitSet(GRID * GRID);
+    private static final Map<Source, Crown> CROWNS = new ConcurrentHashMap<>();
+
+    private record Source(File root, String asset) { }
+
+    static final BiPredicate<Float, Float> CLEAR = (x, y) -> true;
+    private static final BitSet HEX = mask(CLEAR);
+    private final BitSet available;
     private final BitSet covered = new BitSet(GRID * GRID);
     private float credit;
 
@@ -40,12 +45,18 @@ final class BoardTreeCoverage {
     static void reload() { BoardModelBounds.reload(); CROWNS.clear(); BoardPlantFootprint.reload(); }
 
     BoardTreeCoverage(BiPredicate<Float, Float> clear) {
+        available = clear == CLEAR ? HEX : mask(clear);
+    }
+
+    private static BitSet mask(BiPredicate<Float, Float> clear) {
+        var available = new BitSet(GRID * GRID);
         for (int y = 0; y < GRID; y++) {
             for (int x = 0; x < GRID; x++) {
                 float px = sampleX(x), py = sampleY(y);
                 if (inside(px, py, 0) && clear.test(px, py)) { available.set(y * GRID + x); }
             }
         }
+        return available;
     }
 
     static float target(int density) { return density >= 3 ? 1 : density == 2 ? .75f : .3f; }
@@ -85,12 +96,25 @@ final class BoardTreeCoverage {
         Crown crown = crown(plant.asset());
         float scale = scale(plant, crown.bounds[5] - crown.bounds[2]) * (plant.asset().startsWith("vegetation/cactus") ? .85f : 1);
         double angle = Math.toRadians(plant.rotation()), cos = Math.cos(angle), sin = Math.sin(angle);
-        for (int i = available.nextSetBit(0); i >= 0; i = available.nextSetBit(i + 1)) {
-            if (covered.get(i)) { continue; }
-            float dx = sampleX(i % GRID) - plant.x(), dy = sampleY(i / GRID) - plant.y();
-            float x = (float) ((dx * cos + dy * sin) / (scale * plant.stretch().x()));
-            float y = (float) ((dy * cos - dx * sin) / (scale * plant.stretch().y()));
-            if (crown.contains(x, y)) { result.set(i); }
+        // Bound the rotated crown panel in model hex space before testing its individual samples.
+        double sx = scale * plant.stretch().x(), sy = scale * plant.stretch().y();
+        float[] bounds = crown.bounds;
+        double mx = (bounds[0] + bounds[3]) * .5f * sx, my = (bounds[1] + bounds[4]) * .5f * sy;
+        double cx = plant.x() + mx * cos - my * sin, cy = plant.y() + my * cos + mx * sin;
+        double rx = .5 * crown.span * (Math.abs(sx * cos) + Math.abs(sy * sin));
+        double ry = .5 * crown.span * (Math.abs(sx * sin) + Math.abs(sy * cos));
+        int left = first(cx - rx, BoardGeometry.TILE_WIDTH), right = last(cx + rx, BoardGeometry.TILE_WIDTH);
+        int bottom = first(cy - ry, BoardGeometry.TILE_HEIGHT), top = last(cy + ry, BoardGeometry.TILE_HEIGHT);
+        for (int row = bottom; row <= top; row++) {
+            float dy = sampleY(row) - plant.y();
+            for (int col = left; col <= right; col++) {
+                int i = row * GRID + col;
+                if (!available.get(i) || covered.get(i)) { continue; }
+                float dx = sampleX(col) - plant.x();
+                float x = (float) ((dx * cos + dy * sin) / sx);
+                float y = (float) ((dy * cos - dx * sin) / sy);
+                if (crown.contains(x, y)) { result.set(i); }
+            }
         }
         return new Addition(result, 0);
     }
@@ -106,6 +130,15 @@ final class BoardTreeCoverage {
         float w = BoardGeometry.TILE_WIDTH, h = BoardGeometry.TILE_HEIGHT;
         return Math.abs(y) <= h / 2 - margin
               && h / 2 * Math.abs(x) + w / 4 * Math.abs(y) <= w * h / 4 - margin * Math.hypot(h / 2, w / 4);
+    }
+
+    // Round outwards around sample centres. The original crown test still decides all edge pixels.
+    private static int first(double lower, float size) {
+        return Math.max(0, (int) Math.floor(lower * GRID / size + (GRID - 1) * .5));
+    }
+
+    private static int last(double upper, float size) {
+        return Math.min(GRID - 1, (int) Math.ceil(upper * GRID / size + (GRID - 1) * .5));
     }
 
     private static float sampleX(int column) { return ((column + .5f) / GRID - .5f) * BoardGeometry.TILE_WIDTH; }
@@ -134,12 +167,13 @@ final class BoardTreeCoverage {
     }
 
     private static Crown crown(String asset) {
-        File image = new File(Configuration.dataDir(), "models/board/textures/vegetation/impostors/"
-              + asset.substring(asset.lastIndexOf('/') + 1) + "_crown.png").getAbsoluteFile();
-        return CROWNS.computeIfAbsent(image, file -> read(asset, file));
+        return CROWNS.computeIfAbsent(new Source(Configuration.dataDir(), asset), BoardTreeCoverage::read);
     }
 
-    private static Crown read(String asset, File file) {
+    private static Crown read(Source source) {
+        String asset = source.asset();
+        File file = new File(source.root(), "models/board/textures/vegetation/impostors/"
+              + asset.substring(asset.lastIndexOf('/') + 1) + "_crown.png").getAbsoluteFile();
         float[] bounds = BoardModelBounds.bounds(asset);
         if (bounds == null) { bounds = new float[] { -3, -3, 0, 3, 3, 30 }; }
         float span = Math.max(bounds[3] - bounds[0], bounds[4] - bounds[1]) * PANEL_MARGIN;
