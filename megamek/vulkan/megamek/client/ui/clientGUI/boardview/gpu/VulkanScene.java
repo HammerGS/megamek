@@ -1845,6 +1845,16 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             // The ground pass uses family IDs in place of the molten sheet's repeat and emission.
             terrain.items[4] = BoardSurfaceBlend.CRUST;
             terrain.items[5] = BoardSurfaceBlend.BANK;
+            if (volcanic.field() != null) {
+                if (lights == null) { lights = new VulkanLocalLights(); }
+                // One area sample per hot tile, binned with the other static lights at board installation.
+                for (int i = 0; i < scene.tiles().size(); i++) {
+                    var tile = scene.tiles().get(i);
+                    if (!tile.liquid().molten() || tile.frozen()) { continue; }
+                    var source = GpuLavaLighting.lava(i, tile, assets);
+                    if (source != null) { lights.add(source, false); }
+                }
+            }
         }
         endHex();
         waterBox.inf();
