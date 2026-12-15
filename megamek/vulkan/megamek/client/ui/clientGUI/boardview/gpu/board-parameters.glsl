@@ -84,6 +84,7 @@ layout(constant_id=4) const bool metalMaps = true;
 layout(constant_id=5) const int altitudeLayers = 0;
 const bool hasFloors = (altitudeLayers & 1) != 0;
 const bool hasFungus = (altitudeLayers & 2) != 0;
+const bool broadGrain = (altitudeLayers & 4) != 0;
 #else
 const bool dryLight = false;
 #endif

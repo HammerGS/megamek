@@ -124,6 +124,7 @@ public final class VulkanBoardPreview {
             VulkanCrystalCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
             VulkanVentCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
             VulkanFungalGroundCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
+            VulkanMineralGroundCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
             VulkanMaterialCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
             VulkanTundraCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
             VulkanIceCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));

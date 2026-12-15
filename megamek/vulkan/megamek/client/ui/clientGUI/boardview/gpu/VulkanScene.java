@@ -733,7 +733,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         beginHex(at);
         if (!prepareFace(a.position, b.position, c.position)) { return; }
         drawCrust |= palette.volcanic();
-        if (wall && naturalBank(a, b, c) && BoardSurfaceBlend.natural(scene.tile(at))) {
+        if (wall && naturalBank(a, b, c) && sculptedBank(scene.tile(at))) {
             int packed = cliffPalette(base, palette.first(), palette.second(), palette.third());
             cliffPoint(t.a(), palette, packed);
             cliffPoint(t.b(), palette, packed);
@@ -787,9 +787,15 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return shade != null && shade.kind() == BoardRelief.Kind.CLIFF && !Float.isFinite(shade.projection());
     }
 
+    // A quenched crust carries ordinary rock and soil on its slopes. Resolve their roles
+    // by height just as on the dry side, retaining the volcanic slots for the hot patches.
+    private static boolean sculptedBank(BoardScene.Tile tile) {
+        return BoardSurfaceBlend.natural(tile) || tile != null && BoardSurfaceBlend.family(tile) == BoardSurfaceBlend.CRUST;
+    }
+
     private static boolean dryBank(BoardScene.Tile tile, int family) {
         return family < BoardSurfaceBlend.CRUST && family != BoardScene.Surface.CONCRETE.ordinal()
-              && BoardSurfaceBlend.natural(tile);
+              && sculptedBank(tile);
     }
 
     private static boolean bankSlope(Vector3 a, Vector3 b, Vector3 c) {
@@ -1745,22 +1751,30 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (grass && switches.on(BoardSwitch.GROUND_SECOND_LAYER) && switches.on(BoardSwitch.GROUND_WEAR_THROUGH)) {
             mantle = terrainSlot(GpuTerrain.mantleMaterial(BoardScene.Surface.GRASS));
         }
-        // Populate only the families actually present on natural walls, including cached editor sections.
+        // Resolve the roles used on each bank, including cached editor sections and boards without relief.
         float[] cliffs = new float[4 * BoardSurfaceBlend.FAMILIES];
         Arrays.fill(cliffs, -1);
         var families = BoardScene.Surface.values();
         for (int id = 0; id < BoardSurfaceBlend.FAMILIES; id++) {
-            if ((cliffFamilies & (1 << id)) == 0) { continue; }
+            boolean wall = (cliffFamilies & (1 << id)) != 0;
             if (id >= BoardSurfaceBlend.CRUST) {
                 // The planting pass sees bare ground. The color pass uses the shared volcanic surface.
-                cliffs[4 * id] = terrainSlot(id, true);
+                if (wall) { cliffs[4 * id] = terrainSlot(id, true); }
                 continue;
             }
             var family = families[id];
-            cliffs[4 * id] = terrainSlot(id, false);
-            cliffs[4 * id + 1] = terrainSlot(GpuTerrain.mantleMaterial(family));
-            cliffs[4 * id + 2] = terrainSlot(GpuTerrain.debrisMaterial(family));
-            cliffs[4 * id + 3] = terrainSlot(id, true);
+            if (!wall && !surfaces.containsKey(VulkanGround.material(id, false).name())) { continue; }
+            // Wind exposes the same cap on a plain and on a plateau. Adding the first cliff
+            // in the editor must not change the ground across the rest of the board.
+            if (wall || family == BoardScene.Surface.MARS || family == BoardScene.Surface.VOLCANO) {
+                cliffs[4 * id] = terrainSlot(id, false);
+                cliffs[4 * id + 1] = terrainSlot(GpuTerrain.mantleMaterial(family));
+            }
+            if (wall || family == BoardScene.Surface.LUNAR || family == BoardScene.Surface.ROCK
+                  || family == BoardScene.Surface.DIRT) {
+                cliffs[4 * id + 2] = terrainSlot(GpuTerrain.debrisMaterial(family));
+            }
+            if (wall) { cliffs[4 * id + 3] = terrainSlot(id, true); }
         }
         // A match can receive an area strike without another terrain installation.
         int scorch = -1;
@@ -1773,13 +1787,15 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         // follow the per-family floors with fungal crust, exposed rock and the four tundra carpets.
         int tundraStart = families.length + 2;
         var variants = new Surface[tundraStart + 6];
-        int altitudeLayers = 0;
+        int altitudeLayers = switches.on(BoardSwitch.GROUND_SECOND_LAYER)
+              && (cliffs[4 * BoardScene.Surface.VOLCANO.ordinal() + 1] >= 0
+              || cliffs[4 * BoardScene.Surface.MARS.ordinal() + 1] >= 0) ? 4 : 0;
         for (var family : families) {
             if ((planting.lowerFamilies() & (1 << family.ordinal())) == 0) { continue; }
             String floor = GpuTerrain.floorMaterial(family);
             if (floor != null) {
                 variants[family.ordinal()] = terrainSurface(floor);
-                altitudeLayers = 1;
+                altitudeLayers |= 1;
             }
         }
         if (surfaces.containsKey(VulkanGround.material(BoardScene.Surface.FUNGUS.ordinal(), false).name())) {

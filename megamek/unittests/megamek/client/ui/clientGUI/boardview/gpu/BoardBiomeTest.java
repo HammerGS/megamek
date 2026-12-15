@@ -113,6 +113,20 @@ class BoardBiomeTest {
     }
 
     @Test
+    void tintedWaterKeepsItsBedAndOnlyUsesSublevelMaterialsBelowZero() {
+        var plan = new GroundCoverPlan();
+        var liquid = new BoardLiquid(BoardLiquid.Kind.WATER, "mars", 0);
+        for (int level : new int[] { 0, 1 }) {
+            var scene = BoardScenes.scene(c -> BoardScenes.newTile(c, level, 1, false, 0,
+                  BoardScene.Surface.MARS, List.of(), List.of(), liquid));
+            plan.survey(scene);
+            assertTrue(plan.needsProfile());
+            assertFalse(plan.riverbed());
+            assertEquals(level == 0 ? 1 << BoardScene.Surface.MARS.ordinal() : 0, plan.lowerFamilies());
+        }
+    }
+
+    @Test
     void lowFlightKeepsTheNearShelfBetweenValleyAndPeak() {
         GdxNativesLoader.load();
         var scene = BoardScenes.scene(c -> BoardScenes.tile(c, BoardScene.Surface.GRASS,

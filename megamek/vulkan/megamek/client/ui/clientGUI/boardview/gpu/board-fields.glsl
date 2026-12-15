@@ -35,6 +35,8 @@ float wornSoil(vec3 worldMetres, mat2 grad, vec3 fields, float weight, vec3 face
     return share;
 }
 
+// Per-family fraction of loose sand exposing the base material. Compute once for all projections.
+vec4 scour = vec4(0.0);
 vec4 coverShares = vec4(0.0);
 vec3 groundFields = vec3(.5);
 
@@ -172,11 +174,15 @@ void prepareCliff(ivec4 ids, vec3 n, vec4 raw) {
         vec4 roles = cliffRoles(float(id), hasFungus && id == int(FUNGUS_FAMILY), p,
               clamp(n.z, 0.0, 1.0), bankProfile.z, bankProfile.x, rock,
               groundFields, 0.0, 0.0, true, 0.0, world.z, variation, foot, rim, sod, plates);
-        // Sandstone on the lip and the plateau shares one continuous deposit. Keep the rock
-        // projection on the vertical wall, and expose the same dry earth beneath both edges.
-        if (hasDesert && id == int(DESERT_FAMILY) && u_desertCap >= 0.0) {
+        // The lip and plateau share one fractured cap. Mars and volcano also use their
+        // ground material for the debris. Resolve each role only once on the upper slope.
+        if (id == int(DESERT_FAMILY) || id == int(MARS_FAMILY) || id == int(VOLCANO_FAMILY)) {
             roles.x += roles.y;
             roles.y = 0.0;
+            if (id != int(DESERT_FAMILY)) {
+                roles.x += roles.z;
+                roles.z = 0.0;
+            }
         }
         ivec2 pair = dominantPair(roles);
         vec4 layers = u_cliffLayers[id];
@@ -203,6 +209,9 @@ vec4 cliffWeights(vec4 height, float axisWeight) {
         float relief = dot(weights.zw, height.zw) - dot(weights.xy, height.xy);
         float contact = smoothstep(.4, .6, cliff.share + relief * .45 + cliff.contactNoise);
         t = mix(contact, cliff.share, cliff.gradient);
+        // Continue the same openings across the rounded lip into the cut.
+        if (cliff.indices.y == 0) { t += (1.0 - t) * scour[cliff.indices.x]; }
+        if (cliff.indices.x == 0) { t *= 1.0 - scour[cliff.indices.y]; }
     }
     coverShares[cliff.indices.x] += axisWeight * (1.0 - t);
     coverShares[cliff.indices.y] += axisWeight * t;

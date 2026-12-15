@@ -392,9 +392,11 @@ final class GroundCoverPlan {
             wetland |= biome == BoardScene.Biome.MARSH || biome == BoardScene.Biome.QUICKSAND;
             mud |= biome == BoardScene.Biome.MUD || hex.deckMud();
             riverbed |= GpuTerrain.clearWater(hex) || hex.frozen() && hex.water();
-            if (BoardSurfaceBlend.natural(hex)) {
+            // Tinted lakes still need the bed profile and sublevel floor, even without a clear river.
+            boolean water = GpuTerrain.openWater(hex) != null;
+            if (water || BoardSurfaceBlend.natural(hex)) {
                 natural = true;
-                if (hex.groundLevel() < 0) { lowerFamilies |= hex.groundCover().mask(); }
+                if (hex.floor() < 0) { lowerFamilies |= hex.groundCover().mask(); }
             }
             int grows = 0;
             for (Kind kind : kinds) {
