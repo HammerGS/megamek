@@ -165,7 +165,8 @@ void main() {
     float running = pool ? flowing * smoothstep(0.0, .04, depth) : 0.0;
     // The curved sheet normal would also trigger the river's sloping-bed rapids on the flat approach.
     float tilt = fall ? 0.0 : length(N.xy);
-    float wall = riverWall(depth, shore) * running;
+    float steepBank = riverWall(depth, shore);
+    float wall = steepBank * running;
     float descent = running * smoothstep(.025, .28, tilt);
     vec4 wake = vec4(0.0);
     if (pool && u_wakeEnabled > 0.0) { wake = waterContact(world.xy); }
@@ -236,7 +237,7 @@ void main() {
             edge = max(max(wetBank, wall), smoothstep(0.0, .02, shore));
             if (wall > 0.0 && !fall) {
                 // A receding crest reveals the shallow strip of wall behind the surface.
-                // Keep the water mesh, depth and picking coverage fixed.
+                // The thin draining film changes opacity independently of wave height.
                 float wet = sight * WATER_LEVEL / u_metre;
                 edge *= 1.0 - smoothstep(0.0, .075, river.drawdown - wet);
             }
@@ -372,6 +373,17 @@ void main() {
             // Break up the transported foam with the same moving capillaries that distort the reflection.
             float strands = .52 * river.rapid.b + .45 * small.b + .20 * small.a
                   + dot(river.capillary, vec2(.57, .37));
+            // A reflected crest leaves short, torn streaks even where the bulk current runs parallel
+            // to a quay. Break them into the existing foam, just behind the rising contact line.
+            if (!fall && steepBank > .01 && u_waterWind.z > CALM_BREEZE) {
+                vec2 timing = coastTiming(p);
+                float run = coastSurge(timing.x - .32 + 14.0 * shore);
+                float reach = coastReach(timing) * (.45 + run);
+                float distance = max(0.0, shore) * HEX_METRES;
+                float splash = steepBank * smoothstep(.13, .70, u_waterWind.z) * level
+                      * (1.0 - smoothstep(.0, reach + .19, distance));
+                surf = max(surf, splash * smoothstep(.15, .53, strands + .32 * run + .17 * river.rapid.g));
+            }
             float carriedFoam = smoothstep(.08, .52, carried.r) * smoothstep(.24, .54, strands + .43 * carried.r);
             whitecap = max(whitecap, .87 * carriedFoam);
             foam = max(max(river.rapids, river.drift), max(landing, whitecap)) * churn * wash;

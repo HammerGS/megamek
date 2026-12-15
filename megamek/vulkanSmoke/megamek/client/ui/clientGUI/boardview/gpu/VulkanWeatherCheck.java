@@ -282,11 +282,7 @@ final class VulkanWeatherCheck {
             throw new AssertionError("Cloud shadows changed at a fixed clock");
         }
 
-        var scene = view.board().scene();
-        var wet = new BitSet();
-        for (var tile : scene.tiles()) {
-            if (tile.liquid().present()) { wet.set(VulkanScene.id(scene, tile.coords())); }
-        }
+        var wet = waterIds(view.board().scene());
         int sun = 0, shade = 0, water = 0;
         for (int p = 0; p < COUNT; p++) {
             int owner = first[COUNT + p];
@@ -303,6 +299,36 @@ final class VulkanWeatherCheck {
         if (sun < 32 || shade < 32 || water < 32) {
             throw new AssertionError("Expected moving cloud shadows on both sand and water");
         }
+    }
+
+    private static BitSet waterIds(BoardScene scene) {
+        var wet = new BitSet();
+        for (var tile : scene.tiles()) {
+            if (tile.liquid().present()) { wet.set(VulkanScene.id(scene, tile.coords())); }
+        }
+        return wet;
+    }
+
+    /** Freeze the sea and let just the wet edge advance across the bare sand. */
+    private static void checkShore(VulkanBoardSession view, VulkanBuffer readback, int[] first, float phase) {
+        var later = sample(view, readback, 1.7f, phase);
+        checkGeometry(first, later);
+        if (!Arrays.equals(later, sample(view, readback, 1.7f, phase))) {
+            throw new AssertionError("Wet shore changed while paused");
+        }
+        var inverse = new Matrix4();
+        VulkanCamera.pixelToWorld(inverse, view.board().projection(), WIDTH, HEIGHT);
+        float line = BoardGeometry.waterZ(view.board().scene().tile(CENTER));
+        var point = new Vector3();
+        int wet = 0;
+        for (int p = 0; p < COUNT; p++) {
+            if (first[p] == later[p] || first[COUNT + p] == 0) { continue; }
+            float depth = Float.intBitsToFloat(first[2 * COUNT + p]);
+            float above = point.set(p % WIDTH + .5f, p / WIDTH + .5f, depth).prj(inverse).z - line;
+            if (above > BoardRelief.metres(.02f) && above < BoardRelief.metres(1.5f)) { wet++; }
+        }
+        if (wet < 8) { throw new AssertionError("No moving wet edge above the waterline"); }
+        System.out.printf("Verified %d changing bank pixels with fixed waves, picks and depth%n", wet);
     }
 
     /** Compare the turning sea with both settled winds at the same wave phase, independent of the sky clock. */
@@ -335,6 +361,7 @@ final class VulkanWeatherCheck {
             if (sky == strong && Arrays.equals(settled, 2 * COUNT, settled.length, next, 2 * COUNT, next.length)) {
                 throw new AssertionError("Wind moved the surface shading but left the reservoir flat");
             }
+            if (sky == strong) { checkShore(view, readback, next, phase); }
             if (!changed(moving, halfway) || !changed(halfway, next) || !changed(moving, next)) {
                 throw new AssertionError("Missing wave transition to wind " + wind);
             }
@@ -378,11 +405,7 @@ final class VulkanWeatherCheck {
         if (!Arrays.equals(clear, COUNT, 2 * COUNT, pixels, COUNT, 2 * COUNT)) {
             throw new AssertionError("Waves moved the reservoir outline");
         }
-        var scene = view.board().scene();
-        var wet = new BitSet();
-        for (var tile : scene.tiles()) {
-            if (tile.liquid().present()) { wet.set(VulkanScene.id(scene, tile.coords())); }
-        }
+        var wet = waterIds(view.board().scene());
         for (int p = 0; p < COUNT; p++) {
             if (pixels[2 * COUNT + p] == clear[2 * COUNT + p]) { continue; }
             float depth = Float.intBitsToFloat(pixels[2 * COUNT + p]);

@@ -648,7 +648,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (waterDraws > 0) {
             float wavePixels = tacticalShadow || eid || atmosphere.gravity() <= 0 ? 0
                   : BoardGeometry.width() * Math.abs(board.camera.projection.val[5]) * target.height() * .5f;
-            materials.water(weather.surfaceWind.trail().offsets, flowTime, reflection, wavePixels);
+            materials.water(weather.surfaceWind.trail().offsets, flowTime, reflection, wavePixels, magmaSeconds(seconds));
         }
         if (!snapshot.isEmpty()) {
             materials.transport(cmd, flowTime);

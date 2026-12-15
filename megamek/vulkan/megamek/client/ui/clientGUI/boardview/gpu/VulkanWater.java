@@ -62,6 +62,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
     private final List<GpuWaterShader.Field.Prepared> fields = new ArrayList<>();
     private final List<Patch> patches = new ArrayList<>();
     private final List<Patch> curtains = new ArrayList<>();
+    final Map<Coords, Integer> sprayRates = new HashMap<>();
     private final Map<Vector3, Integer> indices = new HashMap<>();
     private MeshBuilder falls;
     private final FloatArray launches = new FloatArray();
@@ -146,8 +147,10 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
     int vertexFloats() { return ordered().mapToInt(p -> p.vertices.length).reduce(0, Math::addExact); }
     int indexCount() { return ordered().mapToInt(p -> p.indices.length).reduce(0, Math::addExact); }
 
+    boolean hasSurface() { return !patches.isEmpty() || !curtains.isEmpty(); }
+
     VulkanMaterials.Water pack(Sink sink, boolean wetland, BoardScene scene) {
-        if (patches.isEmpty() && curtains.isEmpty()) {
+        if (!hasSurface()) {
             layout = null;
             return wetland ? water(0, 0, null, null, null) : null;
         }
@@ -256,7 +259,12 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
             for (var side : picking.waterfalls()) {
                 var sheet = field.pools().sheet(surface, side);
                 sheet.draw(falls, surface, side, field.pools());
-                if (!molten) { GpuWaterfall.spray(surface, side, sheet, this); }
+                if (!molten) {
+                    GpuWaterfall.spray(surface, side, sheet, this);
+                    int energy = Math.round(15 * (float) Math.sqrt(Math.clamp(sheet.rate(), 0, 1)));
+                    int shift = 4 * BoardGeometry.edgeDirection(side.edge());
+                    sprayRates.merge(tile.coords(), energy << shift, (a, b) -> a | b);
+                }
             }
             short[] local = new short[falls.getNumIndices()];
             falls.getIndices(local, 0);

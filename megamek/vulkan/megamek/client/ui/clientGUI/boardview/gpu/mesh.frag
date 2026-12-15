@@ -1028,6 +1028,12 @@ void main() {
         absorption = .65 * (1.0 - smoothstep(0.0, margin, bankProfile.x))
               * (1.0 - smoothstep(0.0, .20, damp));
     }
+    if (u_wavePixels > 0.0 && bankProfile.y != 0.0 && bankProfile.y > -1.5 && !topOnly) {
+        vec2 wetEdge = shoreWetting(world, face, bankProfile.xy, surfaceOwner,
+              max(length(wx), length(wy)) / u_metre);
+        absorption = max(absorption, wetEdge.x);
+        film = max(film, wetEdge.y);
+    }
 #endif
     if (u_wetness > 0.0 && (projected || coat)) {
 #ifdef ROAD_PASS

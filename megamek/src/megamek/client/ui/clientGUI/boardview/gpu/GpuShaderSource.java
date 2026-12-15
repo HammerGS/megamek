@@ -129,6 +129,7 @@ final class GpuShaderSource {
             case "CLIFF_ROLES" -> "terrain-cliff.glsl";
             case "BEACH_SHORE" -> "terrain-beach.glsl";
             case "COAST_FIELD" -> "coast-field.glsl";
+            case "COAST_TIMING" -> "coast-timing.glsl";
             case "CLOUD_INTEGRATION" -> "cloud-integration.glsl";
             case "CLOUD_SHADOW" -> "cloud-shadow.glsl";
             case "SCATTERING_PHASE" -> "scattering-phase.glsl";

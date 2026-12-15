@@ -90,7 +90,7 @@ public final class VulkanShaders {
         if (file.equals("water.vert")) {
             return prefix + "#define WATER_PASS\n#define WAVE_LIMIT " + (.5f * GpuOcean.MAX_WAVE_HEIGHT) + "\n"
                   + "#define CALM_BREEZE " + GpuOcean.CALM_BREEZE + "\n"
-                  + read("board-parameters.glsl") + "\n" + waves()
+                  + read("board-parameters.glsl") + "\n" + waves() + "\n" + read("coast-timing.glsl")
                   + "\n" + read("water-motion.glsl") + "\n" + read("mesh.vert").replace("INSTANCE_PLACE", placement());
         }
         if (file.equals("soil.vert")) {
@@ -110,6 +110,8 @@ public final class VulkanShaders {
         if (soil) {
             prefix += "#define SOIL_PASS\n";
             source = source.replace("// SOIL_SURFACE", String.join("\n", biomes(),
+                  "#define BOARD_HEX_ONLY", read("ground-layer.glsl"), read("coast-timing.glsl"),
+                  read("shore-wetting.glsl"),
                   "#define CROP_HEX_METRES (u_boardScale.x / u_metre)", "#define CROP_KEEP u_cropKeep",
                   "#define CROP_FADE u_cropFade", "#define u_detailScale u_coverParams.z",
                   "#define MEADOW_SURFACE", read("terrain-vegetation-wind.glsl"),
@@ -219,7 +221,8 @@ public final class VulkanShaders {
                       #define WATER_LEVEL u_boardScale.y
                       """ + read("liquid-flow.glsl") + "\n"
                       + read("water-column.glsl") + "\n"
-                      + read("water-optics.glsl") + "\n" + read("coast-field.glsl") + "\n"
+                      + read("water-optics.glsl").replace("// COAST_TIMING", read("coast-timing.glsl"))
+                      + "\n" + read("coast-field.glsl") + "\n"
                       + waves()
                       + "\n" + read("water-river.glsl");
             } else {

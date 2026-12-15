@@ -299,7 +299,8 @@ public final class VulkanMaterials implements AutoCloseable {
         if (cover != null) {
             planes[NOISE] = new Plane(cover.size, cover.size, 1, 1, VK_FORMAT_R8G8B8A8_UNORM);
             if (cover.hexes != null) {
-                planes[HEXES] = new Plane(cover.width, cover.height, 1, 1, VK_FORMAT_R8G8B8A8_UNORM);
+                int sheets = cover.hexes.remaining() / (cover.width * cover.height * Integer.BYTES);
+                planes[HEXES] = new Plane(cover.width, cover.height, 1, sheets, VK_FORMAT_R8G8B8A8_UNORM);
             }
         }
         images = new VulkanImage[planes.length];
@@ -512,11 +513,11 @@ public final class VulkanMaterials implements AutoCloseable {
     }
 
     /** Mist path, gravity-adjusted liquid clock and the available margin in the opaque snapshot. */
-    public void water(float[] offsets, float fallTime, int reflectionPixels, float wavePixels) {
+    public void water(float[] offsets, float fallTime, int reflectionPixels, float wavePixels, float shoreTime) {
         current.board.mapped().asFloatBuffer().position(SPRAY_OFFSET).put(offsets, 0, SPRAY_FLOATS);
         current.board.mapped().putFloat((SURFACE_OFFSET + 4) * Float.BYTES, fallTime);
         current.board.mapped().putFloat((SURFACE_OFFSET + 6) * Float.BYTES, reflectionPixels);
-        current.board.mapped().putFloat(WAVE_OFFSET * Float.BYTES, wavePixels);
+        current.board.mapped().asFloatBuffer().position(WAVE_OFFSET).put(wavePixels).put(shoreTime);
     }
 
     /** The sea follows an eased bearing. Only its short-wave slopes respond immediately to gusts. */
@@ -724,7 +725,7 @@ public final class VulkanMaterials implements AutoCloseable {
         target.put(EMPTY_CROP).put(CLEAR_SKY).position(SURFACE_OFFSET);
         target.put(1).put(1).put(relief.length / 4).put(1).put(0).put(transmission == null ? 0 : 1);
         target.put(0).put(-1); // Reflection reach and transport blend when the board has no running liquid.
-        target.put(0); // No displacement until the water pass supplies the projected scale.
+        target.put(0).put(0); // No displacement or shoreline motion on dry boards.
         target.position(OCCLUSION_OFFSET).put(UNOBSTRUCTED);
         if (cover != null) { target.put(cover.parameters); }
         if (target.hasRemaining()) { throw new IllegalArgumentException("Incomplete material parameters"); }

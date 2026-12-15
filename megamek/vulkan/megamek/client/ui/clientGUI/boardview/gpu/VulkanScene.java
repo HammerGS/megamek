@@ -1393,8 +1393,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     /** Board-static inputs. The map itself follows the camera and samples only the installed ground. */
     private VulkanMaterials.Cover cover(VulkanTextures textures, BoardSwitches switches, Surface soil, int mantle,
-          int gravel, int arid, int cap, int hardpan, float[] cliffs) {
-        // Rain can start after installation even on a bare board. Only mapped biomes need the hex table.
+          int gravel, int arid, int cap, int hardpan, float[] cliffs, VulkanWater water) {
+        // Rain can start after installation even on a bare board. Walls also need neighbouring water levels.
         var noise = GpuWaterShader.rainNoisePixels();
         int size = noise.getWidth();
         ByteBuffer copy;
@@ -1446,13 +1446,15 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 params[15] = surface.index();
             }
         }
-        if (!planting.needsSoil() && !planting.has(GroundCoverPlan.Kind.GRASS)) {
+        if (!planting.needsSoil() && !planting.has(GroundCoverPlan.Kind.GRASS) && !water.hasSurface()) {
             return new VulkanMaterials.Cover(size, copy, 0, 0, null, params);
         }
         int[] pixels = GpuBiomeSurface.table(scene).pixels();
         // RGBA8888 stores red in the high byte, so use ByteBuffer's default big-endian int view.
-        var hexes = ByteBuffer.allocateDirect(pixels.length * Integer.BYTES);
-        hexes.asIntBuffer().put(pixels);
+        var hexes = ByteBuffer.allocateDirect(pixels.length * Integer.BYTES * (water.sprayRates.isEmpty() ? 1 : 2));
+        var table = hexes.asIntBuffer().put(pixels);
+        // Only maps with waterfalls carry a second layer. One nibble per side, in compass order.
+        water.sprayRates.forEach((at, rates) -> table.put(pixels.length + at.getY() * scene.width() + at.getX(), rates));
         return new VulkanMaterials.Cover(size, copy, scene.width(), scene.height(), hexes, params);
     }
 
@@ -1634,7 +1636,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         load.progress.task.begin("meshes", 1);
         var groundCover = backdropOnly && draws.isEmpty() && materials.isEmpty()
               ? new VulkanMaterials.Cover(1, ByteBuffer.allocateDirect(4), 0, 0, null, new float[0])
-              : cover(textures, switches, soil, mantle, gravel, arid, cap, hardpan, cliffs);
+              : cover(textures, switches, soil, mantle, gravel, arid, cap, hardpan, cliffs, water);
         float[] layers = new float[surfaces.size()];
         // The field transform and material scales are shared by the molten sheet and its surrounding banks.
         var terrain = new FloatArray(8 + 16 + terrainSlots * 4);
