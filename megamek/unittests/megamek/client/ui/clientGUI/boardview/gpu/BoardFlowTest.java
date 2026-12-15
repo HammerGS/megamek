@@ -321,7 +321,7 @@ class BoardFlowTest {
     }
 
     /** Bilinear filtering of the two signed bytes, including slope steering and bank drag. */
-    private static Vector2 sampledCurrent(GpuWaterShader.Field.Prepared field, Vector3 p) {
+    static Vector2 sampledCurrent(GpuWaterShader.Field.Prepared field, Vector3 p) {
         float x = p.x / field.spacing() - .5f, y = p.y / field.spacing() - .5f;
         int col = (int) Math.floor(x), row = (int) Math.floor(y);
         Vector2 velocity = new Vector2();

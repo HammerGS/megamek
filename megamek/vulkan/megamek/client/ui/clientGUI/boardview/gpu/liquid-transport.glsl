@@ -45,8 +45,8 @@ vec4 advect(vec2 uv) {
     vec4 right = flowAt(uv - across * scale * .085);
     float inflow = length(velocity(head, molten));
     float strain = clamp((speed - inflow) / max(.045, inflow), -1.0, 1.0);
-    float shear = clamp((length(velocity(right, molten)) - length(velocity(left, molten)))
-          / max(.06, speed), -1.0, 1.0);
+    vec2 leftFlow = velocity(left, molten), rightFlow = velocity(right, molten);
+    float shear = clamp((length(rightFlow) - length(leftFlow)) / max(.06, speed), -1.0, 1.0);
     float bank = 1.0 - smoothstep(.5, .72, field.r);
     vec2 p = uv / scale;
     float pulse = sin(dot(p, vec2(12.5, -7.2)) + seconds * 1.91
@@ -70,6 +70,12 @@ vec4 advect(vec2 uv) {
     float activeFlow = smoothstep(.015, .12, speed);
     float breaking = max(obstruction, max(collision, max(-strain, 0.0) * 1.4));
     float churn = clamp(breaking + abs(shear) * bank * .55, 0.0, 1.0) * activeFlow;
+    // Two streams of equal speed can be running in opposite directions. Air collects between
+    // the returning eddy and the passing jet, even where the speed difference alone is zero.
+    float leftAlong = dot(leftFlow, along), rightAlong = dot(rightFlow, along);
+    float roll = smoothstep(.0, .06, -min(leftAlong, rightAlong)) * smoothstep(.012, .06, speed)
+          * (1.0 - smoothstep(.69, .96, field.r));
+    churn = max(churn, .86 * roll);
     float foam = churn * (.55 + .45 * pulse);
     // Fine material settles more slowly than entrained air escapes. Strong shear lifts
     // it primarily over shallow beds, keeping deep channels clear.
@@ -80,6 +86,7 @@ vec4 advect(vec2 uv) {
     // Carry signed deflections as separate positive and negative lobes. Both decay to zero
     // in undisturbed water, including the dry texels that the bank interpolates against.
     float eddy = clamp(shear * bank + obstruction * pulse, -1.0, 1.0) * activeFlow;
+    eddy = mix(eddy, clamp((rightAlong - leftAlong) * 5.0 + .64 * pulse, -1.0, 1.0), roll);
     float turn = start ? eddy : mix(carried.b - carried.a, eddy, .26);
     return vec4(bubbles, silt, max(0.0, turn), max(0.0, -turn));
 }

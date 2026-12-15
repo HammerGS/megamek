@@ -24,6 +24,7 @@ import com.badlogic.gdx.graphics.g3d.Attributes;
 import com.badlogic.gdx.graphics.g3d.Renderable;
 import com.badlogic.gdx.graphics.g3d.shaders.BaseShader;
 import com.badlogic.gdx.graphics.g3d.shaders.DefaultShader;
+import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.BufferUtils;
@@ -661,7 +662,8 @@ final class GpuWaterShader extends Attribute {
             // The last of the two moving samples in magmaParcel can reach 3/4 of six seconds
             // at 3.6 m/s (ten texels). Keep another two for bilinear taps and bank gradients.
             // River foam looks .3 hex widths upstream (six texels); keep its bilinear taps on this page.
-            int padding = molten ? 12 + LAVA_RADIUS : 7;
+            boolean flowing = !molten && !currents.isEmpty();
+            int padding = molten ? 12 + LAVA_RADIUS : flowing ? GpuWaterObstacles.REACH + 1 : 7;
             int firstX = (int) Math.floor(minX / spacing) - padding, firstY = (int) Math.floor(minY / spacing) - padding;
             int width = (int) Math.ceil(maxX / spacing) - firstX + padding + 1;
             int height = (int) Math.ceil(maxY / spacing) - firstY + padding + 1;
@@ -670,6 +672,7 @@ final class GpuWaterShader extends Attribute {
             int span = width + 2;
             Pool[] owners = new Pool[span * (height + 2)];
             float[] levels = new float[owners.length];
+            var obstacles = flowing ? new GpuWaterObstacles(width, height) : null;
             byte[] pixels = new byte[width * height * 4];
             ByteBuffer buffer = ByteBuffer.wrap(pixels);
             float[] sample = new float[4];
@@ -682,6 +685,7 @@ final class GpuWaterShader extends Attribute {
                     if (owner != null) { levels[i] = pools.point.z; } // Drawn surface height sampled with the current.
                     if (row < 0 || row == height || column < 0 || column == width) { continue; }
                     int index = (row * width + column) * 4;
+                    if (obstacles != null) { obstacles.drain[index / 4] = pools.outletPull; }
                     buffer.put(index, unit(0.5f + 0.5f * sample[0] / SHORE_RANGE));
                     buffer.put(index + 2, unit(0.5f + 0.5f * sample[1] / range));
                     buffer.put(index + 3, unit(0.5f + 0.5f * sample[2] / range));
@@ -698,6 +702,10 @@ final class GpuWaterShader extends Attribute {
                         int red = Byte.toUnsignedInt(buffer.get((row * width + column) * 4));
                         buffer.put((row * width + column) * 4, (byte) Math.min(red, 255 - red));
                     }
+                    int cell = row * width + column;
+                    if (obstacles != null && owners[center] != null && Byte.toUnsignedInt(pixels[cell * 4]) < 128) {
+                        obstacles.solids.set(cell);
+                    }
                     float blurred = 0;
                     for (int dy = -1; dy <= 1; dy++) {
                         int line = center + dy * span;
@@ -708,6 +716,7 @@ final class GpuWaterShader extends Attribute {
                     buffer.put((row * width + column) * 4 + 1, unit(blurred / 16 / DEPTH_RANGE));
                 }
             }
+            if (obstacles != null) { obstacles.route(pixels); }
             guideCurrent(pixels, width, height, spacing, molten, owners, levels);
             if (molten) { diffuseLavaCurrent(pixels, width, height); }
             return new Prepared(width, height, spacing, firstX, firstY, pixels, pools);
@@ -728,6 +737,11 @@ final class GpuWaterShader extends Attribute {
                     float shore = (Byte.toUnsignedInt(pixels[p]) / 255f * 2 - 1) * SHORE_RANGE;
                     int i = (y + 1) * span + x + 1;
                     boolean wet = !molten && owners[i] != null;
+                    if (wet && shore < 0) {
+                        // No current through a rock or pier. Keep the land-side filtering taps along ordinary banks.
+                        pixels[p + 2] = pixels[p + 3] = (byte) 128;
+                        continue;
+                    }
                     if (!wet && shore >= reach) { continue; }
                     velocity.set(Byte.toUnsignedInt(pixels[p + 2]) - 128, Byte.toUnsignedInt(pixels[p + 3]) - 128);
                     if (wet) { descend(velocity, owners, levels, i, span, spacing); }
@@ -860,6 +874,7 @@ final class GpuWaterShader extends Attribute {
         private final float[] scratch = new float[4];
         private final Vector3 point = new Vector3();
         private final Vector2 acceleration = new Vector2();
+        private float outletPull;
 
         Pools(BoardScene scene, Map<Coords, BoardFlow.Current> currents, Map<Coords, BoardSurface> surfaces) {
             this(scene, currents, surfaces, false);
@@ -972,9 +987,9 @@ final class GpuWaterShader extends Attribute {
                 }
             }
             float distance = (float) Math.sqrt(nearest) / BoardGeometry.width();
-            result[0] = inside == null ? -distance : distance;
+            result[0] = inside == null || inside.inPier(x, y) ? -distance : distance;
             blend(x, y, result);
-            if (inside != null && !molten) { draw(x, y, inside, result); }
+            outletPull = inside != null && !molten ? draw(x, y, inside, result) : 0;
             if (inside != null || molten) {
                 acceleration.setZero();
                 if (inside != null) {
@@ -995,7 +1010,7 @@ final class GpuWaterShader extends Attribute {
         }
 
         /** Sum before normalising so opposite outlets form a slow divide instead of flipping a heading. */
-        private void draw(float x, float y, Pool inside, float[] result) {
+        private float draw(float x, float y, Pool inside, float[] result) {
             float pullX = 0, pullY = 0, total = 0;
             for (int i = 0; i < count; i++) {
                 var pool = candidates[i];
@@ -1010,12 +1025,13 @@ final class GpuWaterShader extends Attribute {
                     total += w;
                 }
             }
-            if (total <= 0) { return; }
+            if (total <= 0) { return 0; }
             // The compact mouth weights already approach zero smoothly. A second steep threshold
             // here would squeeze a turn into two or three samples and fold the advected texture.
             float fade = Math.min(1, total / (.25f + .75f * total));
             result[1] = BoardRelief.lerp(result[1], pullX / total, fade);
             result[2] = BoardRelief.lerp(result[2], pullY / total, fade);
+            return fade;
         }
 
         float agitation(Vector3 point) {
@@ -1098,6 +1114,7 @@ final class GpuWaterShader extends Attribute {
         final BoardSurface surface;
         final float[] outline;
         final float[] banks;
+        final int firstPier;
         final float minX, minY, maxX, maxY, centerX, centerY;
         final float currentX, currentY, agitation;
         final List<Outlet> outlets = new ArrayList<>();
@@ -1156,8 +1173,9 @@ final class GpuWaterShader extends Attribute {
                 // Existing cut-edge skirts intersect the opening's water level: reuse those real ice banks.
                 for (BoardSurface.Face face : surface.iceBroken) { waterline(segments, surface, face); }
             }
-            // A bridge pier standing in running water is a bank to it: the current parts round its shaft and leaves
-            // foam there, as round a rock. In still water it stays out of the field, whose waves die at every bank.
+            // Retain the four edges together so their interior can block the flow too. A submerged footing
+            // and the elevated deck do not touch the stream. Still water keeps its existing wave exposure.
+            firstPier = segments.size();
             for (int d = 0; d < 6 && !current.equals(BoardFlow.Current.STILL); d++) {
                 if (!BoardBridgeFooting.pier(scene, surface.tile, d)) { continue; }
                 BoardScene.Tile next = scene.tile(surface.tile.coords().translated(d));
@@ -1223,6 +1241,13 @@ final class GpuWaterShader extends Attribute {
             if (inside) { return true; }
             // The visible surface can reach into a cliff recess beyond the original shore contour.
             return surface.cliffWater.stream().anyMatch(face -> Float.isFinite(face.height(x, y)));
+        }
+
+        boolean inPier(float x, float y) {
+            for (int i = firstPier; i < banks.length; i += 16) {
+                if (Intersector.isPointInPolygon(banks, i, 16, x, y)) { return true; }
+            }
+            return false;
         }
 
         /** Squared distance to the nearest bank segment, or the given bound when every bank is further away. */

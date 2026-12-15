@@ -1,0 +1,109 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import static megamek.client.ui.clientGUI.boardview.gpu.BoardFlowTest.sampledCurrent;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.math.Vector3;
+import megamek.common.board.Coords;
+import org.junit.jupiter.api.Test;
+
+/** Sample the rendered current in texel steps about an actual waterline, including both sides of a chunk seam. */
+class GpuWaterObstaclesTest {
+    private static final Coords AT = new Coords(6, 4);
+    private static final Coords NEXT = AT.translated(3);
+
+    private static BoardScene bridge(boolean pillars) {
+        return BoardScenes.scene(at -> {
+            if (at.equals(AT) || at.equals(NEXT)) {
+                var tile = BridgeScenes.deckTile(at, 9, true, 3);
+                return pillars && at.equals(NEXT) ? BridgeScenes.pillared(tile) : tile;
+            }
+            return BoardScenes.tile(at, BoardScene.Surface.GRASS, 0, 1, 0);
+        });
+    }
+
+    private static BoardScene rocks(BoardScene.Feature... rocks) {
+        return BoardScenes.scene(at -> BoardScenes.newTile(at, 0, 1, false, 0, BoardScene.Surface.GRASS,
+              at.equals(AT) ? List.of(rocks) : List.of(), List.of()));
+    }
+
+    private static BoardScene.Feature boulder(float offset, float turn, float height) {
+        return new BoardScene.Feature("rough-boulder", 0, offset, turn, 2.1f, height, 0,
+              BoardScene.FeatureKind.BOULDER);
+    }
+
+    private static GpuWaterShader.Field.Prepared field(BoardScene scene, Coords at, float flow) {
+        var currents = new HashMap<Coords, BoardFlow.Current>();
+        if (flow != 0) {
+            for (var tile : scene.tiles()) { currents.put(tile.coords(), new BoardFlow.Current(-flow, 0)); }
+        }
+        return GpuWaterShader.Field.prepare(scene, currents, Map.of(at, new BoardSurface(scene, scene.tile(at))));
+    }
+
+    private static Vector2 at(GpuWaterShader.Field.Prepared field, Vector3 point, float x, float y) {
+        return sampledCurrent(field, point.cpy().add(x * field.spacing(), y * field.spacing(), 0));
+    }
+
+    @Test
+    void aShaftSplitsTheStreamAndShedsOpposingEddiesWhicheverWayItRuns() {
+        var scene = bridge(true);
+        var center = BoardGeometry.center(AT, 0).lerp(BoardGeometry.center(NEXT, 0), .5f);
+        for (int sign : new int[] { -1, 1 }) {
+            var water = field(scene, AT, sign * .11f);
+            float free = sign * at(water, center, -10 * sign, 0).x;
+            assertEquals(14, free, 1);
+            assertEquals(0, at(water, center, 0, 0).len(), .01, "No current through the shaft");
+            for (int side : new int[] { -1, 1 }) {
+                assertTrue(at(water, center, -3 * sign, side).y * side > 1, "Split on approach");
+                assertTrue(at(water, center, 0, 2 * side).x * sign > free * 1.1f, "Speed up on both flanks");
+                assertTrue(at(water, center, 3 * sign, .65f * side).y * side > 1, "Roll back out");
+                assertTrue(at(water, center, 6 * sign, 1.5f * side).y * side < 0, "Turn in downstream");
+            }
+            assertTrue(at(water, center, 3 * sign, 0).x * sign < -1, "Return flow in the lee");
+            assertEquals(free, at(water, center, 10 * sign, 0).x * sign, 1, "Rejoin the river");
+        }
+    }
+
+    @Test
+    void theJointAgreesAcrossChunksAndRemovingThePierClearsItsWake() {
+        var scene = bridge(true);
+        var center = BoardGeometry.center(AT, 0).lerp(BoardGeometry.center(NEXT, 0), .5f);
+        var north = field(scene, AT, .11f);
+        var south = field(scene, NEXT, .11f);
+        var deck = field(bridge(false), AT, .11f);
+        var lake = field(scene, AT, 0);
+        for (int x = -8; x <= 8; x++) {
+            for (int y = -3; y <= 3; y++) {
+                assertEquals(at(north, center, x, y), at(south, center, x, y));
+                assertEquals(14, at(deck, center, x, y).x, .01, "An unsupported deck leaves the stream open");
+                assertEquals(0, at(lake, center, x, y).len(), .01, "Still water must stay still");
+            }
+        }
+    }
+
+    @Test
+    void onlyExposedRockDivertsTheSurfaceAndAClosePairAcceleratesTheGap() {
+        var center = BoardGeometry.center(AT, 0);
+        var under = field(rocks(boulder(0, 24, .35f)), AT, .11f);
+        var single = field(rocks(boulder(0, 24, 1.85f)), AT, .11f);
+        var pair = field(rocks(boulder(-15, 24, 1.85f), boulder(16, 105, 1.8f)), AT, .11f);
+        assertEquals(14, at(under, center, 0, 0).x, .01, "A submerged rock leaves the surface open");
+        assertEquals(0, at(single, center, 0, 0).len(), .01);
+        for (int side : new int[] { -1, 1 }) {
+            assertTrue(at(single, center, -4, side).y * side > 1);
+            assertTrue(at(single, center, 0, 3 * side).x > 15);
+        }
+        assertTrue(at(single, center, 5, 0).x < -1);
+        float inlet = at(pair, center, -10, 0).x;
+        float throat = at(pair, center, 0, 0).x;
+        assertTrue(throat > 1.25f * inlet && throat <= 2 * inlet, "Bounded jet through the opening");
+        assertEquals(inlet, at(pair, center, 10, 0).x, 1);
+    }
+}
