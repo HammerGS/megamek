@@ -71,6 +71,8 @@ void main() {
     surfaceVariance = specularVariance(normal);
     vec3 radiance;
 #ifdef ICE_COAT
+    // Only the floating sheet can shade this water. A second glaze on its bed bleeds through it.
+    if (v_diffuseUV.x < 0.0) discard;
     vec3 border = iceBorder(world.xy / u_iceMetre, world.z, u_iceMode > 3.5, u_iceMode > 4.5);
     radiance = iceFinish(vec3(0.0), wx, wy, border, true, u_iceMode == 1.0);
 #else

@@ -23,7 +23,10 @@ void main() {
     vec4 p = vec4(placed, 1.0);
     world = placed;
     direction = normal;
-    texCoord = uv;
+    // Coats reuse the terrain vertices. Their heights above water follow the actual bank,
+    // including parts of a lakebed extending under a neighbouring frozen land hex.
+    bool bank = material.w < 0.0 && material.x < 0.0 && material.z < 0.0 && material.z > -3.0;
+    texCoord = recordData.w > 0.0 ? vec2(bank ? material.y : 1.0, 0.0) : uv;
     tint = color;
     mode = recordData.w > 0.0 ? recordData.w : material.x;
     objectID = uint(recordData.y);

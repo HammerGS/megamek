@@ -1062,8 +1062,12 @@ void main() {
     float waterLine = u_boardScale.x / (BOARD_HEX.x * u_metre);
     // Volcanic banks expose their own dark debris. Only wash the other families with river gravel.
     float basalt = dot(coverShares, vec4(equal(families, ivec4(int(VOLCANO_FAMILY)))));
+    // A snowy surface ends at the waterline even on a steep bank. Fading sediment to the dry
+    // material there would expose white snow under the water. Rock faces have a separate tag.
+    bool snowyBank = (flags & 4) != 0;
+    float bedUp = snowyBank ? 1.0 : slopeNormal.z;
     if (u_gravelSlot >= 0.0 && bankProfile.y < 0.0 && bankProfile.y >= -1.5
-          && bankProfile.x < max(.34, waterLine) && slopeNormal.z > .32 && basalt < 1.0) {
+          && bankProfile.x < max(.34, waterLine) && bedUp > .32 && basalt < 1.0) {
         // The main slot names a triangle's palette. Its actual contribution can fall to zero along a bank.
         float arid = 0.0;
         if (u_aridGravel.x >= 0.0) {
@@ -1080,7 +1084,9 @@ void main() {
             finish = mix(finish, otherFinish, arid);
             xy = mix(xy, otherXY, arid);
         }
-        float sediment = 1.0 - smoothstep(-.08, .34, bankProfile.x);
+        float sediment = snowyBank
+              ? 1.0 - smoothstep(-.16, waterLine, bankProfile.x + .12 * (base.a - stones.a))
+              : 1.0 - smoothstep(-.08, .34, bankProfile.x);
         if (bankProfile.y > -1.0) {
             vec2 bank = bankSediment(bankProfile.x, .995 * waterLine, bankFields);
             // Depth-zero bars keep turf further down the bank. Dry basins retain a softer strip of fines.
@@ -1090,8 +1096,9 @@ void main() {
             float shallow = bank.x + .5 * dry * (bank.y - bank.x) + grass * (bank.x * bank.x * bank.x - bank.x);
             sediment = mix(sediment, shallow, clamp(2.0 * (bankProfile.y + 1.0), 0.0, 1.0));
         }
-        float wash = sediment * smoothstep(.32, .68, slopeNormal.z) * (1.0 - basalt);
+        float wash = sediment * smoothstep(.32, .68, bedUp) * (1.0 - basalt);
         float weight = materialWeights(vec4(1.0 - wash, wash, 0.0, 0.0), vec4(base.a, stones.a, 0.0, 0.0)).y;
+        if (snowyBank) { weight = mix(wash, weight, .22); }
         base = mix(base, stones, weight);
         orm = mix(orm, finish, weight);
         if (u_normalMaps > .5) { N = normalize(mix(N, groundNormal(slopeNormal, xy, 2) * side, weight)); }
