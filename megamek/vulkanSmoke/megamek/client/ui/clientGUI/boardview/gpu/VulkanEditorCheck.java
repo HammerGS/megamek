@@ -146,8 +146,18 @@ final class VulkanEditorCheck {
               || !Arrays.equals(edited.batch().jobs(), fresh.batch().jobs())) {
             throw new AssertionError("Cached ground partition changed triangle, owner or culling order");
         }
-        var batch = fresh.batch();
-        for (int i = 0; i < ranges[1]; i++) {
+        verifyDryTops(fresh);
+    }
+
+    private static void verifyDryTops(VulkanScene.Revision revision) {
+        var ranges = revision.plainGround();
+        for (int at = 0; at < ranges.length; at += 2) {
+            verifyDryTops(revision.batch(), ranges[at], ranges[at + 1]);
+        }
+    }
+
+    private static void verifyDryTops(VulkanScene.Batch batch, int start, int end) {
+        for (int i = start; i < end; i++) {
             int offset = i * InstancePass.COMMAND_WORDS;
             int first = batch.commands()[offset + 2], base = batch.commands()[offset + 3];
             for (int j = first; j < first + batch.commands()[offset]; j++) {
@@ -207,6 +217,7 @@ final class VulkanEditorCheck {
         if (!cached.hasCrust() || cached.plainGround().length == 0) {
             throw new AssertionError("Expected separate ordinary and volcanic ground draws");
         }
+        verifyDryTops(fresh);
         if (!Arrays.equals(cached.plainGround(), fresh.plainGround())
               || !equalBits(cached.terrain(), fresh.terrain()) || cached.scorchSlot() != fresh.scorchSlot()
               || !equalBits(cached.cover().parameters(), fresh.cover().parameters())

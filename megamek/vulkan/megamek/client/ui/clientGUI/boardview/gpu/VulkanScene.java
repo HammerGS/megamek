@@ -225,7 +225,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private Coords owner;
     private int firstIndex;
     private int terrainSlots;
-    private final BitSet crustDraws = new BitSet();
+    private boolean hasCrust;
     private final BitSet levelDraws = new BitSet();
     private final IntArray levelTriangles = new IntArray();
     private final boolean separateTops;
@@ -247,8 +247,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         // Survey once before packing relief. The installed revision takes ownership of this run planner.
         planting.survey(scene);
         ice = scene.tiles().stream().anyMatch(tile -> tile.frozen() || tile.blackIce()) ? new VulkanIce() : null;
-        // Mixed lava boards already split the soil pass for volcanic materials. Keep two pipelines per board.
-        separateTops = planting.needsProfile() && scene.tiles().stream().noneMatch(tile -> tile.liquid().volcanic());
+        separateTops = planting.needsProfile();
     }
 
     /** One editor window owns this snapshot. A cancelled build never publishes partial geometry. */
@@ -305,7 +304,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         private final float floor;
         private final boolean profile;
         private final boolean riverbed;
-        private final boolean separateTops;
         private long bytes;
         private int reused;
         private Map<String, VulkanProps.Tree> plants;
@@ -319,12 +317,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             this.floor = floor;
             profile = builder.planting.needsProfile();
             riverbed = builder.planting.riverbed();
-            separateTops = builder.separateTops;
         }
 
         Map<Coords, Section> candidates(Snapshot previous) {
             if (previous == null || lod != previous.lod || profile != previous.profile || riverbed != previous.riverbed
-                  || separateTops != previous.separateTops || !settings.equals(previous.settings)) { return Map.of(); }
+                  || !settings.equals(previous.settings)) { return Map.of(); }
             var changed = TerrainEdits.changedChunks(previous.scene, scene, previous.floor, floor);
             if (changed == null) { return Map.of(); }
             var result = new HashMap<>(previous.sections);
@@ -344,7 +341,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final class Capture {
         final int slotCount = surfaces.size();
         final int slots = terrainSlots;
-        final boolean volcanic = !crustDraws.isEmpty();
+        final boolean volcanic = hasCrust;
         int cliffs;
         final List<Range> ranges = new ArrayList<>();
         final List<Plant> plants = new ArrayList<>();
@@ -355,7 +352,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
         void save(Snapshot next, Coords first, Map<Coords, BoardTacticalGeometry.Surface> hits, GroundMesh mesh) {
             // Rebuild chunks introducing materials so the packed six-bit blend slots keep their discovery order.
-            if (slotCount != surfaces.size() || slots != terrainSlots || (!volcanic && !crustDraws.isEmpty())
+            if (slotCount != surfaces.size() || slots != terrainSlots || (!volcanic && hasCrust)
                   || next.bytes + mesh.bytes() > Snapshot.LIMIT) { return; }
             next.keep(section(first.getX(), first.getY()), new Section(mesh, ranges, plants, stones,
                   hits, List.copyOf(surfaces.keySet()), slots, cliffs, volcanic, waterSection, reedSection, iceSection));
@@ -389,7 +386,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     private boolean matches(Section section) {
         // An earlier edit may append a cliff or bank layer. Only the original prefix addresses these vertices.
-        if (section == null || terrainSlots < section.terrainSlots() || crustDraws.isEmpty() && section.crust()
+        if (section == null || terrainSlots < section.terrainSlots() || !hasCrust && section.crust()
               || surfaces.size() < section.slots().size()) { return false; }
         var names = surfaces.keySet().iterator();
         for (String name : section.slots()) {
@@ -1112,6 +1109,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     @Override
     public void endHex(float stoneDiameter) {
+        // Whole crust draws retain all projections. Only dry ground can use the top pipeline.
         int count = levelTriangles.size;
         if (count > 0) {
             indices.addAll(levelTriangles);
@@ -1160,7 +1158,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     private void appendGround(float stoneDiameter, int end) {
         if (drawCrust) {
-            crustDraws.set(draws.size());
+            hasCrust = true;
             drawCrust = false;
         }
         box.getCenter(center);
@@ -1176,21 +1174,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         draws.add(new Draw(groundIndices + firstIndex, end - firstIndex, 0, first, 1,
               stoneDiameter > 0 ? VulkanLod.STONES | VulkanLod.FINE_STONES : 0));
         firstIndex = end;
-    }
-
-    /** Half-open draw ranges that can skip volcanic shading on a mixed board. Preserve editor and EID order. */
-    private int[] plainGround(int end) {
-        if (crustDraws.isEmpty()) { return new int[0]; }
-        var ranges = new IntArray();
-        // Bound pipeline switches even for a checkerboard of lava. The full shader handles short gaps too.
-        int minimum = Math.max(2, 1 + end / 128);
-        for (int first = crustDraws.nextClearBit(0); first < end; ) {
-            int next = crustDraws.nextSetBit(first);
-            int last = next < 0 ? end : next;
-            if (last - first >= minimum) { ranges.add(first, last); }
-            first = crustDraws.nextClearBit(last);
-        }
-        return ranges.toArray();
     }
 
     @Override
@@ -1874,7 +1857,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int firstMagma = draws.size();
         firstIndex = indices.size;
         load.check();
-        var volcanic = magma.magma(this, assets, !crustDraws.isEmpty());
+        var volcanic = magma.magma(this, assets, hasCrust);
         if (volcanic != null) {
             System.arraycopy(volcanic.parameters(), 0, terrain.items, 0, 8);
             // The ground pass uses family IDs in place of the molten sheet's repeat and emission.
@@ -1944,9 +1927,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 for (var flag : flags.flags) { flag.firstVertex += geometry.tailVertexShift(); }
             }
         }
-        int[] plain = crustDraws.isEmpty()
-              ? VulkanGround.clusterTops(wire, levelDraws, firstRoad, commands, jobs, bounds.items, instances.items)
-              : plainGround(firstRoad);
+        // Keep just two soil pipelines, including on boards with magma. The full pipeline can
+        // handle walls and banks without a volcanic contribution. Flat draws skip both paths.
+        int[] plain = VulkanGround.clusterTops(wire, levelDraws, firstRoad, commands, jobs,
+              bounds.items, instances.items);
         var frozen = ice == null ? null : ice.prepare(scene, assets, groundCover, firstIce, firstRoad, afterRoad,
               instances.items, commands, jobs);
         commands = trees.appendCasters(jobs, parts, commands, instances, transmitting);

@@ -67,7 +67,9 @@ final class VulkanCover implements AutoCloseable {
                 var vertex = shader("soil.vert");
                 var fragment = shader(crust ? "soil-crust.frag" : "soil.frag");
                 var top = crust && plainGround.length > 0 ? shader("soil.frag") : fragment;
-                int detail = (plan.needsSoil() ? 1 : 0) | (plan.has(GroundCoverPlan.Kind.TUSSOCK) ? 2 : 0);
+                boolean shore = plan.riverbed() || revision.water() != null || revision.ice() != null;
+                int detail = (plan.needsSoil() ? 1 : 0) | (plan.has(GroundCoverPlan.Kind.TUSSOCK) ? 2 : 0)
+                      | (shore ? 4 : 0);
                 int arid = revision.desertLayers();
                 int altitude = revision.altitudeLayers();
                 int metals = revision.terrainMetalMaps() ? 1 : 0;
@@ -77,7 +79,7 @@ final class VulkanCover implements AutoCloseable {
                           detail, level ? 1 : 0, arid, index, metals, altitude);
                     if (plainGround.length > 0) {
                         plain[index] = VulkanMeshPass.rigid(gpu, cache, renderPass, materials, vertex, top,
-                              detail, crust ? 0 : 1, arid, index, metals, altitude);
+                              detail, 1, arid, index, metals, altitude);
                     }
                 };
                 // Weather and tuning may change on any frame. Make the general pipelines available

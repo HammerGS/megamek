@@ -21,6 +21,7 @@ const bool hasTundra = (biomeLayers & 2) != 0;
 layout(constant_id=2) const int desertLayers = 0;
 const bool hasDesert = desertLayers > 0;
 layout(constant_id=1) const bool topOnly = false;
+const bool hasShore = (biomeLayers & 4) != 0;
 #else
 const bool topOnly = false;
 #endif
@@ -1004,6 +1005,7 @@ void main() {
     // Top draws contain dry ground only. Fold out shore, submersion and wall shading at pipeline creation.
     bankProfile = profileData;
     if (topOnly) { bankProfile.y = 0.0; }
+    else if (!hasShore) { bankProfile.y = max(0.0, bankProfile.y); }
 #endif
 #ifdef IMPOSTOR_PASS
     // The selected frame can differ between neighbouring pixels. Its gradients come from the continuous quad.
@@ -1331,7 +1333,7 @@ void main() {
     // material there would expose white snow under the water. Rock faces have a separate tag.
     bool snowyBank = (flags & 4) != 0;
     float bedUp = snowyBank ? 1.0 : slopeNormal.z;
-    if (u_gravelSlot >= 0.0 && bankProfile.y < 0.0 && bankProfile.y >= -1.5
+    if (hasShore && u_gravelSlot >= 0.0 && bankProfile.y < 0.0 && bankProfile.y >= -1.5
           && bankProfile.x < max(.34, waterLine) && bedUp > .32 && basalt < 1.0) {
         // The main slot names a triangle's palette. Its actual contribution can fall to zero along a bank.
         float arid = 0.0;
@@ -1369,7 +1371,7 @@ void main() {
         if (u_normalMaps > .5) { N = normalize(mix(N, groundNormal(slopeNormal, xy, 2) * side, weight)); }
         gravelCover = weight;
     }
-    if (natural && u_beachMaterial.x >= 0.0 && texCoord.y >= 0.0) {
+    if (hasShore && natural && u_beachMaterial.x >= 0.0 && texCoord.y >= 0.0) {
         loadBeach(objectID);
         beachSurface(families, desert, gravelCover, slopeNormal, wx.xy, wy.xy, base, orm, N);
     }
@@ -1482,14 +1484,14 @@ void main() {
         absorption = .65 * (1.0 - smoothstep(0.0, margin, bankProfile.x))
               * (1.0 - smoothstep(0.0, .20, damp));
     }
-    if (projected && texCoord.y < 0.0 && bankProfile.y > -1.5) {
+    if (hasShore && !topOnly && projected && texCoord.y < 0.0 && bankProfile.y > -1.5) {
         // Both sides of the clipped waterline store the height above the same local surface.
         // Water clings higher in recesses, with a narrow glossy film inside the damp fringe.
         float height = bankProfile.x + .29 * (base.a - .5);
         absorption = max(absorption, .84 * (1.0 - smoothstep(.11, .51, height)));
         film = max(film, .69 * (1.0 - smoothstep(.04, .27, height)));
     }
-    if (u_wavePixels > 0.0 && bankProfile.y != 0.0 && bankProfile.y > -1.5 && !topOnly) {
+    if (hasShore && u_wavePixels > 0.0 && bankProfile.y != 0.0 && bankProfile.y > -1.5 && !topOnly) {
         vec2 wetEdge = shoreWetting(world, face, bankProfile.xy, surfaceOwner, waterLine,
               max(length(wx), length(wy)) / u_metre);
         absorption = max(absorption, wetEdge.x);
@@ -1555,7 +1557,7 @@ void main() {
         base.rgb = snow > 0.0 ? mix(graded, snowLevelGrade(base.rgb, level), snow) : graded;
         // Only the bed receives focused sunlight. Its refracted image stays attached to the actual
         // ground, and a unit or bridge in front of the bed receives none of this extra light.
-        if (bankProfile.y < 0.0 && bankProfile.x < 0.0) {
+        if (hasShore && bankProfile.y < 0.0 && bankProfile.x < 0.0) {
             bedDepth = -bankProfile.x * u_metre / u_levelHeight;
             float grains = bankProfile.y < -1.75 ? 1.0 : gravelCover;
             base.rgb *= washedGravel(bedDepth, 1.0 - grains);
