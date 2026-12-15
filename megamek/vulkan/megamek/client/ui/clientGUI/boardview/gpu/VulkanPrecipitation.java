@@ -6,10 +6,12 @@ import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 
+import com.badlogic.gdx.graphics.Color;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanBillboards;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanTarget;
+import org.megamek.render.vulkan.VulkanVolumes;
 
 /** The weather pool lives for the session. Only the volume, lighting and active counts change between frames. */
 final class VulkanPrecipitation implements AutoCloseable {
@@ -19,20 +21,23 @@ final class VulkanPrecipitation implements AutoCloseable {
     private final float[] parameters = new float[32];
     private final VulkanBillboards particles;
 
-    VulkanPrecipitation(VulkanDevice gpu, long cache, VulkanTarget target) throws IOException {
+    VulkanPrecipitation(VulkanDevice gpu, long cache, VulkanTarget target, VulkanVolumes volumes) throws IOException {
         var vertices = new ByteBuffer[KINDS.length];
         var fragments = new ByteBuffer[KINDS.length];
         for (int i = 0; i < KINDS.length; i++) {
             vertices[i] = shader(KINDS[i].source.replace(".glsl", ".vert"));
             fragments[i] = shader(KINDS[i].source.replace(".glsl", ".frag"));
         }
-        particles = new VulkanBillboards(gpu, cache, target, GpuWeatherParticles.seeds(), parameters.length,
+        particles = new VulkanBillboards(gpu, cache, target, volumes, GpuWeatherParticles.seeds(), parameters.length,
               vertices, fragments);
     }
 
     void configure(BoardAtmosphere.Effects effects, BoardAtmosphere.Lighting lighting, float gain) {
         var light = GpuAtmosphere.sceneParticleLight(lighting);
-        // The final vec3 in the push block starts at a 16-byte boundary after the wind vector.
+        // Keep the light direction and its direct fraction in one word of the 128-byte push block.
+        var ray = lighting.direction();
+        parameters[25] = Color.toFloatBits(.5f - .5f * ray.x, .5f - .5f * ray.y, .5f - .5f * ray.z,
+              lighting.directShare());
         parameters[28] = light.r * gain;
         parameters[29] = light.g * gain;
         parameters[30] = light.b * gain;
@@ -51,8 +56,8 @@ final class VulkanPrecipitation implements AutoCloseable {
         parameters[21] = volume.extent.y;
         parameters[22] = volume.extent.z;
         parameters[23] = BoardGeometry.level();
-        parameters[24] = volume.velocity.x;
-        parameters[25] = volume.velocity.y;
+        parameters[24] = Float.intBitsToFloat(Short.toUnsignedInt(Float.floatToFloat16(volume.velocity.x))
+              | (Float.floatToFloat16(volume.velocity.y) << 16));
         parameters[26] = 2f / target.height();
         // Pack travel into the spare floats on either side of the aligned light vector.
         parameters[27] = volume.travel.x;

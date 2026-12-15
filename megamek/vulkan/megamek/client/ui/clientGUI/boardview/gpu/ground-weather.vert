@@ -1,9 +1,9 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 #version 450
 
-layout(location=0) in vec4 conditions[8];
-layout(location=0) flat out vec4 layer[8];
-layout(location=8) out vec2 edge;
+layout(location=0) in vec4 conditions[15];
+layout(location=0) flat out vec4 layer[15];
+layout(location=15) out vec2 edge;
 
 void main() {
     vec2 corner = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);

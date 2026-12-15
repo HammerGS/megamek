@@ -68,28 +68,8 @@ void main() {
         return;
     }
     float opacity = fogOpacity(origin, direction, segment);
-    // Linear light the fog scatters, already exposed (BoardAtmosphere.Lighting.fog).
-    vec3 illumination = u_fogColor;
     // Fog and haze share one opacity ceiling, even when both controls are at their maximum.
-    vec3 scattered = illumination * opacity;
-    // At the opacity cap the shaft contribution is exactly zero: skip all twelve shadow samples.
-    if (u_rays > 0.0 && opacity < u_maxOpacity && surface < 1.0) {
-        float lit = 0.0;
-        float transmission = 1.0;
-        float stepLength = (end - start) / 12.0;
-        for (int i = 0; i < 12; i++) {
-            vec3 position = origin + direction * (start + (float(i) + 0.5) * stepLength);
-            float density = u_rays * (0.35 + 0.65 * exp(-max(0.0, position.z - u_fog.z) / (u_fog.y * 4.0)));
-            density *= groundEdge(position, 0.5 / u_noiseScale);
-            float segment = 1.0 - exp(-density * stepLength);
-            lit += transmission * segment * sunlight(position);
-            transmission *= 1.0 - segment;
-        }
-        float shaftOpacity = min(u_maxOpacity - opacity, (1.0 - opacity) * (1.0 - transmission));
-        float phase = scatteringPhase(dot(direction, u_sunDirection), 0.5);
-        vec3 shaftLight = illumination * 0.05 + u_sunColor * (lit / max(0.00001, 1.0 - transmission)) * phase * 2.0;
-        scattered += shaftLight * shaftOpacity;
-        opacity += shaftOpacity;
-    }
+    vec3 scattered = u_fogColor * opacity;
+    if (u_rays > 0.0 && surface < 1.0) sunShafts(origin, direction, segment, scattered, opacity);
     fragColor = vec4(scattered, 1.0 - opacity);
 }

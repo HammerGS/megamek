@@ -254,6 +254,11 @@ final class BoardAtmosphere {
             return BoardAtmosphere.groundLight(direction, direct, ambient);
         }
 
+        float directShare() {
+            float beam = -direction.z * luminance(direct);
+            return beam / Math.max(1e-8f, beam + luminance(ambient));
+        }
+
         /** Meter the source before camera-relative presentation; grazing sunlight also illuminates slopes. */
         float adaptation() {
             float incidence = meteringIncidence(direction);

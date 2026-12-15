@@ -237,7 +237,7 @@ public final class VulkanTarget implements AutoCloseable {
             int reads = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT
                   | (hasDepth ? VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT : 0);
             if (lines) {
-                stages |= VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+                stages |= VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT;
                 reads |= VK_ACCESS_INPUT_ATTACHMENT_READ_BIT | VK_ACCESS_SHADER_READ_BIT;
             }
             var deps = VkSubpassDependency.calloc(2, stack);

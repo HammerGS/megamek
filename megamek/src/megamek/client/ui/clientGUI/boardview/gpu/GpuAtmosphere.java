@@ -140,6 +140,10 @@ final class GpuAtmosphere implements Disposable {
             return BoardClouds.shadowStrength(cover, minCloudShadow, maxCloudShadow);
         }
 
+        BoardAtmosphere.Lighting tune(BoardAtmosphere.Lighting base) {
+            return base.tuned(shadowStrength, ambientShare, skyContribution, environmentImage);
+        }
+
         /** Relative cool/warm and green/magenta gains, normalized to preserve neutral-gray luminance. */
         void updateWhiteBalance(Options previous, Vector3 shift) {
             if (whiteBalance == previous.whiteBalance && tint == previous.tint) { return; }
@@ -448,7 +452,7 @@ final class GpuAtmosphere implements Disposable {
             worldLighting = generateSky(BoardAtmosphere.lighting(next, options.moonShadowContrast(), options.taintStrength()));
             backdrop = BoardAtmosphere.skyPalette(next, options.taintStrength(), false);
             exposureLighting = worldLighting;
-            lighting = tune(worldLighting);
+            lighting = options.tune(worldLighting);
         }
     }
 
@@ -496,11 +500,7 @@ final class GpuAtmosphere implements Disposable {
         // Exposure belongs to the canonical source; moving the displayed sun must not pump its meter.
         exposureLighting = tactical ? tacticalLighting() : worldLighting;
         cameraRelativeLight = options.fixedSun() && !freeFlight && !tactical;
-        lighting = tune(cameraRelativeLight ? exposureLighting.relativeTo(camera) : exposureLighting);
-    }
-
-    private BoardAtmosphere.Lighting tune(BoardAtmosphere.Lighting base) {
-        return base.tuned(options.shadowStrength(), options.ambientShare(), options.skyContribution(), options.environmentImage());
+        lighting = options.tune(cameraRelativeLight ? exposureLighting.relativeTo(camera) : exposureLighting);
     }
 
     private BoardAtmosphere.Lighting tacticalLighting() {
@@ -551,7 +551,7 @@ final class GpuAtmosphere implements Disposable {
         this.options = options;
         if (worldLighting != null) {
             exposureLighting = worldLighting;
-            lighting = tune(worldLighting);
+            lighting = options.tune(worldLighting);
         }
     }
 
@@ -831,7 +831,7 @@ final class GpuAtmosphere implements Disposable {
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
         Gdx.gl.glDepthFunc(GL20.GL_ALWAYS);
         Gdx.gl.glDepthMask(true);
-        float glare = sunGlare(camera, glareEnabled);
+        float glare = sunGlare(camera, glareEnabled, settings, options, worldLighting, lighting, glareRight, this.glare);
         // The plain frame: the scene over the UI's backdrop, with nothing else of this pass in it. Its program leaves
         // the rest out (atmosphere-composite.frag, plainFrameFlag) and draws the same pixels.
         boolean plain = plainFrames && !fovActive && !hasScattering() && !glowActive && cued == null && !weatherDrawn && glare <= 0
@@ -951,7 +951,8 @@ final class GpuAtmosphere implements Disposable {
      * The sun's glare in this view, kept for {@link #bindSunGlare}: its strength, 0 without one. A distant light
      * follows the viewing angle and perspective FOV, independently of camera position.
      */
-    private float sunGlare(Camera camera, boolean enabled) {
+    static float sunGlare(Camera camera, boolean enabled, BoardAtmosphere.Settings settings, Options options,
+          BoardAtmosphere.Lighting worldLighting, BoardAtmosphere.Lighting lighting, Vector3 glareRight, float[] glare) {
         float aspect = camera.viewportWidth / Math.max(1, camera.viewportHeight);
         glare[3] = aspect;
         float forward = -camera.direction.dot(lighting.direction());
@@ -1247,7 +1248,7 @@ final class GpuAtmosphere implements Disposable {
                 weatherLayer.begin();
                 ScreenUtils.clear(0, 0, 0, 0, false);
                 particles.render(camera, board, settings.effects(), sceneParticleLight(), (float) spaceTime,
-                      weatherLayer.getHeight(), waterDepth);
+                      weatherLayer.getHeight(), waterDepth, lighting);
                 weatherDrawn = true;
             } finally { sceneColor.begin(); }
         }

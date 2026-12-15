@@ -36,9 +36,8 @@ import org.megamek.render.vulkan.VulkanWaveField;
 
 /** Render-thread view of one installed revision. The owner retires the batch after its last submitted frame. */
 final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTarget>, AutoCloseable {
-    private static final float[] TACTICAL_SKY = palette(BoardAtmosphere.DEFAULTS);
-    private static final float[] TACTICAL_LIGHT = VulkanCamera.illumination(BoardAtmosphere.TACTICAL,
-          BoardAtmosphere.DEFAULTS);
+    private static final float[] TACTICAL_SKY = palette(BoardAtmosphere.DEFAULTS, GpuAtmosphere.Options.DEFAULTS);
+    private float[] tacticalLight;
     private static final Vector3 TACTICAL_SUN = new Vector3(BoardAtmosphere.TACTICAL.direction()).scl(-1);
     private final Vector3 lightCenter;
     private final float lightSpan;
@@ -273,31 +272,58 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             sunMoved |= trees.wide.refit(strength) || shadowCrop[3] > 0 && trees.near.refit(strength);
         }
         atmosphere = settings;
-        var lighting = BoardAtmosphere.lighting(settings);
+        magmaRate = (float) Math.sqrt(settings.gravity());
+        gustRate = BoardAtmosphere.Effects.gustRate(settings.effects().wind());
+        updateLighting();
+    }
+
+    private void updateLighting() {
+        var settings = atmosphere;
+        var options = weather.options;
+        var base = BoardAtmosphere.lighting(settings, options.moonShadowContrast(), options.taintStrength());
+        if (options.environmentImage() == null && (options.lightingSky() || !settings.taint().isBreathable())) {
+            var image = sourceLight != null && sourceLight.environmentImage() != null
+                  && sourceLight.environmentImage().generated && sourceLight.skySource().same(base.skySource())
+                  ? sourceLight.environmentImage() : GpuLightingEnvironment.generated(BoardLightingSky.generate(base.skySource()));
+            base = base.withEnvironment(image);
+        }
+        var lighting = options.tune(base);
         sourceLight = lighting;
         relativeSun = false;
         var sun = new Vector3(lighting.direction()).scl(-1);
         sunMoved |= !sun.equals(worldSun);
         worldSun = sun;
         worldLight = VulkanCamera.illumination(lighting, settings);
-        sky = BoardBackdrop.spaceSky(hasSpaceTiles, settings) ? null : palette(settings);
+        // Meter before the manual controls so eye adaptation doesn't undo a change in fill light.
+        worldLight[7] = base.exposure(settings.exposure());
+        tacticalLight = VulkanCamera.illumination(options.tune(BoardAtmosphere.TACTICAL), BoardAtmosphere.DEFAULTS);
+        tacticalLight[7] = BoardAtmosphere.TACTICAL.exposure(0);
+        sky = BoardBackdrop.spaceSky(hasSpaceTiles, settings) ? null : palette(settings, options);
         background.prepare(sky == null);
-        magmaRate = (float) Math.sqrt(settings.gravity());
-        gustRate = BoardAtmosphere.Effects.gustRate(settings.effects().wind());
-        weather.configure(picking.scene(), settings, lighting, hasSpaceTiles);
+        weather.configure(picking.scene(), settings, lighting, worldLight[7], hasSpaceTiles);
         if (combat != null) { combat.atmosphere(settings, lighting, worldLight[7]); }
     }
 
     void tuneWeather(GpuAtmosphere.Options tuning) {
-        weather.tune(tuning);
+        var previous = weather.options;
         fixedSun(tuning.fixedSun());
     }
 
     void fixedSun(boolean fixed) { fixedSun = fixed; }
+        if (previous.equals(tuning)) { return; }
+        weather.tune(tuning);
+        if (previous.moonShadowContrast() != tuning.moonShadowContrast() || previous.taintStrength() != tuning.taintStrength()
+              || previous.shadowStrength() != tuning.shadowStrength() || previous.ambientShare() != tuning.ambientShare()
+              || previous.skyContribution() != tuning.skyContribution() || previous.environmentImage() != tuning.environmentImage()
+              || previous.lightingSky() != tuning.lightingSky()) {
+            updateLighting();
+        }
 
     /** Reproject only on a turn or mode change. Panning must preserve the shadow cache and exposure. */
     private void orientSun() {
         boolean relative = fixedSun && !board.tactical() && !board.firstPerson();
+    void onThunder(VulkanStorm.Thunder listener) { weather.storm.onThunder(listener); }
+
         var view = board.camera;
         if (relative == relativeSun && (!relative
               || lightView.equals(view.direction) && lightUp.equals(view.up))) { return; }
@@ -352,8 +378,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     /** Borrow the reversed-depth view matrix through this frame's overlay draws. */
     float[] projection() { return camera.camera; }
 
-    private static float[] palette(BoardAtmosphere.Settings settings) {
-        var palette = BoardAtmosphere.skyPalette(settings, BoardAtmosphere.DEFAULT_TAINT_STRENGTH, false);
+    private static float[] palette(BoardAtmosphere.Settings settings, GpuAtmosphere.Options options) {
+        var palette = BoardAtmosphere.skyPalette(settings, options.taintStrength(), false);
         var high = palette.sky();
         var low = palette.horizon();
         return new float[] { high.r, high.g, high.b, (float) Math.pow(2, settings.exposure()),
@@ -586,6 +612,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         // Tactical has its own fixed sun even on bare boards with no scatter.
         boolean refit = !eid && (tacticalShadow != board.tactical() || !tacticalShadow && sunMoved);
         if (refit) { shadow(cmd); }
+        boolean showWeather = !eid && !board.tactical();
+        weather.storm.update(target, board, picking, showWeather ? atmosphere.effects().lightning() : 0);
         if (eid) { shadowCrop[2] = shadowCrop[3] = 0; }
         boolean nearRefit = !eid && nearLight.fitShadow(board, camera, shadow.size(),
               switches.on(BoardSwitch.HIGH_SHADOWS), shadowCrop);
@@ -595,7 +623,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             }
             cast(cmd, nearLight, nearShadow);
         }
-        var light = tacticalShadow ? TACTICAL_LIGHT : worldLight;
+        var light = tacticalShadow ? tacticalLight : worldLight;
         if (!tacticalShadow) {
             prevailing.set(light[12], light[13], atmosphere.effects().wind());
             weather.surfaceWind.update(prevailing, liquidSeconds, surfaceBreeze);
@@ -681,6 +709,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (!eid && !tacticalShadow && atmosphere.gravity() > 0) {
             units.stir(cmd, surfaceBreeze, liquidSeconds);
         }
+        weather.storm.illuminate(materials);
         if (waterDraws > 0) {
             materials.water(weather.surfaceWind.trail().offsets, flowTime, reflection, wavePixels, magmaSeconds(seconds));
         }
@@ -699,6 +728,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         }
         if (magma != null && !eid) {
             waves.update(cmd, liquidSeconds * GpuOcean.LAVA_SPEED % GpuOcean.LOOP_SECONDS,
+            weather.storm.illuminate(ice.materials);
                   atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY);
             magma.materials().clearOverlay();
             magma.materials().lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection,
@@ -707,6 +737,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             magma.materials().displacement(wavePixels);
             if (wavePixels > 0) {
                 magma.materials().moltenContacts(melt.pulses.items, melt.pulses.size);
+            weather.storm.illuminate(magma.materials());
             }
         }
         VulkanInstancePass.beforeDraw(cmd);
@@ -719,13 +750,17 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (ice != null && !eid) {
             calls += ice.coat(cmd, batch, target.width(), target.height(), camera.camera, null);
         }
-        background.draw(cmd, target, board, board.tactical() && sky != null ? TACTICAL_SKY : sky,
-              board.tactical() ? TACTICAL_SUN : worldSun, light, eid ? 0 : seconds, relativeSun);
+        boolean panorama = sky != null && weather.options.lightingSky() && !board.tactical() && !eid;
+        if (!panorama) {
+            background.draw(cmd, target, board, board.tactical() && sky != null ? TACTICAL_SKY : sky,
+                  board.tactical() ? TACTICAL_SUN : worldSun, light, eid ? 0 : seconds, relativeSun);
+        }
         calls++;
         target.end(cmd);
         if (timings != null) { timings.mark(cmd); }
         int firstTranslucent = opaqueDraws + waterDraws;
         // A submerged stamp belongs to the refracted scene. On dry views share the colour pass with the panes.
+        if (panorama) { background.lightingSky(cmd, target, board, camera.camera, sourceLight, light[7]); }
         if (!eid && paintDraws > 0 && (!snapshot.isEmpty() || spray != null)) {
             glass.beginTranslucent(cmd, target, camera.camera);
             calls += batch.draw(cmd, glass, firstTranslucent, paintDraws);
@@ -766,8 +801,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (shimmer != null && !eid && !tacticalShadow && fieldOfView == null && !atmosphere.pressure().isVacuum()) {
             calls += drawHeat(cmd, target, seconds, hexPixels);
         }
-        calls += weather.draw(cmd, target, board, camera.camera, picking.scene(), atmosphere, seconds,
-              !eid && !board.tactical());
+        calls += weather.draw(cmd, target, board, camera.camera, picking.scene(), atmosphere, seconds, showWeather);
         boolean measureFilters = timings != null && (antiAliasing || scaling());
         if (measureFilters) { timings.mark(cmd); }
         calls += filters.smaa().draw(cmd, target, antiAliasing && !eid);

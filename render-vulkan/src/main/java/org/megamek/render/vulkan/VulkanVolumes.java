@@ -12,7 +12,7 @@ import org.lwjgl.vulkan.*;
 
 /** One immutable noise field and the current read-only scene depth for volume ray marching. */
 public final class VulkanVolumes implements AutoCloseable {
-    private static final int FLOATS = 32;
+    private static final int FLOATS = 60;
     private static final int LENS_FLOATS = 12;
     private static final int STAGES = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
     private final VulkanDevice gpu;
@@ -44,17 +44,19 @@ public final class VulkanVolumes implements AutoCloseable {
         try (var stack = MemoryStack.stackPush()) {
             var result = stack.mallocLong(1);
             focus = new VulkanBuffer(gpu, Float.BYTES, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, false);
-            var bindings = VkDescriptorSetLayoutBinding.calloc(4, stack);
+            var bindings = VkDescriptorSetLayoutBinding.calloc(5, stack);
             bindings.get(0).binding(0).descriptorCount(1).stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT)
                   .descriptorType(VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT);
             bindings.get(1).binding(1).descriptorCount(1).stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT)
                   .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
-            bindings.get(2).binding(2).descriptorCount(1).stageFlags(STAGES)
+            bindings.get(2).binding(2).descriptorCount(1).stageFlags(STAGES | VK_SHADER_STAGE_VERTEX_BIT)
                   .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
             bindings.get(3).binding(3).descriptorCount(1).stageFlags(STAGES).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+            bindings.get(4).binding(4).descriptorCount(1).stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT)
+                  .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
             var sizes = VkDescriptorPoolSize.calloc(3, stack);
             sizes.get(0).type(VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT).descriptorCount(1);
-            sizes.get(1).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(2);
+            sizes.get(1).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(3);
             sizes.get(2).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1);
             check(vkCreateDescriptorSetLayout(device, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
                   .pBindings(bindings), null, result), "Create volume descriptor layout");
@@ -70,7 +72,9 @@ public final class VulkanVolumes implements AutoCloseable {
             sampler = result.get(0);
 
             check(vkCreateSampler(device, VkSamplerCreateInfo.calloc(stack).sType$Default()
-                  .minFilter(VK_FILTER_NEAREST).magFilter(VK_FILTER_NEAREST), null, result), "Create focus sampler");
+                  .minFilter(VK_FILTER_NEAREST).magFilter(VK_FILTER_NEAREST)
+                  .addressModeU(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
+                  .addressModeV(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE), null, result), "Create focus sampler");
             nearest = result.get(0);
             var range = VkPushConstantRange.calloc(1, stack).stageFlags(STAGES).size((16 + LENS_FLOATS) * Float.BYTES);
             check(vkCreatePipelineLayout(device, VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
@@ -80,7 +84,7 @@ public final class VulkanVolumes implements AutoCloseable {
             var stream = VkVertexInputBindingDescription.calloc(1, stack).stride(FLOATS * Float.BYTES)
                   .inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
             var input = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
-                  .pVertexBindingDescriptions(stream).pVertexAttributeDescriptions(attributes(stack));
+                  .pVertexBindingDescriptions(stream).pVertexAttributeDescriptions(attributes(stack, FLOATS / 4));
             pipeline = VulkanGraphicsPipeline.create(gpu, cache, target.linePass(), pipelineLayout, vertex, fragment,
                   input, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST, VkPipelineDepthStencilStateCreateInfo.calloc(stack)
                         .sType$Default(), VulkanGraphicsPipeline.premultiplied(stack));
@@ -90,8 +94,8 @@ public final class VulkanVolumes implements AutoCloseable {
         }
     }
 
-    static VkVertexInputAttributeDescription.Buffer attributes(MemoryStack stack) {
-        var attributes = VkVertexInputAttributeDescription.calloc(FLOATS / 4, stack);
+    static VkVertexInputAttributeDescription.Buffer attributes(MemoryStack stack, int vectors) {
+        var attributes = VkVertexInputAttributeDescription.calloc(vectors, stack);
         for (int i = 0; i < attributes.capacity(); i++) {
             attributes.get(i).location(i).offset(16 * i).format(VK_FORMAT_R32G32B32A32_SFLOAT);
         }
@@ -155,9 +159,18 @@ public final class VulkanVolumes implements AutoCloseable {
               VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, memory, null, image);
     }
 
-    /** Draw once per recording. The retired slot supplies eight flat vec4s to a screen triangle. */
+    /** Install the session's cloud atlas once, before recording any volume draws. */
+    void cloudField(MemoryStack stack, long view) {
+        var write = VkWriteDescriptorSet.calloc(1, stack).sType$Default().dstSet(set).dstBinding(4).descriptorCount(1)
+              .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+              .pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(view).sampler(sampler)
+                    .imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
+        vkUpdateDescriptorSets(device, write, null);
+    }
+
+    /** Draw once per recording. The retired slot supplies the layer and light to a screen triangle. */
     public void draw(VkCommandBuffer cmd, VulkanTarget target, float[] data, float[] pixelToWorld, float[] lens,
-          boolean measureFocus) {
+          boolean measureFocus, VulkanCloudField clouds) {
         if (data.length != FLOATS || pixelToWorld.length != 16 || lens.length != LENS_FLOATS) {
             throw new IllegalArgumentException("Invalid layer");
         }
@@ -168,6 +181,7 @@ public final class VulkanVolumes implements AutoCloseable {
         }
         slot.mapped().asFloatBuffer().put(data);
         try (var stack = MemoryStack.stackPush()) {
+            clouds.prepareSampling(cmd, stack);
             long descriptor = descriptors(target, stack);
             var constants = stack.mallocFloat(16 + LENS_FLOATS).put(pixelToWorld).put(lens).flip();
             vkCmdPushConstants(cmd, pipelineLayout, STAGES, 0, constants);

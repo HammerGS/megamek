@@ -61,7 +61,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                     shader("ground-weather.vert"), shader("ground-weather.frag"), shader("depth-focus"));
               var grade = new VulkanComposite(gpu, cache.handle(), target, shader("fov.vert"), shader("color-grade.frag"));
               var clouds = new VulkanCloudField(gpu, cache.handle(), volumes, shader("cloud-field"), BoardClouds.SIZE);
-              var precipitation = new VulkanPrecipitation(gpu, cache.handle(), target);
+              var precipitation = new VulkanPrecipitation(gpu, cache.handle(), target, volumes);
+              var storm = new VulkanStorm(gpu, cache.handle(), volumes, window != null);
               var combat = new VulkanCombat();
               var damage = new VulkanDamage(gpu);
               var ui = new VulkanBoardUi(gpu, cache, target, window, camera, gameplay);
@@ -70,7 +71,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               var printer = new VulkanBoardPrint()) {
             if (chain != null) { chain.vsync(GpuBoardWindow.DEFAULT_VSYNC); }
             var host = new Host(gpu, commands, target, window, chain, input, camera, ui, background,
-                  new Filters(smaa, fsr, cache.handle()), new VulkanWeather(volumes, clouds, precipitation, grade), combat,
+                  new Filters(smaa, fsr, cache.handle()), new VulkanWeather(volumes, clouds, precipitation, storm, grade), combat,
                   damage, assets, printer);
             var empty = host.empty();
             while (host.install(prepare.load(empty), wireframe, offsets, gameplay, frames)) {

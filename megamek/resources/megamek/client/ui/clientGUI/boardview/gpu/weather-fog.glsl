@@ -27,3 +27,26 @@ float fogOpacity(vec3 origin, vec3 direction, vec2 segment) {
     }
     return min(u_maxOpacity, 1.0 - exp(-opticalDepth));
 }
+
+// The backends supply visibility from their own shadow maps. Both integrate the same air column.
+float sunlight(vec3 position);
+
+void sunShafts(vec3 origin, vec3 direction, vec2 range, inout vec3 scattered, inout float opacity) {
+    if (range.y <= range.x || opacity >= u_maxOpacity) return;
+    float lit = 0.0;
+    float transmission = 1.0;
+    float stepLength = (range.y - range.x) / 12.0;
+    for (int i = 0; i < 12; i++) {
+        vec3 position = origin + direction * (range.x + (float(i) + 0.5) * stepLength);
+        float density = u_rays * (0.35 + 0.65 * exp(-max(0.0, position.z - u_fog.z) / (u_fog.y * 4.0)));
+        density *= groundEdge(position, 0.5 / u_noiseScale);
+        float segment = 1.0 - exp(-density * stepLength);
+        lit += transmission * segment * sunlight(position);
+        transmission *= 1.0 - segment;
+    }
+    float shaftOpacity = min(u_maxOpacity - opacity, (1.0 - opacity) * (1.0 - transmission));
+    float phase = scatteringPhase(dot(direction, u_sunDirection), 0.5);
+    vec3 shaftLight = u_fogColor * 0.05 + u_sunColor * (lit / max(0.00001, 1.0 - transmission)) * phase * 2.0;
+    scattered += shaftLight * shaftOpacity;
+    opacity += shaftOpacity;
+}

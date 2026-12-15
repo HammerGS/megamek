@@ -1,6 +1,8 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 float sunDepth(vec2 uv) {
-    #ifdef VERTEX_SUN_VISIBILITY
+    #ifdef VK_BOARD
+        return float(textureLod(u_depth, uv, 0.0).r == 0.0);
+    #elif defined(VERTEX_SUN_VISIBILITY)
         return textureLod(u_depth, uv, 0.0).r;
     #else
         return texture(u_depth, uv).r;

@@ -348,7 +348,9 @@ public final class VulkanShaders {
             compiler.compile("ground-weather.frag", shaderc_fragment_shader, read("ground-weather.frag")
                   .replace("// DEPTH_CUES", cues)
                   .replace("// WEATHER", String.join("\n", vignette, read("tone-curve.glsl"), read("ground-layer.glsl"),
-                        read("weather-fog.glsl"), read("weather-sand.glsl"))));
+                        read("scattering-phase.glsl"), read("weather-fog.glsl"), read("weather-sand.glsl"),
+                        read("cloud-shadow.glsl"), read("atmosphere-glare.glsl")
+                              .replace("// SUN_VISIBILITY", read("sun-visibility.glsl")))));
             var falling = read("weather-particles.vert").replace("#version 330 core", "#version 450\n#define VK_BOARD");
             var particle = read("weather-particles.frag").replace("#version 330 core", "#version 450\n#define VK_BOARD")
                   .replace("// LIGHT_MODEL", read("color-space.glsl") + "\n" + read("tone-curve.glsl"));
@@ -375,6 +377,13 @@ public final class VulkanShaders {
                   .replace("// BATTLE_EFFECTS", StartCommandEffects.NOISE + StartBattleEffects.HAZE + StartBattleEffects.GLOW));
             // Color grading, FOV, SMAA and FSR share the vertex-free fullscreen triangle.
             compiler.compile("fov.vert", shaderc_vertex_shader, read("fov.vert"));
+            compiler.compile("lighting-sky.frag", shaderc_fragment_shader, read("lighting-sky.frag")
+                  .replace("// TONE_CURVE", read("tone-curve.glsl")));
+            compiler.compile("lightning.vert", shaderc_vertex_shader, read("lightning.vert"));
+            compiler.compile("lightning.frag", shaderc_fragment_shader, read("lightning.frag"));
+            compiler.compile("storm-light.frag", shaderc_fragment_shader, read("storm-light.frag")
+                  .replace("// LIGHT_MODEL", String.join("\n", read("color-space.glsl"), read("tone-curve.glsl"),
+                        read("effect-noise.glsl"))));
             compiler.compile("color-grade.frag", shaderc_fragment_shader, read("color-grade.frag")
                   .replace("// ATMOSPHERE_GRADE", String.join("\n", read("color-space.glsl"), read("tone-curve.glsl"),
                         read("atmosphere-grade.glsl"), vignette)));

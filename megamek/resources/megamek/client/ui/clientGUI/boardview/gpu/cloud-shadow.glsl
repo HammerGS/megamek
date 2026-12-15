@@ -3,7 +3,11 @@
 in vec3 v_cloudPosition;
 #endif
 #ifdef VK_BOARD
+#ifdef cloudVolumeFlag
+layout(binding=4) uniform sampler2D u_cloudShadow;
+#else
 layout(binding=10) uniform sampler2D u_cloudShadow;
+#endif
 #define u_cloudEnabled u_cloudProjection[3][3]
 #elif defined(cloudShadowFlag)
 uniform sampler2D u_cloudShadow;

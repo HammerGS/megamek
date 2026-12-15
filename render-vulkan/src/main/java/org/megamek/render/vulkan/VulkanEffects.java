@@ -111,8 +111,7 @@ public final class VulkanEffects implements AutoCloseable {
         try (var stack = MemoryStack.stackPush()) {
             var binding = VkVertexInputBindingDescription.calloc(1, stack).stride(QUAD)
                   .inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
-            var attributes = VulkanVolumes.attributes(stack);
-            attributes.limit(vectors);
+            var attributes = VulkanVolumes.attributes(stack, vectors);
             var input = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
                   .pVertexBindingDescriptions(binding).pVertexAttributeDescriptions(attributes);
             return VulkanGraphicsPipeline.create(gpu, cache, target.linePass(), layout, vertex, fragment, input,

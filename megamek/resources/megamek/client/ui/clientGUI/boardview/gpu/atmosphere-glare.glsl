@@ -1,6 +1,8 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
+#ifndef VK_BOARD
 uniform vec4 u_sunGlare; // Angular screen position, strength, viewport aspect.
 uniform vec3 u_glareColor;
+#endif
 #ifdef VERTEX_SUN_VISIBILITY
 in float v_sunVisibility;
 #else

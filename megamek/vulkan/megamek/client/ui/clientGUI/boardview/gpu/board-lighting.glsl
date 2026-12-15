@@ -230,6 +230,17 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
     vec3 sun = directLight(sunlight, incidence);
 #ifdef VK_BOARD
     indirect += searchlights(N, V, diffuse, f0, rough, compensation);
+    if (u_lightning.w > 0.0) {
+        // The broad channel catches specular ridges on wet stone and metal as well as the diffuse ground.
+        vec3 delta = (u_lightning.xyz - world) / u_boardScale.x;
+        float d2 = dot(delta, delta);
+        vec3 ray = delta * inversesqrt(max(d2, .00001));
+        float spread = max(rough, .33);
+        vec3 reflected = diffuseReflectance(N, ray, V, spread, f0) * diffuse
+                       + surfaceReflectance(N, ray, V, spread, f0) * compensation;
+        float pulse = u_lightning.w / max(.0001, u_illumination[1].w);
+        indirect += vec3(.47, .68, 1.0) * reflected * (pulse / (.5 + d2));
+    }
 #ifdef LOCAL_LIGHTS
     if (u_lightGrid.w > 0.0) {
         vec3 glint;

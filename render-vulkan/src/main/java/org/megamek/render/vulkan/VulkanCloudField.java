@@ -16,7 +16,7 @@ public final class VulkanCloudField implements AutoCloseable {
     private final int groups;
     private final float[] previous = new float[20];
     private final VulkanImage field;
-    private boolean ready, filtered;
+    private boolean ready, filtered, readable;
     private long layout, pool, set, pipelineLayout, pipeline;
 
     /** The volume noise and sampler must outlive this pass. */
@@ -59,6 +59,7 @@ public final class VulkanCloudField implements AutoCloseable {
                   .pSetLayouts(stack.longs(layout)).pPushConstantRanges(range), null, result), "Create cloud layout");
             pipelineLayout = result.get(0);
             pipeline = VulkanDevice.computePipeline(device, cache, pipelineLayout, shader);
+            volumes.cloudField(stack, field.view());
         } catch (RuntimeException | Error failure) {
             close();
             throw failure;
@@ -66,6 +67,19 @@ public final class VulkanCloudField implements AutoCloseable {
     }
 
     long view() { return field.view(); }
+
+    /** Clear weather skips generation. The shader's unused sampler still needs a legal image layout. */
+    void prepareSampling(VkCommandBuffer cmd, MemoryStack stack) {
+        if (ready || readable) { return; }
+        var image = VkImageMemoryBarrier.calloc(1, stack).sType$Default().image(field.handle())
+              .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
+              .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED).newLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+              .dstAccessMask(VK_ACCESS_SHADER_READ_BIT);
+        image.subresourceRange().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(VK_REMAINING_MIP_LEVELS).layerCount(1);
+        vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+              0, null, null, image);
+        readable = true;
+    }
 
     /** Record before the first receiver. Camera motion alone never invalidates the world-space field. */
     public void update(VkCommandBuffer cmd, float[] parameters, boolean reflections) {

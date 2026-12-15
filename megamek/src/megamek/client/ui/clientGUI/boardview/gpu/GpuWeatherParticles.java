@@ -91,11 +91,11 @@ final class GpuWeatherParticles implements Disposable {
     }
 
     void render(Camera camera, BoardScene scene, BoardAtmosphere.Effects effects, Color light, float clock) {
-        render(camera, scene, effects, light, clock, (int) camera.viewportHeight, null);
+        render(camera, scene, effects, light, clock, (int) camera.viewportHeight, null, BoardAtmosphere.TACTICAL);
     }
 
     void render(Camera camera, BoardScene scene, BoardAtmosphere.Effects effects, Color light, float clock,
-          int height, Texture waterDepth) {
+          int height, Texture waterDepth, BoardAtmosphere.Lighting lighting) {
         if (!effects.hasParticles() || !volume.update(camera, scene, effects, clock)) {
             return;
         }
@@ -126,6 +126,10 @@ final class GpuWeatherParticles implements Disposable {
                     shader.setUniformf("u_clock", clock);
                     shader.setUniformf("u_level", BoardGeometry.level());
                     shader.setUniformf("u_light", light.r, light.g, light.b);
+                    if (kind != Kind.RAIN) {
+                        Vector3 ray = lighting.direction();
+                        shader.setUniformf("u_incident", -ray.x, -ray.y, -ray.z, lighting.directShare());
+                    }
                     shader.setUniformf("u_wind", volume.velocity);
                     shader.setUniformf("u_travel", volume.travel);
                     shader.setUniformf("u_pixelHeight", 2f / height);

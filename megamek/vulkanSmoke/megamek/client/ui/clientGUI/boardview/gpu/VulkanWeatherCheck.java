@@ -61,6 +61,12 @@ final class VulkanWeatherCheck {
                     System.out.println("Verified continuous water drift across terrain reload");
                     checkCloseWeather(view, readback, camera);
                     checkWeatherZoom(view, readback, camera);
+                    // Fly inside the storm so the foreground particles wrap around the eye.
+                    camera.setPerspective(true);
+                    camera.setIsometric(true);
+                    camera.camera.zoom = .18f;
+                    camera.center(BoardGeometry.center(CENTER, 12));
+                    checkWeatherZoom(view, readback, camera);
                     return true;
                 }
                 var clear = frame(view, readback, BoardAtmosphere.DEFAULTS, 0);
@@ -202,11 +208,9 @@ final class VulkanWeatherCheck {
                 throw new AssertionError("Close-up precipitation " + kind + " covered " + covered + "/" + COUNT);
             }
             System.out.printf("Verified close-up %s covers %d/%d pixels%n", kind, covered, COUNT);
-            if (kind == GpuWeatherParticles.Kind.RAIN) {
-                var later = frame(view, readback, weather, 3);
-                checkGeometry(clear, later);
-                checkCalmRain(clear, pixels, later, covered);
-            }
+            var later = frame(view, readback, weather, 3);
+            checkGeometry(clear, later);
+            checkCalmPrecipitation(kind, clear, pixels, later, covered);
         }
     }
 
@@ -233,7 +237,8 @@ final class VulkanWeatherCheck {
                 covered++;
                 if (second[i] != after[i]) { retained++; }
             }
-            System.out.printf("%s retained %d/%d pixels after a subpixel zoom at 600 seconds%n", kind, retained, covered);
+            System.out.printf("%s %s retained %d/%d pixels after a subpixel zoom at 600 seconds%n",
+                  camera.perspective() ? "Perspective" : "Overhead", kind, retained, covered);
             if (covered < 100 || retained < covered * .7) {
                 throw new AssertionError(kind + " moved with the camera after sustained wind");
             }
@@ -242,7 +247,7 @@ final class VulkanWeatherCheck {
             if (!Arrays.equals(first, frame(view, readback, storm, 600))) {
                 throw new AssertionError(kind + " did not return to the original pose");
             }
-            // Stopping the wind changes streak angles, but circular snow and hail retain every pixel.
+            // Wind changes rain streak angles. Ice orientation depends on the particle clock alone.
             var still = new BoardAtmosphere.Settings(13, 0, 0, 2, 0, 0, precipitation(kind, 0), pressure, 0);
             var stopped = frame(view, readback, still, 600);
             if (kind != GpuWeatherParticles.Kind.RAIN && !Arrays.equals(first, stopped)) {
@@ -254,8 +259,9 @@ final class VulkanWeatherCheck {
         }
     }
 
-    /** Count silhouettes against the frozen background. Vertical streaks have far more side than top edges. */
-    private static void checkCalmRain(int[] clear, int[] first, int[] later, int covered) {
+    /** Even looking along the fall, ice must drift or recycle instead of leaving fixed dots on the screen. */
+    private static void checkCalmPrecipitation(GpuWeatherParticles.Kind kind, int[] clear, int[] first, int[] later,
+          int covered) {
         int sides = 0, tops = 0, repeated = 0;
         for (int i = WIDTH; i < COUNT; i++) {
             if (i % WIDTH == 0 || first[i] == clear[i]) { continue; }
@@ -263,10 +269,13 @@ final class VulkanWeatherCheck {
             if (first[i - WIDTH] == clear[i - WIDTH]) { tops++; }
             if (later[i] != clear[i]) { repeated++; }
         }
-        System.out.printf("Windless rain has %d side and %d top edges, %d/%d repeated pixels%n",
-              sides, tops, repeated, covered);
-        if (Math.abs(sides - tops) > .2 * Math.max(sides, tops) || repeated > covered / 4) {
-            throw new AssertionError("Overhead rain is directional or repeats the same paths");
+        System.out.printf("Windless %s has %d side and %d top edges, %d/%d repeated pixels%n",
+              kind, sides, tops, repeated, covered);
+        if (repeated > covered / 4) {
+            throw new AssertionError("Overhead " + kind + " repeats the same paths");
+        }
+        if (kind == GpuWeatherParticles.Kind.RAIN && Math.abs(sides - tops) > .2 * Math.max(sides, tops)) {
+            throw new AssertionError("Overhead rain is directional");
         }
     }
 

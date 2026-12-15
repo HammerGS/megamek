@@ -10,6 +10,7 @@ import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanBackground;
+import org.megamek.render.vulkan.VulkanComposite;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanTarget;
 
@@ -20,6 +21,12 @@ final class VulkanBackdrop implements AutoCloseable {
     private final float[] rays = new float[20];
     private final Vector3 source = new Vector3();
     private VulkanBackground gradient, stars;
+    private VulkanComposite panorama;
+    private final Matrix4 inverse = new Matrix4();
+    private final float[] view = new float[32];
+    private GpuLightingEnvironment visible;
+    private int[] pixels;
+    private long revision;
 
     VulkanBackdrop(VulkanDevice gpu, long cache, VulkanTarget target) {
         this.gpu = gpu;
@@ -79,8 +86,33 @@ final class VulkanBackdrop implements AutoCloseable {
         stars.draw(cmd, target, 3, rays);
     }
 
+    /** Replace only bare sky, before glass, water refraction and weather. */
+    void lightingSky(VkCommandBuffer cmd, VulkanTarget target, BoardCamera board, float[] projection,
+          BoardAtmosphere.Lighting lighting, float exposure) {
+        if (panorama == null) {
+            try {
+                panorama = new VulkanComposite(gpu, cache, target, shader("fov.vert"), shader("lighting-sky.frag"));
+            } catch (IOException failure) { throw new UncheckedIOException(failure); }
+        }
+        if (visible != lighting.environmentImage()) {
+            visible = lighting.environmentImage();
+            pixels = visible.panorama();
+            revision++;
+        }
+        VulkanCamera.pixelToWorld(inverse, projection, target.width(), target.height());
+        System.arraycopy(inverse.val, 0, view, 0, 16);
+        view[16] = target.width();
+        view[17] = target.height();
+        view[18] = exposure * lighting.environmentGain();
+        view[19] = board.perspective() ? 1 : 0;
+        view[20] = GpuLightingEnvironment.WIDTH;
+        view[21] = GpuLightingEnvironment.HEIGHT;
+        panorama.draw(cmd, target, view, pixels, revision);
+    }
+
     @Override
     public void close() {
+        if (panorama != null) { panorama.close(); }
         if (stars != null) { stars.close(); }
         if (gradient != null) { gradient.close(); }
     }

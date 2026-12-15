@@ -53,7 +53,8 @@ public final class VulkanMaterials implements AutoCloseable {
     private static final int REFLECTION_OFFSET = OCCLUSION_OFFSET + 8;
     public static final int MAX_SEARCHLIGHTS = 64;
     private static final int SEARCHLIGHT_OFFSET = REFLECTION_OFFSET + 20;
-    private static final int COVER_OFFSET = SEARCHLIGHT_OFFSET + MAX_SEARCHLIGHTS * 12;
+    private static final int LIGHTNING_OFFSET = SEARCHLIGHT_OFFSET + MAX_SEARCHLIGHTS * 12;
+    private static final int COVER_OFFSET = LIGHTNING_OFFSET + 4;
     private static final float[] UNOBSTRUCTED = new float[8];
     private final VulkanDevice gpu;
     private final VulkanShadow shadow;
@@ -585,6 +586,11 @@ public final class VulkanMaterials implements AutoCloseable {
               .position(SEARCHLIGHT_OFFSET).put(data, 0, size);
     }
 
+    /** The return stroke is an unshadowed local light, independent of the scene's lamp budget. */
+    public void lightning(float x, float y, float z, float energy) {
+        current.board.mapped().asFloatBuffer().position(LIGHTNING_OFFSET).put(x).put(y).put(z).put(energy);
+    }
+
     /** Set up the retired frame's screen-space visibility after lighting and before opaque draws. */
     public void occlusion(VulkanOcclusion pass, float[] projection) {
         var image = pass == null ? null : pass.result();
@@ -873,7 +879,7 @@ public final class VulkanMaterials implements AutoCloseable {
         target.put(0).put(-1); // Reflection reach and transport blend when the board has no running liquid.
         target.put(0).put(0); // No displacement or shoreline motion on dry boards.
         target.position(OCCLUSION_OFFSET).put(UNOBSTRUCTED).put(0).position(REFLECTION_OFFSET + 4).put(CLEAR_SKY);
-        target.put(REFLECTION_OFFSET + 1, 0).position(COVER_OFFSET);
+        target.put(REFLECTION_OFFSET + 1, 0).position(LIGHTNING_OFFSET).put(0).put(0).put(0).put(0);
         if (cover != null) { target.put(cover.parameters); }
         if (target.hasRemaining()) { throw new IllegalArgumentException("Incomplete material parameters"); }
     }

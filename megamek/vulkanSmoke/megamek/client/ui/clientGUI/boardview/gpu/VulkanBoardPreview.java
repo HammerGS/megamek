@@ -184,6 +184,10 @@ public final class VulkanBoardPreview {
             var path = Path.of("captures", gpu.name().replaceAll("[^A-Za-z0-9-]+", "-"));
             if (System.getProperty("megamek.vulkan.width") != null) { path = path.resolve(WIDTH + "x" + HEIGHT); }
             Files.createDirectories(path);
+            if (Boolean.getBoolean("checkStorm")) {
+                VulkanStormCheck.verify(view, readback, camera, path);
+                return;
+            }
             if (Boolean.getBoolean("checkFireIce")) {
                 new VulkanFireIceCheck(view, readback, camera, path).verify();
                 camera.reset(scene);

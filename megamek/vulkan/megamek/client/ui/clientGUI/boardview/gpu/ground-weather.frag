@@ -3,10 +3,11 @@
 #define VK_BOARD
 // DEPTH_CUES
 layout(std430, binding=3) readonly buffer Focus { float distanceFromPivot; };
-layout(location=8) in vec2 edge;
+layout(location=15) in vec2 edge;
 layout(input_attachment_index=0, binding=0) uniform subpassInput depthImage;
 layout(binding=1) uniform sampler2D u_layerNoise;
-layout(location=0) flat in vec4 layer[8];
+layout(binding=2) uniform sampler2D u_depth;
+layout(location=0) flat in vec4 layer[15];
 layout(location=0) out vec4 outColor;
 
 #define u_groundBoard layer[0]
@@ -25,8 +26,18 @@ layout(location=0) out vec4 outColor;
 #define u_sandLight layer[7].xyz
 #define u_sandMaxOpacity layer[7].w
 vec3 u_boundsMin, u_boundsMax;
+#define cloudVolumeFlag
+#define u_cloudProjection mat4(layer[8], layer[9], layer[10], layer[11])
+#define u_sunColor layer[12].rgb
+#define u_rays layer[12].w
+#define u_sunDirection layer[13].xyz
+#define u_sunGlare layer[14]
+#define u_glareColor (u_sunColor / max(1e-8, max(max(u_sunColor.r, u_sunColor.g), u_sunColor.b)))
+#define v_uv (edge * .5 + .5)
 
 // WEATHER
+
+float sunlight(vec3 position) { return cloudTransmission(position); }
 
 vec3 pointAt(float depth) {
     vec4 p = pixelToWorld * vec4(gl_FragCoord.xy, depth, 1.0);
@@ -53,8 +64,12 @@ vec4 weather(float depth) {
     }
     // Sand lies under the fog. The loaded sRGB attachment blends this premultiplied layer in linear light.
     float alpha = 1.0 - sand.a * (1.0 - fog);
-    if (alpha <= 0.0) return vec4(0.0);
     vec3 light = mix(sand.rgb, u_fogColor, fog);
+    if (u_rays > 0.0 && depth > 0.0 && alpha < u_maxOpacity) {
+        u_boundsMax.z = layer[13].w;
+        sunShafts(origin, direction, groundSegment(origin, endpoint, direction), light, alpha);
+    }
+    if (alpha <= 0.0) return vec4(0.0);
     return vec4(shoulder(light / alpha) * alpha, alpha);
 }
 
@@ -70,11 +85,12 @@ void main() {
         vec4 air = weather(depth);
         color = air + (1.0 - air.a) * color;
     }
+    if (u_sunGlare.z > 0.0) color.rgb += shoulder(sunGlare());
     if (lens.w > 0.0) {
         // Approximate the display-space vignette in linear light within the same blend.
         float gain = pow(vignetteGain(edge, lens.w), 2.2);
         color = vec4(color.rgb * gain, 1.0 - (1.0 - color.a) * gain);
     }
-    if (color.a <= 0.0) discard;
+    if (color.a <= 0.0 && u_sunGlare.z <= 0.0) discard;
     outColor = color;
 }
