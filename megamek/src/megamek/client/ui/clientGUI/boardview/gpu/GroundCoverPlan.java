@@ -388,7 +388,7 @@ final class GroundCoverPlan {
             highest = Math.max(highest, BoardGeometry.groundZ(hex));
             var biome = BoardBiome.kind(hex);
             wetland |= biome == BoardScene.Biome.MARSH || biome == BoardScene.Biome.QUICKSAND;
-            riverbed |= GpuTerrain.clearWater(hex);
+            riverbed |= GpuTerrain.clearWater(hex) || hex.frozen() && hex.water();
             if (BoardSurfaceBlend.natural(hex)) {
                 natural = true;
                 if (hex.groundLevel() < 0) { lowerFamilies |= hex.groundCover().mask(); }

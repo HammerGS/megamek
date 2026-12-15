@@ -125,7 +125,9 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             }
             boolean refractive = revision != null && revision.water() != null && revision.water().hasField();
             var sceneTarget = filters.fsr().scene(target);
-            if (!refractive) { sceneTarget.releaseSnapshot(); }
+            boolean frozen = revision != null && revision.ice() != null
+                  && revision.ice().firstSheet() < revision.opaqueDraws();
+            if (!refractive && !frozen) { sceneTarget.releaseSnapshot(); }
             if (revision == null) {
                 horizons.close();
                 combat.clearTerrain();
@@ -163,6 +165,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         crust ? volcanic : null, ocean, sky, revision.editing() ? textures : null);
                   var waves = lava == null || lava.field() == null ? null
                         : new VulkanWaveField(gpu, cache.handle(), shader("lava-fft"), GpuOcean.SIZE, GpuOcean.lavaSpectrum());
+                  var ice = revision.ice() == null ? null : new VulkanIcePass(gpu, cache.handle(), sceneTarget,
+                        revision, shadow, anisotropy, sky);
                   var magma = waves == null ? null : VulkanMeshPass.coverage(gpu, cache.handle(), target.renderPass(),
                         volcanic, vertex, shader("magma.frag"), waves.layout());
                   var mesh = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
@@ -194,8 +198,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var cover = !crust && revision.cover().parameters().length == 0 && revision.reeds().empty() ? null
                         : new VulkanCover(gpu, cache.handle(), target.renderPass(), materials, revision, offsets);
                   var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, visibility, mesh, roads,
-                        foliage, shadow, depth, impostors, volcanic, magma, waves, water, spray, glass, edges, tokens, unitDepth,
-                        ghost, units, cover, background, filters, weather, effects ? combat : null, damage, offsets,
+                        foliage, shadow, depth, impostors, volcanic, magma, waves, ice, water, spray, glass, edges, tokens,
+                        unitDepth, ghost, units, cover, background, filters, weather, effects ? combat : null, damage, offsets,
                         revision.editing() ? geometry : null)) {
                 if (revision.editing()) {
                     textures.commit();

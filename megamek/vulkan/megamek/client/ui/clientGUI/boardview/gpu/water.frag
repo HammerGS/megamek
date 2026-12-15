@@ -14,8 +14,6 @@ layout(constant_id=0) const bool blendStreams = false;
 layout(set=0,binding=6) uniform sampler2DArray u_field;
 layout(set=0,binding=7) uniform sampler2DArray u_detail;
 layout(set=0,binding=8) uniform sampler2DArray u_ocean;
-layout(set=1,binding=0) uniform sampler2D u_scene;
-layout(set=1,binding=1) uniform sampler2D u_depth;
 #define specularAntialiasingFlag
 #define WATER_PASS
 MODEL_LIGHTING
@@ -79,25 +77,12 @@ vec2 refractedPixel(vec3 ray, float levels, vec2 planeSlope) {
     return all(lessThan(z, vec4(plane))) && all(greaterThan(z, vec4(0.0))) ? sampleAt : here;
 }
 
-// Decode the RGBA8 snapshot before applying absorption. Bound saturated channels at the white code's
-// lower edge so the inverse shoulder cannot amplify quantization into bright streaks under the surface.
-vec3 incident(vec2 pixel) {
-    vec3 display = textureLod(u_scene, pixel / vec2(textureSize(u_scene, 0)), 0.0).rgb;
-    return inverseShoulder(toLinear(min(display, vec3(254.51 / 255.0)))) / u_illumination[1].w;
-}
-
 // WATER_REFLECTION
 
 // Surface coordinates and explicit gradients in hex widths, including when a current restarts a phase.
 vec4 oceanBand(int band, vec2 position, vec2 dx, vec2 dy) {
     float scale = WATER_WIDTH / (u_metre * WAVE_PATCHES[band]);
     return textureGrad(u_ocean, vec3(position * scale, band), dx * scale, dy * scale);
-}
-
-// Vertical depth to the opaque surface behind this pixel along the eye ray.
-float submergedDepth(vec3 V, float z) {
-    float travel = (gl_FragCoord.z - z) / dot(V, waterDepthGradient(z));
-    return V.z * travel / WATER_LEVEL;
 }
 
 void main() {

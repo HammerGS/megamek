@@ -101,7 +101,9 @@ public final class VulkanShaders {
         boolean impostor = file.equals("impostor.frag");
         boolean soil = file.equals("soil.frag") || file.equals("soil-crust.frag");
         boolean crust = file.endsWith("crust.frag");
-        String source = file.equals("spray.frag") ? read("water-spray.frag").replace("#version 330 core", "")
+        boolean iceCoat = file.equals("ice-coat.frag");
+        String source = iceCoat ? read("ice.frag")
+              : file.equals("spray.frag") ? read("water-spray.frag").replace("#version 330 core", "")
               : read(impostor || soil || crust ? "mesh.frag" : file);
         if (crust) {
             prefix += "#define CRUST_PASS\n";
@@ -196,6 +198,14 @@ public final class VulkanShaders {
                 return prefix + source.replace("// SPRAY_LIGHTING", lighting + "\n" + read("water-column.glsl"));
             }
             if (file.equals("glass.frag")) { return prefix + source.replace("MODEL_LIGHTING", lighting); }
+            if (iceCoat || file.equals("ice.frag")) {
+                prefix += "#define ICE_PASS\n";
+                if (iceCoat) { prefix += "#define ICE_COAT\n"; }
+                else { lighting += "\n" + read("water-column.glsl") + "\n" + read("liquid-view.glsl"); }
+                return prefix + source.replace("MODEL_LIGHTING",
+                      String.join("\n", lighting, read("rain-surface.glsl"), biomes()))
+                      .replace("ICE_SURFACE_MODEL", read("terrain-ice.glsl"));
+            }
             if (file.equals("magma.frag")) {
                 String flow = read("magma-flow.glsl").replace("// LAVA_DISCHARGE", GpuWaterfall.LAVA_DISCHARGE)
                       .replace("// MAGMA_CURRENT", read("magma-current.glsl"));
@@ -226,7 +236,7 @@ public final class VulkanShaders {
                       #define WATER_WIDTH u_boardScale.x
                       #define WATER_LEVEL u_boardScale.y
                       """ + read("liquid-flow.glsl") + "\n"
-                      + read("water-column.glsl") + "\n"
+                      + read("water-column.glsl") + "\n" + read("liquid-view.glsl") + "\n"
                       + read("water-optics.glsl").replace("// COAST_TIMING", read("coast-timing.glsl"))
                       + "\n" + read("coast-field.glsl") + "\n"
                       + waves()
@@ -382,7 +392,8 @@ public final class VulkanShaders {
                 compiler.compile(name + ".frag", shaderc_fragment_shader, mesh("mesh.frag", true, shadow));
             }
             for (String name : new String[] { "crystal.vert", "crystal.frag", "impostor.vert", "impostor.frag",
-                  "transmission.vert", "transmission.frag", "water.vert", "water.frag", "magma.frag", "eid.vert", "eid.frag",
+                  "transmission.vert", "transmission.frag", "ice.vert", "ice.frag", "ice-coat.frag",
+                  "water.vert", "water.frag", "magma.frag", "eid.vert", "eid.frag",
                   "unit.vert", "unit.frag", "map.vert", "map.frag", "cover.frag", "soil.vert", "soil.frag",
                   "crust.frag", "soil-crust.frag", "glass.frag", "reeds.vert", "reeds.frag",
                   "spray.vert", "spray.frag", "road.frag" }) {

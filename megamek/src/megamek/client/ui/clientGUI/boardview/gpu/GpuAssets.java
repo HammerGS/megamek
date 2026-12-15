@@ -179,7 +179,7 @@ final class GpuAssets implements Disposable {
         return GpuMaterialMaps.size(GpuMaterialMaps.primary(definition(name), layout));
     }
 
-    private static final String ICE = "terrain/ice/ice-sheet";
+    static final String ICE = "terrain/ice/ice-sheet";
 
     /**
      * The maps that repeat over several hexes, at their full size ({@link #FULL_SIZE_PLAN}): one sRGB colour array and one

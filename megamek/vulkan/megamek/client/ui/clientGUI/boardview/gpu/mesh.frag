@@ -1062,7 +1062,7 @@ void main() {
     float waterLine = u_boardScale.x / (BOARD_HEX.x * u_metre);
     // Volcanic banks expose their own dark debris. Only wash the other families with river gravel.
     float basalt = dot(coverShares, vec4(equal(families, ivec4(int(VOLCANO_FAMILY)))));
-    if (u_gravelSlot >= 0.0 && bankProfile.y < 0.0 && bankProfile.y > -1.5
+    if (u_gravelSlot >= 0.0 && bankProfile.y < 0.0 && bankProfile.y >= -1.5
           && bankProfile.x < max(.34, waterLine) && slopeNormal.z > .32 && basalt < 1.0) {
         // The main slot names a triangle's palette. Its actual contribution can fall to zero along a bank.
         float arid = 0.0;
@@ -1266,12 +1266,12 @@ void main() {
         base.rgb = snow > 0.0 ? mix(graded, snowLevelGrade(base.rgb, level), snow) : graded;
         // Only the bed receives focused sunlight. Its refracted image stays attached to the actual
         // ground, and a unit or bridge in front of the bed receives none of this extra light.
-        if (u_gravelSlot >= 0.0 && bankProfile.y < 0.0 && bankProfile.y > -1.5 && bankProfile.x < 0.0) {
+        if (u_gravelSlot >= 0.0 && bankProfile.y < 0.0 && bankProfile.y >= -1.5 && bankProfile.x < 0.0) {
             bedDepth = -bankProfile.x * u_metre / u_levelHeight;
             base.rgb *= washedGravel(bedDepth, 1.0 - gravelCover);
             mat2 footprint = mat2(wx.xy, wy.xy) / u_boardScale.x;
             float detail = rainRippleDetail(footprint[0], footprint[1]);
-            if (detail > 0.0) {
+            if (detail > 0.0 && bankProfile.y > -1.5) {
                 caustic = waterBedCaustics(u_detail, world.xy / u_boardScale.x, footprint, bedDepth, u_levelClock) * detail;
             }
         }

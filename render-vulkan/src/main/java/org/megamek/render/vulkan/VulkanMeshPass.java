@@ -22,7 +22,7 @@ public final class VulkanMeshPass implements AutoCloseable {
     private final VkDevice device;
     private final int limit;
     private final VulkanMaterials materials;
-    private enum Input { MESH, PREPASS, RIGID, MASK, WIREFRAME, UNIT, TEMPLATE, PLANT, COVERAGE, TRANSMISSION, TRANSLUCENT, OVERLAY }
+    private enum Input { MESH, PREPASS, RIGID, MASK, WIREFRAME, UNIT, TEMPLATE, PLANT, COVERAGE, COAT, TRANSMISSION, TRANSLUCENT, OVERLAY }
     private final boolean wireframe, template, overlay, units, receiver;
     private long layout, pipeline;
 
@@ -64,6 +64,13 @@ public final class VulkanMeshPass implements AutoCloseable {
         boolean blend = gpu.independentBlend();
         return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, false, set1Layout,
               blend ? Input.COVERAGE : Input.MESH, blend ? VK_TRUE : VK_FALSE);
+    }
+
+    /** Replay a material only on samples where its exact support survived cutouts and depth testing. */
+    public static VulkanMeshPass coat(VulkanDevice gpu, long cache, long renderPass, VulkanMaterials textures,
+          ByteBuffer vertex, ByteBuffer fragment) {
+        return new VulkanMeshPass(gpu, cache, renderPass, textures, vertex, fragment, false, 0, Input.COAT,
+              gpu.independentBlend() ? VK_TRUE : VK_FALSE);
     }
 
     /** Write color on or behind the existing surface without changing its reversed depth. */
@@ -191,12 +198,15 @@ public final class VulkanMeshPass implements AutoCloseable {
             var depth = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default().depthTestEnable(true)
                   .depthWriteEnable(true).depthCompareOp(depthOnly && input != Input.PREPASS
                         ? VK_COMPARE_OP_LESS : VK_COMPARE_OP_GREATER);
+            if (input == Input.COAT) { depth.depthWriteEnable(false).depthCompareOp(VK_COMPARE_OP_EQUAL); }
             if (input == Input.MASK) { depth.depthWriteEnable(false).depthCompareOp(VK_COMPARE_OP_LESS_OR_EQUAL); }
             boolean translucent = input == Input.TRANSLUCENT;
             if (translucent) { depth.depthWriteEnable(false).depthCompareOp(VK_COMPARE_OP_GREATER_OR_EQUAL); }
             if (overlay || input == Input.TRANSMISSION) { depth = null; }
             var outputs = depthOnly ? null : switch (input) {
                 case OVERLAY, TRANSLUCENT -> VulkanGraphicsPipeline.premultiplied(stack);
+                case COAT -> gpu.independentBlend() ? VulkanGraphicsPipeline.coverage(stack)
+                      : VulkanGraphicsPipeline.opaque(stack);
                 case COVERAGE -> VulkanGraphicsPipeline.coverage(stack);
                 case TRANSMISSION -> VkPipelineColorBlendAttachmentState.calloc(1, stack).colorWriteMask(7)
                       .blendEnable(true).srcColorBlendFactor(VK_BLEND_FACTOR_DST_COLOR).dstColorBlendFactor(VK_BLEND_FACTOR_ZERO);

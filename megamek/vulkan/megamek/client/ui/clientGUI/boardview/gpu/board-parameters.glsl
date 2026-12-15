@@ -1,7 +1,11 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef VK_BOARD
 layout(std140, binding=5) uniform Board {
+#ifdef ICE_PASS
+    vec4 u_iceMap; // Material coverage and freeboard, shared by the land and lake pipelines.
+#else
     vec4 u_magmaFieldMap;
+#endif
     vec4 u_magmaParams; // Molten repeat scale and emission, then crust repeat scale and array index.
     vec4 u_retention[3];
     vec4 u_lightGrid; // cell counts XY, cells per world unit, vector offset into u_surfaceData

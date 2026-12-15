@@ -18,12 +18,15 @@ final class GpuIceShader extends FloatAttribute {
     @Override public GpuIceShader copy() { return new GpuIceShader(value); }
 
     static Material ground(Material material, BoardScene scene, BoardScene.Tile tile) {
-        boolean paved = tile.surface() == BoardScene.Surface.CONCRETE;
-        return apply(material, tile.frozen() ? 1 : tile.blackIce() && paved ? 2 : fringe(scene, tile, paved));
+        return apply(material, coat(scene, tile, tile.surface() == BoardScene.Surface.CONCRETE));
     }
 
     static Material road(Material material, BoardScene scene, BoardScene.Tile tile) {
-        return apply(material, tile.frozen() ? 1 : tile.blackIce() ? 2 : fringe(scene, tile, true));
+        return apply(material, coat(scene, tile, true));
+    }
+
+    static int coat(BoardScene scene, BoardScene.Tile tile, boolean paved) {
+        return tile.frozen() ? 1 : tile.blackIce() && paved ? 2 : fringe(scene, tile, paved);
     }
 
     /**

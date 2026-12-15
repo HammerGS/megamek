@@ -1441,6 +1441,12 @@ final class BoardSurface {
     /** Tile pixels a slab breaks off short of an ice-free shore at most, opening a lead along it. */
     private static final float ICE_LEAD = 4;
 
+    private boolean frozenBank(BoardScene scene, float[] shore, int edge) {
+        if (shore[edge] <= 0 || relief.wetCliff(edge)) { return false; }
+        var land = neighbor(scene, edge);
+        return land != null && land.frozen() && !land.liquid().present() && land.elevation() == tile.elevation();
+    }
+
     /**
      * A frozen lake's slab. Its top is the level units stand on, one pixel of freeboard above open water. It runs on
      * through mouths into frozen neighbours at its level and up banks into frozen land. Toward open water it breaks
@@ -1470,7 +1476,7 @@ final class BoardSurface {
             continuous[edge] = level && other.frozen();
             ragged[edge] = level && !other.frozen();
             // Frozen land's ice runs down the bank to the slab; a cut edge there would split the sheet.
-            iced[edge] = shore[edge] > 0 && other != null && other.frozen() && !other.liquid().present();
+            iced[edge] = frozenBank(scene, shore, edge);
             // The board's edge cuts the slab straight, as it cuts all water.
             broken[edge] = other != null && crests[edge] == null && !plunge[edge]
                   && !continuous[edge] && !ragged[edge] && !iced[edge];
@@ -2187,6 +2193,16 @@ final class BoardSurface {
                   shore[(edge + 1) % 6] > 0 ? 1 : BoardRelief.smooth(2 * (1 - t)));
             float bed = shallow ? shallowBed(rim[i], outer[i].x, outer[i].y, bank[i]) : rim[i];
             ring[i] = new Vector3(outer[i].x, outer[i].y, outer[i].z - bed);
+        }
+        if (tile.frozen()) {
+            // Ice on a level bank runs to the slab, a pixel above the liquid. Leave shared mouths and
+            // broken shores at the waterline, including the ends where they join the frozen contour.
+            float top = BoardGeometry.surfaceZ(tile);
+            for (int edge = 0; edge < 6; edge++) {
+                if (!frozenBank(scene, shore, edge)) { continue; }
+                int start = frozenBank(scene, shore, (edge + 5) % 6) ? 0 : 1;
+                for (int j = start; j < SHORE_SEGMENTS; j++) { ring[edge * SHORE_SEGMENTS + j].z = top; }
+            }
         }
         bedOutline = ring;
         Vector3 anchor = new Vector3(center.x, center.y, surface - full);
