@@ -13,10 +13,26 @@ uniform vec3 u_cameraUp;
 
 #ifdef waterSprayFlag
 // WATER_DISCHARGE
+const float SPRAY_GRAVITY = @STANDARD_GRAVITY@;
+vec3 sprayUnits() { return vec3(u_metre, u_metre, u_levelHeight / @METRES_PER_LEVEL@); }
 // Each vec4 holds two XY offsets. Only mist survives long enough for the wind to carry it.
 vec2 sprayOffset(int tick) {
     vec4 pair = u_sprayPath[tick / 2];
     return (tick & 1) == 0 ? pair.xy : pair.zw;
+}
+
+// Project the trail onto the camera plane. Round puffs have no trail.
+vec3 sprayQuad(vec3 p, vec3 trail, float size) {
+    vec3 onScreen = trail - u_cameraDirection * dot(trail, u_cameraDirection);
+    vec3 across = normalize(cross(u_cameraDirection, u_cameraUp));
+    vec3 along = normalize(cross(across, u_cameraDirection));
+    if (dot(onScreen, onScreen) > 1e-8) {
+        along = normalize(onScreen);
+        across = normalize(cross(u_cameraDirection, along));
+    }
+    float stretch = size + length(onScreen);
+    vec2 corner = v_diffuseUV * 2.0 - 1.0;
+    return p + across * (corner.x * size) + along * (corner.y * stretch);
 }
 #endif
 
@@ -28,8 +44,8 @@ void waterSpray(inout vec4 pos) {
     v_diffuseUV = step(vec2(0.0), a_texCoord0);
     #endif
     // Solve in metres and gravity-scaled seconds. The board can stretch its vertical axis.
-    vec3 units = vec3(u_metre, u_metre, u_levelHeight / @METRES_PER_LEVEL@);
-    float gravity = @STANDARD_GRAVITY@;
+    vec3 units = sprayUnits();
+    float gravity = SPRAY_GRAVITY;
     float mist = step(0.75, a_color.a), droplet = step(0.25, a_color.a) - mist;
     float speed = a_color.b * @SPRAY_SPEED@;
     vec3 aim = normalize(a_normal);
@@ -50,7 +66,7 @@ void waterSpray(inout vec4 pos) {
     p += units * flight * (speed * t) * (1.0 - mist);
     p.z -= 0.5 * units.z * gravity * t * t * (1.0 - mist);
     if (mist > 0.5) {
-        float tick = min(t * 2.0 * sqrt(@STANDARD_GRAVITY@ / max(.01, u_gravity)), 9.0);
+        float tick = min(t * 2.0 * sqrt(SPRAY_GRAVITY / max(.01, u_gravity)), 9.0);
         int first = min(int(tick), 8);
         vec2 carried = mix(sprayOffset(first), sprayOffset(first + 1), tick - float(first));
         p += units * vec3(flight.xy * (0.8 * t) + 2.0 * carried, speed * t);
@@ -61,18 +77,8 @@ void waterSpray(inout vec4 pos) {
     float puff = mix(.72, 1.52, seed) * (.68 + 1.15 * age);
     float size = mix(mix(puff, mix(.036, .087, seed), droplet),
           mix(2.4, 4.5, seed) * (.6 + 1.1 * age), mist) * u_metre * alive * (.52 + .48 * volume);
-    // The quad faces the camera; a droplet's is drawn out along its flight on screen, a short streak.
     vec3 velocity = units * (flight * speed - vec3(0.0, 0.0, gravity * t));
-    vec3 onScreen = velocity - u_cameraDirection * dot(velocity, u_cameraDirection);
-    vec3 across = normalize(cross(u_cameraDirection, u_cameraUp));
-    vec3 along = normalize(cross(across, u_cameraDirection));
-    if (droplet > 0.5 && dot(onScreen, onScreen) > 1e-4) {
-        along = normalize(onScreen);
-        across = normalize(cross(u_cameraDirection, along));
-    }
-    float stretch = size + droplet * length(onScreen) * .022 * alive;
-    vec2 corner = v_diffuseUV * 2.0 - 1.0;
-    pos.xyz = p + across * (corner.x * size) + along * (corner.y * stretch);
+    pos.xyz = sprayQuad(p, velocity * (.022 * droplet * alive), size);
     v_color = vec4(age, seed, alive * (.48 + .52 * volume), a_color.a);
     #endif
 }

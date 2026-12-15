@@ -179,7 +179,8 @@ public final class VulkanShaders {
                   .replace("// WATER_DISCHARGE", read("water-discharge.glsl"))
                   .replace("@METRES_PER_LEVEL@", Float.toString(GpuWaterfall.METRES_PER_LEVEL))
                   .replace("@STANDARD_GRAVITY@", Float.toString(BoardAtmosphere.STANDARD_GRAVITY));
-            return prefix + read("board-parameters.glsl") + "\n" + source.replace("// SPRAY_MOTION", motion);
+            return prefix + read("board-parameters.glsl") + "\n"
+                  + source.replace("// SPRAY_MOTION", read("coast-timing.glsl") + "\n" + motion);
         }
         if (file.endsWith(".vert")) {
             if (file.equals("impostor.vert") || file.equals("eid.vert")) {

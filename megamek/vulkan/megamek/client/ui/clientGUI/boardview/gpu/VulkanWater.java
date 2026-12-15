@@ -33,19 +33,22 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
     }
 
     private record Patch(Coords owner, float[] vertices, int[] indices) { }
+    private record Fan(Vector3 point, float nx, float ny, int palette, float seed) { }
 
     /** Local mesh indices and field pixels survive atlas moves without retaining the pool samplers or their scene. */
     static final class Section {
         private final GpuWaterShader.Field.Prepared field;
         private final List<Patch> patches;
+        private final List<Fan> fans;
         private final long bytes;
         private final byte[] digest;
 
-        private Section(GpuWaterShader.Field.Prepared field, List<Patch> patches, byte[] digest) {
+        private Section(GpuWaterShader.Field.Prepared field, List<Patch> patches, List<Fan> fans, byte[] digest) {
             this.field = field;
             this.digest = digest;
             this.patches = List.copyOf(patches);
-            long size = 176L + field.pixels().length;
+            this.fans = List.copyOf(fans);
+            long size = 176L + field.pixels().length + 72L * fans.size();
             for (var patch : patches) {
                 size += 96L + (long) Float.BYTES * patch.vertices.length + (long) Integer.BYTES * patch.indices.length;
             }
@@ -69,6 +72,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
     private final List<Vector3> contact = new ArrayList<>();
     private MeshBuilder falls;
     private final FloatArray launches = new FloatArray();
+    private final List<Fan> fans = new ArrayList<>();
     private final BoundingBox sprayBounds = new BoundingBox().inf();
     private float[] vertices;
     private int next, palette;
@@ -128,12 +132,13 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
 
     /** Only still or flowing surface sheets are cacheable. Chunks with waterfalls or lava use collect directly. */
     Section capture(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners) {
-        int first = patches.size(), fieldCount = fields.size(), falling = curtains.size();
+        int first = patches.size(), fieldCount = fields.size(), falling = curtains.size(), firstFan = fans.size();
         collect(scene, prepared, owners);
         if (fields.size() == fieldCount) { return null; }
         if (molten || curtains.size() != falling) { throw new IllegalStateException("Cannot cache lava or waterfalls"); }
         // A field without visible triangles still contributes to the neighbouring chunks' atlas margins.
-        return new Section(fields.getLast(), patches.subList(first, patches.size()), lastDigest);
+        return new Section(fields.getLast(), patches.subList(first, patches.size()),
+              fans.subList(firstFan, fans.size()), lastDigest);
     }
 
     void append(Section section) {
@@ -142,6 +147,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
         atlasHash.update(section.digest);
         fields.add(section.field);
         patches.addAll(section.patches);
+        fans.addAll(section.fans);
     }
 
     // A stream seen edge-on can have a different hex's pool behind it. Resolve all pools
@@ -224,7 +230,41 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
     }
 
     Spray spray() {
-        return launches.isEmpty() ? null : new Spray(launches.toArray(), sprayBounds);
+        if (fans.isEmpty()) { return launches.isEmpty() ? null : new Spray(launches.toArray(), sprayBounds); }
+        // Keep just the contact points in cached sections. Expand once into the same immutable
+        // instance buffer as waterfall spray. A negative palette identifies a wall impact.
+        int count = 21;
+        var data = new FloatArray(launches.size + fans.size() * count * 13);
+        data.addAll(launches);
+        float reach = 6 * Math.max(BoardRelief.metres(1), GpuWaterfall.verticalMetre());
+        for (var fan : fans) {
+            Vector3 p = fan.point;
+            sprayBounds.ext(p.x - reach, p.y - reach, p.z - reach).ext(p.x + reach, p.y + reach, p.z + reach);
+            for (int i = 0; i < count; i++) {
+                data.add(p.x, p.y, p.z, -1 - fan.palette);
+                data.add(fan.nx, fan.ny, fan.seed);
+                data.add(BoardRelief.hash(i, 11), BoardRelief.hash(i, 23), BoardRelief.hash(i, 47), i < 8 ? 0 : .5f);
+                data.add(0, 0);
+            }
+        }
+        return new Spray(data.items, sprayBounds);
+    }
+
+    private void wallSpray(BoardSurface surface, int edge) {
+        if (!surface.relief.wetCliff(edge) || surface.relief.waterfallFoot(edge)) { return; }
+        var bank = surface.waterBoundary(edge);
+        var at = surface.tile.coords();
+        var outward = BoardFlow.direction(at.translated(BoardGeometry.edgeDirection(edge)), at);
+        // Sample the fitted waterline, including irregular cliff contacts. Stay clear of corners
+        // where a fall or a soft bank may replace the wall.
+        float seed = BoardRelief.hash(at.getX() * 6 + edge, at.getY());
+        float along = (.22f + .56f * seed) * (bank.size() - 1);
+        int index = (int) along;
+        var a = bank.get(index);
+        var b = bank.get(index + 1);
+        if (!surface.bankAlong(edge, a, b)) { return; }
+        Vector3 point = a.cpy().lerp(b, along - index);
+        fans.add(new Fan(point, outward.x, outward.y, palette, seed));
     }
 
     private void emit(BoardScene.Tile tile, BoardSurface surface, BoardTacticalGeometry.Surface picking) {
@@ -241,6 +281,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
         }
         contact.clear();
         for (int edge = 0; edge < 6; edge++) {
+            if (!molten && !tile.frozen()) { wallSpray(surface, edge); }
             if (!surface.quenches(edge)) { continue; }
             var bank = surface.waterBoundary(edge);
             int margin = BoardSurface.QUENCH_MARGIN;
