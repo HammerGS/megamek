@@ -43,6 +43,7 @@ layout(std140, binding=5) uniform Board {
     float u_wavePixels; // Projected hex width at unit clip W, zero for tactical and weightless views.
     float u_shoreTime; // Gravity-adjusted terrain clock. Diagnostic captures can freeze it independently.
     float u_bladePixels; // Hex pixels at unit clip W, zero when the ground carries the full sward.
+    float u_daylight;
     vec4 u_aoDepth; // Far, near - far, pivot and reversed perspective scale.
     vec4 u_aoFootprint; // ZW give the constant and distance-scaled world footprint per pixel.
 #if defined(COVER_PASS) || defined(SOIL_PASS)
@@ -67,6 +68,9 @@ layout(std140, binding=5) uniform Board {
     vec4 u_fungalCrust;
     vec4 u_fungalRock;
     vec4 u_tundraLayers[4]; // Dry heath, fungal mat, mineral crust, wet sedge.
+    vec4 u_mudMaterial;
+    vec4 u_beachMaterial;
+    float u_beachDirectory; // Vector offset to the per-hex shore ranges in u_surfaceData.
 #endif
 };
 #ifdef SOIL_PASS

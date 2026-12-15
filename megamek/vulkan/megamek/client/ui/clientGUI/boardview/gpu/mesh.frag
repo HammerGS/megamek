@@ -211,6 +211,29 @@ void preparePalette(vec3 n) {
 #endif
 
 #ifdef VK_BOARD
+#if defined(THIN_LIGHTING) || defined(ROAD_PASS)
+vec4 materialVector(int at) {
+    return intBitsToFloat(ivec4(u_surfaceData[at], u_surfaceData[at + 1], u_surfaceData[at + 2], u_surfaceData[at + 3]));
+}
+
+// VulkanTextures.emission stores per-material lighting independently of the shared albedo layer.
+vec3 materialEmission(int at, vec2 uv, float lod, float facing, inout vec3 diffuse, out vec2 finish) {
+    vec4 properties = materialVector(at + 8);
+    finish = properties.xy;
+    vec4 glow = materialVector(at + 4);
+    float strength = glow.w == 1.0 ? 1.0 - u_daylight : 1.0;
+    if (glow.w == 2.0 && mod(u_levelClock, 1.5) >= .75) {
+        diffuse *= .3;
+        return vec3(0.0);
+    }
+    if (strength <= 0.0) { return vec3(0.0); }
+    if (properties.z > 0.0) { strength *= clamp(properties.z * (facing - properties.w), 0.0, 1.0); }
+    vec4 pigment = materialVector(at);
+    if (pigment.w >= 0.0) { glow.rgb += pigment.rgb * textureLod(u_albedo, vec3(uv, pigment.w), lod).rgb; }
+    return glow.rgb * strength;
+}
+#endif
+
 // A page denotes a cell on one signed face of one receiver. The sparse directory is built by VulkanDamage.
 // Use gradients of unwrapped world position. The lookup, projection axis and even the layer can change per pixel.
 layout(location=9) flat in int surfaceOwner;
@@ -502,6 +525,45 @@ void settleGround(ivec4 ids, int count, float fungus, vec3 face, vec2 wx, vec2 w
         orm = mix(orm, finish, share);
         if (u_normalMaps > .5) { normal = normalize(mix(normal, groundNormal(face, xy, 2), share)); }
     }
+}
+
+// Reuse the OpenGL shoreline distances, including the wider transition on a sandy bank.
+void beachSurface(ivec4 families, float desert, float sediment, vec3 face, vec2 dx, vec2 dy,
+      inout vec4 base, inout vec3 orm, inout vec3 N) {
+    if (u_beachShoreCount == 0.0 || face.z <= .25 || bankProfile.y < -1.0) { return; }
+    float soil = desert + dot(coverShares, vec4(lessThan(families, ivec4(3)))
+          + vec4(equal(families, ivec4(5))) + vec4(equal(families, ivec4(int(TROPICAL_FAMILY)))));
+    if (soil <= 0.0) { return; }
+    vec3 p = world / u_metre;
+    float level = world.z / u_levelHeight;
+    bool shore = bankProfile.y < 0.0;
+    float shelf = 1.0;
+    if (shore) {
+        float depth = max(0.0, -bankProfile.x) * u_metre / u_levelHeight;
+        shelf = beachShelf(depth, groundFields.xy);
+        level = max(level, (world.z - bankProfile.x * u_metre + u_boardScale.x / BOARD_HEX.x) / u_levelHeight);
+    }
+    vec2 beach = beachCover(p.xy, level) * shelf * sandOnSlope(face.z);
+    float sand = dot(coverShares, vec4(equal(families, ivec4(2))));
+    float dry = sand * (1.0 - sediment) * smoothstep(.7, .94, face.z);
+    vec3 bank = vec3(0.0, 0.0, 25.0);
+    if (dry > 0.0 && beach.y < 1.0) { bank = sandBank(p.xy, world.z / u_levelHeight); }
+    dry *= 1.0 - smoothstep(14.0, 24.0, bank.z);
+    float amount = max(dry, mix(beach.x, beach.y, max(sand, sediment))) * soil;
+    if (amount <= 0.0) { return; }
+    vec2 uv = (p.xy * vec2(1, -1) + groundFields.xy * vec2(2.0, .65)) * u_beachMaterial.y;
+    mat2 grad = mat2(dx * vec2(1, -1), dy * vec2(1, -1)) * (u_beachMaterial.y / u_metre);
+    vec3 at = vec3(uv, u_beachMaterial.x);
+    vec4 grain = textureGrad(u_groundAlbedo, at, grad[0], grad[1]);
+    amount = beachWeight(amount, grain.a, base.a);
+    vec3 tone = groundToneOf(bvec4(true, false, false, false), grain.rgb, p, groundFields.x,
+          groundFields.y, groundFields.z, 0.0, 0.0) * mix(vec3(1.0), vec3(1.04, .88, .74), desert);
+    vec2 xy;
+    vec3 finish = groundFinish(at, grad, xy) * vec3(1.0, u_beachMaterial.zw);
+    beachRidges(bank, groundFields, dry, pixelMetres, grain.a, xy, tone);
+    base = mix(base, vec4(tone, grain.a), amount);
+    orm = mix(orm, finish, amount);
+    if (u_normalMaps > .5) { N = normalize(mix(N, groundNormal(face, xy, 2), amount)); }
 }
 
 vec4 groundDeposit(float slot, float frequency, vec2 wx, vec2 wy, out vec3 finish, out vec2 xy) {
@@ -829,6 +891,7 @@ void main() {
 #endif
     float side = dot(N, face) < 0.0 ? -1.0 : 1.0;
     vec3 orm;
+    vec3 emission = vec3(0.0);
 #ifdef ROAD_PASS
     const bool projected = false;
     float layer = -1.0 - surface.z;
@@ -907,7 +970,7 @@ void main() {
         } else {
             turf = projectedGround(slopeNormal, wx, wy, base, orm, N, rain);
             // Single projections carry linear pigment. Palettes use the same channels for material weights.
-            if (!mixed) { base.rgb *= tint.rgb; }
+            if (!mixed && tint.g >= 0.0) { base.rgb *= tint.rgb; }
         }
     } else
 #endif
@@ -927,9 +990,7 @@ void main() {
         // Move the material together. The coat mask, silhouette coverage and world-space damage stay fixed.
         // Cutouts reserve alpha for coverage. Opaque models and road coats can carry relief.
         if (mapped && u_parallax > .5 && surface.z <= 0.0 && uv.z < u_reliefLayers) {
-            int at = 4 * int(uv.z);
-            vec4 relief = intBitsToFloat(ivec4(u_surfaceData[at], u_surfaceData[at + 1],
-                  u_surfaceData[at + 2], u_surfaceData[at + 3]));
+            vec4 relief = materialVector(4 * int(uv.z));
             uv.xy += modelParallax(uv, relief, V, tangent, bitangent, N, du, dv);
         }
 #endif
@@ -947,6 +1008,12 @@ void main() {
 #ifdef CRYSTAL_PASS
         if (ruby()) { finish.y = 0.0; }
 #endif
+#endif
+#if defined(VK_BOARD) && (defined(THIN_LIGHTING) || defined(ROAD_PASS))
+        // Ordinary coats use at most 24 bits for their finish. Lights reference three aligned vectors.
+        if (surface.x >= 16777216.0) {
+            emission = materialEmission(int(surface.x - 16777216.0), uv.xy, lod, dot(face, V), base.rgb, finish);
+        }
 #endif
         float finishLod = lod;
 #ifdef THIN_LIGHTING
@@ -1048,14 +1115,6 @@ void main() {
             bankDeposits(p, fields, sandstone, earth, apron, slopeNormal, side, wx.xy, wy.xy, base, orm, N);
         }
     }
-    // A bare wall can carry peat down from a marsh even when its rock layer cannot grow vegetation.
-    if ((hasTundra && natural) || (hasBiomes && (mixed || (flags & 2) != 0 || bankProfile.y != 0.0))) {
-        float sand = (flags & 8) != 0 ? 1.0 : 0.0;
-        vec2 soil = soilSurface(world / u_metre, wx / u_metre, wy / u_metre, slopeNormal, V, sand,
-              families, base, orm, N);
-        film = soil.x;
-        damp = soil.y;
-    }
     float gravelCover = 0.0;
     // A washed bed follows the local water surface through a descent. Keep the material and its
     // normal fixed in world space as the current refracts them. Dry terrain skips both texture reads.
@@ -1104,8 +1163,24 @@ void main() {
         if (u_normalMaps > .5) { N = normalize(mix(N, groundNormal(slopeNormal, xy, 2) * side, weight)); }
         gravelCover = weight;
     }
+    if (natural && u_beachMaterial.x >= 0.0 && texCoord.y >= 0.0) {
+        loadBeach(objectID);
+        beachSurface(families, desert, gravelCover, slopeNormal, wx.xy, wy.xy, base, orm, N);
+    }
+    // Apply mud over the bank and carry a muddy natural deck's cover down its rim.
+    if ((hasTundra && natural) || (hasBiomes && natural && (mixed || (flags & 2) != 0 || bankProfile.y != 0.0
+          || (u_mudMaterial.x >= 0.0 && families.x != 4)))) {
+        float sand = (flags & 8) != 0 ? 1.0 : 0.0;
+        float mud = !mixed && tint.g < 0.0 ? 1.0 - smoothstep(.35,
+              mix(1.3, 2.9, dot(groundFields.xy, vec2(.35, .65))), -1.0 - tint.g) : 0.0;
+        vec3 p = world / u_metre;
+        vec3 dx = wx / u_metre, dy = wy / u_metre;
+        vec2 soil = soilSurface(p, dx, dy, slopeNormal, V, sand, families, mud, base, orm, N);
+        if (mud > 0.0) { mudSurface(p.xy, dx.xy, dy.xy, slopeNormal, mud, base, orm, N, soil); }
+        film = soil.x;
+        damp = soil.y;
+    }
 #endif
-    vec3 emission = vec3(0.0);
 #if defined(THIN_LIGHTING) && !defined(CRYSTAL_PASS)
     if (!projected && surface.y >= 3.0) {
         vec3 tissue = textureLod(u_albedo, vec3(uv.xy, surface.y - 3.0), lod).rgb;

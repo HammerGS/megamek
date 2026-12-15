@@ -115,6 +115,15 @@ final class VulkanGround {
             if (prepared.reused().contains(owner) || surface == null) { continue; }
             if (tile.backdrop().present() || tile.ultraSublevel()) {
                 sink.plane(tile, surface);
+            } else if (BoardFeatures.shaft(tile)) {
+                // The solid hex is retained for picking. Draw only the platform and the lift beneath it.
+                var lift = GpuTerrain.elevator(scene, prepared, tile);
+                lift.parts().forEach((part, faces) -> {
+                    for (var face : faces) {
+                        var corners = GpuTerrain.liftPanel(lift, part, face);
+                        sink.textured(owner, part.material, corners[0], corners[1], corners[2]);
+                    }
+                });
             } else {
                 var plan = prepared.sculpts().get(owner);
                 if (plan == null) {
@@ -138,7 +147,7 @@ final class VulkanGround {
             }
             var shape = prepared.bridgeShapes().get(owner);
             if (shape != null) {
-                bridge(sink, owner, shape, prepared.bridges().get(owner), BoardBridge.guideway(tile));
+                bridge(sink, tile, shape, prepared.bridges().get(owner));
             }
             if (!surface.relief.stones().isEmpty() && planting.field(tile)) {
                 // Match the sculpted bed, including the adjacent land adopted by shallow water.
@@ -260,8 +269,17 @@ final class VulkanGround {
         for (var face : supports) { concrete(sink, owner, face); }
     }
 
-    static void bridge(Sink sink, Coords owner, BoardBridge.Shape shape, BoardBridge.Deck deck,
-          boolean guideway) {
+    private static VertexInfo muddyCorner(Vector3 p, Map<Vector3, Vector3> normals, Map<Vector3, Float> drop) {
+        // Negative blue distinguishes deck mud from the water profiles carried by clipped terrain.
+        return new VertexInfo().setPos(p).setNor(normals.get(p)).setCol(1, 1, -1, 1)
+              .setUV(Math.min(8, drop.getOrDefault(p, 0f)), 0);
+    }
+
+    static void bridge(Sink sink, BoardScene.Tile tile, BoardBridge.Shape shape, BoardBridge.Deck deck) {
+        var owner = tile.coords();
+        boolean guideway = BoardBridge.guideway(tile);
+        boolean mud = deck.natural() && tile.deckMud();
+        var drop = mud ? GpuTerrain.naturalMudDepth(shape) : Map.<Vector3, Float>of();
         int family = deck.natural() ? shape.surface().ordinal() : BoardScene.Surface.CONCRETE.ordinal();
         var normals = deck.natural() ? BoardSurface.vertexNormals(shape.facets().stream()
               .map(f -> new BoardSurface.Face(f.a(), f.b(), f.c(), BoardSurface.Finish.WALL)).toList()) : null;
@@ -276,6 +294,12 @@ final class VulkanGround {
             // Use the cast finish on the whole parapet, including its cap. The deck's directional paving
             // grooves otherwise catch the sun on a different face as the time of day changes.
             var layer = material(family, f.part() != BoardBridge.Part.TOP);
+            if (mud && (f.part() == BoardBridge.Part.TOP || f.part() == BoardBridge.Part.RIM
+                  || f.part() == BoardBridge.Part.SIDE)) {
+                sink.ground(owner, layer, muddyCorner(f.a(), normals, drop), muddyCorner(f.b(), normals, drop),
+                      muddyCorner(f.c(), normals, drop));
+                continue;
+            }
             sink.triangle(owner, layer, f.a(), f.b(), f.c(),
                   normals == null ? f.normal() : normals.get(f.a()), normals == null ? f.normal() : normals.get(f.b()),
                   normals == null ? f.normal() : normals.get(f.c()), null);

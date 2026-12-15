@@ -63,7 +63,7 @@ final class VulkanTextures {
     int layer(VulkanModel.Material material) { return Objects.requireNonNull(slots.get(new Maps(material)), material.id()); }
     ByteBuffer albedo() { return standard.color.duplicate(); }
     ByteBuffer finish() { return standard.finish.duplicate(); }
-    /** Relief by texture layer, optional crystal planes and light bins, then the sparse damage directory. */
+    /** Relief by texture layer, optional emission records, crystal planes and light bins, then the damage directory. */
     float[] surfaceData() { return volumes == null ? relief : volumes.shrink(); }
 
     boolean crystals() { return crystals; }
@@ -88,6 +88,25 @@ final class VulkanTextures {
         if (id >= 1 << 24) { throw new IllegalStateException("Too many crystal facets"); }
         volumes.addAll(planes);
         return id;
+    }
+
+    // Model roughness occupies [0,1], road finish uses two packed UNORM12 values. Above both
+    // ranges, a four-word aligned offset remains exact in the same float. See mesh.frag.
+    float emission(VulkanModel.Material material) {
+        var light = material.light();
+        var tint = light.tint();
+        var glow = light.glow();
+        var data = storage(12);
+        int at = data.size;
+        float mode = switch (light.mode()) {
+            case NIGHT -> 1;
+            case BLINK -> 2;
+            default -> 0;
+        };
+        data.add(tint[0], tint[1], tint[2], light.map() == null ? -1 : layer(material.emission()));
+        data.add(glow[0], glow[1], glow[2], mode);
+        data.add(material.roughness(), material.metallic(), tint.length > 3 ? tint[3] : 0, tint.length > 4 ? tint[4] : 0);
+        return (1 << 24) + at;
     }
 
     int metalLayers() { return metalLayers; }
@@ -189,7 +208,7 @@ final class VulkanTextures {
                 return list.size() - 1;
             });
             if (usesChannel(m)) { channels.set(slot); }
-            if (m.tissue() != null) {
+            if (m.light() != null && m.light().map() != null) {
                 var emission = m.emission();
                 slots.computeIfAbsent(new Maps(emission), ignored -> {
                     unique.add(emission);

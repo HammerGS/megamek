@@ -24,6 +24,7 @@ import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.math.collision.Ray;
 import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.IntArray;
+import megamek.common.board.BoardBillboard;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
@@ -855,6 +856,14 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     private void groundPoint(VertexInfo v, Surface layer, VulkanGround.Layer material) {
+        if (v.color.b < 0) {
+            position(v.position, v.normal, layer.scale(), 1);
+            // A negative green channel carries the drop in metres from the walking surface.
+            vertices.add(1, -1 - v.uv.x, 1, material.family());
+            single(layer);
+            weld(v.position);
+            return;
+        }
         if (material == VulkanGround.CONCRETE_WALL && v.color.b < .625f) {
             // Water clipping preserves both wall distances. Depth-zero water tags the rim by its sign.
             float projection = v.color.b == .45f ? (v.color.a - .5f) * (2 * (float) Math.PI) : Float.NaN;
@@ -1241,6 +1250,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     @Override
     public void object(Coords at, BoardDecoration object, Matrix4 transform) {
         if (editor != null) { editor.begin(at, object, transform); }
+        if (object != null && BoardBillboard.ASSET.equals(object.asset())) {
+            nightLights(at, transform, BoardBillboardMesh.lights(object.billboard()));
+        }
     }
 
     @Override
@@ -1366,9 +1378,18 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     @Override
     public void authored(GpuAuthoredBuilding.Layout layout, Matrix4 transform, VulkanModel shell, List<Vector3> roof,
           VulkanModel floors) {
+        nightLights(layout.cell(), transform, GpuAuthoredBuilding.nightLights(layout));
         var part = new VulkanBuildingPick(layout.cell(), transform, shell, roof, floors);
         buildings.add(part);
         if (editor != null) { editor.building(layout, part); }
+    }
+
+    private void nightLights(Coords at, Matrix4 transform, List<RigidGlb.NightLight> lamps) {
+        if (lamps.isEmpty()) { return; }
+        if (lights == null) { lights = new VulkanLocalLights(); }
+        for (var lamp : GpuTerrain.placedLights(lamps, transform, id(scene, at) - 1)) {
+            lights.add(lamp, true);
+        }
     }
 
     @Override
@@ -1376,7 +1397,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var source = GpuFungus.light(scene.height(), at, asset, placed);
         if (source == null) { return; }
         if (lights == null) { lights = new VulkanLocalLights(); }
-        lights.add(source);
+        lights.add(source, false);
     }
 
     @Override
@@ -1429,6 +1450,29 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
     }
 
+    // The ground and planting passes use the same edge lists, keyed by the hex picking ID.
+    // Store vector offsets so the directory and the edges can share the existing material buffer.
+    private FloatArray beachEdges(Map<Coords, BoardFlow.Current> currents) {
+        if (!planting.riverbed()) { return null; }
+        var open = GpuTerrain.openWaters(scene);
+        int cells = scene.width() * scene.height();
+        int words = (cells + 4) & ~3;
+        var edges = new FloatArray(words);
+        edges.setSize(words);
+        for (int x = 0; x < scene.width(); x++) {
+            for (int y = 0; y < scene.height(); y++) {
+                var at = new Coords(x, y);
+                edges.items[id(scene, at) - 1] = edges.size / 4;
+                var tile = scene.tile(at);
+                if (tile != null && GpuTerrain.nearBeach(scene, tile, currents, open)) {
+                    edges.addAll(GpuTerrain.beachShore(scene, currents, open, x, y, 1));
+                }
+            }
+        }
+        edges.items[cells] = edges.size / 4;
+        return edges.size == words ? null : edges;
+    }
+
     private Surface terrainSurface(String material) {
         return surfaces.computeIfAbsent("terrain/surfaces/" + material, this::surface);
     }
@@ -1455,7 +1499,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     /** Board-static inputs. The map itself follows the camera and samples only the installed ground. */
     private VulkanMaterials.Cover cover(VulkanTextures textures, BoardSwitches switches, Surface soil, int mantle,
-          int gravel, int arid, int cap, int hardpan, float[] cliffs, Surface[] variants, VulkanWater water) {
+          int gravel, int arid, int cap, int hardpan, float[] cliffs, Surface[] variants, FloatArray beaches,
+          VulkanWater water) {
         // Rain can start after installation even on a bare board. Walls also need neighbouring water levels.
         var noise = GpuWaterShader.rainNoisePixels();
         int size = noise.getWidth();
@@ -1471,7 +1516,13 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
         // board-parameters.glsl: light projection (written per frame), density, height, crop thresholds and flags.
         int variantStart = 100 + cliffs.length;
-        float[] params = new float[variantStart + 4 * variants.length];
+        int directory = variantStart + 4 * variants.length;
+        float[] params = new float[directory + 4];
+        if (beaches != null) {
+            var data = textures.storage(beaches.size);
+            params[directory] = data.size / 4;
+            data.addAll(beaches);
+        }
         System.arraycopy(cliffs, 0, params, 100, cliffs.length);
         for (int i = 0; i < variants.length; i++) {
             int at = variantStart + 4 * i;
@@ -1703,7 +1754,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         // Keep the 6-bit cliff palette free for mixed ground. Direct layers in board-parameters.glsl
         // follow the per-family floors with fungal crust, exposed rock and the four tundra carpets.
         int tundraStart = families.length + 2;
-        var variants = new Surface[tundraStart + 4];
+        var variants = new Surface[tundraStart + 6];
         int altitudeLayers = 0;
         for (var family : families) {
             if ((planting.lowerFamilies() & (1 << family.ordinal())) == 0) { continue; }
@@ -1732,6 +1783,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 }
             }
         }
+        if (planting.mud()) { variants[tundraStart + 4] = terrainSurface("biome-mud"); }
+        var beaches = beachEdges(currents);
+        if (beaches != null) { variants[tundraStart + 5] = terrainSurface(GpuTerrain.BEACH_MATERIAL); }
         // Keep the terrain and coat layers ahead of model materials in the texture array.
         materials.addAll(0, surfaces.values().stream().map(Surface::material).toList());
         load.check();
@@ -1744,7 +1798,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         load.progress.task.begin("meshes", 1);
         var groundCover = backdropOnly && draws.isEmpty() && materials.isEmpty()
               ? new VulkanMaterials.Cover(1, ByteBuffer.allocateDirect(4), 0, 0, null, new float[0])
-              : cover(textures, switches, soil, mantle, gravel, arid, cap, hardpan, cliffs, variants, water);
+              : cover(textures, switches, soil, mantle, gravel, arid, cap, hardpan, cliffs, variants, beaches, water);
         float[] layers = new float[surfaces.size()];
         // The field transform and material scales are shared by the molten sheet and its surrounding banks.
         var terrain = new FloatArray(8 + 16 + terrainSlots * 4);
@@ -1754,10 +1808,14 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             terrain.items[8 + family.ordinal()] = GpuTerrain.groundResponse(family);
         }
         boolean terrainMetalMaps = false;
+        float[] roadLights = new float[layers.length];
         for (var surface : surfaces.values()) {
             float layer = textures.coordinate(surface.material());
             terrainMetalMaps |= VulkanTextures.hasChannelMap(layer);
             layers[surface.index()] = layer;
+            if (surface.material().light() != null && surface.material().id().startsWith("roads/")) {
+                roadLights[surface.index()] = textures.emission(surface.material());
+            }
             if (surface.index() < terrainSlots) {
                 float repeats = surface.scale() * metres;
                 if (surface == soil) { repeats /= .45f; }
@@ -1766,7 +1824,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
         for (int i = 15; i < vertices.size; i += 16) {
             if (vertices.items[i] >= 0 && vertices.items[i - 2] != SKY && vertices.items[i - 2] != PIT) {
-                vertices.items[i] = layers[(int) vertices.items[i]];
+                int index = (int) vertices.items[i];
+                if (vertices.items[i - 1] < 0 && roadLights[index] != 0) { vertices.items[i - 3] = roadLights[index]; }
+                vertices.items[i] = layers[index];
             }
         }
         appendGroups(placements, textures);

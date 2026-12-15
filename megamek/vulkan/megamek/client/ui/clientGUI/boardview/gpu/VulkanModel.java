@@ -41,10 +41,33 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
 
     record Range(int first, int end, Material material, float[] facets) { }
 
+    /** OpenGL combines the glTF factor with the material tint before adding the untextured glow. */
+    record Light(RigidGlb.Image map, float[] tint, float[] glow, RigidGlb.Emission mode) {
+        static Light read(RigidGlb.Data source, ModelMaterial model, RigidGlb.Surface surface) {
+            var mode = source.emissions.getOrDefault(model.id, RigidGlb.Emission.ALWAYS);
+            if (mode == RigidGlb.Emission.OFF) { return null; }
+            var map = Material.image(source, model, ModelTexture.USAGE_EMISSIVE);
+            var factor = model.emissive;
+            var tint = surface.tint();
+            var glow = surface.glow();
+            if (factor != null) {
+                tint = tint.clone();
+                tint[0] *= factor.r;
+                tint[1] *= factor.g;
+                tint[2] *= factor.b;
+                if (map == null) {
+                    glow = new float[] { glow[0] + tint[0], glow[1] + tint[1], glow[2] + tint[2] };
+                }
+            }
+            if (map == null && glow[0] + glow[1] + glow[2] == 0) { return null; }
+            return new Light(map, tint, glow, mode);
+        }
+    }
+
     record Material(String id, float[] baseColor, float roughness, float metallic, float alphaCutoff,
           RigidGlb.Image albedo, RigidGlb.Image normal, RigidGlb.Image finish, RigidGlb.Image occlusion,
           float boardUV, boolean blended, boolean paintMask, RigidGlb.Relief relief, RigidGlb.Image height,
-          RigidGlb.Image tissue) {
+          Light light) {
         Material(String id, float[] baseColor, float roughness, float metallic, float alphaCutoff,
               RigidGlb.Image albedo, RigidGlb.Image normal, RigidGlb.Image finish, RigidGlb.Image occlusion,
               float boardUV, boolean blended, boolean paintMask) {
@@ -72,13 +95,14 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                   source.alphaTests.getOrDefault(id, 0f), image(source, model, ModelTexture.USAGE_DIFFUSE),
                   image(source, model, ModelTexture.USAGE_NORMAL), source.images.get(surface.map()),
                   image(source, model, ModelTexture.USAGE_AMBIENT), source.boardUVs.getOrDefault(id, 0f),
-                  blended, paint, relief, height, "fungus".equals(id) || "mycelium".equals(id)
-                        ? image(source, model, ModelTexture.USAGE_EMISSIVE) : null);
+                  blended, paint, relief, height, Light.read(source, model, surface));
         }
 
-        // Fungal pigments use the same sRGB filtering and footprint as the base colour.
+        boolean fungal() { return "fungus".equals(id) || "mycelium".equals(id); }
+
+        // Emission uses the same sRGB filtering and footprint as the base colour.
         Material emission() {
-            return new Material(id + "-emission", baseColor, 1, 0, 0, tissue, null, null, null, 0, false, false);
+            return new Material(id + "-emission", baseColor, 1, 0, 0, light.map(), null, null, null, 0, false, false);
         }
 
         boolean ruby() { return "crystal".equals(id); }
@@ -318,9 +342,12 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                   : range.facets() != null ? textures.volume(range.facets()) : material.metallic();
             // The tunnel's baked falloff also extinguishes reflections. Reserve 2 for these two dielectrics.
             if ("tunnel-floor".equals(material.id()) || "tunnel-lining".equals(material.id())) { response = 2; }
-            if (material.tissue() != null) { response = 3 + textures.layer(material.emission()); }
             float roughness = response < 0 ? 1 : material.roughness();
             if (projected) { roughness = -1 - roughness; }
+            if (material.light() != null) {
+                if (material.fungal()) { response = 3 + textures.layer(material.emission()); }
+                else if (!projected) { roughness = textures.emission(material); }
+            }
             for (int index = range.first(); index < range.end(); index++) {
                 int at = offset + index * 16;
                 int src = index * RigidGlb.STRIDE;

@@ -56,18 +56,33 @@ vec3 localIrradiance(vec3 p, vec3 n) {
     int first = lightData[directory >> 2][directory & 3];
     int last = lightData[(directory + 1) >> 2][(directory + 1) & 3];
     vec4 energy = vec4(0.0);
+    vec4 lamps = vec4(0.0);
     for (int i = first; i < last; i++) {
         int record = lightData[i >> 2][i & 3];
-        vec4 source = intBitsToFloat(lightData[record & 0xffffff]);
+        int index = record & 0xffffff;
+        vec4 source = intBitsToFloat(lightData[index]);
         int colour = int(u_lightGrid.w) - int(uint(record) >> 24);
-        vec3 ray = (source.xyz - p) * source.w;
+        vec3 ray = (source.xyz - p) * abs(source.w);
+        if (source.w < 0.0) {
+            if (u_daylight >= 1.0) { continue; }
+            vec4 span = intBitsToFloat(lightData[index + 1]);
+            ray += span.xyz * clamp(-dot(ray, span.xyz) / max(span.w, 1e-12), 0.0, 1.0);
+            float distance2 = dot(ray, ray);
+            float reach = max(0.0, 1.0 - .25 * distance2);
+            if (span.w == 0.0) { ray.xy *= max(0.0, 1.0 - .42 / max(length(ray.xy), .001)); }
+            float d2 = dot(ray, ray);
+            float facing = max(0.0, .08 + .92 * dot(n, ray) * inversesqrt(max(d2, .00001)));
+            lamps += intBitsToFloat(lightData[colour]) * (facing * reach * reach / (1.0 + 9.0 * d2));
+            continue;
+        }
         float d2 = dot(ray, ray);
         float reach = max(0.0, 1.0 - .25 * d2);
         float facing = max(0.0, .15 + .85 * dot(n, ray) * inversesqrt(d2 + .10));
         energy += intBitsToFloat(lightData[colour]) * (facing * reach * reach / (.75 + 4.5 * d2));
     }
     // Preserve hue as several adjacent caps illuminate the same stems.
-    return energy.rgb / (1.0 + .65 * energy.w);
+    lamps *= 1.0 - u_daylight;
+    return energy.rgb / (1.0 + .65 * energy.w) + lamps.rgb * ((1.0 - exp(-lamps.w)) / max(lamps.w, .00001));
 }
 #endif
 INSTANCE_PLACE

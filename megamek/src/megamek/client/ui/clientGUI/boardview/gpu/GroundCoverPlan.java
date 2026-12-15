@@ -190,14 +190,16 @@ final class GroundCoverPlan {
 
     boolean has(Kind kind) { return grown[kind.ordinal()]; }
 
-    private boolean wetland, riverbed, natural;
+    private boolean wetland, mud, riverbed, natural;
     private int lowerFamilies;
 
     int lowerFamilies() { return lowerFamilies; }
 
     boolean wetland() { return wetland; }
 
-    boolean needsSoil() { return fields() || wetland; }
+    boolean mud() { return mud; }
+
+    boolean needsSoil() { return fields() || wetland || mud; }
 
     boolean riverbed() { return riverbed; }
 
@@ -377,7 +379,7 @@ final class GroundCoverPlan {
         tilesAcross = (int) Math.floor((last.x + edge) / tile) - tilesLeft + 1;
         tilesUp = (int) Math.floor((Math.max(0, last.y) + edge) / tile) - tilesBottom + 1;
         growing.clear();
-        wetland = riverbed = natural = false;
+        wetland = mud = riverbed = natural = false;
         lowerFamilies = 0;
         java.util.Arrays.fill(grown, false);
         lowest = Float.POSITIVE_INFINITY;
@@ -388,6 +390,7 @@ final class GroundCoverPlan {
             highest = Math.max(highest, BoardGeometry.groundZ(hex));
             var biome = BoardBiome.kind(hex);
             wetland |= biome == BoardScene.Biome.MARSH || biome == BoardScene.Biome.QUICKSAND;
+            mud |= biome == BoardScene.Biome.MUD || hex.deckMud();
             riverbed |= GpuTerrain.clearWater(hex) || hex.frozen() && hex.water();
             if (BoardSurfaceBlend.natural(hex)) {
                 natural = true;

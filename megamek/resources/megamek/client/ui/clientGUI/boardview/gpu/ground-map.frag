@@ -54,11 +54,15 @@ vec4 groundGrowth(vec3 world, vec3 normal, vec3 land) {
     float tundra;
     biomeCoverage(world, 14.0, 0.0, cover, fringe, tundra);
     float meadow = grass * smoothstep(.55, .9, grass) * slope * (1.0 - clamp(dot(cover, vec4(1.0)) + tundra, 0.0, 1.0));
-#ifndef VK_BOARD
-    if (meadow > 0.0 && u_beachShoreCount > 0.0) {
-        meadow *= 1.0 - beachCover(world.xy, v_world.z / u_levelHeight).x * sandOnSlope(up);
-    }
+#ifdef VK_BOARD
+    if (meadow > 0.0) { loadBeach(owner); }
+    float level = world.z * u_metre / u_levelHeight;
+#else
+    float level = v_world.z / u_levelHeight;
 #endif
+    if (meadow > 0.0 && u_beachShoreCount > 0.0) {
+        meadow *= 1.0 - beachCover(world.xy, level).x * sandOnSlope(up);
+    }
     // Earth tundra: its carpets where no pavement lies, clear of the Snow theme's remnants.
     float earth = tundra * land.y * (1.0 - land.z * smoothstep(.55, .72, biomeNoise(world.xy / 8.0 + 29.0)));
     float sward = earth * tundraSward(world.xy);

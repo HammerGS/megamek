@@ -5,7 +5,7 @@ import com.badlogic.gdx.utils.ByteArray;
 import com.badlogic.gdx.utils.FloatArray;
 
 /**
- * Finite point lights fixed to the installed board. A cell holds indices into one packed source list.
+ * Finite lights fixed to the installed board. A cell holds indices into one packed source list.
  * The camera, wind and visual LOD never rebuild that list or move a light away from its near mesh.
  */
 final class VulkanLocalLights {
@@ -17,15 +17,24 @@ final class VulkanLocalLights {
     private final FloatArray palette = new FloatArray();
     private final ByteArray colours = new ByteArray();
 
-    void add(GpuLavaLighting.Source source) {
+    void add(GpuLavaLighting.Source source, boolean night) {
         var p = source.position();
-        points.add(p.x, p.y, p.z, 1 / Math.max(.001f, source.size()));
-        var c = source.color();
+        float size = Math.max(.001f, source.size());
+        // A negative inverse size marks a night lamp. Its extra vector spans the lamp in units
+        // of its size. Billboard rows emit from the closest point along the entire row.
+        points.add(p.x, p.y, p.z, (night ? -1 : 1) / size);
         float power = source.power();
+        if (night) {
+            var end = source.end() == null ? p : source.end();
+            float length = p.dst(end) / size;
+            points.add((end.x - p.x) / size, (end.y - p.y) / size, (end.z - p.z) / size, length * length);
+            power /= 1 + .7f * length;
+        }
+        var c = source.color();
         colours.add(swatch(c.x * power, c.y * power, c.z * power, power));
     }
 
-    // The current fungal assets share three radiances. Store RGB and power once per board.
+    // Repeated lamps and fungal caps share a radiance and power.
     private byte swatch(float r, float g, float b, float power) {
         for (int i = 0; i < palette.size; i += STRIDE) {
             if (palette.items[i] == r && palette.items[i + 1] == g && palette.items[i + 2] == b
@@ -81,17 +90,25 @@ final class VulkanLocalLights {
 
     private int bins(int[] starts, int width, int height, float scale, float[] output, int data, int sources) {
         int total = 0;
-        for (int i = 0; i < points.size; i += STRIDE) {
+        for (int i = 0, light = 0; i < points.size; i += STRIDE, light++) {
+            int point = i;
             float x = 1 + points.items[i] * scale;
             float y = 1 - points.items[i + 1] * scale;
-            float reach = 2.001f * scale / points.items[i + 3];
+            float size = scale / Math.abs(points.items[i + 3]);
+            float reach = 2.001f * size;
+            if (points.items[i + 3] < 0) {
+                i += STRIDE;
+                x += .5f * size * points.items[i];
+                y -= .5f * size * points.items[i + 1];
+                reach += .5f * size * (float) Math.sqrt(points.items[i + 3]);
+            }
             int first = Math.max(0, (int) Math.floor(x - reach));
             int last = Math.min(width - 1, (int) Math.floor(x + reach));
             int bottom = Math.max(0, (int) Math.floor(y - reach));
             int top = Math.min(height - 1, (int) Math.floor(y + reach));
             // Low 24 bits select the point. The high byte counts backwards to its colour.
-            int colour = palette.size / STRIDE - Byte.toUnsignedInt(colours.items[i / STRIDE]);
-            int record = colour << 24 | (sources + i) / 4;
+            int colour = palette.size / STRIDE - Byte.toUnsignedInt(colours.items[light]);
+            int record = colour << 24 | (sources + point) / 4;
             for (int row = bottom; row <= top; row++) {
                 for (int column = first; column <= last; column++) {
                     // Keep the corners of the bounding square out of distant stands.

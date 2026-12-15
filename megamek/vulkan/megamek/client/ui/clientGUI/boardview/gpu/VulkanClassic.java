@@ -162,7 +162,7 @@ final class VulkanClassic {
             }
             var shape = prepared.bridgeShapes().get(at);
             if (shape != null) {
-                VulkanGround.bridge(sink, at, shape, prepared.bridges().get(at), BoardBridge.guideway(tile));
+                VulkanGround.bridge(sink, tile, shape, prepared.bridges().get(at));
             }
         }
     }

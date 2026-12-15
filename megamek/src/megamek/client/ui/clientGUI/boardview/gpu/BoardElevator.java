@@ -17,7 +17,21 @@ import megamek.common.board.Coords;
  */
 final class BoardElevator {
     /** The finish each face is drawn in. */
-    enum Part { STEEL, HAZARD, CHROME, PIT, PAINT, IRON, PLATE }
+    enum Part {
+        STEEL("steel", 3, true), HAZARD("hazard-stripes", 3, false), CHROME("chrome", 1, false),
+        PIT("diamond-plate", 3.2f, false), PAINT("safety-yellow", 2, true), IRON("iron", 1.5f, true),
+        PLATE("diamond-plate", 3.2f, false);
+
+        final String material;
+        final float metres;
+        final boolean worn;
+
+        Part(String finish, float metres, boolean worn) {
+            material = "structures/common/" + finish;
+            this.metres = metres;
+            this.worn = worn;
+        }
+    }
 
     /** Metres the hazard-striped band along the platform's rim is wide. */
     private static final float BAND = 1.2f;

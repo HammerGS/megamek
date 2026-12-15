@@ -346,8 +346,7 @@ void main() {
     vec2 beach = vec2(0.0);
     if (u_beachShoreCount > 0.0 && natural && (ground || (cliff && !panel && !abyss)) && (!shore || riverBank)) {
         // The same deposit on both sides of a river mouth. Below water, taper it into the bed with depth.
-        float shelf = shore ? 1.0 - smoothstep(.25, .6, max(0.0, -above) * u_metre / u_levelHeight
-              + (broad * .35 + fine * .65 - .5) * .15) : 1.0;
+        float shelf = shore ? beachShelf(max(0.0, -above) * u_metre / u_levelHeight, fields.xy) : 1.0;
         if (shelf > 0.0) {
             float elevation = v_cloudPosition.z / u_levelHeight;
             beach = beachCover(world.xy, shore ? max(level, elevation) : elevation) * shelf;
@@ -593,23 +592,11 @@ void main() {
             mat2 gradient = rockProjection.topGradient / tile;
             vec4 grain = materialTexel(u_terrainLayers, layer, uv, gradient);
             vec4 mapped = materialTexel(u_terrainData, layer, uv, gradient);
-            // Pebble crowns break through first. Keep both ends of the fade exact.
-            beachSand = clamp(beachSand + (grain.a - materialHeight) * 1.5 * beachSand * (1.0 - beachSand), 0.0, 1.0);
+            beachSand = beachWeight(beachSand, grain.a, materialHeight);
             vec3 tone = groundToneFor(2.0, sandPigment(grain.rgb), world, broad, fine, region, 0.0, 0.0);
             // Local ochre fines warm the strand continuously across mixed desert and grass banks.
             tone *= mix(vec3(1.0), vec3(1.04, .88, .74), desert);
-            // Distance is the cross-shore coordinate. Vary the spacing and relief with the existing
-            // terrain fields. The fine baked grain stays in world space, even around tight bends.
-            if (drySand > 0.0) {
-                float phase = 2.8 * bank.z + 7.0 * broad + 1.5 * fine + 3.0 * region;
-                float strength = dot(bank.xy, bank.xy) * (1.0 - smoothstep(11.0, 18.0, bank.z))
-                      * (1.0 - smoothstep(.26, .8, pixelMetres)) * (.5 + broad) * drySand;
-                float crest = sin(phase);
-                // A short, steeper lee face and a little more dark grit in the hollows.
-                mapped.xy -= bank.xy * vec2(1.0, -1.0) * (.13 * strength * cos(phase) * (.9 + crest * .62));
-                float trough = smoothstep(.22, 1.0, -crest + (.5 - grain.a) * 1.5);
-                tone *= 1.0 + strength * (.065 - .24 * trough);
-            }
+            beachRidges(bank, fields, drySand, pixelMetres, grain.a, mapped.xy, tone);
             albedo = mix(albedo, tone, beachSand);
             if (u_normalMaps > .5) {
                 normal = normalize(mix(normal, upNormal(mapped.rgb * 2.0 - 1.0, face), beachSand));

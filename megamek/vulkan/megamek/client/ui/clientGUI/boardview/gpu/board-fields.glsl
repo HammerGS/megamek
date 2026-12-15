@@ -346,9 +346,39 @@ void tundraGround(vec2 p, vec2 dx, vec2 dy, vec3 face, ivec4 families, float amo
     }
 }
 
+// Match the packed top projection in terrain-biome.glsl. Mud carries its own puddle heights,
+// including the unbroken walking surface on a muddy natural bridge.
+void mudSurface(vec2 p, vec2 dx, vec2 dy, vec3 face, float cover, inout vec4 base,
+      inout vec3 orm, inout vec3 N, inout vec2 wet) {
+    vec2 scale = vec2(1.0, -1.0) * u_mudMaterial.y;
+    mat2 grad = mat2(dx * scale, dy * scale);
+    vec2 a, b;
+    float blend;
+    translatedTop(p * scale, groundFields.z, a, b, blend);
+    vec3 first = vec3(a, u_mudMaterial.x), second = vec3(b, u_mudMaterial.x);
+    vec4 mud = mix(textureGrad(u_groundAlbedo, first, grad[0], grad[1]),
+          textureGrad(u_groundAlbedo, second, grad[0], grad[1]), blend);
+    float amount = materialWeights(vec4(1.0 - cover, cover, 0.0, 0.0), vec4(base.a, mud.a, 0.0, 0.0)).y;
+    if (amount <= 0.0) { return; }
+    vec2 na, nb;
+    vec3 fa = materialAt(first, 0.0, grad, true, na), fb = materialAt(second, 0.0, grad, true, nb);
+    vec3 finish = mix(fa, fb, blend) * vec3(1.0, u_mudMaterial.zw);
+    float rough2 = mix(fa.y * fa.y, fb.y * fb.y, blend) * u_mudMaterial.z * u_mudMaterial.z;
+    finish.y = sqrt(mix(orm.y * orm.y, rough2, amount));
+    orm = vec3(mix(orm.x, finish.x, amount), finish.y, mix(orm.z, finish.z, amount));
+    if (u_normalMaps > .5) {
+        vec2 xy = (mix(na, nb, blend) * 2.0 - 1.0) * vec2(1.0, -1.0);
+        vec3 detail = normalize(vec3(face.xy + xy, face.z * sqrt(max(.001, 1.0 - dot(xy, xy)))));
+        N = normalize(mix(N, detail, amount));
+    }
+    base = mix(base, mud, amount);
+    float puddle = (1.0 - smoothstep(.14, .20, mud.a)) * smoothstep(.94, .995, face.z);
+    wet = vec2(mix(wet.x, puddle, amount), max(wet.y, amount));
+}
+
 // Return permanent pool coverage and soil moisture separately for the transient rain film.
 vec2 soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float sand,
-      ivec4 families, inout vec4 base, inout vec3 orm, inout vec3 N) {
+      ivec4 families, inout float mud, inout vec4 base, inout vec3 orm, inout vec3 N) {
     vec4 cover, fringe;
     float tundra;
     bool shore = bankProfile.y < 0.0;
@@ -359,6 +389,7 @@ vec2 soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float sa
     if (hasTundra && !shore && tundra > .0001) {
         tundraGround(worldMetres.xy, dx.xy, dy.xy, face, families, tundra, base, orm, N);
     }
+    mud = u_mudMaterial.x >= 0.0 && (!shore || above > -1.1) ? max(fringe.w, mud) : 0.0;
     if (!hasBiomes || max(fringe.x, fringe.y + fringe.z) < .0001) { return vec2(0.0); }
 
     pixelMetres = max(max(length(dx), length(dy)), 1e-4);

@@ -36,7 +36,8 @@ void main() {
     vec4 surface = paint || water || structure ? material : terrainMaterial(material, uv.x);
     bool road = !paint && !water && !structure && surface.z < 0.0;
     // A low-altitude cloud deck has a picking ID but cannot inherit layer zero's grass.
-    owner = paint || water || road || structure || surface.y == -10.0 ? 0u : uint(recordData.y);
+    bool muddyDeck = material.x < 0.0 && material.w >= 0.0 && color.g < 0.0;
+    owner = paint || water || road || structure || muddyDeck || surface.y == -10.0 ? 0u : uint(recordData.y);
     maskRegion = road ? vec2(-1.0 - surface.z, surface.y) : vec2(-1.0);
     if (paint) {
         // An asphalt fill clears the entire footprint. The stencil above it only covers the printed parts.

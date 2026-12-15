@@ -117,19 +117,14 @@ float enlargedShare(float variation, MaterialProjection p, float tile) {
     return variation * smoothstep(1.0, 2.37, p.topTexels / max(tile, 1e-4));
 }
 
-// Overlapping translated samples break the fungal source's recognisable repeats. Use identical offsets for
-// colour/height and normal/AO; translations keep tangent normals aligned and leave vertical cliff grain upright.
-vec2 materialOffset(vec2 cell) {
-    return fract(sin(vec2(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3)))) * 43758.5453) * 8.0;
-}
-
 // Select neighbouring source offsets from a continuous world field, not the UV tile or hex ID. Two reads keep the
 // original feature size and wind/bedding direction without the recognisable motif repeating on a square grid.
 // Color/height and normal/AO must use the same selector; a translation does not rotate or resize their normals.
 vec4 translatedTexel(sampler2DArray maps, float layer, vec2 uv, mat2 gradient, float variation, out float spread) {
-    float choice = variation * 8.0, index = floor(choice);
-    return mixedTexel(maps, layer, uv + materialOffset(vec2(index, 0.0)), gradient,
-          uv + materialOffset(vec2(index + 1.0, 0.0)), gradient, smoothstep(.2, .8, fract(choice)), spread);
+    vec2 a, b;
+    float blend;
+    translatedTop(uv, variation, a, b, blend);
+    return mixedTexel(maps, layer, a, gradient, b, gradient, blend, spread);
 }
 
 vec4 translatedTexel(sampler2DArray maps, float layer, vec2 uv, mat2 gradient, float variation) {
@@ -139,9 +134,10 @@ vec4 translatedTexel(sampler2DArray maps, float layer, vec2 uv, mat2 gradient, f
 
 // translatedTexel's height, for the parallax.
 float translatedHeight(float layer, vec2 uv, mat2 gradient, float variation) {
-    float choice = variation * 8.0, index = floor(choice);
-    return mixedHeight(layer, uv + materialOffset(vec2(index, 0.0)), gradient,
-          uv + materialOffset(vec2(index + 1.0, 0.0)), gradient, smoothstep(.2, .8, fract(choice)));
+    vec2 a, b;
+    float blend;
+    translatedTop(uv, variation, a, b, blend);
+    return mixedHeight(layer, a, gradient, b, gradient, blend);
 }
 
 vec4 materialTexel(float layer, vec2 uv, mat2 gradient) {
@@ -237,11 +233,8 @@ void topCoordinates(MaterialProjection p, float tile, float variation, bool tran
       out vec2 a, out vec2 b, out mat2 gradientB, out float t) {
     vec2 uv = p.top / tile;
     if (translated) {
-        float choice = variation * 8.0, index = floor(choice);
-        a = uv + materialOffset(vec2(index, 0.0));
-        b = uv + materialOffset(vec2(index + 1.0, 0.0));
+        translatedTop(uv, variation, a, b, t);
         gradientB = p.topGradient / tile;
-        t = smoothstep(.2, .8, fract(choice));
     } else {
         a = uv;
         b = TURN * uv / 2.37 + .31;

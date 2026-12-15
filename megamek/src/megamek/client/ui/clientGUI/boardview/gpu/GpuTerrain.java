@@ -1762,18 +1762,20 @@ final class GpuTerrain implements Disposable {
         trees = new GpuTreeInstances(this::standModel, false);
     }
 
+    static List<GpuLavaLighting.Source> placedLights(List<RigidGlb.NightLight> lights, Matrix4 transform, int tile) {
+        float scale = GpuAuthoredBuilding.lightScale(transform);
+        return lights.stream().map(light -> new GpuLavaLighting.Source(tile,
+              new Vector3(light.position()).mul(transform), light.power(), light.color(), light.size() * scale,
+              light.end() == null ? null : new Vector3(light.end()).mul(transform), 0)).toList();
+    }
+
     static final class Prop implements Cloneable {
         private List<RigidGlb.NightLight> nightLights = List.of();
         private List<GpuLavaLighting.Source> drawnLights = List.of();
 
         private void updateLights(int boardHeight) {
             if (nightLights.isEmpty()) { return; }
-            Matrix4 transform = instance().transform;
-            float sizeScale = GpuAuthoredBuilding.lightScale(transform);
-            int tile = coords().getX() * boardHeight + coords().getY();
-            drawnLights = nightLights.stream().map(light -> new GpuLavaLighting.Source(tile,
-                  new Vector3(light.position()).mul(transform), light.power(), light.color(), light.size() * sizeScale,
-                  light.end() == null ? null : new Vector3(light.end()).mul(transform), 0)).toList();
+            drawnLights = placedLights(nightLights, instance().transform, coords().getX() * boardHeight + coords().getY());
         }
 
         private boolean infrastructure;
@@ -2352,7 +2354,7 @@ final class GpuTerrain implements Disposable {
           "mars-floor", "volcano-floor", "tropical-floor",
     };
 
-    private static final String BEACH_MATERIAL = "beach-ground";
+    static final String BEACH_MATERIAL = "beach-ground";
     private static final List<String> SCULPT_LAYERS = java.util.stream.Stream.of(
           Arrays.stream(SCULPT_MATERIALS).flatMap(Arrays::stream),
           java.util.stream.Stream.of("tundra-crust", "tundra-ground", "tundra-mat", "biome-soil",
@@ -5266,22 +5268,21 @@ final class GpuTerrain implements Disposable {
         Material magma = tile.liquid().volcanic() ? GpuMagmaShader.material(assets,
               tile.liquid().molten() ? GpuMagmaShader.BANK : GpuMagmaShader.CRUST, chunk.ground.lavaField) : null;
         if (build.beachShore == null) {
-            build.beachShore = beachShore(scene, prepared.currents(), build.x, build.y, CHUNK_SIZE);
+            build.beachShore = beachShore(scene, prepared.currents(), openWater(scene, prepared.currents()),
+                      build.x, build.y, CHUNK_SIZE);
         }
         // The wet deposit reaches less than half a hex. Dry sand can carry ridges across the rest
         // of the bank, including a neighbouring tile's share of a blended SAND cover.
         float[] beach = null;
         if (build.beachShore.length > 0) {
-            boolean nearBeach = tile.groundCover().sand() > 0 || beachHex(scene, tile, prepared.currents());
-            for (int direction = 0; direction < 6 && !nearBeach; direction++) {
-                BoardScene.Tile next = scene.neighbor(tile, direction);
-                nearBeach = next != null && (next.groundCover().sand() > 0 || beachHex(scene, next, prepared.currents()));
+            if (nearBeach(scene, tile, prepared.currents(), openWater(scene, prepared.currents()))) {
+                beach = build.beachShore;
             }
-            if (nearBeach) { beach = build.beachShore; }
         }
         if (beach != null && beach.length > BEACH_SHORE * 4) {
             // An intricate coast can overflow the shared list. One hex and its six neighbours always fit.
-            beach = beachShore(scene, prepared.currents(), tile.coords().getX(), tile.coords().getY(), 1);
+            beach = beachShore(scene, prepared.currents(), openWater(scene, prepared.currents()),
+                      tile.coords().getX(), tile.coords().getY(), 1);
             if (beach.length == 0) { beach = null; }
         }
         if (sculpted) {
@@ -5383,9 +5384,7 @@ final class GpuTerrain implements Disposable {
         if (BoardFeatures.shaft(tile)) {
             // A Solaris elevator's platform, and raised, its lift open beneath it, down to the lowest ground beside it;
             // the hex's top and straight walls stay for picking only.
-            List<BoardSurface.Face> shaftWalls = new ArrayList<>();
-            prepared.walls().getOrDefault(tile.coords(), Map.of()).values().forEach(shaftWalls::addAll);
-            var lift = BoardElevator.build(scene, tile.coords(), BoardGeometry.surfaceZ(tile), shaftWalls);
+            var lift = elevator(scene, prepared, tile);
             solid.lift = true;
             addLift(solid, lift);
             solid.lift = false;
@@ -7739,9 +7738,15 @@ final class GpuTerrain implements Disposable {
         return open;
     }
 
-    /** Whether a hex's water has a beach: still ({@link #stillWater}) open water ({@link #openWaters}). */
-    private boolean beachHex(BoardScene scene, BoardScene.Tile tile, Map<Coords, BoardFlow.Current> currents) {
-        return tile != null && stillWater(tile, currents) && openWater(scene, currents).contains(tile.coords());
+    /** Only the first ring can contribute a sandy shore to this tile. */
+    static boolean nearBeach(BoardScene scene, BoardScene.Tile tile, Map<Coords, BoardFlow.Current> currents,
+          Set<Coords> open) {
+        for (int direction = -1; direction < 6; direction++) {
+            var next = direction < 0 ? tile : scene.neighbor(tile, direction);
+            if (next != null && (next.groundCover().sand() > 0
+                  || (open.contains(next.coords()) && stillWater(next, currents)))) { return true; }
+        }
+        return false;
     }
 
     /** The edges of a chunk's beach shoreline the ground's programs take (terrain-beach.glsl's BEACH_SHORE). */
@@ -7754,8 +7759,8 @@ final class GpuTerrain implements Disposable {
      * Store midpoint XY in metres, water level and the sign of the edge slope. A slope code offset by
      * four only guides existing sand on a river or pond. It cannot deposit beach sand over the gravel.
      */
-    private float[] beachShore(BoardScene scene, Map<Coords, BoardFlow.Current> currents, int firstX, int firstY,
-          int size) {
+    static float[] beachShore(BoardScene scene, Map<Coords, BoardFlow.Current> currents, Set<Coords> open,
+          int firstX, int firstY, int size) {
         Set<Coords> banks = new java.util.LinkedHashSet<>();
         for (int x = firstX; x < Math.min(scene.width(), firstX + size); x++) {
             for (int y = firstY; y < Math.min(scene.height(), firstY + size); y++) {
@@ -7774,7 +7779,7 @@ final class GpuTerrain implements Disposable {
                 BoardScene.Tile water = scene.neighbor(land, BoardGeometry.edgeDirection(edge));
                 if (water == null || !clearWater(water) || land.elevation() < water.elevation()
                       || land.elevation() > water.elevation() + 1) { continue; }
-                boolean beach = beachHex(scene, water, currents);
+                boolean beach = open.contains(water.coords()) && stillWater(water, currents);
                 if (!beach && (land.groundCover().sand() == 0 || land.elevation() != water.elevation())) { continue; }
                 Vector3 a = BoardGeometry.corner(hex, 0, edge), b = BoardGeometry.corner(hex, 0, edge + 1);
                 edges.add((a.x + b.x) / (2 * metre), (a.y + b.y) / (2 * metre), water.elevation(),
@@ -8134,6 +8139,18 @@ final class GpuTerrain implements Disposable {
         return panel(triangle, BoardRelief.metres(3), p -> face.colour());
     }
 
+    static BoardElevator.Lift elevator(BoardScene scene, Prepared prepared, BoardScene.Tile tile) {
+        List<BoardSurface.Face> walls = new ArrayList<>();
+        prepared.walls().getOrDefault(tile.coords(), Map.of()).values().forEach(walls::addAll);
+        return BoardElevator.build(scene, tile.coords(), BoardGeometry.surfaceZ(tile), walls);
+    }
+
+    static MeshPartBuilder.VertexInfo[] liftPanel(BoardElevator.Lift lift, BoardElevator.Part part, BoardSurface.Face face) {
+        Color tint = new Color();
+        return panel(face, BoardRelief.metres(part.metres),
+              p -> part.worn ? tint.set(Color.WHITE).lerp(LIFT_GRIME, lift.wear(p)) : Color.WHITE);
+    }
+
     /**
      * A Solaris elevator's platform and lift in the shared finishes; its paint, steel and iron darken with grime where
      * wear gathers.
@@ -8142,31 +8159,11 @@ final class GpuTerrain implements Disposable {
         for (var part : lift.parts().entrySet()) {
             if (part.getValue().isEmpty()) { continue; }
             var faces = part.getValue();
-            String finish = switch (part.getKey()) {
-                case STEEL -> "structures/common/steel";
-                case HAZARD -> "structures/common/hazard-stripes";
-                case CHROME -> "structures/common/chrome";
-                case PLATE, PIT -> DIAMOND_PLATE;
-                case PAINT -> "structures/common/safety-yellow";
-                case IRON -> "structures/common/iron";
-            };
-            float repeat = BoardRelief.metres(switch (part.getKey()) {
-                // Bold stripes a third of a metre wide, which read on the platform's band at the board's zoom.
-                case STEEL, HAZARD -> 3;
-                case PAINT -> 2;
-                case PLATE, PIT -> PLATE_METRES;
-                case IRON -> 1.5f;
-                default -> 1;
-            });
-            boolean worn = switch (part.getKey()) {
-                case PAINT, STEEL, IRON -> true;
-                default -> false;
-            };
-            Color tint = new Color();
+            String finish = part.getKey().material;
             // The whole board material: its normals, finish, occlusion and relief, not its colour alone.
             solid.add(assets.finish(finish, material(assets.material(finish), false)), mesh -> {
                 for (var face : faces) {
-                    var corners = panel(face, repeat, p -> worn ? tint.set(Color.WHITE).lerp(LIFT_GRIME, lift.wear(p)) : Color.WHITE);
+                    var corners = liftPanel(lift, part.getKey(), face);
                     mesh.triangle(corners[0], corners[1], corners[2]);
                 }
             });
@@ -8174,9 +8171,9 @@ final class GpuTerrain implements Disposable {
     }
 
     /** The diamond plate of an elevator's platform and pit, and the walls' decks (data/models/buildings/walls). */
-    private static final String DIAMOND_PLATE = "structures/common/diamond-plate";
+    private static final String DIAMOND_PLATE = BoardElevator.Part.PLATE.material;
     /** The plate's repeat in metres, the walls' decks' plate size: lugs that read as diamonds, not rows. */
-    private static final float PLATE_METRES = 3.2f;
+    private static final float PLATE_METRES = BoardElevator.Part.PLATE.metres;
     /** Paint on the plate is no metal, and duller than the bare plate. */
     private static final float PLATE_PAINT_ROUGHNESS = .65f;
 
