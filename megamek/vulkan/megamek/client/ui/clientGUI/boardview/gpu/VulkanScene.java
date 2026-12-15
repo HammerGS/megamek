@@ -251,13 +251,16 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private record Plant(Coords owner, String species, Matrix4 pose) { }
     private record CachedStone(Coords owner, BoardScene.Surface family, BoardRelief.Stone pose) { }
 
-    /** Ground before texture layers, indirect draw offsets and per-chunk LOD indices are assigned. */
-    private record Section(float[] vertices, int[] indices, List<Range> ranges, List<Plant> plants,
-          List<CachedStone> stones,
+    /** Section-local indices stay valid for fresh and cached ground until the final board is packed. */
+    private record GroundMesh(float[] vertices, int[] indices) {
+        long bytes() { return 4L * vertices.length + 4L * indices.length; }
+    }
+
+    private record Section(GroundMesh mesh, List<Range> ranges, List<Plant> plants, List<CachedStone> stones,
           Map<Coords, BoardTacticalGeometry.Surface> picking, List<String> slots, int terrainSlots, int cliffFamilies, boolean crust,
           VulkanWater.Section water, VulkanReeds.Section reeds) {
         long bytes() {
-            return 4L * (vertices.length + indices.length) + 192L * (ranges.size() + plants.size()) + 128L * picking.size()
+            return mesh.bytes() + 192L * (ranges.size() + plants.size()) + 128L * picking.size()
                   + 96L * stones.size() + (water == null ? 0 : water.bytes()) + (reeds == null ? 0 : reeds.bytes());
         }
 
@@ -265,19 +268,15 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             hits.putAll(picking);
             builder.cliffFamilies |= cliffFamilies;
             builder.chunk = new VulkanLod.Group();
-            int base = builder.vertexFloats() / 16;
-            builder.restored.add(new Restored(builder.vertices.size, vertices));
-            builder.restoredFloats = Math.addExact(builder.restoredFloats, vertices.length);
-            builder.indices.ensureCapacity(indices.length);
-            int start = 0;
+            int end = 0;
             for (Range range : ranges) {
-                int end = start + range.count();
-                while (start < end) { builder.indices.add(base + indices[start++]); }
+                end += range.count();
                 builder.owner = range.owner();
                 builder.box.set(range.box());
                 builder.drawCrust = range.crust();
-                builder.endHex(range.diameter(), range.levelCount());
+                builder.endHex(range.diameter(), range.levelCount(), end);
             }
+            builder.stageGround(mesh);
             for (CachedStone stone : stones) { builder.stone(stone.owner(), stone.family(), stone.pose()); }
             for (Plant plant : plants) { props.plant(plant.owner(), plant.species(), plant.pose()); }
             if (builder.chunk.box.isValid()) { builder.groups.add(builder.chunk); }
@@ -297,7 +296,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         private final boolean separateTops;
         private long bytes;
         private int reused;
-        private int indexCount;
         private Map<String, VulkanProps.Tree> plants;
         private final VulkanGeometry geometry = new VulkanGeometry();
         private VulkanWater.Layout water;
@@ -332,8 +330,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     /** A transient recorder lives only while packing an eligible chunk on the loader thread. */
     private final class Capture {
-        final int vertex = vertices.size;
-        final int index = indices.size;
         final int slotCount = surfaces.size();
         final int slots = terrainSlots;
         final boolean volcanic = !crustDraws.isEmpty();
@@ -344,14 +340,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         VulkanReeds.Section reedSection;
         VulkanWater.Section waterSection;
 
-        void save(Snapshot next, Coords first, Map<Coords, BoardTacticalGeometry.Surface> hits) {
+        void save(Snapshot next, Coords first, Map<Coords, BoardTacticalGeometry.Surface> hits, GroundMesh mesh) {
             // Rebuild chunks introducing materials so the packed six-bit blend slots keep their discovery order.
             if (slotCount != surfaces.size() || slots != terrainSlots || (!volcanic && !crustDraws.isEmpty())
-                  || next.bytes + 4L * (vertices.size - vertex + indices.size - index) > Snapshot.LIMIT) { return; }
-            var local = Arrays.copyOfRange(indices.items, index, indices.size);
-            for (int i = 0; i < local.length; i++) { local[i] -= vertex / 16; }
-            next.keep(section(first.getX(), first.getY()), new Section(
-                  Arrays.copyOfRange(vertices.items, vertex, vertices.size), local, ranges, plants, stones,
+                  || next.bytes + mesh.bytes() > Snapshot.LIMIT) { return; }
+            next.keep(section(first.getX(), first.getY()), new Section(mesh, ranges, plants, stones,
                   hits, List.copyOf(surfaces.keySet()), slots, cliffs, volcanic, waterSection, reedSection));
         }
     }
@@ -466,7 +459,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var props = new VulkanProps(builder, candidates.isEmpty() ? Map.of() : cache.last.plants);
         if (snapshot != null) { builder.geometry = snapshot.geometry; }
         var previousGeometry = candidates.isEmpty() ? null : cache.last.geometry;
-        if (!candidates.isEmpty()) { builder.indices.ensureCapacity(cache.last.indexCount); }
         var currents = GpuWaterShader.surfaceCurrents(scene, BoardFlow.calculate(scene));
         var water = new VulkanWater(false, cache != null);
         var magma = new VulkanWater(true, false);
@@ -491,13 +483,12 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             if (!load.classic && snapshot != null && snapshot.bytes < Snapshot.LIMIT && builder.cacheable(prepared, owners)) {
                 builder.capture = builder.new Capture();
             }
-            int first = builder.indices.size;
             if (classic == null) { VulkanGround.emit(scene, prepared, owners, builder, load.planting); }
             else { classic.emit(scene, prepared, owners, builder); }
-            if (snapshot != null) {
-                builder.endHex();
-                builder.endSection(previousGeometry);
-            }
+            builder.endHex();
+            var mesh = new GroundMesh(builder.vertices.toArray(), builder.indices.toArray());
+            builder.stageGround(mesh);
+            if (snapshot != null) { builder.endSection(previousGeometry); }
             if (classic == null) {
                 if (builder.capture == null) { builder.reeds.collect(scene, prepared, owners); }
                 else { builder.capture.reedSection = builder.reeds.capture(scene, prepared, owners); }
@@ -511,15 +502,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             if (builder.capture == null) { water.collect(scene, prepared, owners); }
             else {
                 builder.capture.waterSection = water.capture(scene, prepared, owners);
-                builder.capture.save(snapshot, owners.getFirst(), prepared.topography());
+                builder.capture.save(snapshot, owners.getFirst(), prepared.topography(), mesh);
                 builder.capture = null;
             }
             packing.advance();
-            // Capture needs scratch-relative indices. Rebase only after saving the local mesh.
-            int shift = builder.restoredFloats / 16;
-            if (shift != 0) {
-                for (int i = first; i < builder.indices.size; i++) { builder.indices.items[i] += shift; }
-            }
             magma.collect(scene, prepared, owners);
             packing.advance();
             load.progress.finish();
@@ -594,7 +580,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             // Terrain takes priority. Retain only models actually used here, within the existing editor budget.
             snapshot.plants = props.retainTrees(Snapshot.LIMIT - snapshot.bytes);
             snapshot.water = water.layout;
-            snapshot.indexCount = revision.batch().indices().length;
             cache.last = snapshot;
         }
         return revision;
@@ -1018,7 +1003,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     private void endSection(VulkanGeometry previous) {
-        geometry.section(vertexFloats() / 16, indices.size, draws.size(), previous);
+        geometry.section(groundFloats / 16, groundIndices, draws.size(), previous);
     }
 
     private void endHex() { endHex(0); }
@@ -1030,7 +1015,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             indices.addAll(levelTriangles);
             levelTriangles.clear();
         }
-        if (indices.size > firstIndex) { endHex(stoneDiameter, drawCrust || stoneDiameter > 0 ? 0 : count); }
+        if (indices.size > firstIndex) { endHex(stoneDiameter, drawCrust || stoneDiameter > 0 ? 0 : count, indices.size); }
     }
 
     // Only the top axis contributes for n.z >= .87 in mesh.frag. This cone is convex, so a
@@ -1056,16 +1041,16 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         indices.size -= 3;
     }
 
-    private void endHex(float stoneDiameter, int levelCount) {
+    private void endHex(float stoneDiameter, int levelCount, int end) {
         if (capture != null) {
-            capture.ranges.add(new Range(owner, indices.size - firstIndex, new BoundingBox(box), stoneDiameter,
+            capture.ranges.add(new Range(owner, end - firstIndex, new BoundingBox(box), stoneDiameter,
                   drawCrust, levelCount));
         }
-        int limit = indices.size - levelCount;
+        int limit = end - levelCount;
         if (limit > firstIndex) { appendGround(stoneDiameter, limit); }
         if (levelCount > 0) {
             levelDraws.set(draws.size());
-            appendGround(0, indices.size);
+            appendGround(0, end);
         }
         box.inf();
         welded.clear();
@@ -1086,7 +1071,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             chunk.stoneDiameter = Math.max(chunk.stoneDiameter, stoneDiameter);
             instances.items[instances.size - 1] = groups.size();
         }
-        draws.add(new Draw(firstIndex, end - firstIndex, 0, first, 1, stoneDiameter > 0 ? VulkanLod.STONES : 0));
+        draws.add(new Draw(groundIndices + firstIndex, end - firstIndex, 0, first, 1,
+              stoneDiameter > 0 ? VulkanLod.STONES : 0));
         firstIndex = end;
     }
 
@@ -1441,41 +1427,41 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return new VulkanMaterials.Cover(size, copy, scene.width(), scene.height(), hexes, params);
     }
 
-    // Only newly emitted ground needs writable scratch space. Restored chunks already own their vertex
-    // arrays. Splice them straight into the final allocation once the sizes of roads, models and water are known.
-    private record Restored(int offset, float[] points) { }
-    private final List<Restored> restored = new ArrayList<>();
-    private int restoredFloats;
+    // Bound writable scratch to the largest section. The editor retains the same section arrays
+    // that the loader uses to size the board, without keeping another copy of the packed mesh.
+    private final List<GroundMesh> groundMeshes = new ArrayList<>();
+    private int groundFloats;
+    private int groundIndices;
 
-    private int vertexFloats() { return Math.addExact(vertices.size, restoredFloats); }
+    private void stageGround(GroundMesh mesh) {
+        groundMeshes.add(mesh);
+        groundFloats = Math.addExact(groundFloats, mesh.vertices().length);
+        groundIndices = Math.addExact(groundIndices, mesh.indices().length);
+        vertices.clear();
+        indices.clear();
+        firstIndex = 0;
+    }
 
-    private void reserveVertices(int capacity) {
-        if (restored.isEmpty()) {
-            if (vertices.items.length != capacity) { vertices.items = Arrays.copyOf(vertices.items, capacity); }
-            return;
+    private void packGround(int vertexFloats, int indexCount) {
+        vertices.items = new float[vertexFloats];
+        indices.items = new int[indexCount];
+        for (var mesh : groundMeshes) {
+            int base = vertices.size / 16;
+            System.arraycopy(mesh.vertices(), 0, vertices.items, vertices.size, mesh.vertices().length);
+            vertices.size += mesh.vertices().length;
+            for (int index : mesh.indices()) { indices.items[indices.size++] = base + index; }
         }
-        var packed = new float[capacity];
-        int from = 0, to = 0;
-        for (var chunk : restored) {
-            int count = chunk.offset() - from;
-            System.arraycopy(vertices.items, from, packed, to, count);
-            to += count;
-            from = chunk.offset();
-            System.arraycopy(chunk.points(), 0, packed, to, chunk.points().length);
-            to += chunk.points().length;
-        }
-        System.arraycopy(vertices.items, from, packed, to, vertices.size - from);
-        vertices.size = vertexFloats();
-        vertices.items = packed;
-        restored.clear();
-        restoredFloats = 0;
+        firstIndex = indices.size;
+        groundMeshes.clear();
+        groundFloats = 0;
+        groundIndices = 0;
     }
 
     /** Reserve the final arrays before the road atlas expands the compact coats into full vertices. */
     private List<VulkanModel.Material> reserveMeshes(VulkanRoads roads, VulkanWater water, VulkanWater magma) {
         var materials = new ArrayList<VulkanModel.Material>();
-        int vertexFloats = Math.addExact(vertexFloats(), Math.addExact(roads.vertexFloats(), water.vertexFloats()));
-        int indexCount = Math.addExact(indices.size, Math.addExact(roads.indexCount(), water.indexCount()));
+        int vertexFloats = Math.addExact(groundFloats, Math.addExact(roads.vertexFloats(), water.vertexFloats()));
+        int indexCount = Math.addExact(groundIndices, Math.addExact(roads.indexCount(), water.indexCount()));
         vertexFloats = Math.addExact(vertexFloats, magma.vertexFloats());
         indexCount = Math.addExact(indexCount, magma.indexCount());
         if (flags != null) {
@@ -1502,8 +1488,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 indexCount = Math.addExact(indexCount, models[i].indices().length);
             }
         }
-        reserveVertices(vertexFloats);
-        if (indices.items.length != indexCount) { indices.items = Arrays.copyOf(indices.items, indexCount); }
+        packGround(vertexFloats, indexCount);
         return materials;
     }
 
