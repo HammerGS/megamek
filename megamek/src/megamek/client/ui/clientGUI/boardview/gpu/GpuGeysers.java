@@ -3,7 +3,9 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
@@ -26,7 +28,8 @@ final class GpuGeysers implements Disposable {
     private final GpuEffectBatch spray = new GpuEffectBatch(CAPACITY, "geyser-spray");
     private final List<Emitter> visible = new ArrayList<>();
     private final Vector3 point = new Vector3(), end = new Vector3(), width = new Vector3(), length = new Vector3();
-    private final Vector3 impact = new Vector3();
+    private final Vector3 impact = new Vector3(), normal = new Vector3();
+    private final Map<Emitter, List<BoardSurface.Face>> rocks = new IdentityHashMap<>();
 
     private final Vector2 travel = new Vector2(), tip = new Vector2();
 
@@ -87,6 +90,22 @@ final class GpuGeysers implements Disposable {
         }
     }
 
+    static float reach(Emitter source) { return 14 * source.scale(); }
+
+    /** Keep only exposed rock within a splash of the landing. No particle casts rays during play. */
+    void catchSpatter(Emitter source, List<BoardSurface.Face> faces) {
+        float range = reach(source);
+        for (var face : faces) {
+            if (face.finish() == BoardSurface.Finish.BED || face.finish() == BoardSurface.Finish.DRESSING
+                  || face.finish() == BoardSurface.Finish.ICE || face.finish() == BoardSurface.Finish.DUG) { continue; }
+            point.set(face.a()).add(face.b()).add(face.c()).scl(1f / 3);
+            float height = point.z - source.origin().z;
+            if (height < .3f * source.scale() || height > 6 * source.scale()
+                  || point.dst2(source.origin()) > range * range) { continue; }
+            rocks.computeIfAbsent(source, key -> new ArrayList<>()).add(face);
+        }
+    }
+
     /** The top of a geyser model's water or lava, where it vents: the steam and the eruption start there. */
     static float vent(Model model) {
         for (MeshPart part : model.meshParts) {
@@ -101,7 +120,7 @@ final class GpuGeysers implements Disposable {
 
     void add(List<Emitter> sources, Camera camera) {
         for (Emitter source : sources) {
-            float radius = (source.active() ? 26 : 14) * source.scale();
+            float radius = source.active() ? 26 * source.scale() : reach(source);
             point.set(source.origin()).add(0, 0, source.active() ? 17 * source.scale() : 3 * source.scale());
             if (source.falling()) {
                 radius += .5f * point.dst(source.inlet());
@@ -244,7 +263,16 @@ final class GpuGeysers implements Disposable {
         int strands = fans + clots;
         // Each strand also emits a bead. Falling clots share the same fixed budget.
         int fragments = Math.min(Math.round(12 + 47 * detail), MAX_PER_SOURCE - 2 * strands - clots);
-        if (falling) { fallingClots(camera, source, seconds, g, clots); }
+        if (falling) {
+            fallingClots(camera, source, seconds, g, clots);
+            var banks = rocks.get(source);
+            if (banks != null) {
+                // Reserve part of the fine spray budget for clots heavy enough to stick.
+                int count = Math.round(4 + 6 * detail);
+                fragments -= count;
+                deposits(camera, source, banks, seconds, g, rise, count);
+            }
+        }
         for (int i = 0; i < strands + fragments; i++) {
             boolean sheet = i < strands;
             int id = sheet ? i : (falling ? 24 : 12) + i - strands;
@@ -293,7 +321,53 @@ final class GpuGeysers implements Disposable {
                 float intact = 1 - BoardRelief.smooth((age - (falling ? .23f : .31f)) / .32f);
                 spray.ribbon(camera, end, point, size * (falling ? 1.22f : 1.65f), 500 + id + age, alpha * intact);
             }
-            spray.billboard(camera, point, size * (sheet ? .48f : .26f), 600 + id + age, alpha);
+            spray.billboard(camera, point, size * (sheet ? 1.55f : .87f), 600 + id + age, alpha);
+        }
+    }
+
+    /** The same parcel leaves the arriving stream, lands and cools in place. Derive its entire life from
+     * the launch clock so pausing, seeking and returning to the fall never restart its cooling. */
+    private void deposits(Camera camera, Emitter source, List<BoardSurface.Face> banks, float seconds, float g,
+          float rise, int count) {
+        for (int i = 0; i < count; i++) {
+            float seed = 49 * source.phase() + i * 3.73f;
+            float period = rise * (4.3f + 1.8f * noise(seed));
+            float offset = noise(seed + 11);
+            float cycle = (float) Math.floor(seconds / period + offset);
+            float birth = (cycle - offset) * period;
+            seed += cycle * 2.399963f;
+            float rim = GpuWaterfall.Landing.sample(source.landings(), noise(seed + 2), birth, impact);
+            if (rim <= 0) { continue; }
+            float strength = BoardRelief.smooth(rim / .80f);
+            var face = banks.get((int) (noise(seed + 4) * banks.size()));
+            width.set(face.b()).sub(face.a());
+            length.set(face.c()).sub(face.a());
+            normal.set(width).crs(length).nor();
+            // Stay inside this triangle. A hot clot cannot land on a submerged or unreachable ledge.
+            end.set(face.a()).mulAdd(width, .18f + .29f * noise(seed + 5))
+                  .mulAdd(length, .18f + .29f * noise(seed + 6));
+            float distance = end.dst(impact);
+            float height = end.z - impact.z;
+            if (height < .24f * source.scale() || height > (2 + 5 * strength) * source.scale()
+                  || distance > reach(source) * (.42f + .58f * strength)) { continue; }
+            // Face winding varies. Lift off a shelf vertically and off a wall towards the splash.
+            if (Math.abs(normal.z) > .72f ? normal.z < 0 : normal.dot(impact) < normal.dot(end)) { normal.scl(-1); }
+            end.mulAdd(normal, BoardDecals.paintLift());
+            float flight = rise * (.88f + .39f * noise(seed + 9));
+            float t = seconds - birth;
+            float size = source.scale() * (.42f + .35f * noise(seed + 7)) * (.57f + .53f * strength);
+            if (t < flight) {
+                point.set(impact).lerp(end, t / flight);
+                point.z += .5f * g * t * (flight - t);
+                spray.billboard(camera, point, 1.82f * size, 664 + i + .57f * t / flight,
+                      BoardRelief.smooth(12 * t / flight));
+            } else {
+                float age = (t - flight) / (period - flight);
+                float spread = size * (.6f + .64f * BoardRelief.smooth(age * 17));
+                width.nor().scl(spread);
+                length.set(normal).crs(width).scl(.81f);
+                spray.quad(end, width, length, -1, 700 + i + age, BoardRelief.smooth((1 - age) * 4));
+            }
         }
     }
 
@@ -326,7 +400,7 @@ final class GpuGeysers implements Disposable {
     private static float noise(float value) { return phase(MathUtils.sin(value * 12.9898f) * 437.585f); }
 
     @Override
-    public void dispose() { spray.dispose(); visible.clear(); }
+    public void dispose() { spray.dispose(); visible.clear(); rocks.clear(); }
 
     /** Links its program now (GpuTerrain.prepareEffects), not when a geyser first comes into view. */
     void prepare() { spray.prepare(); }

@@ -43,24 +43,38 @@ void main() {
         float glint = pow(max(0.0, a * .55 + b * .45), 8.0);
         color = mix(vec3(.045, .22, .25), vec3(.76, .89, .9), glint);
         alpha = (1.0 - smoothstep(.74, 1.0, radius)) * (.26 + .5 * glint);
+    } else if (kind > 6.5) {
+        // The thin perimeter freezes first, leaving incandescent seams between dark flakes.
+        float grain = turbulence(p * 3.5 + vec2(seed * 2.3, seed * 1.4));
+        float edge = radius + .75 * (.5 - grain);
+        float heat = 1.08 - 1.25 * age - .58 * edge + .66 * (grain - .5);
+        vec3 basalt = vec3(.023, .016, .014) * (.56 + grain) * u_light;
+        color = mix(basalt, vec3(1.4, .055, .001), smoothstep(.06, .48, heat));
+        color = mix(color, vec3(3.4, .91, .057), smoothstep(.47, .99, heat));
+        alpha = 1.0 - smoothstep(.58, .88, edge);
     } else {
-        // The thick root of each tongue stays incandescent. Thin sections split as the
-        // ejecta stretch and cool into irregular, darker clots on the way back down.
+        // The sheet stretches into a thin thread behind the heavier head. A bead has
+        // padding in the same quad for its glow, so a bright speck never needs a bloom pass.
         bool sheet = kind < 5.5;
+        if (!sheet) p *= 2.4;
         vec2 flow = sheet ? vec2(p.x * 2.6, p.y * 8.0 - age * 4.0) : p * 1.7;
         float grain = turbulence(flow + vec2(seed * 7.0, seed * 3.0));
-        float edge = sheet ? abs(p.x) + .32 * p.y : radius;
-        // Detached drops have a bulb at the leading end and a thin trailing thread.
+        float edge = sheet ? abs(p.x) + .32 * p.y : length(p);
         if (sheet && seed >= 85.0) edge = length(vec2(p.x * (1.7 - p.y), 1.38 * (p.y - .62)));
-        float rim = edge + .80 * (.5 - grain);
-        alpha = 1.0 - smoothstep(.48, .77, rim);
+        float rim = edge + (sheet ? .78 : .46) * (.5 - grain);
+        float skin = 1.0 - smoothstep(.54, .81, rim);
         if (sheet) {
-            alpha *= smoothstep(0.0, .055, p.y) * (1.0 - smoothstep(.82, 1.0, p.y));
-            alpha *= smoothstep(.04, .29, grain - .24 * age);
+            skin *= smoothstep(0.0, .055, p.y) * (1.0 - smoothstep(.82, 1.0, p.y));
+            skin *= smoothstep(.03, .28, grain - .23 * age);
         }
-        float heat = clamp(.53 + .86 * grain - .42 * edge - .72 * age, 0.0, 1.0);
-        color = mix(vec3(.075, .004, .001), vec3(3.8, .28, .006), smoothstep(.22, .62, heat));
-        color = mix(color, vec3(7.8, 2.1, .067), smoothstep(.57, .99, heat));
+        // A hot interior, cooler ragged edges, then an oxidised shell as the clot descends.
+        float heat = clamp(1.02 + .81 * (grain - .5) - .52 * rim - .58 * age * age, 0.0, 1.0);
+        color = mix(vec3(.035, .003, .001), vec3(1.85, .062, .002), smoothstep(.10, .48, heat));
+        color = mix(color, vec3(4.0, .53, .012), smoothstep(.42, .76, heat));
+        color = mix(color, vec3(6.0, 1.85, .215), smoothstep(.67, .97, heat));
+        float glow = sheet ? 0.0 : .24 * (1.0 - smoothstep(.35, 2.35, edge)) * (1.0 - .86 * age * age);
+        alpha = mix(glow, 1.0, skin);
+        color = mix(vec3(1.0, .12, .003), color, skin / max(.001, alpha));
     }
     if (kind < 4.5) color *= u_light;
     alpha *= v_effect.y;

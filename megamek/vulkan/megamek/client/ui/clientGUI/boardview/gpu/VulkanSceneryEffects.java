@@ -10,6 +10,7 @@ import java.util.List;
 
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.math.collision.BoundingBox;
 import org.megamek.render.vulkan.VulkanEffects;
 import org.megamek.render.vulkan.VulkanTarget;
 
@@ -29,6 +30,18 @@ final class VulkanSceneryEffects {
         spores = revision.spores();
         geysers = vents.isEmpty() ? null : new GpuGeysers();
         fungus = spores.isEmpty() ? null : new GpuFungus();
+        try (var ignored = TerrainSettings.use(revision.picking().settings())) {
+            for (var vent : vents) {
+                if (!vent.falling()) { continue; }
+                var bounds = new BoundingBox().inf().ext(vent.origin(), GpuGeysers.reach(vent));
+                for (var tile : revision.picking().nearby(bounds)) {
+                    var surface = revision.picking().surfaces().get(tile.coords());
+                    if (surface == null) { continue; }
+                    geysers.catchSpatter(vent, surface.ground());
+                    geysers.catchSpatter(vent, surface.walls());
+                }
+            }
+        }
         if (geysers != null && !stream.ready(SPRAY)) {
             stream.prepareQuad(SPRAY, cache, target, shader("effect-quads.vert"), shader("geyser-spray.frag"));
         }

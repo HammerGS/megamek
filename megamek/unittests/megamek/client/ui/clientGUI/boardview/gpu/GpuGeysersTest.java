@@ -182,6 +182,55 @@ class GpuGeysersTest {
     }
 
     @Test
+    void moltenClotsSettleOnTheRockAndCoolOnTheMagmaClock() {
+        GdxNativesLoader.load();
+        var strip = new GpuWaterfall.Landing[] {
+              new GpuWaterfall.Landing(new Vector3(-1, 0, 0), 0, 1, 1.8f),
+              new GpuWaterfall.Landing(new Vector3(1, 0, 0), 1, 1, 1.8f)
+        };
+        var source = new GpuGeysers.Emitter(new Vector3(), 1, .31f, false, true, new Vector3(0, -3, 60), strip);
+        var camera = new OrthographicCamera(60, 60);
+        camera.position.set(0, 0, 50);
+        camera.update();
+        var geysers = new GpuGeysers();
+        geysers.add(List.of(source), camera);
+        var wall = new BoardSurface.Face(new Vector3(4, -2, .5f), new Vector3(4, 2, .5f),
+              new Vector3(4, 0, 4), BoardSurface.Finish.WALL);
+        var bed = new BoardSurface.Face(new Vector3(1, -2, -1), new Vector3(1, 2, -1),
+              new Vector3(3, 0, -1), BoardSurface.Finish.BED);
+        geysers.catchSpatter(source, List.of(wall, bed));
+        var wind = new BoardWind.Motion().trail();
+        var spots = new Vector3[10];
+        var ages = new float[spots.length];
+        int cooling = 0;
+        for (int frame = 0; frame < 2; frame++) {
+            float seconds = 1 + .1f * frame;
+            var batch = geysers.collect(camera, seconds, seconds, 9.81f, wind);
+            assertTrue(batch.size() <= 96);
+            float[] v = batch.vertices();
+            for (int p = 0; p < batch.size() * 32; p += 32) {
+                float effect = v[p + 5];
+                if (effect < 700) { continue; }
+                var center = new Vector3(v[p], v[p + 1], v[p + 2])
+                      .add(v[p + 16], v[p + 17], v[p + 18]).scl(.5f);
+                assertEquals(4 - BoardDecals.paintLift(), center.x, .001f);
+                assertTrue(center.z > .5f && center.z < 4);
+                int spot = (int) effect - 700;
+                if (spots[spot] != null) {
+                    assertTrue(center.epsilonEquals(spots[spot], .001f));
+                    assertTrue(effect > ages[spot], "Cooling continues without sliding along the wall");
+                    cooling++;
+                }
+                spots[spot] = center;
+                ages[spot] = effect;
+            }
+            float[] paused = v.clone();
+            assertArrayEquals(paused, geysers.collect(camera, 27, seconds, 2, wind).vertices());
+        }
+        assertTrue(cooling > 0);
+    }
+
+    @Test
     void dropletsAdvanceOnTheSharedClockAndStayWithinTheCullingEnvelope() {
         var source = GpuGeysers.emitter("scenery/geysers/water-erupting", new Matrix4(), .84f);
         var geysers = new GpuGeysers();
