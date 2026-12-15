@@ -45,16 +45,16 @@ record VulkanStone(BoardScene.Surface family, int variant) {
         boolean arid = family == BoardScene.Surface.DESERT || family == BoardScene.Surface.SAND;
         var kit = new Kit(family.ordinal(), arid, weathered(), variant);
         int seed = 3 + 7 * variant;
-        kit.add(BoardRocks.rock(false, variant, TerrainLod.MEDIUM), seed, 0, 0, 0, arid ? .74f : 1, 1);
+        kit.add(BoardRocks.rock(false, variant, TerrainLod.MEDIUM), seed, 0, 0, 0, arid ? .78f : 1, 1);
         if (arid) {
             // Broken chips share the mesh, stay within one radius and meet both burial depths.
             for (int i = 0; i < 2 + (variant & 1); i++) {
                 float angle = seed * 1.18f + (i == 0 ? 0 : .65f + .56f * i);
-                float radius = i == 0 ? .39f : .091f + .115f * BoardRelief.hash(seed, 11 + i);
-                float offset = i == 0 ? .49f : .58f + .15f * BoardRelief.hash(seed, 3 + i);
+                float radius = i == 0 ? .32f : .113f + .102f * BoardRelief.hash(seed, 11 + i);
+                float offset = i == 0 ? .625f : .66f + .10f * BoardRelief.hash(seed, 3 + i);
                 var chip = BoardRocks.rock(false, variant + i, TerrainLod.DISTANT);
                 kit.add(chip, variant + i + 15, offset * (float) Math.cos(angle), offset * (float) Math.sin(angle),
-                      .27f, radius, radius * 1.47f);
+                      .295f, radius, radius * 1.64f);
             }
         }
         return kit.build(surface);
@@ -71,9 +71,9 @@ record VulkanStone(BoardScene.Surface family, int variant) {
 
         Kit(int family, boolean arid, boolean weathered, int variant) {
             this.family = family;
-            tint = arid ? new Vector3(.95f, .88f, .83f) : new Vector3(1, 1, 1);
-            if (weathered) { tint.scl(.82f, .8f, .79f); }
-            float tile = weathered ? 1.65f : 5.1f;
+            tint = arid ? new Vector3(.87f, .81f, .78f) : new Vector3(1, 1, 1);
+            if (weathered) { tint.scl(.88f, .84f, .80f); }
+            float tile = arid ? (weathered ? .94f : 2.35f) : 5.1f;
             repeat = 1 / BoardRelief.metres(tile * (.78f + .54f * BoardRelief.hash(variant, 17)));
         }
 
@@ -107,7 +107,7 @@ record VulkanStone(BoardScene.Surface family, int variant) {
                 for (var p : face.points()) {
                     q.set(p).mul(turn).sub(center).scl(scale, scale, rise).add(x, y, z);
                     slope.set(q.x - x, q.y - y, (q.z - z - .5f * height) * vertical);
-                    slope.nor().lerp(n, .55f).nor();
+                    slope.nor().lerp(n, .46f).nor();
                     float exposure = Math.clamp((q.z - .25f) * 1.86f, 0, 1);
                     float shade = pigment * (.30f + .70f * exposure);
                     box.ext(q);

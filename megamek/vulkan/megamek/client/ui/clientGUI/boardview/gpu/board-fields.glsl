@@ -66,23 +66,36 @@ void sampleDesert(vec4 ground, vec3 fields, mat2 metres) {
     float low = 1.0 - smoothstep(-u_levelHeight, 0.0, world.z);
     float cover = dot(fields, vec3(.37, .17, .46));
     float share = mix(.70 * (1.0 - smoothstep(.316, .67, cover)), .75, low);
-    if (share < .01) { return; }
     vec4 wide = u_terrain[int(u_hardpanSlot)];
-    float frequency = wide.y / 3.26;
-    mat2 footprint = TURN * metres * frequency;
-    vec3 b = vec3(TURN * p * frequency + .31 + phaseOffset.zw, wide.x);
-    vec4 plate = textureGrad(u_groundAlbedo, b, footprint[0], footprint[1]);
-    vec4 crust = textureGrad(u_groundFinish, b, footprint[0], footprint[1]);
-    plate.rgb *= authoredPigmentGain(mix(vec3(1.042, 1.045, 1.060), vec3(1.0), low));
-    // Retain fractures in the thin dust and rotate the plate slopes back to the ground basis.
-    share = clamp(share + (fine.a - plate.a + .115) * (1.78 * share * (1.0 - share)), 0.0, 1.0);
-    vec2 slope = crust.ba * 2.0 - 1.0;
-    float z = sqrt(max(1e-5, 1.0 - dot(slope, slope)));
-    crust.ba = .5 + .5 * normalize(vec3((slope * TURN) * .67, z)).xy;
-    desertSample.pigment = mix(fine, plate, share);
-    float pores = desertSample.pigment.a - mix(.41, .50, share);
-    desertSample.pigment.rgb *= 1.0 + pores * (.69 * share * (1.0 - share));
-    desertSample.finish = mix(grain, crust, share);
+    if (share >= .01) {
+        float frequency = wide.y / 3.26;
+        mat2 footprint = TURN * metres * frequency;
+        vec3 b = vec3(TURN * p * frequency + .31 + phaseOffset.zw, wide.x);
+        vec4 plate = textureGrad(u_groundAlbedo, b, footprint[0], footprint[1]);
+        vec4 crust = textureGrad(u_groundFinish, b, footprint[0], footprint[1]);
+        plate.rgb *= authoredPigmentGain(mix(vec3(1.042, 1.045, 1.060), vec3(1.0), low));
+        // Retain fractures in the thin dust and rotate the plate slopes back to the ground basis.
+        share = clamp(share + (fine.a - plate.a + .115) * (1.78 * share * (1.0 - share)), 0.0, 1.0);
+        vec2 slope = crust.ba * 2.0 - 1.0;
+        float z = sqrt(max(1e-5, 1.0 - dot(slope, slope)));
+        crust.ba = .5 + .5 * normalize(vec3((slope * TURN) * .67, z)).xy;
+        desertSample.pigment = mix(fine, plate, share);
+        float pores = desertSample.pigment.a - mix(.41, .50, share);
+        desertSample.pigment.rgb *= 1.0 + pores * (.69 * share * (1.0 - share));
+        desertSample.finish = mix(grain, crust, share);
+    }
+
+    // A thin scattering of gravel survives on the dust and the exposed plates. Use the authored
+    // hardpan occlusion and normals together, fading the smaller grains before they become subpixel.
+    if (pixelMetres < .081) {
+        float strength = 1.0 - smoothstep(.025, .081, pixelMetres);
+        const float gritPeriod = 10.3;
+        vec3 gritUV = vec3(p / gritPeriod + phaseOffset.xy, wide.x);
+        vec4 gritFinish = textureGrad(u_groundFinish, gritUV, metres[0] / gritPeriod, metres[1] / gritPeriod);
+        desertSample.pigment.rgb *= 1.0 + max(gritFinish.r - .903, -.46) * (.84 * strength);
+        desertSample.finish.ba += (gritFinish.ba - .5) * (.425 * strength);
+        desertSample.finish.g += (gritFinish.g - .9) * (.4 * strength);
+    }
 }
 
 vec3 desertFinish(out vec2 xy) {

@@ -830,8 +830,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     private void groundPoint(VertexInfo v, Surface layer, int family) {
-        position(v.position, v.normal, layer.scale(), v.color.r);
-        vertices.add(1, 1, 1, family);
+        // Clipping into a water sheet moves the rock's tint from alpha to the spare UV.
+        float tint = v.color.b >= .875f ? (v.color.b < .999f ? v.uv.y : v.color.a) : 1;
+        terrainPoint(v.position, v.normal, layer, family, v.color.r, tint);
         if (planting.needsProfile()) { profile(v, -1, terrainSlot(layer)); }
         else { single(layer); }
         weld(v.position);
@@ -926,9 +927,16 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         weld(v.position);
     }
 
+    private void terrainPoint(Vector3 p, Vector3 n, Surface layer, int family, float occlusion, float variation) {
+        // Keep the same per-block linear pigment as terrain-sculpt.frag. Other single layers remain neutral.
+        float pigment = .78f + .22f * variation;
+        position(p, n, layer.scale(), occlusion);
+        vertices.add(pigment, pigment, pigment, family);
+    }
+
     private void point(Vector3 p, Vector3 n, Surface layer, BoardSurface surface, int family, BoardRelief.Shade shade) {
-        position(p, n, layer.scale(), shade == null ? 1 : shade.occlusion());
-        vertices.add(1, 1, 1, family);
+        boolean rock = shade != null && shade.kind() == BoardRelief.Kind.ROCK;
+        terrainPoint(p, n, layer, family, shade == null ? 1 : shade.occlusion(), rock ? shade.tint() : 1);
         if (surface == null || !planting.needsProfile()) {
             single(layer);
         } else {
@@ -937,9 +945,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             boolean drowned = shade != null && shade.kind() == BoardRelief.Kind.SUBMERGED_CLIFF;
             float foot = ground ? Math.max(0, shade.foot()) : 99;
             if (GpuTerrain.openWater(surface.tile) != null
-                  && (shade == null || ground || drowned || shade.kind() == BoardRelief.Kind.ROCK)) {
+                  && (shade == null || ground || drowned || rock)) {
                 float water = ground ? surface.bankWaterHeight(p) : surface.waterHeight(p.x, p.y);
-                boolean rock = shade != null && shade.kind() == BoardRelief.Kind.ROCK;
                 float tag = shoreTag(GpuTerrain.clearWater(surface.tile), !rock && surface.tile.waterDepth() == 0,
                       drowned || rock ? shade.rim() : foot);
                 vertices.add(-1, (p.z - water) / metres, tag, -1 - main);
