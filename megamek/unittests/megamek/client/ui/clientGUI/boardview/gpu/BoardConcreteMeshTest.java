@@ -17,6 +17,7 @@ import java.util.function.ToIntFunction;
 
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
+import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.clientGUI.boardview.BoardArtwork;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
@@ -674,9 +675,12 @@ class BoardConcreteMeshTest {
         }
     }
 
-    @Test
-    void commCenterBoardCutsMeetEverySlope() throws Exception {
-        BoardScene scene = BoardScenes.capturedScene("GrassLands/16x17 Grasslands River CommCenter.board");
+    /** AeroBase 1: runway sides run on to the board's edge and move its corners there (ConcreteFit#onBoardEdge). */
+    @ParameterizedTest
+    @ValueSource(strings = { "GrassLands/16x17 Grasslands River CommCenter.board", "Deserts/16x17 AeroBase 1.board" })
+    void boardCutsMeetEverySlope(String board) throws Exception {
+        GdxNativesLoader.load();
+        BoardScene scene = BoardScenes.capturedScene(board);
         float floor = BoardGeometry.floor(scene);
         for (TerrainLod lod : TerrainLod.values()) {
             Map<BoardScenes.Segment, Integer> joined = new HashMap<>();
@@ -710,7 +714,7 @@ class BoardConcreteMeshTest {
                 Map<BoardScenes.Segment, Integer> boundary = new HashMap<>();
                 BoardScenes.countEdges(boundary, cut.getValue());
                 boundary.keySet().removeIf(edge -> edge.a().z() == bottom && edge.b().z() == bottom);
-                BoardScenes.assertJoined(boundary, joined, "CommCenter map-edge slope at " + cut.getKey() + ", " + lod);
+                BoardScenes.assertJoined(boundary, joined, board + " map-edge slope at " + cut.getKey() + ", " + lod);
             }
         }
     }
