@@ -94,7 +94,8 @@ public class Precognition implements Runnable {
      * reference. If Precognition and Princess share the same game reference, then this will cause concurrency issues.
      */
     private final Game game;
-    private final ReentrantLock GAME_LOCK = new ReentrantLock();
+    // A waiting packet handler must get a turn between batches of path searches.
+    private final ReentrantLock GAME_LOCK = new ReentrantLock(true);
 
     /**
      * Computing ECMInfo requires iterating over all Entities in the Game and this can be an expensive operation, so
@@ -443,18 +444,7 @@ public class Precognition implements Runnable {
                     return;
                 }
 
-                Integer entityId = getDirtyUnits().pollFirst();
-
-                if (entityId != null) {
-                    Entity entity = getGame().getEntity(entityId);
-                    if (entity != null) {
-                        // Pass the entity itself: log4j only calls toString() when DEBUG is enabled, whereas
-                        // getDisplayName() would build the string eagerly on every pass of this hot loop.
-                        LOGGER.debug("ensureToDate = recalculating paths for {}", entity);
-                        getPathEnumerator().recalculateMovesFor(entity);
-                        LOGGER.debug("ensureToDate = finished recalculating paths for {}", entity);
-                    }
-                }
+                recalculateDirtyUnits(false);
             }
         } catch (Exception ignored) {
 
@@ -497,19 +487,61 @@ public class Precognition implements Runnable {
             }
             ecmInfo = ComputeECM.computeAllEntitiesECMInfo(entities);
         } else if (!getDirtyUnits().isEmpty()) {
-            Integer entityId = getDirtyUnits().pollFirst();
-            if (entityId != null) {
-                Entity entity = getGame().getEntity(entityId);
-                if ((entity != null) && isEntityOnMap(entity)) {
-                    // Entity toString() is only evaluated when DEBUG is enabled; see ensureUpToDate.
-                    LOGGER.debug("run = recalculating paths for {}", entity);
-                    getPathEnumerator().recalculateMovesFor(entity);
-                    LOGGER.debug("run = finished recalculating paths for {}", entity);
-                }
-            }
+            recalculateDirtyUnits(true);
         } else {
             // Either paused for a move, or idle with nothing to do
             waitForUnpause();
+        }
+    }
+
+    private void recalculateDirtyUnits(boolean onMapOnly) {
+        if (PathWorkers.parallelism() > 1 && dirtyUnits.size() > 1 && tryRecalculateBatch()) {
+            return;
+        }
+
+        Integer id = dirtyUnits.pollFirst();
+        if (id != null) {
+            Entity entity = getGame().getEntity(id);
+            if (entity != null && (!onMapOnly || isEntityOnMap(entity))) {
+                LOGGER.debug("Recalculating paths for {}", entity);
+                getPathEnumerator().recalculateMovesFor(entity);
+                LOGGER.debug("Finished recalculating paths for {}", entity);
+            }
+        }
+    }
+
+    /**
+     * Keep the mirrored game stable during the searches. Take only a short prefix of the sorted queue so packets
+     * and game events can be handled between batches. Leave the queue intact for serial retry on failure.
+     */
+    private boolean tryRecalculateBatch() {
+        GAME_LOCK.lock();
+        try {
+            if (!game.getPhase().isMovement()) {
+                return false;
+            }
+            List<Entity> movers = new ArrayList<>();
+            for (int id : dirtyUnits) {
+                Entity mover = game.getEntity(id);
+                if (mover == null || !isEntityOnMap(mover) || mover.getPosition() == null
+                      || !PathWorkers.supports(mover) || !game.getBoard(mover).isGround()) {
+                    break;
+                }
+                movers.add(mover);
+                if (movers.size() == 2 * PathWorkers.parallelism()) {
+                    break;
+                }
+            }
+            if (movers.size() < 2 || !getPathEnumerator().tryRecalculateGroundMoves(movers)) {
+                return false;
+            }
+            movers.forEach(mover -> dirtyUnits.remove(mover.getId()));
+            return true;
+        } catch (RuntimeException exception) {
+            LOGGER.warn("Retrying path generation in order", exception);
+            return false;
+        } finally {
+            GAME_LOCK.unlock();
         }
     }
 

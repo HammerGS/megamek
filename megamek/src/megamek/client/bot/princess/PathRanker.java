@@ -46,9 +46,6 @@ import java.util.ListIterator;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeSet;
-import java.util.concurrent.ForkJoinPool;
-import java.util.concurrent.ForkJoinTask;
-import java.util.function.IntConsumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -72,11 +69,7 @@ import megamek.common.rolls.TargetRoll;
 import megamek.common.units.EjectedCrew;
 import megamek.common.units.Entity;
 import megamek.common.units.IBuilding;
-import megamek.common.units.LandAirMek;
-import megamek.common.units.Mek;
-import megamek.common.units.Tank;
 import megamek.common.units.Targetable;
-import megamek.common.units.VTOL;
 import megamek.logging.MMLogger;
 import org.apache.logging.log4j.Level;
 
@@ -84,9 +77,6 @@ public abstract class PathRanker implements IPathRanker {
     private final static MMLogger logger = MMLogger.create(PathRanker.class);
     private static final BotLogger botLogger = new BotLogger();
 
-    // Share a bounded number of workers across bots. Leave room for the game and precognition.
-    private static final ForkJoinPool RANKING_WORKERS = new ForkJoinPool(
-          Math.clamp(Runtime.getRuntime().availableProcessors() - 1, 1, 3));
     private static final int MIN_PARALLEL_PATHS = 64;
     // Bound the number of route-by-enemy results kept alive, even for very fast units.
     private static final int PATH_BATCH_SIZE = 256;
@@ -189,42 +179,12 @@ public abstract class PathRanker implements IPathRanker {
 
     protected @Nullable RankingPass rankingPass;
 
-    static boolean supportsParallelRanking(Entity unit) {
-        return ((unit instanceof Mek && !(unit instanceof LandAirMek))
-              || (unit instanceof Tank && !(unit instanceof VTOL)))
-              && !unit.isAirborne() && !unit.isAirborneVTOLorWIGE();
-    }
-
     protected boolean canParallelize(List<MovePath> paths) {
-        if (rankingPass == null || RANKING_WORKERS.getParallelism() < 2 || paths.size() < MIN_PARALLEL_PATHS) {
+        if (rankingPass == null || PathWorkers.parallelism() < 2 || paths.size() < MIN_PARALLEL_PATHS) {
             return false;
         }
         Entity mover = paths.getFirst().getEntity();
-        return supportsParallelRanking(mover) && paths.stream().allMatch(path -> path.getEntity() == mover);
-    }
-
-    /** Publish results only on success. Even on failure no worker may outlive the ranking pass. */
-    protected static boolean calculateInParallel(int size, IntConsumer calculation) {
-        int batchSize = Math.ceilDiv(size, 4 * RANKING_WORKERS.getParallelism());
-        List<ForkJoinTask<?>> tasks = new ArrayList<>();
-        try {
-            for (int start = 0; start < size; start += batchSize) {
-                int first = start;
-                int end = Math.min(size, start + batchSize);
-                tasks.add(RANKING_WORKERS.submit(() -> {
-                    for (int i = first; i < end; i++) {
-                        calculation.accept(i);
-                    }
-                }));
-            }
-            tasks.forEach(ForkJoinTask::join);
-            return true;
-        } catch (RuntimeException exception) {
-            logger.warn("Retrying path calculations in order", exception);
-            return false;
-        } finally {
-            tasks.forEach(ForkJoinTask::quietlyJoin);
-        }
+        return PathWorkers.supports(mover) && paths.stream().allMatch(path -> path.getEntity() == mover);
     }
 
     public PathRanker(Princess princess) {
@@ -476,7 +436,7 @@ public abstract class PathRanker implements IPathRanker {
         // deliberately uses the first path to reach each endpoint, so keep those decisions in input order.
         if (game.getPhase() == GamePhase.MOVEMENT && canParallelize(candidates)) {
             PilotingChecks[] checks = new PilotingChecks[candidates.size()];
-            if (calculateInParallel(checks.length, i -> checks[i] = checkPiloting(candidates.get(i)))) {
+            if (PathWorkers.calculate(checks.length, i -> checks[i] = checkPiloting(candidates.get(i)))) {
                 for (int i = 0; i < checks.length; i++) {
                     rankingPass.pilotingChecks.put(candidates.get(i), checks[i]);
                 }

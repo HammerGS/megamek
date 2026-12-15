@@ -313,7 +313,7 @@ public class FireControl {
     }
 
     boolean canProjectInParallel(Entity entity) {
-        if (!PathRanker.supportsParallelRanking(entity)
+        if (!PathWorkers.supports(entity)
               || entity.getGame() == null || entity.getGame().getPhase() != GamePhase.MOVEMENT
               || entity.getAlreadyTwisted() || entity.getArmsFlipped() || owner.getFireControl(entity) != this) {
             return false;
