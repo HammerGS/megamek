@@ -5782,8 +5782,20 @@ final class BoardRelief {
         Vector3 point = edgePoint(edge, parameter, z);
         boolean fall = (falls & 1 << e) != 0;
         // The basin already meets the canonical foot. Other water steps retain their sampled bed contact.
+        // At a liquid step ending against a dry bank, both walls share the corner's vertical
+        // profile. Pulling only the liquid wall towards its bed splits the first row off the bank.
         if (!fall || edge.lower == null || !edge.lower.sculpted()) {
-            point.lerp(new Vector3(rim.x, rim.y, low), 1 - smooth((z - low) / contact));
+            float foot = 1 - smooth((z - low) / contact);
+            if (foot > 0 && edge.lower != null && edge.lower.liquid()) {
+                Corner end = parameter < .5f ? edge.a : edge.b;
+                for (Site site : end.around) {
+                    if (site != null && !site.liquid() && site.sculpted() && site.level() == edge.lower.level()) {
+                        foot *= smooth(Math.min(parameter, 1 - parameter) / .3f);
+                        break;
+                    }
+                }
+            }
+            if (foot > 0) { point.lerp(new Vector3(rim.x, rim.y, low), foot); }
         }
         // Apply only the lip's displacement; do not flatten the corner's native relief near the rim.
         Vector3 rimOffset = new Vector3(rim).sub(edgePoint(edge, parameter, rim.z));
