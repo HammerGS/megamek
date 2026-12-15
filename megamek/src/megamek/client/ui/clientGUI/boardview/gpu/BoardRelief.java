@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -20,6 +21,8 @@ import java.util.TreeSet;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.LongMap;
+import com.badlogic.gdx.utils.ObjectIntMap;
 import megamek.common.board.ConcreteFit;
 import megamek.common.board.Coords;
 
@@ -3559,11 +3562,12 @@ final class BoardRelief {
         // Rounded rims need interior shading samples even when a centre fan is geometrically valid. Otherwise
         // their normals and rock coverage extend across the flat top. Concave rims use the shore triangulator;
         // both paths refine shared diagonals without changing the outline or the playing height.
-        Map<TopEdge, Vector3> splits = new HashMap<>();
+        // An edge held whole stays whole in all later passes. Only children of split faces need another visit.
+        var pending = new BitSet(top.size());
+        pending.set(0, top.size());
+        var splits = TopEdges.acquire();
         for (int i = 0; i < boundary.size(); i++) {
-            Vector3 a = boundary.get(i), b = boundary.get((i + 1) % boundary.size());
-            splits.put(new TopEdge(a, b), null);
-            splits.put(new TopEdge(b, a), null);
+            splits.lock(boundary.get(i), boundary.get((i + 1) % boundary.size()));
         }
         // Work in shared passes so a new diagonal cannot recursively chase an unsplit boundary into slivers.
         float coordinateScale = Math.max(Math.abs(center.x), Math.abs(center.y)) + BoardGeometry.width();
@@ -3572,33 +3576,51 @@ final class BoardRelief {
             // Protect only near-degenerate ears from rounding collapse. A narrow, metres-long interior triangle
             // still needs samples along its length, or it carries rim normals/material distances across the top.
             // Lock both sides before planning splits so an unsafe sliver cannot leave its neighbour unpaired.
-            for (BoardSurface.Face face : top) {
+            for (int j = pending.nextSetBit(0); j >= 0; j = pending.nextSetBit(j + 1)) {
+                BoardSurface.Face face = top.get(j);
                 Vector3 a = face.a(), b = face.b(), c = face.c();
                 float area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
                 float longest = Math.max(a.dst2(b), Math.max(b.dst2(c), c.dst2(a)));
                 if (area * area > minimumWidth * minimumWidth * longest) { continue; }
-                Vector3[] points = { a, b, c };
-                for (int i = 0; i < 3; i++) {
-                    Vector3 from = points[i], to = points[(i + 1) % 3];
-                    splits.put(new TopEdge(from, to), null);
-                    splits.put(new TopEdge(to, from), null);
-                }
+                splits.lock(a, b);
+                splits.lock(b, c);
+                splits.lock(c, a);
             }
-            boolean split = false;
-            for (BoardSurface.Face face : top) {
-                split |= topSplit(face.a(), face.b(), splits) != null;
+            for (int j = pending.nextSetBit(0); j >= 0; j = pending.nextSetBit(j + 1)) {
+                BoardSurface.Face face = top.get(j);
+                // Visit all three sides before splitting either neighbour.
+                boolean split = topSplit(face.a(), face.b(), splits) != null;
                 split |= topSplit(face.b(), face.c(), splits) != null;
                 split |= topSplit(face.c(), face.a(), splits) != null;
+                if (!split) { pending.clear(j); }
             }
-            if (!split) { break; }
-            List<BoardSurface.Face> refined = new ArrayList<>();
-            for (BoardSurface.Face face : top) {
-                topTriangle(refined, face.a(), face.b(), face.c(), splits);
+            if (pending.isEmpty()) { break; }
+            int capacity = top.size() + pending.cardinality();
+            var next = new BitSet(capacity);
+            List<BoardSurface.Face> refined = new ArrayList<>(capacity);
+            for (int j = 0; j < top.size(); j++) {
+                BoardSurface.Face face = top.get(j);
+                if (pending.get(j)) {
+                    int first = refined.size();
+                    topTriangle(refined, face.a(), face.b(), face.c(), splits);
+                    next.set(first, refined.size());
+                } else if (pass == 0 && !fan) {
+                    // The shore triangulator's ears still need the same thin-face rejection as new children.
+                    addTriangle(refined, face.a(), face.b(), face.c(), BoardSurface.Finish.TOP);
+                } else {
+                    refined.add(face);
+                }
             }
+            pending = next;
             top = refined;
         }
-        for (BoardSurface.Face face : top) {
-            addTriangle(destination, face.a(), face.b(), face.c(), BoardSurface.Finish.TOP);
+        splits.release();
+        if (fan) {
+            destination.addAll(top);
+        } else {
+            for (BoardSurface.Face face : top) {
+                addTriangle(destination, face.a(), face.b(), face.c(), BoardSurface.Finish.TOP);
+            }
         }
         rocks(destination, center);
         pits(destination);
@@ -3691,14 +3713,49 @@ final class BoardRelief {
         return true;
     }
 
-    private record TopEdge(Vector3 a, Vector3 b) { }
+    /** One split decision per undirected edge, preserving exact coordinate equality across triangulation passes. */
+    private static final class TopEdges {
+        // A worker processes many hexes. Keep one bounded pair of cleared tables, never a scene or its vertices.
+        private static final ThreadLocal<TopEdges> SPARE = new ThreadLocal<>();
+        private final ObjectIntMap<Vector3> points = new ObjectIntMap<>();
+        private final LongMap<Vector3> decisions = new LongMap<>();
+
+        static TopEdges acquire() {
+            TopEdges free = SPARE.get();
+            if (free == null) { return new TopEdges(); }
+            SPARE.set(null);
+            return free;
+        }
+
+        void release() {
+            points.clear(4096);
+            decisions.clear(8192);
+            SPARE.set(this);
+        }
+
+        private int id(Vector3 point) {
+            int index = points.get(point, 0);
+            if (index == 0) {
+                index = points.size + 1;
+                points.put(point, index);
+            }
+            return index;
+        }
+
+        long key(Vector3 a, Vector3 b) {
+            int x = id(a), y = id(b);
+            return (long) Math.min(x, y) << 32 | Math.max(x, y);
+        }
+
+        void lock(Vector3 a, Vector3 b) { decisions.put(key(a, b), null); }
+        Vector3 middle(Vector3 a, Vector3 b) { return decisions.get(key(a, b)); }
+    }
 
     /** {@link #topSplit}'s mark for an edge not looked at yet; never a point of the relief. */
     private static final Vector3 UNSPLIT = new Vector3();
 
     /** Refine only non-linear interior shading; both sides of a diagonal reuse its decision and sample. */
-    private void topTriangle(List<BoardSurface.Face> destination, Vector3 a, Vector3 b, Vector3 c,
-          Map<TopEdge, Vector3> splits) {
+    private void topTriangle(List<BoardSurface.Face> destination, Vector3 a, Vector3 b, Vector3 c, TopEdges splits) {
         Vector3[] points = { a, b, c };
         Vector3 middle = null;
         int edge = 0;
@@ -3707,7 +3764,7 @@ final class BoardRelief {
             Vector3 p = points[i], q = points[(i + 1) % 3];
             float length = p.dst2(q);
             if (length <= longest) { continue; }
-            Vector3 sample = splits.get(new TopEdge(p, q));
+            Vector3 sample = splits.middle(p, q);
             if (sample != null) { middle = sample; edge = i; longest = length; }
         }
         if (middle == null) {
@@ -3718,10 +3775,22 @@ final class BoardRelief {
         topTriangle(destination, middle, points[(edge + 1) % 3], points[(edge + 2) % 3], splits);
     }
 
-    private Vector3 topSplit(Vector3 a, Vector3 b, Map<TopEdge, Vector3> splits) {
-        TopEdge key = new TopEdge(a, b);
+    private boolean awayFromOutline(Vector3 p, float margin) {
+        float left = p.x - margin, right = p.x + margin, bottom = p.y - margin, top = p.y + margin;
+        Vector3 from = outline.getLast();
+        for (Vector3 to : outline) {
+            if (Math.max(from.x, to.x) >= left && Math.min(from.x, to.x) <= right
+                  && Math.max(from.y, to.y) >= bottom && Math.min(from.y, to.y) <= top
+                  && distance(p.x, p.y, from.x, from.y, to.x, to.y) <= margin) { return false; }
+            from = to;
+        }
+        return true;
+    }
+
+    private Vector3 topSplit(Vector3 a, Vector3 b, TopEdges splits) {
+        long key = splits.key(a, b);
         // One lookup: an edge left whole is held as null.
-        Vector3 held = splits.getOrDefault(key, UNSPLIT);
+        Vector3 held = splits.decisions.get(key, UNSPLIT);
         if (held != UNSPLIT) { return held; }
         Vector3 middle = null;
         float spacing = metres(TOP_SPLIT[detail.ordinal()]);
@@ -3734,20 +3803,12 @@ final class BoardRelief {
                   || Math.abs((sa.foot() + sb.foot()) * .5f - sample.foot()) > .5f;
             // A long straight boundary stays shared with its neighbour. Do not chase its interpolation into
             // ever thinner triangles immediately beside it.
-            float margin = Float.POSITIVE_INFINITY;
-            if (curved) {
-                for (int i = 0; i < outline.size(); i++) {
-                    Vector3 from = outline.get(i), to = outline.get((i + 1) % outline.size());
-                    margin = Math.min(margin, distance(p.x, p.y, from.x, from.y, to.x, to.y));
-                }
-            }
-            if (curved && margin > metres(.25f)) {
+            if (curved && awayFromOutline(p, metres(.25f))) {
                 shades.put(p, sample);
                 middle = p;
             }
         }
-        splits.put(key, middle);
-        splits.put(new TopEdge(b, a), middle);
+        splits.decisions.put(key, middle);
         return middle;
     }
 
