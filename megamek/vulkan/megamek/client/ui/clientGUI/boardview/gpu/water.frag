@@ -157,6 +157,8 @@ void main() {
     float descent = running * smoothstep(.025, .28, tilt);
     vec4 wake = vec4(0.0);
     if (pool && u_wakeEnabled > 0.0) { wake = waterContact(world.xy); }
+    float paletteIndex = round(tint.w);
+    float quench = fall ? 0.0 : clamp(4.0 * (tint.w - paletteIndex), 0.0, 1.0);
     float agitation = pool ? max(fall ? tint.w : tint.z, .48 * wake.g) : 0.0;
     float detail = rainRippleDetail(dx, dy);
     vec4 broad = textureLod(u_surfaceNoise, rainNoiseAt(p * .008 + .29), 0.0);
@@ -185,7 +187,7 @@ void main() {
     if (cut && !gl_FrontFacing) discard;
     waterCoast = (1.0 - spill) * (1.0 - flowing);
     waterOpen = spill < 1.0 ? waterOffshore(world.xy) : 0.0;
-    vec4 palette = waterPalette(fall ? surface.x - 1.0 : tint.w);
+    vec4 palette = waterPalette(fall ? surface.x - 1.0 : paletteIndex);
     vec3 sunlight = sunlightAt(world);
     vec3 sun = directLight(sunlight, dot(face, L));
     vec3 sky = u_illumination[1].rgb;
@@ -343,6 +345,21 @@ void main() {
                 submergedAir = apron * clamp(.29 + .52 * veil + .12 * shoulder + .25 * lace, .0, .68);
                 // Bubbles close to the falls catch the same diffuse light as the suspended spray.
                 impactLight = .78 * apron;
+            }
+            if (quench > .002) {
+                // Heat roils even a sheltered pool. Carry the ragged fringe away with the local current.
+                vec2 boilUv = CROSSING * p * 7.6 + vec2(.29, -.67) * u_fallTime + .16 * small.gr;
+                vec4 vapor = riverSample(boilUv, wx * 7.6, wy * 7.6);
+                float lace = vapor.b + .52 * small.b + .33 * small.r + .28 * vapor.a
+                      + dot(river.capillary, vec2(.59, .44));
+                float apron = smoothstep(-.06, .31, quench + .42 * lace - .04) * smoothstep(.003, .23, quench);
+                float froth = apron * smoothstep(-.08, .34, lace + .20 * quench);
+                vec2 roll = (.61 * vapor.rg + .36 * small.gr) * quench;
+                slope += roll * detail;
+                large += roll * .41;
+                landing = max(landing, froth);
+                submergedAir = max(submergedAir, .29 * froth);
+                boil = max(boil, .56 * apron * quench);
             }
             if (u_wetness > 0.0) {
                 vec3 rings = rainRippleField(p, detail);

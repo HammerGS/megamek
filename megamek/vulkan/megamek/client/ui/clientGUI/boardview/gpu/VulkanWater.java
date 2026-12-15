@@ -66,6 +66,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
     private final List<Patch> curtains = new ArrayList<>();
     final Map<Coords, Integer> sprayRates = new HashMap<>();
     private final Map<Vector3, Integer> indices = new HashMap<>();
+    private final List<Vector3> contact = new ArrayList<>();
     private MeshBuilder falls;
     private final FloatArray launches = new FloatArray();
     private final BoundingBox sprayBounds = new BoundingBox().inf();
@@ -238,6 +239,14 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
             pool = motion.register(tile.coords());
             motion.seedGas(surface, field.pools());
         }
+        contact.clear();
+        for (int edge = 0; edge < 6; edge++) {
+            if (!surface.quenches(edge)) { continue; }
+            var bank = surface.waterBoundary(edge);
+            int margin = BoardSurface.QUENCH_MARGIN;
+            contact.addAll(bank.subList(margin, bank.size() - margin));
+        }
+        if (molten) { motion.steam.addAll(contact); }
         if (!faces.isEmpty() || !cuts.isEmpty()) {
             int[] order = new int[3 * (faces.size() + cuts.size())];
             vertices = new float[STRIDE * (normals.size() + 3 * cuts.size())];
@@ -301,6 +310,16 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
         if (existing != null) { return existing; }
         int index = vertex(p, normals.get(p), SURFACE);
         if (molten) { vertices[STRIDE * index + 8] = surface.lavaWallDistance(p); }
+        if (!contact.isEmpty()) {
+            float radius = BoardRelief.metres(molten ? 3.5f : 4.8f);
+            float distance = radius * radius;
+            for (var front : contact) { distance = Math.min(distance, p.dst2(front)); }
+            // Palette indices are integral and uniform on this patch. Use their fractional part for the
+            // interpolated contact, leaving both the fall and its landing coordinates intact.
+            float quench = 1 - BoardRelief.smooth((float) Math.sqrt(distance) / radius);
+            if (molten) { vertices[STRIDE * index + 9] = quench; }
+            else { vertices[STRIDE * index + 11] += .25f * quench; }
+        }
         indices.put(p, index);
         return index;
     }

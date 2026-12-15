@@ -81,7 +81,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
 
     void atmosphere(BoardAtmosphere.Settings settings, BoardAtmosphere.Lighting sun, float exposure) {
         atmosphere = settings;
-        if (scenery != null) { scenery.lighting(sun, exposure, settings.gravity()); }
+        if (scenery != null) { scenery.lighting(sun, exposure, settings); }
         if (terrain != null) { terrain.lighting(sun); }
         if (effects != null) { lighting(sun); }
     }

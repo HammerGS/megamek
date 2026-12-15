@@ -23,7 +23,7 @@ final class VulkanSceneryEffects {
     private final GpuFungus fungus;
     private GpuEffectBatch spray, mist;
     private Color ground;
-    private float exposure, gravity;
+    private float exposure, gravity, density;
 
     VulkanSceneryEffects(VulkanScene.Revision revision, VulkanEffects stream, long cache, VulkanTarget target)
           throws IOException {
@@ -52,10 +52,11 @@ final class VulkanSceneryEffects {
         }
     }
 
-    void lighting(BoardAtmosphere.Lighting sun, float gain, float gravityScale) {
+    void lighting(BoardAtmosphere.Lighting sun, float gain, BoardAtmosphere.Settings settings) {
         ground = sun.groundLight();
         exposure = gain;
-        gravity = gravityScale * BoardAtmosphere.STANDARD_GRAVITY;
+        gravity = settings.gravity() * BoardAtmosphere.STANDARD_GRAVITY;
+        density = BoardAtmosphere.airDensity(settings.pressure());
     }
 
     int collect(Camera camera, float seconds, float magmaSeconds, BoardWind.Trail wind) {
@@ -70,7 +71,10 @@ final class VulkanSceneryEffects {
             geysers.begin();
             geysers.add(vents, camera);
             spray = geysers.collect(camera, seconds, magmaSeconds, gravity, wind);
-            if (melt != null && gravity > 0) { melt.spatter(geysers, camera); }
+            if (melt != null && gravity > 0) {
+                melt.spatter(geysers, camera);
+                geysers.steam(camera, melt.steam, seconds, density, wind);
+            }
             count += spray.size();
         }
         return count;

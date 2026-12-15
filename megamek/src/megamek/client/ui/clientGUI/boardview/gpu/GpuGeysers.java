@@ -237,6 +237,34 @@ final class GpuGeysers implements Disposable {
         return spray;
     }
 
+    /** New vapour rises along the hot margin. Each cloud keeps the wind it encountered since emission. */
+    void steam(Camera camera, List<Vector3> contacts, float seconds, float density, BoardWind.Trail wind) {
+        if (density <= 0 || contacts.isEmpty()) { return; }
+        float metre = BoardRelief.metres(1);
+        for (int n = 0; n < contacts.size(); n++) {
+            Vector3 origin = contacts.get(n);
+            if (!camera.frustum.sphereInFrustum(origin, 26 * metre)) { continue; }
+            float pixels = metre * BoardCamera.pixelsPerUnit(camera, origin);
+            float detail = BoardRelief.smooth(pixels / 1.8f);
+            if (detail <= .01f) { continue; }
+            float seed = origin.x * .61f - origin.y * 1.91f;
+            for (int i = 0; i < 7; i++) {
+                float angle = seed + i * 2.399963f;
+                float life = 2.4f + 2.1f * noise(angle);
+                float age = phase(seconds / life + noise(angle + 4));
+                float height = age * life * (1.9f + noise(angle + 6));
+                float spread = .31f + age * (1 + noise(angle + 9));
+                wind.travel(age * life, travel).scl(3.5f * (.42f + .58f * age));
+                point.set(origin).add((travel.x + MathUtils.cos(angle) * spread) * metre,
+                      (travel.y + MathUtils.sin(angle) * spread) * metre, (.32f + height) * metre);
+                float radius = (.63f + .32f * height + age * 1.25f) * metre;
+                float alpha = BoardRelief.smooth(age * 8) * BoardRelief.smooth((1 - age) * 1.32f);
+                spray.billboard(camera, point, radius, 220 + (int) (75 * noise(angle + 3)) + age,
+                      .39f * alpha * detail * density * (.68f + .32f * noise(angle + 8)));
+            }
+        }
+    }
+
     /** A short sheet of melt stretches, tears, then falls back in heavier clots and fine beads.
      * The board's magma clock already includes gravity. Sample both ends of each strand on the same arc. */
     private void spatter(Camera camera, Emitter source, float seconds, float detail) {

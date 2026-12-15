@@ -52,6 +52,17 @@ void main() {
         material.emission = mix(material.emission, max(material.emission, hot.rgb * u_magmaEmissionScale), opening);
         material.albedo *= 1.0 - opening;
     }
+    vec2 chillUv = position.xy * .25;
+    vec2 chillDx = dFdx(chillUv), chillDy = dFdy(chillUv);
+    if (surface.x == 0.0 && tint.g > .001) {
+        // Water skins the lava first along the fissures. A thin red rind cools into fractured black basalt.
+        float relief = magmaTexel(u_magmaCrustLayers.z, chillUv, chillDx, chillDy).r;
+        float rind = tint.g + .66 * (relief - .72) + .53 * (material.surface.r - .55);
+        float skin = smoothstep(.08, .51, rind) * smoothstep(.001, .21, tint.g);
+        vec3 basalt = textureGrad(u_fullSizeColor, vec3(chillUv, u_magmaCrustLayers.x), chillDx, chillDy).rgb;
+        material.albedo = mix(material.albedo, .46 * basalt, skin);
+        material.emission *= mix(vec3(1.0), vec3(.07, .004, .001), skin) * (1.0 - smoothstep(.35, .70, rind));
+    }
     material = magmaChill(material, shore);
     float variance = specularVariance(material.normal);
     vec3 N = shadingNormal(material.normal, geometric, V);

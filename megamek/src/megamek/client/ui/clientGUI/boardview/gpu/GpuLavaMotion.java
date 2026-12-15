@@ -41,6 +41,7 @@ final class GpuLavaMotion {
     private final List<Pocket> ejecta = new ArrayList<>();
     private final Map<Coords, Integer> pools = new HashMap<>();
     private final List<Impact> impacts = new ArrayList<>();
+    final List<Vector3> steam = new ArrayList<>();
     final FloatArray pulses = new FloatArray();
 
     int register(Coords owner) {

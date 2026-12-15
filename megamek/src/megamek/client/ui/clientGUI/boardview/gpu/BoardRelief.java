@@ -3829,6 +3829,20 @@ final class BoardRelief {
         }
     }
 
+    /** Water and lava keep separate basins and currents even where they boil against each other. */
+    boolean quenches(int edge) {
+        if (!self.liquid() || tile.frozen()) { return false; }
+        int direction = BoardGeometry.edgeDirection(edge);
+        var across = scene.tile(tile.coords().translated(direction));
+        return across != null && !across.frozen() && across.liquid().present()
+              && self.molten() != across.liquid().molten() && tile.elevation() == across.elevation()
+              && !tile.separated(across, direction) && !canalHex() && !canal(across);
+    }
+
+    Vector3 quenchRim(int e, int sample) {
+        return new Vector3(topOutline().get(outlineStarts[e] + sample));
+    }
+
     /** Build the canonical boundary once, whether the shoreline or the top needs it first. */
     private List<Vector3> topOutline() {
         if (outline != null) { return outline; }
@@ -3838,7 +3852,8 @@ final class BoardRelief {
         for (int e = 0; e < 6; e++) {
             Edge edge = edge(e);
             boolean seamless = joined(self, neighbor(self, e));
-            int count = topSamples(e);
+            boolean quench = quenches(e);
+            int count = quench ? BoardSurface.SHORE_SEGMENTS : topSamples(e);
             outlineStarts[e] = outline.size();
             for (int i = 0; i < count; i++) {
                 float t = canonical(e, i, count);
@@ -3847,6 +3862,15 @@ final class BoardRelief {
                     p.z = groundHeight(p.x, p.y);
                 }
                 gradeBank(edge, t, p);
+                if (quench && i > 0) {
+                    // The canonical edge normal points the same way from both banks. Let the cooling
+                    // crust vary across the shore and rise just above the liquid under the steam.
+                    float meet = smooth(Math.min(i, count - i) / (float) BoardSurface.QUENCH_MARGIN);
+                    float n = noise(p.x / metres(2.6f), p.y / metres(2.6f));
+                    float across = meet * metres(1.68f) * (n - .5f);
+                    p.add(edge.nx * across, edge.ny * across, 0);
+                    p.z = lerp(p.z, BoardGeometry.waterZ(tile) + metres(.04f + .20f * n), meet);
+                }
                 // No wall stands in the open water past a separated side's strip of land.
                 if (separatedWater(e) || i == 0 && separatedWater((e + 5) % 6)) {
                     float water = BoardGeometry.waterZ(tile);
@@ -4181,7 +4205,7 @@ final class BoardRelief {
             // shoulder stays level out to its lining, just above the water.
             lip.add(lip(boundary, waterline[(index + waterline.length - 1) % waterline.length], w,
                   waterline[(index + 1) % waterline.length], (b.x - w.x) * f, (b.y - w.y) * f,
-                  tile.liquid().molten() || canal ? base : lerp(w.z, b.z, f)));
+                  canal || self.molten() && !quenches(e) ? base : lerp(w.z, b.z, f)));
             lipParameters.add(first + k / (float) perEdge);
             inner.add(w);
             innerParameters.add(first + k / (float) perEdge);

@@ -212,6 +212,8 @@ final class BoardSurface {
 
     /** Waterline points per edge; crests, the walls beneath them and the sheets poured over them share them. */
     static final int SHORE_SEGMENTS = 12;
+    // Keep the existing mouths and land corners at either end of a boiling shore.
+    static final int QUENCH_MARGIN = SHORE_SEGMENTS / 3;
     /**
      * The wet margin, in hex-scale units, the water keeps beyond any land that reaches into its hex: the foot of a
      * slope, the steps and fillet through a corner, and a mouth's ends. The river hugs the slopes it runs between.
@@ -2730,6 +2732,8 @@ final class BoardSurface {
               * (joinB[edge] == null ? BoardRelief.smooth((1 - s) / .2f) : 1);
     }
 
+    boolean quenches(int edge) { return !columns && !farHex && relief.quenches(edge); }
+
     private Vector3 shoreLip(Vector3 waterline, Vector3 boundary, int index) {
         // The bank's width is horizontal, just as BoardRelief.stub measures it. A descending stream can put its
         // waterline far below the corner; counting that height shortened the rim used to close its side walls.
@@ -2820,6 +2824,7 @@ final class BoardSurface {
                   || anchors[next].dst2(shoreCorners[next]) > 1e-6f);
             Vector3 cliffA = relief.wetCliff(edge) ? relief.seam(edge, edge, 0) : null;
             Vector3 cliffB = cliffA == null ? null : relief.seam(edge, next, 0);
+            boolean quench = bank != null && quenches(edge);
             for (int segment = 0; segment < SHORE_SEGMENTS; segment++) {
                 Vector3 point = bank != null ? bank[segment] : !lined || segment == 0 ? mouthPoint(anchors[edge], anchors[next], segment)
                       : canalMouthPoint(edge, segment);
@@ -2827,6 +2832,14 @@ final class BoardSurface {
                     // Follow the rock's curve, retaining the common mouth ends where a cliff changes into a bank.
                     point.add(relief.seam(edge, edge, segment / (float) SHORE_SEGMENTS)
                           .sub(mouthPoint(cliffA, cliffB, segment)));
+                }
+                if (quench && segment > 0) {
+                    var seam = relief.quenchRim(edge, segment);
+                    float scaleMetres = BoardRelief.metres(2);
+                    float grain = BoardRelief.noise(seam.x / scaleMetres, seam.y / scaleMetres);
+                    seam.mulAdd(edgeInward(edge), BoardRelief.metres(.085f + .27f * grain));
+                    float margin = Math.min(segment, SHORE_SEGMENTS - segment) / (float) QUENCH_MARGIN;
+                    point.lerp(seam, BoardRelief.smooth(margin));
                 }
                 point.z = z;
                 result[edge * SHORE_SEGMENTS + segment] = point;

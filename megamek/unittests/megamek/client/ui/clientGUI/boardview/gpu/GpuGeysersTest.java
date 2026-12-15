@@ -263,6 +263,35 @@ class GpuGeysersTest {
     }
 
     @Test
+    void boilingContactUsesWindHistoryAndDisappearsInVacuum() {
+        GdxNativesLoader.load();
+        var camera = new OrthographicCamera(200, 200);
+        camera.position.set(0, 0, 50);
+        camera.update();
+        var geysers = new GpuGeysers();
+        var wind = new BoardWind.Motion();
+        var breeze = new Vector3();
+        var sources = List.of(new Vector3(2, 4, 0));
+        wind.update(new Vector3(1, 0, 1), 7, breeze);
+        var batch = geysers.collect(camera, 7, 7, 9.81f, wind.trail());
+        geysers.steam(camera, sources, 7, 0, wind.trail());
+        assertEquals(0, batch.size());
+        geysers.steam(camera, sources, 7, 1, wind.trail());
+        assertTrue(batch.size() > 0 && batch.size() <= 8);
+        var before = batch.vertices().clone();
+        batch.begin();
+        wind.update(new Vector3(-1, 0, 1), 7, breeze);
+        geysers.steam(camera, sources, 7, 1, wind.trail());
+        assertArrayEquals(before, batch.vertices(), .0001f, "A gust cannot teleport the plume");
+        batch.begin();
+        geysers.steam(camera, sources, 7, 1, new BoardWind.Motion().trail());
+        float dx = 0;
+        for (int i = 0; i < batch.size() * 32; i += 32) { dx += before[i] - batch.vertices()[i]; }
+        assertTrue(dx > BoardRelief.metres(2), "Steam moves with the prevailing wind");
+        geysers.dispose();
+    }
+
+    @Test
     void changingWindDoesNotMoveExistingSteamJetOrSprayAtTheInstantOfTheTurn() {
         GdxNativesLoader.load();
         var camera = new OrthographicCamera(200, 200);
