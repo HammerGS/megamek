@@ -787,11 +787,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return shade != null && shade.kind() == BoardRelief.Kind.CLIFF && !Float.isFinite(shade.projection());
     }
 
-    // A quenched crust carries ordinary rock and soil on its slopes. Resolve their roles
-    // by height just as on the dry side, retaining the volcanic slots for the hot patches.
+    // Volcanic slopes carry ordinary rock and soil at the foot. Resolve those layers by height
+    // for both cooling crust and the solid banks around molten pools.
     private static boolean sculptedBank(BoardScene.Tile tile) {
-        return BoardSurfaceBlend.naturalBank(tile)
-              || tile != null && BoardSurfaceBlend.family(tile) == BoardSurfaceBlend.CRUST;
+        return BoardSurfaceBlend.naturalBank(tile) || tile != null && tile.liquid().volcanic();
     }
 
     private static boolean dryBank(BoardScene.Tile tile, int family) {
