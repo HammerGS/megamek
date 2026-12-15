@@ -53,6 +53,55 @@ class GpuWaterObstaclesTest {
     }
 
     @Test
+    void theOutsideOfABendStaysFasterEvenWhenTheRiverReverses() {
+        for (int sign : new int[] { -1, 1 }) {
+            for (int turn : new int[] { -1, 0, 1 }) {
+                var channel = new GpuWaterObstacles(31, 31);
+                byte[] water = new byte[31 * 31 * 4];
+                for (int y = -15; y <= 15; y++) {
+                    for (int x = -15; x <= 15; x++) {
+                        int i = (y + 15) * 31 + x + 15;
+                        water[4 * i] = (byte) (255 - 17 * Math.abs(y));
+                        water[4 * i + 1] = 64;
+                        water[4 * i + 2] = (byte) (128 + 16 * sign);
+                        water[4 * i + 3] = (byte) (128 + sign * turn * x);
+                        if (x == 1) { channel.drain[i] = 1; }
+                    }
+                }
+                channel.route(water);
+                for (int side : new int[] { -1, 0, 1 }) {
+                    int p = ((15 + side * 3) * 31 + 15) * 4;
+                    int forward = sign * (Byte.toUnsignedInt(water[p + 2]) - 128);
+                    if (turn * side < 0) { assertTrue(forward > 17, "Faster outside"); }
+                    else if (turn * side > 0) { assertTrue(forward < 15, "Quieter inside"); }
+                    else { assertEquals(16, forward, "Straight reach or centreline"); }
+                    assertEquals(128, Byte.toUnsignedInt(water[p + 3]));
+                    assertEquals(128 + 16 * sign, Byte.toUnsignedInt(water[p + 6]), "Leave the lip alone");
+                }
+            }
+        }
+    }
+
+    @Test
+    void flowSpeedsUpOverASubmergedBarAndRecoversInDeepWater() {
+        var channel = new GpuWaterObstacles(31, 15);
+        byte[] water = new byte[31 * 15 * 4];
+        for (int i = 0; i < water.length / 4; i++) {
+            water[i * 4] = (byte) 255;
+            water[i * 4 + 1] = (byte) (Math.abs(i % 31 - 15) <= 2 ? 32 : 96);
+            water[i * 4 + 2] = (byte) 148;
+            water[i * 4 + 3] = (byte) 128;
+        }
+        channel.route(water);
+        int center = (7 * 31 + 15) * 4;
+        assertTrue(Byte.toUnsignedInt(water[center + 2]) > 150);
+        for (int side : new int[] { -1, 1 }) {
+            assertEquals(148, Byte.toUnsignedInt(water[center + side * 9 * 4 + 2]));
+        }
+        assertEquals(32, water[center + 1], "Keep the optical depth");
+    }
+
+    @Test
     void aShaftSplitsTheStreamAndShedsOpposingEddiesWhicheverWayItRuns() {
         var scene = bridge(true);
         var center = BoardGeometry.center(AT, 0).lerp(BoardGeometry.center(NEXT, 0), .5f);
