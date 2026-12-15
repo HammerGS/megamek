@@ -18,6 +18,7 @@ import org.megamek.render.vulkan.VulkanTarget;
 record VulkanTreeShadowCheck(VulkanBoardSession view, VulkanBuffer readback) {
     private static final int WIDTH = 960, HEIGHT = 720;
     private static final int BYTES = WIDTH * HEIGHT * Integer.BYTES;
+    private static final Coords SHRUB = new Coords(2, 2);
     private static final Coords ROOT = new Coords(4, 4);
     private static final Coords RECEIVER = ROOT.translated(4), CONTROL = ROOT.translated(5);
 
@@ -42,12 +43,17 @@ record VulkanTreeShadowCheck(VulkanBoardSession view, VulkanBuffer readback) {
 
     private static BoardScene scene() {
         var tree = new BoardScene.Feature("vegetation/tree", 0, 0, 0, 1, 2.3f, 0, BoardScene.FeatureKind.TREE);
+        var shrub = new BoardScene.Feature("scatter-plant", 0, 0, 54, 1, .16f, 0,
+              BoardScene.FeatureKind.SCATTER);
+        var sand = BoardScene.Tile.Ground.plain(0, -1, BoardScene.Surface.DESERT);
         var tiles = new ArrayList<BoardScene.Tile>();
         var ground = BoardScene.Tile.Ground.plain(0, -1, BoardScene.Surface.CONCRETE);
         for (int x = 0; x < 9; x++) {
             for (int y = 0; y < 9; y++) {
                 var at = new Coords(x, y);
-                tiles.add(new BoardScene.Tile(at, ground, at.equals(ROOT) ? List.of(tree) : List.of(),
+                List<BoardScene.Feature> plants = at.equals(ROOT) ? List.of(tree)
+                      : at.equals(SHRUB) ? List.of(shrub) : List.of();
+                tiles.add(new BoardScene.Tile(at, at.equals(SHRUB) ? sand : ground, plants,
                       BoardScene.Cover.NONE, false, false, List.of(), null, null, BoardFireSmoke.NONE, false, null));
             }
         }
@@ -107,6 +113,46 @@ record VulkanTreeShadowCheck(VulkanBoardSession view, VulkanBuffer readback) {
         if (!reference.equals(frame(6))) { throw new AssertionError("Wind moved EID geometry"); }
         System.out.printf("Verified %d gust and %d reversed tree shadow pixels, fixed ground, calm, pause, replay and EID%n",
               gust, reversed);
+        shrub(camera);
+    }
+
+    // A quarter turn about the root gives an exact pixel correspondence on the ground. Ignore
+    // the plant itself and any pixel that crossed its silhouette. A sparse screen-space contact
+    // ray used to darken thousands of new pixels even with the sun and all branches stationary.
+    private void shrub(BoardCamera camera) {
+        var board = view.board();
+        board.eid(false);
+        board.atmosphere(BoardAtmosphere.DEFAULTS);
+        board.fixedSun(false);
+        var root = BoardGeometry.center(SHRUB, 0);
+        camera.camera.zoom = BoardGeometry.width() / 1420;
+        camera.center(root);
+        var first = frame(1);
+        var reference = ByteBuffer.allocate(3 * BYTES).order(first.order()).put(0, first, 0, 3 * BYTES);
+        camera.orbit(90, 0);
+        camera.center(root);
+        var rotated = frame(1);
+        int middle = HEIGHT / 2 * WIDTH + WIDTH / 2;
+        float ground = reference.getFloat(2 * BYTES + 4 * (middle + 150));
+        int count = 0, flashes = 0;
+        for (int y = -100; y < 100; y++) {
+            for (int x = -100; x < 100; x++) {
+                int a = 4 * (middle + y * WIDTH + x);
+                int b = 4 * (middle + x * WIDTH - 1 - y);
+                if (Math.abs(reference.getFloat(2 * BYTES + a) - ground) > 1e-5f
+                      || Math.abs(rotated.getFloat(2 * BYTES + b) - ground) > 1e-5f) { continue; }
+                if (Math.abs(Byte.toUnsignedInt(reference.get(a + 1)) - Byte.toUnsignedInt(rotated.get(b + 1))) > 12) {
+                    flashes++;
+                }
+                count++;
+            }
+        }
+        if (ground <= 0 || count < 30_000 || count > 39_500 || flashes > count / 100) {
+            throw new AssertionError("Stationary scrub on a quarter turn: " + flashes
+                  + " flashes over " + count + " pixels");
+        }
+        System.out.printf("Verified stationary scrub through a quarter turn, %d/%d ground pixels changed by >12%n",
+              flashes, count);
     }
 
     private int compare(ByteBuffer first, ByteBuffer second) {

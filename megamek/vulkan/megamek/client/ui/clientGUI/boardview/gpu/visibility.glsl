@@ -67,7 +67,10 @@ float filteredShadow(sampler2D map, vec2 p, float ref, float texels) {
     // Solar angular diameter in radians, matching surface-lighting.glsl. Bound a sparse
     // blocker near the outside of the probe to keep a single leaf from widening the filter.
     float separation = dot(probe, distances) / max(count, .25);
-    float width = clamp(.5 + .0093 * separation, 1.15, 2.0);
+    // The close map can resolve subpixel twigs. Integrate their coverage over a scene
+    // pixel as the camera turns, using the depths already gathered for the blocker search.
+    float support = texels > size ? 1.72 : 1.15;
+    float width = clamp(.5 + .0093 * separation, support, 2.0);
     vec4 x = tent(abs(dx), width);
     vec4 y = tent(abs(dy), width);
     return dot(x, lit * y) / (dot(x, vec4(1.0)) * dot(y, vec4(1.0)));

@@ -103,8 +103,15 @@ vec2 visibleArc(vec2 direction, vec3 normal, float pixels, float inverseRadius, 
 float contactVisibility(vec3 normal, float pixelSize, float jitter) {
     float incidence = dot(normal, contact.xyz);
     if (incidence <= .1 || contact.w < pixelSize || footprint.x <= pixelSize) { return 1.0; }
-    vec3 start = normal * (2.0 * pixelSize);
-    vec3 stepToLight = contact.xyz * (contact.w / float(CONTACT_STEPS));
+    // Contact rays fill the shadow map's short bias gap. Eight samples over the full two metres
+    // jumped across entire branches when zoomed in. Limit each interval to one half-resolution
+    // texel, and let the light-space map resolve casters beyond this neighbourhood.
+    vec3 start = normal * (1.65 * pixelSize);
+    float reach = min(contact.w, 2.0 * float(CONTACT_STEPS) * pixelSize);
+    float thickness = min(footprint.x, float(CONTACT_STEPS) * pixelSize);
+    vec3 stepToLight = contact.xyz * (reach / float(CONTACT_STEPS));
+    float obscured = 0.0;
+    jitter = mix(.5, jitter, .34);
     vec2 origin = vec2(centre) + .5;
     vec2 scale = 1.0 / pixel;
     for (int i = 0; i < CONTACT_STEPS; i++) {
@@ -116,12 +123,15 @@ float contactVisibility(vec3 normal, float pixelSize, float jitter) {
         if (any(lessThan(at, vec2(0.0))) || any(greaterThanEqual(at, vec2(extent)))) { break; }
         float z = cameraDepth(ivec2(at));
         float behind = distanceToEye - linearDepth(z);
-        if (z > 0.0 && behind > pixelSize && behind < footprint.x) {
-            // At grazing incidence the terrain's own facets would shadow one another.
-            return 1.0 - smoothstep(.1, .35, incidence);
+        if (z > 0.0 && behind > pixelSize && behind < thickness) {
+            // Fade the thickness and distance limits instead of switching a whole tap on or off.
+            float hit = (1.0 - smoothstep(.25, 1.0, behind / thickness))
+                  * (1.0 - smoothstep(.4, 1.0, (float(i) + jitter) / float(CONTACT_STEPS)));
+            obscured = max(obscured, hit);
+            if (obscured == 1.0) { break; }
         }
     }
-    return 1.0;
+    return 1.0 - obscured * smoothstep(.1, .35, incidence);
 }
 
 void main() {
