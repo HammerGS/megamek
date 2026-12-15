@@ -20,6 +20,7 @@ import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.math.collision.Ray;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Hex;
@@ -91,6 +92,32 @@ class BoardFungusTest {
             // The first puff has lived half of its seven seconds, in both the cup and the broader cloud.
             assertTrue(before[0] > still.vertices()[0] + .05f);
             assertEquals(before[2], still.vertices()[2], "Wind must not alter the spore's rise");
+        }
+    }
+
+    @Test
+    void colonyMistStaysAboveTheFloorFromTheHorizonToOverhead() {
+        var cell = new Coords(1, 2);
+        var floor = BoardGeometry.center(cell, -1);
+        var bounds = new BoundingBox(floor.cpy().add(-3, -3, 0), floor.cpy().add(3, 3, 4));
+        var source = GpuFungus.cloud(cell, bounds);
+        var camera = new OrthographicCamera(200, 200);
+        camera.far = 300;
+        var mist = new GpuFungus();
+        var wind = new BoardWind.Motion();
+        for (int angle = 0; angle <= 90; angle += 15) {
+            camera.direction.set(Vector3.Y).rotate(Vector3.X, -angle);
+            camera.up.set(Vector3.Z).rotate(Vector3.X, -angle);
+            camera.position.set(source.origin()).mulAdd(camera.direction, -100);
+            camera.update();
+            mist.begin();
+            mist.add(List.of(source), camera);
+            var cloud = mist.collect(camera, 3, wind.trail());
+            assertTrue(cloud.size() > 0);
+            for (int i = 2; i < cloud.size() * 4 * 8; i += 8) {
+                float height = cloud.vertices()[i] - floor.z;
+                assertTrue(height >= 0 && height < source.radius(), "Cloud sliced the floor or rose above the colony");
+            }
         }
     }
 

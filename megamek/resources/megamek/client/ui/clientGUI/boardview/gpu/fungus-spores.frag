@@ -22,7 +22,10 @@ void main() {
 #ifdef VK_BOARD
     // The blue channel is the peak throughout this ramp. Roll off its luminance once
     // for the entire spectrum so night adaptation cannot bleach the spores white.
+    float glow = smoothstep(1.5, 10.0, u_light.b);
     mist *= shoulder(mist * u_light).b / mist.b;
+    mist = mix(mist, vec3(.95, .32, .99), glow * (.20 + .25 * wisps));
+    density *= 1.0 + glow * .65;
 #endif
     fragColor = vec4(mist, envelope * density * v_effect.y);
 }
