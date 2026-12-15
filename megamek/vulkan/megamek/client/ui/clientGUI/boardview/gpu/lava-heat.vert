@@ -11,7 +11,8 @@ layout(push_constant) uniform Heat {
 };
 layout(location=0) out vec3 origin;
 layout(location=1) out vec3 direction;
-layout(location=2) out vec4 eddies;
+layout(location=2) out vec3 airPoint;
+layout(location=5) flat out vec3 metres;
 layout(location=3) flat out vec4 depth;
 layout(location=4) flat out float pixels;
 
@@ -45,12 +46,8 @@ void main() {
     depth = vec4(center.z + (reference - center.w) * dz, reference, dz, dot(row[3].xyz, forward));
     pixels = air.w * forwardMetre.w / reference;
 
-    // Project rising, wind-advected air onto the view. Adjacent pools share the same eddies.
-    vec3 metres = plane / forwardMetre.w;
-    vec3 drift = vec3(air.xy * 4.0, eyeTime.w * 1.7);
-    mat3x2 screen = transpose(mat2x3(normalize(right), normalize(up)));
-    eddies.xy = (screen * (metres - drift)) * vec2(2.1, 1.25);
-    eddies.zw = (screen * (metres - drift * 1.34)) * vec2(5.4, 3.1);
-    // Small lateral changes remain visible even looking straight down in calm air.
-    eddies.zw = mat2(.8, -.6, .6, .8) * eddies.zw + eyeTime.w * vec2(1.2, -.83);
+    // Board-space advection stays anchored as the camera turns. The wind displacement
+    // is integrated by the same clock as the other atmospheric effects.
+    metres = radius / forwardMetre.w;
+    airPoint = plane / forwardMetre.w - vec3(air.xy * 4.0, eyeTime.w * 1.7);
 }

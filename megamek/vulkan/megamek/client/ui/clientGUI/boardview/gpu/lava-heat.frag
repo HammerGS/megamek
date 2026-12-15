@@ -2,7 +2,8 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 layout(location=0) in vec3 origin;
 layout(location=1) in vec3 direction;
-layout(location=2) in vec4 eddies;
+layout(location=2) in vec3 airPoint;
+layout(location=5) flat in vec3 metres;
 layout(location=3) flat in vec4 depth;
 layout(location=4) flat in float pixels;
 layout(set=0, binding=0) uniform sampler2D scene;
@@ -40,8 +41,13 @@ void main() {
     heat *= mix(.067, 1.0, max(above, behind));
     if (heat < .003) discard;
 
-    vec2 billow = textureLod(noiseField, eddies.xy / 256.0, 0.0).rg - .5;
-    vec2 ripple = textureLod(noiseField, (eddies.zw + billow * 1.7) / 256.0, 0.0).rg - .5;
+    // Two oblique slices through the visible air. Keep the finer ripples curling in the
+    // coarser eddies without tracing multiple samples along a ray.
+    vec3 p = airPoint + axis * (entry + .5 * path) * metres;
+    vec2 large = vec2(dot(vec3(1.91, .87, .25), p), dot(vec3(-.58, 1.21, 1.19), p));
+    vec2 small = vec2(dot(vec3(3.41, -3.95, 1.68), p), dot(vec3(2.73, 2.20, -3.05), p));
+    vec2 billow = textureLod(noiseField, large / 256.0, 0.0).rg - .5;
+    vec2 ripple = textureLod(noiseField, (small + billow * 1.7) / 256.0, 0.0).rg - .5;
     vec2 shift = (billow + .70 * ripple) * vec2(1.0, .66) * min(4.0, pixels * .20 * air.z);
     vec2 sampleAt = clamp(gl_FragCoord.xy + shift, limits.xy, limits.zw);
     // Reject a tap crossing onto an occluder, including at the edge of a cliff.
