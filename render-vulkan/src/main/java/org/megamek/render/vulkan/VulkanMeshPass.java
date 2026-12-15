@@ -298,12 +298,12 @@ public final class VulkanMeshPass implements AutoCloseable {
      * Pass null for offsets when commands already carry firstInstance. Otherwise commands must carry zero and
      * each offset is the corresponding first instance in the compacted stream. No GPU counters cross to the CPU.
      */
-    int draw(VkCommandBuffer cmd, long buffer, long vertices, long indices, long instances,
+    int draw(VkCommandBuffer cmd, long buffer, long mesh, long indices, long instances,
           long commands, int first, int end, int[] offsets) {
         if (template || overlay) { throw new IllegalStateException("Expected an instanced mesh pass"); }
         try (var stack = MemoryStack.stackPush()) {
-            if (!wireframe) { vkCmdBindIndexBuffer(cmd, buffer, indices, VK_INDEX_TYPE_UINT32); }
-            vkCmdBindVertexBuffers(cmd, 0, stack.longs(buffer, buffer), stack.longs(wireframe ? indices : vertices, instances));
+            if (!wireframe) { vkCmdBindIndexBuffer(cmd, mesh, indices, VK_INDEX_TYPE_UINT32); }
+            vkCmdBindVertexBuffers(cmd, 0, stack.longs(mesh, buffer), stack.longs(wireframe ? indices : 0, instances));
             var binding = stack.longs(buffer);
             var offset = stack.mallocLong(1);
             int calls = 0;

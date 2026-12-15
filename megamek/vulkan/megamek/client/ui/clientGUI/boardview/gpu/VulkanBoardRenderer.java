@@ -288,7 +288,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (combat != null) { combat.atmosphere(settings, lighting, worldLight[7]); }
     }
 
-    void tuneWeather(GpuBoardTuning tuning) {
+    void tuneWeather(GpuAtmosphere.Options tuning) {
         weather.tune(tuning);
         fixedSun(tuning.fixedSun());
     }

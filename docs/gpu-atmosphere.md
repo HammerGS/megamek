@@ -206,15 +206,27 @@ magenta), **Saturation** (0 grayscale, 1 unchanged, 2 stronger color), and
 Defaults and atmosphere presets restore these neutral values; the controls are
 local to the GPU window, like the other atmosphere rendering options.
 
-The existing final composite applies white balance and saturation in linear
-light to the complete scene, including sky, weather and emissive effects.
-White balance uses relative RGB gains normalized to preserve neutral-gray
-luminance; it is a cool/warm adjustment, not a calibrated Kelvin setting.
+Both renderers apply white balance and saturation in linear light to the
+complete scene, including sky, weather and emissive effects. White balance
+uses relative RGB gains normalized to preserve neutral-gray luminance. The
+CPU recalculates these gains only when white balance or tint changes.
 Contrast acts around display mid-gray after the highlight shoulder and sRGB
 conversion, before the optional lens vignette. Tactical overlays and HUD colors stay
-unchanged. These controls add arithmetic and two uniforms, with no additional
-render pass, texture lookup, framebuffer, or terrain/shadow rebuild. The balance
-gains are calculated on the CPU only when white balance or tint changes.
+unchanged. Adjusting colors leaves terrain and shadow maps intact.
+
+OpenGL runs the grade in its existing final composite. Vulkan skips grading at
+neutral settings. Otherwise it copies scene color after precipitation and runs
+one fullscreen draw before anti-aliasing and field of view. Vulkan stores the
+scene in 8-bit display color, so it decodes sRGB and reverses the highlight
+shoulder before calling the same `displayScene` shader function. The inverse
+can only approximate highlights already rounded to white.
+
+Vulkan captures the four controls when a map print starts. Every tile uses
+those values even if you adjust the live view during the export. The screen
+vignette stays off for printing.
+
+Run `:megamek:vulkanBoard -PcheckWeather=true` to check both directions of white
+balance and tint, grayscale, contrast, exact reset, picking IDs and depth.
 
 Verified on 2026-10-13 with `GpuColorGradingSmokeTest` and the native tuning and
 atmosphere smoke tests: neutral output, both white-balance/tint directions,

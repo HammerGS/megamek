@@ -25,11 +25,22 @@ public final class VulkanVolumes implements AutoCloseable {
     private long layout, pool, set, sampler, nearest, focusPipeline;
     private VulkanBuffer focus;
 
-    public VulkanVolumes(VulkanDevice gpu, long cache, VulkanTarget target, ByteBuffer vertex,
+    /** The board uploads this field once. Offscreen sessions only sample it. */
+    public static final class Noise implements AutoCloseable {
+        private final VulkanImage image;
+
+        public Noise(VulkanDevice gpu) {
+            image = VulkanImage.sprite(gpu, SIDE, SIDE, 1, VK_FORMAT_R8G8_UNORM);
+        }
+
+        @Override public void close() { image.close(); }
+    }
+
+    public VulkanVolumes(VulkanDevice gpu, long cache, VulkanTarget target, Noise field, ByteBuffer vertex,
           ByteBuffer fragment, ByteBuffer measure) {
         this.gpu = gpu;
         device = gpu.handle();
-        noise = VulkanImage.sprite(gpu, SIDE, SIDE, 1, VK_FORMAT_R8G8_UNORM);
+        noise = field.image;
         try (var stack = MemoryStack.stackPush()) {
             var result = stack.mallocLong(1);
             focus = new VulkanBuffer(gpu, Float.BYTES, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, false);
@@ -182,6 +193,5 @@ public final class VulkanVolumes implements AutoCloseable {
         vkDestroySampler(device, sampler, null);
         vkDestroyDescriptorSetLayout(device, layout, null);
         if (focus != null) { focus.close(); }
-        noise.close();
     }
 }

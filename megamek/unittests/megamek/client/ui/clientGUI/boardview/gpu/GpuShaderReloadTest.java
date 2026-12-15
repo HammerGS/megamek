@@ -233,7 +233,7 @@ class GpuShaderReloadTest {
               "weather-particles.vert", "weather-particles.frag", "weather-rain.glsl", "weather-snow.glsl",
               "weather-hail.glsl", "weather-sand.glsl", "particles-smoke.glsl", "particles-fire.glsl", "particles-jet.glsl",
               "terrain-projection.glsl", "terrain-concrete.glsl", "surface-shading.glsl", "lava-lighting.glsl",
-              "atmosphere-fov.glsl", "atmosphere-grade.glsl", "tone-curve.glsl",
+              "atmosphere-fov.glsl", "atmosphere-grade.glsl", "tone-curve.glsl", "lens-vignette.glsl",
               "atmosphere-glare.glsl", "terrain-magma.glsl", "magma-solid.glsl", "magma-flow.glsl", "magma-lighting.glsl",
               "terrain-magma-solid.frag", "terrain-magma-flow.frag", "ocean-finish.glsl",
               "ocean-water-finish.frag", "ocean-lava-finish.frag")
@@ -257,7 +257,8 @@ class GpuShaderReloadTest {
             case "weather-particles.vert", "weather-particles.frag" -> GpuWeatherParticles.source(name, "weather-rain.glsl");
             case "weather-rain.glsl", "weather-snow.glsl", "weather-hail.glsl" ->
                   GpuWeatherParticles.source("weather-particles.vert", name) + GpuWeatherParticles.source("weather-particles.frag", name);
-            case "weather-sand.glsl", "atmosphere-fov.glsl", "atmosphere-grade.glsl", "tone-curve.glsl", "atmosphere-glare.glsl" ->
+            case "weather-sand.glsl", "atmosphere-fov.glsl", "atmosphere-grade.glsl", "tone-curve.glsl",
+                  "lens-vignette.glsl", "atmosphere-glare.glsl" ->
                   GpuAtmosphere.fragment("atmosphere-composite.frag");
             case "particles-smoke.glsl", "particles-fire.glsl", "particles-jet.glsl" -> GpuEffectBatch.fragment("particles.frag");
             case "terrain-projection.glsl", "terrain-concrete.glsl", "surface-shading.glsl" ->

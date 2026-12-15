@@ -11,7 +11,7 @@ import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 
 /**
- * Fullscreen triangle over a completed scene. Fragment set 0 provides a table of 32-bit words at binding 0,
+ * Fullscreen triangle over a completed scene. Fragment set 0 provides an optional table of 32-bit words at binding 0,
  * reversed depth at binding 1 (input attachment 0) and the encoded UNORM scene color at binding 2.
  * For a mask overlay, bindings 1 through 3 are sampled scene depth, mask IDs and mask depth.
  * Output linear color to the sRGB view. Depth and IDs are preserved.
@@ -19,6 +19,7 @@ import org.lwjgl.vulkan.*;
 public final class VulkanComposite implements AutoCloseable {
     private static final int SAMPLE = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     private static final int FLOATS = 32;
+    private static final int[] NO_TABLE = {};
 
     private final VulkanDevice gpu;
     private final VkDevice device;
@@ -73,6 +74,11 @@ public final class VulkanComposite implements AutoCloseable {
         }
     }
 
+    /** A screen filter using push constants alone leaves the storage buffer unbound. */
+    public void draw(VkCommandBuffer cmd, VulkanTarget target, float[] parameters) {
+        draw(cmd, target, parameters, NO_TABLE, 0);
+    }
+
     /** Call once per command recording outside a pass. Change revision whenever the table contents change. */
     public void draw(VkCommandBuffer cmd, VulkanTarget target, float[] parameters, int[] data, long revision) {
         draw(cmd, target, parameters, data, revision, 0, 0, target.width(), target.height());
@@ -80,7 +86,7 @@ public final class VulkanComposite implements AutoCloseable {
 
     public void draw(VkCommandBuffer cmd, VulkanTarget target, float[] parameters, int[] data, long revision,
           int x, int y, int width, int height) {
-        if (parameters.length != FLOATS || data.length == 0) {
+        if (parameters.length != FLOATS || (mask != null && data.length == 0)) {
             throw new IllegalArgumentException("Invalid composite data");
         }
         try (var stack = MemoryStack.stackPush()) {
@@ -134,7 +140,7 @@ public final class VulkanComposite implements AutoCloseable {
 
         void update(MemoryStack stack, VulkanImage depth, VulkanImage color, int[] data, long revision) {
             int bytes = Math.multiplyExact(data.length, Integer.BYTES);
-            if (words != data.length || version != revision) {
+            if (data.length > 0 && (words != data.length || version != revision)) {
                 table = VulkanBuffer.fit(gpu, table, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
                 table.mapped().asIntBuffer().put(data);
                 version = revision;
@@ -144,7 +150,11 @@ public final class VulkanComposite implements AutoCloseable {
             for (int i = 0; i < types.length; i++) {
                 writes.get(i).sType$Default().dstSet(set).dstBinding(i).descriptorCount(1).descriptorType(types[i]);
             }
-            writes.get(0).pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(table.handle()).range(bytes));
+            if (data.length == 0) {
+                writes.position(1);
+            } else {
+                writes.get(0).pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(table.handle()).range(bytes));
+            }
             writes.get(1).pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(depth.view())
                   .sampler(mask == null ? VK_NULL_HANDLE : sampler)
                   .imageLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL));

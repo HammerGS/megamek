@@ -3,8 +3,10 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanCloudField;
+import org.megamek.render.vulkan.VulkanComposite;
 import org.megamek.render.vulkan.VulkanTarget;
 import org.megamek.render.vulkan.VulkanVolumes;
 
@@ -21,7 +23,10 @@ final class VulkanWeather {
     private final Matrix4 inverse = new Matrix4();
     private final float[] layer = new float[32];
     private final GpuAtmosphere.GroundBounds bounds = new GpuAtmosphere.GroundBounds();
-    private float calmDrift = GpuAtmosphere.FOG_CALM_DRIFT;
+    private GpuAtmosphere.Options options = GpuAtmosphere.Options.DEFAULTS;
+    private final VulkanComposite grade;
+    private final Vector3 whiteBalanceShift = new Vector3();
+    private final float[] gradeParameters = new float[32];
     private boolean scattering;
     boolean depthCues, vignette;
     private final Color haze = new Color();
@@ -29,16 +34,17 @@ final class VulkanWeather {
     private boolean focused;
     private float elapsedFocus;
 
-    VulkanWeather(VulkanVolumes volumes, VulkanCloudField field, VulkanPrecipitation precipitation) {
+    VulkanWeather(VulkanVolumes volumes, VulkanCloudField field, VulkanPrecipitation precipitation, VulkanComposite grade) {
         this.volumes = volumes;
         this.field = field;
         this.precipitation = precipitation;
+        this.grade = grade;
     }
 
     void configure(BoardScene scene, BoardAtmosphere.Settings settings, BoardAtmosphere.Lighting lighting,
           boolean space) {
         cloudy = !space && settings.clouds() > 0;
-        if (cloudy) { clouds.strength(GpuAtmosphere.Options.DEFAULTS.cloudShadowStrength(settings.clouds())); }
+        if (cloudy) { clouds.strength(options.cloudShadowStrength(settings.clouds())); }
         var effects = settings.effects();
         scattering = settings.fog() > 0 || settings.haze() > 0 || effects.sand() > 0;
         float exposure = lighting.exposure(settings.exposure());
@@ -59,8 +65,6 @@ final class VulkanWeather {
         layer[5] = settings.groundLayerHeight() * level;
         layer[6] = bounds.base;
         layer[7] = settings.haze() * GpuAtmosphere.HAZE_PER_HEX / width;
-        layer[8] = GpuAtmosphere.FOG_HEIGHT_VARIATION * level;
-        layer[9] = GpuAtmosphere.FOG_DENSITY_VARIATION;
         layer[10] = level * .25f;
         layer[11] = bounds.hollow;
         layer[12] = lighting.fog().r * exposure;
@@ -93,18 +97,16 @@ final class VulkanWeather {
         return field;
     }
 
-    void tune(GpuBoardTuning tuning) {
+    void tune(GpuAtmosphere.Options tuning) {
+        tuning.updateWhiteBalance(options, whiteBalanceShift);
+        options = tuning;
         if (cloudy) { clouds.strength(tuning.cloudShadowStrength(clouds.cover())); }
-        if (!scattering) { return; }
-        layer[8] = tuning.fogHeightVariation() * BoardGeometry.level();
-        layer[9] = tuning.fogDensityVariation();
-        calmDrift = tuning.fogCalmDrift();
     }
 
     void advance(BoardAtmosphere.Effects effects, float elapsed, float seconds) {
         if (focused) { elapsedFocus += elapsed; }
         if (cloudy) { clouds.advance(effects, elapsed, seconds); }
-        if (scattering) { drift.advance(effects, elapsed, calmDrift, seconds); }
+        if (scattering) { drift.advance(effects, elapsed, options.fogCalmDrift(), seconds); }
     }
 
     int draw(VkCommandBuffer cmd, VulkanTarget target, BoardCamera camera, float[] projection, BoardScene scene,
@@ -124,6 +126,8 @@ final class VulkanWeather {
         focused = measure;
         elapsedFocus = 0;
         if (scatter) {
+            layer[8] = options.fogHeightVariation() * BoardGeometry.level();
+            layer[9] = options.fogDensityVariation();
             layer[16] = drift.fog.x;
             layer[17] = drift.fog.y;
             layer[18] = drift.sand.x;
@@ -134,15 +138,28 @@ final class VulkanWeather {
             layer[27] = (float) drift.crossGrains;
             VulkanCamera.pixelToWorld(inverse, projection, target.width(), target.height());
         }
-        if (measure || scatter || vignette) {
+        // The vignette follows display contrast. Without a grade it can stay in the cheaper weather blend.
+        boolean grading = !whiteBalanceShift.isZero() || options.saturation() != 1 || options.contrast() != 1;
+        boolean blendVignette = vignette && !grading;
+        if (measure || scatter || blendVignette) {
             lens[7] = measure ? GpuDepthCues.STRENGTH : 0;
             lens[10] = scatter ? 1 : 0;
-            lens[11] = vignette ? 1 : 0;
+            lens[11] = blendVignette ? 1 : 0;
             volumes.draw(cmd, target, layer, inverse.val, lens, measure);
             calls++;
         }
         if (showWeather && settings.effects().hasParticles()) {
             calls += precipitation.draw(cmd, target, camera, projection, scene, settings.effects(), seconds);
+        }
+        if (grading) {
+            gradeParameters[0] = whiteBalanceShift.x;
+            gradeParameters[1] = whiteBalanceShift.y;
+            gradeParameters[2] = whiteBalanceShift.z;
+            gradeParameters[3] = vignette ? 1 : 0;
+            gradeParameters[4] = options.saturation() - 1;
+            gradeParameters[5] = options.contrast() - 1;
+            grade.draw(cmd, target, gradeParameters);
+            calls++;
         }
         return calls;
     }

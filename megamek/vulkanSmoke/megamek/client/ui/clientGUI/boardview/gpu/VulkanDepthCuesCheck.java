@@ -6,7 +6,7 @@ import java.nio.IntBuffer;
 
 import org.megamek.render.vulkan.VulkanBuffer;
 
-/** Check camera-relative haze and lens shading against the same view with both controls off. */
+/** Compare camera effects and color controls against a fixed, unadjusted view. */
 final class VulkanDepthCuesCheck {
     private final VulkanBoardSession view;
     private final VulkanBuffer readback;
@@ -35,6 +35,7 @@ final class VulkanDepthCuesCheck {
             check.projection();
         }
         check.vignette();
+        check.colorGrading();
         camera.setTactical(true, board.scene());
         check.excluded("Tactical");
         camera.setTactical(false, board.scene());
@@ -160,6 +161,55 @@ final class VulkanDepthCuesCheck {
         }
         view.board().vignette(false);
         if (!reference.equals(frame(0))) { throw new AssertionError("Vignette did not switch off"); }
+    }
+
+    private IntBuffer grade(float balance, float tint, float saturation, float contrast) {
+        view.board().tuneWeather(new GpuAtmosphere.Options(0, false, 0, 0, 0, 0, 0, 0, 0, 0,
+              balance, tint, saturation, contrast));
+        var result = frame(0);
+        geometry(result);
+        return result;
+    }
+
+    private void colorGrading() {
+        baseline();
+        for (int sign : new int[] { -1, 1 }) {
+            var balance = grade(sign, 0, 1, 1);
+            long warmth = 0;
+            for (int i = 0; i < pixels; i++) {
+                int before = reference.get(i), after = balance.get(i);
+                warmth += (after & 255) - (before & 255) - ((after >>> 16) & 255) + ((before >>> 16) & 255);
+            }
+            if (sign * warmth <= pixels) { throw new AssertionError("Wrong red/blue balance at " + sign); }
+
+            var tint = grade(0, sign, 1, 1);
+            long green = 0;
+            for (int i = 0; i < pixels; i++) {
+                green += ((tint.get(i) >>> 8) & 255) - ((reference.get(i) >>> 8) & 255);
+            }
+            if (sign * green >= -pixels) { throw new AssertionError("Wrong green/magenta tint at " + sign); }
+        }
+
+        var gray = grade(0, 0, 0, 1);
+        for (int i = 0; i < pixels; i++) {
+            int color = gray.get(i);
+            if ((color & 255) != ((color >>> 8) & 255) || (color & 255) != ((color >>> 16) & 255)) {
+                throw new AssertionError("Zero saturation left color at pixel " + i);
+            }
+        }
+        var contrast = grade(0, 0, 1, 1.5f);
+        for (int i = 0; i < pixels; i++) {
+            for (int shift = 0; shift < 24; shift += 8) {
+                int value = (reference.get(i) >>> shift) & 255;
+                float expected = Math.clamp(127.5f + (value - 127.5f) * 1.5f, 0, 255);
+                if (Math.abs(((contrast.get(i) >>> shift) & 255) - expected) > 1) {
+                    throw new AssertionError("Contrast did not pivot at display mid-gray at pixel " + i);
+                }
+            }
+        }
+        view.board().tuneWeather(GpuAtmosphere.Options.DEFAULTS);
+        if (!reference.equals(frame(0))) { throw new AssertionError("Resetting color did not restore the scene"); }
+        System.out.printf("Verified white balance, tint, saturation, contrast and reset on %d pixels%n", pixels);
     }
 
     private static int brightness(int color) {

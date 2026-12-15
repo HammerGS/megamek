@@ -139,6 +139,16 @@ final class GpuAtmosphere implements Disposable {
         float cloudShadowStrength(float cover) {
             return BoardClouds.shadowStrength(cover, minCloudShadow, maxCloudShadow);
         }
+
+        /** Relative cool/warm and green/magenta gains, normalized to preserve neutral-gray luminance. */
+        void updateWhiteBalance(Options previous, Vector3 shift) {
+            if (whiteBalance == previous.whiteBalance && tint == previous.tint) { return; }
+            float red = (float) Math.pow(2, .5f * whiteBalance + .25f * tint);
+            float green = (float) Math.pow(2, -.25f * tint);
+            float blue = (float) Math.pow(2, -.5f * whiteBalance + .25f * tint);
+            float luminance = .2126f * red + .7152f * green + .0722f * blue;
+            shift.set(red / luminance - 1, green / luminance - 1, blue / luminance - 1);
+        }
     }
 
     private final Mesh quad;
@@ -537,14 +547,7 @@ final class GpuAtmosphere implements Disposable {
             worldLighting = generateSky(BoardAtmosphere.lighting(settings, options.moonShadowContrast(), options.taintStrength()));
             backdrop = BoardAtmosphere.skyPalette(settings, options.taintStrength(), false);
         }
-        if (this.options.whiteBalance() != options.whiteBalance() || this.options.tint() != options.tint()) {
-            // Relative cool/warm and green/magenta gains, normalized to preserve a neutral gray's luminance.
-            float red = (float) Math.pow(2, .5f * options.whiteBalance() + .25f * options.tint());
-            float green = (float) Math.pow(2, -.25f * options.tint());
-            float blue = (float) Math.pow(2, -.5f * options.whiteBalance() + .25f * options.tint());
-            float luminance = .2126f * red + .7152f * green + .0722f * blue;
-            whiteBalanceShift.set(red / luminance - 1, green / luminance - 1, blue / luminance - 1);
-        }
+        options.updateWhiteBalance(this.options, whiteBalanceShift);
         this.options = options;
         if (worldLighting != null) {
             exposureLighting = worldLighting;

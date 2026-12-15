@@ -40,9 +40,14 @@ record VulkanFlagCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffer
         camera.camera.zoom = 130 * BoardGeometry.hexScale() / HEIGHT;
         camera.center(BoardGeometry.center(CENTER, 3));
         VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, camera,
-              ignored -> new VulkanScene.Load(scene, camera, wind(1, 90)).build(), true, offsets, null, view -> {
-                  try (var readback = new VulkanBuffer(view.gpu(), view.target().readbackBytes(),
-                        VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
+              ignored -> new VulkanScene.Load(scene, camera, wind(1, 90)).build(new VulkanScene.EditCache()),
+              true, offsets, null, view -> {
+                  try (var print = new VulkanBoardSession.Assets(view.assets());
+                        var readback = new VulkanBuffer(view.gpu(), view.target().readbackBytes(),
+                              VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
+                      if (print.geometry.sharedBytes() != 0 || print.textures.sharedBytes() == 0) {
+                          throw new AssertionError("A print must share the textures and leave the animated mesh private");
+                      }
                       new VulkanFlagCheck(view, camera, readback).check();
                   }
                   return false;

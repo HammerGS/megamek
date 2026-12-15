@@ -27,7 +27,7 @@ import org.lwjgl.vulkan.*;
 
 /**
  * A headless or surface-backed device. A surface requires the same queue for graphics, compute and present.
- * One queue and one owning thread. Close child resources before closing this device.
+ * One owner. Offscreen workers share the synchronized queue and retire before device shutdown.
  * Use -Dorg.lwjgl.system.stackSize=256 at launch for LWJGL 3.3.3's internal driver-extension enumeration.
  */
 public final class VulkanDevice implements AutoCloseable {
@@ -350,10 +350,18 @@ public final class VulkanDevice implements AutoCloseable {
         public long bytes() { return imageBytes + bufferBytes; }
     }
 
-    public MemoryUsage memoryUsage() { return new MemoryUsage(allocations, imageBytes, bufferBytes, localBytes); }
-    public long peakAllocationBytes() { return peakBytes; }
+    public synchronized MemoryUsage memoryUsage() { return new MemoryUsage(allocations, imageBytes, bufferBytes, localBytes); }
+    public synchronized long peakAllocationBytes() { return peakBytes; }
 
-    /** One device-thread owner accounts for the driver's required size, including alignment and padding. */
+    /** Workers can allocate or retire the last reference concurrently with presentation. */
+    private synchronized void account(int count, long bytes, boolean image, boolean local) {
+        allocations += count;
+        if (image) { imageBytes += bytes; } else { bufferBytes += bytes; }
+        if (local) { localBytes += bytes; }
+        peakBytes = Math.max(peakBytes, imageBytes + bufferBytes);
+    }
+
+    /** Account for the driver's required size, including alignment and padding. */
     final class Allocation implements AutoCloseable {
         private final long bytes;
         private final boolean image, local;
@@ -366,10 +374,7 @@ public final class VulkanDevice implements AutoCloseable {
             var result = stack.mallocLong(1);
             check(vkAllocateMemory(device, info, null, result), image ? "Allocate image" : "Allocate buffer");
             handle = result.get(0);
-            allocations++;
-            if (image) { imageBytes += bytes; } else { bufferBytes += bytes; }
-            if (local) { localBytes += bytes; }
-            peakBytes = Math.max(peakBytes, imageBytes + bufferBytes);
+            account(1, bytes, image, local);
         }
 
         long handle() { return handle; }
@@ -379,9 +384,7 @@ public final class VulkanDevice implements AutoCloseable {
             if (handle == 0) { return; }
             vkFreeMemory(device, handle, null);
             handle = 0;
-            allocations--;
-            if (image) { imageBytes -= bytes; } else { bufferBytes -= bytes; }
-            if (local) { localBytes -= bytes; }
+            account(-1, -bytes, image, local);
         }
     }
 

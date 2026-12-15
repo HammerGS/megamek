@@ -173,8 +173,8 @@ public final class VulkanMaterials implements AutoCloseable {
      * The cache owns committed images until replacement or close. A failed install owns its new images.
      */
     public static final class TextureCache implements AutoCloseable {
-        private static final int[] SLOTS = { 0, 1, 2, FIELD, DETAIL, ATLAS, SHAPE, EXPOSURE };
-        private record Entry(Plane plane, byte[] digest, VulkanImage image) { }
+        private static final int[] SLOTS = { 0, 1, 2, MASK, FIELD, DETAIL, ATLAS, SHAPE, NOISE, HEXES, EXPOSURE };
+        private record Entry(Plane plane, byte[] digest, VulkanShared<VulkanImage> image) { }
 
         private final Entry[] entries = new Entry[EXPOSURE + 1];
         private VulkanDevice device;
@@ -182,9 +182,32 @@ public final class VulkanMaterials implements AutoCloseable {
         private byte[][] next;
         private boolean uploaded;
 
+        /** Snapshot only published images. Each session still prepares and binds its own material set. */
+        public TextureCache fork() {
+            var copy = new TextureCache();
+            copy.device = device;
+            for (int i : SLOTS) {
+                var entry = entries[i];
+                if (entry != null) {
+                    entry.image.retain();
+                    copy.entries[i] = entry;
+                }
+            }
+            return copy;
+        }
+
+        /** Texel bytes shared with another session, excluding allocation padding. */
+        public long sharedBytes() {
+            long total = 0;
+            for (var entry : entries) {
+                if (entry != null && entry.image.shared()) { total += entry.plane.bytes(false); }
+            }
+            return total;
+        }
+
         /** Fingerprint all mip levels in layer order without retaining the source buffers. */
-        public void prepare(VulkanDevice gpu, ByteBuffer albedo, ByteBuffer finish, ByteBuffer metal, Atlas atlas,
-              Water water) {
+        public void prepare(VulkanDevice gpu, ByteBuffer albedo, ByteBuffer finish, ByteBuffer metal, ByteBuffer masks,
+              Water water, Atlas atlas, Cover cover) {
             if (borrower != null) { throw new IllegalStateException("Material arrays still in use"); }
             if (device != gpu) { close(); }
             device = gpu;
@@ -193,6 +216,11 @@ public final class VulkanMaterials implements AutoCloseable {
             pixels[0] = albedo;
             pixels[1] = finish;
             pixels[2] = metal;
+            pixels[MASK] = masks;
+            if (cover != null) {
+                pixels[NOISE] = cover.noise;
+                pixels[HEXES] = cover.hexes;
+            }
             if (atlas != null) {
                 pixels[ATLAS] = atlas.color;
                 pixels[SHAPE] = atlas.shape;
@@ -233,7 +261,7 @@ public final class VulkanMaterials implements AutoCloseable {
                 var entry = entries[i];
                 if (entry == null) { continue; }
                 if (entry.plane.equals(plane) && MessageDigest.isEqual(entry.digest, next[i])) {
-                    materials.images[i] = entry.image;
+                    materials.images[i] = entry.image.get();
                     materials.borrowed[i] = true;
                 } else {
                     entry.image.close();
@@ -249,7 +277,8 @@ public final class VulkanMaterials implements AutoCloseable {
             }
             for (int i : SLOTS) {
                 if (next[i] != null && entries[i] == null) {
-                    entries[i] = new Entry(borrower.planes[i], next[i], borrower.images[i]);
+                    entries[i] = new Entry(borrower.planes[i], next[i],
+                          new VulkanShared<>(borrower.images[i], VulkanImage::close));
                     borrower.borrowed[i] = true;
                 }
             }

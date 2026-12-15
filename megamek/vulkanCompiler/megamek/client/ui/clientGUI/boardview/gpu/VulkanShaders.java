@@ -342,11 +342,12 @@ public final class VulkanShaders {
             compiler.compile("cloud-field", shaderc_compute_shader,
                   read("cloud-field.glsl").replace("// CLOUD_INTEGRATION", read("cloud-integration.glsl")));
             var cues = read("depth-cues.glsl");
+            var vignette = read("lens-vignette.glsl");
             compiler.compile("depth-focus", shaderc_compute_shader, read("depth-focus.glsl").replace("// DEPTH_CUES", cues));
             compiler.compile("ground-weather.vert", shaderc_vertex_shader, read("ground-weather.vert"));
             compiler.compile("ground-weather.frag", shaderc_fragment_shader, read("ground-weather.frag")
                   .replace("// DEPTH_CUES", cues)
-                  .replace("// WEATHER", String.join("\n", read("tone-curve.glsl"), read("ground-layer.glsl"),
+                  .replace("// WEATHER", String.join("\n", vignette, read("tone-curve.glsl"), read("ground-layer.glsl"),
                         read("weather-fog.glsl"), read("weather-sand.glsl"))));
             var falling = read("weather-particles.vert").replace("#version 330 core", "#version 450\n#define VK_BOARD");
             var particle = read("weather-particles.frag").replace("#version 330 core", "#version 450\n#define VK_BOARD")
@@ -372,8 +373,11 @@ public final class VulkanShaders {
                   .replace("// LIGHT_MODEL", read("color-space.glsl"))
                   .replace("// BEAM_COUNT", "#define BEAMS " + StartBattleEffects.MAX_BEAMS)
                   .replace("// BATTLE_EFFECTS", StartCommandEffects.NOISE + StartBattleEffects.HAZE + StartBattleEffects.GLOW));
-            // FOV, SMAA and FSR share the vertex-free fullscreen triangle.
+            // Color grading, FOV, SMAA and FSR share the vertex-free fullscreen triangle.
             compiler.compile("fov.vert", shaderc_vertex_shader, read("fov.vert"));
+            compiler.compile("color-grade.frag", shaderc_fragment_shader, read("color-grade.frag")
+                  .replace("// ATMOSPHERE_GRADE", String.join("\n", read("color-space.glsl"), read("tone-curve.glsl"),
+                        read("atmosphere-grade.glsl"), vignette)));
             for (String name : new String[] { "smaa-edges.frag", "smaa-weights.frag", "smaa-blend.frag",
                   "fsr-easu.frag", "fsr-rcas.frag" }) {
                 String filter = read(name).replace("#version 330 core", "#version 450\n#define VK_BOARD");

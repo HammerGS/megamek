@@ -245,6 +245,7 @@ tasks.register('vulkanPreview', JavaExec) {
             // Use the same preset and individual switch overrides as the OpenGL comparison tasks.
             systemProperty 'megamek.gpu.switches', providers.systemProperty('megamek.gpu.switches').getOrElse('')
             systemProperty 'checkLifetime', providers.gradleProperty('checkLifetime').getOrElse('0')
+            systemProperty 'checkPrint', providers.gradleProperty('checkPrint').getOrElse('false')
             systemProperty 'checkScatter', providers.gradleProperty('checkScatter').getOrElse('')
             systemProperty 'checkCover', providers.gradleProperty('checkCover').getOrElse('')
             systemProperty 'checkRelief', providers.gradleProperty('checkRelief').getOrElse('')

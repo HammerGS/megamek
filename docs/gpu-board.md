@@ -522,6 +522,15 @@ feature. Classic, for low-end computers, is a build mode of the same chunk pipel
   than the screen does). Tiles get no lens vignette (it had darkened every tile's corners by about 6 %). The only size
   limit is the JPEG's 65,500 pixels a side: 291 columns or 252 rows. `GpuBoardPrintSmokeTest` prints in Enhanced (preview and
   editor) and in Classic, and a SPACE board in both.
+- **Vulkan printing.** The map and its offscreen print session share the Vulkan device, queue, pipeline cache
+  and weather noise. The print keeps its own camera, lighting snapshot, command pool, fences, render targets,
+  shadows and writable draw data. It prepares terrain at print resolution. Matching material images and the
+  sky visibility volume can stay on the GPU. A static mesh can also be reused when its layout and packed
+  vertices and indices match. Meshes with animated flags stay private.
+  The board retains these resources for the print before starting the worker. An edit can replace the live
+  versions while the print reads the originals. Closing the board cancels and drains that worker before
+  closing the device. Run `:megamek:vulkanBoard -PcheckPrint=true` to check the exported JPEG, concurrent
+  rendering, terrain replacement and shutdown.
 - **Bridges.** Drawing, picking and object support use the installed deck footprint. Built bridges
   share that footprint across graphics modes. Classic natural bridges cover the normal hex,
   with a deck-height centre and sloped bank entrances over the lower passage; Enhanced uses the eroded span outline.

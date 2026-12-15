@@ -165,7 +165,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
           BoardAtmosphere.Settings atmosphere, VulkanMaterials.Cover cover, GroundCoverPlan planting,
           VulkanReeds.Plan reeds, BoardSkyVisibility.Field sky,
           List<GpuGeysers.Emitter> geysers, List<GpuFungus.Emitter> spores) {
-        boolean editing() { return batch.geometry() != null; }
+        boolean retained() { return batch.geometry() != null; }
         boolean hasCrust() { return magma != null && magma.crust(); }
         GpuLavaMotion melt() { return magma == null || magma.field() == null ? null : magma.motion(); }
 
@@ -445,17 +445,18 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
 
         Revision build() { return build(null); }
-        Revision build(EditCache cache) {
-            return settings.call(() -> prepare(this, playing ? null : cache, false));
+        Revision build(EditCache cache) { return build(cache, false); }
+        Revision build(EditCache cache, boolean printable) {
+            return settings.call(() -> prepare(this, playing ? null : cache, false, printable));
         }
         Revision sample(boolean theme) {
-            return settings.call(() -> prepare(this, null, theme));
+            return settings.call(() -> prepare(this, null, theme, false));
         }
         void cancel() { cancelled = true; }
         void check() { if (cancelled) { throw new CancellationException(); } }
     }
 
-    private static Revision prepare(Load load, EditCache cache, boolean theme) {
+    private static Revision prepare(Load load, EditCache cache, boolean theme, boolean printable) {
         load.check();
         var scene = load.scene;
         var settings = load.settings;
@@ -468,6 +469,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var candidates = snapshot == null || load.classic ? Map.<Coords, Section>of() : snapshot.candidates(cache.last);
         var props = new VulkanProps(builder, candidates.isEmpty() ? Map.of() : cache.last.plants);
         if (snapshot != null) { builder.geometry = snapshot.geometry; }
+        // Map viewers use the same fingerprints, with one dense section and no editor CPU cache.
+        else if (printable) { builder.geometry = new VulkanGeometry(); }
         var previousGeometry = candidates.isEmpty() ? null : cache.last.geometry;
         var currents = GpuWaterShader.surfaceCurrents(scene, BoardFlow.calculate(scene));
         var water = new VulkanWater(false, cache != null);

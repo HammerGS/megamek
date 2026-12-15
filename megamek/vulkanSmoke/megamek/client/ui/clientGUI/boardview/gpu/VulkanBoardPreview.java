@@ -39,6 +39,10 @@ public final class VulkanBoardPreview {
             VulkanSpaceCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
             return;
         }
+        if (Boolean.getBoolean("checkPrint")) {
+            VulkanPrintCheck.verify(args[0], input.toFile());
+            return;
+        }
         if (Boolean.getBoolean("checkClient")) {
             VulkanClientCheck.verify(input.toFile(), args[0], Boolean.getBoolean("explicitOffsets"));
             return;

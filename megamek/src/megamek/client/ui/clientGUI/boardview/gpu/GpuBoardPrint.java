@@ -235,7 +235,8 @@ final class GpuBoardPrint implements Disposable {
         view.viewportWidth = width * zoomX / zoomY;
         view.viewportHeight = height;
         view.zoom = zoomY;
-        view.position.set((left + width / 2f) * zoomX, -(top + height / 2f) * zoomY, 50000);
+        // Keep ground in the middle of the print camera's depth range, including the tighter top-down projection.
+        view.position.set((left + width / 2f) * zoomX, -(top + height / 2f) * zoomY, view.far * .5f);
         view.direction.set(0, 0, -1);
         view.up.set(0, 1, 0);
         view.update();

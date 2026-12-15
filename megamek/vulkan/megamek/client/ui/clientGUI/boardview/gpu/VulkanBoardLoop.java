@@ -45,7 +45,6 @@ final class VulkanBoardLoop {
     private boolean classic;
     private VulkanScene.EditCache edits;
     private VulkanScene.Revision preparedEdit;
-    private GpuBoardPrint print;
 
     VulkanBoardLoop(VulkanWindow window, int limit, long start) {
         this.window = window;
@@ -65,7 +64,6 @@ final class VulkanBoardLoop {
                   true, offsets, mode, this::frames);
             return installations;
         } finally {
-            if (print != null) { print.cancel(); }
             host.endStandalone();
         }
     }
@@ -180,7 +178,8 @@ final class VulkanBoardLoop {
     private VulkanScene.Revision load(VulkanBoardSession view, VulkanScene.Load job) throws IOException {
         try (var loader = Executors.newSingleThreadExecutor(Thread.ofPlatform().name("Vulkan board loader").factory())) {
             try {
-                return await(view, loader.submit(() -> job.build(edits)), job.progress);
+                boolean printable = source instanceof GpuMapSource;
+                return await(view, loader.submit(() -> job.build(edits, printable)), job.progress);
             } finally {
                 // Terrain uses nested fork/join tasks. Cancel cooperatively and let the executor drain them.
                 job.cancel();
@@ -426,14 +425,15 @@ final class VulkanBoardLoop {
             var battle = withHud ? view.ui().battle(view, source, timeline.history, host) : null;
             if (battle != null) {
                 if (battle.ui instanceof GpuMapHud mapHud) {
-                    if (print != null && print.finished()) { print = null; }
-                    if (print == null) {
+                    var printer = view.printer();
+                    if (printer.current() == null) {
                         var request = source.takePrintRequest();
                         if (request != null) {
-                            print = VulkanBoardPrint.start(request, lighting.apply(sky), switches, classic, view.gpu().name());
+                            printer.start(view, request, lighting.apply(sky), battle.tuning.atmosphereOptions(),
+                                  switches, classic, source.isEditor());
                         }
                     }
-                    mapHud.print(print);
+                    mapHud.print(printer.current());
                     mapHud.editing(editing);
                 }
                 var pick = timeline.playback.movement() == null
@@ -442,7 +442,7 @@ final class VulkanBoardLoop {
                 var tuning = battle.tuning;
                 tuning.syncCamera();
                 board.setGrass(tuning.grass(), tuning.grassHeight());
-                board.tuneWeather(tuning);
+                board.tuneWeather(tuning.atmosphereOptions());
                 view.resolution(tuning.renderResolution());
                 board.antiAliasing(tuning.antiAliasing());
                 board.normalMaps(tuning.normalMaps());

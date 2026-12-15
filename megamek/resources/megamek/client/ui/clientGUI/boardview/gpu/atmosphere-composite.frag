@@ -49,6 +49,7 @@ uniform vec3 u_depthHaze; // the haze's linear radiance
 // ATMOSPHERE_FOV
 
 // ATMOSPHERE_GRADE
+// LENS_VIGNETTE
 
 // HEAT_RADIANCE
 
@@ -218,8 +219,7 @@ void main() {
 #endif
     color = displayScene(linear);
     // Board camera presentation; isolated material previews share only the color conversion.
-    vec2 edge = (v_uv - 0.5) * 2.0;
-    color *= 1.0 - 0.09 * dot(edge, edge) * 0.5 * u_vignette;
+    color *= vignetteGain((v_uv - 0.5) * 2.0, u_vignette);
 #ifndef plainFrameFlag
     if (u_fovEnabled > 0.5) color = fieldOfView(color, depth);
     // Display contrast may lift black, but an empty print pixel must remain empty.

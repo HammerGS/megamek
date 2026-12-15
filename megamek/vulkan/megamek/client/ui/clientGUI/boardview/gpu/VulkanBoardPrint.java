@@ -6,36 +6,77 @@ import static org.lwjgl.vulkan.VK11.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 import static org.lwjgl.vulkan.VK11.VK_PIPELINE_STAGE_TRANSFER_BIT;
 
 import java.io.IOException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
 import org.megamek.render.vulkan.VulkanTarget;
 
-/** Offscreen print jobs own their queue, never the window's camera, swapchain or UI. */
-final class VulkanBoardPrint {
-    static GpuBoardPrint start(GpuBoardPrint.Request request, BoardAtmosphere.Settings sky, BoardSwitches switches,
-          boolean classic, String device) {
+/** The board owns this worker across edits. Each job owns its own commands, camera and render targets. */
+final class VulkanBoardPrint implements AutoCloseable {
+    private final ExecutorService worker = Executors.newSingleThreadExecutor(
+          Thread.ofPlatform().daemon().name("vulkan-board-print").factory());
+    private Future<?> task;
+    private GpuBoardPrint active;
+    private VulkanScene.Load loading;
+
+    GpuBoardPrint current() {
+        if (task != null && task.isDone()) {
+            task = null;
+            active = null;
+            loading = null;
+        }
+        if (active != null && active.cancelled()) { loading.cancel(); }
+        return active;
+    }
+
+    void start(VulkanBoardSession board, GpuBoardPrint.Request request, BoardAtmosphere.Settings sky,
+          GpuAtmosphere.Options options, BoardSwitches switches, boolean classic, boolean editor) {
         var print = new GpuBoardPrint(request, sky);
         var camera = print.camera();
         camera.resize(GpuBoardPrint.TILE_SIZE, GpuBoardPrint.TILE_SIZE);
         camera.setIsometric(false);
         camera.camera.zoom = BoardGeometry.height() / GpuBoardPrint.PIXELS_PER_HEX;
         var load = new VulkanScene.Load(request.scene(), camera, print.lighting(), null, false, switches, classic);
-        Thread.ofPlatform().daemon().name("vulkan-board-print").start(() -> {
-            try {
-                VulkanBoardSession.run(device, null, VulkanTarget.Mode.DISPLAY, camera,
-                      empty -> print.cancelled() ? null : load.build(), false, false, null, view -> {
-                          if (!print.cancelled()) { draw(print, view); }
-                          return false;
-                      });
-            } catch (IOException | RuntimeException | LinkageError failure) {
-                print.fail(failure instanceof Exception error ? error : new IllegalStateException(failure));
-            } finally {
-                print.dispose();
-            }
-        });
-        return print;
+        // Retain the installed assets on the render thread before a later revision can retire them.
+        var assets = new VulkanBoardSession.Assets(board.assets());
+        active = print;
+        loading = load;
+        try {
+            task = worker.submit(() -> {
+                try (assets) {
+                    VulkanBoardSession.run(assets, null, VulkanTarget.Mode.DISPLAY, camera,
+                          empty -> print.cancelled() ? null : load.build(editor ? new VulkanScene.EditCache() : null, true),
+                          false, false, null, view -> {
+                              if (!print.cancelled()) {
+                                  view.board().tuneWeather(options);
+                                  draw(print, view);
+                              }
+                              return false;
+                          });
+                } catch (IOException | RuntimeException | LinkageError failure) {
+                    print.fail(failure instanceof Exception error ? error : new IllegalStateException(failure));
+                } finally {
+                    print.dispose();
+                }
+            });
+        } catch (RuntimeException | Error failure) {
+            assets.close();
+            throw failure;
+        }
+    }
+
+    @Override
+    public void close() {
+        if (active != null) {
+            active.cancel();
+            loading.cancel();
+        }
+        // Cancellation alone does not retire an in-flight tile. Drain before the owner saves the pipeline cache.
+        worker.close();
     }
 
     private static void draw(GpuBoardPrint print, VulkanBoardSession view) {

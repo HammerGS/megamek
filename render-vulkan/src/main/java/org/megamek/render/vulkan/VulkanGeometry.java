@@ -195,18 +195,39 @@ public final class VulkanGeometry {
     }
 
     /**
-     * Owns one arena between completed submissions. Only vertices and indices persist. Culling, instance
-     * animation and indirect execution can all change the rest, so each install restores the dynamic ranges.
+     * Only vertices and indices persist. An offscreen snapshot can keep an immutable mesh alive while
+     * the editor installs another revision. Instances, culling and indirect draws belong to each batch.
      */
     public static final class Cache implements AutoCloseable {
         private VulkanDevice device;
-        private VulkanBuffer arena;
+        private VulkanShared<VulkanBuffer> arena;
         private VulkanGeometry resident, pending;
-        private boolean borrowed;
+        private boolean borrowed, deforming;
         private final BitSet changed = new BitSet();
 
+        public Cache fork() {
+            var copy = new Cache();
+            if (resident != null && !deforming) {
+                copy.device = device;
+                copy.arena = arena.retain();
+                copy.resident = resident;
+            }
+            return copy;
+        }
+
+        public int sharedBytes() { return arena != null && arena.shared() ? arena.get().size() : 0; }
+
+        /** Detach before any upload or in-place animation could overwrite another session's mesh. */
+        public void prepare(VulkanGeometry layout, boolean deforming) {
+            if (arena != null && arena.shared() && (deforming || !resident.sections.equals(layout.sections)
+                  || !Arrays.deepEquals(resident.fingerprints, layout.fingerprints))) {
+                close();
+            }
+            this.deforming = deforming;
+        }
+
         private boolean fits(VulkanDevice gpu, int bytes) {
-            return device == gpu && arena != null && bytes <= arena.size() && bytes > arena.size() / 2;
+            return device == gpu && arena != null && bytes <= arena.get().size() && bytes > arena.get().size() / 2;
         }
 
         VulkanBuffer acquire(VulkanDevice gpu, int bytes, int usage) {
@@ -215,11 +236,11 @@ public final class VulkanGeometry {
                 close();
                 // Grow once for small topology changes, with a ceiling on unused memory.
                 int reserve = Math.min(Integer.MAX_VALUE - bytes, Math.min(8 << 20, bytes / 8));
-                arena = new VulkanBuffer(gpu, bytes + reserve, usage, false);
+                arena = new VulkanShared<>(new VulkanBuffer(gpu, bytes + reserve, usage, false), VulkanBuffer::close);
                 device = gpu;
             }
             borrowed = true;
-            return arena;
+            return arena.get();
         }
 
         int savedBytes(VulkanDevice gpu, int bytes, VulkanGeometry layout) {
@@ -255,7 +276,7 @@ public final class VulkanGeometry {
                 if (!changed.get(i) && present && layout.sameVertices(resident, i)) {
                     saved += v.count * STRIDE * Float.BYTES;
                 } else if (uploads != null && v.count != 0) {
-                    uploads.copyTo(arena, v.target * STRIDE * Float.BYTES, v.count * STRIDE,
+                    uploads.copyTo(arena.get(), v.target * STRIDE * Float.BYTES, v.count * STRIDE,
                           (dst, start, n) -> dst.asFloatBuffer().put(vertices, v.first * STRIDE + start, n));
                 }
                 Span t = entry.indices;
@@ -263,7 +284,7 @@ public final class VulkanGeometry {
                 if (present && layout.sameIndices(resident, i)) {
                     saved += t.count * Integer.BYTES;
                 } else if (uploads != null && t.count != 0) {
-                    uploads.copyTo(arena, target * Integer.BYTES, t.count,
+                    uploads.copyTo(arena.get(), target * Integer.BYTES, t.count,
                           (dst, start, n) -> dst.asIntBuffer().put(indices, t.first + start, n));
                 }
             }
@@ -271,6 +292,7 @@ public final class VulkanGeometry {
         }
 
         void verticesChanged(int first, int count) {
+            if (arena.shared()) { throw new IllegalStateException("Cannot deform shared vertices"); }
             // Flags deform in place. Do not mistake the original upload for the current vertex contents.
             for (int i = resident.sections.size() - 1; i >= 0; i--) {
                 var span = resident.sections.get(i).vertices;

@@ -30,6 +30,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     private static final int MIN_GAP_WORDS = 4096 / Float.BYTES;
 
     private final VulkanBuffer arena;
+    private final VulkanBuffer meshData;
     private final VulkanGeometry.Cache retained;
     private final VulkanInstancePass visibility;
     private final VulkanWireframe wire;
@@ -42,7 +43,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     private ByteBuffer scratch;
     private FloatBuffer updates;
 
-    private record Layout(int indices, int source, int runs, int groups, int spheres, int commands, int edges,
+    private record Layout(int indices, int meshBytes, int source, int runs, int groups, int spheres, int commands, int edges,
           int visible, int size) { }
 
     private static Layout layout(VulkanDevice gpu, float[] vertices, int[] indices, float[] instances, int[] jobs,
@@ -51,7 +52,9 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         if (wire != null) { wire.checkBounds(vertexCount, commands.length / InstancePass.COMMAND_WORDS); }
         int align = Math.max(16, Math.toIntExact(gpu.storageAlignment()));
         int indexOffset = Math.multiplyExact(vertexCount, VERTEX_BYTES);
-        int source = after(indexOffset, geometry == null ? indices.length : geometry.indices(), align);
+        int meshBytes = after(indexOffset, geometry == null ? indices.length : geometry.indices(), align);
+        // A retained mesh has no instance or command data. Transient batches keep a single allocation.
+        int source = geometry == null ? meshBytes : 0;
         int runs = after(source, instances.length, align);
         int groups = after(runs, jobs.length, align);
         int spheres = after(groups, parts.length, align);
@@ -59,7 +62,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         int edges = after(commandOffset, commands.length, align);
         int visibleOffset = wire == null ? edges : after(edges, wire.draws() * InstancePass.COMMAND_WORDS, align);
         int size = after(visibleOffset, instances.length, align);
-        return new Layout(indexOffset, source, runs, groups, spheres, commandOffset, edges, visibleOffset, size);
+        return new Layout(indexOffset, meshBytes, source, runs, groups, spheres, commandOffset, edges, visibleOffset, size);
     }
 
     /**
@@ -131,7 +134,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
           int[] parts, float[] bounds, int[] commands, VulkanWireframe wire, VulkanGeometry geometry,
           VulkanGeometry.Cache retained) {
         var layout = layout(gpu, vertices, indices, instances, jobs, parts, bounds, commands, wire, geometry);
-        int saved = retained == null ? 0 : retained.savedBytes(gpu, layout.size, geometry);
+        int saved = retained == null ? 0 : retained.savedBytes(gpu, layout.meshBytes, geometry);
         // Buffer copies skip the padding between independently aligned destinations.
         int placements = ordered(jobs, parts, commands.length / InstancePass.COMMAND_WORDS,
               instances.length / InstancePass.INSTANCE_FLOATS) ? initialWords(jobs, null) : instances.length;
@@ -177,16 +180,16 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         layout = layout(gpu, vertices, indices, instances, jobs, parts, bounds, commands, wire, geometry);
         // Empty static scenes can still draw independent dynamic batches and a background.
         if (count == 0) {
-            if (layout.size != 0) { throw new IllegalArgumentException("Unused geometry in empty batch"); }
+            if (layout.size != 0 || layout.meshBytes != 0) { throw new IllegalArgumentException("Unused geometry in empty batch"); }
             writableRuns = singles = 0;
-            arena = null;
+            arena = meshData = null;
             return;
         }
         int usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT
               | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
-        arena = retained == null ? new VulkanBuffer(gpu, layout.size, usage, false)
-              : retained.acquire(gpu, layout.size, usage);
+        arena = new VulkanBuffer(gpu, layout.size, usage, false);
         try {
+            meshData = retained == null ? arena : retained.acquire(gpu, layout.meshBytes, usage);
             int[] indirect = Arrays.copyOf(commands, (layout.visible - layout.commands) / 4);
             writableRuns = ordered(jobs, parts, count, firstInstances[count]) ? jobs.length / InstancePass.JOB_WORDS : 0;
             for (int i = count - 1; i >= 0; i--) {
@@ -211,7 +214,8 @@ public final class VulkanIndexedBatch implements AutoCloseable {
             if (wire != null && wire.draws() > 0) {
                 wireDescriptor = bindings(layout.edges, wire.draws(), instances.length, jobs.length, bounds.length);
                 for (int i = 0; i < pages.length; i++) {
-                    pages[i] = visibility.vertices(slice(wire.base(i) * VERTEX_BYTES, wire.vertices(i) * VERTEX_FLOATS));
+                    pages[i] = visibility.vertices(new Slice(meshData.handle(), (long) wire.base(i) * VERTEX_BYTES,
+                          (long) wire.vertices(i) * VERTEX_BYTES));
                 }
             }
             if (retained == null) {
@@ -290,17 +294,17 @@ public final class VulkanIndexedBatch implements AutoCloseable {
             stages |= VK_PIPELINE_STAGE_VERTEX_SHADER_BIT;
             reads |= VK_ACCESS_SHADER_READ_BIT;
         }
-        updateBarrier(cmd, start, bytes, VK_PIPELINE_STAGE_TRANSFER_BIT | stages, VK_ACCESS_TRANSFER_WRITE_BIT | reads,
+        updateBarrier(cmd, meshData, start, bytes, VK_PIPELINE_STAGE_TRANSFER_BIT | stages, VK_ACCESS_TRANSFER_WRITE_BIT | reads,
               VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
-        updateFloats(cmd, start, vertices, vertices.length);
-        updateBarrier(cmd, start, bytes, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, stages, reads);
+        updateFloats(cmd, meshData, start, vertices, vertices.length);
+        updateBarrier(cmd, meshData, start, bytes, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, stages, reads);
     }
 
     /** Order writes after initial uploads, culling and any direct draws of the unculled source stream. */
     public void beginUpdates(VkCommandBuffer cmd) {
         if (count == 0) { return; }
         reserveUpdates(Math.max(layout.runs - layout.source, layout.commands - layout.spheres));
-        updateBarrier(cmd, layout.source, layout.commands - layout.source,
+        updateBarrier(cmd, arena, layout.source, layout.commands - layout.source,
               VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
               VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT,
               VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
@@ -326,7 +330,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
             throw new IllegalArgumentException("Incomplete instance update for draw " + draw);
         }
         long start = layout.source + (long) (first + offset) * InstancePass.INSTANCE_FLOATS * Float.BYTES;
-        updateFloats(cmd, start, records, floats);
+        updateFloats(cmd, arena, start, records, floats);
         // The fixed source, destination and mask remain intact, including when clearing a run.
         long countOffset = layout.runs + ((long) draw * InstancePass.JOB_WORDS + 2) * Integer.BYTES;
         vkCmdUpdateBuffer(cmd, arena.handle(), countOffset, scratch.clear().putInt(instances).flip());
@@ -338,14 +342,14 @@ public final class VulkanIndexedBatch implements AutoCloseable {
             throw new IllegalArgumentException("Expected complete culling vectors");
         }
         Objects.checkFromIndexSize(firstVector, values.length / 4, boundVectors);
-        updateFloats(cmd, layout.spheres + (long) firstVector * 4 * Float.BYTES, values, values.length);
+        updateFloats(cmd, arena, layout.spheres + (long) firstVector * 4 * Float.BYTES, values, values.length);
     }
 
-    private void updateFloats(VkCommandBuffer cmd, long start, float[] values, int floats) {
+    private void updateFloats(VkCommandBuffer cmd, VulkanBuffer buffer, long start, float[] values, int floats) {
         for (int at = 0; at < floats; ) {
             int n = Math.min(floats - at, updates.capacity());
             updates.clear().put(values, at, n).flip();
-            vkCmdUpdateBuffer(cmd, arena.handle(), start + (long) at * Float.BYTES, updates);
+            vkCmdUpdateBuffer(cmd, buffer.handle(), start + (long) at * Float.BYTES, updates);
             at += n;
         }
     }
@@ -353,19 +357,19 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     /** Publish the input stream to the next cull and to draws using the source instance directly. */
     public void endUpdates(VkCommandBuffer cmd) {
         if (count == 0) { return; }
-        updateBarrier(cmd, layout.source, layout.commands - layout.source,
+        updateBarrier(cmd, arena, layout.source, layout.commands - layout.source,
               VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
               VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_INPUT_BIT,
               VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT);
     }
 
-    private void updateBarrier(VkCommandBuffer cmd, int offset, int bytes, int from, int sourceAccess,
+    private static void updateBarrier(VkCommandBuffer cmd, VulkanBuffer buffer, int offset, int bytes, int from, int sourceAccess,
           int to, int destinationAccess) {
         try (var stack = MemoryStack.stackPush()) {
             var barrier = VkBufferMemoryBarrier.calloc(1, stack).sType$Default()
                   .srcAccessMask(sourceAccess).dstAccessMask(destinationAccess)
                   .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-                  .buffer(arena.handle()).offset(offset).size(bytes);
+                  .buffer(buffer.handle()).offset(offset).size(bytes);
             vkCmdPipelineBarrier(cmd, from, to, 0, null, barrier, null);
         }
     }
@@ -441,14 +445,14 @@ public final class VulkanIndexedBatch implements AutoCloseable {
             int stop = Math.min(end, wire.end(i));
             if (start >= stop) { continue; }
             mesh.bind(cmd, width, height, camera, pages[i]);
-            calls += mesh.draw(cmd, arena.handle(), 0, layout.indices, layout.visible, layout.edges, start, stop, offsets);
+            calls += mesh.draw(cmd, arena.handle(), meshData.handle(), layout.indices, layout.visible, layout.edges, start, stop, offsets);
         }
         return calls;
     }
 
     /** Bind this batch once for a series of overlay draws. Finish with {@link VulkanTarget#end}. */
     public void beginOverlay(VkCommandBuffer cmd, VulkanTarget target, VulkanMeshPass mesh) {
-        mesh.beginOverlay(cmd, target, arena.handle(), layout.indices);
+        mesh.beginOverlay(cmd, target, meshData.handle(), layout.indices);
     }
 
     /** Draw a retained range of the bound overlay batch with its own push constants. */
@@ -469,9 +473,9 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         Objects.checkIndex(baseVertex, layout.indices / VERTEX_BYTES);
         if (indexCount == 0) { return; }
         long source = layout.source + (long) firstInstance * InstancePass.INSTANCE_FLOATS * Float.BYTES;
-        long buffer = arena.handle();
+        long buffer = meshData.handle();
         try (var stack = MemoryStack.stackPush()) {
-            vkCmdBindVertexBuffers(cmd, 0, stack.longs(buffer, buffer), stack.longs(0, source));
+            vkCmdBindVertexBuffers(cmd, 0, stack.longs(buffer, arena.handle()), stack.longs(0, source));
             vkCmdBindIndexBuffer(cmd, buffer, layout.indices, VK_INDEX_TYPE_UINT32);
             vkCmdDrawIndexed(cmd, indexCount, 1, firstIndex, baseVertex, 0);
         }
@@ -498,7 +502,8 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         if (mesh.wireframe()) { throw new IllegalArgumentException("Expected indexed pass"); }
         Objects.checkFromIndexSize(first, length, count);
         if (length == 0) { return 0; }
-        return mesh.draw(cmd, arena.handle(), 0, layout.indices, layout.visible, layout.commands, first, first + length, offsets);
+        return mesh.draw(cmd, arena.handle(), meshData.handle(), layout.indices, layout.visible, layout.commands, first,
+              first + length, offsets);
     }
 
     @Override
@@ -522,7 +527,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
             scratch = null;
             updates = null;
         }
-        if (retained != null && arena != null) { retained.release(); }
-        else if (arena != null) { arena.close(); }
+        if (retained != null && meshData != null) { retained.release(); }
+        if (arena != null) { arena.close(); }
     }
 }

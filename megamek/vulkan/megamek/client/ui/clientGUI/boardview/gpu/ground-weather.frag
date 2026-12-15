@@ -72,7 +72,7 @@ void main() {
     }
     if (lens.w > 0.0) {
         // Approximate the display-space vignette in linear light within the same blend.
-        float gain = pow(1.0 - .045 * dot(edge, edge), 2.2);
+        float gain = pow(vignetteGain(edge, lens.w), 2.2);
         color = vec4(color.rgb * gain, 1.0 - (1.0 - color.a) * gain);
     }
     if (color.a <= 0.0) discard;

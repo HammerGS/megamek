@@ -1,6 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 // COLOR_SPACE
 // TONE_CURVE
+#ifndef VK_BOARD
 // BACKDROP_COLOR
 uniform float u_exposure;
 uniform float u_lightning;
@@ -51,6 +52,7 @@ vec3 gradeScene(vec3 linear, float coverage) {
     linear = mix(linear, mix(vec3(luminance), graded, u_saturation), coverage);
     return nightVision(linear, u_nightVision * coverage);
 }
+#endif
 
 vec3 displayScene(vec3 linear) {
     // Apply to the complete image, including sky, weather and emissive heat, after the scenario's night grade.
