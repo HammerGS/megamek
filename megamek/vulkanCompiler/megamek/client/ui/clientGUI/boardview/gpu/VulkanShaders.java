@@ -168,6 +168,7 @@ public final class VulkanShaders {
             }
             if (vulkan && (file.equals("mesh.vert") || file.equals("impostor.vert"))) {
                 prefix += read("tree-crown.glsl") + "\n";
+                if (!shadow && file.equals("mesh.vert")) { prefix += read("board-parameters.glsl") + "\n"; }
             }
             return prefix + source.replace("INSTANCE_PLACE", placement());
         }

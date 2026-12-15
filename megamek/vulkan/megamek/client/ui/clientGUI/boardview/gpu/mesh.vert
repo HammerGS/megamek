@@ -40,6 +40,36 @@ layout(location=10) flat out vec2 stoneTurn;
 #define CROWN_WIND
 layout(location=13) in vec4 crownWavesData;
 #endif
+#if defined(VK_BOARD) && !defined(SHADOW_PASS) && !defined(CAMERA_DEPTH) && !defined(WATER_PASS)
+layout(location=11) out vec3 v_incident;
+// Same buffer as GroundChanges. Bypass its dynamic damage header and address the static part in vec4s.
+layout(std430, binding=14) readonly buffer SurfaceValues {
+    vec4 damageHeader[6];
+    ivec4 lightData[];
+};
+
+// Sample the installed lights once at each vertex. Only a source's finite support enters the cell list.
+vec3 localIrradiance(vec3 p, vec3 n) {
+    ivec2 cell = ivec2(p.xy * vec2(u_lightGrid.z, -u_lightGrid.z) + 1.0);
+    if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, ivec2(u_lightGrid.xy)))) { return vec3(0.0); }
+    int directory = 4 * int(u_lightGrid.w) + cell.y * int(u_lightGrid.x) + cell.x;
+    int first = lightData[directory >> 2][directory & 3];
+    int last = lightData[(directory + 1) >> 2][(directory + 1) & 3];
+    vec4 energy = vec4(0.0);
+    for (int i = first; i < last; i++) {
+        int record = lightData[i >> 2][i & 3];
+        vec4 source = intBitsToFloat(lightData[record & 0xffffff]);
+        int colour = int(u_lightGrid.w) - int(uint(record) >> 24);
+        vec3 ray = (source.xyz - p) * source.w;
+        float d2 = dot(ray, ray);
+        float reach = max(0.0, 1.0 - .25 * d2);
+        float facing = max(0.0, .15 + .85 * dot(n, ray) * inversesqrt(d2 + .10));
+        energy += intBitsToFloat(lightData[colour]) * (facing * reach * reach / (.75 + 4.5 * d2));
+    }
+    // Preserve hue as several adjacent caps illuminate the same stems.
+    return energy.rgb / (1.0 + .65 * energy.w);
+}
+#endif
 INSTANCE_PLACE
 invariant gl_Position;
 void main() {
@@ -132,6 +162,9 @@ void main() {
     direction = placeTurn(turn, normal / placeScale(place, turn));
 #ifdef CROWN_WIND
     direction.z -= dot(direction.xy, shear);
+#endif
+#if defined(VK_BOARD) && !defined(WATER_PASS)
+    v_incident = u_lightGrid.w > 0.0 ? localIrradiance(world, normalize(direction)) : vec3(0.0);
 #endif
     objectID = uint(recordData.y);
 #ifdef VK_BOARD

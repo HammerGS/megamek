@@ -11,6 +11,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.BoardArtwork;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
@@ -108,6 +110,7 @@ record VulkanVentCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffer
         board.atmosphere(weather(0, 270));
         var night = frame(16);
         checkPicks(night);
+        checkSpill(night);
         VulkanBoardPreview.save(night, path.resolve("vents-night.png"), WIDTH, HEIGHT);
         reference.put(0, night, 0, 3 * BYTES);
         checkSpores(reference, frame(17));
@@ -127,6 +130,25 @@ record VulkanVentCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffer
               || (pit.get(centre) | pit.get(centre + 1) | pit.get(centre + 2)) != 0) {
             throw new AssertionError("Ultra-sublevel must absorb light and preserve its depth and ID");
         }
+    }
+
+    /** Require light reaching the flat floor. Neither the emissive cups nor their airborne spores count. */
+    private void checkSpill(ByteBuffer pixels) {
+        var inverse = new Matrix4();
+        VulkanCamera.pixelToWorld(inverse, view.board().projection(), WIDTH, HEIGHT);
+        var point = new Vector3();
+        int id = VulkanScene.id(view.board().scene(), FUNGUS);
+        int warm = 0;
+        for (int i = 0; i < WIDTH * HEIGHT; i++) {
+            int offset = i * Integer.BYTES;
+            if (pixels.getInt(BYTES + offset) != id) { continue; }
+            float depth = pixels.getFloat(2 * BYTES + offset);
+            point.set(i % WIDTH + .5f, i / WIDTH + .5f, depth).prj(inverse);
+            if (Math.abs(point.z) > .1f) { continue; }
+            int r = pixels.get(offset) & 255, g = pixels.get(offset + 1) & 255, b = pixels.get(offset + 2) & 255;
+            if (r > 75 && r > g + 20 && r > b + 15) { warm++; }
+        }
+        if (warm < 500) { throw new AssertionError("Colony lost its light on the floor, warm pixels " + warm); }
     }
 
     private static void checkSpores(ByteBuffer a, ByteBuffer b) {

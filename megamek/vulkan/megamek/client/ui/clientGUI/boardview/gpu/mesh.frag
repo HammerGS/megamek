@@ -241,8 +241,12 @@ vec4 surfaceDamage(vec3 normal, vec3 wx, vec3 wy) {
     }
 }
 
+#if defined(VK_BOARD) && !defined(IMPOSTOR_PASS)
+layout(location=11) in vec3 v_incident;
+#endif
 // Retention and the share that can take liquid water. Snow contributes neither.
 vec2 rainResponse(int index) {
+    if (index >= 12) { return vec2(0.0); }
     float rate = u_retention[index / 4][index % 4];
     return vec2(max(rate, 0.0), step(0.0, rate));
 }
@@ -458,8 +462,10 @@ void settleGround(ivec4 ids, int count, float fungus, vec3 face, vec2 wx, vec2 w
     // The wall already uses these roles in prepareCliff. Continue the same colony,
     // foot and lip fields onto the plateau instead of ending at its last triangle.
     if (hasFungus && fungus > 0.0 && bankProfile.y == 0.0 && face.z > .48) {
+        // A deep floor beyond both the 3 m lip and the toe cannot reach the .20 blend threshold.
+        if (world.z <= -.85 * u_levelHeight && bankProfile.x >= 3.0 && bankProfile.z >= 3.1) { return; }
         float variation, foot, rim, sod, plates;
-        vec4 roles = cliffRoles(FUNGUS_FAMILY, world / u_metre, face.z, bankProfile.z, bankProfile.x, 1.0,
+        vec4 roles = cliffRoles(FUNGUS_FAMILY, true, world / u_metre, face.z, bankProfile.z, bankProfile.x, 1.0,
               groundFields, 0.0, 0.0, false, 0.0, world.z, variation, foot, rim, sod, plates);
         // The felt hides the exposed stone in hollows. A raised rim can still support spores.
         float abraded = roles.w * smoothstep(-.85, -.10, world.z / u_levelHeight);
@@ -992,7 +998,7 @@ void main() {
             float foot = exp(-bankProfile.z / (1.5 + 6.0 * fields.x));
             grassSurface(p, grad, turf, slopeNormal, fields, foot, base, orm, N);
         }
-        naturalGround(p, fields, slopeNormal, N, families, mixed ? 4 : 1, base, orm);
+        naturalGround(p, fields, slopeNormal, N, families, mixed ? 4 : 1, fungus, base, orm);
         if (earth > 0.0 || sandstone > 0.0 || apron >= 0) {
             bankDeposits(p, fields, sandstone, earth, apron, slopeNormal, side, wx.xy, wy.xy, base, orm, N);
         }
@@ -1317,6 +1323,7 @@ void main() {
 #endif
     vec3 linear = boardSurface(base.rgb, N, face, V, rough, metal, orm.r, film) + emission;
 #ifdef VK_BOARD
+    if (u_lightGrid.w > 0.0) { linear += v_incident * base.rgb * (1.0 - clamp(metal, 0.0, 1.0)); }
     if (!topOnly && projected && texCoord.y > 1.5) {
         float light = smoothstep(0.0, .9, texCoord.y - 2.0);
         linear *= light * light;

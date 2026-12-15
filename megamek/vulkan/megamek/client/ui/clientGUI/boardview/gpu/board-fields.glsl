@@ -169,7 +169,8 @@ void prepareCliff(ivec4 ids, vec3 n, vec4 raw) {
         }
 #endif
         float variation, foot, rim, sod, plates;
-        vec4 roles = cliffRoles(float(id), p, clamp(n.z, 0.0, 1.0), bankProfile.z, bankProfile.x, rock,
+        vec4 roles = cliffRoles(float(id), hasFungus && id == int(FUNGUS_FAMILY), p,
+              clamp(n.z, 0.0, 1.0), bankProfile.z, bankProfile.x, rock,
               groundFields, 0.0, 0.0, true, 0.0, world.z, variation, foot, rim, sod, plates);
         // Sandstone on the lip and the plateau shares one continuous deposit. Keep the rock
         // projection on the vertical wall, and expose the same dry earth beneath both edges.
@@ -226,13 +227,13 @@ void grassSurface(vec3 worldMetres, mat2 grad, vec4 turf, vec3 face, vec3 fields
 }
 
 // Compute relief wear once. Mix the pigment response of the families that survived the height blend.
-void naturalGround(vec3 p, vec3 fields, vec3 face, vec3 normal, ivec4 family, int count,
+void naturalGround(vec3 p, vec3 fields, vec3 face, vec3 normal, ivec4 family, int count, float fungus,
       inout vec4 base, inout vec3 orm) {
     float amount = bankProfile.y > 0.0 ? smoothstep(.75, .97, face.z) : 1.0;
     if (bankProfile.y < 0.0) { amount *= 1.0 - smoothstep(0.0, 1.0, -bankProfile.x); }
     if (amount <= 0.0) { return; }
     vec4 wear = terrainWear(fields, base.a, orm.r, face, normal);
-    // Group the two common families by their surviving shares, even when the first layer has no coverage.
+    // Group common families by their surviving shares, even when the first layer has no coverage.
     // Only the remaining covers need the loop. Turf already received its color patches in grassSurface.
     vec3 snow = vec3(0.0), tone = vec3(0.0);
     vec4 grass = vec4(equal(family, ivec4(0))) * coverShares;
@@ -245,6 +246,12 @@ void naturalGround(vec3 p, vec3 fields, vec3 face, vec3 normal, ivec4 family, in
         const bvec4 arid = bvec4(false, true, false, false);
         tone = desert * (groundToneOf(arid, vec3(1.0), p, fields.x, fields.y, fields.z, 0.0, 0.0) - 1.0);
         other -= dry;
+    }
+    if (hasFungus) {
+        // The same colony share also controls the raised crust and emissive veins.
+        pigment += fungus * fungalWeathering(wear);
+        tone += fungus * (groundToneOf(bvec4(false), vec3(1.0), p, fields.x, fields.y, fields.z, 0.0, 0.0) - 1.0);
+        other *= vec4(notEqual(family, ivec4(int(FUNGUS_FAMILY))));
     }
     if (any(greaterThan(other, vec4(0.0)))) {
         for (int i = 0; i < count; i++) {

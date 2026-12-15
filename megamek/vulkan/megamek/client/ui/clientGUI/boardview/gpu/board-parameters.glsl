@@ -3,7 +3,8 @@
 layout(std140, binding=5) uniform Board {
     vec4 u_magmaFieldMap;
     vec4 u_magmaParams; // Molten repeat scale and emission, then crust repeat scale and array index.
-    vec4 u_retention[4];
+    vec4 u_retention[3];
+    vec4 u_lightGrid; // cell counts XY, cells per world unit, vector offset into u_surfaceData
     vec4 u_terrain[64];
     vec4 u_boardScale;
     vec4 u_waterExposureMap;

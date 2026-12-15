@@ -7,6 +7,8 @@ float rootMat(float belowRim, float lipDepth, float fray) {
     return 1.0 - smoothstep(edge + .4 * depth, edge + depth, belowRim);
 }
 
+const float FUNGAL_DEBRIS = .3;
+
 // Each family's cliff roles as data, from the role formulas of naturalMaterialFor.
 // ramp: the ledge-cover smoothstep (low, high), its jitter, and how much a foot deposit raises it.
 // trim: how much rim scour, thin cover (times a rock crest when z is 1) and an arid crest shoulder remove from the cover.
@@ -27,20 +29,23 @@ void cliffFamily(float familyId, out vec4 ramp, out vec4 trim, out vec3 kind) {
           || isFamily(familyId, VOLCANO_FAMILY)) {
         ramp = vec4(.38, .96, .22, 0.0); trim = vec4(.9, .92, 0.0, .85); kind = vec3(3.0, .55, 0.0);
     } else if (isFamily(familyId, FUNGUS_FAMILY)) {
-        ramp = vec4(.76, .97, 0.0, 0.0); trim = vec4(0.0, .9, 0.0, 0.0); kind = vec3(2.0, .3, 0.0);
+        ramp = vec4(.76, .97, 0.0, 0.0); trim = vec4(0.0, .9, 0.0, 0.0); kind = vec3(2.0, FUNGAL_DEBRIS, 0.0);
     }
+}
+
+vec4 cliffCoating(float cover, float mantle, float deposit) {
+    vec4 roles = vec4(cover, clamp(mantle, 0.0, 1.0 - cover), deposit, 0.0);
+    roles.xy *= 1.0 - deposit;
+    roles.w = max(0.0, 1.0 - roles.x - roles.y - roles.z);
+    return roles;
 }
 
 // World distances are metres. The four weights select ground, mantle, foot debris and exposed wall.
 // Resolve the landform independently of the renderer's texture packing and projection.
-vec4 cliffRoles(float familyId, vec3 world, float up, float aboveFoot, float belowRim, float rock, vec3 fields,
+vec4 cliffRoles(float familyId, bool fungus, vec3 world, float up, float aboveFoot, float belowRim, float rock, vec3 fields,
       float sediment, float beach, bool sides, float floorMix, float altitude,
       out float variation, out float foot, out float rim, out float sod, out float capPlates) {
     float broad = fields.x, fine = fields.y, region = fields.z;
-    vec4 ramp, trim;
-    vec3 kind;
-    cliffFamily(familyId, ramp, trim, kind);
-    bool fungus = isFamily(familyId, FUNGUS_FAMILY);
     float pockets = textureLod(u_surfaceNoise, rainNoiseAt((world.xy + world.z * vec2(.43, .27)) / 92.0 + .57), 0.0).g;
     variation = broad * .4 + fine * .25 + pockets * .35;
     foot = exp(-max(aboveFoot, 0.0) / (1.5 + 6.0 * variation));
@@ -64,6 +69,28 @@ vec4 cliffRoles(float familyId, vec3 world, float up, float aboveFoot, float bel
     }
     float thin = smoothstep(.50, .72, region * .6 + broad * .3 + fine * .1) * smoothstep(.82, .97, up)
           * (1.0 - deposit) * (1.0 - .75 * foot);
+    // Organic weathering opens a meadow's level cover onto its soil and thins fungal crust.
+    float aged = smoothstep(.45, .68, broad * .5 + region * .35 + fine * .15) * smoothstep(.88, .98, up)
+          * (1.0 - sediment);
+    if (fungus) {
+        // Mauve lowlands; cyan crust colonies above level zero and along raised rims.
+        float levelMetres = u_levelHeight / u_metre;
+        float rise = smoothstep(.25, .9, (aboveFoot + belowRim) / levelMetres);
+        float raised = smoothstep(.15, 1.3, altitude / u_levelHeight);
+        float lip = 1.0 - smoothstep(.1, 1.4 + 1.6 * pockets, belowRim);
+        float growth = max(raised, lip * rise);
+        float colonies = smoothstep(.28, .69, region * .5 + broad * .3 + pockets * .2);
+        deposit = max(deposit * FUNGAL_DEBRIS, smoothstep(.48, .88, up) * mix(.10 * colonies, .28 + .70 * colonies, growth)
+              * (1.0 - aged * .55));
+        float cover = smoothstep(.76, .97, up) * (1.0 - .90 * thin * (1.0 - growth));
+        float mantle = (1.0 - cover) * (1.0 - exposure) * (1.0 - smoothstep(.90, .99, up));
+        sod = 0.0;
+        capPlates = 0.0;
+        return cliffCoating(cover, mantle, deposit);
+    }
+    vec4 ramp, trim;
+    vec3 kind;
+    cliffFamily(familyId, ramp, trim, kind);
     float cover = smoothstep(ramp.x, ramp.y, coverUp + (variation - .5) * ramp.z + deposit * ramp.w);
     cover *= 1.0 - max(trim.x * scour, max(trim.y * thin * mix(1.0, rim * exposure, trim.z), trim.w * shoulder));
     if (isFamily(familyId, 5.0) && sides) {
@@ -91,9 +118,6 @@ vec4 cliffRoles(float familyId, vec3 world, float up, float aboveFoot, float bel
         cover *= 1.0 - beach;
         deposit *= mix(.25, 1.0, rock);
     }
-    // Organic weathering opens a meadow's level cover onto its soil and thins fungal crust.
-    float aged = smoothstep(.45, .68, broad * .5 + region * .35 + fine * .15) * smoothstep(.88, .98, up)
-          * (1.0 - sediment);
     float worn = kind.z > 0.0 ? cover * aged * .48 : 0.0;
     cover -= worn;
     float mantle = 0.0;
@@ -106,30 +130,15 @@ vec4 cliffRoles(float familyId, vec3 world, float up, float aboveFoot, float bel
     }
     mantle = max(mantle, worn);
     deposit *= kind.y;
-    if (fungus) {
-        // Mauve lowlands; cyan crust colonies above level zero and along raised rims.
-        float levelMetres = u_levelHeight / u_metre;
-        float rise = smoothstep(.25, .9, (aboveFoot + belowRim) / levelMetres);
-        float raised = smoothstep(.15, 1.3, altitude / u_levelHeight);
-        float lip = 1.0 - smoothstep(.1, 1.4 + 1.6 * pockets, belowRim);
-        float growth = max(raised, lip * rise);
-        float colonies = smoothstep(.28, .69, region * .5 + broad * .3 + pockets * .2);
-        deposit = max(deposit, smoothstep(.48, .88, up) * mix(.10 * colonies, .28 + .70 * colonies, growth)
-              * (1.0 - aged * .55));
-        cover = smoothstep(.76, .97, up) * (1.0 - .90 * thin * (1.0 - growth));
-        mantle = (1.0 - cover) * (1.0 - exposure) * (1.0 - smoothstep(.90, .99, up));
-    }
 #ifdef sublevelFloorFlag
     // Sediment half fills a sunken mineral floor: broad bare patches shrink to plates, soil and stones breaking through.
     // Fungal felt grows over its weathering instead.
-    float settled = fungus ? 0.0 : floorMix * smoothstep(.82, .97, up);
+    float settled = floorMix * smoothstep(.82, .97, up);
     cover = mix(cover, 1.0, .5 * settled);
     deposit *= 1.0 - .5 * settled;
 #endif
     capPlates = step(2.5, kind.x);
-    vec4 roles = vec4(cover, clamp(mantle, 0.0, 1.0 - cover), deposit, 0.0);
-    roles.xy *= 1.0 - deposit;
-    roles.w = max(0.0, 1.0 - roles.x - roles.y - roles.z);
+    vec4 roles = cliffCoating(cover, mantle, deposit);
     // Concrete carried onto another surface is loose aggregate, never a second paved slab.
     if (isFamily(familyId, 4.0)) roles = vec4(0.0, 0.0, 1.0, 0.0);
     return roles;

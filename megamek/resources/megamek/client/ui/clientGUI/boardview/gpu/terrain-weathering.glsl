@@ -66,6 +66,11 @@ vec3 grassWeathering(vec4 wear) {
     return vec3(.24, .11, .025) * mix(wear.z, wear.w, .70) - vec3(.12, .24, .18) * mix(wear.x, wear.y, .25);
 }
 
+vec3 fungalWeathering(vec4 wear) {
+    // Mottled ageing tissue and pale raised skin.
+    return vec3(.18, .13, .17) * mix(wear.z, wear.w, .65) - vec3(.15, .24, .17) * mix(wear.x, wear.y, .15);
+}
+
 vec3 desertWeathering(vec4 wear) {
     // Soft sandstone varnish in recesses and abraded plate edges.
     return vec3(.085, .08, .07) * wear.z - vec3(.20) * wear.x;
@@ -96,8 +101,8 @@ vec3 materialWeathering(float familyId, vec4 wear, vec3 fields, float cavity) {
         recess = vec3(.16, .12, .075); crest = vec3(.025, .03, .035); grain = vec2(.30, .65);
     } else if (abs(familyId - LUNAR_FAMILY) < .5) { // Lunar: neutral dust pockets and pitted mineral rims.
         recess = vec3(.15); crest = vec3(.10); grain = vec2(.15, .20);
-    } else if (abs(familyId - FUNGUS_FAMILY) < .5) { // Fungus: mottled ageing tissue and pale raised skin.
-        recess = vec3(.15, .24, .17); crest = vec3(.18, .13, .17); grain = vec2(.15, .65);
+    } else if (abs(familyId - FUNGUS_FAMILY) < .5) {
+        return fungalWeathering(wear);
     } else if (abs(familyId - DESERT_FAMILY) < .5) {
         return desertWeathering(wear);
     } else if (abs(familyId - MARS_FAMILY) < .5) { // Mars: rusty dust hollows and lighter mineral ridges.

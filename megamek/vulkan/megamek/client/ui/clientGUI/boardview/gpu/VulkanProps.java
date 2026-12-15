@@ -50,6 +50,7 @@ final class VulkanProps {
         void flag(Coords at, BoardDecoration object, Matrix4 pose, Map<Coords, BoardTacticalGeometry.Surface> terrain);
         void beginStructure(BoardScene.Feature feature);
         void endStructure(Coords owner);
+        default void light(Coords at, String asset, BoundingBox placed) { }
         void tree(Coords owner, String species, VulkanModel[] levels, Matrix4 transform, BoundingBox bounds);
     }
 
@@ -144,12 +145,14 @@ final class VulkanProps {
             float height = vents.computeIfAbsent(asset, ignored -> vent(model));
             var emitter = GpuGeysers.emitter(asset, pose, height);
             if (emitter != null) { geysers.add(emitter); }
-        } else if (BoardFungus.asset(asset) && BoardFungus.COVER.contains(asset)) {
+        } else if (BoardFungus.asset(asset)) {
             var bounds = BoardModelBounds.bounds(asset);
             if (bounds != null) {
                 placed.min.set(bounds[0], bounds[1], bounds[2]);
                 placed.max.set(bounds[3], bounds[4], bounds[5]);
-                fungus(at, asset, pose, VulkanModel.transformBounds(placed.set(placed.min, placed.max), pose));
+                VulkanModel.transformBounds(placed.set(placed.min, placed.max), pose);
+                sink.light(at, asset, placed);
+                if (BoardFungus.COVER.contains(asset)) { fungus(at, asset, pose, placed); }
             }
         }
     }

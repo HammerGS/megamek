@@ -197,6 +197,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final List<Group> panes = new ArrayList<>();
     private final Map<String, VulkanModel[]> treeModels = new LinkedHashMap<>();
     private final VulkanTrees trees = new VulkanTrees();
+    private VulkanLocalLights lights;
     private VulkanFlags flags;
     private final Map<Coords, BoardBridge.Shape> bridges = new HashMap<>();
     private final List<VulkanBuildingPick> buildings = new ArrayList<>();
@@ -1337,10 +1338,19 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     @Override
+    public void light(Coords at, String asset, BoundingBox placed) {
+        var source = GpuFungus.light(scene.height(), at, asset, placed);
+        if (source == null) { return; }
+        if (lights == null) { lights = new VulkanLocalLights(); }
+        lights.add(source);
+    }
+
+    @Override
     public void tree(Coords at, String species, VulkanModel[] levels, Matrix4 transform, BoundingBox placed) {
         if (capture != null) { capture.plants.add(new Plant(at, species, new Matrix4(transform))); }
         // Retain the placed object's near pick proxy, independent of visual wind and camera LOD.
         if (receiver != null) { placedPlants.add(pick(at, transform, levels[0])); }
+        light(at, species, placed);
         treeModels.putIfAbsent(species, levels);
         placement.clear();
         place(placement, at, transform);
@@ -1749,6 +1759,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         appendPaint(textures);
         int paintDraws = draws.size() - firstTranslucent;
         appendGroups(panes, textures);
+        if (lights != null) { lights.pack(scene, textures, terrain.items); }
         int jobsCount = draws.size() + trees.casterCount();
         int[] jobs = new int[jobsCount * InstancePass.JOB_WORDS];
         int[] parts = new int[(draws.size() + trees.casterDraws()) * InstancePass.PART_WORDS];

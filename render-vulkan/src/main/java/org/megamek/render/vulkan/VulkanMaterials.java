@@ -342,8 +342,8 @@ public final class VulkanMaterials implements AutoCloseable {
             for (int i = 0; i < bindings.capacity(); i++) {
                 int stages = VK_SHADER_STAGE_FRAGMENT_BIT;
                 // Water spray also reads the board scale on maps without vegetation.
-                if (i == PARAMS || ocean != null && (i == FIELD || i == ATLAS || i == SHAPE)
-                      || cover != null && (i == NOISE || i == OVERLAY || i == OVERLAY_PARAMS)) {
+                if (i == PARAMS || i == OVERLAY_PARAMS || ocean != null && (i == FIELD || i == ATLAS || i == SHAPE)
+                      || cover != null && (i == NOISE || i == OVERLAY)) {
                     stages |= VK_SHADER_STAGE_VERTEX_BIT;
                 }
                 bindings.get(i).binding(i).descriptorCount(1).descriptorType(type(i)).stageFlags(stages);

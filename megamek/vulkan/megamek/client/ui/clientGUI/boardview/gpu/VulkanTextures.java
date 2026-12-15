@@ -46,6 +46,7 @@ final class VulkanTextures {
     private final Planes standard, trees;
     private final float[] coordinates, relief;
     private FloatArray volumes;
+    private boolean crystals;
     private final int metalLayers;
     private final ByteBuffer metal;
 
@@ -62,20 +63,27 @@ final class VulkanTextures {
     int layer(VulkanModel.Material material) { return Objects.requireNonNull(slots.get(new Maps(material)), material.id()); }
     ByteBuffer albedo() { return standard.color.duplicate(); }
     ByteBuffer finish() { return standard.finish.duplicate(); }
-    /** Relief by texture layer, then optional crystal planes. The sparse damage directory follows both. */
+    /** Relief by texture layer, optional crystal planes and light bins, then the sparse damage directory. */
     float[] surfaceData() { return volumes == null ? relief : volumes.shrink(); }
 
-    boolean crystals() { return volumes != null; }
+    boolean crystals() { return crystals; }
+
+    FloatArray storage(int words) {
+        if (volumes == null) {
+            volumes = new FloatArray(layers() * 4 + words);
+            volumes.setSize(layers() * 4);
+            System.arraycopy(relief, 0, volumes.items, 0, relief.length);
+        } else {
+            volumes.ensureCapacity(words);
+        }
+        return volumes;
+    }
 
     /** Encode the vector offset and facet count in ruby's unused metal factor. A regular metal is in [0,1]. */
     float volume(float[] planes) {
         if (planes.length == 0) { return 0; }
-        if (volumes == null) {
-            volumes = new FloatArray(layers() * 4 + planes.length);
-            volumes.setSize(layers() * 4);
-            System.arraycopy(relief, 0, volumes.items, 0, relief.length);
-        }
-        int offset = volumes.size / 4;
+        crystals = true;
+        int offset = storage(planes.length).size / 4;
         int id = Math.addExact(Math.multiplyExact(offset, BoardCrystalOptics.MAX_FACETS), planes.length / 4 - 1);
         if (id >= 1 << 24) { throw new IllegalStateException("Too many crystal facets"); }
         volumes.addAll(planes);

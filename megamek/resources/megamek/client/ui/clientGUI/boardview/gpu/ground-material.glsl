@@ -1071,7 +1071,7 @@ TerrainMaterial cliffMaterialOf(MaterialProjection p, vec3 world, vec3 face, flo
 #endif
     float up = clamp(face.z, 0.0, 1.0);
     float variation, foot, rim, sod, capPlates;
-    vec4 roles = cliffRoles(familyId, world, up, aboveFoot, belowRim, rock, vec3(broad, fine, region),
+    vec4 roles = cliffRoles(familyId, fungus, world, up, aboveFoot, belowRim, rock, vec3(broad, fine, region),
           sediment, beachFoot, sides, floorMix, v_cloudPosition.z, variation, foot, rim, sod, capPlates);
     // Ordinary river shores expose earth and gravel before reaching water. Reassign the existing mantle/deposit
     // slots, rather than sampling an extra layer; snow and dune sand must not become the submerged bed.
