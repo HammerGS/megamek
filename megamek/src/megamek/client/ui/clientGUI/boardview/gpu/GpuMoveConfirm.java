@@ -198,6 +198,10 @@ final class GpuMoveConfirm implements GpuHud.Component {
             }
             parts.add(text("GpuBoard.hud.move.confirmHeat", signed(move.heat())));
         } else if (!staying) {
+            GpuGroundActions ground = move.traits().ground();
+            if ((ground != null) && (ground.evade() != null) && ground.evade().planned()) {
+                parts.add(text("GpuBoard.hud.move.confirmEvading", signed(ground.evade().bonus())));
+            }
             parts.add(text("GpuBoard.hud.move.confirmStats", signed(move.tmm()), signed(move.heat())));
         }
         chip.stats(String.join(" · ", parts));

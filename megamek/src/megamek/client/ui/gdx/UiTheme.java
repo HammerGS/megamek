@@ -254,6 +254,13 @@ public final class UiTheme implements Disposable {
           // (a vertical landing), vertical_align_center (hovering) and swords (ramming)
           Map.entry("maneuver", 0xEBA1), Map.entry("evade", 0xE3A5), Map.entry("land", 0xE904),
           Map.entry("vertical-land", 0xE258), Map.entry("hover", 0xE259), Map.entry("ram", 0xF889),
+          // The ground actions row and its More: flashlight_on (the searchlight), destruction (a mine), vibration
+          // (a vibrabomb), bolt (an EMP mine), directions_run (fleeing), the edges' arrows (north, east, south, west),
+          // sports_kabaddi (a charge), landscape (climb mode) and eject
+          Map.entry("searchlight", 0xF00B), Map.entry("mine", 0xF585), Map.entry("vibrabomb", 0xE62D),
+          Map.entry("emp", 0xEA0B), Map.entry("flee", 0xE566), Map.entry("north", 0xF1E0),
+          Map.entry("east", 0xF1DF), Map.entry("south", 0xF1E3), Map.entry("west", 0xF1E6),
+          Map.entry("charge", 0xEA34), Map.entry("climb", 0xE564), Map.entry("eject", 0xE8FB),
           // The maneuver picker's cards, by ManeuverType: repeat (a loop), trending_up (Immelmann), trending_down
           // (Split-S), swap_vert (hammerhead), flip (half roll), autorenew (barrel roll), turn_slight_left and
           // turn_slight_right (side-slips) and vertical_align_top (VIFF)

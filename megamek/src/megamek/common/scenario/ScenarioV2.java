@@ -782,6 +782,10 @@ public class ScenarioV2 implements Scenario {
                         }
                         names.add(unit);
                         twGame.addEntity(unit);
+                        // The lobby grants the searchlight quirk when a unit is added; scenario units skip that
+                        if (unit.hasQuirk(OptionsConstants.QUIRK_POS_SEARCHLIGHT)) {
+                            unit.setExternalSearchlight(true);
+                        }
                         if (unit instanceof IBomber bomber) {
                             bomber.applyBombs();
                         }

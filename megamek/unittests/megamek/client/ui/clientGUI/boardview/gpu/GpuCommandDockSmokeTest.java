@@ -259,8 +259,8 @@ class GpuCommandDockSmokeTest {
             Shot plan = movement(atlasRoute(), ATLAS);
             Dock dock = dock(hud, plan);
             show(hud, dock, plan);
-            clickAndShow(hud, dock, plan, "dock-mode-walk", "dock-undo", "dock-waypoint", "dock-main",
-                  "dock-secondary");
+            clickAndShow(hud, dock, plan, "dock-mode-walk", "dock-undo", "dock-waypoint", "dock-main");
+            assertNull(dock.find("dock-secondary"), "a plan off a flee hex has no second button");
             click(hud, button(dock, "dock-more"));
             show(hud, dock, plan);
             click(hud, dock.drawer().findActor("dock-more-dock.turnLeft"));
@@ -269,7 +269,7 @@ class GpuCommandDockSmokeTest {
             verify(moves).turn(-1);
             verify(moves).undo();
             verify(moves).pinDestination();
-            assertEquals(List.of(DONE, SKIP), ran);
+            assertEquals(List.of(DONE), ran);
             // The route walks, so the planner's choice outlines Walk and not Run (plan G2).
             TextButton walk = dock.find("dock-mode-walk");
             TextButton run = dock.find("dock-mode-run");
@@ -283,14 +283,16 @@ class GpuCommandDockSmokeTest {
             assertSame(automatic, run.getStyle());
             assertNotSame(walk.getStyle(), run.getStyle());
 
-            // Without a route Confirm is ghosted and DONE says how to go on instead of committing.
+            // Without anything planned the main button is Hold position: it and DONE hold the unit (MegaMek's Skip).
             ran.clear();
             show(hud, dock, movement(GpuMovePlan.Snapshot.EMPTY, ATLAS));
-            assertTrue(((TextButton) dock.find("dock-main")).isDisabled());
+            assertFalse(button(dock, "dock-main").isDisabled());
+            assertEquals(UiTheme.upper(Messages.getString("GpuBoard.hud.dock.holdPosition")),
+                  button(dock, "dock-main").getText().toString());
             dock.dock().main();
-            verify(toasts).post(ToastLevel.INFO, "Plot a route first, or use Hold position");
             assertEquals("automatic \u00B7 facing N", label(dock, "dock-legend"));
-            assertEquals(List.of(), ran);
+            assertEquals(List.of(SKIP), ran);
+            ran.clear();
             // An explicit mode names its own word in the legend, as walking backwards does (E2b gearLabel).
             show(hud, dock, movement(explicit(GpuMovePlan.Mode.BACK, "Walk backwards"), ATLAS));
             assertEquals("Walk backwards only \u00B7 facing N", label(dock, "dock-legend"));
@@ -299,7 +301,7 @@ class GpuCommandDockSmokeTest {
             // (GpuBoardActions.skipButton).
             Shot skipHidden = withInfo(movement(GpuMovePlan.Snapshot.EMPTY, ATLAS), DONE, DONE);
             show(hud, dock, skipHidden);
-            clickAndShow(hud, dock, skipHidden, "dock-secondary");
+            clickAndShow(hud, dock, skipHidden, "dock-main");
             assertEquals(List.of(DONE), ran);
 
             // A Mek down plans its stand (GpuStandUp): the context slot, a tool as narrow as the turns, shows Stand up
@@ -1210,6 +1212,27 @@ class GpuCommandDockSmokeTest {
             assertTrue(button(dock, "dock-land").isDisabled());
             assertEquals(Messages.getString("GpuBoard.hud.flight.act.landBlocked", 3), sub(dock, "dock-land"));
 
+            // With no hexes owed and nothing plotted, the main button holds it (MegaMek's Skip), as on the ground; there
+            // is no second button. Once plotted, it confirms the move.
+            List<BoardScene.Command> holdable = new ArrayList<>(landable);
+            holdable.add(command(SKIP, "Skip", true));
+            GpuFlight still = new GpuFlight(3, 3, 0, 0, 5, 8, 48, 16, 0, flying.turnLeft(), flying.turnRight(),
+                  owed, null, List.of(), 40, 0, new GpuFlightActions(maneuvers, ManeuverType.MAN_NONE, evadable, low,
+                  false, 0));
+            Shot unplotted = flight(still, holdable, false);
+            show(hud, dock, unplotted);
+            assertEquals(UiTheme.upper(Messages.getString("GpuBoard.hud.dock.holdPosition")),
+                  button(dock, "dock-main").getText().toString());
+            assertNull(dock.find("dock-secondary"), "Hold position is the main button");
+            ran.clear();
+            clickAndShow(hud, dock, unplotted, "dock-main");
+            assertEquals(List.of(SKIP), ran);
+            ran.clear();
+            show(hud, dock, flight(still, holdable));
+            assertEquals(UiTheme.upper(Messages.getString("GpuBoard.hud.dock.confirmMove")),
+                  button(dock, "dock-main").getText().toString());
+            assertNull(dock.find("dock-secondary"));
+
             // Armed, MegaMek's Land is disabled: the slot stays pressed, the main button lands with its roll, the mint
             // note says how to fly on instead, and Fly on is gone. A second click on Land lands too.
             GpuFlightActions.Landing armed = new GpuFlightActions.Landing(1, true, false, false, false, clear,
@@ -1394,10 +1417,15 @@ class GpuCommandDockSmokeTest {
 
     /** The fighter of the flight test, plotting {@code flight}. */
     private Shot flight(GpuFlight flight, List<BoardScene.Command> commands) {
+        return flight(flight, commands, true);
+    }
+
+    /** The flight with {@code plotted} false: nothing to undo, as before it moves. */
+    private Shot flight(GpuFlight flight, List<BoardScene.Command> commands, boolean plotted) {
         GpuMovePlan.Traits flying = new GpuMovePlan.Traits(false, false, true, 5, false, flight);
         GpuMovePlan.Snapshot plan = new GpuMovePlan.Snapshot(true, false, false, ATLAS,
               GpuMovePlan.Mode.OTHER, false, "", List.of(), List.of(), List.of(), null, 0, 1, 5,
-              EntityMovementType.MOVE_NONE, "", false, 0, 0, true, List.of(), true, false, true, Map.of(),
+              EntityMovementType.MOVE_NONE, "", false, 0, 0, true, List.of(), plotted, false, true, Map.of(),
               Set.of(), 0, true, false, flying);
         return withPlan(movement(atlasRoute(), ATLAS), plan, commands);
     }

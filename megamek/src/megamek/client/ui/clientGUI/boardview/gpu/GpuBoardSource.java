@@ -2880,6 +2880,12 @@ final class GpuBoardSource implements BoardSource {
         return userCenter;
     }
 
+    @Override
+    public Coords expectedMinefield() {
+        BoardClientState state = view;
+        return (state == null) ? null : state.expectedMinefield();
+    }
+
     /** GL thread: the unit on the unit card and record sheet. */
     void setCardUnit(int id) {
         cardUnit = id;

@@ -873,8 +873,10 @@ class GpuBattleView extends ApplicationAdapter {
         }
         scene = history.live(scene);
         comingTiles = scene.tiles();
-        // Apply HUD state independently of camera framing; panels overlay the full board viewport.
-        if (ui instanceof GpuHud hud) { hud.updateState(frame, playbackBusy(), dialog()); }
+        // Apply HUD state independently of camera framing; panels overlay the full board viewport. A mine landing where
+        // the move ended holds the HUD as a playback does: the next unit, its sensor ranges and its plan come after it.
+        holdingForMine = mineLanding(scene);
+        if (ui instanceof GpuHud hud) { hud.updateState(frame, hudBusy(), dialog()); }
         playback.gravityOverride = tuning.gravityOverride();
         if (!fitted) { updateCameraFocus(scene, frame.centerRequest()); }
         var instantAction = history.speed() == UnitMotion.Speed.INSTANT ? playback.lastAction() : null;
@@ -899,9 +901,11 @@ class GpuBattleView extends ApplicationAdapter {
         // Historical review is presentation only: it must never signal a live movement completion to Swing.
         source.playbackState(frame, history.running());
         scene = playback.present(scene);
+        // The next unit's sensor ranges, plan and firing lines wait as well, like the movement a playback hides.
+        if (holdingForMine) { scene = scene.duringPlayback(scene, true); }
         BoardSource.Frame unitFrame = frame.withScene(scene);
         if (ui instanceof GpuHud hud) {
-            hud.updateState(frame, playbackBusy(), dialog());
+            hud.updateState(frame, hudBusy(), dialog());
             unitFrame = hud.state.presented(unitFrame);
             scene = unitFrame.scene();
         }
@@ -1263,10 +1267,6 @@ class GpuBattleView extends ApplicationAdapter {
         jumpJets.setSmokeLight(smokeLight);
         attackEffects.setSmokeLight(smokeLight);
         attackEffects.setLightDirection(atmosphere.lighting().direction());
-        // Mines lie on the terrain, so not on the Classic columns, which draw no craters.
-        boolean terrainMarks = !terrain.columns();
-        attackEffects.setMinefields(terrainMarks ? GpuArtilleryBlast.minefields(scene.markers()) : Map.of(),
-              ray -> terrain.hit(scene, ray));
         jumpJets.render(boardCamera.camera);
         pilotFlames.render(boardCamera.camera);
         attackEffects.render(boardCamera.camera, effectDepth, casualties.casualties(), terrain.dust());
@@ -1296,6 +1296,7 @@ class GpuBattleView extends ApplicationAdapter {
         overlay.setIncomingTargets(playback.attacks(), Gdx.graphics.getDeltaTime());
         // Movement annotations show through scenery; draw the destination ghost after the route and the units.
         overlay.renderMarks(boardCamera.camera, hexCentred()::get);
+        overlay.renderStamps(boardCamera.camera);
         overlay.renderArrivals(boardCamera.camera, arrivalNotices, scene.boardId(), TimeUtils.millis());
         overlay.render(boardCamera.camera);
         renderHoverRings();
@@ -1523,6 +1524,7 @@ class GpuBattleView extends ApplicationAdapter {
         }
         if (ui instanceof GpuHud hud && frame.scene() != null) {
             overlay.columns(terrain.columns());
+            overlay.playing(playback.busy());
             overlay.update(frame.withScene(scene), view, source.uiPreferences(), hud.state);
         }
     }
@@ -1979,7 +1981,7 @@ class GpuBattleView extends ApplicationAdapter {
                 targets.put(target, head.scl(stage));
             }
         });
-        return new GpuHud.HudView(boardCamera.tactical(), playbackBusy(), rects, heads, positions, hovered,
+        return new GpuHud.HudView(boardCamera.tactical(), hudBusy(), rects, heads, positions, hovered,
               pointedUnit(), targets);
     }
 
@@ -2006,6 +2008,14 @@ class GpuBattleView extends ApplicationAdapter {
     }
 
     private boolean loggedPlaybackBusy;
+
+    /** A minefield the move just laid is landing ({@link #mineLanding}); the HUD holds as it does for a playback. */
+    private boolean holdingForMine;
+
+    /** The HUD waits for a playback and for a mine landing: the next unit is selected and shown only after them. */
+    private boolean hudBusy() {
+        return playbackBusy() || holdingForMine;
+    }
 
     /** Benchmark boundary only. Normal gameplay does not allocate queries, read clocks or wait for the GPU. */
     void renderStage(String stage) { }
@@ -2869,6 +2879,21 @@ class GpuBattleView extends ApplicationAdapter {
         else { boardCamera.fit(scene, ui.framingLeft(), ui.framingWidth(), ui.framingBottom(), ui.framingTop()); }
     }
 
+    /**
+     * Whether the move just sent lays a minefield ({@link BoardSource#expectedMinefield}) that {@code scene} does not
+     * show yet: confirming selects the next unit before the server's reveal arrives, and its framing waits for it.
+     */
+    private boolean minefieldOnItsWay(BoardScene scene) {
+        Coords expected = source.expectedMinefield();
+        return (expected != null) && scene.markers().stream().noneMatch(
+              marker -> (marker.kind() == BoardMarker.Kind.MINEFIELD) && marker.coords().equals(expected));
+    }
+
+    /** Whether a minefield the move just laid is on its way or stamping onto its hex ({@link GpuBoardOverlay#stamping}). */
+    private boolean mineLanding(BoardScene scene) {
+        return minefieldOnItsWay(scene) || (overlay != null) && overlay.stamping(scene);
+    }
+
     /** Frame the presented action; selection changes during playback take effect after its final hold. */
     void updateCameraFocus(BoardScene scene, BoardFocus request) {
         updateCameraFocus(scene, request, null);
@@ -2988,6 +3013,11 @@ class GpuBattleView extends ApplicationAdapter {
                     boardCamera.center(position);
                 }
             }
+            return;
+        }
+        if (!instant && mineLanding(scene)) {
+            // A minefield lands where the move just ended: the next unit's framing waits for it, about a second. So
+            // does a unit the player picks meanwhile; the HUD's own move to the next unit counts as one of those.
             return;
         }
         boolean requested = centerSequence != request.sequence();
@@ -3494,6 +3524,7 @@ class GpuBattleView extends ApplicationAdapter {
         annotationBatch.setProjectionMatrix(new Matrix4().setToOrtho2D(0, 0,
               boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight));
         annotationBatch.begin();
+        markers.tagOpacity(overlay::tagOpacity);
         markers.renderLabels(annotationBatch, boardCamera.camera, layoutScale,
               markers.labelObstacles(boardCamera.camera));
         if (editorBadges != null) {
