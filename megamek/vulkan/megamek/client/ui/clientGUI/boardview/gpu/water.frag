@@ -291,7 +291,9 @@ void main() {
             float resistance = smoothstep(0.0, .085, -dot(current, u_waterWind.xy))
                   * smoothstep(.22, .93, u_waterWind.z) * fetchEnergy.z * level;
             float windward = max(0.0, dot(slope, u_waterWind.xy));
-            slope += u_waterWind.xy * (.47 * resistance * windward);
+            vec2 steepening = u_waterWind.xy * (.60 * resistance * windward);
+            slope += steepening;
+            large += steepening;
             float surf = 0.0;
             // Use the incoming energy before shallow-water damping. Calm ponds and the
             // sheltered side of a headland cannot feed a breaking wave.
@@ -388,8 +390,11 @@ void main() {
                       * (1.0 - smoothstep(.0, reach + .19, distance));
                 surf = max(surf, splash * smoothstep(.15, .53, strands + .32 * run + .17 * river.rapid.g));
             }
-            float breaking = resistance * smoothstep(.038, .19, windward) * smoothstep(.012, .073, ripple.z);
-            whitecap = max(whitecap, breaking * smoothstep(.075, .36, strands + .14 * river.capillary.y));
+            // The chop envelope survives when individual capillary waves are smaller than a pixel.
+            // Let short opposing waves tear the moving crest into flecks of spray.
+            float crestLoad = ripple.z + .38 * chop.z * fetchEnergy.y;
+            float breaking = resistance * smoothstep(.02, .135, windward) * smoothstep(.0, .069, crestLoad);
+            whitecap = max(whitecap, breaking * smoothstep(.042, .26, strands + .14 * river.capillary.y));
             float carriedFoam = smoothstep(.08, .52, carried.r) * smoothstep(.24, .54, strands + .43 * carried.r);
             // Air concentrates on the turning rim. The clear core and torn outer edge
             // travel with the eddy, including after the bank is out of reach.
