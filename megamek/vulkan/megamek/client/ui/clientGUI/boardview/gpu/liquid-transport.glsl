@@ -1,0 +1,93 @@
+// Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
+// One backward characteristic per cell. Only the opposite layer is sampled during a step.
+layout(local_size_x=8, local_size_y=8) in;
+layout(binding=0) uniform sampler2DArray currentMap;
+layout(binding=1) uniform sampler2DArray previous;
+layout(binding=2, rgba8) writeonly uniform image2DArray state;
+layout(push_constant) uniform Step {
+    vec2 scale; // field UV per hex width
+    float seconds;
+    float dt;
+    int layer;
+    int mode;
+};
+
+vec4 flowAt(vec2 uv) { return textureLod(currentMap, vec3(uv, 0.0), 0.0); }
+
+vec2 velocity(vec4 field, bool molten) {
+    return molten ? magmaCurrent(field) * MAGMA_CURRENT_SPEED : waterSurfaceCurrent(field);
+}
+
+vec4 advect(vec2 uv) {
+    bool molten = (mode & 1) != 0;
+    bool start = (mode & 2) != 0;
+    vec4 field = flowAt(uv);
+    vec2 flow = velocity(field, molten);
+    float speed = length(flow);
+    if (field.r < .5 || speed < .002) return vec4(0.0);
+    vec2 along = flow / speed;
+    vec2 across = vec2(-along.y, along.x);
+    vec4 carried = vec4(0.0);
+    if (!start) {
+        vec4 halfway = flowAt(uv - .5 * dt * flow * scale);
+        vec2 mid = velocity(halfway, molten);
+        if (!molten) mid = waterDeflection(mid, textureLod(previous, vec3(uv, 1 - layer), 0.0).ba);
+        vec2 from = uv - mid * scale * dt;
+        if (halfway.r >= .5 && flowAt(from).r >= .5) {
+            carried = textureLod(previous, vec3(from, 1 - layer), 0.0);
+        }
+    }
+
+    // Probe the head and shoulders of the same streamline. A rock or a projecting bank
+    // has a sheltered downstream side, unlike a straight wall parallel to the current.
+    vec4 head = flowAt(uv - along * scale * .19);
+    vec4 left = flowAt(uv + across * scale * .085);
+    vec4 right = flowAt(uv - across * scale * .085);
+    float inflow = length(velocity(head, molten));
+    float strain = clamp((speed - inflow) / max(.045, inflow), -1.0, 1.0);
+    float shear = clamp((length(velocity(right, molten)) - length(velocity(left, molten)))
+          / max(.06, speed), -1.0, 1.0);
+    float bank = 1.0 - smoothstep(.5, .72, field.r);
+    vec2 p = uv / scale;
+    float pulse = sin(dot(p, vec2(12.5, -7.2)) + seconds * 1.91
+          + 1.45 * sin(dot(p, vec2(4.2, 17.3)) - seconds * 1.26));
+
+    if (molten) {
+        // Compression survives into the next bend. Pulling a raft apart shows fresh interior
+        // and resets its cooling age. The margins lose heat faster than the moving core.
+        float folding = smoothstep(.06, .48, -strain);
+        float split = smoothstep(.08, .72, strain) * (.82 + .18 * pulse);
+        float age = start ? .25 + .31 * bank : carried.r;
+        float heatLoss = (.042 + .10 * bank + .07 * folding) * (1.0 - age);
+        float renew = (.026 + .68 * split + .11 * abs(shear)) * age;
+        float fold = max(folding, carried.g * exp(-dt / 4.0) - .5 / 255.0) * (1.0 - split);
+        float crack = max(split, carried.b * exp(-dt / 2.5) - .5 / 255.0);
+        return vec4(age + dt * (heatLoss - renew), fold, crack, 0.0);
+    }
+
+    float obstruction = (1.0 - smoothstep(.49, .57, head.r)) * smoothstep(.5, .64, field.r);
+    float collision = smoothstep(.035, .18, head.r - field.r) * bank;
+    float activeFlow = smoothstep(.015, .12, speed);
+    float breaking = max(obstruction, max(collision, max(-strain, 0.0) * 1.4));
+    float churn = clamp(breaking + abs(shear) * bank * .55, 0.0, 1.0) * activeFlow;
+    float foam = churn * (.55 + .45 * pulse);
+    // Fine material settles more slowly than entrained air escapes. Strong shear lifts
+    // it primarily over shallow beds, keeping deep channels clear.
+    float sediment = churn * (1.0 - smoothstep(.06, .4, field.g));
+    // Half a code point keeps the UNORM histories from rounding back up to permanent residue.
+    float bubbles = start ? foam : mix(max(0.0, carried.r * exp(-dt / 3.6) - .5 / 255.0), 1.0, foam * dt * 2.2);
+    float silt = start ? .5 * sediment : mix(max(0.0, carried.g * exp(-dt / 8.5) - .5 / 255.0), 1.0, sediment * dt * .53);
+    // Carry signed deflections as separate positive and negative lobes. Both decay to zero
+    // in undisturbed water, including the dry texels that the bank interpolates against.
+    float eddy = clamp(shear * bank + obstruction * pulse, -1.0, 1.0) * activeFlow;
+    float turn = start ? eddy : mix(carried.b - carried.a, eddy, .26);
+    return vec4(bubbles, silt, max(0.0, turn), max(0.0, -turn));
+}
+
+void main() {
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(state).xy;
+    if (any(greaterThanEqual(cell, size))) return;
+    vec2 uv = (vec2(cell) + .5) / vec2(size);
+    imageStore(state, ivec3(cell, layer), advect(uv));
+}

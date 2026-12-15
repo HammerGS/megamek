@@ -9,6 +9,11 @@ vec2 waterSurfaceCurrent(vec4 field) {
     return waterCurrent(field) * mix(.2, 1.0, smoothstep(.02, .45, depth));
 }
 
+// A sheltered patch can turn the current sideways without reversing its downhill component.
+vec2 waterDeflection(vec2 current, vec2 turn) {
+    return current + vec2(-current.y, current.x) * (.26 * (turn.x - turn.y));
+}
+
 // Spread reflected sunlight gradually as a channel steepens. Blend GGX alpha from the
 // level-water footprint so the highlight has no sharp cutoff where a slope meets a pool.
 float waterSlopeRoughness(float tilt, float base) {

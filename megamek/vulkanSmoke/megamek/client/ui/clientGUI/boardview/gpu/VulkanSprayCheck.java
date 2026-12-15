@@ -90,6 +90,32 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
             throw new AssertionError("Waterfall over lower pool, sand/lake/foam " + sand + "/" + lake + "/" + foam);
         }
         System.out.printf("Verified lower water between streams, %d lake, %d foam, %d sand pixels%n", lake, foam, sand);
+        transport();
+    }
+
+    /** Replay the same second with different frame intervals, then seek directly to its end without the history. */
+    private void transport() {
+        var board = view.board();
+        var target = view.target();
+        var commands = view.commands();
+        var reference = ByteBuffer.allocate(3 * BYTES).order(readback.mapped().order());
+        for (int frames : new int[] { 12, 4 }) {
+            for (int i = 0; i <= frames; i++) {
+                VulkanBoardPreview.render(board, target, commands, readback, i / (float) frames);
+            }
+            if (frames == 12) {
+                reference.put(0, readback.mapped(), 0, reference.capacity());
+            } else if (!reference.equals(readback.mapped().slice(0, reference.capacity()))) {
+                throw new AssertionError("Liquid transport depends on frame rate");
+            }
+        }
+        var paused = VulkanBoardPreview.render(board, target, commands, readback, 1);
+        if (!reference.equals(paused.slice(0, reference.capacity()))) {
+            throw new AssertionError("Liquid transport advanced while paused");
+        }
+        VulkanBoardPreview.render(board, target, commands, readback, 0);
+        int carried = compare(reference, VulkanBoardPreview.render(board, target, commands, readback, 1));
+        System.out.printf("Verified transport in %d pixels, steady pause and identical fixed-step replay%n", carried);
     }
 
     private void verify(BoardCamera camera, Path capture) throws IOException {
@@ -174,13 +200,13 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
 
     private static int compare(ByteBuffer first, ByteBuffer second) {
         if (!first.slice(BYTES, 2 * BYTES).equals(second.slice(BYTES, 2 * BYTES))) {
-            throw new AssertionError("Waterfall spray changed depth or ownership");
+            throw new AssertionError("Waterfall effects changed depth or ownership");
         }
         int changed = 0;
         for (int i = 0; i < BYTES; i += Integer.BYTES) {
             if (first.getInt(i) != second.getInt(i)) { changed++; }
         }
-        if (changed < 8) { throw new AssertionError("No visible waterfall spray"); }
+        if (changed < 8) { throw new AssertionError("No visible change to the waterfall"); }
         return changed;
     }
 }

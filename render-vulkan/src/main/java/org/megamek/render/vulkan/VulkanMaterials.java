@@ -34,6 +34,7 @@ public final class VulkanMaterials implements AutoCloseable {
     // Upload index only. The water pass reuses the impostor atlas and shape bindings for waves and exposure.
     private static final int EXPOSURE = HEXES + 1;
     private final VulkanWaveField ocean;
+    private VulkanLiquidTransport transport;
     private final float[] exposureMap;
     private static final int OVERLAY_FLOATS = 24;
     // The immutable material table precedes the optional damage directory in each command slot.
@@ -393,6 +394,21 @@ public final class VulkanMaterials implements AutoCloseable {
     long unitSet() { return acceptsArtwork ? current.units : current.set; }
     long waterSet() { return current.water; }
     public VulkanWaveField ocean() { return ocean; }
+
+    /** The current atlas remains immutable. Only the liquid draws borrow the unused metal-map slot. */
+    public void prepareTransport(long cache, ByteBuffer code, float samplesPerHex, boolean molten) {
+        var field = planes[FIELD];
+        transport = new VulkanLiquidTransport(gpu, cache, code, field.width, field.height,
+              images[FIELD].view(), maskSampler, samplesPerHex, molten);
+        base.write(null);
+    }
+
+    public void transport(VkCommandBuffer cmd, float time) {
+        if (transport != null) {
+            current.board.mapped().putFloat((SURFACE_OFFSET + 7) * Float.BYTES, transport.update(cmd, time));
+        }
+    }
+
     public VulkanTransmission transmission() { return transmission; }
 
     /** Install once before the first frame, only when the scene has coloured shadow casters. */
@@ -620,6 +636,9 @@ public final class VulkanMaterials implements AutoCloseable {
                     } else if (i == MESH_FILTER || i == GROUND_FILTER || i == CUTOUT_FILTER) {
                         long filter = i == GROUND_FILTER ? groundSampler : i == CUTOUT_FILTER ? overlaySampler : sampler;
                         write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(filter));
+                    } else if (i == 2 && transport != null && destination == (ocean == null ? set : water)) {
+                        write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(transport.view())
+                              .imageLayout(VK_IMAGE_LAYOUT_GENERAL));
                     } else if (destination == water && contacts != null && (i == HEXES || i == OVERLAY)) {
                         write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack)
                               .imageView(i == HEXES ? wake.view() : cuts.view())
@@ -701,6 +720,7 @@ public final class VulkanMaterials implements AutoCloseable {
         putLight(target, light, 0);
         target.put(EMPTY_CROP).put(CLEAR_SKY).position(SURFACE_OFFSET);
         target.put(1).put(1).put(relief.length / 4).put(1).put(0).put(transmission == null ? 0 : 1);
+        target.put(0).put(-1); // Reflection reach and transport blend when the board has no running liquid.
         target.position(OCCLUSION_OFFSET).put(UNOBSTRUCTED);
         if (cover != null) { target.put(cover.parameters); }
         if (target.hasRemaining()) { throw new IllegalArgumentException("Incomplete material parameters"); }
@@ -802,6 +822,7 @@ public final class VulkanMaterials implements AutoCloseable {
                       .dstAccessMask(VK_ACCESS_SHADER_READ_BIT);
             }
             int destinations = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+            if (first <= FIELD && end > FIELD) { destinations |= VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT; }
             if (end > NOISE) { destinations |= VK_PIPELINE_STAGE_VERTEX_SHADER_BIT; }
             vkCmdPipelineBarrier(uploads.command(), VK_PIPELINE_STAGE_TRANSFER_BIT, destinations,
                   0, null, null, transitions);
@@ -905,6 +926,7 @@ public final class VulkanMaterials implements AutoCloseable {
         clearFrames();
         if (base != null) { base.close(); base = null; }
         if (transmission != null) { transmission.close(); transmission = null; }
+        if (transport != null) { transport.close(); transport = null; }
         vkDestroyDescriptorSetLayout(device, occlusionLayout, null);
         vkDestroyDescriptorSetLayout(device, layout, null);
         vkDestroySampler(device, sampler, null);

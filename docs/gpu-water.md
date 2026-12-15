@@ -253,6 +253,21 @@ in thin water. All these corrections fit in the existing two current channels.
 The approximation moves visible material over a fixed liquid surface. It
 does not evolve liquid volume, flood neighbouring hexes or affect game rules.
 
+Vulkan also carries surface history through that field. `VulkanLiquidTransport`
+tracks two RGBA8 time slices per flowing liquid, with an 8 MiB limit per pair.
+The compute pass traces each wet sample back through the midpoint velocity.
+Water carries foam, suspended sediment and lateral turns from obstructions.
+Sediment settles more slowly than the bubbles disperse. Lava carries cooling
+age, compression and fractures, so a stretched raft exposes hot melt and a
+slowing reach collects thicker crust. The two liquids use separate atlases.
+
+The renderer interpolates ten steps per second on the gravity-adjusted liquid
+clock. Holding that clock still freezes the transport. A rewind, a new board
+revision or a jump of more than four steps seeds the surface from current local
+conditions. The simulation runs in board space and preserves the depth and
+picking buffers. `VulkanSprayCheck` compares identical views at two frame rates,
+while paused and after a seek.
+
 For drops of one or two levels, `BoardSurface` projects each sample along the
 line between the two pool centres. The bed and surface follow the same eased
 profile through the mouth. Its exact shared heights take precedence at bends and

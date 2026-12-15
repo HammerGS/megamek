@@ -152,6 +152,11 @@ void main() {
     }
     bool pool = !cut && spill < 1.0;
     vec2 current = waterSurfaceCurrent(field);
+    vec4 carried = vec4(0.0);
+    if (pool && dot(current, current) > .002 * .002) {
+        carried = liquidHistory(uv);
+        current = waterDeflection(current, carried.ba);
+    }
     float flowing = waterFlowShare(current);
     float running = pool ? flowing * smoothstep(0.0, .04, depth) : 0.0;
     // The curved sheet normal would also trigger the river's sloping-bed rapids on the flat approach.
@@ -311,10 +316,16 @@ void main() {
                 float contact = wake.a * clamp(.26 + .68 * wake.r + .56 * ribbons, .04, .93);
                 whitecap = max(whitecap, max(trail, contact));
             }
+            // Break up the transported foam with the same moving capillaries that distort the reflection.
+            float strands = .52 * river.rapid.b + .45 * small.b + .20 * small.a
+                  + dot(river.capillary, vec2(.57, .37));
+            float carriedFoam = smoothstep(.08, .52, carried.r) * smoothstep(.24, .54, strands + .43 * carried.r);
+            whitecap = max(whitecap, .87 * carriedFoam);
             foam = max(max(river.rapids, river.drift), max(landing, whitecap)) * churn * wash;
             froth = mix(.78 + .34 * (small.b + .5), 1.25 + small.b, boil);
             aerated = max(agitation * mix(.10, .35, river.rapids) + channel * (.023 + .13 * river.milk),
                   boil * boil * .5) * churn * wash;
+            aerated = max(aerated, .10 * carried.r * wash);
             vec2 footprint = (abs(dx) + abs(dy)) * (OCEAN_SIZE * WATER_WIDTH / (u_metre * WAVE_PATCHES.z));
             rough = clamp(.16 + .04 * u_waterWind.z + .06 * log2(1.0 + max(footprint.x, footprint.y)), .16, .45);
             rough = waterSlopeRoughness(tilt, max(rough, .22 * running));
@@ -390,6 +401,8 @@ void main() {
             waterCoast = 0.0;
             vec3 transmission = waterBedTint(palette, optical);
             column = body + bed * transmission * (1.0 - opacity);
+            float suspended = carried.g * smoothstep(.0, .2, optical);
+            column = mix(column, light * vec3(.16, .124, .073), .28 * suspended);
         }
         float through = 0.0;
         if (fall) {

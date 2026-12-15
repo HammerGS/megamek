@@ -11,8 +11,7 @@ uniform vec3 u_magmaCrustLayers; // basalt colour, normal and relief in the same
 #endif
 // The molten pattern spans larger, readable rafts. Solid crust retains its authored 12 m repeat.
 float magmaRepeatMetres() { return 24.0; }
-// BoardFlow already slows lava to a quarter of water's speed. This keeps its ordinary reach near 2.4 m/s at 1g.
-const float MAGMA_CURRENT_SPEED = 3.2;
+// MAGMA_CURRENT
 
 vec2 magmaRelief(vec2 uv, vec2 dx, vec2 dy, vec4 surface, vec2 parallax) {
     return uv - parallax * (surface.r - .5);
@@ -50,9 +49,6 @@ Volcanic magmaLayer(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec3 skin) {
     melt.surface.b = mix(melt.surface.b, rock.b, cold);
     return melt;
 }
-
-// The field stores signed XY in sixteenths of a hex per second (GpuWaterShader.Field).
-vec2 magmaCurrent(vec4 field) { return (field.ba * 255.0 - 128.0) / (127.0 * 16.0); }
 
 mat3 magmaDomain(inout vec3 position) {
     // Two successive shears bend the source's long cooling rafts into irregular currents.
@@ -137,6 +133,15 @@ Volcanic magmaRiver(MagmaProjection projection, vec3 face, vec3 eye, vec2 curren
         vec2 incoming = magmaCurrent(magmaField((position.xy - velocity.xy) * u_metre));
         float change = speed - length(magmaDrift(face, incoming));
         mobility += .24 * bank * clamp(6.0 * change / max(speed, .6), -1.0, 1.0);
+#ifdef MAGMA_PASS
+        // Compression thickens the raft that travelled here. Strain fractures it and exposes hot melt.
+        if (u_transportMix >= 0.0) {
+            vec2 uv = position.xy * u_metre * u_magmaFieldMap.xy + u_magmaFieldMap.zw;
+            vec4 history = liquidHistory(uv);
+            float chill = history.r + .45 * history.g - .72 * history.b;
+            mobility -= bank * smoothstep(.002, .016, length(current)) * clamp(.47 * chill - .10, -.26, .42);
+        }
+#endif
     }
 
     // Two slow, independent waves shift the overlap each time it passes. Their combined time

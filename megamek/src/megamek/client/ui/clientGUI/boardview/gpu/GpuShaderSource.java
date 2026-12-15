@@ -151,6 +151,7 @@ final class GpuShaderSource {
             case "WATER_COLUMN" -> "water-column.glsl";
             case "WATER_BED" -> "water-bed.glsl";
             case "WATER_CURRENT" -> "water-current.glsl";
+            case "MAGMA_CURRENT" -> "magma-current.glsl";
             case "WATER_DISCHARGE" -> "water-discharge.glsl";
             case "water-uniforms" -> "water-uniforms.glsl";
             case "water-wave-functions" -> "water-wave.glsl";

@@ -179,10 +179,12 @@ public final class VulkanShaders {
             }
             if (file.equals("glass.frag")) { return prefix + source.replace("MODEL_LIGHTING", lighting); }
             if (file.equals("magma.frag")) {
-                String flow = read("magma-flow.glsl").replace("// LAVA_DISCHARGE", GpuWaterfall.LAVA_DISCHARGE);
+                String flow = read("magma-flow.glsl").replace("// LAVA_DISCHARGE", GpuWaterfall.LAVA_DISCHARGE)
+                      .replace("// MAGMA_CURRENT", read("magma-current.glsl"));
                 String molten = read("terrain-magma.glsl").replace("// MAGMA_CONDITION", flow);
                 return prefix + source.replace("MODEL_LIGHTING",
-                      String.join("\n", "#define WAVE_METRES " + GpuOcean.LAVA_PATCH, lighting, molten));
+                      String.join("\n", "#define WAVE_METRES " + GpuOcean.LAVA_PATCH, lighting,
+                            read("liquid-history.glsl"), molten));
             }
             lighting += "\n" + read("model-frame.glsl");
             if (vulkan && file.equals("mesh.frag")) { lighting += "\n" + read("model-parallax.glsl"); }
@@ -196,6 +198,7 @@ public final class VulkanShaders {
                       .replace("flat in vec4 v_impostorTree;", "layout(location=8) flat in vec4 v_impostorTree;");
             } else if (file.equals("water.frag")) {
                 source = source.replace("// WATER_REFLECTION", read("water-reflection.glsl"));
+                lighting += "\n" + read("liquid-history.glsl");
                 lighting += "\n" + read("rain-surface.glsl");
                 lighting += "\n" + read("water-discharge.glsl") + "\n" + read("water-sheet.glsl") + "\n";
                 lighting += "\n#define WATER_RADIUS " + VulkanWater.REFRACTION_PIXELS + ".0\n";
@@ -330,6 +333,8 @@ public final class VulkanShaders {
             String wave = String.join("\n", "#version 450", "#define WAVE_SIZE " + GpuOcean.SIZE,
                   "#define WAVE_BITS " + Integer.numberOfTrailingZeros(GpuOcean.SIZE),
                   "#define WAVE_LOOP " + GpuOcean.LOOP_SECONDS) + "\n";
+            compiler.compile("liquid-transport", shaderc_compute_shader, String.join("\n", "#version 450",
+                  read("water-current.glsl"), read("magma-current.glsl"), read("liquid-transport.glsl")));
             String transform = read("ocean-spectrum.glsl") + "\n" + read("wave-fft.glsl");
             compiler.compile("lava-fft", shaderc_compute_shader,
                   wave + "#define WAVE_METRES " + GpuOcean.LAVA_PATCH + "\n" + transform);

@@ -562,6 +562,8 @@ final class GpuWaterShader extends Attribute {
     static final class Field implements Disposable {
         private static final int LAVA_RADIUS = 6;
 
+        static float spacing() { return BoardGeometry.height() / 16; }
+
         final Texture texture;
         final float scaleX, scaleY, offsetX, offsetY;
         final Prepared image;
@@ -655,7 +657,7 @@ final class GpuWaterShader extends Attribute {
                 maxY = Math.max(maxY, pool.maxY);
             }
             if (minX > maxX) { return null; }
-            float spacing = BoardGeometry.height() / 16;
+            float spacing = spacing();
             // The last of the two moving samples in magmaParcel can reach 3/4 of six seconds
             // at 3.6 m/s (ten texels). Keep another two for bilinear taps and bank gradients.
             // River foam looks .3 hex widths upstream (six texels); keep its bilinear taps on this page.
