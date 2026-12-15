@@ -238,6 +238,15 @@ vec3 iceCascade(vec3 worldDx, vec3 worldDy, vec2 dx, vec2 dy) {
 vec3 iceFinish(vec3 underlying, vec3 worldDx, vec3 worldDy, vec3 border, bool measured, bool interior) {
     vec3 geometric = visibleFace(worldDx, worldDy, -viewDirection());
     vec3 face = normalize(v_normal);
+#ifdef ICE_COAT
+    // The bed rounds down under the sheet. On the level lip the ice continues flat,
+    // independent of the terrain's smoothed bank normals.
+    if (interior && v_diffuseUV.y > .5) {
+        float levelLip = smoothstep(.42, .72, face.z)
+              * (1.0 - smoothstep(1.0, 2.0, v_diffuseUV.x * u_iceMetre / u_iceWaterline));
+        face = normalize(mix(face, vec3(0.0, 0.0, 1.0), levelLip));
+    }
+#endif
 #if defined(VK_BOARD) && !defined(ICE_COAT)
     const float slab = 1.0;
 #elif defined(ICE_MODE)
@@ -267,6 +276,9 @@ vec3 iceFinish(vec3 underlying, vec3 worldDx, vec3 worldDy, vec3 border, bool me
     // Shift the fracture pattern and snow drifts together over several floes. Derivatives stay bounded
     // at the noise-cell edges and the ice on land and water follows a single continuous field.
     vec3 broad = iceNoise(metres, 32.0, vec2(9.3, 41.7));
+    // Shift the fine glaze separately from the larger plates. The slow change of phase across
+    // each broad cell breaks the repeating pattern without moving the land/water join.
+    uv += (broad.zx - .5) * .27 / u_iceCoverage;
     vec2 drift = metres + 5.5 * (broad.yz - .5);
     vec4 floes = textureGrad(ICE_MAPS, vec3(ICE_FLOE_TURN * drift / ICE_FLOE_REPEAT, ICE_FLOES),
           ICE_FLOE_TURN * metresDx / ICE_FLOE_REPEAT, ICE_FLOE_TURN * metresDy / ICE_FLOE_REPEAT);
@@ -330,6 +342,14 @@ vec3 iceFinish(vec3 underlying, vec3 worldDx, vec3 worldDy, vec3 border, bool me
         fragColor.a = .94;
         return fragColor.a * (edge * (1.0 - fresnel) + reflection + sheen);
     }
+    // Fine wind-packed powder follows the drifts. Filter out the narrow streaks as their
+    // projected size approaches one pixel. The noise is fixed in world space.
+    vec3 grain = vec3(0.0);
+    if (pixel < .30 && thin < .5) {
+        vec2 streaks = (ICE_FLOE_TURN * drift) * (vec2(3.35, 6.35) / 64.0);
+        grain = (textureLod(u_surfaceNoise, rainNoiseAt(streaks), 0.0).rgb - .5)
+              * (1.0 - smoothstep(.066, .30, pixel));
+    }
     float margin = slab * (1.0 - v_color.a);
     float snow = 0.0, depth = 0.0, joint = 0.0;
     // Thin black ice has exactly zero snow and joints.
@@ -338,14 +358,15 @@ vec3 iceFinish(vec3 underlying, vec3 worldDx, vec3 worldDy, vec3 border, bool me
         // A broad field moves the snow line, so that no two repeats of the map look alike.
         // The packed height and cloudy inclusions break up the feathered tips of the drifts. The same
         // mip footprint as the cracks keeps the snow still as the camera moves away.
-        float crust = (.56 * properties.r + .44 * properties.a - .5) * detail;
-        float line = ICE_SNOW_LINE + .013 + (broad.x - .5) * .21 + .30 * crust;
-        float spread = .078 + min(.055, .025 * pixel);
+        float crust = (.56 * properties.r + .44 * properties.a - .465) * detail;
+        float line = ICE_SNOW_LINE + .006 + (broad.x - .5) * .20 + .39 * crust + .095 * grain.z;
+        float spread = .056 + min(.077, .036 * pixel);
         snow = (1.0 - .6 * margin) * mix(.3, 1.0, thickness) * smoothstep(line - spread, line + spread, floes.g);
         depth = clamp(.68 + (floes.g - ICE_SNOW_LINE) * 1.18 + (broad.y - .5) * .25 + .45 * crust, .35, 1.0);
         // Snow partly buries the joints; toward open water they open.
         joint = floes.r * (1.0 - .38 * snow * smoothstep(.6, .9, depth));
         joint = max(joint, margin * floes.r);
+        joint *= .72 + .42 * broad.z;
     }
     float cracks = properties.b * detail * (1.0 - snow);
     vec3 normal = face;
@@ -353,7 +374,7 @@ vec3 iceFinish(vec3 underlying, vec3 worldDx, vec3 worldDy, vec3 border, bool me
         // Polished bare ice undulates gently, snow more softly; shards at a broken edge lean each their own way.
         vec3 micro = iceMappedNormal(uv, mat2(1.0), uvDx, uvDy);
         vec3 tangent = normalize(vec3(face.z, 0.0, -face.x));
-        micro.xy = micro.xy * detail * mix(.45, .8, snow) + tilt;
+        micro.xy = (micro.xy + grain.xy * (.028 * snow)) * detail * mix(.68, 1.05, snow) + tilt;
         normal = normalize(tangent * micro.x - cross(face, tangent) * micro.y + face * micro.z);
     }
     float roughness = mix(mix(.06, .22, cloudy), .8, snow * depth);
@@ -367,7 +388,7 @@ vec3 iceFinish(vec3 underlying, vec3 worldDx, vec3 worldDy, vec3 border, bool me
           + vec3(.69) * cracks);
     // Snow grain from the depth's streaks and the ice's height field.
     vec3 snowColor = materialReflectance(mix(ICE_BARE, ICE_SNOW, depth)
-          * (.91 + .24 * (depth - .5) + .25 * (properties.r - .5)));
+          * (.89 + .28 * (depth - .5) + .52 * (properties.r - .5) + .19 * grain.x));
     if (slab > .5) {
         // Over the already-drawn bed and water: bare ice scatters part of the light and darkens what it transmits;
         // snow and slush replace it; open leads show the water; reflection takes over at grazing angles.
@@ -386,7 +407,8 @@ vec3 iceFinish(vec3 underlying, vec3 worldDx, vec3 worldDy, vec3 border, bool me
             float z = texelFetch(u_depth, ivec2(gl_FragCoord.xy), 0).r;
             float levels = z > 0.0 ? submergedDepth(towardEye(v_cloudPosition), z) : 8.0;
             waterCoast = 0.0;
-            vec3 bed = incident(gl_FragCoord.xy) * waterBedTint(0.0, levels);
+            // Far sheets have no bed. Do not transmit sky colour through them.
+            vec3 bed = z > 0.0 ? incident(gl_FragCoord.xy) * waterBedTint(0.0, levels) : vec3(0.0);
             float glazing = .45 + .25 * cloudy;
             vec3 footing = mix(ICE_GROUND * vec3(.55, .63, .7), bare, glazing);
             vec3 shoal = mix(mix(footing, snowColor, snow), ICE_JOINT, joint) * lit;
