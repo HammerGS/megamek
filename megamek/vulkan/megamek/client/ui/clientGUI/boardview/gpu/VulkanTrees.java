@@ -27,7 +27,9 @@ final class VulkanTrees {
     private static final int MESH_LEVELS = TreeLod.IMPOSTOR;
     // On Iris Xe, denser cutouts more than tripled windy forest preparation at 1080p.
     // Always allow the coarsest authored mesh, even for a very dense crown.
-    private static final int MAX_SHADOW_INDICES = 3 * 2_000;
+    private static final int MAX_SWAYING_INDICES = 3 * 2_000;
+    // Rigid stems use the static cache. Keep their ribs in the light mesh when a close map resolves them.
+    private static final int MAX_RIGID_INDICES = 3 * 4_000;
 
     private static final class Chunk {
         final VulkanLod.Group group;
@@ -107,7 +109,7 @@ final class VulkanTrees {
     private int firstDraw;
     private float clock;
     private boolean initial = true;
-    private int firstCaster, end;
+    private int firstCaster, firstFlexible, end;
     private final Map<String, Crowns> crowns = new HashMap<>();
     private final BoundingBox crown = new BoundingBox();
     private final List<Crowns> casters = new ArrayList<>();
@@ -119,7 +121,20 @@ final class VulkanTrees {
     final Layer wide = new Layer(), near = new Layer();
 
     /** Placements arrive in prepared chunk order and are consumed before the caller reuses the array. */
-    void add(VulkanLod.Group group, String name, float diameter, float[] placement) {
+    void add(VulkanLod.Group group, String name, float diameter, float[] placement, VulkanModel[] levels,
+          Matrix4 transform) {
+        var bounds = crowns.get(name);
+        if (bounds == null) {
+            bounds = new Crowns(name, levels);
+            crowns.put(name, bounds);
+        }
+        if (bounds.flexible) {
+            // Culling reads the optional group index before replacing the record with the crown's XY shear.
+            placement[12] = 1;
+            crown(bounds, transform);
+        } else {
+            bounds.span = Math.max(bounds.span, diameter);
+        }
         if (chunks.isEmpty() || chunks.getLast().group != group) { chunks.add(new Chunk(group)); }
         chunks.getLast().stand.add(name, diameter, placement, 0);
     }
@@ -152,22 +167,25 @@ final class VulkanTrees {
 
     /** Per-species light bounds. Account for the maximum shear even at the extreme of a gust. */
     private static final class Crowns {
+        final boolean flexible;
         final FloatArray boxes = new FloatArray();
         final BoundingBox local = new BoundingBox().inf();
-        float reach;
+        float span;
+
+        Crowns(String name, VulkanModel[] levels) {
+            flexible = BoardWind.sways(name);
+            if (flexible) {
+                // The same conservative footprint clears all three moving meshes across resolution changes.
+                for (int i = 0; i < MESH_LEVELS; i++) { local.ext(levels[i].box()); }
+            }
+        }
     }
 
-    void crown(String name, VulkanModel[] levels, Matrix4 transform) {
-        // The same conservative footprint clears all three shadow meshes across resolution changes.
-        var group = crowns.computeIfAbsent(name, key -> {
-            var bounds = new Crowns();
-            for (int i = 0; i < MESH_LEVELS; i++) { bounds.local.ext(levels[i].box()); }
-            return bounds;
-        });
+    private void crown(Crowns group, Matrix4 transform) {
         var box = VulkanModel.transformBounds(crown.set(group.local), transform);
-        float root = transform.val[Matrix4.M23];
-        float reach = MAX_LEAN * Math.max(0, box.max.z - root);
-        group.reach = Math.max(group.reach, reach);
+        float height = Math.max(0, box.max.z - transform.val[Matrix4.M23]);
+        group.span = Math.max(group.span, height);
+        float reach = MAX_LEAN * height;
         group.boxes.add(box.min.x - reach, box.min.y - reach, box.min.z - .15f * reach);
         group.boxes.add(box.max.x + reach, box.max.y + reach, box.max.z + .15f * reach);
     }
@@ -201,29 +219,33 @@ final class VulkanTrees {
     // The light can simplify a large crown. A section uses the original mesh with that same stable placement run.
     private int[] nearDraws;
     int nearDraw(int caster) { return nearDraws[caster - firstCaster]; }
-    boolean sways() { return !crowns.isEmpty(); }
+    boolean sways() { return firstFlexible < end; }
 
     int[] appendCasters(int[] jobs, int[] parts, int[] camera, FloatArray instances, BitSet transmitting) {
         this.transmitting = transmitting;
         firstCaster = camera.length / InstancePass.COMMAND_WORDS;
+        firstFlexible = firstCaster;
         end = firstCaster + casterCount();
         if (firstCaster == end) { return camera; }
         // Wireframe preparation has already rebased the camera indices. Share those ranges verbatim.
         int[] commands = Arrays.copyOf(camera, (firstCaster + casterDraws()) * InstancePass.COMMAND_WORDS);
-        // Sort by maximum sway once. Each shadow map can keep a different prefix of sub-texel
-        // motion in its static cache, leaving one indirect range to refresh per gust.
+        // Sort the static and flexible runs separately by projected extent. Wind moves only a suffix
+        // of the second run, and a light refit can choose detail independently for both runs.
         var ordered = new ArrayList<Integer>();
         for (int i = 0; i < slots.size(); i++) {
             if (slots.get(i).level == 0) { ordered.add(i); }
         }
-        var rigid = new Crowns();
-        ordered.sort(Comparator.comparingDouble(i -> crowns.getOrDefault(slots.get(i).species, rigid).reach));
+        ordered.sort(Comparator.<Integer, Boolean>comparing(i -> crowns.get(slots.get(i).species).flexible)
+              .thenComparingDouble(i -> crowns.get(slots.get(i).species).span));
         int draw = firstCaster;
         nearDraws = new int[ordered.size()];
         for (int i : ordered) {
             nearDraws[draw - firstCaster] = firstDraw + i;
             var slot = slots.get(i);
-            casters.add(crowns.getOrDefault(slot.species, rigid));
+            var bounds = crowns.get(slot.species);
+            casters.add(bounds);
+            if (!bounds.flexible) { firstFlexible++; }
+            int budget = bounds.flexible ? MAX_SWAYING_INDICES : MAX_RIGID_INDICES;
             int mesh = firstDraw + i;
             int first = instances.size / INSTANCE_FLOATS;
             for (var stand : slot.stands) { instances.addAll(stand.trees.get(slot.species)); }
@@ -233,7 +255,7 @@ final class VulkanTrees {
             for (int level = 0; level < MESH_LEVELS; level++) {
                 int choice = mesh + level;
                 while (choice < mesh + MESH_LEVELS - 1
-                      && camera[choice * InstancePass.COMMAND_WORDS] > MAX_SHADOW_INDICES) {
+                      && camera[choice * InstancePass.COMMAND_WORDS] > budget) {
                     choice++;
                 }
                 int from = choice * InstancePass.COMMAND_WORDS;
@@ -268,39 +290,41 @@ final class VulkanTrees {
         private final Rectangle projected = new Rectangle();
         private final BoundingBox box = new BoundingBox();
         boolean active, changed;
-        // Sorted by increasing height. Each interval chooses exactly one mesh for its instances.
-        private final int[] starts = new int[MESH_LEVELS + 1];
+        // Each array partitions one group by size, selecting a single shadow mesh for each species.
+        private final int[] rigid = new int[MESH_LEVELS + 1], flexible = new int[MESH_LEVELS + 1];
         private int mask, firstMoving;
         private float texels;
 
         private int split(float strength) {
-            float scale = texels * BoardWind.peak(strength);
-            int i = 0;
-            while (i < casters.size() && casters.get(i).reach * scale < 1) { i++; }
-            return firstCaster + i;
+            float scale = texels * BoardWind.peak(strength) * MAX_LEAN;
+            int draw = firstFlexible;
+            while (draw < end && casters.get(draw - firstCaster).span * scale < 1) { draw++; }
+            return draw;
         }
 
         boolean refit(float strength) {
             return texels > 0 && firstMoving != split(strength);
         }
 
-        void prepare(VkCommandBuffer cmd, VulkanCamera light, int size, int mask, float strength) {
-            this.mask = mask;
-            texels = size / light.lightSpan();
-            firstMoving = split(strength);
-            // One filtered shadow sample spans two texels. Choose detail only at a light refit,
-            // independent of the camera's dissolve. Rigid plants have zero reach and stay coarse.
-            float samples = .5f * texels / MAX_LEAN;
-            int draw = firstCaster;
+        // A filtered shadow sample spans two texels. Choose detail on light refits, independent of
+        // the camera dissolve. A rigid plant has no sway, but it still has a projected silhouette.
+        private void levels(int[] starts, int draw, int limit) {
+            float samples = .5f * texels;
             starts[MESH_LEVELS] = draw;
             for (int level = MESH_LEVELS - 1; level >= 0; level--) {
-                while (draw < end) {
-                    float diameter = casters.get(draw - firstCaster).reach * samples;
-                    if (TreeLod.level(diameter, 0) < level) { break; }
+                while (draw < limit && TreeLod.level(casters.get(draw - firstCaster).span * samples, 0) >= level) {
                     draw++;
                 }
                 starts[level] = draw;
             }
+        }
+
+        void prepare(VkCommandBuffer cmd, VulkanCamera light, int size, int mask, float strength) {
+            this.mask = mask;
+            texels = size / light.lightSpan();
+            firstMoving = split(strength);
+            levels(rigid, firstCaster, firstFlexible);
+            levels(flexible, firstFlexible, end);
             // Project individual crowns only on a refit. A world-space union can span the whole near map
             // even when only a handful of trees project into its corner.
             area.setBounds(0, 0, 0, 0);
@@ -317,10 +341,11 @@ final class VulkanTrees {
                 }
             }
             active = !area.isEmpty();
-            cull(cmd, light, firstCaster, firstMoving, null);
+            cull(cmd, light, rigid, firstCaster, firstFlexible, null);
+            cull(cmd, light, flexible, firstFlexible, firstMoving, null);
         }
 
-        private void cull(VkCommandBuffer cmd, VulkanCamera light, int first, int limit, float[] wind) {
+        private void cull(VkCommandBuffer cmd, VulkanCamera light, int[] starts, int first, int limit, float[] wind) {
             for (int level = 0; level < MESH_LEVELS; level++) {
                 int from = Math.max(first, starts[level + 1]), to = Math.min(limit, starts[level]);
                 if (to > from) {
@@ -329,7 +354,7 @@ final class VulkanTrees {
             }
         }
 
-        private void draw(VkCommandBuffer cmd, VulkanMeshPass pass, int first, int limit) {
+        private void draw(VkCommandBuffer cmd, VulkanMeshPass pass, int[] starts, int first, int limit) {
             for (int level = 0; level < MESH_LEVELS; level++) {
                 int from = Math.max(first, starts[level + 1]), to = Math.min(limit, starts[level]);
                 if (to > from) {
@@ -338,13 +363,16 @@ final class VulkanTrees {
             }
         }
 
-        void drawStatic(VkCommandBuffer cmd, VulkanMeshPass pass) { draw(cmd, pass, firstCaster, firstMoving); }
+        void drawStatic(VkCommandBuffer cmd, VulkanMeshPass pass) {
+            draw(cmd, pass, rigid, firstCaster, firstFlexible);
+            draw(cmd, pass, flexible, firstFlexible, firstMoving);
+        }
 
-        void cull(VkCommandBuffer cmd, VulkanCamera light) { cull(cmd, light, firstMoving, end, sample); }
+        void cull(VkCommandBuffer cmd, VulkanCamera light) { cull(cmd, light, flexible, firstMoving, end, sample); }
 
         void draw(VkCommandBuffer cmd, VulkanCamera light, int size) {
             depth.bind(cmd, size, size, light.camera);
-            draw(cmd, depth, firstMoving, end);
+            draw(cmd, depth, flexible, firstMoving, end);
         }
     }
 

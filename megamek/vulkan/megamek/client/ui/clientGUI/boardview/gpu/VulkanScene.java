@@ -1297,11 +1297,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         place(placement, at, transform);
         chunk.box.ext(placed);
         float diameter;
-        // Culling reads the optional group index before replacing the record with the crown's XY shear.
-        if (BoardWind.sways(species)) {
-            placement.items[12] = 1;
-            trees.crown(species, levels, transform);
-        }
         if (TreeLod.pixels(species) == TreeLod.SCATTER) {
             diameter = placed.getDimensions(center).len();
             chunk.shrubDiameter = Math.max(chunk.shrubDiameter, diameter);
@@ -1312,7 +1307,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             diameter = TreeLod.diameter(levels[0].box(), transform);
             if (scene.tile(at).cover().structure() > 0 || bridges.containsKey(at)) { roof(at, placed); }
         }
-        trees.add(chunk, species, diameter, placement.items);
+        trees.add(chunk, species, diameter, placement.items, levels, transform);
     }
 
     private void appendTrees(VulkanTextures textures, boolean impostors) {
