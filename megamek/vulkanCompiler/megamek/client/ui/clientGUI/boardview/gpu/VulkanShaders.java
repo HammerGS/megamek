@@ -195,6 +195,7 @@ public final class VulkanShaders {
                       .replace("flat in vec3 v_impostorFrame;", "layout(location=6) flat in vec3 v_impostorFrame;")
                       .replace("flat in vec4 v_impostorTree;", "layout(location=8) flat in vec4 v_impostorTree;");
             } else if (file.equals("water.frag")) {
+                source = source.replace("// WATER_REFLECTION", read("water-reflection.glsl"));
                 lighting += "\n" + read("rain-surface.glsl");
                 lighting += "\n" + read("water-discharge.glsl") + "\n" + read("water-sheet.glsl") + "\n";
                 lighting += "\n#define WATER_RADIUS " + VulkanWater.REFRACTION_PIXELS + ".0\n";

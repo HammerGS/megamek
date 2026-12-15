@@ -613,8 +613,11 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         }
         damage.bind(cmd, materials, combat);
         snapshot.setBounds(0, 0, 0, 0);
+        // The tactical visibility mask is applied after water. Never mirror an unmasked neighbour through it.
+        int reflection = fieldOfView == null && !tacticalShadow ? Math.min(960, target.height() * 3 / 4) : 0;
         if (!eid && waterDraws > 0) {
-            camera.project(board.camera, waterBox, target.width(), target.height(), VulkanWater.REFRACTION_PIXELS, snapshot);
+            camera.project(board.camera, waterBox, target.width(), target.height(),
+                  Math.max(VulkanWater.REFRACTION_PIXELS, reflection), snapshot);
         }
         var clouds = eid || tacticalShadow ? null : weather.prepareClouds(cmd, !snapshot.isEmpty());
         float[] projection = weather.clouds.projection.val;
@@ -625,7 +628,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (!eid && !tacticalShadow && atmosphere.gravity() > 0) {
             units.stir(cmd, surfaceBreeze, liquidSeconds);
         }
-        if (waterDraws > 0) { materials.waterfall(weather.surfaceWind.trail().offsets, magmaSeconds(liquidSeconds)); }
+        if (waterDraws > 0) {
+            materials.water(weather.surfaceWind.trail().offsets, magmaSeconds(liquidSeconds), reflection);
+        }
         if (!snapshot.isEmpty()) {
             ocean.update(cmd, materials.ocean(), liquidSeconds, atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY,
                   light[12], light[13], tacticalShadow ? 0 : atmosphere.effects().wind());

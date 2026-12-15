@@ -332,7 +332,17 @@ agitation. Foam persists between surges and travels outward. The sheet fades
 into the boil as it enters the pool. Both renderers draw the pools first,
 then the falling sheets and finally the spray.
 
-Vulkan uses the opaque scene for refraction. At the bank the visible bed
+Vulkan traces reflections into the same opaque colour and depth snapshot as refraction.
+The copy covers the visible water bounds plus the allowed ray reach. Scene reflections
+are disabled under a visibility mask and in tactical view, where the mask or the icons
+would otherwise be applied too late. Larger wave facets steer the ray. Four refinements
+of the first depth crossing locate a nearby bank, building, tree or unit. A growing
+depth tolerance accommodates foliage while rejecting foreground silhouettes.
+Rough water, screen edges and long or missing rays blend back into the existing sky
+and clouds within the same Fresnel budget. Only the open surface and the level part
+of a waterfall lip trace a ray. No scene geometry is drawn a second time.
+
+At the bank the visible bed
 can be farther away than the vertical depth suggests. The eye ray supplies
 the extra optical depth there. On a steep grade a ray can pass through the
 surface and miss the bed altogether. Scattered light fills that part of the
@@ -635,9 +645,8 @@ near section. Both passes use the same displacement program (`invariant gl_Posit
 and cached mesh ranges, preventing rear waves from blending through foreground
 crests at grazing angles. Fog stops at the nearer of the scene depth and that
 boundary. The scene depth itself keeps the bed and units, so unit outlines,
-tactical overlays and weather never see the moving waves. Reflections still sample sky/cloud lighting; this pass does not add
-screen-space scene reflections, refracted scene captures, wave collision or
-buoyancy.
+tactical overlays and weather never see the moving waves. This OpenGL pass reflects
+sky and cloud lighting only.
 
 Unit contacts follow the animated model, not just the unit's hex center.
 `GpuWaders` supplies waterline interaction for posed units; `GpuWaterImpacts`

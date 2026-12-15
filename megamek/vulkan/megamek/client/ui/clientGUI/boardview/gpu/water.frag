@@ -85,6 +85,8 @@ vec3 incident(vec2 pixel) {
     return inverseShoulder(toLinear(min(display, vec3(254.51 / 255.0)))) / u_illumination[1].w;
 }
 
+// WATER_REFLECTION
+
 // Surface coordinates and explicit gradients in hex widths, including when a current restarts a phase.
 vec4 oceanBand(int band, vec2 position, vec2 dx, vec2 dy) {
     float scale = WATER_WIDTH / (u_metre * WAVE_PATCHES[band]);
@@ -341,6 +343,12 @@ void main() {
             reflection += coverage * (.5 + .5 * reflected.z) * (cloud - .9 * sky);
         }
         reflection = shelteredSky(world, reflected, ground, reflection);
+        if (pool && u_reflectionPixels > 0.0 && foam < .96 && spill < .95) {
+            // Fine capillaries broaden the light lobe. Let larger waves and the current steer its centre.
+            vec3 mirror = normalize(mix(baseNormal, N, .32 + .42 * u_waterWind.z + .18 * running));
+            vec4 hit = waterReflection(reflect(-V, mirror), rough);
+            reflection = mix(reflection, hit.rgb, hit.a * (1.0 - spill));
+        }
         float glint = pointReflectance(N, L, V, rough, f0).r;
         if (orthographicView()) {
             // A level orthographic lake can reflect the sun across the whole screen.

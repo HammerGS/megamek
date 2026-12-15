@@ -493,10 +493,11 @@ public final class VulkanMaterials implements AutoCloseable {
         target.put(vegetationPhase).put(0).put(light, 0, LIGHT_FLOATS);
     }
 
-    /** The path carries mist. The sheet, landing foam and spray share a gravity-adjusted clock. */
-    public void waterfall(float[] offsets, float fallTime) {
+    /** Mist path, gravity-adjusted liquid clock and the available margin in the opaque snapshot. */
+    public void water(float[] offsets, float fallTime, int reflectionPixels) {
         current.board.mapped().asFloatBuffer().position(SPRAY_OFFSET).put(offsets, 0, SPRAY_FLOATS);
         current.board.mapped().putFloat((SURFACE_OFFSET + 4) * Float.BYTES, fallTime);
+        current.board.mapped().putFloat((SURFACE_OFFSET + 6) * Float.BYTES, reflectionPixels);
     }
 
     /** The sea follows an eased bearing. Only its short-wave slopes respond immediately to gusts. */

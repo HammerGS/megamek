@@ -65,7 +65,9 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
                   Files.createDirectories(path);
                   try (var buffer = new VulkanBuffer(view.gpu(), view.target().readbackBytes(),
                         VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
-                      new VulkanWakeCheck(view, buffer, path).check(scene, unit);
+                      var check = new VulkanWakeCheck(view, buffer, path);
+                      check.check(scene, unit);
+                      if (unit.model() == null) { check.reflection(camera, scene, unit); }
                   }
                   return false;
               });
@@ -220,6 +222,37 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
             throw new AssertionError("Floating unit missed at " + sample);
         }
         return (double) sum / count;
+    }
+
+    /** An elevated piece casts no wake. Its mirror extends well below both its silhouette and the midday shadow. */
+    private void reflection(BoardCamera camera, BoardScene scene, BoardScene.Unit unit) throws IOException {
+        var empty = scene.withUnits(List.of());
+        var idle = new UnitPlayback();
+        camera.setIsometric(false);
+        camera.orbit(0, 76);
+        camera.camera.zoom = 1.7f * BoardGeometry.width() / WIDTH;
+        camera.center(BoardGeometry.center(START, 0));
+        view.board().atmosphere(wind(0));
+        present(empty, idle);
+        frame(0);
+        var clear = capture(.5f, "unobstructed");
+        var raised = unit.at(new BoardScene.Waypoint(START, 1, unit.location().facing()));
+        present(scene.withUnits(List.of(raised)), idle);
+        frame(0);
+        var mirrored = capture(.5f, "reflection");
+        int pixels = 0;
+        for (int i = 330 * WIDTH * Integer.BYTES; i < BYTES; i += Integer.BYTES) {
+            if (clear.getInt(BYTES + i) != mirrored.getInt(BYTES + i)
+                  || clear.getInt(2 * BYTES + i) != mirrored.getInt(2 * BYTES + i)) {
+                throw new AssertionError("Reflection changed depth or picking");
+            }
+            if (Math.abs((clear.get(i + 2) & 255) - (mirrored.get(i + 2) & 255)) > 5) { pixels++; }
+        }
+        if (pixels < 1000) { throw new AssertionError("Missing unit reflection, only " + pixels + " pixels"); }
+        present(empty, idle);
+        frame(0);
+        if (!clear.equals(frame(.5f))) { throw new AssertionError("Unit reflection survived removal"); }
+        System.out.printf("Verified %d reflection pixels, clear water after removal and stable picks%n", pixels);
     }
 
     private static int brightWater(ByteBuffer before, ByteBuffer after, int tiles) {
