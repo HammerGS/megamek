@@ -337,6 +337,9 @@ can be farther away than the vertical depth suggests. The eye ray supplies
 the extra optical depth there. On a steep grade a ray can pass through the
 surface and miss the bed altogether. Scattered light fills that part of the
 column so the sky cannot appear as a blue strip across the stream.
+Near a flowing bank the mean deflection can consume the whole screen-space
+search radius. Removing most of that steady offset leaves room for moving
+ripples to distort the submerged join between the wall and the bed.
 
 A gap in a falling sheet can reveal a lower pool belonging to another
 terrain chunk. Vulkan blends the streams over the completed water surface
@@ -536,13 +539,23 @@ by up to 35 %). Beside every bank the shear draws a little foam into thin broken
 lines that follow the bank. The open channel carries no bank foam. A bridge pier standing
 in running water is a bank in the field (`GpuWaterShader.Pool`, the shaft's outline
 from `BoardBridgeFooting.pierShaft`), so the current foams round it as round a
-rock; in still water piers stay out of the field, whose waves die at every bank.
+rock. In still water piers stay out of the field, whose waves die at every bank.
+
+At a retaining wall the water keeps significant depth right to the edge.
+`riverWall` compares depth with distance to the bank, so a sloping beach
+keeps its shallow wash. The current carries crests past a steep bank, briefly
+exposing up to 38 cm of wet wall between them. Vulkan uses the depth of the
+visible wall behind the water. OpenGL estimates the exposed strip from the
+view angle and the change in shore distance across the screen. Crest height,
+current speed and local agitation drive patches of breaking foam. Both paths
+reuse the river detail samples and keep the mesh, depth and picking fixed.
+
 Each of the two advection phases draws its own foam and fades it whole, so the
 cover holds steady through the cycle. From afar the detail map's mip levels average the lace away:
 at 60 px a hex it is a light speckle, at 30 px a hex the river is its plain colour. A
 running pixel pays the rapids' two detail reads, and within 0.22 hex widths of a
 bank the upstream field read and the foam's arithmetic; still water does not:
-`waterFlowShare` (`water-wave.glsl`) starts at 0.001 hex widths a second, because
+`waterFlowShare` (`water-current.glsl`) starts at 0.001 hex widths a second, because
 a still current comes back from the field a hair off zero and a share above zero
 would send every lake pixel down the running-water branches. Large
 clear/silty patches are not used to indicate flow, and the coarse churn and

@@ -1,5 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 // Water advection. Each phase resets only at zero weight and material layers use the same UVs.
+const float FLOW_CYCLE = 2.4;    // seconds per two-phase advection cycle
 struct LiquidFlow {
     vec2 phase;
     vec2 weight;

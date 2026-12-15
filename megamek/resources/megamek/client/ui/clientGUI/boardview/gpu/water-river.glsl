@@ -10,7 +10,7 @@ vec4 riverSample(vec2 at, vec2 dx, vec2 dy) {
 
 float riverShore(vec2 at) {
 #ifdef VK_BOARD
-    return (textureLod(u_field, vec3(at, 0.0), 0.0).r * 2.0 - 1.0) * .4;
+    return (textureLod(u_field, vec3(at, 0.0), 0.0).r * 2.0 - 1.0) * SHORE_RANGE;
 #else
     return (textureLod(u_waterField, at, 0.0).r * 2.0 - 1.0) * SHORE_RANGE;
 #endif
@@ -22,10 +22,11 @@ struct RiverDetail {
     float drift;
     float milk;
     float rapids;
+    float drawdown;
 };
 
 RiverDetail riverDetail(vec2 position, vec2 current, LiquidFlow flow, float running, float descent,
-      float shore, float pixel, float agitation, vec4 broad, vec4 small, vec2 fieldUV, vec2 fieldPerHex) {
+      float wall, float shore, float pixel, float agitation, vec4 broad, vec4 small, vec2 fieldUV, vec2 fieldPerHex) {
     mat2 crossing = CROSSING;
     float weightA = flow.weight.x, weightB = flow.weight.y;
     // Carry foam and fine ripples with the same current. Even a small fixed drift can reverse
@@ -41,7 +42,7 @@ RiverDetail riverDetail(vec2 position, vec2 current, LiquidFlow flow, float runn
     vec4 rapidDetail = vec4(0.0);
     vec2 capillary = vec2(0.0);
     // Running water carries foam downstream (drift) and air under it (milk, which lightens the water below).
-    float drift = 0.0, milk = 0.0, rapids = 0.0;
+    float drift = 0.0, milk = 0.0, rapids = 0.0, drawdown = 0.0;
     vec2 bedUV = crossing * position * .72;
     vec2 bedDx = dFdx(bedUV), bedDy = dFdy(bedUV);
     if (agitation > 0.0 || running > 0.0) {
@@ -107,10 +108,28 @@ RiverDetail riverDetail(vec2 position, vec2 current, LiquidFlow flow, float runn
                   * smoothstep(0.0, .3, running);
             milk = max(milk, dot(smoothstep(vec2(driftEdge - .42), vec2(driftEdge + .04), patchy),
                   vec2(weightA, weightB)) * running);
+            // Passing crests break against steep walls. Evaluate the foam in each phase
+            // before blending so it keeps its coverage through the advection cycle.
+            if (wall > 0.0) {
+                float speed = smoothstep(.06, .24, length(current));
+                vec2 surge = vec2(first.r, second.r) + vec2(first.b, second.b) * .55;
+                float crest = smoothstep(-.32, .38, dot(surge, flow.weight) * liquidFlowVariance(flow));
+                drawdown = wall * mix(.21, .38, speed) * (1.0 - crest);
+                float energy = min(1.0, .29 + .22 * crest + .28 * descent + .26 * fed
+                      + .32 * agitation + .26 * speed);
+                vec2 curl = vec2(fineA.b, fineB.b) * .59 + vec2(fineA.a, fineB.a) * .43;
+                float reach = max(0.0, shore) / (.022 + .055 * energy);
+                vec2 burst = smoothstep(vec2(.12), vec2(.48 + pixel * 8.0),
+                      surge + curl + .52 * small.g + .54 * energy - .62 * reach);
+                float breaker = wall * dot(burst, flow.weight);
+                drift = max(drift, breaker);
+                milk = max(milk, .67 * breaker + .42 * wall * energy);
+                rapidDetail.rg *= 1.0 + .42 * wall;
+            }
         }
     }
     rapidDetail.rg = rapidDetail.rg * crossing;
-    return RiverDetail(rapidDetail.rgb, capillary, drift, milk, rapids);
+    return RiverDetail(rapidDetail.rgb, capillary, drift, milk, rapids, drawdown);
 }
 
 // Filter the three simulated bands with the local water column and wind exposure.

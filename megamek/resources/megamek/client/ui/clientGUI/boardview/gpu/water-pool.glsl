@@ -110,6 +110,7 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     // selecting a separate surface style for depth-zero hexes.
     float running = flowing * smoothstep(0.0, 0.04, depth) * (1.0 - wetShore);
     float tilt = length(surfaceNormal.xy);
+    float wall = riverWall(depth, shore) * running;
     float descent = running * smoothstep(.025, .28, tilt);
     LiquidFlow flow = liquidFlow(u_fallTime, FLOW_CYCLE, broad.g);
     float phase = flow.phase.x;
@@ -128,7 +129,10 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
           + (texture(u_surfaceNoise, vec3(crossing * advectedB * 3.8 + driftB, WATER_DETAIL)) - 0.5) * weightB) * preserve;
     small.rg = small.rg * crossing;
     float pixel = fwidth(shore);
-    RiverDetail river = riverDetail(position, current, flow, running, descent, shore, pixel, agitation,
+    // Screen up points across the surface away from the camera. Only the far
+    // bank can reveal a wet face below the moving waterline.
+    float bankFacing = clamp(-dFdy(shore) / max(length(dFdy(position)), 1e-6), 0.0, 1.0);
+    RiverDetail river = riverDetail(position, current, flow, running, descent, wall, shore, pixel, agitation,
           broad, small, rest * u_waterFieldMap.xy + u_waterFieldMap.zw, u_waterFieldMap.xy / u_rainScale);
     float drift = river.drift, milk = river.milk, rapids = river.rapids;
 
@@ -189,7 +193,7 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     // Ordinary rivers carry the same fine facets as lakes, not a separate layer of enormous reflective faces.
     // Their speed and strength ease into still water and over shallow shelves; coarse churn requires agitation.
     // A current raises its own waves: riffles a few metres long that travel with it and take the light.
-    float channel = running * smoothstep(.0, .055, shore);
+    float channel = max(wall, running * smoothstep(.0, .055, shore));
     slope += riverSlope(river, small.rg, running, descent, channel, agitation, detail, u_waterWind.z) * effects;
     broadSlope += river.rapid.rg * (.61 * running * effects);
     vec3 ripples = effects > 0.0 ? rainRippleField(position) * effects : vec3(0.0);
@@ -252,7 +256,7 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
     float whitecap = smoothstep(1.0 - .65 * whitecaps, 1.0 - .65 * whitecaps + laceEdge, mix(grainy, lace, .6))
           * smoothstep(0.0, .35, whitecaps) * mix(.55, 1.0, u_rainDetail);
     float foam = clamp(max(whitecap, max(max(rapids, drift), impact)) * churn, 0.0, 1.0);
-    float foamWater = foamCoverage(depth, shore);
+    float foamWater = max(wall, foamCoverage(depth, shore));
     foam *= foamWater * (1.0 - wetShore * .94);
     foam = max(foam, min(1.0, breaker * churn * smoothstep(0.0, .012 + pixel, shore)));
 
@@ -325,8 +329,14 @@ vec4 waterPool(bool falling, vec3 geometric, vec4 habitat, vec4 mixture, vec3 ti
           boil * boil * 0.5) * churn * foamWater;
     body = mix(body, froth * mix(facets, illumination.whiteLight, 0.5) * 0.85, aerated);
     bodyAlpha = mix(bodyAlpha, 0.85, aerated);
-    // The column thins to nothing at the bank, so water meets its shore without a drawn edge.
-    float edge = smoothstep(retreat, .02 + retreat, shore);
+    // Shelves thin to a film. Deep channels stay wet right up to the wall.
+    float edge = max(wall, smoothstep(retreat, .02 + retreat, shore));
+    if (wall > 0.0 && !falling) {
+        float recede = river.drawdown * bankFacing * length(view.xy) / max(.2, view.z);
+        float cover = 1.0 - smoothstep(0.0, .075 + pixel * HEX_METRES, recede - max(0.0, shore) * HEX_METRES);
+        edge *= cover;
+        foam *= cover;
+    }
     color = (body * (1.0 - fresnel) + reflection + glint * (1.0 - foam)) * edge;
     alpha = (bodyAlpha * (1.0 - fresnel) + fresnel) * edge;
     // Foam is never flat white: thicker and thinner froth, and bubbles churning below a fall, whose freshly

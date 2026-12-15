@@ -84,7 +84,7 @@ class GpuWaterProgramsSmokeTest {
             field.setAccessible(true);
             var provider = ((ModelBatch) field.get(terrain)).getShaderProvider();
             checkCache(provider, parts);
-            for (String source : List.of("water-lighting.glsl", "water-interactions.glsl")) {
+            for (String source : List.of("water-lighting.glsl", "water-interactions.glsl", "water-river.glsl")) {
                 var result = manager.apply(Map.of(source, GpuShaderSource.read(source) + "\n// reload shared water\n"));
                 assertTrue(result.success(), result.message());
                 assertTrue(result.updated() >= parts.size(), "Reload each live water mode");

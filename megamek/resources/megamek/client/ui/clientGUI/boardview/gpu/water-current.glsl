@@ -21,3 +21,9 @@ float waterSlopeRoughness(float tilt, float base) {
 // Still water's current comes back from the field a hair off zero (its byte through the filter): the floor makes its
 // share exactly zero, so "flowing > 0.0" holds only where water runs.
 float waterFlowShare(vec2 current) { return smoothstep(.001, .10, length(current)); }
+
+// A wall holds a deep column right up to the edge. Subtract the depth that a
+// sloping beach could have gained over the same distance from shore.
+float riverWall(float depth, float shore) {
+    return smoothstep(.13, .38, depth - 6.0 * max(0.0, shore)) * (1.0 - smoothstep(.0, .106, abs(shore)));
+}

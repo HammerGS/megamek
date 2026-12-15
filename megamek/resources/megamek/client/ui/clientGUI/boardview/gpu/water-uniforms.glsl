@@ -30,7 +30,6 @@ uniform vec4 u_waterCuts[12];     // per tile: world origin XY, 1 / its side, th
 uniform vec4 u_waterCutFlows[12]; // the flow past the unit: direction XY, pile, shed
 uniform vec4 u_waterCutWinds[12]; // the wind: direction XY, the surf on the unit, the near foam's mip level
 uniform sampler2D u_waterNearest; // GpuWaterDepth: this frame's nearest water, surface or board-edge section
-const float FLOW_CYCLE = 2.4;    // seconds per two-phase advection cycle
 
 // Water behind the nearest water along the view: a crest hides the waves behind it at grazing angles, and a
 // board-edge section shows only where it is the first water a ray meets, never through the surface or another section.

@@ -122,17 +122,18 @@ void main() {
     }
     vec2 uv = (world.xy * surface.y - surface.zw) / vec2(textureSize(u_field, 0).xy);
     vec4 field = textureLod(u_field, vec3(uv, 0.0), 0.0);
-    float shore = (field.r * 2.0 - 1.0) * .4;
+    float shore = (field.r * 2.0 - 1.0) * SHORE_RANGE;
     float depth = field.g * 4.0;
     // At a bank the vertical column can be ankle-deep while the eye sees gravel across
     // the river. Keep that bed submerged. Leave the physical depth for current and waves.
     float optical = depth;
+    float sight = depth;
     float wetBank = 0.0;
     float lip = fall ? 1.0 - smoothstep(0.0, .25, texCoord.y) : 1.0;
     float beyond = 0.0;
     if (!cut && lip > 0.0) {
         float z = texelFetch(u_depth, ivec2(gl_FragCoord.xy), 0).r;
-        float sight = z > 0.0 ? submergedDepth(V, z) : depth + 2.0;
+        sight = z > 0.0 ? submergedDepth(V, z) : depth + 2.0;
         // A grazing ray through a sloping pool can leave it above the bed and hit
         // distant terrain or sky. Keep nearby submerged detail, then scatter the rest.
         beyond = smoothstep(max(.03, depth * .6), depth + .3, sight) * smoothstep(.08, .48, length(N.xy));
@@ -153,6 +154,7 @@ void main() {
     float running = pool ? flowing * smoothstep(0.0, .04, depth) : 0.0;
     // The curved sheet normal would also trigger the river's sloping-bed rapids on the flat approach.
     float tilt = fall ? 0.0 : length(N.xy);
+    float wall = riverWall(depth, shore) * running;
     float descent = running * smoothstep(.025, .28, tilt);
     vec4 wake = vec4(0.0);
     if (pool && u_wakeEnabled > 0.0) { wake = waterContact(world.xy); }
@@ -164,7 +166,7 @@ void main() {
     vec3 turbulence = textureLod(u_surfaceNoise, rainNoiseAt(p * .035), 0.0).rgb;
     vec2 bend = (turbulence.gb - .5) * .12;
     vec2 bendDx = dFdx(bend), bendDy = dFdy(bend);
-    LiquidFlow flow = liquidFlow(u_fallTime, 2.4, broad.g);
+    LiquidFlow flow = liquidFlow(u_fallTime, FLOW_CYCLE, broad.g);
     vec2 wx = CROSSING * dx, wy = CROSSING * dy;
     vec2 drift = u_waterWind.z > 0.0 ? vec2(sin(u_levelClock * .47), cos(u_levelClock * .31)) * .025 : vec2(0.0);
     vec2 a = liquidFlowUv(p, current, flow, 0, vec2(0.0), 0.0);
@@ -177,7 +179,7 @@ void main() {
     }
     small.rg = small.rg * CROSSING;
     vec2 fieldPerHex = vec2(WATER_WIDTH * surface.y) / vec2(textureSize(u_field, 0).xy);
-    RiverDetail river = riverDetail(p + bend, current, flow, running, descent, shore, fwidth(shore),
+    RiverDetail river = riverDetail(p + bend, current, flow, running, descent, wall, shore, fwidth(shore),
           agitation, broad, small, uv, fieldPerHex);
 
     if (cut && !gl_FrontFacing) discard;
@@ -218,7 +220,13 @@ void main() {
         vec3 sheetLight = light;
         if (pool) {
             if (fall) N = vec3(0.0, 0.0, 1.0);
-            edge = max(wetBank, smoothstep(0.0, .02, shore));
+            edge = max(max(wetBank, wall), smoothstep(0.0, .02, shore));
+            if (wall > 0.0 && !fall) {
+                // A receding crest reveals the shallow strip of wall behind the surface.
+                // Keep the water mesh, depth and picking coverage fixed.
+                float wet = sight * WATER_LEVEL / u_metre;
+                edge *= 1.0 - smoothstep(0.0, .075, river.drawdown - wet);
+            }
             vec4 fetch = waterFetch(world.xy);
             vec3 energy = waterWaveEnergy(world.xy, field, fetch);
             float openWater = smoothstep(0.0, 4.0, dot(fetch, vec4(1.0)));
@@ -264,7 +272,7 @@ void main() {
             waveSlopes(swell, chop, ripple, energy, lit, flowing, slope, large, elevation, caps);
             crest = max(smoothstep(-.1, 1.0, elevation / (.25 + 1.6 * u_waterWind.z)),
                   smoothstep(.15, .55, compression));
-            float channel = running * smoothstep(.0, .055, shore);
+            float channel = max(wall, running * smoothstep(.0, .055, shore));
             large += river.rapid.rg * (.61 * running);
             slope += riverSlope(river, small.rg, running, descent, channel, agitation, detail, u_waterWind.z);
             if (u_wetness > 0.0) {
@@ -278,7 +286,7 @@ void main() {
             light *= clamp(1.0 - dot(large, normalize(L.xy + vec2(0.0, .001))) * 1.1, .6, 1.4);
 
             float churn = mix(.55, 1.0, detail);
-            float wash = foamCoverage(optical, shore);
+            float wash = max(wall, foamCoverage(optical, shore));
             float boil = fall ? 0.0 : 1.0 - smoothstep(.35, 2.4, tint.x + small.b * .45);
             if (boil > 0.0) {
                 boil *= waterBoil(texCoord.x, texCoord.y, tint.y, tint.x);
@@ -350,7 +358,12 @@ void main() {
         vec3 bed = vec3(0.0);
         vec3 column = vec3(0.0);
         if (pool) {
-            vec2 pixel = refractedPixel(refract(-V, N, .7502), depth * edge * (1.0 - spill), planeSlope);
+            // Retain the moving part of the refraction. In a channel the mean deflection
+            // alone would saturate the bounded search and freeze the wall against the bed.
+            vec3 ray = refract(-V, N, .7502);
+            float shear = running * (1.0 - smoothstep(.21, .36, shore));
+            ray -= .90 * shear * (V + refract(-V, baseNormal, .7502));
+            vec2 pixel = refractedPixel(ray, depth * edge * (1.0 - spill), planeSlope);
             bed = mix(incident(pixel), .28 * waterShallows(palette) * light, beyond * (1.0 - wetBank));
             vec3 body;
             float opacity;
