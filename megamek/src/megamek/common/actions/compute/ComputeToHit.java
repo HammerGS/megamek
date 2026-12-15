@@ -1784,15 +1784,12 @@ public class ComputeToHit {
         // Quirks and SPAs now handled in toHit
 
         Entity entityTarget = (target.getTargetType() == Targetable.TYPE_ENTITY) ? (Entity) target : null;
-        boolean isTargetECMAffected = ComputeECM.isAffectedByECM(ae,
-              target.getPosition(),
-              target.getPosition());
-        if (entityTarget != null && ammoType != null) {
-            if (ammoType.getMunitionType().contains(AmmoType.Munitions.M_NARC_CAPABLE) && (entityTarget.isNarcedBy(
-                  ae.getOwner().getTeam()) || entityTarget
-                  .isINarcedBy(ae.getOwner().getTeam())) && !isTargetECMAffected && !isIndirect) {
-                Game.rulesManager.getRulesAmmo().narcHomingTarget(toHit);
-            }
+        // This ECM check scans every unit in the game. Only a candidate for the homing bonus needs it.
+        if (entityTarget != null && ammoType != null && !isIndirect
+              && ammoType.getMunitionType().contains(AmmoType.Munitions.M_NARC_CAPABLE)
+              && (entityTarget.isNarcedBy(ae.getOwner().getTeam()) || entityTarget.isINarcedBy(ae.getOwner().getTeam()))
+              && !ComputeECM.isAffectedByECM(ae, target.getPosition(), target.getPosition())) {
+            Game.rulesManager.getRulesAmmo().narcHomingTarget(toHit);
         }
 
         return toHit;

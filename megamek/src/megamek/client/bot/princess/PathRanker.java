@@ -180,11 +180,11 @@ public abstract class PathRanker implements IPathRanker {
     protected @Nullable RankingPass rankingPass;
 
     protected boolean canParallelize(List<MovePath> paths) {
-        if (rankingPass == null || PathWorkers.parallelism() < 2 || paths.size() < MIN_PARALLEL_PATHS) {
+        if (rankingPass == null || PrincessWorkers.parallelism() < 2 || paths.size() < MIN_PARALLEL_PATHS) {
             return false;
         }
         Entity mover = paths.getFirst().getEntity();
-        return PathWorkers.supports(mover) && paths.stream().allMatch(path -> path.getEntity() == mover);
+        return PrincessWorkers.supports(mover) && paths.stream().allMatch(path -> path.getEntity() == mover);
     }
 
     public PathRanker(Princess princess) {
@@ -436,7 +436,7 @@ public abstract class PathRanker implements IPathRanker {
         // deliberately uses the first path to reach each endpoint, so keep those decisions in input order.
         if (game.getPhase() == GamePhase.MOVEMENT && canParallelize(candidates)) {
             PilotingChecks[] checks = new PilotingChecks[candidates.size()];
-            if (PathWorkers.calculate(checks.length, i -> checks[i] = checkPiloting(candidates.get(i)))) {
+            if (PrincessWorkers.calculate(checks.length, i -> checks[i] = checkPiloting(candidates.get(i)))) {
                 for (int i = 0; i < checks.length; i++) {
                     rankingPass.pilotingChecks.put(candidates.get(i), checks[i]);
                 }

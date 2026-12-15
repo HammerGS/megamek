@@ -495,7 +495,7 @@ public class Precognition implements Runnable {
     }
 
     private void recalculateDirtyUnits(boolean onMapOnly) {
-        if (PathWorkers.parallelism() > 1 && dirtyUnits.size() > 1 && tryRecalculateBatch()) {
+        if (PrincessWorkers.parallelism() > 1 && dirtyUnits.size() > 1 && tryRecalculateBatch()) {
             return;
         }
 
@@ -524,11 +524,11 @@ public class Precognition implements Runnable {
             for (int id : dirtyUnits) {
                 Entity mover = game.getEntity(id);
                 if (mover == null || !isEntityOnMap(mover) || mover.getPosition() == null
-                      || !PathWorkers.supports(mover) || !game.getBoard(mover).isGround()) {
+                      || !PrincessWorkers.supports(mover) || !game.getBoard(mover).isGround()) {
                     break;
                 }
                 movers.add(mover);
-                if (movers.size() == 2 * PathWorkers.parallelism()) {
+                if (movers.size() == 2 * PrincessWorkers.parallelism()) {
                     break;
                 }
             }

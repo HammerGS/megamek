@@ -773,7 +773,7 @@ public class BasicPathRanker extends PathRanker {
                 fireControl.prepareProjection(enemy);
                 estimates.put(enemy, new IdentityHashMap<>(copies.size()));
             }
-            boolean complete = PathWorkers.calculate(moved.size(), i -> {
+            boolean complete = PrincessWorkers.calculate(moved.size(), i -> {
                 Entity enemy = moved.get(i);
                 var results = estimates.get(enemy);
                 for (MovePath copy : copies) {

@@ -230,7 +230,7 @@ public class PathEnumerator {
 
             // Each task writes a distinct slot. No cache changes until all searches have joined successfully.
             List<List<MovePath>> results = new ArrayList<>(Collections.nCopies(movers.size(), null));
-            if (!PathWorkers.calculate(movers.size(), i -> results.set(i,
+            if (!PrincessWorkers.calculate(movers.size(), i -> results.set(i,
                   generateGroundPaths(movers.get(i), waypoints.get(i), false, MovePathFinder::runOrThrow)))) {
                 return false;
             }

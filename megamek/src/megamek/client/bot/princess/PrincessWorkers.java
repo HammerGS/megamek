@@ -46,13 +46,13 @@ import megamek.common.units.Tank;
 import megamek.common.units.VTOL;
 import megamek.logging.MMLogger;
 
-/** One bounded pool for path generation and ranking across all Princess instances. */
-final class PathWorkers {
-    private static final MMLogger logger = MMLogger.create(PathWorkers.class);
+/** One bounded pool for movement and firing calculations across all Princess instances. */
+final class PrincessWorkers {
+    private static final MMLogger logger = MMLogger.create(PrincessWorkers.class);
     private static final ForkJoinPool WORKERS = new ForkJoinPool(
           Math.clamp(Runtime.getRuntime().availableProcessors() - 1, 1, 3));
 
-    private PathWorkers() {
+    private PrincessWorkers() {
     }
 
     static int parallelism() {
@@ -82,7 +82,7 @@ final class PathWorkers {
             tasks.forEach(ForkJoinTask::join);
             return true;
         } catch (RuntimeException exception) {
-            logger.warn("Retrying path calculations in order", exception);
+            logger.warn("Retrying Princess calculations in order", exception);
             return false;
         } finally {
             tasks.forEach(ForkJoinTask::quietlyJoin);

@@ -124,7 +124,7 @@ class ParallelPathGenerationTest {
             assertTimeoutPreemptively(Duration.ofSeconds(10), coordinator::ensureUpToDate);
 
             var order = inOrder(failing);
-            if (PathWorkers.parallelism() > 1) {
+            if (PrincessWorkers.parallelism() > 1) {
                 order.verify(failing).tryRecalculateGroundMoves(List.of(mek, tank));
             }
             order.verify(failing).recalculateMovesFor(mek);
