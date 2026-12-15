@@ -5812,7 +5812,8 @@ final class GpuTerrain implements Disposable {
                   ConnectedKit.reach(scene, tile, Math.round(feature.height())), GpuBuilding.seed(tile, feature),
                   feature.kind() == BoardScene.FeatureKind.BUILDING && !wallBuilding ? tile.cover().interiors() : BuildingInteriors.NO,
                   HexAppearance.steppedBuilding(tile.appearance()), feature.footprintScale(), ConnectedKit.corners(scene, tile),
-                  feature.kind() == BoardScene.FeatureKind.BUILDING ? KitDoors.cuts(scene, tile, feature) : List.of());
+                  feature.kind() == BoardScene.FeatureKind.BUILDING ? KitDoors.layout(scene, tile, feature, prepared.surfaces())
+                        : KitDoors.Layout.NONE);
             // A placed object draws the same way in every view: one shared mesh per model and level (GpuAssets#slotted),
             // its colours passed per placement, its parts instanced (Chunk#cacheDecorations). Rail and maglev routes keep
             // their own route caching. What a rail owns (its buffer stops) is drawn as an object but never edited as one.
@@ -9342,7 +9343,8 @@ final class GpuTerrain implements Disposable {
                         || !Arrays.equals(ConnectedKit.reach(was.scene(), before, Math.round(feature.height())),
                               ConnectedKit.reach(shown.scene(), after, Math.round(feature.height())))
                         || !Arrays.equals(ConnectedKit.corners(was.scene(), before), ConnectedKit.corners(shown.scene(), after))
-                        || !KitDoors.cuts(was.scene(), before, feature).equals(KitDoors.cuts(shown.scene(), after, feature)))) {
+                        || !KitDoors.layout(was.scene(), before, feature, was.surfaces())
+                              .equals(KitDoors.layout(shown.scene(), after, feature, shown.surfaces())))) {
                 return false;
             }
             if (BoardRail.route(feature) && !BoardRail.layout(was.scene(), before, feature, was.surfaces().get(at),

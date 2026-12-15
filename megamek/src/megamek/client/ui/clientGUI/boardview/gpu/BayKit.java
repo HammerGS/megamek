@@ -16,6 +16,7 @@ import java.util.Set;
 
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.FloatArray;
 
 /**
@@ -121,9 +122,9 @@ final class BayKit {
      * hexside goes on past it or the outline turns into a joint (a cap's wall leaving that room to the walls beside it),
      * and goes on along a joint that continues it. A roof's {@code seam} lies along each joint, the roof slab kept its
      * inset off it; such a roof comes closed above lower neighbours (ConnectedKit's {@code -closed-N} twins), its caps
-     * empty. All but bays and bay are optional.
+     * empty. A {@code solid} bay replaces a door or window against a hillside. All but bays and bay are optional.
      */
-    record Run(List<String> bays, double bay, double margin, String entrance, Stretch ends, Stretch under,
+    record Run(List<String> bays, double bay, double margin, String entrance, String solid, Stretch ends, Stretch under,
                Map<String, Double> planar, Stretch round, Stretch shallow, Joints joints, Stretch seam) { }
 
     /** The turn, in radians, from which a rounded corner takes its run's {@code round} piece rather than its {@code shallow}. */
@@ -153,12 +154,22 @@ final class BayKit {
     /** A piece laid at {@code start} along the wall, stretched by {@code scale}. */
     private record Placed(double start, String piece, double scale) { }
 
-    /** The kit's levels of detail ({@link GeneratedKit#lods}); {@code modelled}, the pieces GLB's levels. */
-    static List<RigidGlb.Data> lods(Spec spec, List<ModelData> modelled, boolean square, String name) {
-        return lods(spec, modelled, square, name, 1);
+    /** The same layout that made the shared node, reapplied only to a storey meeting high ground. */
+    record Storey(Spec spec, KitOutline.Piece piece, int closed) {
+        GeneratedMesh fitted(KitDoors.Frame frame, ConnectedKit.Placement placement, int lod, List<KitDoors.Block> blocks) {
+            var inverse = new Matrix4(placement.matrix()).inv();
+            List<Vector3> local = new ArrayList<>();
+            for (var block : blocks) {
+                if (block.levels() > placement.level()) { local.add(new Vector3(block.x(), block.y(), 0).mul(inverse)); }
+            }
+            return module(spec, frame.modelled(), placement.role(), piece, closed, lod, frame.square(), frame.scale(),
+                  null, 0, false, local);
+        }
     }
 
-    static List<RigidGlb.Data> lods(Spec spec, List<ModelData> modelled, boolean square, String name, float footprintScale) {
+    /** The kit's levels of detail ({@link GeneratedKit#lods}); {@code modelled}, the pieces GLB's levels. */
+    static List<RigidGlb.Data> lods(Spec spec, List<ModelData> modelled, boolean square, String name, float footprintScale,
+          Map<String, Storey> storeys) {
         for (Slab slab : new Slab[] { spec.roof(), spec.floors() }) {
             if (slab == null || slab.material() == null || !(slab.repeat() > 0) || slab.heights() == null
                   || slab.heights().length == 0) {
@@ -216,8 +227,8 @@ final class BayKit {
               .map(piece -> KitOutline.rounded(piece, spec.cornerRadius(), Math.max(1, spec.cornerSegments()))).toList();
         double halfLength = spec.lone() == null ? H : spec.lone().stream().mapToDouble(p -> Math.abs(p[1])).max().orElse(H);
         return GeneratedKit.lods(name, square, modelled, List.copyOf(modules.keySet()), pieces, boardUVs,
-              (role, piece, lod) -> twins(spec, modelled, modules.get(role), piece, lod, square, footprintScale,
-                    layouts.get(role), halfLength), spec.roof().aviationLights() ? spec.roof()::height : null);
+              (role, piece, lod, node) -> twins(spec, modelled, modules.get(role), piece, lod, square, footprintScale,
+                    layouts.get(role), halfLength, node, storeys), spec.roof().aviationLights() ? spec.roof()::height : null);
     }
 
     /**
@@ -227,12 +238,15 @@ final class BayKit {
      * edges.
      */
     private static Map<String, GeneratedMesh> twins(Spec spec, List<ModelData> modelled, String role, KitOutline.Piece piece,
-          int lod, boolean square, float footprintScale, Map<String, List<double[]>> layout, double halfLength) {
+          int lod, boolean square, float footprintScale, Map<String, List<double[]>> layout, double halfLength,
+          String node, Map<String, Storey> storeys) {
         boolean seamed = role.startsWith("roof") && spec.modules().get(role).stream().anyMatch(run -> run.seam() != null);
         boolean closing = seamed || role.startsWith("roof") && spec.roof().aviationLights()
               || !square && (!role.startsWith("roof") || spec.cornerRadius() > 0);
         if (closing && piece.tags().endsWith("-cap")) { return Map.of("", new GeneratedMesh()); }
         Map<String, GeneratedMesh> result = new LinkedHashMap<>();
+        boolean storey = !role.startsWith("roof");
+        if (storey) { storeys.put(node, new Storey(spec, piece, 0)); }
         result.put("", module(spec, modelled, role, piece, 0, lod, square, footprintScale, layout, halfLength));
         // A roof's aviation lights, beside each of its twins (GeneratedKit#lights).
         boolean lit = role.startsWith("roof") && spec.roof().aviationLights();
@@ -252,6 +266,7 @@ final class BayKit {
             // Its new corners round like the kit's others.
             var closedPiece = KitOutline.rounded(KitOutline.closed(piece, closed), spec.cornerRadius(),
                   Math.max(1, spec.cornerSegments()));
+            if (storey) { storeys.put(node + "-closed-" + closed, new Storey(spec, closedPiece, closed)); }
             result.put("-closed-" + closed, module(spec, modelled, role, closedPiece, closed, lod,
                   square, footprintScale, layout, halfLength));
             if (lit) { GeneratedKit.lights(result, "-closed-" + closed, closedPiece, facet, deck, lod); }
@@ -271,6 +286,7 @@ final class BayKit {
         int open = square || jointed || piece.tags().endsWith("-cap") ? 0 : KitOutline.openCorners(piece);
         for (int notch = open; notch > 0; notch = (notch - 1) & open) {
             var notched = KitOutline.notched(piece, notch);
+            if (storey) { storeys.put(node + "-notch-" + notch, new Storey(spec, notched, 0)); }
             result.put("-notch-" + notch, module(spec, modelled, role, notched, 0, lod, square, footprintScale, layout,
                   halfLength));
             if (lit) { GeneratedKit.lights(result, "-notch-" + notch, notched, facet, deck, lod); }
@@ -280,7 +296,7 @@ final class BayKit {
         if (role.startsWith("roof") && !square && (spec.roof().vault() != null || !seamed)
               && piece.direction() != null && piece.walls().isEmpty() && Integer.bitCount(KitOutline.links(piece)) == 2) {
             result.put("-crown", spec.roof().vault() != null ? crown(spec.roof(), piece, lod, spec.roof().height(lod) - .02)
-                  : module(spec, modelled, role, piece, 0, lod, square, footprintScale, layout, halfLength, true));
+                  : module(spec, modelled, role, piece, 0, lod, square, footprintScale, layout, halfLength, true, List.of()));
         }
         // A storey's other junctions at the corner, held by its corner piece linked both ways (ConnectedKit places them).
         List<Run> runs = spec.modules().get(role);
@@ -318,7 +334,7 @@ final class BayKit {
 
     private static GeneratedMesh module(Spec spec, List<ModelData> modelled, String role, KitOutline.Piece piece, int closed,
           int lod, boolean square, float footprintScale, Map<String, List<double[]>> layout, double halfLength) {
-        return module(spec, modelled, role, piece, closed, lod, square, footprintScale, layout, halfLength, false);
+        return module(spec, modelled, role, piece, closed, lod, square, footprintScale, layout, halfLength, false, List.of());
     }
 
     /**
@@ -327,7 +343,8 @@ final class BayKit {
      * deck runs along the building ({@link #barrels}), or on the board's axes in a {@code crown}.
      */
     private static GeneratedMesh module(Spec spec, List<ModelData> modelled, String role, KitOutline.Piece piece, int closed,
-          int lod, boolean square, float footprintScale, Map<String, List<double[]>> layout, double halfLength, boolean crown) {
+          int lod, boolean square, float footprintScale, Map<String, List<double[]>> layout, double halfLength, boolean crown,
+          List<Vector3> blocked) {
         boolean ground = ConnectedKit.ground(role), top = role.startsWith("roof"), cap = piece.tags().endsWith("-cap");
         List<Run> runs = spec.modules().get(role);
         Run run = runs.get(Math.min(lod, runs.size() - 1));
@@ -348,7 +365,7 @@ final class BayKit {
                   : new KitOutline.Wall[] { partner(spec, piece.direction(), wall, true, turned(spec)),
                         partner(spec, piece.direction(), wall, false, turned(spec)) };
             double[] goesOn = facade(result, run, wall, keeps, modelled, lod, top ? ROOF_INSET : 0, ground, outlineScale,
-                  wall.turn() > 0 ? corner(run, wall) : null, joints, cap, chamfer, cut, partners, spec.varyBays());
+                  wall.turn() > 0 ? corner(run, wall) : null, joints, cap, chamfer, cut, partners, spec.varyBays(), blocked);
             if (ground && spec.sidewalk() != null) {
                 sidewalk(result, spec.sidewalk(), wall, keeps, goesOn[0], goesOn[1], isolated);
             }
@@ -462,7 +479,7 @@ final class BayKit {
     private static double[] facade(GeneratedMesh result, Run run, KitOutline.Wall wall, List<GeneratedMesh.Keep> wallKeeps,
           List<ModelData> modelled, int lod, double inset, boolean ground, double outlineScale, Stretch corner,
           List<KitOutline.Wall> joints, boolean cap, double chamfer, List<GeneratedMesh.Keep> cut, KitOutline.Wall[] partners,
-          boolean vary) {
+          boolean vary, List<Vector3> blocked) {
         double length = wall.length();
         double[] p = wall.p(), u = KitOutline.direction(wall);
         List<GeneratedMesh.Keep> keeps = new ArrayList<>(wallKeeps);
@@ -509,6 +526,20 @@ final class BayKit {
         if (!cap && pads[0] > 0) { placements.add(new Placed(0, run.joints().start(), 1)); }
         if (!cap && pads[1] > 0) { placements.add(new Placed(length - pads[1], run.joints().end(), 1)); }
         var laid = new GeneratedMesh();
+        if (!blocked.isEmpty() && corner == null && run.bays() != null) {
+            for (int i = placements.size() - 1; i >= 0; i--) {
+                Placed bay = placements.get(i);
+                if (!run.bays().contains(bay.piece()) && !bay.piece().equals(run.entrance())) { continue; }
+                double from = bay.start(), to = from + run.bay() * bay.scale();
+                if (!blocked(blocked, p, u, from, to)) { continue; }
+                if (run.solid() != null) {
+                    placements.set(i, new Placed(from, run.solid(), bay.scale()));
+                } else {
+                    placements.remove(i);
+                    solid(laid, wall, from, to, (RigidGlb.Data) modelled.get(lod), run, bay.piece());
+                }
+            }
+        }
         lay(laid, placements, wall, inset, modelled, lod);
         // An end bay's lap stays clear of the end's keep, and every end's keep a hair past it: a bay's end face never lies
         // on the clip, which cut holes in an awning's end cap at a joint.
@@ -539,6 +570,35 @@ final class BayKit {
         if (run.planar() != null) { run.planar().forEach((material, repeat) -> planar(laid, material, wall, repeat)); }
         laid.moveClippedInto(result, keeps);
         return new double[] { before, after };
+    }
+
+    /** Only the bay on the probed wall, even at a corner with another wall alongside. */
+    private static boolean blocked(List<Vector3> points, double[] p, double[] u, double from, double to) {
+        for (var point : points) {
+            double x = point.x - p[0], y = point.y - p[1], along = x * u[0] + y * u[1];
+            if (along >= from && along <= to && Math.abs(x * u[1] - y * u[0]) < .01) { return true; }
+        }
+        return false;
+    }
+
+    /** Only a planar finish can be tiled on a new panel. A bay's texture atlas can contain the windows themselves. */
+    private static void solid(GeneratedMesh mesh, KitOutline.Wall wall, double from, double to, RigidGlb.Data source,
+          Run run, String bay) {
+        String finish = GeneratedMesh.BUILDING_BODY;
+        if (run.planar() != null) {
+            var node = ConnectedKit.node(source, GeneratedKit.pieceId(source, bay));
+            for (var part : node.parts) {
+                if (source.buildingPaint.contains(part.materialId) && run.planar().containsKey(GeneratedMesh.boardName(part.materialId))) {
+                    finish = part.materialId;
+                    break;
+                }
+            }
+        }
+        var a = KitOutline.lerp(wall.p(), wall.q(), from / wall.length());
+        var b = KitOutline.lerp(wall.p(), wall.q(), to / wall.length());
+        var n = normal(a, b);
+        mesh.slab(finish, List.of(a, b, new double[] { b[0] - n[0], b[1] - n[1] },
+              new double[] { a[0] - n[0], a[1] - n[1] }), 0, KitOutline.LEVEL, true);
     }
 
     /** How near a bay's end its relief counts as carried to it: within a panel's joint. */
@@ -1001,10 +1061,13 @@ final class BayKit {
         double[] n = normal(wall.p(), wall.q()), u = KitOutline.direction(wall);
         double[] a = { wall.p()[0] - u[0] * before, wall.p()[1] - u[1] * before };
         double[] b = { wall.q()[0] + u[0] * after, wall.q()[1] + u[1] * after };
+        double[] outerA = { a[0] + n[0] * walk.width(), a[1] + n[1] * walk.width() };
+        double[] outerB = { b[0] + n[0] * walk.width(), b[1] + n[1] * walk.width() };
+        double kerb = walk.kerb() + (!isolated && Math.abs(n[0]) > .5 ? .02 : 0);
         var strip = new GeneratedMesh();
-        flat(strip, board(walk.material()), List.of(a, b, new double[] { b[0] + n[0] * walk.width(), b[1] + n[1] * walk.width() },
-              new double[] { a[0] + n[0] * walk.width(), a[1] + n[1] * walk.width() }),
-              walk.kerb() + (!isolated && Math.abs(n[0]) > .5 ? .02 : 0), walk.repeat(), null);
+        flat(strip, board(walk.material()), List.of(a, b, outerB, outerA), kerb, walk.repeat(), null);
+        // Close the lip down to grade where the bank meets the sidewalk.
+        if (kerb > 0) { sideFace(strip, outerA, outerB, 0, wall.length() + before + after, 0, kerb); }
         // Mitred, never cut to the hex: a walkway reaching a little past it is fine (user, 2026-11-08).
         strip.moveClippedInto(result, wallKeeps);
     }

@@ -73,8 +73,8 @@ public final class ConcreteFit {
     }
 
     /**
-     * The carriageways a straightened quay keeps off: how far a point on the board plane lies inside one's reserved
-     * ground (its course with its shoulder), zero or less outside; and the farthest a quay run moves toward the water,
+     * The carriageways a straightened wall keeps off: how far a point on the board plane lies inside one's reserved
+     * ground (its course with its shoulder), zero or less outside; and the farthest a wall moves outward,
      * as one straight line, to keep off it ({@link #clearWays}).
      */
     public interface Ways {
@@ -1157,15 +1157,16 @@ public final class ConcreteFit {
     }
 
     /**
-     * Moves each straight quay run whose line reaches into a carriageway's reserved ground ({@link #ways}) toward the
-     * water, as one straight line, just far enough to keep off it: where that is no farther than ways.shift(), none
-     * of its corners is fixed or already moved by another run, and each stays within maxMove of its place. A run that
-     * would need more stays as straightened; the caller holds its corners in the way, and the run bends there.
+     * Moves each straight quay or retaining wall that reaches into a carriageway's reserved ground ({@link #ways})
+     * outward as one line, just far enough to keep off it. Fixed corners and the limits on wall and corner
+     * movement still apply. The caller can hold individual quay corners where a run cannot move clear.
      */
     private void clearWays(Map<Long, Corner> corners) {
         if (ways == null) { return; }
         float sample = hexWidth / 120, step = hexWidth / 300, slack = hexWidth / 600;
-        Set<Corner> moved = new HashSet<>();
+        // Measure all runs before moving any joint. Moving one end early can split the next straight
+        // run and leave a piece of the shoulder on the low side of its wall.
+        Map<Corner, Point> offsets = new HashMap<>();
         for (Corner start : corners.values()) {
             if (start.next == null || !joint(start)) { continue; }
             List<Corner> run = new ArrayList<>(List.of(start));
@@ -1175,16 +1176,14 @@ public final class ConcreteFit {
             }
             Point first = run.get(0).point, along = run.get(run.size() - 1).point.sub(first);
             if (along.len2() < 1e-6f * scale * scale) { continue; }
-            Cell water = null;
-            boolean quay = true;
+            Cell outside = null;
             for (int i = 0; i + 1 < run.size(); i++) {
-                Cell side = outsideOf(run.get(i), run.get(i + 1));
-                quay &= side != null && side.liquid();
-                if (water == null) { water = side; }
+                outside = wallFoot(run.get(i), run.get(i + 1));
+                if (outside == null) { break; }
             }
-            if (!quay) { continue; }
+            if (outside == null) { continue; }
             Point normal = new Point(-along.y, along.x).nor();
-            if (center(water.coords()).sub(first).dot(normal) < 0) { normal = normal.scl(-1); }
+            if (center(outside.coords()).sub(first).dot(normal) < 0) { normal = normal.scl(-1); }
             float needed = 0;
             for (int i = 0; i + 1 < run.size(); i++) {
                 Point a = run.get(i).point, b = run.get(i + 1).point;
@@ -1199,13 +1198,13 @@ public final class ConcreteFit {
             }
             if (needed == 0 || needed > ways.shift()) { continue; }
             Point offset = normal.scl(needed + slack);
-            if (run.stream().anyMatch(corner -> fixed(corner) || moved.contains(corner)
+            if (run.stream().anyMatch(corner -> fixed(corner)
                   || corner.point.add(offset).dst(corner.original) > maxMove)) { continue; }
             for (Corner corner : run) {
-                corner.point = corner.point.add(offset);
-                moved.add(corner);
+                offsets.merge(corner, offset, (a, b) -> a.len2() >= b.len2() ? a : b);
             }
         }
+        offsets.forEach((corner, offset) -> corner.point = corner.point.add(offset));
     }
 
     /** Where a straight run of the outline ends: a chain's end, a fixed corner, or a turn of more than a degree. */
@@ -1222,12 +1221,17 @@ public final class ConcreteFit {
               || corner.tiles.stream().anyMatch(this::fixedFootprint);
     }
 
-    /** The ground across the outline's side from a to b: the hex both corners share that lies outside the pavement. */
-    private Cell outsideOf(Corner a, Corner b) {
+    /** A quay can move into water, a raised road's wall onto lower ground. Leave roads below and ramp openings alone. */
+    private Cell wallFoot(Corner a, Corner b) {
+        Cell land = null, foot = null;
         for (Cell tile : a.tiles) {
-            if (b.tiles.contains(tile) && outside(tile)) { return tile; }
+            if (!b.tiles.contains(tile)) { continue; }
+            if (tile.liquid()) { return tile; }
+            if (outside(tile)) { foot = tile; } else { land = tile; }
         }
-        return null;
+        return land != null && foot != null && land.wayExits() != 0 && foot.wayExits() == 0
+              && land.level() > foot.level() && (land.ramps() & 1 << land.coords().direction(foot.coords())) == 0
+              ? foot : null;
     }
 
     /**

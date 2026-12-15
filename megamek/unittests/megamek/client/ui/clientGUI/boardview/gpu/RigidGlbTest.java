@@ -543,7 +543,7 @@ class RigidGlbTest {
     private List<RigidGlb.Data> kit(ObjectNode document) throws Exception {
         var modelled = RigidGlb.loadLods(file(document, false));
         return GeneratedKit.lods("kit", true, modelled, List.of("wall"), List.of(new KitOutline.Piece("", null, List.of(), List.of())),
-              java.util.Map.of(), (role, piece, lod) -> {
+              java.util.Map.of(), (role, piece, lod, node) -> {
                   var mesh = new GeneratedMesh();
                   mesh.piece(modelled.get(lod), "arm", new com.badlogic.gdx.math.Matrix4(), 0);
                   return java.util.Map.of("", mesh);

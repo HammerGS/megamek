@@ -1105,6 +1105,12 @@ final class BoardRoad {
                   BoardGeometry.centerY(after) - BoardGeometry.centerY(coords)).scl(1 / BoardGeometry.hexScale());
             Vector2 before = border(mine), beyond = border(theirs);
             boolean held = !bent(coords, mine, nodes), holds = !bent(after, theirs, nodes);
+            // Two opposite bends between parallel straights form an S. Crossing squarely gives each
+            // bend a full arc. The diagonal chord would force both turns into the ends of the straights.
+            if (!held && !holds && mine == (theirs + 3) % 6
+                  && nodes.apply(coords.translated(mine)).straight() && nodes.apply(after.translated(theirs)).straight()) {
+                return normal.nor();
+            }
             Vector2 tangent = held || holds ? new Vector2() : new Vector2(beyond).add(offset).sub(before);
             if (held) { tangent.sub(arc(Vector2.Zero, before, normal)); }
             if (holds) { tangent.add(arc(offset, beyond, normal)); }

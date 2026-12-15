@@ -261,8 +261,8 @@ final class BoardRelief {
      * ({@link BoardBridgeFooting#abutted}), the widest {@code abutment} half wide.
      */
     record Site(Coords coords, int level, boolean sculpted, int family, boolean ultraSublevel, boolean liquid, boolean molten,
-          int depth, boolean road, int ramps, boolean structure, int cliffTopExits, int deckRoads, int abutments,
-          float abutment, int ix, int iy) {
+          int depth, boolean road, int ramps, boolean structure, int cliffTopExits, int deckRoads, int spillwayBanks,
+          int abutments, float abutment, int ix, int iy, float[] pad) {
         float x() { return cornerX(ix); }
 
         float y() { return cornerY(iy); }
@@ -271,6 +271,15 @@ final class BoardRelief {
 
         /** A concrete foundation or road needs the full slab right up to the retaining wall. */
         boolean fixedPaving() { return family == CONCRETE && (road || ramps != 0 || structure); }
+
+        /** Room for the bank between this point and the building's level footing. */
+        float padClearance(float x, float y) {
+            return Math.max(0, BoardConcrete.signed(pad, x, y) - BoardRoadBank.PAD_RIM * BoardGeometry.hexScale());
+        }
+
+        boolean spillsBeside(Site land) {
+            return spillwayBanks != 0 && land != null && (spillwayBanks & 1 << coords.direction(land.coords())) != 0;
+        }
     }
 
     private final BoardScene scene;
@@ -408,10 +417,37 @@ final class BoardRelief {
                 abutment = Math.max(abutment, BoardBridgeFooting.abutmentHalfWidth(tile, d));
             }
         }
+        float[] pad = !liquid && family != BoardScene.Surface.CONCRETE && tile.slab()
+              ? BoardConcrete.pad(scene, tile) : null;
         return new Site(tile.coords(), tile.groundLevel(), shaped, family.ordinal(),
               tile.ultraSublevel(), liquid, tile.liquid().molten(), depth(tile), road, liquid ? 0 : ramps,
-              !liquid && tile.cover().structure() != 0, tile.cliffTopExits(), deckRoads, abutments, abutment,
-              centerIx(tile.coords()), centerIy(tile.coords()));
+              !liquid && tile.cover().structure() != 0, tile.cliffTopExits(), deckRoads, spillwayBanks(scene, tile),
+              abutments, abutment, centerIx(tile.coords()), centerIy(tile.coords()),
+              pad != null && BoardConcrete.contained(tile.coords(), pad) ? pad : null);
+    }
+
+    /**
+     * A paved channel can descend beside the lower pool's own apron. Its wall continues around the bend
+     * even on the uphill side. A raised canal with no such outlet keeps its separate lining.
+     */
+    private static int spillwayBanks(BoardScene scene, BoardScene.Tile tile) {
+        if (!tile.liquid().present() || tile.surface() != BoardScene.Surface.CONCRETE || tile.liquid().molten()) {
+            return 0;
+        }
+        int banks = 0;
+        for (int d = 0; d < 6; d++) {
+            var land = scene.neighbor(tile, d);
+            if (land == null || land.liquid().present() || land.surface() != BoardScene.Surface.CONCRETE
+                  || land.elevation() >= tile.elevation()) { continue; }
+            for (int side : new int[] { (d + 5) % 6, (d + 1) % 6 }) {
+                var pool = scene.neighbor(tile, side);
+                if (BoardSurface.waterSlope(tile, pool) && pool.elevation() == land.elevation()) {
+                    banks |= 1 << d;
+                    break;
+                }
+            }
+        }
+        return banks;
     }
 
     /**
@@ -532,6 +568,11 @@ final class BoardRelief {
     /** Both water hexes sharing a mouth must agree when its end meets a cliff instead of a beach. */
     boolean wetCliffCorner(int k) {
         return wetCliffCorner(corner(self, k));
+    }
+
+    /** Both pools at a spillway's mouth meet the same low pavement here. */
+    float spillwayLimit(int k) {
+        return corner(self, k).spillwayLimit;
     }
 
     private static boolean wetCliffCorner(Corner corner) {
@@ -1014,6 +1055,7 @@ final class BoardRelief {
         final float y;
         final Site[] around;
         final boolean pinned;
+        final float spillwayLimit;
         final int low;
         final int mid;
         final int high;
@@ -1026,6 +1068,8 @@ final class BoardRelief {
          * corner take transition room and its relief leaves the apron to the band.
          */
         final boolean banded;
+        /** Height held fixed beneath a paved slope, or negative infinity without a building below it. */
+        final float padHeight;
         /** Length of the corner's fillet along each edge, in world units; zero where the corner stays sharp. */
         final float fillet;
         /** Whether its round is a circle's arc ({@link StepOutline#CORNERS}, see {@link #arcFrame}), not the cubic. */
@@ -1082,9 +1126,17 @@ final class BoardRelief {
             // including the ordinary slope between two neighbours of different heights.
             for (Site site : around) { anyPinned |= site == null || !site.sculpted() || site.ultraSublevel(); }
             boolean waterStep = false, fallingWater = false, slopingWater = false, naturalBank = false;
+            float apron = Float.POSITIVE_INFINITY;
             int waterTop = Integer.MIN_VALUE, bankTop = Integer.MIN_VALUE;
+            int pavingTop = Integer.MIN_VALUE, padTop = Integer.MIN_VALUE;
             for (int i = 0; i < 3; i++) {
                 Site p = around[i], q = around[(i + 1) % 3];
+                if (p != null && p.spillsBeside(q)) {
+                    apron = Math.min(apron, BoardGeometry.waterZ(scene.tile(q.coords())));
+                }
+                if (q != null && q.spillsBeside(p)) {
+                    apron = Math.min(apron, BoardGeometry.waterZ(scene.tile(p.coords())));
+                }
                 boolean step = p != null && q != null && p.liquid() && q.liquid() && p.level() != q.level();
                 waterStep |= step;
                 if (step) {
@@ -1096,6 +1148,8 @@ final class BoardRelief {
                 naturalBank |= bank;
                 if (bank) { bankTop = Math.max(bankTop, p.level()); }
                 if (p != null && p.liquid()) { waterTop = Math.max(waterTop, p.level()); }
+                if (p != null && !p.liquid() && p.family() == CONCRETE) { pavingTop = Math.max(pavingTop, p.level()); }
+                if (p != null && p.pad() != null) { padTop = Math.max(padTop, p.level()); }
             }
             waterfall = fallingWater && naturalBank && !anyPinned;
             gradedContact = slopingWater && bankTop > waterTop && !anyPinned
@@ -1113,13 +1167,20 @@ final class BoardRelief {
                 }
             }
             stream = slope;
+            // The apron, the descending bed and the wall above the apron share one vertical corner.
+            spillwayLimit = apron;
+            anyPinned |= Float.isFinite(apron);
             // Joined curtains keep their shared crest. Free ends can round into dry rock between contact levels.
             anyPinned |= waterStep && !waterfall && !Float.isFinite(gradedContact);
             pinned = anyPinned;
+            padHeight = padTop != Integer.MIN_VALUE && pavingTop > padTop
+                  ? padTop * BoardGeometry.level() : Float.NEGATIVE_INFINITY;
             boolean natural = BoardGeometry.tuning().stepsBetweenTops();
             for (Site site : around) {
                 if (site != null) {
-                    natural &= site.sculpted() && !(site.fixedPaving() && !pavedFoot(site, around)) && !site.ultraSublevel();
+                    // A road or slab below the footing stays fixed without pinning the upper rim as well.
+                    boolean fixed = site.fixedPaving() && site.level() * BoardGeometry.level() > padHeight;
+                    natural &= site.sculpted() && !(fixed && !pavedFoot(site, around)) && !site.ultraSublevel();
                 }
             }
             // At a dry board edge the slope and the cut face share one corner profile, kept on the board's outline
@@ -1177,7 +1238,7 @@ final class BoardRelief {
             if (move != null || waterfall || !banded || low == high || mid != low && mid != high) { return; }
             for (int i = 0; i < 3; i++) {
                 Site site = around[i], next = around[(i + 1) % 3];
-                if (site.liquid() || site.road() || site.family() == CONCRETE
+                if (site.liquid() || site.road() || site.family() == CONCRETE || site.pad() != null
                       || site.level() > next.level() && wall(site, next) || next.level() > site.level() && wall(next, site)) {
                     return;
                 }
@@ -1322,6 +1383,11 @@ final class BoardRelief {
                 most = Math.clamp(length - rim - SHORE_ISLE * BoardGeometry.hexScale(), 0, span);
             }
             want = Math.clamp(reach, low == high ? 0 : -span, most);
+            // At an occupied headland the scree needs space below the floor. Widen only into open water,
+            // moving the shared shoreline with the cliff so its bed still meets the rock.
+            if (wet == 2 && dry.pad() != null && dry.level() > water.level() && wall(dry, water) && !water.molten()) {
+                want = Math.min(want, -Math.min(span, stepRoom()));
+            }
         }
 
         /**
@@ -1332,7 +1398,9 @@ final class BoardRelief {
             if (move == null) {
                 float length = want;
                 for (Site site : around) {
-                    if (length > 0 && !site.liquid()) { length = Math.min(length, want * keep(site)); }
+                    if (length > 0 && !site.liquid()) {
+                        length = site.pad() == null ? Math.min(length, want * keep(site)) : 0;
+                    }
                 }
                 move = new float[] { away[0] * length, away[1] * length };
             }
@@ -1393,7 +1461,9 @@ final class BoardRelief {
 
     /** Relief displacement of the vertical line through a corner, at height z (cached per height). */
     private void cornerOffset(Corner corner, float z, float[] out) {
-        if (corner.pinned || corner.low == corner.high) {
+        // A cast corner over a footing follows its slope alone. Rock relief below the building would
+        // pull the adjoining concrete face back and forth across the straight line of the wall.
+        if (corner.pinned || corner.low == corner.high || Float.isFinite(corner.padHeight)) {
             out[0] = 0;
             out[1] = 0;
             return;
@@ -1473,15 +1543,19 @@ final class BoardRelief {
         // A corner that touches unsculpted ground or a building keeps its place: the bands of the other steps
         // through it close there, so no outline that keeps its edge is ever pushed aside. One that touches water moves
         // with the slopes through it; the water hexes there keep clear of it (cornerReach, cornerInset).
-        if (!corner.banded || corner.low == corner.high) {
+        if (!corner.banded || corner.low == corner.high || z <= corner.padHeight) {
             out[0] = 0;
             out[1] = 0;
             return;
         }
-        // The cut below the slope continues from its foot, instead of returning to the old hex corner.
-        float height = corner.pinned ? Math.clamp(z, corner.low * BoardGeometry.level(), corner.high * BoardGeometry.level()) : z;
+        // Keep the shared footing fixed and interpolate to the upper rim on a straight line. The adjacent
+        // wall and slope then have the same corner even where the ground below is a road or shoreline.
+        boolean abovePad = Float.isFinite(corner.padHeight);
+        float top = corner.high * BoardGeometry.level();
+        float height = abovePad ? top : corner.pinned ? Math.clamp(z, corner.low * BoardGeometry.level(), top) : z;
         float[] cached = corner.bands.computeIfAbsent(Float.floatToIntBits(height), key -> computeBandOffset(corner, height));
         float weight = wetFoot(corner, z) * corner.wallWeight(z);
+        if (abovePad) { weight *= Math.min(1, (z - corner.padHeight) / (top - corner.padHeight)); }
         out[0] = cached[0] * weight;
         out[1] = cached[1] * weight;
     }
@@ -1687,8 +1761,9 @@ final class BoardRelief {
             levelJoin = joined(one, other);
             boolean shore = one != null && other != null && one.liquid() != other.liquid();
             shoreRoad = !shore ? null : one.road() ? one : other.road() ? other : null;
-            // Coarse shores still need the samples that hold a road's full width at its shared gate.
-            fixedSampling = shoreRoad != null || one != null && other != null && !TerrainLod.sameChunk(one.coords(), other.coords());
+            // Coarse meshes still need the samples that hold a building's corners or a road's full width.
+            fixedSampling = shoreRoad != null || one != null && other != null
+                  && (one.pad() != null || other.pad() != null || !TerrainLod.sameChunk(one.coords(), other.coords()));
             boolean ordered = first.key < second.key;
             a = ordered ? first : second;
             b = ordered ? second : first;
@@ -2683,7 +2758,9 @@ final class BoardRelief {
     private Vector3 naturalPoint(Edge edge, float t, float z) {
         // Joined tops interpolate their displaced corners directly: independently easing both corners
         // can double back along a narrow plateau neck. Cast faces also keep their straight slab rims.
-        boolean straight = edge.levelJoin || edge.upper != null && (edge.lower == null || edge.upper.family() == CONCRETE);
+        boolean straight = edge.levelJoin || edge.upper != null && (edge.lower == null
+              || edge.upper.family() == CONCRETE
+              || edge.upper.pad() != null && planarConcrete(edge.lower) && z == edge.bottom());
         if (t > 0 && t < 1 && straight) {
             return naturalPoint(edge, 0, z).lerp(naturalPoint(edge, 1, z), t);
         }
@@ -2786,10 +2863,34 @@ final class BoardRelief {
             nx = my * side;
             ny = -mx * side;
         }
-        return new Vector3(px + rx + bx + qx + nx * d * rest + scratchA[0] * wa + ta * ex * (sa - wa)
+        var point = new Vector3(px + rx + bx + qx + nx * d * rest + scratchA[0] * wa + ta * ex * (sa - wa)
                     + scratchB[0] * wb + tb * ex * (sb - wb),
               py + ry + by + qy + ny * d * rest + scratchA[1] * wa + ta * ey * (sa - wa)
                     + scratchB[1] * wb + tb * ey * (sb - wb), z);
+        // Keep the rim under the building and its narrow verge. The foot can still spread away from it.
+        // At the ends all three walls share the corner's offset, including the straight concrete faces above.
+        if (t == 0 || t == 1) {
+            for (var site : (t == 0 ? edge.a : edge.b).around) {
+                if (site != null) { reservePad(site, px + qx, py + qy, point); }
+            }
+        } else if (edge.profiled) {
+            reservePad(edge.upper, px + qx, py + qy, point);
+            reservePad(edge.lower, px + qx, py + qy, point);
+        }
+        return point;
+    }
+
+    private static void reservePad(Site site, float x, float y, Vector3 point) {
+        if (site.pad() == null) { return; }
+        float dx = point.x - x, dy = point.y - y;
+        if (dx * (site.x() - x) + dy * (site.y() - y) <= 0) { return; }
+        float free = site.padClearance(x, y);
+        float span = Math.max(1.25f * stepRoom(), (float) Math.hypot(dx, dy));
+        if (free < span) {
+            float keep = free / span;
+            point.x = x + dx * keep;
+            point.y = y + dy * keep;
+        }
     }
 
     /**
@@ -2828,7 +2929,7 @@ final class BoardRelief {
                         for (Site other : edge.b.around) { reserve |= other == beside; }
                     }
                     if (reserve || higher) {
-                        var deck = decks.computeIfAbsent(site.coords(), key -> slab(BoardBridge.deck(scene, source), key));
+                        var deck = slab(source);
                         // The gate a deck's road lands across keeps its boundary: the bank's road
                         // reserves its mouth and the footing stands on it; moved out of the slab, it would run
                         // across the bank's ramp. A corner is the gate's where the road lands on any hex round it.
@@ -2891,6 +2992,18 @@ final class BoardRelief {
 
     /** A deck's carriageway and how far natural relief stands back from it. */
     private record Slab(BoardRoad road, float clear) { }
+
+    private Slab slab(BoardScene.Tile source) {
+        return decks.computeIfAbsent(source.coords(), key -> slab(BoardBridge.deck(scene, source), key));
+    }
+
+    /** Distance in tile pixels from the same deck and shoulder that keep a cliff off the bridge. */
+    float deckClearance(BoardScene.Tile source, float x, float y) {
+        Slab deck = slab(source);
+        float scale = BoardGeometry.hexScale();
+        return deck.road().distance((x - BoardGeometry.centerX(source.coords())) / scale,
+              (y - BoardGeometry.centerY(source.coords())) / scale) - deck.clear();
+    }
 
     /**
      * A road and rail corridor is wider than its gates and runs out over their corners, so its curbs and rails take its
@@ -3110,11 +3223,11 @@ final class BoardRelief {
               && upper.level() > lower.level() && (upper.deckRoads() & 1 << upper.coords().direction(lower.coords())) == 0;
     }
 
-    private static boolean wetCliff(Site upper, Site lower) {
-        return upper != null && lower != null && !upper.liquid() && lower.liquid()
-              && upper.level() >= lower.level() && (upper.family() == CONCRETE
-              || tuning().cliffsIntoWater() && upper.sculpted() && lower.sculpted()
-              && upper.level() > lower.level() && wall(upper, lower));
+    private static boolean wetCliff(Site land, Site water) {
+        if (land == null || water == null || land.liquid() || !water.liquid()) { return false; }
+        if (land.family() == CONCRETE) { return land.level() >= water.level() || water.spillsBeside(land); }
+        return tuning().cliffsIntoWater() && land.sculpted() && water.sculpted()
+              && land.level() > water.level() && wall(land, water);
     }
 
     /**
@@ -3130,7 +3243,7 @@ final class BoardRelief {
      * paving, the land takes a step half as wide, all on its own side. Water up to two levels above land keeps its
      * outline too, and the land takes an ordinary slope's whole width, receding from the roads on it as any slope does.
      */
-    private static float band(Site upper, Site lower, float z, float x, float y) {
+    private float band(Site upper, Site lower, float z, float x, float y) {
         float room = room(upper, lower);
         if (room <= 0) { return 0; }
         boolean wall = wall(upper, lower);
@@ -3140,20 +3253,37 @@ final class BoardRelief {
         boolean fixedFoot = lower.liquid() ? wall || exposedBank : kept(lower);
         float bottom = (lower.level() - (fixedFoot ? 0 : lower.depth())) * BoardGeometry.level();
         float top = upper.level() * BoardGeometry.level();
+        float height = Math.clamp((z - bottom) / (top - bottom), 0, 1);
         if (upper.family() == CONCRETE) {
-            return room * (1 - 2 * Math.clamp((z - bottom) / (top - bottom), 0, 1));
+            return lower.pad() != null ? -room * height : room * (1 - 2 * height);
         }
         float shoulder = noise(x / metres(35) + 11.7f, y / metres(35) - 5.2f);
         float t = transition(Math.clamp(z, bottom, top), bottom, top, drop(upper, lower), x, y, shoulder);
+        if (upper.pad() != null && wall) {
+            // A graded headland spreads the rock down the full height, with some scree left at the foot.
+            t = lerp(t, 1 - 2 * height, .75f);
+        }
         if (!wall && !lower.liquid() && upper.family() == GRASS
               && upper.level() - lower.level() == 2) {
             // Two earth faces share a shallow grassy shoulder. Keep the canonical rim/foot and a monotone
             // profile: corners, support, picking and grass roots all follow this same finished surface. The faces
             // stay under about 75 degrees, nearer how soil stands: near-vertical ones cast the rim's shadow far down
             // the bank. A weaker shoulder would let them lean back further but grows too little grass.
-            float height = Math.clamp((z - bottom) / (top - bottom), 0, 1);
             float bench = .2f + .35f * shoulder;
             t = 1 - 2 * (height + bench * (float) Math.sin(4 * Math.PI * height) / (4 * (float) Math.PI));
+        }
+        // A building needs the top of its bank. Let the foot run out over unused level paving instead,
+        // staying clear of the lane and its shoulder even where two steps share a corner.
+        if (upper.pad() != null && !lower.liquid() && lower.family() == CONCRETE
+              && !lower.structure() && lower.ramps() == 0) {
+            float apron = room;
+            if (lower.road()) {
+                float scale = BoardGeometry.hexScale();
+                float free = bed(lower).distance((x - lower.x()) / scale, (y - lower.y()) / scale)
+                      - BoardRoad.SHOULDER - BoardRoadBank.VERGE;
+                apron = Math.clamp(free * scale / 1.5f, 0, room);
+            }
+            return lerp(-Math.min(room, upper.padClearance(x, y)), apron, (t + 1) / 2);
         }
         return fixedFoot ? room / 2 * (t - 1)
               : upper.liquid() ? (wall ? room / 2 : room) * (t + 1) : room * t;
@@ -3864,6 +3994,10 @@ final class BoardRelief {
             int count = Math.max(outerCount, innerCount);
             // Keep the bank/bed vertex attributes separate from the wall, including its first column.
             Vector3 a = new Vector3(boundary.get(starts[e])), lowA = new Vector3(waterline[e * innerCount]);
+            // The top of a spillway wall meets the actual apron, below the uphill pool's nominal level.
+            Site land = neighbor(self, e);
+            boolean spillway = self.spillsBeside(land);
+            if (spillway) { a.z = land.level() * BoardGeometry.level(); }
             for (int i = 1; i <= count; i++) {
                 float outer = i * outerCount / (float) count, inner = i * innerCount / (float) count;
                 int o = (int) outer, n = (int) inner;
@@ -3871,6 +4005,7 @@ final class BoardRelief {
                       .lerp(boundary.get((starts[e] + o + 1) % boundary.size()), outer - o);
                 Vector3 lowB = new Vector3(waterline[(e * innerCount + n) % waterline.length])
                       .lerp(waterline[(e * innerCount + n + 1) % waterline.length], inner - n);
+                if (spillway) { b.z = a.z; }
                 addQuad(strip, a, b, lowB, lowA, BoardSurface.Finish.WALL, e);
                 cliffFeet.put(a, lowA.z);
                 cliffFeet.put(b, lowB.z);

@@ -1655,13 +1655,13 @@ final class GpuAssets implements Disposable {
     /** {@code corners}: {@link ConnectedKit#corners}, for its walls' junctions with the neighbours' (null: none). */
     GpuBuilding.Assembly building(String asset, int levels, int[] reach, long seed,
           megamek.common.board.BuildingInteriors interiors, boolean stepped, float footprintScale, int[] corners) {
-        return building(asset, levels, reach, seed, interiors, stepped, footprintScale, corners, List.of());
+        return building(asset, levels, reach, seed, interiors, stepped, footprintScale, corners, KitDoors.Layout.NONE);
     }
 
-    /** {@code doors}: the hex's large doors ({@link KitDoors#cuts}). */
+    /** The hex's large doors and terrain-facing wall panels. */
     GpuBuilding.Assembly building(String asset, int levels, int[] reach, long seed,
           megamek.common.board.BuildingInteriors interiors, boolean stepped, float footprintScale, int[] corners,
-          List<KitDoors.Cut> doors) {
+          KitDoors.Layout doors) {
         if (!GpuBuilding.kitAsset(asset)) { return null; }
         File file = TilesetScenery.customBuildingFile(asset);
         // A kit that cannot load is reported under its own name; the caller then draws the asset's model, or its box.

@@ -13,6 +13,7 @@ import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.ConcreteFit;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
+import megamek.common.board.HexTile;
 import megamek.common.board.RailRoute;
 
 /**
@@ -103,7 +104,7 @@ final class BoardConcrete {
     }
 
     /** Signed distance to the closed polygon {@code outline} (x, y pairs; negative inside). */
-    private static float signed(float[] outline, float x, float y) {
+    static float signed(float[] outline, float x, float y) {
         int n = outline.length / 2;
         // The nearest edge is chosen on exact squared offsets; only that offset is measured, as every edge was.
         double nearest = Double.POSITIVE_INFINITY;
@@ -243,8 +244,9 @@ final class BoardConcrete {
         for (int e = 0; e < 6; e++) {
             List<ConcreteFit.Point> part = List.of();
             BoardScene.Tile next = scene.tile(at.translated(BoardGeometry.edgeDirection(e)));
-            boolean lower = next != null && (next.liquid().present() || next.surface() != BoardScene.Surface.CONCRETE
-                  || next.elevation() < tile.elevation());
+            // An uphill bank already fills this space. An extra horizontal slab would end inside it with open edges.
+            boolean lower = next != null && (next.liquid().present() || next.elevation() < tile.elevation()
+                  || next.elevation() == tile.elevation() && next.surface() != BoardScene.Surface.CONCRETE);
             Vector3 a = corner(fit, at, e), b = corner(fit, at, e + 1);
             float dx = b.x - a.x, dy = b.y - a.y, length = (float) Math.hypot(dx, dy);
             if (lower && length >= .001f * scale) {
@@ -279,7 +281,9 @@ final class BoardConcrete {
                 if (s < tFirst) { tFirst = s; first = i; }
                 if (s > tLast) { tLast = s; last = i; }
             }
-            if (first < 0 || last < 0 || first == last) { continue; }
+            // A footprint can cross the line beyond the end of the side. The adjoining quay already
+            // owns that stretch, so only build an extension with a base on the actual side.
+            if (first < 0 || last < 0 || first == last || tLast <= 0 || tFirst >= 1) { continue; }
             List<Vector3> polygon = new ArrayList<>(hull.size());
             // Walk from first to last the way that does not run along the fitted side.
             int step = (first + 1) % hull.size() == last ? -1 : 1;
@@ -344,8 +348,7 @@ final class BoardConcrete {
 
     /**
      * The footprint of the structures on a paved hex (buildings, industrial plants, fuel tanks), a {@link #MARGIN} wider:
-     * the hull of a placed model's outline and of a kit building's ground outline (#kit), its joined hexes' too; null
-     * for none.
+     * the hull of its placed models and kit floors, including adjacent floors along a straight building.
      */
     private static List<ConcreteFit.Point> standing(BoardScene scene, BoardScene.Tile tile) {
         List<ConcreteFit.Point> points = new ArrayList<>();
@@ -358,11 +361,13 @@ final class BoardConcrete {
             points.addAll(outline);
             if (feature.decoration() != null) { continue; }
             walkway = Math.max(walkway, (float) GpuBuilding.walkway(feature.asset()) * feature.modelScale());
-            // The whole building: the hexes it joins across a hexside (an exit that connects back, as ConnectedKit
-            // draws it), so its quay runs along the building's side and not back to a hex corner half-way.
+            // Continue the quay along a straight wall. At a turn or branch the kit already reaches its
+            // neighbours. A hull across that corner would fill the inlet and repeat the adjoining quay.
             for (int direction = 0; direction < 6; direction++) {
                 if ((tile.cover().exits() & 1 << direction) == 0 || !ConnectedKit.back(scene, tile, direction)) { continue; }
                 BoardScene.Tile next = scene.neighbor(tile, direction);
+                int axis = (1 << direction) | (1 << (direction + 3) % 6);
+                if (((tile.cover().exits() | next.cover().exits()) & ~axis) != 0) { continue; }
                 for (BoardScene.Feature joined : next.features()) {
                     List<ConcreteFit.Point> theirs = joined.kind() == feature.kind() && joined.decoration() == null
                           ? kit(scene, next, joined) : null;
@@ -391,6 +396,44 @@ final class BoardConcrete {
             grown.add(new ConcreteFit.Point(p.x() + (n1x + n2x) * mitre, p.y() + (n1y + n2y) * mitre));
         }
         return grown;
+    }
+
+    /** A floor inside one hex needs only its rim shaped. Larger floors also need the neighbouring banks graded. */
+    static boolean contained(Coords at, float[] pad) {
+        for (int i = 0; i < pad.length; i += 2) {
+            if (!HexTile.contains(at.getX(), at.getY(), pad[i], pad[i + 1],
+                  BoardGeometry.width(), BoardGeometry.height())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** The level pad a building needs on soil. Include the sidewalk, but keep each wing's own footprint at a bend. */
+    static float[] pad(BoardScene scene, BoardScene.Tile tile) {
+        return scene.ground().roadGrades().pads().computeIfAbsent(tile.coords(), key -> soilOutline(scene, tile));
+    }
+
+    private static float[] soilOutline(BoardScene scene, BoardScene.Tile tile) {
+        for (var feature : tile.features()) {
+            if (feature.kind() != BoardScene.FeatureKind.BUILDING || feature.decoration() != null
+                  || feature.elevation() != 0) { continue; }
+            var points = kit(scene, tile, feature);
+            if (points == null && GpuBuilding.kitAsset(feature.asset())
+                  && !BoardMultiHexBuilding.supports(feature.asset()) && !BoardGroundCut.digs(feature.asset())) {
+                points = BoardObstacles.base(tile.coords(), feature);
+            }
+            if (points == null) { continue; }
+            var hull = ConcreteFit.hull(points);
+            if (hull.size() < 3) { continue; }
+            float[] xy = new float[hull.size() * 2];
+            for (int i = 0; i < hull.size(); i++) {
+                xy[2 * i] = hull.get(i).x();
+                xy[2 * i + 1] = hull.get(i).y();
+            }
+            return xy;
+        }
+        return null;
     }
 
     /**

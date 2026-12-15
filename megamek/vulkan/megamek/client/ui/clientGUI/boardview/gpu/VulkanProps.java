@@ -474,7 +474,8 @@ final class VulkanProps {
                     sink.beginStructure(feature);
                     var key = new KitKey(feature.asset(), feature.footprintScale());
                     place(owner, feature, surface, 1, true);
-                    buildings.computeIfAbsent(key, Building::new).add(scene, tile, feature);
+                    buildings.computeIfAbsent(key, Building::new).add(scene, tile, feature,
+                          KitDoors.layout(scene, tile, feature, prepared.surfaces()));
                     sink.endStructure(owner);
                 } else if (feature.kind() == BoardScene.FeatureKind.BUILDING
                       || feature.kind() == BoardScene.FeatureKind.FUEL_TANK
@@ -699,11 +700,11 @@ final class VulkanProps {
             junctions = GpuBuilding.hasJunctions(kit);
         }
 
-        void add(BoardScene scene, BoardScene.Tile tile, BoardScene.Feature feature) {
+        void add(BoardScene scene, BoardScene.Tile tile, BoardScene.Feature feature, KitDoors.Layout doors) {
             int height = Math.round(feature.height());
             var recipe = GpuBuilding.recipe(kit, junctions, height, ConnectedKit.reach(scene, tile, height),
                   GpuBuilding.seed(tile, feature), tile.cover().interiors(), HexAppearance.steppedBuilding(tile.appearance()),
-                  ConnectedKit.corners(scene, tile), KitDoors.cuts(scene, tile, feature));
+                  ConnectedKit.corners(scene, tile), doors);
             int last = Math.min(2, kit.lods().size() - 1);
             for (int first = 0; first <= last; ) {
                 int end = endLevel(kit.lods(), first, last);

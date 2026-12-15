@@ -1805,11 +1805,15 @@ final class BoardSurface {
                       : shore[k] == 0 ? neighbor(scene, k) : null;
                 ends[k] = waterSlope(tile, other) ? (base + BoardGeometry.waterZ(other)) / 2 : base;
             }
+            ends[k] = Math.min(ends[k], relief.spillwayLimit(k));
         }
         for (int e = 0; e < 6; e++) {
             BoardScene.Tile other = neighbor(scene, e);
             float middle = shore[e] == 0 && waterSlope(tile, other) ? (base + BoardGeometry.waterZ(other)) / 2 : base;
             Vector3 a = waterline[e * SHORE_SEGMENTS], b = waterline[(e + 1) * SHORE_SEGMENTS % waterline.length];
+            // The water can't rise above a low apron between its shared endpoints.
+            boolean spillway = wetCliffs[e] && (Float.isFinite(relief.spillwayLimit(e))
+                  || Float.isFinite(relief.spillwayLimit(e + 1)));
             for (int i = 0; i < SHORE_SEGMENTS; i++) {
                 Vector3 point = waterline[e * SHORE_SEGMENTS + i];
                 if (shore[e] == 0) {
@@ -1821,6 +1825,7 @@ final class BoardSurface {
                     float t = i / (float) SHORE_SEGMENTS, reach = PLATEAU;
                     point.z = waterGrade(point.x, point.y) + (ends[e] - waterGrade(a.x, a.y)) * ease(t / reach)
                           + (ends[(e + 1) % 6] - waterGrade(b.x, b.y)) * ease((1 - t) / reach);
+                    if (spillway) { point.z = Math.min(point.z, BoardGeometry.waterZ(other)); }
                 }
                 gradedWater |= Math.abs(point.z - base) > .0001f;
             }
@@ -3588,9 +3593,13 @@ final class BoardSurface {
         if (grades.isEmpty()) { return null; }
         boolean level = !tile.liquid().present() && grades.stream().noneMatch(grade -> grade.graded()
               || grade.tile().floor() != tile.floor());
+        // A paved road keeps its level slab right up to a retaining wall. Cutting out and replacing
+        // the same plane can leave slivers missing where the shoulder meets the next hex.
+        boolean slab = tile.surface() == BoardScene.Surface.CONCRETE && BoardRoad.carriageway(tile);
         for (int d = 0; level && d < 6; d++) {
             var next = scene.neighbor(tile, d);
-            level = next == null || next.floor() == tile.floor() && !next.liquid().present();
+            level = next == null || !next.liquid().present()
+                  && (next.floor() == tile.floor() || slab && next.floor() < tile.floor());
         }
         if (level) { return null; }
         return new BoardRoadCut(new Area(), cell(scene, tile.coords(), true), BoardRoadGrade.ground(tile) * BoardGeometry.level(),
@@ -3893,6 +3902,11 @@ final class BoardSurface {
         return faces.subList(0, faces.size() - rough.size());
     }
 
+    /** Use the walls already built for this surface, or finish a standalone surface outside the current chunk. */
+    List<Face> finishedWalls() {
+        return wallFaces == null ? walls(scene, BoardGeometry.floor(scene)) : wallFaces;
+    }
+
     /** Coatings also reach the walkable upper rim, which is emitted with the wall mesh. */
     List<Face> coatingFaces() {
         List<Face> result = new ArrayList<>();
@@ -3902,10 +3916,9 @@ final class BoardSurface {
             }
         }
         if (!columns && !tile.liquid().present()) {
-            var finished = wallFaces == null ? walls(scene, BoardGeometry.floor(scene)) : wallFaces;
             // A road spilling past the plateau keeps its rounded rim, without coating a lower slope or talus.
             float rim = BoardGeometry.groundZ(tile) - .1f * BoardGeometry.level();
-            for (var face : BoardTacticalGeometry.lying(finished)) {
+            for (var face : BoardTacticalGeometry.lying(finishedWalls())) {
                 if ((face.finish() == Finish.WALL || face.finish() == Finish.CAP)
                       && Math.min(face.a().z, Math.min(face.b().z, face.c().z)) >= rim) { result.add(face); }
             }
@@ -4565,6 +4578,8 @@ final class BoardSurface {
             BoardScene.Tile neighbor = scene.tile(tile.coords().translated(BoardGeometry.edgeDirection(edge)));
             // An aerospace picking plane has no solid ground to hide this column's exposed side.
             if (neighbor != null && neighbor.backdrop().present()) { neighbor = null; }
+            // The basin already joins the bed to this apron. Its nominal uphill level is not a second wall.
+            if (!columns && wetCliffs[edge] && neighbor != null && neighbor.elevation() < tile.elevation()) { continue; }
             if (mouth(edge) && neighbor != null && neighbor.elevation() == tile.elevation()) {
                 continue; // Beds of one level share their mouth's profile and their banks' top: nothing stands between.
             }
@@ -4601,10 +4616,12 @@ final class BoardSurface {
                 if (to - from < 0.0001f) { continue; }
                 previous = i;
                 if (from > spanA - 0.0001f && to < spanB + 0.0001f) { continue; }
-                // The two banks already share a graded strip here. Their original level outlines would
-                // otherwise leave a vertical triangle standing through it.
-                if (!columns && mouth(edge) && waterSlope(tile, neighbor) && relief.sharedStreamBank(
-                      from + to < 1 ? edge : edge + 1)) { continue; }
+                // A graded bank or a bed running right up to the quay already meets the other pool.
+                // Sampling the dry rim at the endpoint would put a vertical fin across the mouth.
+                if (!columns && mouth(edge) && waterSlope(tile, neighbor)) {
+                    int corner = from + to < 1 ? edge : edge + 1;
+                    if (relief.sharedStreamBank(corner) || relief.wetCliffCorner(corner)) { continue; }
+                }
                 Vector3 start = new Vector3(a).lerp(b, from);
                 Vector3 end = new Vector3(a).lerp(b, to);
                 boolean graded = ramps != 0 || roadCut || adjacent != null && (adjacent.ramps != 0 || adjacent.roadCut);

@@ -145,6 +145,25 @@ class BoardRoadTurnTest {
     }
 
     @Test
+    void oppositeBendsBetweenParallelStraightsKeepBothInsideShoulders() throws Exception {
+        // 4011 and 4112 on A Dam'd Shame, rotated through all six directions and mirrored.
+        for (int entry = 0; entry < 6; entry++) {
+            int exit = (entry + 3) % 6, straight = (1 << entry) | (1 << exit);
+            for (int turn : new int[] { (entry + 2) % 6, (entry + 4) % 6 }) {
+                Coords a = BoardScenes.CENTER, b = a.translated(turn);
+                var chain = Map.of(a.translated(entry), straight, a, (1 << entry) | (1 << turn),
+                      b, (1 << exit) | (1 << (turn + 3) % 6), b.translated(exit), straight);
+                var scene = BoardScenes.scene(c -> BoardScenes.tile(c,
+                      chain.containsKey(c) ? BoardRoad.Kind.PAVED : BoardRoad.Kind.NONE,
+                      chain.getOrDefault(c, 0), 0, BoardScene.Surface.CONCRETE));
+                for (var at : List.of(a, b)) {
+                    assertInsideShoulder(course(BoardRoad.of(scene, scene.tile(at))));
+                }
+            }
+        }
+    }
+
+    @Test
     void tightTurnsLeaveRoomForTheInsideShoulder() throws Exception {
         for (int x : new int[] { 3, 4 }) {
             var at = new Coords(x, 4);
@@ -219,22 +238,29 @@ class BoardRoadTurnTest {
 
     private static float assertBroad(BoardRoad road) throws Exception {
         var points = course(road);
+        assertTrue(points.size() <= 26, "Roundness does not require denser sampling");
+        return assertInsideShoulder(points);
+    }
+
+    private static float assertInsideShoulder(List<Vector2> points) {
         float minimum = Float.POSITIVE_INFINITY;
+        float turnSign = 0;
         for (int i = 1; i + 1 < points.size(); i++) {
             var a = points.get(i - 1);
             var b = points.get(i);
             var c = points.get(i + 1);
             var ab = new Vector2(b).sub(a);
             var bc = new Vector2(c).sub(b);
-            float area = Math.abs(ab.crs(bc));
+            float cross = ab.crs(bc), area = Math.abs(cross);
             if (area < 1e-4f) { continue; }
+            if (turnSign == 0) { turnSign = Math.signum(cross); }
+            assertTrue(cross * turnSign > 0, "A single bend doubles back at " + b);
             float radius = ab.len() * bc.len() * a.dst(c) / (2 * area);
             minimum = Math.min(minimum, radius);
         }
         assertTrue(Float.isFinite(minimum));
         assertTrue(minimum > BoardRoad.Kind.PAVED.halfWidth + BoardRoad.SHOULDER,
               "The inside shoulder must have a positive turn radius: " + minimum);
-        assertTrue(points.size() <= 26, "Roundness does not require denser sampling");
         return minimum;
     }
 

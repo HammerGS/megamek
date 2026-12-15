@@ -79,10 +79,10 @@ final class GpuBuilding implements Disposable {
     private record Interior(List<List<Vector3>> footprints, int floors) { }
     /**
      * {@code junctions}: {@link ConnectedKit#junctions} where the kit holds them, else empty. {@code doors}: the hex's
-     * large doors ({@link KitDoors#cuts}).
+     * large doors and wall bays blocked by terrain.
      */
     record Recipe(List<String> modules, List<Integer> reach, BuildingInteriors interiors, boolean stepped,
-          List<Integer> junctions, List<KitDoors.Cut> doors) { }
+          List<Integer> junctions, KitDoors.Layout doors) { }
 
     /**
      * No expanded Model is cached: each level of detail places the shared kit's nodes ({@link #instance}). A hex with
@@ -247,12 +247,12 @@ final class GpuBuilding implements Disposable {
 
     /** {@code corners}: {@link ConnectedKit#corners}, or null for none of its walls' junctions with the neighbours'. */
     Assembly assemble(int levels, int[] reach, long seed, BuildingInteriors policy, boolean stepped, int[] corners) {
-        return assemble(levels, reach, seed, policy, stepped, corners, List.of());
+        return assemble(levels, reach, seed, policy, stepped, corners, KitDoors.Layout.NONE);
     }
 
-    /** {@code doors}: the hex's large doors ({@link KitDoors#cuts}), which only a generated kit draws. */
+    /** Only generated kits can adapt their doors and bays to this hex. */
     Assembly assemble(int levels, int[] reach, long seed, BuildingInteriors policy, boolean stepped, int[] corners,
-          List<KitDoors.Cut> doors) {
+          KitDoors.Layout doors) {
         var recipe = recipe(kit, junctions, levels, reach, seed, policy, stepped, corners, doors);
         return assemblies.computeIfAbsent(recipe, key -> {
             var near = placements(key, 0);
@@ -303,13 +303,13 @@ final class GpuBuilding implements Disposable {
 
     /** Choose the modules and connected corners before either renderer places the kit. */
     static Recipe recipe(ConnectedKit.Kit kit, boolean hasJunctions, int levels, int[] reach, long seed,
-          BuildingInteriors policy, boolean stepped, int[] corners, List<KitDoors.Cut> doors) {
+          BuildingInteriors policy, boolean stepped, int[] corners, KitDoors.Layout doors) {
         // Pieces stand by the ground's connections where the kit caps the links above.
         boolean capped = ConnectedKit.capped(kit, stepped);
         List<Integer> junctions = corners == null || !hasJunctions ? List.of()
               : Arrays.stream(ConnectedKit.junctions(levels, reach, corners, capped)).boxed().toList();
         return new Recipe(select(kit.roles(), levels, seed), Arrays.stream(reach).boxed().toList(), policy, stepped,
-              junctions, kit.doors() == null ? List.of() : doors);
+              junctions, kit.doors() == null ? KitDoors.Layout.NONE : doors);
     }
 
     private List<ConnectedKit.Placement> placements(Recipe recipe, int lod) {

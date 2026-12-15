@@ -15,14 +15,13 @@ import megamek.common.board.Coords;
 import megamek.common.board.HexTile;
 
 /**
- * Natural ground beside reserved carriageways (Enhanced). Near a road every relief vertex moves only vertically, by one
+ * Natural ground beside reserved carriageways and building pads (Enhanced). Every relief vertex moves vertically by one
  * field of its position that every hex evaluates alike, so tops, slopes and cliffs stay joined across hexes. Ground
  * within the height range a road spans, or down to the foot of a shallow drop beside it, eases into it as a bank: no
  * higher above, or lower below, the nearest reserved
  * edge than {@link #SLOPE} times its distance, and over the reserved ground it lies on the road. Ground above or below
- * that range keeps its shape, fading in over {@link #RELEASE}: a cliff gives way to a road by receding from it
- * (BoardRelief#roadPush), not by being cut down. Poured and wet hexes keep their ground; a bridge's ramp keeps its
- * footing instead of a bank, and a road built in concrete its concrete walls (BoardRoadGrade#poured).
+ * that range keeps its shape, fading in over {@link #RELEASE}. Building pads level the soil under their sidewalks
+ * and ease into the same banks, leaving pavement, carriageways, bridge decks and the waterline in place.
  */
 final class BoardRoadBank {
     /** The most, in levels, a containment wall retains. */
@@ -43,6 +42,9 @@ final class BoardRoadBank {
     private static final float RELEASE = .5f;
     /** Spacing of the world-aligned planes ground near a road is split on, in tile pixels. */
     static final float GRID = 3;
+    /** Keep a grid diagonal level beyond the sidewalk, then ease back into the natural bank over six grid cells. */
+    static final float PAD_RIM = 1.5f * GRID;
+    private static final float PAD_BLEND = 6 * GRID;
     /** How far from a poured or wet hex natural ground fades into its bank, in tile pixels. */
     private static final float FADE = 12;
     /** How far, in hexes, a grade's reserved ground and bank can reach. */
@@ -68,13 +70,20 @@ final class BoardRoadBank {
     /** Every grade within reach, in one order on every hex. */
     private final List<BoardRoadGrade> grades = new ArrayList<>();
     private final List<Bank> banks = new ArrayList<>();
+
+    /** A building's ground floor and sidewalk, in board coordinates. */
+    private record Pad(float[] outline, float z) { }
+
+    private final List<Pad> pads = new ArrayList<>();
     /**
      * A poured or wet hex within reach, whose ground keeps its shape: its centre, the room its steps keep past its edges,
      * whether it is poured, and by corner, as HexTile's outline runs, the edges it meets natural ground at its own level
      * by, without a step, and those it casts a step down to natural ground from; for a roadless apron a road ramps into,
      * its top (NaN otherwise).
      */
-    private record Kept(float x, float y, float room, boolean poured, int level, int down, float apron) { }
+    private record Kept(float x, float y, float room, BoardScene.Tile water, int level, int down, float apron) {
+        boolean poured() { return water == null; }
+    }
 
     /** The poured and wet hexes within reach. */
     private final List<Kept> kept = new ArrayList<>();
@@ -107,18 +116,25 @@ final class BoardRoadBank {
         for (int x = at.getX() - REACH; x <= at.getX() + REACH; x++) {
             for (int y = at.getY() - REACH - 1; y <= at.getY() + REACH + 1; y++) {
                 var other = scene.tile(x, y);
-                if (other == null || at.distance(other.coords()) > REACH) { continue; }
+                if (other == null) { continue; }
+                int distance = at.distance(other.coords());
+                if (distance > REACH) { continue; }
                 var grade = BoardRoadGrade.of(scene, other, true);
                 if (grade != null) { grades.add(grade); }
                 // A poured hex never eases its own faces, its cast steps included, which reach past its edge into the
                 // natural ground beside it; a wet hex's shore eases as that ground does.
                 float cx = BoardGeometry.centerX(other.coords()), cy = BoardGeometry.centerY(other.coords());
                 if (other.liquid().present()) {
-                    kept.add(new Kept(cx, cy, 0, false, 0, 0, Float.NaN));
+                    kept.add(new Kept(cx, cy, 0, other, 0, 0, Float.NaN));
                 } else if (other.surface() == BoardScene.Surface.CONCRETE) {
                     float apron = grade != null && !BoardRoad.carriageway(other) ? other.elevation() * level : Float.NaN;
-                    kept.add(new Kept(cx, cy, BoardRelief.stepRoom(), true, edges(scene, other, 0), edges(scene, other, -1),
-                          apron));
+                    kept.add(new Kept(cx, cy, BoardRelief.stepRoom(), null, edges(scene, other, 0),
+                          edges(scene, other, -1), apron));
+                } else if (distance <= 2 && other.slab()) {
+                    float[] pad = BoardConcrete.pad(scene, other);
+                    if (pad != null && !BoardConcrete.contained(other.coords(), pad)) {
+                        pads.add(new Pad(pad, BoardGeometry.groundZ(other)));
+                    }
                 }
             }
         }
@@ -168,8 +184,8 @@ final class BoardRoadBank {
         return result;
     }
 
-    /** Whether any carriageway's ground or bank reaches this hex's surroundings. */
-    boolean active() { return !grades.isEmpty(); }
+    /** Whether any carriageway or building pad reaches this hex's surroundings. */
+    boolean active() { return !grades.isEmpty() || !pads.isEmpty(); }
 
     /**
      * The surface of the carriageway at a point: the highest reserving it, else the nearest's own grade continued; NaN
@@ -231,8 +247,8 @@ final class BoardRoadBank {
             nearest = Math.min(nearest, d);
             lowest = Math.min(lowest, beds[i]);
         }
-        float cutWeight = weight(x, y, lowest), fillWeight = weight(x, y, Float.NaN);
-        if (cutWeight == 0 && fillWeight == 0) { return z; }
+        float cutWeight = weight(x, y, lowest, Float.NaN), fillWeight = weight(x, y, Float.NaN, Float.NaN);
+        if (cutWeight == 0 && fillWeight == 0 && pads.isEmpty()) { return z; }
         float cut = z;
         for (int i = 0; i < count; i++) {
             if (Float.isNaN(limits[i])) { continue; }
@@ -260,7 +276,26 @@ final class BoardRoadBank {
             float release = smooth((beds[i] - cut - banks.get(i).fill()) / (RELEASE * level));
             if (release < 1) { result = Math.max(result, lerp(beds[i] - settle(beds[i] - cut, limits[i]), cut, release)); }
         }
-        return lerp(z, cut, cutWeight) + (result - cut) * fillWeight;
+        float ground = lerp(z, cut, cutWeight) + (result - cut) * fillWeight;
+        if (reserved || pads.isEmpty()) { return ground; }
+
+        // Cut the uphill side and fill the downhill side of the same pad, including slopes drawn by a neighbour.
+        float distance = (PAD_RIM + PAD_BLEND) * scale, height = ground;
+        for (Pad pad : pads) {
+            float d = BoardConcrete.signed(pad.outline(), x, y);
+            if (d < distance) {
+                distance = d;
+                height = pad.z();
+            }
+        }
+        if (height == ground) { return ground; }
+        float influence = 1 - smooth((distance - PAD_RIM * scale) / (PAD_BLEND * scale));
+        // Where there is room between a road and the sidewalk, spread the bank across it. Concentrating the
+        // whole drop in the verge can leave even the first triangle at the road edge hanging below its grade.
+        influence *= smooth(nearest / Math.max(VERGE * scale, distance)) * weight(x, y, Float.NaN, z);
+        // Grade a one-level hillside without pulling a cliff or the cut at the board's edge up to the floor.
+        influence *= 1 - smooth(Math.abs(height - ground) / level - 1);
+        return lerp(ground, height, influence);
     }
 
     /** A height difference to a road kept within a bank's limit, rounded where the bank leaves the ground. */
@@ -279,14 +314,23 @@ final class BoardRoadBank {
      * road slopes from the paving's edge down to it instead of standing cut beside it; ground over an apron below the
      * road ramping into it, {@code bed} the lowest road around (NaN for a fill), gives way whatever the apron, which a cut
      * never reaches. A fill keeps the room all round, as cast steps wrap round their corners into the natural slopes
-     * beside them.
+     * beside them. For a building, padGround is the height of the soil before grading, otherwise NaN.
      */
-    private float weight(float x, float y, float bed) {
+    private float weight(float x, float y, float bed, float padGround) {
         boolean cut = !Float.isNaN(bed);
         float result = 1, fade = FADE * scale, road = Float.NaN;
         for (Kept hex : kept) {
             if (Math.hypot(x - hex.x(), y - hex.y()) >= BoardGeometry.width() / 2 + hex.room() + fade
                   || cut && hex.apron() <= bed) { continue; }
+            // A building can terrace the dry bank all the way to its toe. Leave the waterline, bed and deck alone.
+            float dry = 0;
+            if (!hex.poured() && Float.isFinite(padGround)) {
+                if (BoardBridge.feature(hex.water()) != null) {
+                    result = Math.min(result, smooth(relief.deckClearance(hex.water(), x, y) / VERGE));
+                }
+                dry = smooth((padGround - BoardGeometry.waterZ(hex.water())) / (1.75f * scale));
+                if (dry >= 1) { continue; }
+            }
             boolean inside = true;
             for (int k = 0; k < 6; k++) {
                 float ax = hex.x() + HexTile.cornerOffsetX(k, BoardGeometry.TILE_WIDTH) * scale;
@@ -310,9 +354,10 @@ final class BoardRoadBank {
                     away = (float) Math.hypot(4 * Math.max(0, Math.max(-along, along - length)),
                           out < 0 ? -out : Math.max(0, out - hex.room()));
                 }
-                result = Math.min(result, reach <= 0 ? 0 : smooth(away / reach));
+                result = Math.min(result, Math.max(dry, reach <= 0 ? 0 : smooth(away / reach)));
             }
-            if (inside) { return 0; }
+            if (inside) { result = Math.min(result, dry); }
+            if (result == 0) { return 0; }
         }
         return result;
     }
@@ -348,10 +393,13 @@ final class BoardRoadBank {
      * field's own normal. A face none of whose pieces moves stays whole. Nothing on the board's {@code floor} moves.
      */
     List<BoardSurface.Face> conform(List<BoardSurface.Face> faces, float floor) {
-        if (banks.isEmpty()) { return faces; }
+        if (banks.isEmpty() && pads.isEmpty()) { return faces; }
         // All points of a face already in the common road plane stay there, including every grid intersection.
         // Adjacent faces that do move still generate their own cuts for BoardSurface.closeTJunctions.
-        float plane = banks.getFirst().grade().low();
+        float plane = banks.isEmpty() ? pads.getFirst().z() : banks.getFirst().grade().low();
+        for (Pad pad : pads) {
+            if (pad.z() != plane) { plane = Float.NaN; break; }
+        }
         for (Bank bank : banks) {
             if (bank.grade().low() != plane || bank.grade().high() != plane) {
                 plane = Float.NaN;
@@ -406,7 +454,8 @@ final class BoardRoadBank {
             // A poured face and the board's cut keep their own normal (BoardRelief#framed, a shade with a texture
             // frame): the normal averaged over the faces meeting at the point would take the road's above it.
             boolean framed = shade != null && !Float.isNaN(shade.projection());
-            relief.reshade(from, to, framed ? null : ground ? normal(from, scratch) : normals.get(to));
+            relief.reshade(from, to, framed ? null : ground && !nearPad(from.x, from.y, PAD_BLEND * scale)
+                  ? normal(from, scratch) : normals.get(to));
         }
         cut.addAll(cuts.values());
         return result;
@@ -419,7 +468,7 @@ final class BoardRoadBank {
      * long fan triangles would only add triangles, and the shore's cuts lie on the bed's straight edges.
      */
     List<BoardSurface.Face> split(List<BoardSurface.Face> faces) {
-        if (banks.isEmpty()) { return faces; }
+        if (banks.isEmpty() && pads.isEmpty()) { return faces; }
         Map<Cut, Vector3> cuts = new HashMap<>();
         List<BoardSurface.Face> result = new ArrayList<>(faces.size());
         for (var face : faces) {
@@ -454,9 +503,20 @@ final class BoardRoadBank {
                 }
             }
         }
+        boolean graded = false;
         for (var face : faces) {
             for (Vector3 p : List.of(face.a(), face.b(), face.c())) {
-                if (seen.add(p)) { p.z = height(p.x, p.y, p.z, scratch); }
+                if (!seen.add(p)) { continue; }
+                float z = height(p.x, p.y, p.z, scratch);
+                if (z != p.z && nearPad(p.x, p.y, PAD_BLEND * scale)) { graded = true; }
+                p.z = z;
+            }
+        }
+        // The old shore normals would project the level grass texture straight down the new slope.
+        if (graded) {
+            var normals = BoardSurface.vertexNormals(faces);
+            for (Vector3 p : seen) {
+                if (nearPad(p.x, p.y, PAD_BLEND * scale)) { relief.reshade(p, p, normals.get(p)); }
             }
         }
     }
@@ -476,6 +536,13 @@ final class BoardRoadBank {
                   && (bank.grade().contains(mx, my) || distance(bank.grade().outline(), mx, my, null) <= bank.reach() + radius)) {
                 return true;
             }
+        }
+        return nearPad(mx, my, radius + PAD_BLEND * scale);
+    }
+
+    private boolean nearPad(float x, float y, float radius) {
+        for (Pad pad : pads) {
+            if (BoardConcrete.signed(pad.outline(), x, y) <= radius + PAD_RIM * scale) { return true; }
         }
         return false;
     }
@@ -503,7 +570,10 @@ final class BoardRoadBank {
         // A sliver's inside lies on its own edges: it cuts on FULL's grid, where its neighbours' points are (#chain).
         // So does a face the road's clip cuts (#onRoad), and a wall: the bank lifts its top edge's points apart, so a
         // coarse piece fanned across them (#refine) would fold where they no longer lie on one line.
+        // A coarse diagonal across a building pad can bridge the level rim and leave a corner unsupported.
         float step = grid > fine && face.finish() != BoardSurface.Finish.WALL && !sliver(corners) && !onRoad(corners)
+              && (pads.isEmpty() || !nearPad(face.a().x, face.a().y,
+                    Math.max(face.a().dst(face.b()), face.a().dst(face.c()))))
               ? grid : fine;
         boolean chained = false;
         for (int i = 0; step > fine && i < 3; i++) {

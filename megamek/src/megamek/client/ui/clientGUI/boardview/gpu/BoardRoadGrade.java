@@ -233,13 +233,14 @@ final class BoardRoadGrade {
     /**
      * Grades are immutable and each hex builds its own and its neighbours': they are shared per ground
      * ({@link BoardGround#roadGrades}), as the concrete fit is; so are the road surfaces they mesh, which neighbours
-     * sample. A grade reads only the ground's own inputs ({@link BoardScene.Tile.Ground}) and its routes, never what
-     * stands on it, so every scene of one ground shares them, and they last as long as that ground does.
+     * sample, and the building outlines used to grade the surrounding banks. These read the original ground
+     * and footings, so they last as long as that ground does, even after a building is destroyed.
      */
     record Cache(float scale, float level, Map<Integer, Optional<BoardRoadGrade>> grades,
-          Map<Coords, BoardSurface.RoadMesh> roads) {
+          Map<Coords, BoardSurface.RoadMesh> roads, Map<Coords, float[]> pads) {
         Cache() {
-            this(BoardGeometry.hexScale(), BoardGeometry.level(), new ConcurrentHashMap<>(), new ConcurrentHashMap<>());
+            this(BoardGeometry.hexScale(), BoardGeometry.level(), new ConcurrentHashMap<>(), new ConcurrentHashMap<>(),
+                  new ConcurrentHashMap<>());
         }
 
         /** Whether it was built at the caller's scale: a change of the board's geometry starts a new one. */

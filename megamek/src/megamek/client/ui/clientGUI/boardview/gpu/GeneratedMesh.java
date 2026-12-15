@@ -109,6 +109,18 @@ final class GeneratedMesh {
         other.parts.forEach((material, part) -> parts.computeIfAbsent(material, ignored -> new FloatArray()).addAll(part));
     }
 
+    /** A rebuilt storey in its kit placement (a turn and a translation). */
+    void placed(GeneratedMesh other, Matrix4 frame) {
+        var normals = new Matrix3().set(frame);
+        var point = new Vector3();
+        other.parts.forEach((material, part) -> {
+            var target = parts.computeIfAbsent(material, ignored -> new FloatArray(part.size));
+            for (int i = 0; i < part.size; i += RigidGlb.STRIDE) {
+                appendVertex(target, part.items, i, frame, normals, point);
+            }
+        });
+    }
+
     /** A complete authored node hierarchy, retaining its transforms rather than treating it as a kit layout sheet. */
     void placed(ModelData source, ModelNode node, Matrix4 parent) {
         visit(source, node, parent, (material, vertices, indices, frame, normals, mirror) ->
