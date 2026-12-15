@@ -87,8 +87,8 @@ class GpuRoadControlSmokeTest {
                               : i == 0 || i == 2 ? "stop-sign" : "traffic-signal");
                         for (boolean angled : new boolean[] { false, true }) {
                             camera.setIsometric(angled);
-                            // Native gantry reach needs the wider view to fall below the ordinary prop LOD threshold.
-                            camera.camera.zoom = i >= 4 ? .20f : .16f;
+                            // The 21.4-unit gantry and 9.5-unit signal each span about 60 pixels at the LOD1 check.
+                            camera.camera.zoom = i >= 4 ? .36f : .16f;
                             if (angled) { camera.orbit(25 - camera.azimuth(), 55 - camera.tilt()); }
                             camera.center(BoardGeometry.center(AT, level));
                             frame.prepare(terrain, camera, scene);
@@ -152,7 +152,7 @@ class GpuRoadControlSmokeTest {
             var instance = (ModelInstance) GpuTestSupport.field(prop, "instance");
             var levels = (List<?>) GpuTestSupport.field(prop, "levels");
             assertNotNull(levels, "Actual GLB levels must load, not the missing-model fallback");
-            assertEquals(2, levels.size());
+            assertEquals(asset.endsWith("-gantry") ? 3 : 4, levels.size(), asset);
             assertEquals(level, GpuTestSupport.<Object>field(prop, "lod"), asset + ": the ordinary prop thresholds select the captured LOD");
             assertSame(levels.get(level), instance.model);
             assertNotNull(instance.getMaterial("Amber"));
