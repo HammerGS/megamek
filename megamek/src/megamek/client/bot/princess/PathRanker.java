@@ -46,6 +46,9 @@ import java.util.ListIterator;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeSet;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.ForkJoinTask;
+import java.util.function.IntConsumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -56,8 +59,10 @@ import megamek.client.ui.Messages;
 import megamek.client.ui.SharedUtility;
 import megamek.common.MPCalculationSetting;
 import megamek.common.board.Board;
+import megamek.common.board.BoardLocation;
 import megamek.common.board.Coords;
 import megamek.common.compute.Compute;
+import megamek.common.enums.GamePhase;
 import megamek.common.enums.MoveStepType;
 import megamek.common.equipment.enums.BombType;
 import megamek.common.game.Game;
@@ -67,13 +72,24 @@ import megamek.common.rolls.TargetRoll;
 import megamek.common.units.EjectedCrew;
 import megamek.common.units.Entity;
 import megamek.common.units.IBuilding;
+import megamek.common.units.LandAirMek;
+import megamek.common.units.Mek;
+import megamek.common.units.Tank;
 import megamek.common.units.Targetable;
+import megamek.common.units.VTOL;
 import megamek.logging.MMLogger;
 import org.apache.logging.log4j.Level;
 
 public abstract class PathRanker implements IPathRanker {
     private final static MMLogger logger = MMLogger.create(PathRanker.class);
     private static final BotLogger botLogger = new BotLogger();
+
+    // Share a bounded number of workers across bots. Leave room for the game and precognition.
+    private static final ForkJoinPool RANKING_WORKERS = new ForkJoinPool(
+          Math.clamp(Runtime.getRuntime().availableProcessors() - 1, 1, 3));
+    private static final int MIN_PARALLEL_PATHS = 64;
+    // Bound the number of route-by-enemy results kept alive, even for very fast units.
+    private static final int PATH_BATCH_SIZE = 256;
 
     // Fraction of a failed water-entry piloting roll treated as an acceptable (non-damaging) outcome: falling
     // when wading only drops the unit prone in the water (minor damage, stand next turn) rather than a real
@@ -161,14 +177,55 @@ public abstract class PathRanker implements IPathRanker {
 
     protected record PilotingChecks(MovePath path, List<TargetRoll> rolls) {}
 
-    private static final class RankingPass {
+    protected static final class RankingPass {
         final Map<Entity, Integer> movementAllowances = new HashMap<>();
+        final Map<Entity, Boolean> moved = new IdentityHashMap<>();
+        final Map<BoardLocation, Coords> enemyMedians = new HashMap<>();
+        Map<Entity, Map<MovePath, EntityEvaluationResponse>> movedEstimates = Map.of();
         final Map<DamageAtRange, Double> damageEstimates = new HashMap<>();
         // Unlike the endpoint key used for probability, damage needs the rolls along this exact route.
         final Map<MovePath, PilotingChecks> pilotingChecks = new IdentityHashMap<>();
     }
 
-    private @Nullable RankingPass rankingPass;
+    protected @Nullable RankingPass rankingPass;
+
+    static boolean supportsParallelRanking(Entity unit) {
+        return ((unit instanceof Mek && !(unit instanceof LandAirMek))
+              || (unit instanceof Tank && !(unit instanceof VTOL)))
+              && !unit.isAirborne() && !unit.isAirborneVTOLorWIGE();
+    }
+
+    protected boolean canParallelize(List<MovePath> paths) {
+        if (rankingPass == null || RANKING_WORKERS.getParallelism() < 2 || paths.size() < MIN_PARALLEL_PATHS) {
+            return false;
+        }
+        Entity mover = paths.getFirst().getEntity();
+        return supportsParallelRanking(mover) && paths.stream().allMatch(path -> path.getEntity() == mover);
+    }
+
+    /** Publish results only on success. Even on failure no worker may outlive the ranking pass. */
+    protected static boolean calculateInParallel(int size, IntConsumer calculation) {
+        int batchSize = Math.ceilDiv(size, 4 * RANKING_WORKERS.getParallelism());
+        List<ForkJoinTask<?>> tasks = new ArrayList<>();
+        try {
+            for (int start = 0; start < size; start += batchSize) {
+                int first = start;
+                int end = Math.min(size, start + batchSize);
+                tasks.add(RANKING_WORKERS.submit(() -> {
+                    for (int i = first; i < end; i++) {
+                        calculation.accept(i);
+                    }
+                }));
+            }
+            tasks.forEach(ForkJoinTask::join);
+            return true;
+        } catch (RuntimeException exception) {
+            logger.warn("Retrying path calculations in order", exception);
+            return false;
+        } finally {
+            tasks.forEach(ForkJoinTask::quietlyJoin);
+        }
+    }
 
     public PathRanker(Princess princess) {
         owner = princess;
@@ -177,6 +234,10 @@ public abstract class PathRanker implements IPathRanker {
     protected abstract RankedPath rankPath(MovePath path, Game game, int maxRange,
           double fallTolerance, List<Entity> enemies,
           Coords friendsCoords);
+
+    /** Rankers can precompute independent estimates for the next group of routes. */
+    protected void prepareEnemyEvaluations(List<MovePath> paths, Game game, List<Entity> enemies) {
+    }
 
     @Override
     public TreeSet<RankedPath> rankPaths(List<MovePath> movePaths, Game game, int maxRange,
@@ -221,11 +282,21 @@ public abstract class PathRanker implements IPathRanker {
         TreeSet<RankedPath> returnPaths = new TreeSet<>(Collections.reverseOrder());
 
         Entity mover = movePaths.getFirst().getEntity();
+        boolean parallel = canParallelize(validPaths) && game.getPhase() == GamePhase.MOVEMENT;
         try {
             int count = 0;
             int nextProgress = 5;
             boolean pathsHaveExpectedDamage = false;
             for (MovePath path : validPaths) {
+                if (parallel && (count % PATH_BATCH_SIZE == 0)) {
+                    int end = Math.min(count + PATH_BATCH_SIZE, validPaths.size());
+                    try {
+                        prepareEnemyEvaluations(validPaths.subList(count, end), game, enemies);
+                    } catch (RuntimeException exception) {
+                        logger.warn("Could not prepare path estimates, continuing in order", exception);
+                        parallel = false;
+                    }
+                }
                 try {
                     count++;
 
@@ -347,7 +418,7 @@ public abstract class PathRanker implements IPathRanker {
         int startingTargetDistance = (closestTarget == null) ? Integer.MAX_VALUE
               : closestTarget.getPosition().distance(mover.getPosition());
         boolean hasNoEnemyAvailable = (closestTarget == null);
-        List<MovePath> returnPaths = new ArrayList<>(startingPathList.size());
+        List<MovePath> candidates = new ArrayList<>(startingPathList.size());
         // Artillery can fire indirectly from well beyond its direct-fire reach, so a gun out there is still in range
         int engagementRange = ArtilleryReach.engagementRange(game, mover, maxRange);
         boolean inRange = engagementRange >= startingTargetDistance;
@@ -398,7 +469,22 @@ public abstract class PathRanker implements IPathRanker {
                 logger.trace("INVALID: Building in path will collapse.");
                 continue;
             }
+            candidates.add(path);
+        }
 
+        // Roll collection clips a private copy of each route. Probability caching, on the other hand,
+        // deliberately uses the first path to reach each endpoint, so keep those decisions in input order.
+        if (game.getPhase() == GamePhase.MOVEMENT && canParallelize(candidates)) {
+            PilotingChecks[] checks = new PilotingChecks[candidates.size()];
+            if (calculateInParallel(checks.length, i -> checks[i] = checkPiloting(candidates.get(i)))) {
+                for (int i = 0; i < checks.length; i++) {
+                    rankingPass.pilotingChecks.put(candidates.get(i), checks[i]);
+                }
+            }
+        }
+
+        List<MovePath> returnPaths = new ArrayList<>(candidates.size());
+        for (MovePath path : candidates) {
             // Skip any path where I am too likely to fail my piloting roll.
             double chance = getMovePathSuccessProbability(path);
             if (chance < fallTolerance) {

@@ -51,6 +51,7 @@ import megamek.common.LosEffects;
 import megamek.common.analysis.DamageProfile;
 import megamek.common.battleArmor.BattleArmor;
 import megamek.common.board.Board;
+import megamek.common.board.BoardLocation;
 import megamek.common.board.Coords;
 import megamek.common.compute.Compute;
 import megamek.common.equipment.MiscMounted;
@@ -746,7 +747,54 @@ public class BasicPathRanker extends PathRanker {
         return myAttack.getExpectedDamage();
     }
 
+    @Override
+    protected void prepareEnemyEvaluations(List<MovePath> paths, Game game, List<Entity> enemies) {
+        rankingPass.movedEstimates = Map.of();
+        Entity mover = paths.getFirst().getEntity();
+        FireControl fireControl = getFireControl(mover);
+        if (!fireControl.canProjectInParallel(mover)) {
+            return;
+        }
+        List<Entity> moved = enemies.stream()
+              .filter(enemy -> !isIgnorableEnemy(mover, enemy, game) && evaluateAsMoved(enemy))
+              .filter(fireControl::canProjectInParallel).distinct().toList();
+        if (moved.size() < 2) {
+            return;
+        }
+
+        // One worker owns all sight lines for a pair, including temporary water cover. Publish results
+        // only after all workers finish. rankPath still adds damage in the original enemy order.
+        List<MovePath> copies = paths.stream().map(path -> getPilotingChecks(path).path()).toList();
+        Map<Entity, Map<MovePath, EntityEvaluationResponse>> estimates = new IdentityHashMap<>();
+        try {
+            getOwner().getSpinUpThreshold();
+            fireControl.prepareProjection(mover);
+            for (Entity enemy : moved) {
+                fireControl.prepareProjection(enemy);
+                estimates.put(enemy, new IdentityHashMap<>(copies.size()));
+            }
+            boolean complete = calculateInParallel(moved.size(), i -> {
+                Entity enemy = moved.get(i);
+                var results = estimates.get(enemy);
+                for (MovePath copy : copies) {
+                    results.put(copy, calculateMovedEnemy(enemy, copy, game));
+                }
+            });
+            if (complete) {
+                rankingPass.movedEstimates = estimates;
+            }
+        } finally {
+            fireControl.finishProjections();
+        }
+    }
+
     EntityEvaluationResponse evaluateMovedEnemy(Entity enemy, MovePath path, Game game) {
+        EntityEvaluationResponse estimate = rankingPass == null ? null
+              : rankingPass.movedEstimates.getOrDefault(enemy, Map.of()).get(path);
+        return estimate == null ? calculateMovedEnemy(enemy, path, game) : estimate;
+    }
+
+    private EntityEvaluationResponse calculateMovedEnemy(Entity enemy, MovePath path, Game game) {
         EntityEvaluationResponse returnResponse = new EntityEvaluationResponse();
 
         int distance = enemy.getPosition().distance(path.getFinalCoords());
@@ -2071,8 +2119,13 @@ public class BasicPathRanker extends PathRanker {
         scores.put("selfPreservationIndex", (double) getOwner().getBehaviorSettings().getSelfPreservationIndex());
         scores.put("movementMod", movementMod);
         // Try to face the enemy.
-        Coords medianEnemyPosition = unitsMedianCoordinateCalculator.getEnemiesMedianCoordinate(enemies,
-              path.getFinalCoords(), path.getFinalBoardId());
+        // Routes with different facings can share the same destination and enemy median.
+        BoardLocation end = BoardLocation.of(path.getFinalCoords(), path.getFinalBoardId());
+        Coords medianEnemyPosition = rankingPass == null || end.isNoLocation()
+              ? unitsMedianCoordinateCalculator.getEnemiesMedianCoordinate(enemies,
+                    path.getFinalCoords(), path.getFinalBoardId())
+              : rankingPass.enemyMedians.computeIfAbsent(end, hex ->
+                    unitsMedianCoordinateCalculator.getEnemiesMedianCoordinate(enemies, hex.coords(), hex.boardId()));
         Coords closestEnemyPositionNotZeroDistance = Optional.ofNullable(findClosestEnemy(movingUnit,
               pathCopy.getFinalCoords(),
               game,
@@ -2556,6 +2609,11 @@ public class BasicPathRanker extends PathRanker {
      * Worker function that determines if a given enemy entity should be evaluated as if it has moved.
      */
     protected boolean evaluateAsMoved(Entity enemy) {
+        return rankingPass == null ? hasMovedOrCannotMove(enemy)
+              : rankingPass.moved.computeIfAbsent(enemy, BasicPathRanker::hasMovedOrCannotMove);
+    }
+
+    private static boolean hasMovedOrCannotMove(Entity enemy) {
         // Aerospace units on ground maps can go pretty much anywhere they want, so it's
         // somewhat pointless to try to predict their movement.
         return !enemy.isSelectableThisTurn() || enemy.isImmobile() || enemy.isAirborneAeroOnGroundMap();

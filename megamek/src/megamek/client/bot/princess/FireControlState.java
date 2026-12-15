@@ -37,6 +37,7 @@ import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import megamek.common.units.Entity;
 import megamek.common.units.Targetable;
@@ -58,8 +59,8 @@ public class FireControlState {
         additionalTargets = new ArrayList<>();
         entityIDFStates = new HashMap<>();
         orderedFiringEntities = new LinkedList<>();
-        weaponRanges = new HashMap<>();
-        airborneTargetWeaponRanges = new HashMap<>();
+        weaponRanges = new ConcurrentHashMap<>();
+        airborneTargetWeaponRanges = new ConcurrentHashMap<>();
         isCommander = new HashMap<>();
         isSubCommander = new HashMap<>();
     }

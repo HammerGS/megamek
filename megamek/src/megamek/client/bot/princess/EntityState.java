@@ -52,6 +52,8 @@ public class EntityState {
     private Coords position;
     private int facing;
     private int secondaryFacing; // to account for torso twists
+    // Only true when simulating an arm flip without changing the live unit.
+    private boolean armsFlipped;
     private int heat;
     private final int elevation;
     private final int altitude;
@@ -177,6 +179,14 @@ public class EntityState {
 
     public int getSecondaryFacing() {
         return secondaryFacing;
+    }
+
+    boolean isArmsFlipped() {
+        return armsFlipped;
+    }
+
+    void setArmsFlipped(boolean armsFlipped) {
+        this.armsFlipped = armsFlipped;
     }
 
     public int getHeat() {

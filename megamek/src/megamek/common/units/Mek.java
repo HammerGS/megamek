@@ -2656,6 +2656,11 @@ public abstract class Mek extends Entity implements Fortifiable, RubbleClearer, 
      */
     @Override
     public int getWeaponArc(int weaponNumber) {
+        return getWeaponArc(weaponNumber, getArmsFlipped());
+    }
+
+    /** Resolve a hypothetical arm position without changing the Mek. */
+    public int getWeaponArc(int weaponNumber, boolean armsFlipped) {
         final Mounted<?> mounted = getEquipment(weaponNumber);
 
         // B-Pods need to be special-cased, they have 360 firing arc
@@ -2680,8 +2685,8 @@ public abstract class Mek extends Entity implements Fortifiable, RubbleClearer, 
         return switch (mounted.getLocation()) {
             case LOC_HEAD, LOC_CENTER_TORSO, LOC_RIGHT_TORSO, LOC_LEFT_TORSO, LOC_RIGHT_LEG, LOC_LEFT_LEG ->
                   Compute.ARC_FORWARD;
-            case LOC_RIGHT_ARM -> getArmsFlipped() ? Compute.ARC_REAR : Compute.ARC_RIGHT_ARM;
-            case LOC_LEFT_ARM -> getArmsFlipped() ? Compute.ARC_REAR : Compute.ARC_LEFT_ARM;
+            case LOC_RIGHT_ARM -> armsFlipped ? Compute.ARC_REAR : Compute.ARC_RIGHT_ARM;
+            case LOC_LEFT_ARM -> armsFlipped ? Compute.ARC_REAR : Compute.ARC_LEFT_ARM;
             default -> Compute.ARC_360;
         };
     }

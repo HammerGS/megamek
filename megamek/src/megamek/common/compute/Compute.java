@@ -4404,6 +4404,12 @@ public class Compute {
         return spinUpCannon(game, attackAction, Compute.d6(2) - 1);
     }
 
+    /** Whether spinUpCannon can change this mount's mode. Rotary ACs are a subtype of UACWeapon. */
+    public static boolean canSpinUpCannon(Game game, WeaponType weaponType) {
+        return weaponType instanceof UACWeapon || (weaponType instanceof ACWeapon
+              && game.getOptions().booleanOption(OptionsConstants.ADVANCED_COMBAT_TAC_OPS_RAPID_AC));
+    }
+
     /**
      * Determine if autocannon should fire more than one round. Includes standard ACs if the game option for
      * rapid-fire-mode is enabled.
@@ -4440,24 +4446,12 @@ public class Compute {
         // the bot evaluates while ranking candidate move paths, and the full to-hit calculation is by far
         // the most expensive part. Anything other than an autocannon can exit without paying for it.
 
-        // If optional rapid fire autocannons are enabled, check for conventional, LAC, and
-        // PAC types. Test the weapon class first so non-AC weapons skip the option lookup entirely.
-        boolean isRapidFireAC =
-              weaponType instanceof ACWeapon &&
-                    game.getOptions().booleanOption(OptionsConstants.ADVANCED_COMBAT_TAC_OPS_RAPID_AC);
-
-        boolean isRAC = false;
-        boolean isUAC = false;
-
-        // Anything other than a standard AC or equivalent, UAC, or RAC does not apply
-        if (!isRapidFireAC) {
-            isRAC = weaponType instanceof RACWeapon;
-            isUAC = !isRAC && (weaponType instanceof UACWeapon);
-
-            if (!isRAC && !isUAC) {
-                return finalSpin;
-            }
+        if (!canSpinUpCannon(game, weaponType)) {
+            return finalSpin;
         }
+        boolean isRapidFireAC = weaponType instanceof ACWeapon;
+        boolean isRAC = weaponType instanceof RACWeapon;
+        boolean isUAC = !isRAC && weaponType instanceof UACWeapon;
 
         // Get the to-hit number for this attack, computing it only once
         ToHitData toHitData = attackAction.toHit(game);
