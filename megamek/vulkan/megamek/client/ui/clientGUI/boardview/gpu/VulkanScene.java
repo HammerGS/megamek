@@ -154,7 +154,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     record Revision(Picking picking, Batch batch, VulkanTextures textures, VulkanRoads.Atlas masks,
-          float[] terrain, boolean terrainMetalMaps, int scorchSlot, BoundingBox box, int firstRoad,
+          float[] terrain, boolean terrainMetalMaps, int altitudeLayers, int scorchSlot, BoundingBox box, int firstRoad,
           int afterRoad, int[] plainGround,
           int meshDraws, int firstMagma, int opaqueDraws, int translucentDraws, int paintDraws,
           VulkanMagma magma, VulkanMaterials.Water water,
@@ -1385,9 +1385,12 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
     }
 
+    private Surface terrainSurface(String material) {
+        return surfaces.computeIfAbsent("terrain/surfaces/" + material, this::surface);
+    }
+
     private int terrainSlot(String material) {
-        String name = "terrain/surfaces/" + material;
-        return terrainSlot(surfaces.computeIfAbsent(name, this::surface));
+        return terrainSlot(terrainSurface(material));
     }
 
     /** Only these switches change the set of texture array layers reserved by the terrain build. */
@@ -1408,7 +1411,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     /** Board-static inputs. The map itself follows the camera and samples only the installed ground. */
     private VulkanMaterials.Cover cover(VulkanTextures textures, BoardSwitches switches, Surface soil, int mantle,
-          int gravel, int arid, int cap, int hardpan, float[] cliffs, VulkanWater water) {
+          int gravel, int arid, int cap, int hardpan, float[] cliffs, Surface[] floors, VulkanWater water) {
         // Rain can start after installation even on a bare board. Walls also need neighbouring water levels.
         var noise = GpuWaterShader.rainNoisePixels();
         int size = noise.getWidth();
@@ -1423,8 +1426,18 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             return new VulkanMaterials.Cover(size, copy, 0, 0, null, new float[0]);
         }
         // board-parameters.glsl: light projection (written per frame), density, height, crop thresholds and flags.
-        float[] params = new float[100 + cliffs.length];
+        int floorStart = 100 + cliffs.length;
+        float[] params = new float[floorStart + 4 * floors.length];
         System.arraycopy(cliffs, 0, params, 100, cliffs.length);
+        for (int i = 0; i < floors.length; i++) {
+            int at = floorStart + 4 * i;
+            var floor = floors[i];
+            params[at] = floor == null ? -1 : textures.coordinate(floor.material());
+            if (floor == null) { continue; }
+            params[at + 1] = floor.scale() * metres;
+            params[at + 2] = floor.material().roughness();
+            params[at + 3] = floor.material().metallic();
+        }
         params[88] = mantle;
         params[89] = gravel;
         params[90] = arid;
@@ -1639,6 +1652,23 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             scorch = terrainSlot("ground-scorch");
         }
         if (terrainSlots > 64) { throw new IllegalArgumentException("Too many terrain palette slots"); }
+        // Keep the 6-bit cliff palette free for mixed ground. Level surfaces can have exposed
+        // rock and a fungal crust even on an entirely flat plateau.
+        var floors = new Surface[families.length + 2];
+        int altitudeLayers = 0;
+        for (var family : families) {
+            if ((planting.lowerFamilies() & (1 << family.ordinal())) == 0) { continue; }
+            String floor = GpuTerrain.floorMaterial(family);
+            if (floor != null) {
+                floors[family.ordinal()] = terrainSurface(floor);
+                altitudeLayers = 1;
+            }
+        }
+        if (surfaces.containsKey(VulkanGround.material(BoardScene.Surface.FUNGUS.ordinal(), false).name())) {
+            floors[families.length] = terrainSurface(GpuTerrain.debrisMaterial(BoardScene.Surface.FUNGUS));
+            floors[families.length + 1] = terrainSurface(GpuTerrain.wallMaterial(BoardScene.Surface.FUNGUS));
+            altitudeLayers |= 2;
+        }
         // Keep the terrain and coat layers ahead of model materials in the texture array.
         materials.addAll(0, surfaces.values().stream().map(Surface::material).toList());
         load.check();
@@ -1651,7 +1681,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         load.progress.task.begin("meshes", 1);
         var groundCover = backdropOnly && draws.isEmpty() && materials.isEmpty()
               ? new VulkanMaterials.Cover(1, ByteBuffer.allocateDirect(4), 0, 0, null, new float[0])
-              : cover(textures, switches, soil, mantle, gravel, arid, cap, hardpan, cliffs, water);
+              : cover(textures, switches, soil, mantle, gravel, arid, cap, hardpan, cliffs, floors, water);
         float[] layers = new float[surfaces.size()];
         // The field transform and material scales are shared by the molten sheet and its surrounding banks.
         var terrain = new FloatArray(8 + 16 + terrainSlots * 4);
@@ -1746,7 +1776,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             var props = roofs.putIfAbsent(at, span.bounds());
             if (props != null) { props.ext(span.bounds()); }
         });
-        return new Revision(picking, batch, textures, atlas, terrain.toArray(), terrainMetalMaps, scorch, extent,
+        return new Revision(picking, batch, textures, atlas, terrain.toArray(), terrainMetalMaps, altitudeLayers, scorch, extent,
               firstRoad, afterRoad, plain, meshDraws, firstMagma, opaqueDraws, draws.size() - firstTranslucent,
               paintDraws, volcanic, liquid,
               waterBox, currents, water.spray(), flags, trees, transmitting, groups.toArray(VulkanLod.Group[]::new),

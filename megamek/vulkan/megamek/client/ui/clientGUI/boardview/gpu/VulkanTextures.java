@@ -181,6 +181,13 @@ final class VulkanTextures {
                 return list.size() - 1;
             });
             if (usesChannel(m)) { channels.set(slot); }
+            if (m.tissue() != null) {
+                var emission = m.emission();
+                slots.computeIfAbsent(new Maps(emission), ignored -> {
+                    unique.add(emission);
+                    return unique.size() - 1;
+                });
+            }
         }
         if (slots.isEmpty()) {
             // A sky or space board can have no textured surfaces. Keep the shared sampler bindings valid.

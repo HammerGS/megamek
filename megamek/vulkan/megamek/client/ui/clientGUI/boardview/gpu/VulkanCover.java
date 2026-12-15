@@ -68,14 +68,15 @@ final class VulkanCover implements AutoCloseable {
                 var top = crust && plainGround.length > 0 ? shader("soil.frag") : fragment;
                 int detail = plan.needsSoil() ? 1 : 0;
                 int arid = revision.desertLayers();
+                int altitude = revision.altitudeLayers();
                 int metals = revision.terrainMetalMaps() ? 1 : 0;
                 // Do not capture the revision or its upload buffers in the background job.
                 IntConsumer install = index -> {
                     soil[index] = VulkanMeshPass.rigid(gpu, cache, renderPass, materials, vertex, fragment,
-                          detail, level ? 1 : 0, arid, index, metals);
+                          detail, level ? 1 : 0, arid, index, metals, altitude);
                     if (plainGround.length > 0) {
                         plain[index] = VulkanMeshPass.rigid(gpu, cache, renderPass, materials, vertex, top,
-                              detail, crust ? 0 : 1, arid, index, metals);
+                              detail, crust ? 0 : 1, arid, index, metals, altitude);
                     }
                 };
                 // Weather and tuning may change on any frame. Make the general pipelines available

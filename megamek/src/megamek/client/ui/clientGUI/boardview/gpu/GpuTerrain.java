@@ -2326,6 +2326,10 @@ final class GpuTerrain implements Disposable {
     /** Whether sunken ground (level -1 and below) takes its family's floor material from {@link #FLOORS}. */
     static final boolean SUBLEVEL_FLOORS = true;
 
+    static String floorMaterial(BoardScene.Surface family) {
+        return SUBLEVEL_FLOORS ? FLOORS[family.ordinal()] : null;
+    }
+
     /**
      * Whether buildings show their interiors: generated floors, drawn where a building stands open.
      * Off, every building is built and drawn closed (BoardScene.Cover#interiors is NO); the rules' interiors are

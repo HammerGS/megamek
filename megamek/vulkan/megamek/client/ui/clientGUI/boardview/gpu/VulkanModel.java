@@ -43,12 +43,13 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
 
     record Material(String id, float[] baseColor, float roughness, float metallic, float alphaCutoff,
           RigidGlb.Image albedo, RigidGlb.Image normal, RigidGlb.Image finish, RigidGlb.Image occlusion,
-          float boardUV, boolean blended, boolean paintMask, RigidGlb.Relief relief, RigidGlb.Image height) {
+          float boardUV, boolean blended, boolean paintMask, RigidGlb.Relief relief, RigidGlb.Image height,
+          RigidGlb.Image tissue) {
         Material(String id, float[] baseColor, float roughness, float metallic, float alphaCutoff,
               RigidGlb.Image albedo, RigidGlb.Image normal, RigidGlb.Image finish, RigidGlb.Image occlusion,
               float boardUV, boolean blended, boolean paintMask) {
             this(id, baseColor, roughness, metallic, alphaCutoff, albedo, normal, finish, occlusion, boardUV,
-                  blended, paintMask, null, null);
+                  blended, paintMask, null, null, null);
         }
 
         static Material read(RigidGlb.Data source, ModelMaterial model) {
@@ -71,7 +72,13 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                   source.alphaTests.getOrDefault(id, 0f), image(source, model, ModelTexture.USAGE_DIFFUSE),
                   image(source, model, ModelTexture.USAGE_NORMAL), source.images.get(surface.map()),
                   image(source, model, ModelTexture.USAGE_AMBIENT), source.boardUVs.getOrDefault(id, 0f),
-                  blended, paint, relief, height);
+                  blended, paint, relief, height, "fungus".equals(id) || "mycelium".equals(id)
+                        ? image(source, model, ModelTexture.USAGE_EMISSIVE) : null);
+        }
+
+        // Fungal pigments use the same sRGB filtering and footprint as the base colour.
+        Material emission() {
+            return new Material(id + "-emission", baseColor, 1, 0, 0, tissue, null, null, null, 0, false, false);
         }
 
         boolean ruby() { return "crystal".equals(id); }
@@ -311,6 +318,7 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                   : range.facets() != null ? textures.volume(range.facets()) : material.metallic();
             // The tunnel's baked falloff also extinguishes reflections. Reserve 2 for these two dielectrics.
             if ("tunnel-floor".equals(material.id()) || "tunnel-lining".equals(material.id())) { response = 2; }
+            if (material.tissue() != null) { response = 3 + textures.layer(material.emission()); }
             float roughness = response < 0 ? 1 : material.roughness();
             if (projected) { roughness = -1 - roughness; }
             for (int index = range.first(); index < range.end(); index++) {

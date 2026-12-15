@@ -245,6 +245,18 @@ vec2 rainResponse(int index) {
     return vec2(max(rate, 0.0), step(0.0, rate));
 }
 
+// Keep the colony phase continuous through single layers, multi-material triangles and walls.
+vec3 paletteUV(vec2 projected, float shift, vec4 entry, int palette, int index) {
+    vec2 p = projected * entry.y + shift;
+#ifdef SOIL_PASS
+    if (hasFungus) {
+        int family = !topOnly && texCoord.x < 0.0 ? cliff.indices[index / 2] : index;
+        if (((palette >> (6 + 4 * family)) & 15) == int(FUNGUS_FAMILY)) { p += phaseOffset.xy * .42; }
+    }
+#endif
+    return vec3(p, entry.x);
+}
+
 // Mixed terrain only. UVs are metres here, with an independent repeat and mip choice per family.
 // The same height-aware weights govern all maps. Fetch finish and normal only for surviving covers.
 vec4 mixedGround(vec2 projected, float shift, mat2 grad, out vec4 color, out vec3 orm, out vec2 xy,
@@ -287,7 +299,7 @@ vec4 mixedGround(vec2 projected, float shift, mat2 grad, out vec4 color, out vec
         if (coverage[i] < cutoff) { continue; }
 #endif
         vec4 entry = u_terrain[slots[i]];
-        vec3 uv = vec3(projected * entry.y + shift, entry.x);
+        vec3 uv = paletteUV(projected, shift, entry, palette, i);
         vec4 pigment;
 #ifdef SOIL_PASS
         if (hasDesert && slots[i] == desertSlot) { pigment = desertSample.pigment; }
@@ -345,7 +357,7 @@ vec4 mixedGround(vec2 projected, float shift, mat2 grad, out vec4 color, out vec
         }
 #endif
         vec4 entry = u_terrain[slots[i]];
-        vec3 uv = vec3(projected * entry.y + shift, entry.x);
+        vec3 uv = paletteUV(projected, shift, entry, palette, i);
         if (u_wetness > 0.0) {
             int family = i;
 #ifdef SOIL_PASS
@@ -390,6 +402,9 @@ vec3 groundLayer(vec2 p, mat2 grad, out vec4 pigment, out vec2 xy, int desertSlo
     p = turn * p;
     grad = turn * grad;
 #endif
+#ifdef SOIL_PASS
+    if (hasFungus && int(round(tint.a)) == int(FUNGUS_FAMILY)) { p += phaseOffset.xy * .42; }
+#endif
     vec3 uv = vec3(p, surface.w);
     pigment = textureGrad(u_groundAlbedo, uv, grad[0], grad[1]);
     vec3 finish = groundFinish(uv, grad, xy);
@@ -400,6 +415,65 @@ vec3 groundLayer(vec2 p, mat2 grad, out vec4 pigment, out vec2 xy, int desertSlo
 }
 
 #ifdef SOIL_PASS
+// Ground, its settled floor and the raised fungal crust share the same world projection.
+// Use explicit gradients even when only a narrow slope contains both materials.
+float lowerCoverShare = 0.0;
+
+vec4 levelLayer(vec4 entry, vec2 wx, vec2 wy, out vec3 finish, out vec2 xy) {
+    vec2 scale = vec2(1.0, -1.0) * (entry.y / u_metre);
+    vec3 at = vec3(world.xy * scale + phaseOffset.xy * .42, entry.x);
+    mat2 grad = mat2(wx * scale, wy * scale);
+    finish = groundFinish(at, grad, xy) * vec3(1.0, entry.zw);
+    return textureGrad(u_groundAlbedo, at, grad[0], grad[1]);
+}
+
+void settleGround(ivec4 ids, int count, float fungus, vec3 face, vec2 wx, vec2 wy,
+      inout vec4 base, inout vec3 orm, inout vec3 normal) {
+    if (hasFloors && lowerCoverShare > 0.0) {
+        vec4 pigment = vec4(0.0);
+        vec3 finish = vec3(0.0);
+        vec2 direction = vec2(0.0);
+        float share = 0.0;
+        for (int i = 0; i < count; i++) {
+            if (coverShares[i] <= 0.0 || ids[i] < 0 || ids[i] >= 12) { continue; }
+            vec4 entry = u_floorLayers[ids[i]];
+            if (entry.x < 0.0) { continue; }
+            vec3 material;
+            vec2 xy;
+            vec4 floorColor = levelLayer(entry, wx, wy, material, xy);
+            float weight = coverShares[i] * floorRoleWeight(base.a, floorColor.a, lowerCoverShare);
+            pigment += weight * floorColor;
+            finish += weight * material;
+            direction += weight * xy;
+            share += weight;
+        }
+        base = base * (1.0 - share) + pigment;
+        orm = orm * (1.0 - share) + finish;
+        if (u_normalMaps > .5 && share > 0.0) {
+            normal = normalize(mix(normal, groundNormal(face, direction / share, 2), share));
+        }
+    }
+    // The wall already uses these roles in prepareCliff. Continue the same colony,
+    // foot and lip fields onto the plateau instead of ending at its last triangle.
+    if (hasFungus && fungus > 0.0 && bankProfile.y == 0.0 && face.z > .48) {
+        float variation, foot, rim, sod, plates;
+        vec4 roles = cliffRoles(FUNGUS_FAMILY, world / u_metre, face.z, bankProfile.z, bankProfile.x, 1.0,
+              groundFields, 0.0, 0.0, false, 0.0, world.z, variation, foot, rim, sod, plates);
+        // The felt hides the exposed stone in hollows. A raised rim can still support spores.
+        float abraded = roles.w * smoothstep(-.85, -.10, world.z / u_levelHeight);
+        float amount = max(roles.z, abraded);
+        if (amount < .20) { return; }
+        vec4 layer = roles.z > abraded ? u_fungalCrust : u_fungalRock;
+        vec3 finish;
+        vec2 xy;
+        vec4 pigment = levelLayer(layer, wx, wy, finish, xy);
+        float share = fungus * materialWeights(vec4(1.0 - amount, amount, 0.0, 0.0), vec4(base.a, pigment.a, 0.0, 0.0)).y;
+        base = mix(base, pigment, share);
+        orm = mix(orm, finish, share);
+        if (u_normalMaps > .5) { normal = normalize(mix(normal, groundNormal(face, xy, 2), share)); }
+    }
+}
+
 vec4 groundDeposit(float slot, float frequency, vec2 wx, vec2 wy, out vec3 finish, out vec2 xy) {
     vec4 entry = u_terrain[int(slot)];
     vec2 scale = vec2(1.0, -1.0) * (entry.y * frequency / u_metre);
@@ -527,6 +601,20 @@ vec4 projectedGround(vec3 n, vec3 wx, vec3 wy, out vec4 color, out vec3 orm, out
     int desertSlot = -1;
 #ifdef SOIL_PASS
     if (topOnly || texCoord.x >= 0.0) { groundFields = groundPatches(world / u_metre, phaseOffset); }
+    if (hasFloors && bankProfile.y >= 0.0) {
+        lowerCoverShare = sunkenShare(world / u_metre, n.z);
+        // A flat, single-family hollow needs only its own material, even on a desert map.
+        if (lowerCoverShare == 1.0 && surface.w >= 0.0 && n.z >= .87) {
+            int id = int(round(tint.a));
+            if (id >= 0 && id < 12 && u_floorLayers[id].x >= 0.0) {
+                vec2 xy;
+                color = levelLayer(u_floorLayers[id], wx.xy, wy.xy, orm, xy);
+                normal = u_normalMaps > .5 ? normalize(groundNormal(n, xy, 2)) : n;
+                lowerCoverShare = 0.0;
+                return vec4(0.0);
+            }
+        }
+    }
     if (hasDesert && (topOnly || n.z > .25)) {
         int slot = int(u_desertSlot);
         vec4 ground = u_terrain[slot];
@@ -801,7 +889,7 @@ void main() {
 #else
         vec2 finish = surface.xy;
 #ifdef THIN_LIGHTING
-        if (tunnel) { finish.y = 0.0; }
+        if (tunnel || surface.y >= 3.0) { finish.y = 0.0; }
 #endif
 #ifdef CRYSTAL_PASS
         if (ruby()) { finish.y = 0.0; }
@@ -862,10 +950,14 @@ void main() {
           : ivec4(int(round(tint.a)));
     if (!mixed) { coverShares = vec4(1.0, 0.0, 0.0, 0.0); }
     float desert = dot(coverShares, vec4(equal(families, ivec4(int(DESERT_FAMILY)))));
+    float fungus = hasFungus ? dot(coverShares, vec4(equal(families, ivec4(int(FUNGUS_FAMILY))))) : 0.0;
     bool natural = projected;
 #ifdef CRUST_PASS
     natural = natural && volcanic < .01;
 #endif
+    if (natural && (hasFloors || hasFungus) && bankProfile.y >= 0.0) {
+        settleGround(families, mixed ? 4 : 1, fungus, slopeNormal, wx.xy, wy.xy, base, orm, N);
+    }
     if (natural && desert > 0.0 && bankProfile.y > 0.0) {
         float abrasion = (1.0 - smoothstep(.15, 2.2, bankProfile.x)) * smoothstep(.45, .95, slopeNormal.z);
         vec3 rock = mix(vec3(.98, .91, .85), vec3(1.14, 1.15, 1.13), abrasion);
@@ -953,11 +1045,25 @@ void main() {
     }
 #endif
     vec3 emission = vec3(0.0);
+#if defined(THIN_LIGHTING) && !defined(CRYSTAL_PASS)
+    if (!projected && surface.y >= 3.0) {
+        vec3 tissue = textureLod(u_albedo, vec3(uv.xy, surface.y - 3.0), lod).rgb;
+        float pulse = .94 + .06 * sin(u_levelClock * .65 + dot(world.xy / u_boardScale.z, vec2(.073, .051)));
+        emission = tissue * (pulse * min(1.0, 10.0 / u_illumination[1].w));
+    }
+#endif
 #ifdef CRUST_PASS
     volcanic = min(volcanic, 1.0);
     emission = heat;
 #endif
 #ifdef VK_BOARD
+#ifdef SOIL_PASS
+    if (hasFungus && natural && fungus > 0.0) {
+        // The cyan strands in each authored skin are faintly self-lit. Violet tissue stays in shade.
+        float veins = smoothstep(.012, .16, base.g - base.r);
+        emission += vec3(.0006, .0046, .0064) * (fungus * (.035 + veins));
+    }
+#endif
     // Only terrain and road coats receive ground marks. Use the continuous world gradients computed above
     // even at sparse tile boundaries, where adjacent fragments may sample different layers.
     if ((projected || coat) && (u_groundDamageSize.x > 0.0 || u_groundScorch.x > 0.0)) {

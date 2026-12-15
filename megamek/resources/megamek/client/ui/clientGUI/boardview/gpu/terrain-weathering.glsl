@@ -1,6 +1,29 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 #define GROUND_NOISE(uv) textureLod(u_surfaceNoise, rainNoiseAt(uv), 0.0)
 
+#if defined(sublevelFloorFlag) || defined(SOIL_PASS)
+// The contour varies by up to .28 of a level. Keep dry plateaus and steep banks out
+// of the transition, and save both noise samples below the first full sublevel.
+float sunkenShare(vec3 world, float up) {
+    if (world.z >= 0.0 || up <= .55) return 0.0;
+    float slope = smoothstep(.55, .85, up);
+    float depth = -world.z * u_metre / u_levelHeight;
+    if (depth >= 1.0) return slope;
+    float contour = .36 * (GROUND_NOISE(world.xy / 384.0 + .63).b - .5)
+          + .2 * (GROUND_NOISE(world.xy / 128.0 + .29).g - .5);
+    return smoothstep(.3, .72, contour + depth) * slope;
+}
+
+// Feather ground into the family's floor across a wider band than ordinary material contacts.
+float floorRoleWeight(float ground, float floorHeight, float share) {
+    float spread = .25 * 4.0 * share * (1.0 - share);
+    float wa = 1.0 - share + ground * spread, wb = share + floorHeight * spread;
+    float width = 1.6 * materialBlendWidth();
+    float ka = max(wa - max(wa, wb) + width, 0.0), kb = max(wb - max(wa, wb) + width, 0.0);
+    return kb / max(ka + kb, .00001);
+}
+#endif
+
 // Use two overlapping scales for the broad color patches, plus fine detail and regional variation.
 vec3 groundPatches(vec3 world, out vec4 drift) {
     vec3 broad = GROUND_NOISE(world.xy / 700.0).rgb;

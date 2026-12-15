@@ -47,18 +47,7 @@ float floorShare(vec3 world, vec3 face, float familyId, out vec2 floorMaterial) 
     int family = int(familyId + .5);
     floorMaterial = family >= 0 && family < FLOOR_FAMILIES ? u_floorMaterials[family] : vec2(-1.0);
     if (floorMaterial.x < 0.0) return 0.0;
-    float contour = .36 * (textureLod(u_surfaceNoise, rainNoiseAt(world.xy / 384.0 + .63), 0.0).b - .5)
-          + .2 * (textureLod(u_surfaceNoise, rainNoiseAt(world.xy / 128.0 + .29), 0.0).g - .5);
-    return smoothstep(.3, .72, contour - world.z * u_metre / u_levelHeight) * smoothstep(.55, .85, face.z);
-}
-
-// Ground and floor meet by height, as materialWeights blends roles, but feathered wider: a fringe, not a stipple.
-float floorRoleWeight(float ground, float floorHeight, float share) {
-    float spread = .25 * 4.0 * share * (1.0 - share);
-    float wa = 1.0 - share + ground * spread, wb = share + floorHeight * spread;
-    float width = 1.6 * materialBlendWidth();
-    float ka = max(wa - max(wa, wb) + width, 0.0), kb = max(wb - max(wa, wb) + width, 0.0);
-    return kb / max(ka + kb, .00001);
+    return sunkenShare(world, face.z);
 }
 
 TerrainMaterial floorBlend(TerrainMaterial ground, TerrainMaterial sunken, float share) {

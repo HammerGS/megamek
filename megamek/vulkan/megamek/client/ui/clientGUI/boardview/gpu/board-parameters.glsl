@@ -57,12 +57,18 @@ layout(std140, binding=5) uniform Board {
     float u_desertSlot; // Dry earth and hardpan occupy the padding before u_cliffLayers.
     float u_hardpanSlot;
     vec4 u_cliffLayers[14]; // Ground, mantle, debris, exposed rock per natural family.
+    vec4 u_floorLayers[12]; // Same coordinates and finish as u_terrain, indexed by ground family.
+    vec4 u_fungalCrust;
+    vec4 u_fungalRock;
 #endif
 };
 #ifdef SOIL_PASS
 // The board can switch between these pipelines when weather or tuning changes.
 layout(constant_id=3) const bool dryLight = false;
 layout(constant_id=4) const bool metalMaps = true;
+layout(constant_id=5) const int altitudeLayers = 0;
+const bool hasFloors = (altitudeLayers & 1) != 0;
+const bool hasFungus = (altitudeLayers & 2) != 0;
 #else
 const bool dryLight = false;
 #endif

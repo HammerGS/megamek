@@ -123,6 +123,7 @@ public final class VulkanBoardPreview {
             VulkanColonyCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
             VulkanCrystalCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
             VulkanVentCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
+            VulkanFungalGroundCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
             VulkanWakeCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
             VulkanSprayCheck.verify(args[0]);
             VulkanWeatherCheck.verify(args[0]);
