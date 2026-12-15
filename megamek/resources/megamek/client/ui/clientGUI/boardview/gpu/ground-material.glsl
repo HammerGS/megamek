@@ -145,7 +145,7 @@ vec4 sampleMaterialMap(sampler2DArray maps, float layer, float tile, MaterialPro
     if (p.lying < 1.0) {
         vec4 steep = fungus ? mix(fungusTexel(maps, layer, p.y / tile + .37, p.yGradient / tile),
               fungusTexel(maps, layer, p.x / tile, p.xGradient / tile), p.side)
-              : mix(cliffTexel(maps, layer, p.y / tile + .37, p.yGradient / tile, variation),
+              : mix(cliffTexel(maps, layer, p.y / tile + CLIFF_Y_OFFSET, p.yGradient / tile, variation),
                     cliffTexel(maps, layer, p.x / tile, p.xGradient / tile, variation), p.side);
         pigment = mix(steep, pigment, p.lying);
     }
@@ -164,7 +164,7 @@ float sampledHeight(float layer, float tile, MaterialProjection p, float variati
                     TURN * p.topGradient / (tile * 2.37), enlargedShare(variation, p, tile));
     }
     if (p.lying < 1.0) {
-        vec2 y = p.y / tile + .37, x = p.x / tile;
+        vec2 y = p.y / tile + (fungus ? vec2(.37) : CLIFF_Y_OFFSET), x = p.x / tile;
         float steep = fungus
               ? mix(fungusHeight(layer, y, p.yGradient / tile), fungusHeight(layer, x, p.xGradient / tile), p.side)
               : mix(translatedHeight(layer, y, p.yGradient / tile, variation + y.y * .173),
@@ -257,7 +257,7 @@ vec4 materialNormal(float normalMap, float tile, float weight, MaterialProjectio
             ny = fungusTexel(u_terrainData, layer, p.y / tile + .37, p.yGradient / tile, spreadY);
         } else {
             nx = cliffTexel(u_terrainData, layer, p.x / tile, p.xGradient / tile, variation, spreadX);
-            ny = cliffTexel(u_terrainData, layer, p.y / tile + .37, p.yGradient / tile, variation, spreadY);
+            ny = cliffTexel(u_terrainData, layer, p.y / tile + CLIFF_Y_OFFSET, p.yGradient / tile, variation, spreadY);
         }
         vec3 x = nx.rgb * 2.0 - 1.0, y = ny.rgb * 2.0 - 1.0;
         vec3 wall = normalize(mix(vec3(-y.x * sign(face.y) + face.x, y.z * face.y, face.z - y.y),
@@ -501,12 +501,12 @@ TerrainMaterial cliffMaterial(MaterialProjection p, vec3 world, vec3 face, float
 #ifdef terrainBlendFlag
 vec4 coverTilesAt(int i);
 vec4 coverLayersAt(int i);
-vec4 secondTexel(sampler2DArray maps, float layer, float tile, MaterialProjection p, bool sides);
+vec4 roleTexel(sampler2DArray maps, float layer, float tile, MaterialProjection p, bool sides);
 
 #ifdef oneCoverFlag
 // Medium quality's cover that is not the pixel's strongest: one layer's colour and height, over the strongest's normal.
 TerrainMaterial coverLayer(TerrainMaterial strongest, MaterialProjection p, float layer, float tile, bool sides) {
-    vec4 texel = secondTexel(u_terrainLayers, layer * .5, tile, p, sides);
+    vec4 texel = roleTexel(u_terrainLayers, layer * .5, tile, p, sides);
     TerrainMaterial cover = strongest;
     cover.color = texel.rgb;
     cover.height = texel.a;
@@ -531,7 +531,7 @@ float levelSoil(float familyId, float broad, float fine, float region, float up,
 TerrainMaterial levelCoverLayer(TerrainMaterial strongest, MaterialProjection p, vec4 layers, vec4 tiles, float soil) {
     TerrainMaterial cover = coverLayer(strongest, p, layers.x, tiles.x, false);
     if (soil <= 0.0) return cover;
-    vec4 ground = secondTexel(u_terrainLayers, layers.w * .5, tiles.w, p, false);
+    vec4 ground = roleTexel(u_terrainLayers, layers.w * .5, tiles.w, p, false);
     vec4 w = materialWeights(vec4(1.0 - soil, soil, 0.0, 0.0), vec4(cover.height, ground.a, 0.0, 0.0));
     cover.color = cover.color * w.x + ground.rgb * w.y;
     cover.height = cover.height * w.x + ground.a * w.y;
@@ -857,9 +857,8 @@ void blendCovers(vec3 world, vec3 face, float foot, float rim, float rock, float
 // ---- Cliffs and tops: one small natural material ------------------------------------------------------------------
 // Natural tops, walls, banks, drowned walls and bedrock share one material: the family's wall rock, its ground on
 // ledges and tops, its mantle on low banks (or its cap plates at an arid rim) and its debris at the foot. Only the two
-// strongest roles are sampled. Walls read one texel per side projection; tops read the top projection twice (two
-// repeats, or two offsets for translated materials). The geometry carries the landform; the bed hardness it stores
-// per cliff vertex tints the strata on walls.
+// strongest roles are sampled. Exposed rock varies its source patches in world space. The bed hardness
+// that shapes each ledge also tints the strata on its face.
 
 #ifdef oneCoverFlag
 // The two roles the last cliff material showed (cliffMaterialOf), each one-hot over cover, mantle, deposit and rock, and
@@ -884,8 +883,10 @@ float rockHeight(float layer, float tile, MaterialProjection p, bool sides, floa
         topCoordinates(p, tile, variation, translated, a, b, gradientB, t);
         return mixedHeight(layer, a, p.topGradient / tile, b, gradientB, t);
     }
-    float height = mix(heightTexel(layer, p.y / tile + .37, p.yGradient / tile),
-          heightTexel(layer, p.x / tile, p.xGradient / tile), p.side);
+    vec2 x = p.x / tile, y = p.y / tile + CLIFF_Y_OFFSET;
+    mat2 dx = p.xGradient / tile, dy = p.yGradient / tile;
+    float height = mix(mixedHeight(layer, y + p.first, dy, y + p.second, dy, p.blend),
+          mixedHeight(layer, x + p.first, dx, x + p.second, dx, p.blend), p.side);
     if (p.lying > 0.0) height = mix(height, heightTexel(layer, p.top / tile, p.topGradient / tile), p.lying);
     return height;
 }
@@ -902,8 +903,20 @@ MaterialProjection relievedProjection(float layer, float tile, MaterialProjectio
     return relieved(p, top, x, y, rockHeight(layer, tile, p, sides, variation, translated));
 }
 
-// Sides: one read per projection, the two side projections always and the top only where the face lies back.
-// Tops (no sides): the top projection's two reads.
+// Each role reads its colour and finish from the same coordinates. Only exposed stone
+// needs the second patch, and only at a transition between two outcrops.
+vec4 roleTexel(sampler2DArray maps, float layer, float tile, MaterialProjection p, bool sides) {
+    tile = sampledTile(tile);
+    vec4 top = !sides || p.lying > 0.0 ? materialTexel(maps, layer, p.top / tile, p.topGradient / tile) : vec4(0.0);
+    if (!sides) return top;
+    vec2 x = p.x / tile, y = p.y / tile + CLIFF_Y_OFFSET;
+    mat2 dx = p.xGradient / tile, dy = p.yGradient / tile;
+    vec4 pigment = mix(mixedTexel(maps, layer, y + p.first, dy, y + p.second, dy, p.blend),
+          mixedTexel(maps, layer, x + p.first, dx, x + p.second, dx, p.blend), p.side);
+    return p.lying > 0.0 ? mix(pigment, top, p.lying) : pigment;
+}
+
+// A level top takes two samples from its horizontal projection.
 // The role's authored surface comes from the same coordinates: roughness, metallic and scattering from its map, whose
 // mips widen the roughness by the relief's spread (GpuAssets.mipmaps), and emission from its map. One call reads them
 // all with the colour.
@@ -925,44 +938,13 @@ vec4 rockTexel(float layer, float tile, MaterialProjection p, bool sides, float 
         if (grain) mapped = mixedTexel(FINISH_LAYERS, authored.a, a, p.topGradient / tile, b, gradientB, t).rgb;
         if (emits) emitted = mixedTexel(FINISH_LAYERS, glow.a, a, p.topGradient / tile, b, gradientB, t).rgb;
     } else {
-        pigment = mix(materialTexel(u_terrainLayers, layer, p.y / tile + .37, p.yGradient / tile),
-              materialTexel(u_terrainLayers, layer, p.x / tile, p.xGradient / tile), p.side);
-        if (grain) {
-            mapped = mix(materialTexel(FINISH_LAYERS, authored.a, p.y / tile + .37, p.yGradient / tile).rgb,
-                  materialTexel(FINISH_LAYERS, authored.a, p.x / tile, p.xGradient / tile).rgb, p.side);
-        }
-        if (emits) {
-            emitted = mix(materialTexel(FINISH_LAYERS, glow.a, p.y / tile + .37, p.yGradient / tile).rgb,
-                  materialTexel(FINISH_LAYERS, glow.a, p.x / tile, p.xGradient / tile).rgb, p.side);
-        }
-        if (p.lying > 0.0) {
-            pigment = mix(pigment, materialTexel(u_terrainLayers, layer, p.top / tile, p.topGradient / tile), p.lying);
-            if (grain) {
-                mapped = mix(mapped, materialTexel(FINISH_LAYERS, authored.a, p.top / tile, p.topGradient / tile).rgb,
-                      p.lying);
-            }
-            if (emits) {
-                emitted = mix(emitted, materialTexel(FINISH_LAYERS, glow.a, p.top / tile, p.topGradient / tile).rgb,
-                      p.lying);
-            }
-        }
+        pigment = roleTexel(u_terrainLayers, layer, tile, p, true);
+        if (grain) mapped = roleTexel(FINISH_LAYERS, authored.a, tile, p, true).rgb;
+        if (emits) emitted = roleTexel(FINISH_LAYERS, glow.a, tile, p, true).rgb;
     }
     // Emission layers hold sRGB bytes (finish-arrays.glsl).
     surface = finishOf(mapped, u_finishGlow[material] + glow.rgb * toLinear(emitted));
     return pigment;
-}
-
-// A second role's reads (cliffMaterial): one per projection at the base repeat, without parallax, from one of its layers
-// in maps.
-// Its finish and emission maps take the same reads (as rockTexel).
-// Its normal is rockNormal's at the same single scale (t 0), also without parallax.
-vec4 secondTexel(sampler2DArray maps, float layer, float tile, MaterialProjection p, bool sides) {
-    tile = sampledTile(tile);
-    vec4 top = !sides || p.lying > 0.0 ? materialTexel(maps, layer, p.top / tile, p.topGradient / tile) : vec4(0.0);
-    if (!sides) return top;
-    vec4 pigment = mix(materialTexel(maps, layer, p.y / tile + .37, p.yGradient / tile),
-          materialTexel(maps, layer, p.x / tile, p.xGradient / tile), p.side);
-    return p.lying > 0.0 ? mix(pigment, top, p.lying) : pigment;
 }
 
 // The matching world normal and cavity from the normal/AO array; a top uses the same two reads as its colour. The
@@ -998,11 +980,14 @@ vec4 rockNormal(float layer, float tile, MaterialProjection p, vec3 face, bool s
             cavity = relief.a;
         }
     } else {
-        vec4 nx = materialTexel(u_terrainData, layer, p.x / tile, p.xGradient / tile);
-        vec4 ny = materialTexel(u_terrainData, layer, p.y / tile + .37, p.yGradient / tile);
+        vec2 x = p.x / tile, y = p.y / tile + CLIFF_Y_OFFSET;
+        mat2 dx = p.xGradient / tile, dy = p.yGradient / tile;
+        float sx, sy;
+        vec4 nx = mixedTexel(u_terrainData, layer, x + p.first, dx, x + p.second, dx, p.blend, sx);
+        vec4 ny = mixedTexel(u_terrainData, layer, y + p.first, dy, y + p.second, dy, p.blend, sy);
         normal = !terrainCovered ? wallNormal(nx, ny, face, p.side) : face;
         cavity = !terrainCovered ? mix(ny.a, nx.a, p.side) : 1.0;
-        spread = p.side * p.side * normalSpread(nx) + (1.0 - p.side) * (1.0 - p.side) * normalSpread(ny);
+        spread = p.side * p.side * sx + (1.0 - p.side) * (1.0 - p.side) * sy;
         if (p.lying > 0.0) {
             vec4 t = materialTexel(u_terrainData, layer, p.top / tile, p.topGradient / tile);
             if (!terrainCovered) {
@@ -1042,8 +1027,8 @@ Finish secondFinish(float layer, float tile, MaterialProjection p, bool sides) {
     if (terrainCovered) return Finish(.9, 0.0, 0.0, vec3(0.0));
     int material = int(layer + .5);
     vec4 authored = u_finishSurface[material], e = u_finishEmission[material];
-    vec3 mapped = authored.a >= 0.0 ? secondTexel(FINISH_LAYERS, authored.a, tile, p, sides).rgb : authored.rgb;
-    vec3 emitted = e.a >= 0.0 ? toLinear(secondTexel(FINISH_LAYERS, e.a, tile, p, sides).rgb) : vec3(0.0);
+    vec3 mapped = authored.a >= 0.0 ? roleTexel(FINISH_LAYERS, authored.a, tile, p, sides).rgb : authored.rgb;
+    vec3 emitted = e.a >= 0.0 ? toLinear(roleTexel(FINISH_LAYERS, e.a, tile, p, sides).rgb) : vec3(0.0);
     return finishOf(mapped, u_finishGlow[material] + e.rgb * emitted);
 }
 
@@ -1120,7 +1105,14 @@ TerrainMaterial cliffMaterialOf(MaterialProjection p, vec3 world, vec3 face, flo
     float variationA = dot(isFirst, variations);
     bool translatedA = dot(isFirst, translated) > .5;
     Finish surfaceA, surfaceB;
-    MaterialProjection pa = relievedProjection(layerA, tileA, p, sides, variationA, translatedA);
+    MaterialProjection stone = p;
+    vec3 mass = vec3(0.0);
+    if (sides && roles.w > 0.0) {
+        mass = cliffFaults(world);
+        cliffOffsets(world, mass, stone.first, stone.second, stone.blend);
+    }
+    MaterialProjection pa = relievedProjection(layerA, tileA, isFirst.w > .5 ? stone : p, sides,
+          variationA, translatedA);
     vec4 a = rockTexel(layerA, tileA, pa, sides, variationA, translatedA, surfaceA);
     vec4 na = rockNormal(layerA, tileA, pa, face, sides, variationA, translatedA);
 #ifdef sublevelFloorFlag
@@ -1141,6 +1133,7 @@ TerrainMaterial cliffMaterialOf(MaterialProjection p, vec3 world, vec3 face, flo
     float share = 0.0;
     float layerB = layerA, tileB = tileA;
     float floorB = 0.0;
+    MaterialProjection pb = isSecond.w > .5 ? stone : p;
     // Height blend (materialWeights): where both are wanted, the layer whose relief stands higher shows.
     float wa = first + a.a * .38 * 4.0 * first * (1.0 - first);
     float width = materialBlendWidth();
@@ -1151,10 +1144,10 @@ TerrainMaterial cliffMaterialOf(MaterialProjection p, vec3 world, vec3 face, flo
     if ((!single || bankBlend > 0.0) && (second > .02 || dust > 0.0) && reaches) {
         layerB = dot(isSecond, vec4(layers.x, layers.w, layers.y, layers.z)) * .5;
         tileB = dot(isSecond, vec4(tiles.x, tiles.w, tiles.y, tiles.z));
-        b = secondTexel(u_terrainLayers, layerB, tileB, p, sides);
+        b = roleTexel(u_terrainLayers, layerB, tileB, pb, sides);
 #ifdef sublevelFloorFlag
         if (floorMix > 0.0 && floorMix < 1.0 && isSecond.x > .5) {
-            vec4 f = secondTexel(u_terrainLayers, floorMaterial.x * .5, floorMaterial.y, p, sides);
+            vec4 f = roleTexel(u_terrainLayers, floorMaterial.x * .5, floorMaterial.y, p, sides);
             floorB = floorRoleWeight(b.a, f.a, floorMix);
             b = mix(b, f, floorB);
         }
@@ -1173,8 +1166,8 @@ TerrainMaterial cliffMaterialOf(MaterialProjection p, vec3 world, vec3 face, flo
     }
     vec4 nb = na;
     if (share > 0.0) {
-        surfaceB = secondFinish(layerB, tileB, p, sides);
-        nb = rockNormal(layerB, tileB, p, face, sides, 0.0, false);
+        surfaceB = secondFinish(layerB, tileB, pb, sides);
+        nb = rockNormal(layerB, tileB, pb, face, sides, 0.0, false);
 #ifdef sublevelFloorFlag
         if (floorB > 0.0) {
             surfaceB = mixFinish(surfaceB, secondFinish(floorMaterial.x * .5, floorMaterial.y, p, sides), floorB);
@@ -1192,37 +1185,9 @@ TerrainMaterial cliffMaterialOf(MaterialProjection p, vec3 world, vec3 face, flo
     result.color = vec3(0.0);
     if (!terrainCovered) {
         result.color = mix(a.rgb, b.rgb, share);
-        // Strata: harder beds weather paler and slightly cooler than the softer beds between them.
-        if (sides) {
-            float rockShare = roleShare.w + roleShare.y * capPlates;
-            result.color *= mix(vec3(1.0), mix(vec3(.93, .92, .91), vec3(1.04, 1.04, 1.05), hardness), rockShare);
-        }
         if (isFamily(familyId, DESERT_FAMILY)) {
-            // Pale abraded sandstone at the actual rim reads from above; deeper faces keep their warm brown.
             float abrasion = (1.0 - smoothstep(.15, 2.2, belowRim)) * smoothstep(.45, .95, up);
             vec3 weathering = mix(vec3(.98, .91, .85), vec3(1.14, 1.15, 1.13), abrasion);
-            result.color *= mix(vec3(1.0), authoredPigmentGain(weathering), roleShare.w);
-        } else if (sides && !isFamily(familyId, LUNAR_FAMILY)
-              && !isFamily(familyId, FUNGUS_FAMILY)
-              && !isFamily(familyId, MARS_FAMILY)) {
-            // A wall weathers by height, over its own height: sun and wind bleach its rim, water leaving the top streaks
-            // the face down from it, and grime and moisture darken its lower part towards the foot. Desert sandstone keeps
-            // its abraded rim above; airless and alien walls neither.
-            float faceHeight = max(aboveFoot + belowRim, 1.0);
-            float low = (1.0 - smoothstep(0.0, .45, max(aboveFoot, 0.0) / faceHeight)) * (.6 + .4 * variation);
-            float bleach = (1.0 - smoothstep(.3, 3.0 + 3.0 * broad, belowRim)) * (1.0 - .5 * up);
-            // The streaks are upright stripes about .6 m wide and 6 m long in the side projections' frames, blended as the
-            // rock's own maps are (p.side), with explicit gradients: they hold still on curved faces and fade with distance.
-            vec2 stretch = vec2(1.0 / 40.0, 1.0 / 400.0);
-            float streak = mix(
-                  textureGrad(u_surfaceNoise, rainNoiseAt(p.y * stretch + .41), (p.yGradient[0] * stretch) * RAIN_NOISE_SCALE, (p.yGradient[1] * stretch) * RAIN_NOISE_SCALE).r,
-                  textureGrad(u_surfaceNoise, rainNoiseAt(p.x * stretch + .41), (p.xGradient[0] * stretch) * RAIN_NOISE_SCALE, (p.xGradient[1] * stretch) * RAIN_NOISE_SCALE).r,
-                  p.side);
-            // Upright faces only: a sloping shoulder would stretch them sideways.
-            float streaks = smoothstep(.5, .8, streak) * (1.0 - smoothstep(0.0, .6 * faceHeight + 4.0, max(belowRim, 0.0)))
-                  * (1.0 - smoothstep(.3, .7, up));
-            vec3 weathering = mix(vec3(1.0), vec3(1.10, 1.10, 1.09), bleach) * mix(vec3(1.0), vec3(.84, .84, .86), streaks)
-                  * mix(vec3(1.0), vec3(.84, .85, .88), low);
             result.color *= mix(vec3(1.0), authoredPigmentGain(weathering), roleShare.w);
         }
         if (isFamily(familyId, 2.0)) result.color = sandPigment(result.color);
@@ -1239,6 +1204,10 @@ TerrainMaterial cliffMaterialOf(MaterialProjection p, vec3 world, vec3 face, flo
     result.relief = mix(length(na.rgb), length(nb.rgb), share);
     result.height = mix(a.a, b.a, share);
     result.finish = mixFinish(surfaceA, surfaceB, share);
+    if (!terrainCovered && sides && roleShare.w > 0.0) {
+        weatherCliff(world, face.z, aboveFoot, belowRim, hardness, roleShare.w, cliffDeposits(familyId),
+              mass, result.height, result.cavity, result.color, result.finish.roughness);
+    }
     result.volcanic = 0.0;
 #ifdef lighterGroundFlag
     oneRepeat = false; // Other materials read both repeats.

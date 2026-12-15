@@ -79,7 +79,12 @@ void main() {
     lowerCover = vec4(0.0);
     if (material.w < 0.0 && material.x < 0.0) {
         float tag = material.z;
+        float hardness = .5;
         if (uv.x < 0.0) {
+            // Unpack the bed before interpolation and leave the rock exposure in texCoord.x.
+            float bed = floor((-1.0 - uv.x) * .5);
+            texCoord.x += 2.0 * bed;
+            hardness = bed / 63.0;
             int lower = int(-2.0 - material.x);
             lowerCover = vec4((ivec4(lower) >> ivec4(0, 6, 12, 18)) & 63) / 63.0;
             bankProfile.w = float(int(-1.0 - material.w) & 63) / 63.0;
@@ -88,7 +93,8 @@ void main() {
             bankProfile.w = uv.x - 1.0;
             texCoord.x = 1.0 / u_boardScale.z;
         }
-        if (tag > 0.0) { bankProfile.xyz = vec3(material.y, tag, tag - 1.0); }
+        // Positive Y marks the wall. Carry its bed hardness here, keeping height in Z.
+        if (tag > 0.0) { bankProfile.xyz = vec3(material.y, 1.0 + hardness, tag - 1.0); }
         else if (tag <= -3.0) {
             // Level ground only needs the adjacent step height, never the wall's lower shares.
             float levels = floor((-3.0 - tag) / 128.0);

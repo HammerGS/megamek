@@ -182,10 +182,14 @@ public final class BoardSurfaceBlend {
     }
 
     static boolean natural(BoardScene.Tile tile) {
+        return naturalBank(tile) && !tile.slab();
+    }
+
+    // A building occupies the top of its hex. Its exposed earthen sides keep their soil and turf.
+    static boolean naturalBank(BoardScene.Tile tile) {
         return tile != null && !tile.ultraSublevel() && !tile.backdrop().present()
               && !tile.liquid().present() && !tile.liquid().volcanic() && !tile.frozen()
-              && (tile.roadExits() == 0 || BoardRoad.rendered(tile)) && tile.surface() != BoardScene.Surface.CONCRETE
-              && !tile.slab();
+              && (tile.roadExits() == 0 || BoardRoad.rendered(tile)) && tile.surface() != BoardScene.Surface.CONCRETE;
     }
 
     /** Land ice is a coat over its ground (GpuIceShader), so that ground blends like any other. */

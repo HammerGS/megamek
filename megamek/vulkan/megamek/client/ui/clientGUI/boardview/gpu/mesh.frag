@@ -326,9 +326,18 @@ vec2 grainOffset(int id) {
 }
 #endif
 
+// A wall's vertical projections must meet at the same bed height.
+vec2 groundShift(int axis) {
+    if (axis != 1) { return vec2(0.0); }
+#ifdef SOIL_PASS
+    if (bankProfile.y > 0.0) { return CLIFF_Y_OFFSET; }
+#endif
+    return vec2(.37);
+}
+
 // Top projections share one phase across single and mixed materials. Keep vertical strata straight.
 vec3 paletteUV(vec2 projected, int axis, vec4 entry, int palette, int index) {
-    vec2 p = projected * entry.y + (axis == 1 ? .37 : 0.0);
+    vec2 p = projected * entry.y + groundShift(axis);
 #ifdef SOIL_PASS
     if (axis == 2) {
         int family = !topOnly && texCoord.x < 0.0 ? cliff.indices[index / 2] : index;
@@ -353,6 +362,7 @@ vec4 mixedGround(vec2 projected, int axis, mat2 grad, out vec4 color, out vec3 o
 #endif
 #ifdef SOIL_PASS
     bool wall = !topOnly && texCoord.x < 0.0;
+    vec4 joints = vec4(0.0);
 #endif
     // Component vectors avoid a dynamically indexed local array of texels across height competition.
     vec4 red = vec4(0.0), green = vec4(0.0), blue = vec4(0.0);
@@ -383,7 +393,9 @@ vec4 mixedGround(vec2 projected, int axis, mat2 grad, out vec4 color, out vec3 o
         vec3 uv = paletteUV(projected, axis, entry, palette, i);
         vec4 pigment;
 #ifdef SOIL_PASS
-        if (hasDesert && slots[i] == desertSlot) { pigment = desertSample.pigment; }
+        if (wall && cliff.rock[i] > 0.0) {
+            pigment = cliffPigment(uv, grad * entry.y, joints[i]);
+        } else if (hasDesert && slots[i] == desertSlot) { pigment = desertSample.pigment; }
         else
 #endif
         { pigment = textureGrad(u_groundAlbedo, uv, grad[0] * entry.y, grad[1] * entry.y); }
@@ -453,7 +465,9 @@ vec4 mixedGround(vec2 projected, int axis, mat2 grad, out vec4 color, out vec3 o
         vec2 normal;
         vec3 finish;
 #ifdef SOIL_PASS
-        if (hasDesert && slots[i] == desertSlot) { finish = desertFinish(normal); }
+        if (wall && cliff.rock[i] > 0.0) {
+            finish = cliffFinish(uv, grad * entry.y, joints[i], normal);
+        } else if (hasDesert && slots[i] == desertSlot) { finish = desertFinish(normal); }
         else
 #endif
         { finish = groundFinish(uv, grad * entry.y, normal); }
@@ -483,6 +497,13 @@ vec3 groundLayer(vec2 p, mat2 grad, out vec4 pigment, out vec2 xy, int desertSlo
     if (texCoord.y >= 0.0 && topProjection) { p += grainOffset(int(round(tint.a))); }
 #endif
     vec3 uv = vec3(p, surface.w);
+#ifdef SOIL_PASS
+    if (!topOnly && bankProfile.y > 0.0 && tint.r >= 0.0 && texCoord.y >= 0.0) {
+        float joints;
+        pigment = cliffPigment(uv, grad, joints);
+        return cliffFinish(uv, grad, joints, xy) * vec3(1.0, -1.0 - surface.x, surface.y);
+    }
+#endif
     pigment = textureGrad(u_groundAlbedo, uv, grad[0], grad[1]);
     vec3 finish = groundFinish(uv, grad, xy);
     if (texCoord.y < 0.0) {
@@ -845,6 +866,12 @@ vec4 projectedGround(vec3 n, vec3 face, vec3 wx, vec3 wy, out vec4 color, out ve
 #endif
     int desertSlot = -1;
 #ifdef SOIL_PASS
+    if (!topOnly && bankProfile.y > 0.0 && texCoord.y >= 0.0) {
+        cliff.exposed = vec2(surface.w >= 0.0 ? 1.0 : 0.0, 0.0);
+        if (surface.w >= 0.0 || (texCoord.x < 0.0 && dot(cliff.rock, paletteCoverage) > 0.0)) {
+            cliffStone(world / u_metre);
+        }
+    }
     if (topOnly || texCoord.x >= 0.0) { groundFields = groundPatches(world / u_metre, phaseOffset); }
     // A stone below level zero still exposes its own grain above the basin floor.
     if (hasFloors && texCoord.y >= 0.0) {
@@ -890,6 +917,13 @@ vec4 projectedGround(vec3 n, vec3 face, vec3 wx, vec3 wy, out vec4 color, out ve
     vec3 point = world;
     mat3 frame = mat3(1.0);
     vec3 planes = n;
+#ifdef SOIL_PASS
+    if (!topOnly && bankProfile.y > 0.0 && texCoord.x < 0.0) {
+        // Bias the projection away from the edge of a fold without turning its cover into turf.
+        float rock = clamp(-1.0 - texCoord.x, 0.0, 1.0);
+        weights = mix(weights, cliffPlanes(n, face), rock * (1.0 - smoothstep(.42, .87, n.z)));
+    }
+#endif
     if (stone) {
         // Turn the whole stone projection together, including the footprint and the normal maps.
 #ifdef STONE_TURN
@@ -922,7 +956,7 @@ vec4 projectedGround(vec3 n, vec3 face, vec3 wx, vec3 wy, out vec4 color, out ve
         if (amount == 0.0) { continue; }
         vec2 p = groundPlane(point, planes, axis) * scale;
         mat2 grad = mat2(groundPlane(wx, planes, axis), groundPlane(wy, planes, axis)) * scale;
-        float shift = axis == 1 ? .37 : 0.0;
+        vec2 shift = groundShift(axis);
         vec4 pigment;
         vec3 finish;
         vec2 xy;
@@ -1292,6 +1326,17 @@ void main() {
 #endif
     if (natural && (lowerCoverShare > 0.0 || (hasFungus && bankProfile.y >= 0.0))) {
         settleGround(families, mixed ? 4 : 1, fungus, slopeNormal, wx.xy, wy.xy, base, orm, N, turf);
+    }
+    if (natural && !topOnly && bankProfile.y > 0.0 && texCoord.y >= 0.0 && tint.r >= 0.0) {
+        float exposed = cliff.exposed.x + cliff.exposed.y;
+        if (exposed > 0.0) {
+            vec2 deposits = cliffDeposits(float(mixed ? families[cliff.indices.x] : families.x));
+            if (cliff.exposed.y > 0.0) {
+                deposits = mix(deposits, cliffDeposits(float(families[cliff.indices.y])), cliff.exposed.y / exposed);
+            }
+            weatherCliff(world / u_metre, slopeNormal.z, bankProfile.z, bankProfile.x, bankProfile.y - 1.0,
+                  exposed, deposits, cliff.faults, base.a, orm.r, base.rgb, orm.g);
+        }
     }
     if (natural && desert > 0.0 && bankProfile.y > 0.0) {
         float abrasion = (1.0 - smoothstep(.15, 2.2, bankProfile.x)) * smoothstep(.45, .95, slopeNormal.z);

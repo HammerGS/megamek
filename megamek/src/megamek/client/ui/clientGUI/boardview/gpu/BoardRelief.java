@@ -1810,6 +1810,12 @@ final class BoardRelief {
             flatRoad = flatRoad(one) || flatRoad(other);
         }
 
+        // A bank under a wide foundation can spread onto open paving. Straightening just its last row
+        // would fold the bank back under itself. The level pavement must follow that same curved foot.
+        boolean straightPavedFoot() {
+            return planarConcrete(lower) && (upper.pad() == null || footRoom <= 0);
+        }
+
         float bottom() { return lower == null ? Float.NEGATIVE_INFINITY : lower.level() * BoardGeometry.level(); }
 
         float top() { return upper == null ? Float.POSITIVE_INFINITY : upper.level() * BoardGeometry.level(); }
@@ -1930,12 +1936,14 @@ final class BoardRelief {
               ? Math.max(count, wall(edge.upper, edge.lower) ? 24 : 12) : count;
     }
 
-    /** Poured tops share their straight boundary with the adjoining surface. */
+    /** Poured tops share the bank's foot below a step and a straight edge on level ground. */
     private int topSamples(int e) {
+        Edge edge = edge(e);
+        if (edge.lower == self) { return edge.straightPavedFoot() ? 1 : samples(edge); }
         Site other = neighbor(self, e);
         return !self.liquid() && (planarConcrete(self)
               || other != null && other.level() == self.level() && planarConcrete(other))
-              ? 1 : samples(edge(e));
+              ? 1 : samples(edge);
     }
 
     private boolean flatRoad(Site site) {
@@ -2784,7 +2792,7 @@ final class BoardRelief {
         // can double back along a narrow plateau neck. Cast faces also keep their straight slab rims.
         boolean straight = edge.levelJoin || edge.upper != null && (edge.lower == null
               || edge.upper.family() == CONCRETE
-              || edge.upper.pad() != null && planarConcrete(edge.lower) && z == edge.bottom());
+              || edge.upper.pad() != null && edge.straightPavedFoot() && z == edge.bottom());
         if (t > 0 && t < 1 && straight) {
             return naturalPoint(edge, 0, z).lerp(naturalPoint(edge, 1, z), t);
         }
@@ -3403,14 +3411,24 @@ final class BoardRelief {
                   * smooth(h / Math.max(m * .5f, talusHeight * .3f));
             foot = (retreat + reach) * (float) Math.pow(slope, 1.6) * scree;
         }
-        // Body: broad buttresses, jointed masses split by dark fractures, and bedding ledges.
-        cells(jx / g.cellWidth(), jy / g.cellWidth(), mz / g.cellHeight(), cell);
+        // A second set of breaks crosses the standing columns. Short, blocky masses
+        // fracture more obliquely than tall sandstone or basalt.
+        float face = big * smooth(h / Math.max(m, talusHeight)) * smooth(d / (m * 3));
+        float block = Math.min(1, g.cellWidth() / g.cellHeight());
+        float dip = .13f * block * mz * big;
+        cells((jx + dip) / g.cellWidth(), (jy - .65f * dip) / g.cellWidth(), mz / g.cellHeight(), cell);
+        float ledge = strata(mx, my, mz, g.bedding());
+        // Widen the shoulders of open joints into bevels, strongest on short granite blocks.
+        float split = lerp(1 - smooth(cell[1] / .16f), Math.max(0, 1 - cell[1] / .28f), face * block);
         float body = (g.buttress() * lerp(1, 1.5f, structure)
               * gradient(jx / lerp(12, 28, structure) + 3.3f, jy / lerp(12, 22, structure) + .7f)
-              + g.cells() * lerp(cell[0], column, .65f * structure)
-              - g.fractures() * (1 - smooth(cell[1] / .16f)) * lerp(1, .65f, structure)) * masses
-              + g.strata() * strata(mx, my, mz, g.bedding())
+              + g.cells() * lerp(cell[0], column, (.65f - .24f * block * face) * structure)
+              - g.fractures() * split * lerp(1, .65f, structure)) * masses
+              + g.strata() * ledge
               + .18f * gradient(mx / 1.3f, my / 1.3f, mz / 1.3f);
+        // Resistant beds leave shelves on the buttresses. Short blocks shear off in larger steps.
+        body += face * ((1.25f + .65f * column) * g.strata() * ledge
+              + block * g.cells() * (.34f * cell[0] - .28f * split));
         // The lip keeps part of the joint pattern, so the rim outline is broken rather than smooth; deep rims more so.
         float rimBody = lerp(.3f, banded ? 1 : .75f, big);
         float taper = smooth(h / Math.max(m * 1.0f, talusHeight * .6f))
@@ -5849,14 +5867,14 @@ final class BoardRelief {
         if ((contour.isEmpty() || edge.lower == null) && self.family() == CONCRETE && castPanels(e, grid, result)) {
             return;
         }
-        // Poured tops and feet use endpoints. Stitch the adjoining relief row to that straight boundary
+        // Straight paved edges use endpoints. Stitch the adjoining relief row to that boundary
         // without adding collinear T junctions.
         if ((contour.isEmpty() || edge.lower == null) && planarConcrete(edge.upper) && wallTop > 0) {
             collapsedWallBand(grid[wallTop], grid[wallTop - 1], true, e, result);
             wallTop--;
         }
         int wallBottom = 0;
-        if (contour.isEmpty() && edge.lower != null && planarConcrete(edge.lower) && wallTop > 0) {
+        if (contour.isEmpty() && edge.straightPavedFoot() && wallTop > 0) {
             collapsedWallBand(grid[1], grid[0], false, e, result);
             wallBottom = 1;
         }

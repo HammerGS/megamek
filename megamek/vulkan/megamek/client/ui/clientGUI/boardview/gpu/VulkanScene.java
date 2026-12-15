@@ -790,7 +790,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     // A quenched crust carries ordinary rock and soil on its slopes. Resolve their roles
     // by height just as on the dry side, retaining the volcanic slots for the hot patches.
     private static boolean sculptedBank(BoardScene.Tile tile) {
-        return BoardSurfaceBlend.natural(tile) || tile != null && BoardSurfaceBlend.family(tile) == BoardSurfaceBlend.CRUST;
+        return BoardSurfaceBlend.naturalBank(tile)
+              || tile != null && BoardSurfaceBlend.family(tile) == BoardSurfaceBlend.CRUST;
     }
 
     private static boolean dryBank(BoardScene.Tile tile, int family) {
@@ -819,15 +820,21 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return families(base, first, second, third);
     }
 
+    // A wall's negative scale carries both its exposure and the hardness of the bed forming its ledges.
+    // Leave a full unit between exposure ranges so mesh.vert can recover both before interpolation.
+    private static float cliffScale(float exposure, float hardness) {
+        return -1 - Math.clamp(exposure, 0, 1) - 2 * share(hardness);
+    }
+
     private void cliffPoint(Vector3 p, BoardRelief.Shade shade, int packed) {
-        position(p, shade.normal(), -1 - Math.clamp(shade.level(), 0, 1), shade.occlusion());
+        position(p, shade.normal(), cliffScale(shade.level(), shade.tint()), shade.occlusion());
         vertices.add(1, 0, 0, 0);
         vertices.add(-2, shade.foot(), 1 + Math.max(0, shade.rim()), -1 - packed);
         weld(p);
     }
 
     private void cliffPoint(VertexInfo v, int packed) {
-        position(v.position, v.normal, -1 - v.color.g, v.color.r);
+        position(v.position, v.normal, cliffScale(v.color.g, v.color.a), v.color.r);
         vertices.add(1, 0, 0, 0);
         profile(v, -2, packed);
         weld(v.position);
@@ -839,7 +846,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     private void cliffPoint(GpuSurfaceBlend.Point point, GpuSurfaceBlend.Palette palette, int packed) {
         var v = point.vertex();
-        position(v.position, v.normal, -1 - v.color.g, v.color.r);
+        position(v.position, v.normal, cliffScale(v.color.g, v.color.a), v.color.r);
         weights(point.cover(), palette);
         var foot = point.foot();
         int lower = foot == BoardSurfaceBlend.NO_FOOT ? 0 : share(foot.weight(palette.base()))

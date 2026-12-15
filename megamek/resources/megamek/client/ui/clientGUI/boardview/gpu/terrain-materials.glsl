@@ -21,6 +21,9 @@ struct TerrainMaterial {
 // are undefined when neighbouring fragments choose different layers, producing speckles at their boundaries.
 struct MaterialProjection {
     vec2 top, x, y;
+    // Two offsets of the same exposed stone, shared by every material channel.
+    vec2 first, second;
+    float blend;
     mat2 topGradient, xGradient, yGradient;
     float side, lying;
     vec2 facing; // the side projections' signs along X and Y
@@ -33,6 +36,8 @@ vec3 terrainWallProjection = vec3(0.0);
 MaterialProjection materialProjection(vec3 world, vec3 face) {
     vec3 basis = dot(terrainWallProjection, terrainWallProjection) > .5 ? terrainWallProjection : face;
     MaterialProjection p;
+    p.first = p.second = vec2(0.0);
+    p.blend = 0.0;
     p.top = vec2(world.x, -world.y);
     vec2 frameX = vec2(sign(basis.x), 0.0), frameY = vec2(0.0, sign(basis.y));
     vec2 strikeX = vec2(-frameX.y, frameX.x), strikeY = vec2(-frameY.y, frameY.x);

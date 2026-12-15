@@ -291,6 +291,14 @@ void main() {
     float deckMud = ground && !shore && kind > .05 ? 1.0
           : mudShell ? 1.0 - smoothstep(.35, mix(1.3, 2.9, .35 * broad + .65 * fine), v_color.r * 8.0) : 0.0;
     MaterialProjection rockProjection = materialProjection(world, face);
+#ifdef lightingFlag
+    if (cliff && !panel && !abyss && v_color.g > 0.0) {
+        vec3 axis = cliffPlanes(face, geometric);
+        float steep = v_color.g * (1.0 - smoothstep(.42, .87, face.z));
+        rockProjection.side = mix(rockProjection.side, axis.x / max(.00001, axis.x + axis.y), steep);
+        rockProjection.lying = mix(rockProjection.lying, axis.z, steep);
+    }
+#endif
 #if defined(biomeMaskFlag) && !defined(volcanicFlag)
     if ((ground || cliff || bedrock) && !family(4.0) && !(shore && above <= -1.1)) {
         int wetBiome = deckMud == 1.0 ? 4

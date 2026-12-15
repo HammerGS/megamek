@@ -143,3 +143,81 @@ vec4 cliffRoles(float familyId, bool fungus, vec3 world, float up, float aboveFo
     if (isFamily(familyId, 4.0)) roles = vec4(0.0, 0.0, 1.0, 0.0);
     return roles;
 }
+
+// Which deposits can accumulate on exposed stone, in sandstone and vegetated terrain respectively.
+vec2 cliffDeposits(float id) {
+    if (isFamily(id, 2.0) || isFamily(id, DESERT_FAMILY) || isFamily(id, MARS_FAMILY)) { return vec2(1.0, 0.0); }
+    if (isFamily(id, 0.0) || isFamily(id, TROPICAL_FAMILY)) { return vec2(0.0, 1.0); }
+    if (isFamily(id, 1.0) || isFamily(id, 3.0)) { return vec2(0.0, .65); }
+    return vec2(0.0);
+}
+
+vec3 cliffFaults(vec3 p) {
+    return GROUND_NOISE((p.xy + p.z * vec2(.61, -.47)) / 315.0).rgb - .5;
+}
+
+// Keep the horizontal offset between the two walls at the same bed height.
+const vec2 CLIFF_Y_OFFSET = vec2(.37, 0.0);
+
+// The geometric normal keeps the grain from stretching over tight folds and overhangs.
+vec3 cliffPlanes(vec3 n, vec3 geometric) {
+    vec3 axis = abs(n) * (.44 + .56 * abs(geometric));
+    axis = max(axis - .12, 0.0);
+    axis *= axis;
+    return axis / dot(axis, vec3(1.0));
+}
+
+// Choose neighbouring patches once in world space. A bed wraps around a corner
+// at the same height, without starting over at the next hex or vertical repeat.
+void cliffOffsets(vec3 p, vec3 mass, out vec2 first, out vec2 second, out float blend) {
+    float field = .47 + .35 * mass.b + dot(p, vec3(.0047, -.0061, .012));
+    translatedTop(mass.rg * vec2(.16, .07), field, first, second, blend);
+    if (blend > .94) { first = second; blend = 0.0; }
+    if (blend < .06) { blend = 0.0; }
+}
+
+// Colour and wear follow the beds responsible for the ledges. Use world height for
+// seams and runoff so they wrap corners and survive a change of projection.
+void weatherCliff(vec3 p, float up, float aboveFoot, float belowRim, float hardness, float exposed,
+      vec2 deposits, vec3 mass, float reliefHeight, float cavity, inout vec3 pigment, inout float roughness) {
+    float grain = reliefHeight - .5;
+    vec2 q = p.xy + vec2(-.57, .83) * p.z;
+    vec3 chips = GROUND_NOISE(q / 24.0).rgb - .5;
+    chips *= 1.0 - smoothstep(.12, .51, pixelMetres);
+    float pocket = clamp(.45 - 1.1 * grain + .6 * (1.0 - cavity) + .25 * chips.r, 0.0, 1.0);
+    float pale = 1.0 - smoothstep(.2, 3.6 + 4.0 * mass.r, belowRim);
+    float toe = 1.0 - smoothstep(.0, clamp((aboveFoot + belowRim) * .35, .1, 7.0), aboveFoot);
+    vec3 color = pigment;
+    float rough = roughness;
+    float relief = .98 + .56 * (hardness - .5) + 1.04 * mass.r + .24 * chips.g + .17 * pale;
+    color *= max(.34, relief + .34 * grain) * (1.0 - .22 * toe * pocket);
+    color *= 1.0 + vec3(.36, -.02, -.39) * (mass.g + .14 * chips.b);
+    float sand = deposits.x, soil = deposits.y;
+    if (sand > 0.0) {
+        // Iron-rich laminae in the softer sandstone, with pale, abraded upper edges.
+        float z = p.z + .056 * p.x - .039 * p.y + .46 * mass.g + .09 * chips.r + .11 * grain;
+        vec2 uv = vec2((p.x + .73 * p.y) / 170.0, z / 21.0);
+        vec3 band = GROUND_NOISE(uv).rgb - .5;
+        float iron = (.41 - band.g) * smoothstep(-.12, .31, band.r + .42 * pocket - .17 * hardness);
+        float visible = 1.0 - smoothstep(.09, .52, pixelMetres);
+        color *= 1.0 + sand * visible * (vec3(.38, .50, .60) * band.b - vec3(.22, .53, .62) * iron);
+        rough += sand * .1 * band.g * visible;
+    }
+    if (soil > 0.0) {
+        vec3 seep = GROUND_NOISE(p.xy / 45.0 + p.z * vec2(.0013, -.0017) + .015 * chips.rg).rgb - .5;
+        float stain = smoothstep(.08, .46, seep.r + .35 * mass.b + .36 * pocket - .1);
+        stain *= 1.0 - smoothstep(.2, .84, up);
+        stain *= 1.0 - smoothstep(.24, .82, pixelMetres);
+        color *= 1.0 + soil * (vec3(.09) - stain * vec3(.46, .405, .34));
+        rough -= .18 * soil * stain;
+        // Broken lichen, biased to sheltered ledges and recesses above the foot.
+        float damp = .54 * mass.b + .44 * chips.b + .27 * pocket + .32 * toe + .24 * up + .15 * stain;
+        float life = smoothstep(.30, .44, damp) * smoothstep(-.39, .15, up + .23 * toe);
+        life *= soil * (1.0 - smoothstep(.2, .75, pixelMetres));
+        vec3 crust = mix(vec3(.18, .19, .084), vec3(.063, .086, .024), clamp(toe + stain, 0.0, 1.0));
+        color = mix(color, crust * (1.0 + grain + .52 * chips.g), life * .84);
+        rough = mix(rough, .96, life);
+    }
+    pigment = mix(pigment, color, exposed);
+    roughness = mix(roughness, clamp(rough, .3, 1.0), exposed);
+}

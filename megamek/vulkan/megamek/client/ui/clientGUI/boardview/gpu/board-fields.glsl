@@ -106,13 +106,19 @@ vec3 desertFinish(out vec2 xy) {
     return vec3(mix(.55, 1.0, desertSample.finish.r), desertSample.finish.g, 0.0);
 }
 
-// A bank can carry two adjacent ground families. Keep their two strongest layers each, so
-// a snow / grass contact costs at most the same four samples per plane as a mixed top.
+// A bank can carry two adjacent ground families. Keep their two strongest layers each,
+// and track how much bare rock each contributes after competing with the cover.
 struct Cliff {
     ivec2 indices;
     float share;
     float gradient;
     float contactNoise;
+    vec4 rock;
+    vec2 exposed;
+    vec3 faults;
+    vec2 first;
+    vec2 second;
+    float blend;
 };
 Cliff cliff;
 
@@ -137,6 +143,7 @@ void prepareCliff(ivec4 ids, vec3 n, vec4 raw) {
         raw -= min(raw, lowerCover) * smoothstep(0.0, FOOT_METRES * (.2 + .8 * tongue), bankProfile.z);
     }
     cliff.indices = dominantPair(raw);
+    cliff.rock = vec4(0.0);
     int a = cliff.indices.x, b = cliff.indices.y;
     cliff.share = raw[b] / max(raw[a] + raw[b], .00001);
     paletteSlots = ivec4(0);
@@ -150,6 +157,7 @@ void prepareCliff(ivec4 ids, vec3 n, vec4 raw) {
 #endif
         ) {
             paletteCoverage.x = 1.0;
+            cliff.rock.x = 1.0;
             paletteSlots.x = int(u_cliffLayers[ids[a]].w);
             return;
         }
@@ -187,6 +195,8 @@ void prepareCliff(ivec4 ids, vec3 n, vec4 raw) {
         ivec2 pair = dominantPair(roles);
         vec4 layers = u_cliffLayers[id];
         int j = i * 2;
+        cliff.rock[j] = float(pair.x == 3);
+        cliff.rock[j + 1] = float(pair.y == 3);
         paletteSlots[j] = int(layers[pair.x]);
         paletteSlots[j + 1] = int(layers[pair.y]);
         float first = roles[pair.x], second = roles[pair.y];
@@ -215,7 +225,43 @@ vec4 cliffWeights(vec4 height, float axisWeight) {
     }
     coverShares[cliff.indices.x] += axisWeight * (1.0 - t);
     coverShares[cliff.indices.y] += axisWeight * t;
-    return weights * vec4(1.0 - t, 1.0 - t, t, t);
+    weights *= vec4(1.0 - t, 1.0 - t, t, t);
+    cliff.exposed += axisWeight * vec2(dot(weights.xy, cliff.rock.xy), dot(weights.zw, cliff.rock.zw));
+    return weights;
+}
+
+void cliffStone(vec3 p) {
+    cliff.faults = cliffFaults(p);
+    cliffOffsets(p, cliff.faults, cliff.first, cliff.second, cliff.blend);
+}
+
+vec4 cliffPigment(vec3 uv, mat2 grad, out float blend) {
+    vec4 a = textureGrad(u_groundAlbedo, vec3(uv.xy + cliff.first, uv.z), grad[0], grad[1]);
+    blend = cliff.blend;
+    if (blend == 0.0) { return a; }
+    vec4 b = textureGrad(u_groundAlbedo, vec3(uv.xy + cliff.second, uv.z), grad[0], grad[1]);
+    // Let raised plates win the contact. Apply their share to every channel of the finish.
+    blend = smoothstep(.15, .85, blend + (b.a - a.a) * 1.65 * blend * (1.0 - blend));
+    return mix(a, b, blend);
+}
+
+vec3 cliffFinish(vec3 uv, mat2 grad, float blend, out vec2 normal) {
+    vec3 a = groundFinish(vec3(uv.xy + cliff.first, uv.z), grad, normal);
+    if (blend > 0.0) {
+        vec2 other;
+        vec3 b = groundFinish(vec3(uv.xy + cliff.second, uv.z), grad, other);
+        normal = mix(normal, other, blend);
+        a = mix(a, b, blend);
+    }
+    // Resolve small chips within the larger plates only when close enough to see them.
+    float grain = 1.0 - smoothstep(.026, .105, pixelMetres);
+    if (grain > 0.0) {
+        vec3 at = vec3(uv.xy * 3.4 + cliff.faults.rg * .31, uv.z);
+        vec4 detail = textureGrad(u_groundFinish, at, grad[0] * 3.4, grad[1] * 3.4);
+        normal += (detail.ba - .5) * (.38 * grain);
+        a.r *= 1.0 - .18 * grain * (1.0 - detail.r);
+    }
+    return a;
 }
 
 void grassSurface(vec3 worldMetres, mat2 grad, vec4 turf, vec3 face, vec3 fields, float foot,
@@ -401,7 +447,7 @@ vec2 soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float sa
     bool shore = bankProfile.y < 0.0;
     float above = shore ? bankProfile.x : 99.0;
     float rim = shore ? 99.0 : bankProfile.x;
-    biomeCover(worldMetres, face, shore, above, max(bankProfile.y - 1.0, 0.0),
+    biomeCover(worldMetres, face, shore, above, bankProfile.y > 0.0 ? bankProfile.z : 0.0,
           length(abs(dx.xy) + abs(dy.xy)), cover, fringe, tundra);
     if (hasTundra && !shore && tundra > .0001) {
         tundraGround(worldMetres.xy, dx.xy, dy.xy, face, families, tundra, base, orm, N);
