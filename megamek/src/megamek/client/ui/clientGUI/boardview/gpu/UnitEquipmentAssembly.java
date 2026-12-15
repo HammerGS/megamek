@@ -177,9 +177,9 @@ final class UnitEquipmentAssembly {
     }
 
     /**
-     * Logs a warning for each level of detail at which this assembled unit, body plus fitted equipment, passes its
-     * {@link UnitModelDescriptor#UNIT_TRIANGLE_BUDGETS budget}. The unit is still drawn in full; the warning names
-     * the body and splits the count, so it shows whether the body or the loadout needs lightening. A level is only
+     * Warns when the fitted equipment pushes a level over its {@link UnitModelDescriptor#UNIT_TRIANGLE_BUDGETS budget}.
+     * A high-detail body already over the target on its own would give the same warning on every loadout.
+     * The unit is drawn in full. A level is only
      * checked when the body authors it: a body without its own LOD1 or LOD2 never draws at that budget. Equipment
      * without a level of its own counts at its nearest more detailed one. Jump jets sharing a drawn nozzle add no
      * geometry and are not counted.
@@ -192,7 +192,7 @@ final class UnitEquipmentAssembly {
         List<Integer> budgets = UnitModelDescriptor.UNIT_TRIANGLE_BUDGETS;
         for (int level = 0; level < budgets.size(); level++) {
             boolean isAuthoredLevel = (level == 0) || (body.model(level) != body.model(level - 1));
-            if (!isAuthoredLevel) {
+            if (!isAuthoredLevel || body.triangles(level) > budgets.get(level)) {
                 continue;
             }
             int equipment = 0;

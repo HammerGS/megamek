@@ -19,7 +19,17 @@ layout(location=3) out vec3 pigment;
 layout(location=4) out vec3 relative;
 layout(location=5) flat out uint objectID;
 layout(location=6) out vec3 lightPosition;
-layout(location=7) flat out vec3 token; // artwork layer (-1 on plain faces), mode, heat
+layout(location=7) flat out vec3 token; // token layer, -1 plain, -2 rig, -3-layer pattern. Then mode and heat.
+
+vec2 patternUV(float degrees, vec2 paint) {
+    // shape.xyz is the EID rest position. Reconstruct unit-material.vert's three projections.
+    vec2 uv = shape.w == -3.0 ? vec2(shape.y, 1.0 - 2.0 * shape.z)
+            : shape.w == -2.0 ? vec2(shape.x, 1.0 - 2.0 * shape.z) : vec2(shape.x, -shape.y);
+    float angle = radians(degrees);
+    float c = cos(angle), s = sin(angle);
+    vec2 aspect = vec2(paint.y, 1.0);
+    return 0.5 + (mat2(c, s, -s, c) * (uv * aspect)) * (0.5 * paint.x) / aspect;
+}
 
 #endif
 invariant gl_Position;
@@ -31,7 +41,7 @@ void main() {
 #ifdef SHADOW_PASS
     // Sensor glyphs and tactical icons have no physical shadow.
     vec4 clip = vec4(light, 1.0);
-    if (basisX.w != 0.0) { clip.z = -2.0; }
+    if (basisX.w > 0.0) { clip.z = -2.0; }
 #else
     world = placed;
     // Cofactors handle nonuniform scaling and tipped tokens. Shading orients the visible side.
@@ -49,6 +59,12 @@ void main() {
     objectID = uint(basisZ.w);
     bool cap = shape.w >= 0.0 && (marker ? abs(normal.z) : normal.z) > 0.5;
     token = vec3(shape.w < 0.0 ? -2.0 : cap ? shape.w : -1.0, basisX.w, basisY.w);
+    if (basisX.w < 0.0) {
+        // A negative mode packs the layer and rotation. The tint slot carries density and image aspect.
+        int pattern = int(-1.0 - basisX.w);
+        relative.xy = patternUV(float(pattern % 360), unpackHalf2x16(floatBitsToUint(basisY.w)));
+        token = vec3(-3.0 - float(pattern / 360), 0.0, 0.0);
+    }
     lightPosition = light;
     vec4 clip = u_view * p;
 #endif

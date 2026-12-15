@@ -17,7 +17,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class UnitModelDescriptorTest {
-    private final Path assets = Configuration.dataDir().toPath().resolve("models/units/modular");
+    private final Path models = Configuration.dataDir().toPath().resolve("models");
+    private final Path assets = models.resolve("units/modular");
     private final ObjectMapper json = new ObjectMapper();
 
     @TempDir
@@ -31,7 +32,7 @@ class UnitModelDescriptorTest {
             Path file = assets.resolve(key + ".json");
             var descriptor = UnitModelDescriptor.read(file);
             Path mesh = UnitModelDescriptor.contained(assets, file.getParent().resolve(descriptor.mesh()));
-            var levels = RigidGlb.loadLods(new FileHandle(mesh.toFile()));
+            var levels = RigidGlb.loadLods(new FileHandle(mesh.toFile()), models);
             var data = levels.getFirst();
             descriptor.validate(data);
             for (int level = 1; level < levels.size(); level++) {

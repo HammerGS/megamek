@@ -238,16 +238,39 @@ final class GpuUnitModels implements Disposable {
             var data = RigidGlb.loadLods(new FileHandle(mesh.toFile()), root);
             List<ModelData> levels = new java.util.ArrayList<>();
             List<Integer> counts = new java.util.ArrayList<>();
+            Map<String, float[]> finishes = cpuOnly ? new HashMap<>() : Map.of();
             for (int level = 0; level < 3; level++) {
                 var geometry = data.get(Math.min(level, data.size() - 1));
                 int previous = data.indexOf(geometry);
                 levels.add(geometry);
                 counts.add(previous < level ? counts.get(previous) : value.validate(geometry, level));
+                if (cpuOnly && previous == level && geometry instanceof RigidGlb.Data rigid && !rigid.images.isEmpty()) {
+                    cpuPaint(rigid, finishes);
+                }
             }
             return new Decoded(value, List.copyOf(levels), List.copyOf(counts));
         } catch (IOException error) {
             throw new UncheckedIOException(error.getMessage(), error);
         }
+    }
+
+    /** The CPU renderer applies its own livery and uses the plate's mean finish across all levels. */
+    private static void cpuPaint(RigidGlb.Data data, Map<String, float[]> finishes) {
+        for (var material : data.materials) {
+            var surface = data.surfaces.get(material.id);
+            if (material.textures == null && surface.map() == null) {
+                continue;
+            }
+            if (!"paint".equals(material.id) || surface.board() == null || data.paintMasks.contains(material.id)) {
+                throw new IllegalArgumentException("Unsupported CPU unit texture on " + material.id);
+            }
+            material.textures = null;
+            if (surface.map() != null) {
+                float[] mean = finishes.computeIfAbsent(surface.board(), GpuMaterialMaps::meanFinish);
+                data.surfaces.put(material.id, new RigidGlb.Surface(mean[0], mean[1], null));
+            }
+        }
+        data.images.clear();
     }
 
     /** Keep libGDX's node, material and transform loading. Only the mesh storage differs from a GL model. */

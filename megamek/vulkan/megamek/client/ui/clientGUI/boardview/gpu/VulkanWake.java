@@ -147,7 +147,7 @@ final class VulkanWake implements AutoCloseable {
             int i = 0;
             for (int slot = 0; slot < run.used; slot++) {
                 int at = slot * INSTANCE_FLOATS;
-                if (run.records[at + 7] != 0) { continue; }
+                if (run.records[at + 7] > 0) { continue; }
                 int owner = (int) run.records[at + 15];
                 while (i < waders.count && owners[i] < owner) { i++; }
                 if (i == waders.count) { break; }

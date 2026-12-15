@@ -14,6 +14,7 @@ import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.event.entity.GameEntityChangeEvent;
 import megamek.common.game.Game;
+import megamek.common.icons.Camouflage;
 import megamek.common.loaders.MekFileParser;
 import megamek.common.options.OptionsConstants;
 import megamek.common.units.Entity;
@@ -97,6 +98,7 @@ record VulkanUnitFixture(BoardSource.Frame start, BoardSource.Frame tracked, Boa
         var approach = enemy.getPosition();
         var contact = actors.contact();
         var local = mover.getOwner();
+        local.setCamouflage(new Camouflage("Standard Camouflage/Digital/", "Woodland.png"));
         int id = mover.getId();
         try (var view = new BoardClientState(game, null, null, 0, null)) {
             view.setLocalPlayer(local);

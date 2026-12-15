@@ -325,6 +325,22 @@ final class GpuMaterialMaps {
         return new Channel(values, decoded.width, decoded.height);
     }
 
+    /** The two scalar factors a CPU unit surface can carry, using the same channel and factor rules as GL. */
+    static float[] meanFinish(String name) {
+        var material = board(name);
+        var packer = new Packer(material, Layout.METALLIC_ROUGHNESS);
+        var surface = new Surface(packer);
+        var grid = packer.map(primary(material, Layout.METALLIC_ROUGHNESS));
+        int pixels = grid.width * grid.height;
+        long roughness = 0;
+        long metallic = 0;
+        for (int i = 0; i < pixels; i++) {
+            roughness += surface.roughness(i);
+            metallic += surface.metallic(i);
+        }
+        return new float[] { roughness / (255f * pixels), metallic / (255f * pixels) };
+    }
+
     /** A colour map's mean, decoded from sRGB: the linear RGB it averages to. */
     static float[] meanColor(File map) {
         Map8 decoded = Map8.decode(map);

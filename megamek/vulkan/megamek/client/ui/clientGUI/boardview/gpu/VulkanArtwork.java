@@ -12,10 +12,11 @@ import org.megamek.render.vulkan.VulkanMaterials;
 final class VulkanArtwork {
     private VulkanArtwork() { }
 
-    static VulkanMaterials.Artwork pack(List<BoardScene.Pixels> images) {
+    static VulkanMaterials.Artwork pack(List<BoardScene.Pixels> images, int tokens) {
         if (images.isEmpty()) { throw new IllegalArgumentException("No token artwork"); }
         int width = 0, height = 0;
-        for (var image : images) {
+        // Use the existing token resolution. A custom camouflage image should not enlarge every layer.
+        for (var image : images.subList(0, tokens)) {
             width = Math.max(width, image.width());
             height = Math.max(height, image.height());
         }
@@ -31,10 +32,19 @@ final class VulkanArtwork {
         var layer = new Pixmap(width, height, Pixmap.Format.RGBA8888);
         try {
             layer.setColor(0);
+            layer.setBlending(Pixmap.Blending.None);
             var rgba = layer.getPixels().duplicate().order(ByteOrder.BIG_ENDIAN).asIntBuffer();
-            for (var image : images) {
-                if (image.width() < width || image.height() < height) { layer.fill(); }
-                if (image.width() == width) {
+            for (int i = 0; i < images.size(); i++) {
+                var image = images.get(i);
+                boolean whole = image.width() == width && image.height() == height;
+                if (i < tokens && !whole) { layer.fill(); }
+                if (i >= tokens && !whole) {
+                    // Mirrored paint fills a whole layer so its edges and mipmaps have no transparent border.
+                    var source = GpuTextures.pixmap(image, 0);
+                    try {
+                        layer.drawPixmap(source, 0, 0, image.width(), image.height(), 0, 0, width, height);
+                    } finally { source.dispose(); }
+                } else if (image.width() == width) {
                     image.writeRgba(rgba.clear(), 0, width * image.height());
                 } else {
                     for (int y = 0; y < image.height(); y++) {

@@ -10,14 +10,62 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
+import java.util.List;
 import java.util.Set;
 
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.utils.GdxNativesLoader;
+import megamek.common.Configuration;
 import megamek.common.loaders.MekFileParser;
 import org.junit.jupiter.api.Test;
 
 class GpuUnitModelsCpuTest {
+    @Test
+    void paintedMaraudersKeepTheirArmAnatomyAcrossLevelsWithoutGl() throws Exception {
+        GdxNativesLoader.load();
+        var models = GpuUnitModels.cpu();
+        try {
+            var body = models.modular("units/modular/bodies/marauder.json");
+            assertNotNull(body);
+            assertTrue(body.triangles(0) > body.triangles(1) && body.triangles(1) > body.triangles(2));
+            for (var level : body.levels()) {
+                var paint = level.getMaterial("paint");
+                assertNotNull(paint);
+                var finish = paint.get(GpuModelMaterial.class, GpuModelMaterial.TYPE);
+                assertTrue(finish.roughness > 0 && finish.roughness < 1);
+                assertTrue(finish.metallic < 1);
+            }
+            checkMarauder(models, "3039u/Marauder MAD-3R.mtf", "wrist", "wrist");
+            checkMarauder(models, "Gothic/Marauder MAD-3H.mtf", "hand", "wrist");
+            checkMarauder(models, "Rec Guides ilClan/Vol 6/Marauder Bounty Hunter 3015.mtf", "elbow", "elbow");
+        } finally {
+            models.dispose();
+        }
+    }
+
+    private static void checkMarauder(GpuUnitModels models, String file, String left, String right) throws Exception {
+        var archive = new File(Configuration.dataDir(), "mekfiles/unit_files.zip");
+        var mek = new MekFileParser(archive, "meks/" + file).getEntity();
+        var selected = new BoardScene.UnitModel("units/modular/meks/marauder.json", null, file, 1, 0,
+              BoardScene.LocationDamage.NONE, UnitModelState.capture(mek));
+        var model = models.get(selected, 1);
+        assertNotNull(model, file);
+        assertFalse(model.equipment().isEmpty(), file);
+        var instance = new GpuUnitInstance(model);
+        for (var arm : List.of("LA", "RA")) {
+            String form = arm.equals("LA") ? left : right;
+            for (String part : List.of("hand", "wrist", "elbow", "forearm")) {
+                boolean active = part.equals(form) || part.equals("forearm") && !form.equals("elbow");
+                assertEquals(active, instance.getNode(arm + "@" + part) != null, file + " " + arm + " " + part);
+            }
+        }
+        instance.bodyDetail(.01f, false);
+        assertEquals(2, instance.detailLevel());
+        assertTrue(UnitBounds.local(instance).isValid());
+        instance.bodyDetail(.01f, true);
+        assertEquals(0, instance.detailLevel());
+    }
+
     @Test
     void twoAtlasesShareGeometryAndPoseIndependentlyWithoutGl() throws Exception {
         GdxNativesLoader.load();

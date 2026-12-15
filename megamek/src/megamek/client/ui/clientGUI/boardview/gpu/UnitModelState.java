@@ -258,7 +258,9 @@ record UnitModelState(Structure structure, Appearance appearance, Pose pose) {
 
     /** Resolved pixels cross the Swing boundary; neither the icon nor an AWT image reaches the renderer. */
     record Camo(String category, String filename, int rotation, int scale, int rgb, BoardScene.Pixels image,
-          Marker marker) { }
+          Marker marker) {
+        float density() { return 10f / Math.max(1, scale); }
+    }
 
     record Marker(int rgb, StripeDirection direction, OverlayStyle style, BoardScene.Pixels image) { }
 

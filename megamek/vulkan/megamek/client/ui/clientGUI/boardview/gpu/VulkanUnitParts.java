@@ -16,6 +16,7 @@ import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.graphics.g3d.model.NodePart;
+import com.badlogic.gdx.math.Matrix3;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
@@ -45,6 +46,8 @@ final class VulkanUnitParts {
             float sx = 2 / Math.max(.001f, box.getWidth()), sy = 2 / Math.max(.001f, box.getHeight());
             float sz = 1 / Math.max(.001f, box.getDepth());
             var point = new Vector3();
+            var normal = new Vector3();
+            var normalTransform = new Matrix3().set(rest).inv().transpose();
             for (int i = start; i < start + length; i++) {
                 int index = Short.toUnsignedInt(order.get(i));
                 if (remap[index] < 0) {
@@ -56,10 +59,14 @@ final class VulkanUnitParts {
                     vertices.add(data.get(at + 3), data.get(at + 4), data.get(at + 5));
                     vertices.add(roughness, metal);
                     vertices.add(data.get(at + 6), data.get(at + 7), data.get(at + 8), 1);
-                    // Thermal coordinates follow the skin through the pose. A negative layer selects solid material.
+                    // Paint and EID use the same rest-space position. The negative layer selects a rig's
+                    // projection plane from its unposed normal, matching unit-material.vert.
                     point.mul(rest);
+                    normal.set(data.get(at + 3), data.get(at + 4), data.get(at + 5)).mul(normalTransform);
+                    float x = Math.abs(normal.x), y = Math.abs(normal.y), z = Math.abs(normal.z);
+                    float plane = x > y && x > z ? -3 : y > z ? -2 : -1;
                     vertices.add((point.x - box.getCenterX()) * sx, (point.y - box.getCenterY()) * sy,
-                          (point.z - box.min.z) * sz, -1);
+                          (point.z - box.min.z) * sz, plane);
                 }
                 indices.add(remap[index]);
             }
@@ -106,6 +113,7 @@ final class VulkanUnitParts {
     private final GpuUnitModels library;
     private final BoardSurface.Cache surfaces = new BoardSurface.Cache();
     private final Map<Key, Assembly> units = new HashMap<>();
+    private final Map<BoardScene.Pixels, Integer> patterns = new HashMap<>();
     private final Matrix4 world = new Matrix4();
     private final Map<Surface, Range> ranges = new LinkedHashMap<>();
     private final Supplier<BoardScene> current;
@@ -121,15 +129,27 @@ final class VulkanUnitParts {
               && model.state() != null && model.state().structure().anatomy() != null;
     }
 
-    void append(List<VulkanUnitRun> runs, FloatArray vertices, IntArray indices) {
+    private static UnitModelState.Camo camo(BoardScene.Unit unit) {
+        var appearance = unit.model().state().appearance();
+        return appearance == null ? null : appearance.camo();
+    }
+
+    void prepare(List<BoardScene.Pixels> images) {
         var visible = new HashSet<Integer>();
         for (var unit : current.get().units()) {
             if (!supported(unit)) { continue; }
             visible.add(unit.id());
             var visual = library.get(unit.model(), unit.id(), unit.part());
             units.put(new Key(unit.id(), unit.part()), dress(unit, visual));
+            var camo = camo(unit);
+            if (camo != null && camo.image() != null && patterns.putIfAbsent(camo.image(), images.size()) == null) {
+                images.add(camo.image());
+            }
         }
         library.retainAssemblies(visible);
+    }
+
+    void append(List<VulkanUnitRun> runs, FloatArray vertices, IntArray indices) {
         for (var entry : ranges.entrySet()) {
             var surface = entry.getKey();
             var range = entry.getValue();
@@ -162,7 +182,9 @@ final class VulkanUnitParts {
     int draws() { return ranges.size(); }
 
     boolean fits(BoardScene.Unit unit) {
+        var camo = camo(unit);
         return units.containsKey(new Key(unit.id(), unit.part()))
+              && (camo == null || camo.image() == null || patterns.containsKey(camo.image()))
               && library.assembled(unit.model(), unit.id(), unit.part());
     }
 
@@ -183,13 +205,29 @@ final class VulkanUnitParts {
     void write(Assembly assembly, BoardScene.Unit unit, int id, boolean thermal) {
         var rig = assembly.rig();
         float heat = GpuThermalUnits.intensity(unit.heat());
-        int paint = thermal ? 0 : rig.paint(unit);
+        var camo = camo(unit);
+        int mode = 0;
+        float paint = (camo == null ? unit.outlineRgb() : camo.rgb()) & 0xffffff;
+        if (!thermal && camo != null && camo.image() != null) {
+            // unit.vert decodes both fields. Reuse the mode and tint slots without touching shared meshes.
+            var image = camo.image();
+            mode = -1 - 360 * patterns.get(image) - Math.floorMod(camo.rotation(), 360);
+            float aspect = (float) image.width() / image.height();
+            paint = Float.intBitsToFloat(Float.floatToFloat16(aspect) << 16
+                  | Short.toUnsignedInt(Float.floatToFloat16(camo.density())));
+        }
         for (var joint : assembly.joints()) {
             if (!joint.visible(rig.instance)) { continue; }
             var run = joint.run();
             int slot = run.used++;
             world.set(rig.instance.transform).mul(joint.node.globalTransform);
-            run.transform(slot, world, thermal ? 2 : 0, thermal ? heat : joint.rgb < 0 ? paint : joint.rgb);
+            if (thermal) {
+                run.transform(slot, world, 2, heat);
+            } else if (joint.rgb < 0) {
+                run.transform(slot, world, mode, paint);
+            } else {
+                run.transform(slot, world, 0, joint.rgb);
+            }
             run.records[slot * INSTANCE_FLOATS + 15] = id;
         }
     }

@@ -251,10 +251,16 @@ final class VulkanUnits implements AutoCloseable {
         var kinds = List.copyOf(needed.keySet());
         var images = new ArrayList<>(counts.keySet());
         for (var kind : kinds) { images.add(GpuMarkers.artwork(kind)); }
-        artwork = VulkanArtwork.pack(images);
+        int tokens = images.size();
+        if (mode == UnitDisplayMode.MODELS && !counts.isEmpty()) {
+            if (library == null) { library = GpuUnitModels.cpu(); }
+            models = new VulkanUnitParts(library, this::scene);
+            models.prepare(images);
+        }
+        artwork = VulkanArtwork.pack(images, tokens);
         var vertices = new FloatArray();
         var indices = new IntArray();
-        for (int draw = 0; draw < images.size(); draw++) {
+        for (int draw = 0; draw < tokens; draw++) {
             var image = images.get(draw);
             var kind = draw < counts.size() ? null : kinds.get(draw - counts.size());
             // Leave room for more of the same symbol without rebuilding the roster after each placement.
@@ -290,11 +296,7 @@ final class VulkanUnits implements AutoCloseable {
             vertices.addAll(data);
             indices.addAll(token.indices());
         }
-        if (mode == UnitDisplayMode.MODELS && !groups.isEmpty()) {
-            if (library == null) { library = GpuUnitModels.cpu(); }
-            models = new VulkanUnitParts(library, this::scene);
-            models.append(runs, vertices, indices);
-        }
+        if (models != null) { models.append(runs, vertices, indices); }
         int draws = runs.size();
         int[] jobs = new int[draws * JOB_WORDS], parts = new int[draws * PART_WORDS];
         int[] commands = new int[draws * COMMAND_WORDS];

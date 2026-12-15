@@ -13,8 +13,10 @@ layout(location=1) out uint outID;
 // UNIT_LIGHTING
 
 void main() {
-    // The extruded contour already defines coverage. Only the cap samples the artwork.
-    vec2 du = dFdx(texCoord), dv = dFdy(texCoord);
+    // Differentiate before mirroring to keep mip selection stable at tile boundaries.
+    bool patterned = token.x < -2.0;
+    vec2 uv = patterned ? relative.xy : texCoord;
+    vec2 du = dFdx(uv), dv = dFdy(uv);
     vec3 dx = dFdx(world), dy = dFdy(world);
     float mode = token.y;
     vec3 V = towardEye(world);
@@ -24,7 +26,13 @@ void main() {
         linear = thermalColor(token.z, relative, facing);
     } else {
         linear = pigment;
-        if (token.x >= 0.0 && mode != 3.0) {
+        if (patterned) {
+            vec2 mirrored = 1.0 - abs(mod(uv, 2.0) - 1.0);
+            // The shared artwork sampler repeats. Keep a filtered edge away from the opposite edge.
+            vec2 edge = min(vec2(0.5), 0.5 * max(1.0 / vec2(textureSize(u_artwork, 0).xy), max(abs(du), abs(dv))));
+            mirrored = clamp(mirrored, edge, 1.0 - edge);
+            linear *= textureGrad(u_artwork, vec3(mirrored, -3.0 - token.x), du, dv).rgb;
+        } else if (token.x >= 0.0 && mode != 3.0) {
             linear *= textureGrad(u_artwork, vec3(texCoord, token.x), du, dv).rgb;
         }
         // Tactical icons and sensor glyphs keep their authored colors.

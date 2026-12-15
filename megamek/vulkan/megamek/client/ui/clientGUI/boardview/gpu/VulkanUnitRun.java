@@ -63,7 +63,10 @@ final class VulkanUnitRun {
     }
 
     private boolean poseChanged(int at) {
-        return !Arrays.equals(records, at, at + 11, uploaded, at, at + 11)
+        // Negative modes select pattern layers on the same solid caster as mode zero.
+        return !Arrays.equals(records, at, at + 7, uploaded, at, at + 7)
+              || Math.max(0, records[at + 7]) != Math.max(0, uploaded[at + 7])
+              || !Arrays.equals(records, at + 8, at + 11, uploaded, at + 8, at + 11)
               || !Arrays.equals(records, at + 12, at + 15, uploaded, at + 12, at + 15);
     }
 

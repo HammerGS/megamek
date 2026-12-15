@@ -38,7 +38,14 @@ final class VulkanDamageCheck {
         var status = view.units().status();
         int sample;
         try {
-            repaint(view, readback, scene, unit, index, intact);
+            var pattern = unit.model().state().appearance().camo();
+            if (pattern == null || pattern.image() == null) { throw new AssertionError("Missing player camouflage"); }
+            // Rotating or scaling a single resident image cannot change its mean. Both must change the surface.
+            repaint(view, readback, scene, unit, index, intact, new UnitModelState.Camo(pattern.category(),
+                  pattern.filename(), pattern.rotation() + 90, pattern.scale(), pattern.rgb(), pattern.image(), null));
+            repaint(view, readback, scene, unit, index, intact, new UnitModelState.Camo(pattern.category(),
+                  pattern.filename(), pattern.rotation(), pattern.scale() * 2, pattern.rgb(), pattern.image(), null));
+            repaint(view, readback, scene, unit, index, intact, new UnitModelState.Camo("", "", 0, 10, 0xff4b12, null, null));
             roster.set(index, dress(unit, damage, unit.model().state()));
             install(view, scene.withUnits(roster));
             view.board().status(status);
@@ -69,10 +76,9 @@ final class VulkanDamageCheck {
 
     /** Only this unit changes color. Everything else, including the shadow map, must survive untouched. */
     private static void repaint(VulkanBoardSession view, VulkanBuffer readback, BoardScene scene,
-          BoardScene.Unit unit, int index, ByteBuffer intact) {
+          BoardScene.Unit unit, int index, ByteBuffer intact, UnitModelState.Camo camo) {
         var state = unit.model().state();
         var original = state.appearance();
-        var camo = new UnitModelState.Camo("", "", 0, 10, 0xff4b12, null, null);
         var paint = new UnitModelState.Appearance(original.inoperableEquipment(), original.searchlightOn(), camo,
               original.fighters(), original.bodyStage());
         var roster = new ArrayList<>(scene.units());
@@ -96,7 +102,8 @@ final class VulkanDamageCheck {
         if (changed < 64 || shadows != view.units().shadowPasses() || draws != view.units().modelDraws()) {
             throw new AssertionError("Expected one repaint without extra draws or shadows, got " + changed + " pixels");
         }
-        System.out.printf("Repainted %d Atlas pixels with shared geometry and no shadow pass%n", changed);
+        System.out.printf("Repainted %d pixels with shared geometry and no shadow pass (angle %d, scale %d)%n",
+              changed, camo.rotation(), camo.scale());
     }
 
     /** Capture real damage on an independent fixture entity, leaving the game used by later checks unchanged. */

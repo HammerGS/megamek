@@ -58,13 +58,21 @@ vec2 damageUV(vec2 uv) {
 vec3 unitOverlays(vec3 diffuse) {
 #ifdef modelSurfaceFlag
     if (u_paintPlateEnabled > 0.5) {
-        // Paint on a plate (GpuUnitCamouflage): the camouflage, shaded by the plate's light and dark against its mean
-        // (its last mip level), covers the plate only partly, so its steel shows through the paint.
+        // Opaque paint keeps the plate's shading relative to its mean. Only chipped areas show bare metal.
         const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
-        const float paintCover = 0.6;
         vec3 plate = texture(u_paintPlate, v_modelUV + modelShift).rgb;
         float tone = dot(plate, luma) / max(dot(textureLod(u_paintPlate, vec2(0.5), 16.0).rgb, luma), 1e-4);
-        diffuse = mix(plate, diffuse * tone, paintCover);
+        diffuse *= tone;
+#ifdef lightingFlag
+        if (u_modelSurface.w > .5) {
+            float exposed = texture(u_modelSurfaceMap, v_modelUV + modelShift).b * u_modelSurface.y;
+            // A filtered trace of a scratch should not lighten the entire panel at board scale.
+#ifdef colorFlag
+            plate *= v_color.rgb;
+#endif
+            diffuse = mix(diffuse, plate, smoothstep(.2, .84, exposed));
+        }
+#endif
     }
 #endif
     if (u_markerEnabled > 0.5) {
