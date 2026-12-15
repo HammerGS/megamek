@@ -21,6 +21,13 @@ public final class VulkanBoardSmoke {
     private VulkanBoardSmoke() { }
 
     public static void main(String[] args) throws IOException {
+        // A pipeline builder may change its own view of the baked stage without affecting later boards.
+        var first = shader("compact");
+        first.position(first.limit());
+        var next = shader("compact");
+        if (!next.isReadOnly() || next.position() != 0 || next.getInt(0) != 0x07230203) {
+            throw new AssertionError("SPIR-V bytes or cursor leaked between shader requests");
+        }
         try (var gpu = VulkanDevice.open(args.length > 0 ? args[0] : "");
               // Each fixture uses three descriptor sets, freed with the pass.
               var pass = new VulkanInstancePass(gpu.handle(), VK_NULL_HANDLE, 15,
