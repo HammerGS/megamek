@@ -50,6 +50,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               var clouds = new VulkanCloudField(gpu, cache.handle(), volumes, shader("cloud-field"), BoardClouds.SIZE);
               var horizons = new Horizons();
               var textures = new VulkanMaterials.TextureCache();
+              var iceTextures = new VulkanMaterials.TextureCache();
               var geometry = new VulkanGeometry.Cache();
               var precipitation = new VulkanPrecipitation(gpu, cache.handle(), target);
               var combat = new VulkanCombat();
@@ -60,7 +61,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             if (chain != null) { chain.vsync(GpuBoardWindow.DEFAULT_VSYNC); }
             var host = new Host(gpu, cache, commands, target, window, chain, input, camera, ui, background,
                   new Filters(smaa, fsr, cache.handle()), new VulkanWeather(volumes, clouds, precipitation), combat,
-                  damage, horizons, textures, geometry);
+                  damage, horizons, textures, iceTextures, geometry);
             var empty = host.empty();
             while (host.install(prepare.load(empty), wireframe, offsets, gameplay, frames)) {
                 ui.clear();
@@ -111,7 +112,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
     private record Host(VulkanDevice gpu, VulkanPipelineCache cache, VulkanCommands commands, VulkanTarget target,
           VulkanWindow window, VulkanSwapchain chain, VulkanInput input, BoardCamera camera, VulkanBoardUi ui,
           VulkanBackdrop background, Filters filters, VulkanWeather weather, VulkanCombat combat, VulkanDamage damage,
-          Horizons horizons, VulkanMaterials.TextureCache textures, VulkanGeometry.Cache geometry) {
+          Horizons horizons, VulkanMaterials.TextureCache textures, VulkanMaterials.TextureCache iceTextures,
+          VulkanGeometry.Cache geometry) {
         VulkanBoardSession empty() {
             return new VulkanBoardSession(gpu, commands, target, null, null, window, chain, input, ui, filters);
         }
@@ -123,6 +125,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                 textures.close();
                 geometry.close();
             }
+            if (revision == null || !revision.editing() || revision.ice() == null) { iceTextures.close(); }
             boolean refractive = revision != null && revision.water() != null && revision.water().hasField();
             var sceneTarget = filters.fsr().scene(target);
             boolean frozen = revision != null && revision.ice() != null
@@ -166,7 +169,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var waves = lava == null || lava.field() == null ? null
                         : new VulkanWaveField(gpu, cache.handle(), shader("lava-fft"), GpuOcean.SIZE, GpuOcean.lavaSpectrum());
                   var ice = revision.ice() == null ? null : new VulkanIcePass(gpu, cache.handle(), sceneTarget,
-                        revision, shadow, anisotropy, sky);
+                        revision, shadow, anisotropy, sky, revision.editing() ? iceTextures : null);
                   var magma = waves == null ? null : VulkanMeshPass.coverage(gpu, cache.handle(), target.renderPass(),
                         volcanic, vertex, shader("magma.frag"), waves.layout());
                   var mesh = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
@@ -203,6 +206,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         revision.editing() ? geometry : null)) {
                 if (revision.editing()) {
                     textures.commit();
+                    if (ice != null) { iceTextures.commit(); }
                     geometry.commit();
                 }
                 units.outlines = outlines;

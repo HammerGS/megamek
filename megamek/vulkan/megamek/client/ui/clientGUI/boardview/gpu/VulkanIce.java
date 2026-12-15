@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -57,7 +58,7 @@ final class VulkanIce {
             int mode = 0;
             // Masked draws are scatter. Their fourth lane belongs to the LOD selector.
             if (id >= 0 && jobs[draw * InstancePass.JOB_WORDS + 3] == 0) {
-                var tile = scene.tile(new Coords(id / scene.height(), id % scene.height()));
+                var tile = scene.tiles().get(id);
                 mode = coat(scene, tile, draw >= firstRoad);
             }
             if (mode != 0) {
@@ -94,7 +95,7 @@ final class VulkanIce {
         if (tile.liquid().present() && !road && BoardBridge.feature(tile) == null) {
             if (tile.frozen()) {
                 for (int d = 0; d < 6; d++) {
-                    var land = scene.tile(tile.coords().translated(d));
+                    var land = scene.neighbor(tile, d);
                     if (land != null && land.frozen() && !land.liquid().present()
                           && land.elevation() == tile.elevation()) { return 1; }
                 }
@@ -104,6 +105,9 @@ final class VulkanIce {
         return GpuIceShader.coat(scene, tile, road || tile.surface() == BoardScene.Surface.CONCRETE
               || BoardBridge.feature(tile) != null);
     }
+
+    // The back edge shares positions and normals with the caps but has a separate material chart.
+    private record Corner(Vector3 p, float u, float v) { }
 
     private static final class Sheet {
         private final FloatArray vertices = new FloatArray();
@@ -123,10 +127,14 @@ final class VulkanIce {
                 for (var f : surface.iceLeads) { triangle(f, 0, 0, false); }
                 for (var fall : surface.frozenFalls()) {
                     var normals = BoardSurface.vertexNormals(fall.faces());
+                    var corners = new HashMap<Corner, Integer>();
                     int offset = 0;
                     for (var f : fall.faces()) {
                         for (var point : List.of(f.a(), f.b(), f.c())) {
-                            vertex(point, normals.get(point), fall.uv()[offset++], fall.uv()[offset++], 1, 1, 6, 0);
+                            var corner = new Corner(point, fall.uv()[offset++], fall.uv()[offset++]);
+                            var index = corners.putIfAbsent(corner, vertices.size / 16);
+                            if (index != null) { order.add(index); }
+                            else { vertex(point, normals.get(point), corner.u, corner.v, 1, 1, 6, 0); }
                         }
                     }
                 }

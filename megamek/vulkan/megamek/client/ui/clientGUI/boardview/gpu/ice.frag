@@ -74,10 +74,11 @@ void main() {
     vec3 border = iceBorder(world.xy / u_iceMetre, world.z, u_iceMode > 3.5, u_iceMode > 4.5);
     radiance = iceFinish(vec3(0.0), wx, wy, border, true, u_iceMode == 1.0);
 #else
+    vec2 dx = dFdx(v_diffuseUV), dy = dFdy(v_diffuseUV);
+    if (u_iceMode > 5.5 && !gl_FrontFacing) discard;
     iceLight(visibleFace(wx, wy, towardEye(world)));
     if (u_iceMode > 5.5) {
-        radiance = iceCascade(wx, wy);
-        if (!gl_FrontFacing) discard;
+        radiance = iceCascade(wx, wy, dx, dy);
     } else {
         radiance = iceFinish(vec3(0.0), wx, wy, vec3(0.0), true, false);
     }

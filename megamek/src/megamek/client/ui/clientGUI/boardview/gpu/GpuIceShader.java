@@ -35,13 +35,12 @@ final class GpuIceShader extends FloatAttribute {
      */
     private static int fringe(BoardScene scene, BoardScene.Tile tile, boolean paved) {
         if (scene == null || tile.frozen() || tile.blackIce() || tile.liquid().present()) { return 0; }
-        int mode = 0;
         for (int direction = 0; direction < 6; direction++) {
-            var other = scene.tile(tile.coords().translated(direction));
+            var other = scene.neighbor(tile, direction);
             if (other == null || other.liquid().present() || other.elevation() != tile.elevation()) { continue; }
-            if (other.frozen() || paved && other.blackIce()) { mode = paved ? 5 : 4; }
+            if (other.frozen() || paved && other.blackIce()) { return paved ? 5 : 4; }
         }
-        return mode;
+        return 0;
     }
 
     /** Land ice on a surface that belongs to another tile, such as a frozen lake's bank below frozen land. */

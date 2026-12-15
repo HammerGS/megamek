@@ -23,14 +23,15 @@ final class VulkanIcePass implements AutoCloseable {
     private VulkanMeshPass sheets, coats;
 
     VulkanIcePass(VulkanDevice gpu, long cache, VulkanTarget target, VulkanScene.Revision revision, VulkanShadow shadow,
-          float anisotropy, VulkanMaterials.Sky sky) throws IOException {
+          float anisotropy, VulkanMaterials.Sky sky, VulkanMaterials.TextureCache textures) throws IOException {
         var plan = revision.ice();
         first = plan.firstSheet();
         end = revision.opaqueDraws();
         ranges = plan.coats();
         var maps = plan.maps();
+        if (textures != null) { textures.prepare(gpu, maps.color(), maps.data(), null, null, null); }
         materials = new VulkanMaterials(gpu, maps.size(), maps.levels(), 1, 3, 0, shadow,
-              0, 0, 0, null, null, null, false, plan.grid(), anisotropy, null, null, sky, null);
+              0, 0, 0, null, null, null, false, plan.grid(), anisotropy, null, null, sky, null, textures);
         try {
             var vertex = shader("ice.vert");
             long renderPass = target.renderPass();

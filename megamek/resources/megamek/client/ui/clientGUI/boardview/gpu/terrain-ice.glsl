@@ -169,25 +169,39 @@ void iceOptics(vec3 normal, vec3 geometric, float roughness, vec3 f0, out vec3 l
 // A cascade grows in vertical rivulets, unlike a lake's horizontal floes. Geometry supplies its rounded columns and
 // hanging icicles; these stationary fields add trapped bubbles, frosted ribs and polished blue ice between them.
 // Reuse the lake's maps and optical response, including the scene's actual sun, shadows and environment reflection.
-vec3 iceCascade(vec3 worldDx, vec3 worldDy) {
+vec3 iceCascade(vec3 worldDx, vec3 worldDy, vec2 dx, vec2 dy) {
     vec3 geometric = visibleFace(worldDx, worldDy, -viewDirection());
     vec3 face = normalize(v_normal);
     vec3 world = v_cloudPosition / u_iceMetre;
     // Authored once with the retained geometry: crest arc length and actual downward path length.
-    // Capture UV gradients before the detail branch; no derivative depends on a coverage discard.
-    vec2 uv = v_diffuseUV / u_iceCoverage, uvDx = dFdx(v_diffuseUV) / u_iceCoverage, uvDy = dFdy(v_diffuseUV) / u_iceCoverage;
+    vec2 uv = v_diffuseUV / u_iceCoverage, uvDx = dx / u_iceCoverage, uvDy = dy / u_iceCoverage;
     // Deliberately retain the broad, world-anchored frost field across the separate closed-surface charts.
     vec2 along = vec2(.79, .61);
     vec4 properties = textureGrad(ICE_MAPS, vec3(uv, ICE_SURFACE), uvDx, uvDy);
     vec3 veins = iceNoise(vec2(dot(world.xy, along), world.z * .09), .65, vec2(18.7, 6.3));
     // The fade follows the texel footprint, which a wider texture keeps at the same density.
     float detail = 1.0 - smoothstep(.008, .08, max(length(uvDx), length(uvDy)) * u_iceCoverage);
+    // Crest coordinates span 3.5 m per unit. Freeze broad columns with narrower channels along
+    // their sides. Sample both flanks so the brighter rib and its highlight describe one shape.
+    float pixelHeight = max(abs(worldDx.z), abs(worldDy.z)) / u_iceMetre;
+    float footprint = max(3.5 * max(abs(dx.x), abs(dy.x)), .06 * pixelHeight);
+    float ribs = 1.0 - smoothstep(.08, .34, footprint);
+    float grooves = 1.0 - smoothstep(.02, .11, footprint);
+    vec2 column = vec2(v_diffuseUV.x * 3.5 + .065 * (veins.g - .5), world.z * .060);
+    vec3 left = iceNoise(column - vec2(.085, 0.0), .235, vec2(9.3, 5.7));
+    vec3 right = iceNoise(column + vec2(.085, 0.0), .235, vec2(9.3, 5.7));
+    vec3 ridge = .5 * (left + right) - .5;
+    vec3 flute = iceNoise(column * vec2(1.0, 2.4) + .055 * ridge.yz, .077, vec2(17.5, 32.8)) - .5;
+    vec3 crust = iceNoise(vec2(column.x + .12 * ridge.g, world.z * .75), .116, vec2(4.1, 27.0)) - .5;
+    float spray = 1.0 - smoothstep(.04, .15, max(footprint, .75 * pixelHeight));
+    float relief = (ridge.r + .46 * ridge.b) * ribs + .44 * grooves * flute.r + .38 * spray * crust.g;
     float bubbles = properties.b * detail;
-    float rime = smoothstep(.27, .55, veins.x * .70 + properties.a * .30);
+    float coating = veins.x * .46 + properties.a * .22 + .20 + .60 * relief;
+    float rime = smoothstep(.27, .69, coating);
     // Snow settles on upward shelves; the vertical faces retain glazed ribs instead of lake-shaped snow patches.
     float frost = clamp(rime * .78 + bubbles * .3 + smoothstep(.25, .8, face.z) * .75, 0.0, 1.0);
     vec3 normal = face;
-    if (u_iceNormals * detail > .001) {
+    if (u_iceNormals * max(detail, ribs) > .001) {
         float determinant = uvDx.x * uvDy.y - uvDx.y * uvDy.x;
         if (abs(determinant) > 1e-10) {
             vec3 tangent = (worldDx * uvDy.y - worldDy * uvDx.y) / determinant;
@@ -198,18 +212,21 @@ vec3 iceCascade(vec3 worldDx, vec3 worldDy) {
                 vec3 perpendicular = cross(face, tangent);
                 bitangent = dot(perpendicular, bitangent) < 0.0 ? -perpendicular : perpendicular;
                 vec3 mapped = iceMappedNormal(uv, mat2(1.0), uvDx, uvDy);
-                normal = normalize(face + (tangent * mapped.x + bitangent * mapped.y)
-                      * detail * u_iceNormals * mix(.32, .65, frost));
+                vec2 slope = mapped.xy * detail * mix(.32, .65, frost);
+                slope.x += dot(left.rb - right.rb, vec2(1.3, .60)) * ribs + flute.g * .68 * grooves;
+                slope.y += flute.b * .18 * grooves + .29 * spray * crust.r;
+                normal = normalize(face + (tangent * slope.x + bitangent * slope.y) * u_iceNormals);
             }
         }
     }
-    float roughness = mix(.075 + .14 * properties.g, .62, frost);
+    float roughness = mix(.10 + .14 * properties.g, .58, frost);
     roughness = mix(roughness, max(roughness, .24), 1.0 - detail);
     vec3 lit, reflection, sheen;
     float fresnel;
     iceOptics(normal, geometric, roughness, vec3(.018), lit, reflection, sheen, fresnel);
-    vec3 blue = mix(vec3(.20, .43, .53), vec3(.43, .65, .70), veins.y);
-    vec3 scattering = materialReflectance(mix(blue, ICE_SNOW, frost));
+    vec3 blue = mix(vec3(.12, .36, .46), vec3(.46, .69, .76), veins.y + .42 * ridge.r * ribs);
+    float occlusion = .86 + .14 * smoothstep(-.33, .15, relief);
+    vec3 scattering = materialReflectance(mix(blue, ICE_SNOW, frost)) * occlusion;
     float bodyAlpha = mix(.82, .99, frost);
     float alpha = fresnel + (1.0 - fresnel) * bodyAlpha;
     fragColor.a = alpha;
@@ -416,7 +433,7 @@ void main() {
     surfaceVariance = iceVariance;
 #ifdef ICE_MODE
     if (u_iceMode > 5.5) {
-        fragColor.rgb = iceCascade(worldDx, worldDy);
+        fragColor.rgb = iceCascade(worldDx, worldDy, dFdx(v_diffuseUV), dFdy(v_diffuseUV));
         return;
     }
 #endif
