@@ -217,7 +217,26 @@ vec4 materialVector(int at) {
     return intBitsToFloat(ivec4(u_surfaceData[at], u_surfaceData[at + 1], u_surfaceData[at + 2], u_surfaceData[at + 3]));
 }
 
-// VulkanTextures.emission stores per-material lighting independently of the shared albedo layer.
+#if defined(THIN_LIGHTING) && !defined(IMPOSTOR_PASS)
+layout(location=12) flat in float structurePaint;
+
+// The paint mask belongs to the albedo, not the silhouette. Preserve the material factor on bare areas.
+vec4 modelPaint(int at, vec4 albedo) {
+    vec4 info = materialVector(at + 12);
+    int flags = int(info.w);
+    vec4 color = tint;
+    if ((flags & 2) != 0 && structurePaint < -1.0) {
+        color.rgb *= toLinear(unpackUnorm4x8(uint(16777216.0 + structurePaint)).bgr);
+    }
+    if ((flags & 1) != 0) {
+        color.rgb = mix(info.rgb, color.rgb, albedo.a);
+        albedo.a = 1.0;
+    }
+    return albedo * color;
+}
+#endif
+
+// VulkanTextures.modelSurface keeps per-material lighting independent of the shared albedo layer.
 vec3 materialEmission(int at, vec2 uv, float lod, float facing, inout vec3 diffuse, out vec2 finish) {
     vec4 properties = materialVector(at + 8);
     finish = properties.xy;
@@ -1057,7 +1076,12 @@ void main() {
         }
 #endif
         if (!earlyCutout) {
-            base = textureLod(u_albedo, uv, lod) * (coat || tunnel ? vec4(1.0) : tint);
+            base = textureLod(u_albedo, uv, lod);
+#if defined(VK_BOARD) && defined(THIN_LIGHTING) && !defined(IMPOSTOR_PASS)
+        if (surface.x >= 16777216.0) { base = modelPaint(int(surface.x - 16777216.0), base); }
+        else
+#endif
+        if (!coat && !tunnel) { base *= tint; }
         }
 #ifdef ROAD_PASS
         int factors = int(surface.x);
@@ -1072,7 +1096,7 @@ void main() {
 #endif
 #endif
 #if defined(VK_BOARD) && (defined(THIN_LIGHTING) || defined(ROAD_PASS))
-        // Ordinary coats use at most 24 bits for their finish. Lights reference three aligned vectors.
+        // Ordinary coats use at most 24 bits for their finish. Paint and lights reference four aligned vectors.
         if (surface.x >= 16777216.0) {
             emission = materialEmission(int(surface.x - 16777216.0), uv.xy, lod, dot(face, V), base.rgb, finish);
         }

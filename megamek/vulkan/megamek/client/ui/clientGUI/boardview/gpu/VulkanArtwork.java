@@ -21,13 +21,16 @@ final class VulkanArtwork {
             width = Math.max(width, image.width());
             height = Math.max(height, image.height());
         }
+        // Count backward from the last layer. One is destroyed armor, then the ordinary damage stages.
+        var stages = UnitDamageDisplay.Stage.values();
+        int layers = images.size() + (surfaces == null ? 0 : 1 + stages.length);
         int levels = GpuTextureCompression.levelCount(width, height);
         int[] offsets = new int[levels];
         int size = 0;
         for (int level = 0; level < levels; level++) {
             offsets[level] = size;
             long pixels = (long) Math.max(1, width >> level) * Math.max(1, height >> level);
-            size = Math.toIntExact(size + pixels * images.size() * 4);
+            size = Math.toIntExact(size + pixels * layers * 4);
         }
         var packed = ByteBuffer.allocateDirect(size);
         var layer = new Pixmap(width, height, Pixmap.Format.RGBA8888);
@@ -35,15 +38,17 @@ final class VulkanArtwork {
             layer.setColor(0);
             layer.setBlending(Pixmap.Blending.None);
             var rgba = layer.getPixels().duplicate().order(ByteOrder.BIG_ENDIAN).asIntBuffer();
-            for (int i = 0; i < images.size(); i++) {
-                var image = images.get(i);
-                boolean whole = image.width() == width && image.height() == height;
+            for (int i = 0; i < layers; i++) {
+                var image = i < images.size() ? images.get(i) : null;
+                boolean whole = image != null && image.width() == width && image.height() == height;
                 if (i < tokens && !whole) { layer.fill(); }
                 if (i >= tokens && !whole) {
                     // Mirrored paint fills a whole layer so its edges and mipmaps have no transparent border.
-                    var source = GpuTextures.pixmap(image, 0);
+                    int stage = layers - i - 2;
+                    var source = image != null ? GpuTextures.pixmap(image, 0)
+                          : GpuColorTexture.decode(UnitDamageDisplay.artwork(stage < 0 ? null : stages[stage]));
                     try {
-                        layer.drawPixmap(source, 0, 0, image.width(), image.height(), 0, 0, width, height);
+                        layer.drawPixmap(source, 0, 0, source.getWidth(), source.getHeight(), 0, 0, width, height);
                     } finally { source.dispose(); }
                 } else if (image.width() == width) {
                     image.writeRgba(rgba.clear(), 0, width * image.height());
@@ -60,6 +65,6 @@ final class VulkanArtwork {
                 }
             }
         } finally { layer.dispose(); }
-        return new VulkanMaterials.Artwork(width, height, levels, images.size(), packed, surfaces);
+        return new VulkanMaterials.Artwork(width, height, levels, layers, packed, surfaces);
     }
 }

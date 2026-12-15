@@ -288,6 +288,7 @@ final class VulkanProps {
             if (model == previous) { continue; }
             previous = model;
             RigidGlb.recolour(model, asset.colours());
+            recolourEmission((RigidGlb.Data) model, asset.colours());
             if (!asset.label().isEmpty()) { RigidGlb.label(model, asset.label()); }
             if (asset.parts() != 0) {
                 for (int i = model.nodes.size - 1; i >= 0; i--) {
@@ -298,6 +299,31 @@ final class VulkanProps {
             }
         }
         return levels;
+    }
+
+    /** The generators' glowing surfaces each occupy one slot. Apply model.vert's slot ratio in linear light. */
+    private static void recolourEmission(RigidGlb.Data model, BoardDecoration.Colours colours) {
+        if (colours.slots().isEmpty() || model.slots.length == 0 || model.ownGlows.isEmpty()) { return; }
+        var slots = new HashMap<String, Integer>();
+        for (var node : model.nodes) {
+            GeneratedMesh.visit(model, node, new Matrix4(), (id, vertices, indices, frame, normals, mirror) -> {
+                if (!model.ownGlows.containsKey(id)) { return; }
+                for (short index : indices) {
+                    int slot = model.slots[Short.toUnsignedInt(index)] - 1;
+                    slots.merge(id, slot, (a, b) -> a.equals(b) ? a : -1);
+                }
+            });
+        }
+        for (var material : model.materials) {
+            int slot = slots.getOrDefault(material.id, -1);
+            if (slot < 0 || slot >= model.colourSlots.size() || material.emissive == null) { continue; }
+            String value = colours.slot(slot);
+            if (value == null) { continue; }
+            var from = GpuColor.linear(Color.valueOf(model.colourSlots.get(slot).colour()));
+            var to = GpuColor.linear(Color.valueOf(value));
+            material.emissive.mul(to.r / Math.max(from.r, 1e-4f), to.g / Math.max(from.g, 1e-4f),
+                  to.b / Math.max(from.b, 1e-4f), 1);
+        }
     }
 
     private static float support(List<VulkanBuildingPick> parts, String receiver, float x, float y) {
@@ -430,7 +456,9 @@ final class VulkanProps {
                       || feature.kind() == BoardScene.FeatureKind.SCATTER) && feature.decoration() == null) { continue; }
                 if (GpuAuthoredBuilding.supports(feature)) {
                     var layout = GpuAuthoredBuilding.layout(scene, tile, feature);
+                    sink.beginStructure(feature);
                     authored(scene, prepared.authored().get(layout));
+                    sink.endStructure(owner);
                     continue;
                 }
                 if (feature.decoration() != null || feature.authoredPlacement()) {
@@ -552,7 +580,6 @@ final class VulkanProps {
             if (slabs != null) { floors = sink.unique(at, slabs, world, VulkanLod.FLOORS); }
         }
         sink.authored(layout, world, shell, layout.height() == 0 ? null : slice.roof(), floors);
-        sink.endStructure(at);
     }
 
     /** Use the same slab faces and cut edges as the interior model. Only its floors are visible. */

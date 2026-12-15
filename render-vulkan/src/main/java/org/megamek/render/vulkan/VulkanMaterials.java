@@ -50,7 +50,9 @@ public final class VulkanMaterials implements AutoCloseable {
     private static final int WAVE_OFFSET = SURFACE_OFFSET + 8;
     private static final int OCCLUSION_OFFSET = WAVE_OFFSET + 4;
     private static final int REFLECTION_OFFSET = OCCLUSION_OFFSET + 8;
-    private static final int COVER_OFFSET = REFLECTION_OFFSET + 20;
+    public static final int MAX_SEARCHLIGHTS = 64;
+    private static final int SEARCHLIGHT_OFFSET = REFLECTION_OFFSET + 20;
+    private static final int COVER_OFFSET = SEARCHLIGHT_OFFSET + MAX_SEARCHLIGHTS * 12;
     private static final float[] UNOBSTRUCTED = new float[8];
     private final VulkanDevice gpu;
     private final VulkanShadow shadow;
@@ -105,7 +107,7 @@ public final class VulkanMaterials implements AutoCloseable {
     public record Artwork(int width, int height, int levels, int layers, ByteBuffer pixels, UnitSurfaces surfaces) {
         private Plane plane(int slot) {
             if (slot == ARTWORK) { return new Plane(width, height, levels, layers, VK_FORMAT_R8G8B8A8_SRGB); }
-            if (surfaces == null) { return null; }
+            if (surfaces == null || surfaces.maps == null) { return null; }
             var maps = surfaces.maps;
             if (slot == UNIT_METAL) {
                 return surfaces.metalLayers == 0 ? null : new Plane(maps.width, maps.height, maps.levels,
@@ -537,6 +539,12 @@ public final class VulkanMaterials implements AutoCloseable {
         if (target.hasRemaining()) { target.put(camera, 20, 12).put(cover, 12, 12); }
     }
 
+    /** Three vectors per active lamp in the same retired frame slot as the other board lighting. */
+    public void searchlights(float[] data, int size) {
+        current.board.mapped().asFloatBuffer().put(REFLECTION_OFFSET + 1, size / 12)
+              .position(SEARCHLIGHT_OFFSET).put(data, 0, size);
+    }
+
     /** Set up the retired frame's screen-space visibility after lighting and before opaque draws. */
     public void occlusion(VulkanOcclusion pass, float[] projection) {
         var image = pass == null ? null : pass.result();
@@ -798,6 +806,7 @@ public final class VulkanMaterials implements AutoCloseable {
         target.put(0).put(-1); // Reflection reach and transport blend when the board has no running liquid.
         target.put(0).put(0); // No displacement or shoreline motion on dry boards.
         target.position(OCCLUSION_OFFSET).put(UNOBSTRUCTED).put(0).position(REFLECTION_OFFSET + 4).put(CLEAR_SKY);
+        target.put(REFLECTION_OFFSET + 1, 0).position(COVER_OFFSET);
         if (cover != null) { target.put(cover.parameters); }
         if (target.hasRemaining()) { throw new IllegalArgumentException("Incomplete material parameters"); }
     }
@@ -821,7 +830,8 @@ public final class VulkanMaterials implements AutoCloseable {
               || (masks == null) != (planes[MASK] == null)
               || (atlas == null) != (planes[ATLAS] == null)
               || (artwork == null) != (planes[ARTWORK] == null)
-              || (artwork == null || artwork.surfaces == null) != (planes[UNIT_COLOR] == null)) {
+              || (artwork == null || artwork.surfaces == null || artwork.surfaces.maps == null)
+              != (planes[UNIT_COLOR] == null)) {
             throw new IllegalArgumentException("Material data does not match the allocated planes");
         }
         uploadPlanes(uploads, 0, planes.length, i -> switch (i) {

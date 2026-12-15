@@ -87,6 +87,7 @@ final class VulkanUnits implements AutoCloseable {
     private UnitDisplayMode mode;
     private GpuUnitModels library;
     private VulkanUnitParts models;
+    final VulkanSearchlights searchlights = new VulkanSearchlights();
     private int modelsDrawn;
     private long poseView = -1;
     private final VulkanScene.Picking ground;
@@ -445,6 +446,7 @@ final class VulkanUnits implements AutoCloseable {
         if (nearRefit) { previousNear.setBounds(0, 0, 0, 0); }
         if (batch == null) {
             // A deployment zone or moving cloth can be visible before the first unit is placed.
+            searchlights.clear();
             tactical = camera.tactical();
             boolean changed = flags != null && (flags.update(cmd, List.of(), thermal || tactical) || previous.isEmpty());
             if (changed || trees.wide.changed || redraw) {
@@ -466,6 +468,7 @@ final class VulkanUnits implements AutoCloseable {
         poseView = camera.revision();
         if (rebuild) {
             projection = null;
+            searchlights.clear();
             modelsDrawn = 0;
             growth = factor;
             tactical = camera.tactical();
@@ -669,6 +672,7 @@ final class VulkanUnits implements AutoCloseable {
         if (!eid && !tactical) {
             var bounds = UnitBounds.world(instance);
             casters.ext(bounds);
+            if (assembly != null) { searchlights.add(ground, unit.model(), instance, bounds); }
             // Keep physical poses separate from the camera-dependent sensor and marker layout.
             if (physical != null && !unit.sensorContact()) { physical.add(bounds); }
             if (wake != null && !unit.sensorContact()) { wake.pose(unit, id, instance, bounds); }

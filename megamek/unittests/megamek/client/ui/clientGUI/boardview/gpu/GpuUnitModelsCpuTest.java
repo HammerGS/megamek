@@ -77,8 +77,9 @@ class GpuUnitModelsCpuTest {
                 var paint = level.getMaterial("paint");
                 assertNotNull(paint);
                 var finish = paint.get(GpuModelMaterial.class, GpuModelMaterial.TYPE);
-                assertTrue(finish.roughness > 0 && finish.roughness < 1);
-                assertTrue(finish.metallic < 1);
+                assertEquals("units/armour-primer", finish.board);
+                assertEquals(1f, finish.roughness);
+                assertEquals(1f, finish.metallic);
             }
             checkMarauder(models, "3039u/Marauder MAD-3R.mtf", "wrist", "wrist");
             checkMarauder(models, "Gothic/Marauder MAD-3H.mtf", "hand", "wrist");

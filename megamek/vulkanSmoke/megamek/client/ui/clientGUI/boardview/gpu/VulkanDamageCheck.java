@@ -42,6 +42,7 @@ final class VulkanDamageCheck {
         int sample;
         try {
             tree(view, readback, scene, index, arm, intact, path.resolve(name + "-units-models-tree.png"));
+            searchlight(view, readback, scene, unit, index, intact);
             var pattern = unit.model().state().appearance().camo();
             if (pattern == null || pattern.image() == null) { throw new AssertionError("Missing player camouflage"); }
             // Rotating or scaling a single resident image cannot change its mean. Both must change the surface.
@@ -50,6 +51,10 @@ final class VulkanDamageCheck {
             repaint(view, readback, scene, unit, index, intact, new UnitModelState.Camo(pattern.category(),
                   pattern.filename(), pattern.rotation(), pattern.scale() * 2, pattern.rgb(), pattern.image(), null));
             repaint(view, readback, scene, unit, index, intact, new UnitModelState.Camo("", "", 0, 10, 0xff4b12, null, null));
+            for (var stage : UnitDamageDisplay.Stage.values()) {
+                var surface = dress(unit, UnitDamageDisplay.body(stage), unit.model().state());
+                checkSurface(view, readback, scene, surface, index, intact);
+            }
             roster.set(index, dress(unit, damage, unit.model().state()));
             install(view, scene.withUnits(roster));
             view.board().status(status);
@@ -111,6 +116,29 @@ final class VulkanDamageCheck {
               unit.footprint(), unit.attachment(), unit.heat());
     }
 
+    /** A glowing lens alone cannot change a terrain pixel. Switching off must clear the whole beam. */
+    private static void searchlight(VulkanBoardSession view, VulkanBuffer readback, BoardScene scene,
+          BoardScene.Unit unit, int index, ByteBuffer intact) {
+        var state = unit.model().state();
+        var original = state.appearance();
+        var on = new UnitModelState.Appearance(original.inoperableEquipment(), true, original.camo(),
+              original.fighters(), original.bodyStage());
+        var roster = new ArrayList<>(scene.units());
+        roster.set(index, dress(unit, unit.model().damage(), new UnitModelState(state.structure(), on, state.pose())));
+        install(view, scene.withUnits(roster));
+        var image = render(view.board(), view.target(), view.commands(), readback, 0);
+        int count = view.target().width() * view.target().height(), lit = 0;
+        for (int p = 0; p < count; p++) {
+            int id = image.getInt(4 * (count + p));
+            if (id > 0 && id <= scene.tiles().size() && image.getInt(4 * p) != intact.getInt(4 * p)) { lit++; }
+        }
+        if (lit < 64) { throw new AssertionError("Searchlight reached only " + lit + " terrain pixels"); }
+        install(view, scene);
+        if (intact.mismatch(render(view.board(), view.target(), view.commands(), readback, 0)) >= 0) {
+            throw new AssertionError("Switching off the searchlight left the board changed");
+        }
+    }
+
     /** Only this unit changes color. Everything else, including the shadow map, must survive untouched. */
     private static void repaint(VulkanBoardSession view, VulkanBuffer readback, BoardScene scene,
           BoardScene.Unit unit, int index, ByteBuffer intact, UnitModelState.Camo camo) {
@@ -118,8 +146,14 @@ final class VulkanDamageCheck {
         var original = state.appearance();
         var paint = new UnitModelState.Appearance(original.inoperableEquipment(), original.searchlightOn(), camo,
               original.fighters(), original.bodyStage());
+        var surface = dress(unit, unit.model().damage(), new UnitModelState(state.structure(), paint, state.pose()));
+        checkSurface(view, readback, scene, surface, index, intact);
+    }
+
+    private static void checkSurface(VulkanBoardSession view, VulkanBuffer readback, BoardScene scene,
+          BoardScene.Unit surface, int index, ByteBuffer intact) {
         var roster = new ArrayList<>(scene.units());
-        roster.set(index, dress(unit, unit.model().damage(), new UnitModelState(state.structure(), paint, state.pose())));
+        roster.set(index, surface);
         int shadows = view.units().shadowPasses(), draws = view.units().modelDraws();
         install(view, scene.withUnits(roster));
         var image = render(view.board(), view.target(), view.commands(), readback, 0);
@@ -139,8 +173,7 @@ final class VulkanDamageCheck {
         if (changed < 64 || shadows != view.units().shadowPasses() || draws != view.units().modelDraws()) {
             throw new AssertionError("Expected one repaint without extra draws or shadows, got " + changed + " pixels");
         }
-        System.out.printf("Repainted %d pixels with shared geometry and no shadow pass (angle %d, scale %d)%n",
-              changed, camo.rotation(), camo.scale());
+        System.out.printf("Repainted %d pixels with shared geometry and no shadow pass%n", changed);
     }
 
     /** Capture real damage on an independent fixture entity, leaving the game used by later checks unchanged. */

@@ -236,14 +236,13 @@ final class GpuUnitModels implements Disposable {
             var data = RigidGlb.loadLods(new FileHandle(mesh.toFile()), root);
             List<ModelData> levels = new java.util.ArrayList<>();
             List<Integer> counts = new java.util.ArrayList<>();
-            Map<String, float[]> finishes = cpuOnly ? new HashMap<>() : Map.of();
             for (int level = 0; level < 3; level++) {
                 var geometry = data.get(Math.min(level, data.size() - 1));
                 int previous = data.indexOf(geometry);
                 levels.add(geometry);
                 counts.add(previous < level ? counts.get(previous) : value.validate(geometry, level));
                 if (cpuOnly && previous == level && geometry instanceof RigidGlb.Data rigid && !rigid.images.isEmpty()) {
-                    cpuMaterials(rigid, finishes);
+                    cpuMaterials(rigid);
                 }
             }
             return new Decoded(value, List.copyOf(levels), List.copyOf(counts));
@@ -252,11 +251,8 @@ final class GpuUnitModels implements Disposable {
         }
     }
 
-    /**
-     * The CPU library keeps the names of fixed board surfaces so the unit pass can bind their maps.
-     * Paint takes the livery and the plate's mean finish across all levels.
-     */
-    private static void cpuMaterials(RigidGlb.Data data, Map<String, float[]> finishes) {
+    /** Keep each board surface name so Vulkan can resolve its maps without creating GL textures. */
+    private static void cpuMaterials(RigidGlb.Data data) {
         for (var material : data.materials) {
             var surface = data.surfaces.get(material.id);
             if (material.textures == null && surface.map() == null) {
@@ -266,10 +262,6 @@ final class GpuUnitModels implements Disposable {
                 throw new IllegalArgumentException("Unsupported CPU unit texture on " + material.id);
             }
             material.textures = null;
-            if ("paint".equals(material.id) && surface.map() != null) {
-                float[] mean = finishes.computeIfAbsent(surface.board(), GpuMaterialMaps::meanFinish);
-                data.surfaces.put(material.id, new RigidGlb.Surface(mean[0], mean[1], null));
-            }
         }
     }
 

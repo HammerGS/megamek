@@ -92,20 +92,28 @@ final class VulkanTextures {
 
     // Model roughness occupies [0,1], road finish uses two packed UNORM12 values. Above both
     // ranges, a four-word aligned offset remains exact in the same float. See mesh.frag.
-    float emission(VulkanModel.Material material) {
-        var light = material.light();
-        var tint = light.tint();
-        var glow = light.glow();
-        var data = storage(12);
+    float modelSurface(VulkanModel.Material material) {
+        var data = storage(16);
         int at = data.size;
-        float mode = switch (light.mode()) {
-            case NIGHT -> 1;
-            case BLINK -> 2;
-            default -> 0;
-        };
-        data.add(tint[0], tint[1], tint[2], light.map() == null ? -1 : layer(material.emission()));
-        data.add(glow[0], glow[1], glow[2], mode);
-        data.add(material.roughness(), material.metallic(), tint.length > 3 ? tint[3] : 0, tint.length > 4 ? tint[4] : 0);
+        var light = material.light();
+        if (light == null) {
+            data.add(0, 0, 0, -1);
+            data.add(0, 0, 0, 0);
+            data.add(material.roughness(), material.metallic(), 0, 0);
+        } else {
+            var tint = light.tint();
+            var glow = light.glow();
+            float mode = switch (light.mode()) {
+                case NIGHT -> 1;
+                case BLINK -> 2;
+                default -> 0;
+            };
+            data.add(tint[0], tint[1], tint[2], light.map() == null ? -1 : layer(material.emission()));
+            data.add(glow[0], glow[1], glow[2], mode);
+            data.add(material.roughness(), material.metallic(), tint.length > 3 ? tint[3] : 0, tint.length > 4 ? tint[4] : 0);
+        }
+        var base = material.baseColor();
+        data.add(base[0], base[1], base[2], (material.paintMask() ? 1 : 0) + (material.buildingPaint() ? 2 : 0));
         return (1 << 24) + at;
     }
 
@@ -129,21 +137,17 @@ final class VulkanTextures {
     }
 
     /** Keep the board's height, finish and metal channels. Each fixed material indexes two vec4s in unit.frag. */
-    VulkanMaterials.UnitSurfaces unitSurfaces(List<VulkanModel.Material> materials) {
-        var parameters = new float[8 * materials.size()];
-        int at = 0;
+    VulkanMaterials.UnitSurfaces unitSurfaces(List<VulkanModel.Material> materials, FloatArray parameters) {
         for (var material : materials) {
             int layer = layer(material);
-            parameters[at] = layer;
-            parameters[at + 1] = material.roughness();
-            parameters[at + 2] = material.metallic();
             // As in mesh.frag, 0 and 1 are uniform. Higher selectors index compact R8 layers.
-            parameters[at + 3] = (coordinate(material) - layer) * CHANNEL_SCALE;
-            if (relief != null) { System.arraycopy(relief, 4 * layer, parameters, at + 4, 4); }
-            at += 8;
+            float selector = (coordinate(material) - layer) * CHANNEL_SCALE;
+            parameters.add(layer, material.roughness(), material.metallic(), selector);
+            if (relief.length > 0) { parameters.addAll(relief, 4 * layer, 4); }
+            else { parameters.add(0, 0, 0, 0); }
         }
         var maps = new VulkanMaterials.Atlas(size(), size(), levels(), layers(), albedo(), finish());
-        return new VulkanMaterials.UnitSurfaces(maps, metalLayers(), metal(), parameters);
+        return new VulkanMaterials.UnitSurfaces(maps, metalLayers(), metal(), parameters.shrink());
     }
 
     static int offset(int level, int layers, int channels) {

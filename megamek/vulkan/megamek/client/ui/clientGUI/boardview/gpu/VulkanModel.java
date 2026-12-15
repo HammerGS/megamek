@@ -67,12 +67,12 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
     record Material(String id, float[] baseColor, float roughness, float metallic, float alphaCutoff,
           RigidGlb.Image albedo, RigidGlb.Image normal, RigidGlb.Image finish, RigidGlb.Image occlusion,
           float boardUV, boolean blended, boolean paintMask, RigidGlb.Relief relief, RigidGlb.Image height,
-          Light light) {
+          Light light, boolean buildingPaint) {
         Material(String id, float[] baseColor, float roughness, float metallic, float alphaCutoff,
               RigidGlb.Image albedo, RigidGlb.Image normal, RigidGlb.Image finish, RigidGlb.Image occlusion,
               float boardUV, boolean blended, boolean paintMask) {
             this(id, baseColor, roughness, metallic, alphaCutoff, albedo, normal, finish, occlusion, boardUV,
-                  blended, paintMask, null, null, null);
+                  blended, paintMask, null, null, null, false);
         }
 
         static Material read(RigidGlb.Data source, ModelMaterial model) {
@@ -95,7 +95,8 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                   source.alphaTests.getOrDefault(id, 0f), image(source, model, ModelTexture.USAGE_DIFFUSE),
                   image(source, model, ModelTexture.USAGE_NORMAL), source.images.get(surface.map()),
                   image(source, model, ModelTexture.USAGE_AMBIENT), source.boardUVs.getOrDefault(id, 0f),
-                  blended, paint, relief, height, Light.read(source, model, surface));
+                  blended, paint, relief, height, Light.read(source, model, surface),
+                  source.buildingPaint.contains(id) && !AuthoredBoardClip.CAP.equals(id));
         }
 
         boolean fungal() { return "fungus".equals(id) || "mycelium".equals(id); }
@@ -344,9 +345,10 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
             if ("tunnel-floor".equals(material.id()) || "tunnel-lining".equals(material.id())) { response = 2; }
             float roughness = response < 0 ? 1 : material.roughness();
             if (projected) { roughness = -1 - roughness; }
-            if (material.light() != null) {
-                if (material.fungal()) { response = 3 + textures.layer(material.emission()); }
-                else if (!projected) { roughness = textures.emission(material); }
+            if (material.light() != null && material.fungal()) {
+                response = 3 + textures.layer(material.emission());
+            } else if (!projected && (material.light() != null || material.paintMask() || material.buildingPaint())) {
+                roughness = textures.modelSurface(material);
             }
             for (int index = range.first(); index < range.end(); index++) {
                 int at = offset + index * 16;

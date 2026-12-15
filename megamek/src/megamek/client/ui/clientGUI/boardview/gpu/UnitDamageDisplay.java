@@ -149,13 +149,27 @@ final class UnitDamageDisplay implements Disposable {
         return new BoardScene.LocationDamage(actual.removed(), actual.wrecked(), stages);
     }
 
+    record Transform(float cos, float sin, float offsetU, float offsetV) { }
+
+    static Transform transform(int seed) {
+        float angle = (seed & 0xFFFF) * (MathUtils.PI2 / 65536);
+        float scale = .8f + ((seed >>> 16) & 255) * (.4f / 255);
+        return new Transform(MathUtils.cos(angle) * scale, MathUtils.sin(angle) * scale,
+              ((seed >>> 8) & 0xFFF) / 64f, (seed >>> 20) / 64f);
+    }
+
+    static FileHandle artwork(Stage stage) {
+        String name = stage == null ? "destroyed-armor" : stage.file;
+        return new FileHandle(new File(Configuration.dataDir(), "models/units/textures/" + name + ".png"));
+    }
+
     /** Alpha is a paint mask, never mesh transparency. Instances borrow these view-owned textures. */
     static final class Overlay extends Attribute {
         static final long TYPE = GpuAttributeTypes.UNIT_DAMAGE_OVERLAY;
         final Texture texture;
         final int seed;
         final float opacity;
-        final float cos, sin, offsetU, offsetV;
+        final Transform transform;
 
         Overlay(Texture texture) { this(texture, 0); }
 
@@ -168,12 +182,7 @@ final class UnitDamageDisplay implements Disposable {
             this.texture = texture;
             this.seed = seed;
             this.opacity = opacity;
-            float angle = (seed & 0xFFFF) * (MathUtils.PI2 / 65536);
-            float scale = .8f + ((seed >>> 16) & 255) * (.4f / 255);
-            cos = MathUtils.cos(angle) * scale;
-            sin = MathUtils.sin(angle) * scale;
-            offsetU = ((seed >>> 8) & 0xFFF) / 64f;
-            offsetV = (seed >>> 20) / 64f;
+            transform = transform(seed);
         }
 
         @Override public Attribute copy() { return new Overlay(texture, seed, opacity); }
@@ -221,7 +230,7 @@ final class UnitDamageDisplay implements Disposable {
     }
 
     /** Stable across instance rebuilds, damage stages, camera changes and animation; distinct for each named part. */
-    private static int seed(int unitId, String node) {
+    static int seed(int unitId, String node) {
         int seed = 31 * unitId + node.hashCode();
         seed = (seed ^ (seed >>> 16)) * 0x7FEB352D;
         seed = (seed ^ (seed >>> 15)) * 0x846CA68B;
@@ -231,8 +240,7 @@ final class UnitDamageDisplay implements Disposable {
     Texture overlay(Stage stage) {
         if (attemptedOverlays.add(stage)) {
             try {
-                Texture loaded = GpuColorTexture.create(new FileHandle(new File(Configuration.dataDir(),
-                      "models/units/textures/" + stage.file + ".png")), true);
+                Texture loaded = GpuColorTexture.create(artwork(stage), true);
                 loaded.setWrap(Texture.TextureWrap.MirroredRepeat, Texture.TextureWrap.MirroredRepeat);
                 loaded.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
                 overlays.put(stage, loaded);
@@ -286,8 +294,7 @@ final class UnitDamageDisplay implements Disposable {
                 if (!attempted) {
                     attempted = true;
                     try {
-                        texture = GpuColorTexture.create(new FileHandle(new File(Configuration.dataDir(),
-                              "models/units/textures/destroyed-armor.png")), true);
+                        texture = GpuColorTexture.create(artwork(null), true);
                         texture.setWrap(Texture.TextureWrap.MirroredRepeat, Texture.TextureWrap.MirroredRepeat);
                         texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
                     } catch (RuntimeException error) {

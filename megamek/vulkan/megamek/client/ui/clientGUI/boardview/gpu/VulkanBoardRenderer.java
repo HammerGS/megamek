@@ -666,6 +666,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         materials.lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection,
               coverParameters, phase, grassPixels, tacticalShadow ? BoardAtmosphere.TACTICAL.daylight() : sourceLight.daylight(),
               normalMaps, parallax, specularAA, softShadows);
+        units.searchlights.write(materials);
         if (!eid && !tacticalShadow && atmosphere.gravity() > 0) {
             units.stir(cmd, surfaceBreeze, liquidSeconds);
         }
@@ -685,6 +686,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             ice.materials.clearOverlay();
             ice.materials.lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection,
                   null, 0, 0, 1, normalMaps, false, specularAA, softShadows);
+            units.searchlights.write(ice.materials);
         }
         if (magma != null && !eid) {
             waves.update(cmd, liquidSeconds * GpuOcean.LAVA_SPEED % GpuOcean.LOOP_SECONDS,

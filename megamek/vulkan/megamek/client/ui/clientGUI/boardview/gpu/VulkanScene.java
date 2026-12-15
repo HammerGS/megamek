@@ -205,6 +205,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final List<VulkanBuildingPick> placedPlants = new ArrayList<>();
     private final Map<VulkanModel, VulkanBuildingPick.Faces> pickMeshes = new IdentityHashMap<>();
     private String receiver;
+    private int buildingPaint = 0xffffff;
     private final VulkanEditorObjects.Builder editor;
     private final Map<Coords, BoundingBox> roofs = new HashMap<>();
     private final BoundingBox structure = new BoundingBox().inf();
@@ -1216,7 +1217,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private void prop(FloatArray output, Coords at, Matrix4 transform, VulkanModel model, int mask) {
         place(output, at, transform);
         int first = output.size - InstancePass.INSTANCE_FLOATS;
-        output.items[first + 12] = -1; // Negative x marks structures for surface damage.
+        // Negative x marks structures for surface damage. White retains the original -1.
+        output.items[first + 12] = buildingPaint - (1 << 24);
         output.items[first + 15] = groups.size();
         float[] sphere = model.bounds();
         center.set(sphere[0], sphere[1], sphere[2]).mul(transform);
@@ -1311,11 +1313,16 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     @Override
-    public void beginStructure(BoardScene.Feature feature) { receiver = BoardFeatures.receiver(feature); }
+    public void beginStructure(BoardScene.Feature feature) {
+        receiver = BoardFeatures.receiver(feature);
+        var packed = RigidGlb.packed(feature.colours());
+        buildingPaint = packed == null || packed[0] < 0 ? 0xffffff : (int) packed[0];
+    }
 
     @Override
     public void endStructure(Coords at) {
         receiver = null;
+        buildingPaint = 0xffffff;
         if (!structure.isValid()) { return; }
         roof(at, structure);
         structure.inf();
@@ -1813,7 +1820,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             terrainMetalMaps |= VulkanTextures.hasChannelMap(layer);
             layers[surface.index()] = layer;
             if (surface.material().light() != null && surface.material().id().startsWith("roads/")) {
-                roadLights[surface.index()] = textures.emission(surface.material());
+                roadLights[surface.index()] = textures.modelSurface(surface.material());
             }
             if (surface.index() < terrainSlots) {
                 float repeats = surface.scale() * metres;

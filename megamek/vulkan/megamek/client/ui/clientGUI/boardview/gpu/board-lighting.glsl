@@ -95,6 +95,40 @@ vec3 shelteredSky(vec3 position, vec3 direction, vec3 ground, vec3 open) {
 }
 
 // The material's metallic share reflects the environment instead of contributing to the matte lobe.
+#ifdef VK_BOARD
+// Each lamp carries five horizontal visibility samples from the posed fixture to the terrain and buildings.
+vec3 searchlights(vec3 N, vec3 V, vec3 diffuse, vec3 f0, float rough, vec3 compensation) {
+    vec3 light = vec3(0.0);
+    for (int i = 0; i < int(u_searchlightCount); ++i) {
+        vec4 source = u_searchlights[3*i];
+        vec3 delta = world - source.xyz;
+        float d2 = dot(delta, delta);
+        if (d2 >= source.w * source.w || d2 < .0001) { continue; }
+        vec4 beam = u_searchlights[3*i+1];
+        float distanceToLamp = sqrt(d2);
+        vec3 ray = delta / distanceToLamp;
+        float cone = dot(ray, beam.xyz);
+        if (cone <= .25 || dot(N, ray) >= 0.0) { continue; }
+        float lateral = dot(ray.xy, vec2(-beam.y, beam.x)) / cone;
+        float lane = clamp(2.0 + lateral / .16, 0.0, 4.0);
+        int j = min(3, int(lane));
+        vec4 stops = u_searchlights[3*i+2];
+        float limit = mix(vec4(beam.w, stops.xyz)[j], stops[j], lane - float(j));
+        float visible = 1.0 - smoothstep(limit, limit + 2.0 * u_boardScale.z, length(delta.xy));
+        float reach = distanceToLamp / source.w;
+        // A narrow reflector lobe and weaker broad spill both originate at the lens.
+        // The spill reaches nearby ground below the main beam, without a hard cone edge.
+        float core = exp2(68.0 * (cone - 1.0));
+        float spill = .065 * cone * cone * smoothstep(.25, .7, cone);
+        float energy = visible * (core + spill) * (1.0 - smoothstep(.7, 1.0, reach));
+        vec3 matte = diffuseReflectance(N, -ray, V, rough, f0) * diffuse;
+        vec3 sheen = surfaceReflectance(N, -ray, V, rough, f0) * compensation;
+        light += vec3(1.0, .92, .65) * (matte + sheen) * (energy / (.4 + 25.0 * reach * reach));
+    }
+    return light;
+}
+#endif
+
 // Both lobes use the same roughness after normal variance filtering. Material occlusion affects indirect light.
 #ifdef COVER_PASS
 vec3 boardBlade(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float film, float tip) {
@@ -187,6 +221,9 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
     }
 #endif
     vec3 sun = directLight(sunlight, incidence);
+#ifdef VK_BOARD
+    indirect += searchlights(N, V, diffuse, f0, rough, compensation);
+#endif
 #ifdef PORTAL_LIGHTING
     // Trade direct sun for diffuse light from the aperture, leaving ambient alone deep inside.
     if (shelter > 0.0) {

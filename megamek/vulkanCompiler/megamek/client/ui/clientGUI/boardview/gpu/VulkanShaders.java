@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 
 import org.megamek.render.InstancePass;
+import org.megamek.render.vulkan.VulkanMaterials;
 import org.megamek.render.vulkan.tools.SpirvCompiler;
 
 /** Build-time compiler. Use the shipped placement source, independent of any local editor overrides. */
@@ -48,7 +49,8 @@ public final class VulkanShaders {
     }
 
     private static String mesh(String file, boolean vulkan, boolean shadow, boolean cameraDepth) throws IOException {
-        String prefix = vulkan ? "#version 450\n#define VK_BOARD\n" : "#version 410 core\n";
+        String prefix = vulkan ? "#version 450\n#define VK_BOARD\n#define MAX_SEARCHLIGHTS "
+              + VulkanMaterials.MAX_SEARCHLIGHTS + "\n" : "#version 410 core\n";
         boolean crystal = file.startsWith("crystal.");
         if (crystal) {
             file = file.replace("crystal.", "mesh.");
@@ -194,7 +196,8 @@ public final class VulkanShaders {
             }
             if (file.equals("unit.frag")) {
                 return prefix + source.replace("// UNIT_LIGHTING", lighting + "\n" + read("model-frame.glsl")
-                      + "\n" + read("model-parallax.glsl") + "\n" + read("unit-thermal.glsl"));
+                      + "\n" + read("model-parallax.glsl") + "\n" + read("unit-surface.glsl")
+                      + "\n" + read("unit-thermal.glsl"));
             }
             if (file.equals("spray.frag")) {
                 return prefix + source.replace("// SPRAY_LIGHTING", lighting + "\n" + read("water-column.glsl"));

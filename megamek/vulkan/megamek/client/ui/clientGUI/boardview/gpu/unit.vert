@@ -21,6 +21,11 @@ layout(location=5) flat out uint objectID;
 layout(location=6) out vec3 lightPosition;
 layout(location=7) flat out vec3 token; // token layer, -1 plain, -2 rig, -3-layer pattern. Then mode and heat.
 
+layout(location=8) flat out ivec2 layers;
+layout(location=9) out vec3 damage;
+layout(location=10) flat out vec3 paint;
+layout(std430, binding=14) readonly buffer UnitMaterials { vec4 u_unitMaterials[]; };
+
 vec2 patternUV(float degrees, vec2 paint) {
     // shape.xyz is the EID rest position. Reconstruct unit-material.vert's three projections.
     vec2 uv = shape.w == -3.0 ? vec2(shape.y, 1.0 - 2.0 * shape.z)
@@ -52,21 +57,42 @@ void main() {
     bool marker = basisX.w == 4.0;
     if (marker) {
         pigment = toLinear(unpackUnorm4x8(uint(basisY.w)).bgr);
-    } else if (shape.w < 0.0 && basisX.w == 0.0 && basisY.w != 16777215.0) {
-        pigment *= toLinear(unpackUnorm4x8(uint(basisY.w)).bgr);
     }
     relative = shape.xyz;
     objectID = uint(basisZ.w);
     bool cap = shape.w >= 0.0 && (marker ? abs(normal.z) : normal.z) > 0.5;
     token = vec3(shape.w < 0.0 ? -2.0 : cap ? shape.w : -1.0, basisX.w, basisY.w);
-    if (shape.w <= -4.0 && basisX.w == 0.0) {
-        // An opaque model's own UVs and finish maps. Thermal mode still needs the rest position above.
-        token = vec3(-4.0 - shape.w, -1.0, 0.0);
-    } else if (basisX.w < 0.0) {
-        // A negative mode packs the layer and rotation. The tint slot carries density and image aspect.
-        int pattern = int(-1.0 - basisX.w);
-        relative.xy = patternUV(float(pattern % 360), unpackHalf2x16(floatBitsToUint(basisY.w)));
-        token = vec3(-3.0 - float(pattern / 360), 0.0, 0.0);
+    paint = vec3(1.0);
+    layers = ivec2(-1, 0);
+    damage = vec3(0.0);
+    if (basisX.w < 0.0) {
+        // VulkanUnitParts packs the joint, damage layer and paint type into the negative mode.
+        int code = int(-1.0 - basisX.w);
+        int joint = (code >> 6) * 2;
+        int kind = code & 3;
+        layers = ivec2(int(color.a), (code >> 2) & 15);
+        token = vec3(-2.0, 0.0, 0.0);
+        if (kind == 2) {
+            vec2 pattern = u_unitMaterials[joint + 1].xy;
+            vec2 settings = unpackHalf2x16(floatBitsToUint(basisY.w));
+            relative.xy = patternUV(settings.y, vec2(settings.x, pattern.y));
+            token.x = -3.0 - pattern.x;
+        } else {
+            vec3 rgb = toLinear(unpackUnorm4x8(uint(basisY.w)).bgr);
+            if (kind == 0) { pigment *= rgb; }
+            else { paint = rgb; }
+        }
+        // Painted plates and lamps use the unpainted vertex color too.
+        if (kind == 1 || kind == 2) { token.y = -1.0; }
+        if (kind == 3) { token.y = -2.0; }
+        if (layers.y > 0) {
+            vec4 t = u_unitMaterials[joint];
+            vec3 n = abs(normal);
+            vec2 local = n.x > n.y && n.x > n.z ? position.yz : n.y > n.z ? position.xz : position.xy;
+            damage.xy = mat2(t.x, t.y, -t.y, t.x) * (local * .04) + t.zw;
+            vec3 glass = color.rgb - toLinear(vec3(.21, .67, .73));
+            damage.z = step(.000025, dot(glass, glass));
+        }
     }
     lightPosition = light;
     vec4 clip = u_view * p;
