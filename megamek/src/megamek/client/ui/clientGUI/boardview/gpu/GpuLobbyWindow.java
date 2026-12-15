@@ -1577,12 +1577,10 @@ public final class GpuLobbyWindow {
 
             @Override
             public void preview(LobbyMapSetupView.BrowserPosition position) {
-                battlefield(controller -> {
-                    if (mapSetup != null) {
-                        reopenMapSetup = new MapSetupPreview(mapSetup.form(), position);
-                        controller.run(LobbyBattlefieldController.Command.PREVIEW_3D);
-                    }
-                });
+                mapSetup(setup -> setup.preview(() -> {
+                    reopenMapSetup = new MapSetupPreview(setup.form(), position);
+                    battlefieldCommand(LobbyBattlefieldController.Command.PREVIEW_3D);
+                }));
             }
 
             @Override

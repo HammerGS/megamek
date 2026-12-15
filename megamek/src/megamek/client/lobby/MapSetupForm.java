@@ -356,6 +356,11 @@ public final class MapSetupForm {
         pending.add(MapSettings.getInstance(settings));
     }
 
+    /** Whether the server still has to confirm a change made in this setup. */
+    public boolean hasPendingChanges() {
+        return !pending.isEmpty();
+    }
+
     /** Compares the setup, excluding the server's catalogue of available boards. */
     public static boolean sameSetup(MapSettings first, MapSettings second) {
         return first.equalBoardConfiguration(second) && first.equalBoardStacks(second);
