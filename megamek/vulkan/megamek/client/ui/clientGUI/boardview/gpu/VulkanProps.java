@@ -413,7 +413,9 @@ final class VulkanProps {
             }
             if (!routes && !surface.columns() && tile.surface() == BoardScene.Surface.FUNGUS) {
                 var faces = new ArrayList<>(surface.faces);
-                prepared.walls().getOrDefault(owner, Map.of()).values().forEach(faces::addAll);
+                var sculpt = prepared.sculpts().get(owner);
+                if (sculpt != null) { faces.addAll(sculpt.walls()); }
+                else { prepared.walls().getOrDefault(owner, Map.of()).values().forEach(faces::addAll); }
                 for (var shelf : BoardFungus.cliffs(scene, tile, faces)) {
                     complete &= plant(owner, shelf.asset(), shelf.transform());
                 }

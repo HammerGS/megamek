@@ -20,8 +20,9 @@ void main() {
     // Magenta-violet, cooler than the orange-red cups so they stand apart from it, as in the map's concept art.
     vec3 mist = mix(toLinear(vec3(.60, .24, .72)), toLinear(vec3(.90, .70, 1.0)), wisps);
 #ifdef VK_BOARD
-    // Luminous spores inherit exposure alone, even in shade.
-    mist = shoulder(mist * u_light);
+    // The blue channel is the peak throughout this ramp. Roll off its luminance once
+    // for the entire spectrum so night adaptation cannot bleach the spores white.
+    mist *= shoulder(mist * u_light).b / mist.b;
 #endif
     fragColor = vec4(mist, envelope * density * v_effect.y);
 }

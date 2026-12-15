@@ -182,6 +182,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private static final int HARDPAN_SLOT = 99;
     private static final float BANK_UP = .59f;
     private static final float SKY = -10;
+    private static final float PIT = -12;
 
     private final BoardScene scene;
     private final boolean backdropOnly;
@@ -616,27 +617,29 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     @Override
-    public void backdrop(BoardScene.Tile tile, BoardSurface surface) {
+    public void plane(BoardScene.Tile tile, BoardSurface surface) {
         // Space has a selectable CPU plane but contributes no color, depth, or object ID.
         // Include its extent even if the entire board is transparent.
         if (tile.backdrop() == BoardBackdrop.SPACE) {
             for (var face : surface.faces) { extent.ext(face.a()).ext(face.b()).ext(face.c()); }
             return;
         }
+        // A pit is sealed one level below the mouth. Keep the shared surface's depth and owner.
+        float kind = tile.ultraSublevel() ? PIT : SKY;
         beginHex(tile.coords());
         for (var face : surface.faces) {
-            skyPoint(face.a());
-            skyPoint(face.b());
-            skyPoint(face.c());
+            planePoint(face.a(), kind);
+            planePoint(face.b(), kind);
+            planePoint(face.c(), kind);
         }
     }
 
-    private void skyPoint(Vector3 p) {
+    private void planePoint(Vector3 p, float kind) {
         vertices.add(p.x, p.y, p.z);
         vertices.add(0, 0, 1);
         vertices.add(p.x / BoardGeometry.width(), p.y / BoardGeometry.width());
         vertices.add(1, 1, 1, 1);
-        vertices.add(1, SKY, 0, 0);
+        vertices.add(1, kind, 0, 0);
         weld(p);
     }
 
@@ -844,7 +847,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private void groundPoint(VertexInfo v, Surface layer, int family) {
         // Clipping into a water sheet moves the rock's tint from alpha to the spare UV.
         float tint = v.color.b >= .875f ? (v.color.b < .999f ? v.uv.y : v.color.a) : 1;
-        terrainPoint(v.position, v.normal, layer, family, v.color.r, tint);
+        terrainPoint(v.position, v.normal, layer, family, groundLight(v), tint);
         if (planting.needsProfile()) { profile(v, -1, terrainSlot(layer)); }
         else { single(layer); }
         weld(v.position);
@@ -875,7 +878,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
           int main, int first, int second, int third) {
         var v = point.vertex();
         float scale = planting.needsProfile() ? 1 + point.cover().interpolation() : 1 / metres;
-        position(v.position, v.normal, scale, v.color.r);
+        position(v.position, v.normal, scale, groundLight(v));
         weights(point.cover(), palette);
         // Negative W selects the terrain table. Other surfaces retain ordinary texture array indices.
         if (planting.needsProfile()) {
@@ -958,7 +961,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     private void point(Vector3 p, Vector3 n, Surface layer, BoardSurface surface, int family, BoardRelief.Shade shade) {
         boolean rock = shade != null && shade.kind() == BoardRelief.Kind.ROCK;
-        terrainPoint(p, n, layer, family, shade == null ? 1 : shade.occlusion(), rock ? shade.tint() : 1);
+        float occlusion = shade == null ? 1 : shade.occlusion();
+        if (shade != null && shade.kind() == BoardRelief.Kind.PIT_WALL) { occlusion = pitHeight(shade.rim()); }
+        terrainPoint(p, n, layer, family, occlusion, rock ? shade.tint() : 1);
         if (surface == null || !planting.needsProfile()) {
             single(layer);
         } else {
@@ -979,6 +984,16 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             }
         }
         weld(p);
+    }
+
+    // Ordinary projected surfaces carry occlusion in [0, 1]. On abyss walls carry the height
+    // above the cap in levels instead. All six sides share this datum even at unequal rims.
+    private float pitHeight(float metresAboveCap) {
+        return 2 + metresAboveCap * metres / BoardGeometry.level();
+    }
+
+    private float groundLight(VertexInfo v) {
+        return v.color.b == .6f ? pitHeight(v.uv.x) : v.color.r;
     }
 
     private void position(Vector3 p, Vector3 n, float scale, float occlusion) {
@@ -1657,7 +1672,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             }
         }
         for (int i = 15; i < vertices.size; i += 16) {
-            if (vertices.items[i] >= 0 && vertices.items[i - 2] != SKY) {
+            if (vertices.items[i] >= 0 && vertices.items[i - 2] != SKY && vertices.items[i - 2] != PIT) {
                 vertices.items[i] = layers[(int) vertices.items[i]];
             }
         }

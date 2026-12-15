@@ -21,6 +21,7 @@ import org.megamek.render.vulkan.VulkanTarget;
 /** The two halves contain an erupting geyser and a fungal colony. Only their airborne effects should move. */
 record VulkanVentCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffer readback) {
     private static final int WIDTH = 960, HEIGHT = 540, BYTES = WIDTH * HEIGHT * Integer.BYTES;
+    private static final Coords PIT = new Coords(2, 0);
     private static final Coords GEYSER = new Coords(1, 2), FUNGUS = new Coords(3, 2);
 
     static void verify(String device, boolean offsets) throws IOException {
@@ -50,6 +51,7 @@ record VulkanVentCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffer
                 // Bare pavement keeps windblown bushes out of the depth comparison.
                 var hex = at.equals(FUNGUS) ? new Hex(0, "woods:2;foliage_elev:2", "fungus", at)
                       : new Hex(0, at.equals(GEYSER) ? "geyser:2" : "pavement:1", "lunar", at);
+                if (at.equals(PIT)) { hex = new Hex(-2, "ultra_sublevel:0", "fungus", at); }
                 var art = new BoardArtwork.HexImage(at, List.of(), Map.of(), null,
                       TilesetScenery.resolve(hex, true).scenery(), null);
                 tiles.add(BoardScene.captureTile(hex, art, null, pool, ignored -> null));
@@ -68,7 +70,11 @@ record VulkanVentCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffer
     }
 
     private static BoardAtmosphere.Settings wind(float bearing) {
-        return new BoardAtmosphere.Settings(13, 0, 0, 2, 0, 0,
+        return weather(13, bearing);
+    }
+
+    private static BoardAtmosphere.Settings weather(int hour, float bearing) {
+        return new BoardAtmosphere.Settings(hour, 0, 0, 2, 0, 0,
               new BoardAtmosphere.Effects(0, 0, 0, 0, 0, 1, bearing));
     }
 
@@ -99,6 +105,12 @@ record VulkanVentCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffer
         checkMotion(reference, west, "wind reversal");
         checkPicks(west);
         VulkanBoardPreview.save(west, path.resolve("vents-west.png"), WIDTH, HEIGHT);
+        board.atmosphere(weather(0, 270));
+        var night = frame(16);
+        checkPicks(night);
+        VulkanBoardPreview.save(night, path.resolve("vents-night.png"), WIDTH, HEIGHT);
+        reference.put(0, night, 0, 3 * BYTES);
+        checkSpores(reference, frame(17));
         board.atmosphere(wind(90));
         board.eid(true);
         var held = frame(1);
@@ -106,6 +118,29 @@ record VulkanVentCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffer
         reference.put(0, held, 0, 3 * BYTES);
         board.atmosphere(wind(270));
         if (!reference.equals(frame(6))) { throw new AssertionError("Vent effects leaked into EID"); }
+        board.eid(false);
+        camera.setIsometric(false);
+        camera.center(BoardGeometry.center(PIT, -3));
+        var pit = frame(0);
+        int centre = (HEIGHT / 2 * WIDTH + WIDTH / 2) * Integer.BYTES;
+        if (pit.getInt(BYTES + centre) != VulkanScene.id(board.scene(), PIT) || pit.getFloat(2 * BYTES + centre) <= 0
+              || (pit.get(centre) | pit.get(centre + 1) | pit.get(centre + 2)) != 0) {
+            throw new AssertionError("Ultra-sublevel must absorb light and preserve its depth and ID");
+        }
+    }
+
+    private static void checkSpores(ByteBuffer a, ByteBuffer b) {
+        int violet = 0;
+        for (int y = HEIGHT / 5; y < HEIGHT * 4 / 5; y++) {
+            for (int x = WIDTH / 2; x < WIDTH; x++) {
+                int i = (y * WIDTH + x) * Integer.BYTES;
+                int green = a.get(i + 1) & 255;
+                int blue = a.get(i + 2) & 255;
+                if (blue > 100 && blue > green + 25 && (a.get(i) & 255) > green + 15
+                      && Math.abs(blue - (b.get(i + 2) & 255)) > 5) { violet++; }
+            }
+        }
+        if (violet < 64) { throw new AssertionError("Night spores lost their colour, violet pixels " + violet); }
     }
 
     private void checkPicks(ByteBuffer data) {

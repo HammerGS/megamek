@@ -134,7 +134,7 @@ final class VulkanClassic {
                 prepared.surfaces().computeIfAbsent(at, key -> BoardSurface.columns(scene, tile, TerrainLod.FULL));
             }
             if (tile.backdrop().present()) {
-                sink.backdrop(tile, prepared.surfaces().get(at));
+                sink.plane(tile, prepared.surfaces().get(at));
                 continue;
             }
             int family = tile.surface().ordinal();

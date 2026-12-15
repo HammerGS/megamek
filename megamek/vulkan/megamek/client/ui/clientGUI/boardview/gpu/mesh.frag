@@ -743,6 +743,12 @@ void main() {
     if (!foliageOnly) { portalDaylight(wx, wy); }
 #endif
 #ifdef VK_BOARD
+    // Ultra-sublevels absorb even grazing reflections, with the same pick and depth as a solid hex.
+    if (!topOnly && !foliageOnly && !coat && surface.y == -12.0) {
+        outColor = vec4(0.0, 0.0, 0.0, 1.0);
+        outID = objectID;
+        return;
+    }
     // Opaque low-altitude sky occupies the hex. Only SPACE leaves the far plane exposed.
     if (!topOnly && !foliageOnly && !coat && surface.y == -10.0) {
         float skyPixel = max(length(du), length(dv));
@@ -1201,6 +1207,12 @@ void main() {
     }
 #endif
     vec3 linear = boardSurface(base.rgb, N, face, V, rough, metal, orm.r, film) + emission;
+#ifdef VK_BOARD
+    if (!topOnly && projected && texCoord.y > 1.5) {
+        float light = smoothstep(0.0, .9, texCoord.y - 2.0);
+        linear *= light * light;
+    }
+#endif
 #ifdef THIN_LIGHTING
     // Attenuate the whole lighting response once, including reflections at grazing angles.
     if (tunnel) { linear *= tint.r; }
