@@ -246,6 +246,41 @@ class BoardFlowTest {
     }
 
     @Test
+    void theWaterfallRiverRunsFromTheNorthEdgePastTheBridgeToTheSouthEdge() throws Exception {
+        var scene = BoardScenes.capturedScene("unofficial/Lanceman/16x17 Waterfall.board");
+        var currents = BoardFlow.calculate(scene);
+        var surfaces = new HashMap<Coords, BoardSurface>();
+        for (var tile : scene.tiles()) {
+            if (!tile.liquid().present()) { continue; }
+            var at = tile.coords();
+            var flow = currents.get(at);
+            assertTrue(flow != null && flow.v() < 0, "Missing southward current at " + at);
+            surfaces.put(at, new BoardSurface(scene, tile));
+        }
+        // Check the rendered field too, including the wide pools beyond the local pull of the falls.
+        var field = GpuWaterShader.Field.prepare(scene, GpuWaterShader.surfaceCurrents(scene, currents), surfaces);
+        for (int row : new int[] { 1, 2, 3, 7, 9, 12, 14, 16, 17 }) {
+            var at = new Coords(7, row - 1);
+            var flow = sampledCurrent(field, BoardGeometry.center(at, 0));
+            assertTrue(flow.y < -6 && -flow.y > Math.abs(flow.x), "Lost the channel at " + at + ": " + flow);
+        }
+        var exit = velocity(currents.get(new Coords(7, 16)));
+        assertTrue(Math.abs(exit.x) < .2f, "The last row must not turn toward a missing diagonal: " + exit);
+    }
+
+    @Test
+    void anInletAtTheMapEdgeCannotDoubleAsTheLakesOutlet() {
+        Map<Coords, Integer> water = new HashMap<>();
+        var center = new Coords(6, 2);
+        for (Coords at : center.allAtDistanceOrLess(2)) {
+            if (at.getY() > 0 || at.getX() == center.getX()) { water.put(at, 0); }
+        }
+        var upstream = new Coords(5, 0);
+        water.put(upstream, 1);
+        assertEquals(Set.of(upstream), BoardFlow.calculate(scene(12, 12, water, Map.of(), Set.of())).keySet());
+    }
+
+    @Test
     void aThreeWayFallSplitsWithoutSwingingTheApproachTowardsOneLip() throws Exception {
         var scene = BoardScenes.capturedScene("unofficial/Lanceman/16x17 Waterfall.board");
         var at = new Coords(6, 4);

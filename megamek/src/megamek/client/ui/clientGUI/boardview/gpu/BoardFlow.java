@@ -69,6 +69,7 @@ final class BoardFlow {
             Map<Coords, Integer> distance = new HashMap<>();
             List<BoardScene.Tile> inlets = new ArrayList<>();
             List<BoardScene.Tile> boundary = new ArrayList<>();
+            boolean openEnd = false;
             for (BoardScene.Tile tile : plateau) {
                 BoardScene.Tile lowest = null;
                 boolean hasInlet = false;
@@ -84,13 +85,17 @@ final class BoardFlow {
                     distance.put(tile.coords(), 0);
                     pending.add(tile);
                 }
-                if (edge(scene, tile.coords())) { boundary.add(tile); }
+                if (edge(scene, tile.coords())) {
+                    boundary.add(tile);
+                    openEnd |= !hasInlet && lowest == null;
+                }
             }
-            // A river's pools and braids run with it: they are no lake's still body. Nor is water its author set
-            // running.
             List<List<BoardScene.Tile>> mouths = mouths(boundary);
             List<BoardScene.Tile> authored = authored(scene, plateau, mouths, neighbors);
-            if (authored != null || river(scene, plateau, mouths, neighbors)) {
+            // A descent and a map opening are both ends of a river, even on a wide reach.
+            // The open end supplies the approach or drains the pool below the fall.
+            boolean openReach = openEnd && (!inlets.isEmpty() || !pending.isEmpty());
+            if (openReach || authored != null || river(scene, plateau, mouths, neighbors)) {
                 plateau.forEach(tile -> lakes.remove(tile.coords()));
             }
             // Height is the first source of direction. Carry an incoming descent along every branch of its flat
@@ -265,8 +270,9 @@ final class BoardFlow {
             }
             if (boundary.containsKey(at)) {
                 if (!downstream.containsKey(at)) { continue; }
-                if (boundary.get(at) == 0) { flux.mulAdd(direction(at, downstream.get(at)), pressure.get(at)); }
-                else { flux.scl(2); }
+                // Continue the interior current across the cut in either direction. Choosing the first
+                // missing hex as an outlet would turn every other column toward a diagonal.
+                flux.scl(2);
             }
             if (flux.len2() < 1e-8f) { continue; }
             // A straight, single-hex channel contributes two equal edges. Limit extremes at constrictions.
