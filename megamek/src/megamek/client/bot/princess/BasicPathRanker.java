@@ -129,9 +129,6 @@ public class BasicPathRanker extends PathRanker {
 
     private PathEnumerator pathEnumerator;
 
-    // The best damage enemies could expect were I not here. Used to determine whether they would focus on me.
-    protected final Map<Integer, Double> bestDamageByEnemies;
-
     protected int blackIce = -1;
 
     // Per-spotter memory of the last priority target it positioned for, keyed by the spotter's entity id. Drives the
@@ -208,9 +205,9 @@ public class BasicPathRanker extends PathRanker {
 
     public BasicPathRanker(Princess owningPrincess) {
         super(owningPrincess);
-        bestDamageByEnemies = new TreeMap<>();
         BehaviorSettings behaviorSettings = getOwner().getBehaviorSettings();
-        this.unitsMedianCoordinateCalculator = new UnitsMedianCoordinateCalculator(behaviorSettings.getNumberOfEnemiesToConsiderFacing());
+        this.unitsMedianCoordinateCalculator = new UnitsMedianCoordinateCalculator(
+              behaviorSettings.getNumberOfEnemiesToConsiderFacing(), this::enemyMovementAllowance);
         this.facingDiffCalculator = new FacingDiffCalculator(behaviorSettings.getAllowFacingTolerance());
         logger.debug("Using {} behavior.", getOwner().getBehaviorSettings().getDescription());
     }
@@ -227,10 +224,6 @@ public class BasicPathRanker extends PathRanker {
         return pathEnumerator;
     }
 
-    Map<Integer, Double> getBestDamageByEnemies() {
-        return bestDamageByEnemies;
-    }
-
     Coords getClosestCoordsTo(int unitId, Coords location) {
         ConvexBoardArea box = pathEnumerator.getUnitMovableAreas().get(unitId);
         if (box == null) {
@@ -242,21 +235,6 @@ public class BasicPathRanker extends PathRanker {
     boolean isInMyLoS(Entity unit, HexLine leftBounds, HexLine rightBounds) {
         return (leftBounds.judgeArea(pathEnumerator.getUnitMovableAreas().get(unit.getId())) > 0) &&
               (rightBounds.judgeArea(pathEnumerator.getUnitMovableAreas().get(unit.getId())) < 0);
-    }
-
-    /**
-     * Determine max damage at range
-     *
-     * @param shooter         {@link Entity} that is shooting
-     * @param range           Range to target
-     * @param useExtremeRange Whether to use Extreme Range
-     * @param useLOSRange     Line Of Sight Range
-     *
-     * @return Max damage at range.
-     */
-    double getMaxDamageAtRange(Entity shooter, int range, boolean useExtremeRange, boolean useLOSRange) {
-        // It's a static class with a static method. Call directly, no need to pass.
-        return FireControl.getMaxDamageAtRange(shooter, range, useExtremeRange, useLOSRange);
     }
 
     boolean canFlankAndKick(Entity enemy, Coords behind, Coords leftFlank, Coords rightFlank, int myFacing) {
@@ -579,7 +557,8 @@ public class BasicPathRanker extends PathRanker {
 
         // If they don't have LoS, they can't do damage - unless they carry artillery, which can fire in the
         // firing phase without it. The firing plan below then drops every weapon that does need line of sight.
-        final LosEffects losEffects = LosEffects.calculateLOS(game,
+        FireControl fireControl = getFireControl(path.getEntity());
+        final LosEffects losEffects = fireControl.getLosEffects(game,
               enemy,
               path.getEntity(),
               shooterState.getPosition(),
@@ -606,7 +585,7 @@ public class BasicPathRanker extends PathRanker {
               targetState,
               maxHeat,
               null);
-        return getFireControl(path.getEntity()).determineBestFiringPlan(guess).getUtility();
+        return fireControl.determineBestFiringPlan(guess).getUtility();
     }
 
     /**
@@ -678,7 +657,8 @@ public class BasicPathRanker extends PathRanker {
         }
 
         // If I don't have LoS, I can't do damage. ToDo: Account for indirect fire.
-        LosEffects losEffects = LosEffects.calculateLOS(game,
+        FireControl fireControl = getFireControl(me);
+        LosEffects losEffects = fireControl.getLosEffects(game,
               me,
               enemy,
               path.getFinalCoords(),
@@ -699,7 +679,7 @@ public class BasicPathRanker extends PathRanker {
         // we're only going to do air to ground attack plans if we're an airborne aero
         // attacking a ground unit
         if (aeroAttackingGroundUnitOnGroundMap) {
-            myFiringPlan = getFireControl(path.getEntity()).guessFullAirToGroundPlan(me,
+            myFiringPlan = fireControl.guessFullAirToGroundPlan(me,
                   enemy,
                   new EntityState(enemy),
                   path,
@@ -714,9 +694,9 @@ public class BasicPathRanker extends PathRanker {
                   shooterState,
                   enemy,
                   null,
-                  getFireControl(me).calcHeatTolerance(me, me.isAero(), predictedMovementHeat),
+                  fireControl.calcHeatTolerance(me, me.isAero(), predictedMovementHeat),
                   null);
-            myFiringPlan = getFireControl(me).determineBestFiringPlan(guess);
+            myFiringPlan = fireControl.determineBestFiringPlan(guess);
         }
         return myFiringPlan.getUtility();
     }
@@ -1885,11 +1865,8 @@ public class BasicPathRanker extends PathRanker {
         }
 
         Map<String, Double> scores = new HashMap<>();
-        // Copy the path to avoid inadvertent changes.
-        MovePath pathCopy = path.clone();
-
         // Worry about failed piloting rolls (weighted by Fall Shame).
-        double successProbability = getMovePathSuccessProbability(pathCopy);
+        double successProbability = getMovePathSuccessProbability(path);
         double fallMod = calculateFallMod(successProbability);
         scores.put("fallMod", fallMod);
         scores.put("successProbability", successProbability);
@@ -1904,7 +1881,9 @@ public class BasicPathRanker extends PathRanker {
               (double) getOwner().getUnitBehaviorTracker().getBehaviorType(movingUnit, getOwner()).ordinal());
 
         // Worry about how badly we can damage ourselves on this path!
-        double expectedDamageTaken = calculateMovePathPSRDamage(movingUnit, pathCopy);
+        PilotingChecks checks = getPilotingChecks(path);
+        MovePath pathCopy = checks.path();
+        double expectedDamageTaken = calculateMovePathPSRDamage(pathCopy, checks.rolls());
         expectedDamageTaken += checkPathForHazards(pathCopy, movingUnit, game);
         expectedDamageTaken += MinefieldUtil.checkPathForMinefieldHazards(pathCopy);
         scores.put("damageExpectedPath", expectedDamageTaken);
@@ -2580,37 +2559,6 @@ public class BasicPathRanker extends PathRanker {
         // Aerospace units on ground maps can go pretty much anywhere they want, so it's
         // somewhat pointless to try to predict their movement.
         return !enemy.isSelectableThisTurn() || enemy.isImmobile() || enemy.isAirborneAeroOnGroundMap();
-    }
-
-    /**
-     * Calculate who all other units would shoot at if I weren't around
-     */
-    @Override
-    public void initUnitTurn(Entity unit, Game game) {
-        bestDamageByEnemies.clear();
-        List<Entity> enemies = getOwner().getEnemyEntities();
-        List<Entity> friends = getOwner().getFriendEntities();
-        for (Entity e : enemies) {
-            double max_damage = 0;
-            for (Entity f : friends) {
-                if (f == unit) {
-                    // Docstring says ignore self, so ignore self.
-                    max_damage = 0;
-                } else {
-                    FiringPlanCalculationParameters guess = new Builder().buildGuess(e,
-                          null,
-                          f,
-                          null,
-                          (e.getHeatCapacity() - e.getHeat()) + 5,
-                          null);
-                    double damage = getFireControl(f).determineBestFiringPlan(guess).getExpectedDamage();
-                    if (damage > max_damage) {
-                        max_damage = damage;
-                    }
-                }
-            }
-            bestDamageByEnemies.put(e.getId(), max_damage);
-        }
     }
 
     protected FiringPhysicalDamage calcDamageToStrategicTargets(MovePath path, Game game,

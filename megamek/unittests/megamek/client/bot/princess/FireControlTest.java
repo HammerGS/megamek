@@ -53,6 +53,7 @@ import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.*;
@@ -2789,6 +2790,21 @@ class FireControlTest {
                     mockWeapon,
                     null,
                     mockGame));
+
+        // Two paths can share a sight line but end at different elevations in the target hex.
+        when(mockWeapon.getLocation()).thenReturn(Mek.LOC_RIGHT_ARM);
+        when(mockTargetHex.containsTerrain(Terrains.WATER)).thenReturn(true);
+        when(mockTargetHex.terrainLevel(Terrains.WATER)).thenReturn(1);
+        when(mockTarget.height()).thenReturn(1);
+        when(mockTargetState.getElevation()).thenReturn(-1);
+        when(spyLosEffects.losModifiers(mockGame)).thenCallRealMethod();
+        ToHitData inWater = testFireControl.guessToHitModifierForWeapon(mockShooter, mockShooterState,
+              mockTarget, mockTargetState, mockWeapon, null, mockGame);
+        when(mockTargetState.getElevation()).thenReturn(0);
+        ToHitData onBridge = testFireControl.guessToHitModifierForWeapon(mockShooter, mockShooterState,
+              mockTarget, mockTargetState, mockWeapon, null, mockGame);
+        assertEquals(onBridge.getValue() + 1, inWater.getValue());
+        assertEquals(LosEffects.COVER_NONE, spyLosEffects.getTargetCover());
     }
 
     /**
@@ -3240,6 +3256,43 @@ class FireControlTest {
         when(mockPath.getSteps()).thenReturn(pathSteps.listIterator());
         when(mockStep.getPosition()).thenReturn(mockShooterCoords);
         assertFalse(testFireControl.isTargetUnderFlightPath(mockPath, mockTargetState));
+    }
+
+    @Test
+    void rankingReusesCurrentShotsButKeepsTwistsArmFlipsAndProjectedShotsDistinct() {
+        doNothing().when(testFireControl).calculateUtility(any(FiringPlan.class), anyInt(), anyBoolean());
+        EntityState otherPosition = mock(EntityState.class);
+        when(otherPosition.getPosition()).thenReturn(new Coords(3, 3));
+        doReturn(mockMLFireInfo).when(testFireControl)
+              .buildWeaponFireInfo(mockShooter, otherPosition, mockTarget, mockTargetState, mockLRM5,
+                    mockAmmoLRM5, mockGame, true);
+
+        testFireControl.beginPathRanking();
+        FiringPlan initial = testFireControl.guessFullFiringPlan(mockShooter, mockShooterState, mockTarget,
+              mockTargetState, mockGame);
+        assertTrue(initial.contains(mockPPCFireInfo));
+        assertTrue(initial.contains(mockLRMFireInfo));
+        FiringPlan moved = testFireControl.guessFullFiringPlan(mockShooter, otherPosition, mockTarget,
+              mockTargetState, mockGame);
+        assertTrue(moved.contains(mockPPCFireInfo));
+        assertFalse(moved.contains(mockLRMFireInfo));
+        verify(testFireControl).buildWeaponFireInfo(mockShooter, mockTarget, mockPPC, null, mockGame, true);
+
+        // Only the original orientation has a shot. Try a twist and an arm flip independently.
+        doReturn(mockMLFireInfo).when(testFireControl)
+              .buildWeaponFireInfo(mockShooter, mockTarget, mockPPC, null, mockGame, true);
+        when(mockShooter.getSecondaryFacing()).thenReturn(1);
+        assertFalse(testFireControl.guessFullFiringPlan(mockShooter, mockShooterState, mockTarget,
+              mockTargetState, mockGame).contains(mockPPCFireInfo));
+        when(mockShooter.getSecondaryFacing()).thenReturn(0);
+        when(mockShooter.getArmsFlipped()).thenReturn(true);
+        assertFalse(testFireControl.guessFullFiringPlan(mockShooter, mockShooterState, mockTarget,
+              mockTargetState, mockGame).contains(mockPPCFireInfo));
+        testFireControl.endPathRanking();
+
+        when(mockShooter.getArmsFlipped()).thenReturn(false);
+        assertFalse(testFireControl.guessFullFiringPlan(mockShooter, mockShooterState, mockTarget,
+              mockTargetState, mockGame).contains(mockPPCFireInfo));
     }
 
     @Test

@@ -36,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
@@ -77,8 +78,7 @@ class PrecognitionTest {
     }
 
     /**
-     * Queues a phase change to movement. Processing it calls {@code getPathEnumerator().clear()}, which each test
-     * stubs to fail.
+     * Queues a phase change to movement. Processing it calls {@code getPathEnumerator().clear()}.
      */
     private void queueMovementPhase() {
         precognition.handlePacket(new Packet(PacketCommand.PHASE_CHANGE, GamePhase.MOVEMENT));
@@ -90,6 +90,22 @@ class PrecognitionTest {
         // Keep a deliberately thrown Error out of the test output
         precognitionThread.setUncaughtExceptionHandler((thread, throwable) -> { });
         precognitionThread.start();
+    }
+
+    @Test
+    void movementCanResumeTheWorkerAndShutdownWakesItWhilePaused() throws InterruptedException {
+        precognition = createPrecognition();
+        startPrecognitionThread();
+        assertTimeoutPreemptively(TURN_LIMIT, precognition::ensureUpToDate);
+        queueMovementPhase();
+        verify(precognition, never()).getPathEnumerator();
+
+        precognition.unPause();
+        verify(precognition, timeout(5000).atLeastOnce()).getPathEnumerator();
+        assertTimeoutPreemptively(TURN_LIMIT, precognition::ensureUpToDate);
+
+        precognition.signalDone();
+        assertTrue(precognitionThread.join(TURN_LIMIT), "An idle worker must not need a separate interrupt to exit");
     }
 
     @Test

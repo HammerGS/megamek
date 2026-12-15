@@ -54,7 +54,7 @@ class UnitsMedianCoordinateCalculatorTest {
     void testNoEnemies() {
         List<Entity> enemies = new ArrayList<>();
         Coords myPosition = new Coords(10, 10);
-        var unitsMedianCalculator = new UnitsMedianCoordinateCalculator(5);
+        var unitsMedianCalculator = new UnitsMedianCoordinateCalculator(5, PathRanker::calculateMovementAllowance);
         Coords result = unitsMedianCalculator.getEnemiesMedianCoordinate(enemies, myPosition, 0);
 
         // When no enemies are present, the function should return null
@@ -67,7 +67,7 @@ class UnitsMedianCoordinateCalculatorTest {
         // One enemy that has moved to position (5, 5)
         List<Entity> enemies = List.of(enemyMoved(new Coords(5, 5)));
         Coords myPosition = new Coords(10, 10);
-        var unitsMedianCalculator = new UnitsMedianCoordinateCalculator(5);
+        var unitsMedianCalculator = new UnitsMedianCoordinateCalculator(5, PathRanker::calculateMovementAllowance);
         Coords result = unitsMedianCalculator.getEnemiesMedianCoordinate(enemies, myPosition, 0);
 
         // With only one enemy, the median should be that enemy's position
@@ -85,7 +85,7 @@ class UnitsMedianCoordinateCalculatorTest {
         );
         Coords myPosition = new Coords(10, 10);
 
-        var unitsMedianCalculator = new UnitsMedianCoordinateCalculator(5);
+        var unitsMedianCalculator = new UnitsMedianCoordinateCalculator(5, PathRanker::calculateMovementAllowance);
         Coords result = unitsMedianCalculator.getEnemiesMedianCoordinate(enemies, myPosition, 0);
 
         // Median of these three positions should be calculated
@@ -108,7 +108,7 @@ class UnitsMedianCoordinateCalculatorTest {
         Coords myPosition = new Coords(10, 10);
 
 
-        var unitsMedianCalculator = new UnitsMedianCoordinateCalculator(5);
+        var unitsMedianCalculator = new UnitsMedianCoordinateCalculator(5, PathRanker::calculateMovementAllowance);
         Coords result = unitsMedianCalculator.getEnemiesMedianCoordinate(enemies, myPosition, 0);
 
         // The function should consider only the 5 closest enemies
@@ -128,7 +128,7 @@ class UnitsMedianCoordinateCalculatorTest {
 
         List<Entity> enemies = List.of(enemy1, enemy2, enemy3);
 
-        var unitsMedianCalculator = new UnitsMedianCoordinateCalculator(2);
+        var unitsMedianCalculator = new UnitsMedianCoordinateCalculator(2, PathRanker::calculateMovementAllowance);
         Coords median1 = unitsMedianCalculator.getEnemiesMedianCoordinate(enemies, myPosition, 0);
 
         // With limit 2, only enemy1 and enemy2 are considered

@@ -290,6 +290,34 @@ public class FireControl {
     private GamePhase threatCachePhase;
     private double highestThreatCache = 1.0;
 
+    // Only the current mover's ranking pass shares estimates. Another unit can move or take damage before
+    // the next pass, and the real firing phase must always build its own attacks.
+    private @Nullable RankingEstimates rankingEstimates;
+
+    private record CurrentShot(WeaponMounted weapon, Entity target, int secondaryFacing, boolean armsFlipped) {}
+
+    private record UnitPair(Entity shooter, Entity target) {}
+
+    private record ProjectedLine(Entity shooter, Entity target, Coords from, Coords to) {}
+
+    private static class RankingEstimates {
+        final Map<CurrentShot, WeaponFireInfo> shots = new HashMap<>();
+        final Map<Entity, Double> threatMultipliers = new HashMap<>();
+        final Map<Entity, Integer> heatTolerances = new HashMap<>();
+        // The current-position overload may choose among several occupied hexes. A projected shot specifies
+        // both endpoints, so the two calculations aren't interchangeable, even at the same coordinates.
+        final Map<UnitPair, LosEffects> currentLines = new HashMap<>();
+        final Map<ProjectedLine, LosEffects> projectedLines = new HashMap<>();
+    }
+
+    void beginPathRanking() {
+        rankingEstimates = new RankingEstimates();
+    }
+
+    void endPathRanking() {
+        rankingEstimates = null;
+    }
+
     /**
      * Constructor
      *
@@ -438,7 +466,10 @@ public class FireControl {
         }
 
         // terrain modifiers, since "compute" won't let me do these remotely
-        LosEffects los = LosEffects.calculateLOS(game, shooter, target);
+        LosEffects los = (rankingEstimates != null && target instanceof Entity entity)
+              ? rankingEstimates.currentLines.computeIfAbsent(new UnitPair(shooter, entity),
+                    pair -> LosEffects.calculateLOS(game, shooter, target))
+              : LosEffects.calculateLOS(game, shooter, target);
 
         // We want to check the target hex _and_ the intervening hexes for woods, smoke, etc.
         final Hex targetHex = game.getBoard(target.getBoardId()).getHex(targetState.getPosition());
@@ -757,11 +788,15 @@ public class FireControl {
      *
      * @return The resulting {@link LosEffects}.
      */
-    @StaticWrapper
     LosEffects getLosEffects(final Game game, final @Nullable Entity shooter,
           final @Nullable Targetable target,
           final @Nullable Coords shooterPosition,
           final @Nullable Coords targetPosition, final boolean spotting) {
+        if (rankingEstimates != null && !spotting && target instanceof Entity entity) {
+            ProjectedLine line = new ProjectedLine(shooter, entity, shooterPosition, targetPosition);
+            return rankingEstimates.projectedLines.computeIfAbsent(line,
+                  key -> LosEffects.calculateLOS(game, shooter, target, shooterPosition, targetPosition, false));
+        }
         return LosEffects.calculateLOS(game, shooter, target, shooterPosition, targetPosition, spotting);
     }
 
@@ -946,15 +981,15 @@ public class FireControl {
             }
         }
 
-        final boolean bayWeapon = (!(weapon.getBayWeapons() == null || weapon.getBayWeapons().isEmpty()));
+        final List<WeaponMounted> bayWeapons = weapon.getBayWeapons();
         // Check if torso twists affect weapon
         int shooterFacing = shooterState.getFacing();
         if (shooter.isSecondaryArcWeapon(shooter.getEquipmentNum(weapon))) {
             shooterFacing = shooterState.getSecondaryFacing();
         }
         // Bays compute arc differently
-        final boolean inArc = (bayWeapon)
-              ? ComputeArc.isInArc(game, shooter.getId(), weapon.getBayWeapons().getFirst().getEquipmentNum(), target)
+        final boolean inArc = !bayWeapons.isEmpty()
+              ? ComputeArc.isInArc(game, shooter.getId(), bayWeapons.getFirst().getEquipmentNum(), target)
               : isInArc(shooterState.getPosition(), shooterFacing, targetState.getPosition(),
               shooter.getWeaponArc(shooter.getEquipmentNum(weapon)));
         if (!inArc) {
@@ -1035,19 +1070,22 @@ public class FireControl {
         // Water is a separate los effect. Use the same predicate the server does, so the shot Princess rates is the
         // shot she gets. The elevation comes from the state being evaluated, so a target guessed onto a bridge is
         // scored there; the height comes from the entity, matching what the predicate itself measures against.
-        Entity targetEntity = null;
-        if (target instanceof Entity) {
-            targetEntity = (Entity) target;
-        }
-        if (targetEntity != null) {
-            int targetRelativeHeight = targetState.getElevation() + targetEntity.height();
-            if (PartialCover.isInPartialWater(targetEntity, targetHex, targetRelativeHeight)) {
-                losEffects.setTargetCover(losEffects.getTargetCover() | LosEffects.COVER_HORIZONTAL);
+        Entity targetEntity = target instanceof Entity entity ? entity : null;
+        if (targetEntity != null && PartialCover.isInPartialWater(targetEntity, targetHex,
+              targetState.getElevation() + targetEntity.height())) {
+            // A later path to the same hex may end on a bridge. Keep the shared sight line free of water cover.
+            int originalCover = losEffects.getTargetCover();
+            losEffects.setTargetCover(originalCover | LosEffects.COVER_HORIZONTAL);
+            try {
+                toHit.append(losEffects.losModifiers(game));
+            } finally {
+                losEffects.setTargetCover(originalCover);
             }
+        } else {
+            toHit.append(losEffects.losModifiers(game));
         }
 
         // Can we still hit after taking into account LoS?
-        toHit.append(losEffects.losModifiers(game));
         if ((TargetRoll.IMPOSSIBLE == toHit.getValue()) || (TargetRoll.AUTOMATIC_FAIL == toHit.getValue())) {
             return toHit; // you can't hit what you can't see
         }
@@ -1659,7 +1697,9 @@ public class FireControl {
      * @return The multiplier, 1 for a target that deals no damage
      */
     double calcThreatMultiplier(final Targetable target) {
-        double ownThreat = calcTargetPotentialDamageMultiplier(target);
+        double ownThreat = (rankingEstimates != null && target instanceof Entity entity)
+              ? rankingEstimates.threatMultipliers.computeIfAbsent(entity, this::calcTargetPotentialDamageMultiplier)
+              : calcTargetPotentialDamageMultiplier(target);
         if (!isPriorityUnitTarget(target)) {
             return ownThreat;
         }
@@ -1977,6 +2017,20 @@ public class FireControl {
     }
 
     /**
+     * The ammo-independent branch of guessFullFiringPlan uses the units' current states. Only the shooter's
+     * torso twist and arm flip vary while ranking moves. Keep the estimates read-only and local to that pass.
+     * Ammo choices use the projected states and must still be evaluated for each path.
+     */
+    private WeaponFireInfo guessCurrentShot(Entity shooter, Targetable target, WeaponMounted weapon, Game game) {
+        if (rankingEstimates == null || !(target instanceof Entity entity)) {
+            return buildWeaponFireInfo(shooter, target, weapon, null, game, true);
+        }
+        CurrentShot shot = new CurrentShot(weapon, entity, shooter.getSecondaryFacing(), shooter.getArmsFlipped());
+        return rankingEstimates.shots.computeIfAbsent(shot,
+              key -> buildWeaponFireInfo(shooter, target, weapon, null, game, true));
+    }
+
+    /**
      * Creates a firing plan that fires all weapons with nonzero to hit value at a target ignoring heat, and using best
      * guess from different states. Does not change facing.
      *
@@ -2045,7 +2099,7 @@ public class FireControl {
 
             // Energy / ammo-independent weapons
             if (effectivelyAmmoless(weaponType)) {
-                bestShoot = buildWeaponFireInfo(shooter, target, weapon, null, game, true);
+                bestShoot = guessCurrentShot(shooter, target, weapon, game);
             } else {
                 // For certain weapon types, look over all their loaded ammunition
                 List<AmmoMounted> ammos;
@@ -2483,6 +2537,9 @@ public class FireControl {
 
     protected int calcHeatTolerance(final Entity entity,
           @Nullable Boolean isAero) {
+        if (rankingEstimates != null && isAero == null) {
+            return rankingEstimates.heatTolerances.computeIfAbsent(entity, e -> calcHeatTolerance(e, null, 0));
+        }
         return calcHeatTolerance(entity, isAero, 0);
     }
 
@@ -2510,7 +2567,8 @@ public class FireControl {
           final int predictedMovementHeat) {
 
         // If the unit doesn't track heat, we won't worry about it.
-        if (Entity.DOES_NOT_TRACK_HEAT == entity.getHeatCapacity()) {
+        final int heatCapacity = entity.getHeatCapacity();
+        if (Entity.DOES_NOT_TRACK_HEAT == heatCapacity) {
             return Entity.DOES_NOT_TRACK_HEAT;
         }
 
@@ -2518,7 +2576,7 @@ public class FireControl {
         // still being evaluated.
         int projectedHeat = predictUnavoidableHeat(entity) + predictedMovementHeat;
 
-        int baseTolerance = entity.getHeatCapacity() - projectedHeat;
+        int baseTolerance = heatCapacity - projectedHeat;
 
         // if we've got a combat computer, we get an automatic
         if (entity.hasQuirk(OptionsConstants.QUIRK_POS_COMBAT_COMPUTER)) {
@@ -2538,17 +2596,16 @@ public class FireControl {
         // not treated as overheating. This lets it both reach and hold the threshold, while heat that would
         // push past the ceiling is still penalised. Applies whether or not TSM is active yet.
         if ((entity instanceof Mek mek) && mek.hasTSM(false)) {
-            int tsmTolerance = (entity.getHeatCapacity() - projectedHeat) + TSM_HEAT_CEILING;
+            int tsmTolerance = (heatCapacity - projectedHeat) + TSM_HEAT_CEILING;
             tolerance = Math.max(tolerance, tsmTolerance);
         }
 
-        // Log only the low-frequency firing-phase calls (predictedMovementHeat == 0). The path-ranker
-        // calls this once per candidate path (a loop), so logging those would flood the log. MMLogger
-        // checks the DEBUG level itself, so no explicit level guard is needed here.
-        if (predictedMovementHeat == 0) {
+        // Movement ranking also passes zero for every enemy's return fire, often thousands of times per move.
+        if (LOGGER.isDebugEnabled() && (predictedMovementHeat == 0) && (entity.getGame() != null)
+              && (entity.getGame().getPhase() == GamePhase.FIRING)) {
             LOGGER.debug("[HeatEnv] {}: tolerance={} (capacity={}, heat={}, committedMove={}, "
                         + "environmental={}, stealth={}, engineCrits={})",
-                  entity.getShortName(), tolerance, entity.getHeatCapacity(), entity.getHeat(),
+                  entity.getShortName(), tolerance, heatCapacity, entity.getHeat(),
                   entity.heatBuildup, predictEnvironmentalHeat(entity), stealthHeat(entity),
                   entity.getEngineCritHeat());
         }
@@ -4525,9 +4582,7 @@ public class FireControl {
      * @return true if weaponType doesn't actually track ammo
      */
     protected static boolean effectivelyAmmoless(WeaponType weaponType) {
-        List<AmmoType.AmmoTypeEnum> ammoTypes = Arrays.asList(
-              AmmoType.AmmoTypeEnum.NA,
-              AmmoType.AmmoTypeEnum.INFANTRY);
-        return ammoTypes.contains(weaponType.getAmmoType());
+        AmmoType.AmmoTypeEnum ammo = weaponType.getAmmoType();
+        return ammo == AmmoType.AmmoTypeEnum.NA || ammo == AmmoType.AmmoTypeEnum.INFANTRY;
     }
 }

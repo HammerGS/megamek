@@ -34,6 +34,7 @@ package megamek.client.bot.princess;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.function.ToIntFunction;
 
 import jakarta.annotation.Nullable;
 import megamek.common.board.Coords;
@@ -56,13 +57,14 @@ import megamek.common.units.Entity;
  * @author Luana Coppio
  * @since 0.50.06
  */
-record UnitsMedianCoordinateCalculator(int numberOfUnitsToConsider) {
+record UnitsMedianCoordinateCalculator(int numberOfUnitsToConsider, ToIntFunction<Entity> movementAllowance) {
 
     /**
      * Constructor for UnitsMedianCoordinateCalculator.
      *
      * @param numberOfUnitsToConsider The number of closest enemy units to consider for median calculation. Must be
      *                                greater than 0.
+     * @param movementAllowance       Additional distance for an enemy that can still move
      *
      * @throws IllegalArgumentException if numberOfUnitToConsider is less than or equal to 0.
      */
@@ -92,28 +94,15 @@ record UnitsMedianCoordinateCalculator(int numberOfUnitsToConsider) {
      */
     @Nullable
     Coords getEnemiesMedianCoordinate(List<Entity> enemies, Coords position, int boardId) {
-        Comparator<Entity> distanceSorter = getDistanceSorter(position);
         List<Coords> coords = enemies.stream()
               .filter(e -> e.getPosition() != null)
               .filter(e -> e.getBoardId() == boardId)
-              .sorted(distanceSorter)
+              .sorted(Comparator.comparingDouble(e -> Math.max(0,
+                    e.getPosition().distance(position) + (double) movementAllowance.applyAsInt(e))))
               .limit(numberOfUnitsToConsider)
               .map(Entity::getPosition)
               .toList();
 
         return Coords.median(coords);
-    }
-
-    private Comparator<Entity> getDistanceSorter(final Coords position) {
-        return (e1, e2) -> {
-            // Consider that those who have not moved will move away from me
-            boolean hasNotMoved1 = e1.isSelectableThisTurn() && !e1.isImmobile();
-            boolean hasNotMoved2 = e2.isSelectableThisTurn() && !e2.isImmobile();
-            double bonusDistance1 = hasNotMoved1 ? e1.getWalkMP() : 0;
-            double bonusDistance2 = hasNotMoved2 ? e2.getWalkMP() : 0;
-            double dist1 = Math.max(0, e1.getPosition().distance(position) + bonusDistance1);
-            double dist2 = Math.max(0, e2.getPosition().distance(position) + bonusDistance2);
-            return Double.compare(dist1, dist2);
-        };
     }
 }

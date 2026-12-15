@@ -43,6 +43,7 @@ import java.util.Set;
 import jakarta.annotation.Nullable;
 import megamek.common.bays.Bay;
 import megamek.common.bays.LiquidCargoBay;
+import megamek.common.board.Coords;
 import megamek.common.board.CubeCoords;
 import megamek.common.equipment.AmmoType;
 import megamek.common.equipment.BuildingEquipmentType;
@@ -106,8 +107,7 @@ public final class BuildingConstruction {
     }
 
     /** Heavy-metal structure interferes with lines passing through its hexes or adjacent hexes (TO:AR p.135). */
-    public static boolean hasHeavyMetalInterference(Entity source, megamek.common.board.Coords from,
-          megamek.common.board.Coords to) {
+    public static boolean hasHeavyMetalInterference(Entity source, Coords from, Coords to) {
         if (source.getGame() == null || from == null || to == null) {
             return false;
         }
@@ -115,12 +115,19 @@ public final class BuildingConstruction {
         if (board == null) {
             return false;
         }
-        var path = megamek.common.board.Coords.intervening(from, to);
+        // Most boards have no qualifying structure. Trace the line only if a building can interfere.
+        List<Coords> path = null;
         for (IBuilding candidate : board.getBuildingsVector()) {
             if (candidate instanceof AbstractBuildingEntity building && building != source && !building.isDestroyed()
-                  && building.getDesign().hasHeavyMetal()
-                  && building.getCoordsList().stream().anyMatch(hex -> path.stream().anyMatch(point -> point.distance(hex) <= 1))) {
-                return true;
+                  && building.getDesign().hasHeavyMetal()) {
+                if (path == null) {
+                    path = Coords.intervening(from, to);
+                }
+                for (Coords hex : building.getCoordsList()) {
+                    if (path.stream().anyMatch(point -> point.distance(hex) <= 1)) {
+                        return true;
+                    }
+                }
             }
         }
         return false;

@@ -592,11 +592,12 @@ public class WeaponFireInfo {
         // A bay's weapons may have different ranges, most noticeable in laser bays,
         // where the damage potential
         // varies with distance to target.
-        if (!weapon.getBayWeapons().isEmpty()) {
+        var bayWeapons = weapon.getBayWeapons();
+        if (!bayWeapons.isEmpty()) {
             int bayDamage = 0;
             int bayFriendly = 0;
             int bayBuilding = 0;
-            for (WeaponMounted bayWeapon : weapon.getBayWeapons()) {
+            for (WeaponMounted bayWeapon : bayWeapons) {
                 WeaponType weaponType = bayWeapon.getType();
                 int maxRange = game.getOptions().booleanOption(OptionsConstants.ADVANCED_COMBAT_TAC_OPS_RANGE)
                       ? weaponType.getExtremeRange()
@@ -844,9 +845,10 @@ public class WeaponFireInfo {
         // A bay's weapons may have different ranges, most noticeable in laser bays,
         // where the damage potential
         // varies with distance to target.
-        if (!weapon.getBayWeapons().isEmpty()) {
+        var bayWeapons = weapon.getBayWeapons();
+        if (!bayWeapons.isEmpty()) {
             int bayHeat = 0;
-            for (WeaponMounted bayWeapon : weapon.getBayWeapons()) {
+            for (WeaponMounted bayWeapon : bayWeapons) {
                 bayHeat += bayWeapon.getType().getHeat();
             }
 

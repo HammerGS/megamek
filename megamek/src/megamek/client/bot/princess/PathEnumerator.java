@@ -60,6 +60,7 @@ import megamek.common.moves.MovePath;
 import megamek.common.pathfinder.*;
 import megamek.common.pathfinder.AeroGroundPathFinder.AeroGroundOffBoardFilter;
 import megamek.common.pathfinder.LongestPathFinder.MovePathMinefieldAvoidanceMinMPMaxDistanceComparator;
+import megamek.common.pathfinder.LongestPathFinder.MovePathMinMPMaxDistanceComparator;
 import megamek.common.pathfinder.filters.Filter;
 import megamek.common.units.Aero;
 import megamek.common.units.Entity;
@@ -320,9 +321,14 @@ public class PathEnumerator {
                 // TODO: Will this cause Princess to never use MASC?
                 int maxMove = Math.min(mover.getRunMPWithoutMASC(), mover.getRunMP(MPCalculationSetting.NO_GRAVITY));
 
+                // With no known minefields both hazards are always zero. Use the same tie-breaker directly
+                // instead of inspecting two paths for every comparison in the search queue.
+                MovePathMinMPMaxDistanceComparator comparator = mover.getGame().getMinedCoords().hasMoreElements()
+                      ? new MovePathMinefieldAvoidanceMinMPMaxDistanceComparator()
+                      : new MovePathMinMPMaxDistanceComparator();
                 LongestPathFinder longestPathFinder = LongestPathFinder.newInstanceOfLongestPath(maxMove,
                       MoveStepType.FORWARDS, getGame());
-                longestPathFinder.setComparator(new MovePathMinefieldAvoidanceMinMPMaxDistanceComparator());
+                longestPathFinder.setComparator(comparator);
                 longestPathFinder.run(createDeploymentAwarePath(mover, wayPoint, includeDeploymentStep, false));
                 paths.addAll(longestPathFinder.getLongestComputedPaths());
 
@@ -331,7 +337,7 @@ public class PathEnumerator {
                 int maxBackwardsMove = Math.min(mover.getWalkMP(), mover.getWalkMP(MPCalculationSetting.NO_GRAVITY));
                 longestPathFinder = LongestPathFinder.newInstanceOfLongestPath(
                       maxBackwardsMove, MoveStepType.BACKWARDS, getGame());
-                longestPathFinder.setComparator(new MovePathMinefieldAvoidanceMinMPMaxDistanceComparator());
+                longestPathFinder.setComparator(comparator);
                 longestPathFinder.run(createDeploymentAwarePath(mover, wayPoint, includeDeploymentStep, false));
                 paths.addAll(longestPathFinder.getLongestComputedPaths());
 
@@ -351,7 +357,7 @@ public class PathEnumerator {
                      */
                     ShortestPathFinder shortestPathFinder = ShortestPathFinder.newInstanceOfOneToAll(jumpMP,
                           MoveStepType.FORWARDS, getGame());
-                    shortestPathFinder.setComparator(new MovePathMinefieldAvoidanceMinMPMaxDistanceComparator());
+                    shortestPathFinder.setComparator(comparator);
                     shortestPathFinder.run(createDeploymentAwarePath(mover, wayPoint, includeDeploymentStep, true));
                     paths.addAll(shortestPathFinder.getAllComputedPathsUncategorized());
                 }
@@ -361,7 +367,7 @@ public class PathEnumerator {
                     ShortestPathFinder shortestPathFinder = ShortestPathFinder.newInstanceOfOneToAll(
                             mechanicalJumpBoosterMP,
                           MoveStepType.FORWARDS, getGame());
-                    shortestPathFinder.setComparator(new MovePathMinefieldAvoidanceMinMPMaxDistanceComparator());
+                    shortestPathFinder.setComparator(comparator);
                     shortestPathFinder.run(createDeploymentAwareMechanicalBoosterJumpPath(mover,
                                                                                           wayPoint,
                                                                                           includeDeploymentStep));
@@ -374,7 +380,7 @@ public class PathEnumerator {
                     longestPathFinder = LongestPathFinder.newInstanceOfLongestPath(maxMove,
                                                                                    MoveStepType.FORWARDS,
                                                                                    getGame());
-                    longestPathFinder.setComparator(new MovePathMinefieldAvoidanceMinMPMaxDistanceComparator());
+                    longestPathFinder.setComparator(comparator);
                     longestPathFinder.run(takeoffPath);
                     List<MovePath> takeoffPaths = longestPathFinder.getLongestComputedPaths();
                     logger.debug("{} is a grounded WiGE; added {} takeoff paths", mover.getDisplayName(),

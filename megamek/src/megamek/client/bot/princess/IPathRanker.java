@@ -46,12 +46,6 @@ public interface IPathRanker {
     TreeSet<RankedPath> rankPaths(List<MovePath> movePaths, Game game, int maxRange, double fallTolerance,
           List<Entity> enemies, List<Entity> friends);
 
-    /**
-     * Performs initialization to help speed later calls of rankPath for this unit on this turn. Rankers that extend
-     * this class should override this function
-     */
-    void initUnitTurn(Entity unit, Game game);
-
     double distanceToClosestEnemy(Entity entity, Coords position, Game game);
 
     /**

@@ -3772,7 +3772,6 @@ public class Princess extends BotClient {
         }
 
         final IPathRanker pathRanker = getPathRanker(entity);
-        pathRanker.initUnitTurn(entity, getGame());
         final double fallTolerance = getBehaviorSettings().getFallShameIndex() / 20d + 0.50d;
         // The ranker can swap in a fresh path set (move-to-contact re-rank), so filter its output as well
         final TreeSet<RankedPath> rankedPaths = keepDeployingRankedPaths(pathRanker.rankPaths(paths,
@@ -4001,7 +4000,6 @@ public class Princess extends BotClient {
             }
 
             final long startTime = java.lang.System.currentTimeMillis();
-            getPathRanker(entity).initUnitTurn(entity, getGame());
             // fall tolerance range between 0.50 and 1.0
             final double fallTolerance = getBehaviorSettings().getFallShameIndex() / 20d + 0.50d;
 

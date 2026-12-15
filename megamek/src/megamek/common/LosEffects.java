@@ -1633,20 +1633,21 @@ public class LosEffects {
     private static LosEffects losForCoords(Game game, AttackInfo ai, Coords coords, IBuilding thruBldg,
           boolean diagramLoS, boolean partialCover) {
 
+        Board board = game.getBoard(ai.boardId);
         // Handle Low Atmosphere hexes differently
-        if (game.getBoard(ai.boardId).isLowAltitude()) {
+        if (board.isLowAltitude()) {
             return losForLowAtmosphereCoords(game, ai, coords, diagramLoS);
         }
 
         LosEffects los = new LosEffects();
         // ignore hexes not on board
-        if (!game.getBoard(ai.boardId).contains(coords)) {
+        if (!board.contains(coords)) {
             return los;
         }
 
         // Is there a building in this hex?
         IBuilding bldg = thruBldg != null && thruBldg.isIn(coords) ? thruBldg
-              : game.getBoard(ai.boardId).getBuildingAt(coords);
+              : board.getBuildingAt(coords);
 
         // We're only tracing through a single building if there
         // is a building in this hex, and if it isn't the same
@@ -1682,7 +1683,7 @@ public class LosEffects {
             los.buildingLevelsOrHexes += 1;
         }
 
-        Hex hex = game.getBoard(ai.boardId).getHex(coords);
+        Hex hex = board.getHex(coords);
         int hexEl = ai.underWaterCombat ? hex.floor() : hex.getLevel();
         if (thruBldg != null && thruBldg.isIn(coords)) {
             hexEl = Math.min(hexEl, hex.getLevel() + megamek.common.units.BuildingElevation.base(thruBldg, coords));
@@ -1751,8 +1752,9 @@ public class LosEffects {
 
         // Published terrain describes the outer silhouette. Authored structures can have usable space beneath
         // that silhouette or contain a separate building; resolve the actual volume at the sightline instead.
-        var volumes = game.getBoard(ai.boardId).getBuildingsAt(coords);
-        if (!coveredByDropship && volumes.stream().anyMatch(megamek.common.units.AbstractBuildingEntity.class::isInstance)) {
+        var volumes = board.getBuildingsAt(coords);
+        if (!coveredByDropship && !volumes.isEmpty()
+              && volumes.stream().anyMatch(megamek.common.units.AbstractBuildingEntity.class::isInstance)) {
             bldgEl = 0;
             for (IBuilding volume : volumes) {
                 if (volume == thruBldg || volume.getBldgClass() == IBuilding.BRIDGE

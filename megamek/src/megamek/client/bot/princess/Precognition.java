@@ -36,7 +36,6 @@ package megamek.client.bot.princess;
 import java.util.*;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ConcurrentSkipListSet;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
@@ -112,9 +111,10 @@ public class Precognition implements Runnable {
     // events that may affect which units are dirty
     private final ConcurrentLinkedQueue<GameEvent> eventsToProcess = new ConcurrentLinkedQueue<>();
 
-    private final AtomicBoolean waitWhenDone = new AtomicBoolean(false); // used for pausing
-    private final AtomicBoolean waiting = new AtomicBoolean(false);
-    private final AtomicBoolean done = new AtomicBoolean(false);
+    // Both sides of the pause handoff use this object's monitor. The worker also checks done outside it.
+    private boolean waitWhenDone;
+    private boolean waiting;
+    private volatile boolean done;
 
     public Precognition(Princess owner) {
         this.owner = owner;
@@ -323,6 +323,11 @@ public class Precognition implements Runnable {
                 case UPDATE_GROUND_OBJECTS:
                     receiveUpdateGroundObjects(c);
                     break;
+                case ENTITY_ATTACK_RESOLVED:
+                case VICTORY_REQUEST:
+                    // The client handles these notifications. Neither changes the predicted game, and the
+                    // server can send hundreds of attack presentations in a single firing phase.
+                    break;
                 case SERVER_GREETING:
                 case SERVER_CORRECT_NAME:
                 case CLOSE_CONNECTION:
@@ -378,19 +383,24 @@ public class Precognition implements Runnable {
         }
     }
 
-    private void pause() {
-        getWaitWhenDone().set(true);
-        while (!getWaiting().get() && !getDone().get()) {
+    private synchronized void pause() {
+        waitWhenDone = true;
+        boolean interrupted = false;
+        while (!waiting && !done) {
             try {
-                Thread.sleep(100);
-            } catch (Exception ignored) {
-
+                wait();
+            } catch (InterruptedException ignored) {
+                // Do not let the movement turn read paths while the worker is still updating them.
+                interrupted = true;
             }
+        }
+        if (interrupted) {
+            Thread.currentThread().interrupt();
         }
     }
 
     synchronized void unPause() {
-        getWaitWhenDone().set(false);
+        waitWhenDone = false;
         notifyAll();
     }
 
@@ -415,7 +425,7 @@ public class Precognition implements Runnable {
             pause();
             for (Entity entity : getGame().getEntitiesVector()) {
                 // If PreCog is done, just exit
-                if (getDone().get()) {
+                if (done) {
                     return;
                 }
                 if (!isEntityOnMap(entity)) {
@@ -429,7 +439,7 @@ public class Precognition implements Runnable {
             }
             while (!getDirtyUnits().isEmpty()) {
                 // If Precog is done, just exit
-                if (getDone().get()) {
+                if (done) {
                     return;
                 }
 
@@ -454,7 +464,7 @@ public class Precognition implements Runnable {
     @Override
     public void run() {
         try {
-            while (!getDone().get()) {
+            while (!done) {
                 try {
                     runOnePass();
                 } catch (Exception exception) {
@@ -465,11 +475,11 @@ public class Precognition implements Runnable {
                 }
             }
         } catch (Error error) {
-            // Mark the thread done so a movement turn stops waiting for it, then let the Error end the thread
             LOGGER.error(error, "Precognition for {} stopped unexpectedly; movement turns will no longer wait for it",
                   getOwner().getName());
-            getDone().set(true);
             throw error;
+        } finally {
+            signalDone();
         }
     }
 
@@ -491,7 +501,6 @@ public class Precognition implements Runnable {
             if (entityId != null) {
                 Entity entity = getGame().getEntity(entityId);
                 if ((entity != null) && isEntityOnMap(entity)) {
-                    unPause();
                     // Entity toString() is only evaluated when DEBUG is enabled; see ensureUpToDate.
                     LOGGER.debug("run = recalculating paths for {}", entity);
                     getPathEnumerator().recalculateMovesFor(entity);
@@ -504,33 +513,27 @@ public class Precognition implements Runnable {
         }
     }
 
-    void signalDone() {
-        getDone().set(true);
+    synchronized void signalDone() {
+        done = true;
+        notifyAll();
     }
 
     /**
      * Waits until the thread is not paused, and there's indication that it has something to do
      */
     private synchronized void waitForUnpause() {
+        waiting = true;
+        notifyAll();
         try {
-            while (!getDone().get() &&
-                  (getWaitWhenDone().get() ||
-                        (getEventsToProcess().isEmpty() &&
-                              getDirtyUnits().isEmpty()))) {
-                LOGGER.debug("waitWhenDone = {} :: eventsToProcess = {} :: dirtyUnits = {}",
-                      getWaitWhenDone(),
-                      getEventsToProcess().size(),
-                      getDirtyUnits().size());
-                getWaiting().set(true);
+            while (!done && (waitWhenDone || (getEventsToProcess().isEmpty() && getDirtyUnits().isEmpty()))) {
                 try {
                     wait();
                 } catch (InterruptedException ignored) {
-
+                    // Recheck shutdown and the pause request before continuing.
                 }
             }
-            getWaiting().set(false);
-        } catch (Exception ignored) {
-
+        } finally {
+            waiting = false;
         }
     }
 
@@ -542,16 +545,14 @@ public class Precognition implements Runnable {
         // We don't want Game to change while this is happening
         GAME_LOCK.lock();
         try {
-            LinkedList<GameEvent> eventsToProcessIterator = new LinkedList<>(getEventsToProcess());
-            int numEvents = eventsToProcessIterator.size();
+            int numEvents = getEventsToProcess().size();
             for (int count = 0; count < numEvents; count++) {
                 LOGGER.debug("Processing event {} out of {}", count + 1, numEvents);
-                GameEvent event = eventsToProcessIterator.get(count);
+                GameEvent event = getEventsToProcess().poll();
                 if (event == null) {
-                    continue;
+                    break;
                 }
                 LOGGER.debug("Processing {}", event);
-                getEventsToProcess().remove(event);
                 if (event instanceof GameEntityChangeEvent changeEvent) {
                     // Ignore entity changes that don't happen during movement
                     if (!getGame().getPhase().isMovement()) {
@@ -714,18 +715,6 @@ public class Precognition implements Runnable {
 
     private ConcurrentLinkedQueue<GameEvent> getEventsToProcess() {
         return eventsToProcess;
-    }
-
-    private AtomicBoolean getWaitWhenDone() {
-        return waitWhenDone;
-    }
-
-    private AtomicBoolean getWaiting() {
-        return waiting;
-    }
-
-    private AtomicBoolean getDone() {
-        return done;
     }
 
     private Princess getOwner() {

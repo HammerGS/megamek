@@ -1793,12 +1793,20 @@ public class Board implements Serializable {
 
     /** All authored volumes at a coordinate, including structures inside an open-space enclosure. */
     public List<IBuilding> getBuildingsAt(Coords coords) {
+        // Line of sight visits every intervening hex, even on boards without any structures.
+        if (buildings.isEmpty()) {
+            return List.of();
+        }
         return buildings.stream().filter(building -> building.isIn(coords)).toList();
     }
 
     /** Innermost volume at a physical elevation. Roofs and hexside walls are not interiors. */
     public @Nullable IBuilding getBuildingAt(Coords coords, int elevation) {
-        return getBuildingsAt(coords).stream()
+        List<IBuilding> volumes = getBuildingsAt(coords);
+        if (volumes.isEmpty()) {
+            return null;
+        }
+        return volumes.stream()
               .filter(building -> megamek.common.units.BuildingElevation.contains(building, coords, elevation))
               .min(java.util.Comparator.comparingInt(building -> building instanceof AbstractBuildingEntity authored
                     && authored.getDesign().isOpenSpace() ? Integer.MAX_VALUE : building.getCoordsList().size()))

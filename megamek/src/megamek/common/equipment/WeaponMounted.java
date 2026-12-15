@@ -287,6 +287,9 @@ public class WeaponMounted extends Mounted<WeaponType> {
      * @return All the weapon mounts in the bay.
      */
     public List<WeaponMounted> getBayWeapons() {
+        if (bayWeapons.isEmpty()) {
+            return new ArrayList<>();
+        }
         return bayWeapons.stream()
               .map(i -> getEntity().getWeapon(i))
               .filter(Objects::nonNull)
