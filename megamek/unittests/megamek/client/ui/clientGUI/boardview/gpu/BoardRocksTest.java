@@ -23,6 +23,7 @@ import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /** The rock kit: closed library solids, rim formations scaled by drop, fallen rock below, anchors kept clear. */
@@ -148,6 +149,8 @@ class BoardRocksTest {
         var solid = rock.solid();
         assertNotNull(solid);
         assertEquals(solid.points().length, solid.normals().length);
+        assertEquals(solid.points().length, solid.exposure().length);
+        for (float light : solid.exposure()) { assertTrue(light > 0 && light <= 1); }
         assertEquals(solid.points().length, new HashSet<>(List.of(solid.points())).size());
         int corner = 0;
         for (var triangle : rock.polygons()) {
@@ -184,7 +187,7 @@ class BoardRocksTest {
     }
 
     private static float projectedArea(BoardShape shape, Vector3 view) {
-        // Only the front-facing triangles of a convex hull contribute to its silhouette.
+        // Sum front-facing area, including both halves of a split stone.
         Vector3 edge = new Vector3(), other = new Vector3();
         float area = 0;
         for (var polygon : shape.polygons()) {
@@ -418,8 +421,38 @@ class BoardRocksTest {
     }
 
     @Test
-    void groupedRocksKeepTheirWholeFootprintsInsideTheHexAndClearOfRoutes() {
-        Coords coords = new Coords(2, 2);
+    void oversizedBouldersAreOccasionalAndLeaveTheHexCentreClear() {
+        float reach = 0;
+        for (int kind = 0; kind < 2; kind++) {
+            for (int i = 0; i < (kind == 0 ? BoardRocks.BLOCKS : BoardRocks.BOULDERS); i++) {
+                reach = Math.max(reach, shape(kind, i, TerrainLod.FULL).solid().radius(1, .8f));
+            }
+        }
+        for (int level : new int[] { 1, 2 }) {
+            Hex hex = BoardScenes.roughHex(BoardScene.Surface.GRASS, level);
+            int large = 0;
+            for (int x = 0; x < 16; x++) {
+                for (int y = 0; y < 17; y++) {
+                    var rocks = BoardFeatures.capture(hex, new Coords(x, y), Map.of()).stream()
+                          .filter(f -> f.kind() == BoardScene.FeatureKind.BOULDER && f.scale() > 1.5f).toList();
+                    assertTrue(rocks.size() <= 1, "A single large rock should dominate its group");
+                    for (var rock : rocks) {
+                        double offset = Math.hypot(rock.x(), rock.y());
+                        float radius = BoardFeatures.ROUGH_BOULDER_WIDTH * rock.scale() * reach;
+                        assertTrue(offset > radius && offset + radius < BoardGeometry.TILE_HEIGHT / 2);
+                        assertTrue(rock.height() <= 1, "The tallest boulder stays within one level");
+                        large++;
+                    }
+                }
+            }
+            assertTrue(large > 0 && large < 16 * 17 / 2, "Most rough hexes should retain ordinary boulders");
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "2,2", "4,6" }) // Ordinary group and a group with an oversized parent.
+    void groupedRocksKeepTheirWholeFootprintsInsideTheHexAndClearOfRoutes(int column, int row) {
+        Coords coords = new Coords(column, row);
         for (var family : List.of(BoardScene.Surface.GRASS, BoardScene.Surface.DESERT, BoardScene.Surface.VOLCANO)) {
             for (int type : new int[] { Terrains.ROAD, Terrains.BRIDGE }) {
                 for (int exits = 0; exits < 64; exits++) {

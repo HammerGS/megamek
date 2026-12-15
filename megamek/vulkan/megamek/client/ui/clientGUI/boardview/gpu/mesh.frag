@@ -402,21 +402,43 @@ vec3 groundLayer(vec2 p, mat2 grad, out vec4 pigment, out vec2 xy, int desertSlo
         return desertFinish(xy) * vec3(1.0, -1.0 - surface.x, surface.y);
     }
 #endif
+    // Stones reuse the local cliff maps. Turn their bedding independently of the standing cliff,
+    // keeping each projected footprint and its mapped normal in the same frame.
+    bool stone = texCoord.y < 0.0;
+    mat2 turn = mat2(1.0);
+    if (stone) {
 #ifdef STONE_TURN
-    // Loose stones travel with their bedding. Keep the material footprint and normal in the same frame.
-    mat2 turn = mat2(stoneTurn, -stoneTurn.y, stoneTurn.x);
-    p = turn * p;
-    grad = turn * grad;
+        turn = mat2(stoneTurn, -stoneTurn.y, stoneTurn.x);
+#else
+        float dip = .46 * sin(14.0 * texCoord.x * u_boardScale.z);
+        turn = mat2(cos(dip), sin(dip), -sin(dip), cos(dip));
 #endif
+        p = turn * p;
+        grad = turn * grad;
+    }
 #ifdef SOIL_PASS
     if (hasFungus && int(round(tint.a)) == int(FUNGUS_FAMILY)) { p += phaseOffset.xy * .42; }
 #endif
     vec3 uv = vec3(p, surface.w);
     pigment = textureGrad(u_groundAlbedo, uv, grad[0], grad[1]);
     vec3 finish = groundFinish(uv, grad, xy);
-#ifdef STONE_TURN
-    xy = (xy - .5) * turn + .5;
-#endif
+    if (stone) {
+        // Resolve fine chips across the broader joints only where the footprint can show them.
+        float grain = 1.0 - smoothstep(.008, .036, max(length(grad[0]), length(grad[1])));
+        if (grain > 0.0) {
+            const mat2 crosscut = mat2(.8, .6, -.6, .8);
+            mat2 fine = crosscut * 3.71;
+            vec3 at = vec3(fine * p + .27, surface.w);
+            mat2 stepUV = fine * grad;
+            vec4 flecks = textureGrad(u_groundAlbedo, at, stepUV[0], stepUV[1]);
+            vec2 detail;
+            vec3 mineral = groundFinish(at, stepUV, detail);
+            pigment = mix(pigment, flecks, .29 * grain);
+            finish = mix(finish, mineral, .29 * grain);
+            xy += .44 * grain * ((detail - .5) * crosscut);
+        }
+        xy = (xy - .5) * turn + .5;
+    }
     return finish * vec3(1.0, -1.0 - surface.x, surface.y);
 }
 
@@ -607,7 +629,8 @@ vec4 projectedGround(vec3 n, vec3 wx, vec3 wy, out vec4 color, out vec3 orm, out
     int desertSlot = -1;
 #ifdef SOIL_PASS
     if (topOnly || texCoord.x >= 0.0) { groundFields = groundPatches(world / u_metre, phaseOffset); }
-    if (hasFloors && bankProfile.y >= 0.0) {
+    // A stone below level zero still exposes its own grain above the basin floor.
+    if (hasFloors && bankProfile.y >= 0.0 && texCoord.y >= 0.0) {
         lowerCoverShare = sunkenShare(world / u_metre, n.z);
         // A flat, single-family hollow needs only its own material, even on a desert map.
         if (lowerCoverShare == 1.0 && surface.w >= 0.0 && n.z >= .87) {
@@ -640,7 +663,7 @@ vec4 projectedGround(vec3 n, vec3 wx, vec3 wy, out vec4 color, out vec3 orm, out
         normal = u_normalMaps > .5 ? normalize(groundNormal(n, xy, 2)) : n;
         return vec4(0.0);
     }
-    float top = topOnly ? 1.0 : smoothstep(.25, .87, n.z);
+    float top = topOnly ? 1.0 : smoothstep(.25, .87, texCoord.y < 0.0 ? abs(n.z) : n.z);
     vec2 axes = n.xy * n.xy;
     axes *= axes;
     float side = axes.x / max(axes.x + axes.y, .00001);
@@ -856,8 +879,15 @@ void main() {
     prepareCrust(slopeNormal, V);
 #endif
     vec4 turf = vec4(0.0);
-    float surfaceOcclusion = texCoord.y;
+    float surfaceOcclusion = abs(texCoord.y);
     if (projected) {
+        if (texCoord.y < 0.0) {
+            // A narrow chipped face can share both its edges with much larger planes. Keep the
+            // projection close to its own slope where interpolated normals would smear the grain.
+            float alignment = dot(face, slopeNormal);
+            slopeNormal = normalize(mix(face, slopeNormal, smoothstep(-.38, .93, alignment)));
+            side = 1.0;
+        }
         shadowOffset = terrainShadowOffset(face);
         pixelMetres = sqrt(max(dot(wx, wx), dot(wy, wy))) / u_boardScale.z;
         if (!mixed && u_wetness > 0.0) { rain = rainResponse(int(round(tint.a))); }
@@ -993,7 +1023,7 @@ void main() {
     int apron = -1;
     float up = slopeNormal.z;
     bool weathered = bankProfile.y < 0.0 ? bankProfile.x > -1.0 : bankProfile.y == 0.0 || up > .75;
-    if (hasDesert && natural && u_desertCap >= 0.0 && bankProfile.y >= 0.0 && up > .35) {
+    if (hasDesert && natural && u_desertCap >= 0.0 && bankProfile.y >= 0.0 && up > .35 && texCoord.y >= 0.0) {
         sandstone = desert;
     }
     if (natural && texCoord.x >= 0.0 && up >= .25) {
@@ -1163,6 +1193,12 @@ void main() {
         float margin = .65 * waterLine;
         absorption = .65 * (1.0 - smoothstep(0.0, margin, bankProfile.x))
               * (1.0 - smoothstep(0.0, .20, damp));
+        if (texCoord.y < 0.0 && bankProfile.y > -1.5) {
+            // Water clings higher in recesses. Keep the sheen close to the water and a wider damp fringe above it.
+            float height = bankProfile.x + .23 * (base.a - .5);
+            absorption = max(absorption, .76 * (1.0 - smoothstep(.04, .36, height)));
+            film = max(film, .56 * (1.0 - smoothstep(.02, .21, height)));
+        }
     }
     if (u_wavePixels > 0.0 && bankProfile.y != 0.0 && bankProfile.y > -1.5 && !topOnly) {
         vec2 wetEdge = shoreWetting(world, face, bankProfile.xy, surfaceOwner, waterLine,

@@ -334,7 +334,7 @@ final class BoardRelief {
     List<Plant> shrubs() { return shrubs; }
 
     /** Accepted field placements. Keep the canonical low-poly faces for terrain sampling and picking. */
-    record Stone(float x, float y, float z, float turn, float radius, float height, int variant) { }
+    record Stone(float x, float y, float z, float turn, float radius, float height, int variant, boolean slab) { }
 
     private List<Stone> stones = List.of();
     List<Stone> stones() { return stones; }
@@ -4571,6 +4571,8 @@ final class BoardRelief {
                 float r = random.nextFloat();
                 float size = m * (rim ? lerp(.8f, 2.7f, big)
                       : lerp(.7f, 1.8f, big) * (1 + .3f * (apron - 1)) * (1 + .4f * (fallen - 1))) * (.35f + 1.15f * r * r);
+                // The largest pieces on a high cliff can survive as whole ledges among the scree.
+                size *= 1 + .55f * big * smooth((r - .9f) * 10);
                 BoardShape rock = BoardRocks.rock(family, random.nextInt(64), detail);
                 float length = size * (1f + .7f * random.nextFloat()), width = size * (.55f + .45f * random.nextFloat());
                 float height = size * (.35f + .75f * random.nextFloat());
@@ -4709,6 +4711,7 @@ final class BoardRelief {
                 float r = random.nextFloat();
                 boolean shoulder = lip && i < 2;
                 float size = m * (shoulder ? 2f + 1.5f * r : lip ? .7f + 1.6f * r * r : .8f + 2.4f * r * r);
+                if (foot) { size *= 1 + .8f * smooth((r - .9f) * 10); }
                 float along = shoulder ? i : .15f + .7f * random.nextFloat();
                 Vector3 base;
                 if (lip) {
@@ -5129,7 +5132,7 @@ final class BoardRelief {
         }
         if (cosmetic) {
             if (stones.isEmpty()) { stones = new ArrayList<>(2); }
-            stones.add(new Stone(base.x, base.y, base.z, turn, radius, height, variant));
+            stones.add(new Stone(base.x, base.y, base.z, turn, radius, height, variant, false));
             stoneDiameter = Math.max(stoneDiameter, (float) Math.hypot(2 * radius, height));
         }
         if (kind == Kind.ROCK) {
@@ -5143,7 +5146,7 @@ final class BoardRelief {
                 points[i] = new Vector3(base.x + c * x - s * y, base.y + s * x + c * y, base.z + z);
                 float nx = n.x / sx, ny = n.y / sy;
                 var normal = new Vector3(c * nx - s * ny, s * nx + c * ny, n.z / sz).nor();
-                float occlusion = .45f + .55f * smooth(z / (height * .7f));
+                float occlusion = solid.exposure()[i] * (.45f + .55f * smooth(z / (height * .7f)));
                 shades.put(points[i], new Shade(normal, kind, occlusion, self.level(), z / m, (height - z) / m, tint));
             }
             int[] indices = solid.indices();

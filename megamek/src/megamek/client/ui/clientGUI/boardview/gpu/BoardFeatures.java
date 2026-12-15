@@ -1571,6 +1571,7 @@ final class BoardFeatures {
         // The count turns the groups, so standard and ultra rough differ.
         double phase = random.nextFloat() * 2 * Math.PI + count * 2.399963, bearing = phase;
         float turn = strike;
+        boolean hasLargeBoulder = false;
         List<BoardScene.Feature> result = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             int part = i % 3;
@@ -1580,12 +1581,20 @@ final class BoardFeatures {
             }
             float size = part == 0 ? .96f + random.nextFloat() * .22f
                   : part == 1 ? .64f + random.nextFloat() * .16f : .38f + random.nextFloat() * .18f;
-            float height = part == 0 ? .42f + random.nextFloat() * .12f
-                  : part == 1 ? .25f + random.nextFloat() * .11f : .14f + random.nextFloat() * .08f;
+            float rise = random.nextFloat();
+            float height = part == 0 ? .42f + rise * .12f : part == 1 ? .25f + rise * .11f : .14f + rise * .08f;
             // Keep the old equal-area reach: grouping changes bearings, not the required cover at slopes/feet.
             // The parent stays far enough inside to support the larger zero-gravity outcrop too.
             float radius = 29 * (float) Math.sqrt(i / (count - 1f));
             if (part == 0) { radius = Math.min(23, radius); }
+            // Occasionally one outer group has a much larger parent. Leave its smaller neighbours in place.
+            // Halfway to the hex side keeps the full footprint clear of both the centre and the boundary.
+            if (part == 0 && i > 0 && !hasLargeBoulder && rise > .88f) {
+                hasLargeBoulder = true;
+                radius = BoardGeometry.TILE_HEIGHT / 4;
+                size *= 1.85f;
+                height = .7f + 2.5f * (rise - .88f);
+            }
             double angle = bearing + (part == 0 ? 0 : part == 1 ? .4 : -.4) + random.nextFloat() * .15;
             result.add(new BoardScene.Feature("rough-boulder", (float) Math.cos(angle) * radius,
                   (float) Math.sin(angle) * radius,

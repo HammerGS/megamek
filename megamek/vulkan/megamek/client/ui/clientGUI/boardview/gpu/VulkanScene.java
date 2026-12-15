@@ -852,7 +852,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             slabPoint(v.position, v.normal, layer, groundLight(v), v.uv.x, v.uv.y < 0 ? -1 - v.uv.y : v.uv.y, projection);
         } else {
             // Clipping into a water sheet moves the rock's tint from alpha to the spare UV.
-            float tint = v.color.b >= .875f ? (v.color.b < .999f ? v.uv.y : v.color.a) : 1;
+            float tint = v.color.b >= .875f ? (v.color.b < .999f ? v.uv.y : v.color.a) : -1;
             terrainPoint(v.position, v.normal, layer, material.family(), groundLight(v), tint);
         }
         if (planting.needsProfile()) { profile(v, -1, terrainSlot(layer)); }
@@ -949,11 +949,17 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         weld(v.position);
     }
 
-    private void terrainPoint(Vector3 p, Vector3 n, Surface layer, int family, float occlusion, float variation) {
-        // Keep the same per-block linear pigment as terrain-sculpt.frag. Other single layers remain neutral.
-        float pigment = .78f + .22f * variation;
-        position(p, n, layer.scale(), occlusion);
-        vertices.add(pigment, pigment, pigment, family);
+    private void terrainPoint(Vector3 p, Vector3 n, Surface layer, int family, float occlusion, float rockTint) {
+        // Both sides of a clipped waterline must use the same bedding and mineral tint.
+        if (rockTint >= 0) {
+            float pigment = .65f + .45f * rockTint;
+            float warmth = .08f * (2 * rockTint - 1);
+            position(p, n, layer.scale() * (2 + 1.4f * rockTint), -occlusion);
+            vertices.add(pigment * (1 + warmth), pigment, pigment * (1 - warmth), family);
+        } else {
+            position(p, n, layer.scale(), occlusion);
+            vertices.add(1, 1, 1, family);
+        }
     }
 
     // A cast wall uses the three pigment channels for height, depth and fixed rim azimuth, even on a board
@@ -969,7 +975,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         // Light dust settles on the upper faces of a fragment. Vary its mineral grain at stone scale.
         float dust = Math.max(0, n == null ? face.z : n.z);
         float pigment = (.57f + .51f * shade.tint()) * (.79f + .32f * dust);
-        position(p, n, layer.scale() * (.72f + .65f * shade.tint()), shade.occlusion());
+        position(p, n, layer.scale() * (.72f + .65f * shade.tint()), -shade.occlusion());
         vertices.add(pigment, pigment * (.92f + .08f * dust), pigment * (.86f + .14f * dust), family);
         single(layer);
         weld(p);
@@ -983,7 +989,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (material == VulkanGround.CONCRETE_WALL && shade != null && !rock) {
             slabPoint(p, n, layer, occlusion, shade.rim(), shade.foot(), shade.projection());
         } else {
-            terrainPoint(p, n, layer, material.family(), occlusion, rock ? shade.tint() : 1);
+            terrainPoint(p, n, layer, material.family(), occlusion, rock ? shade.tint() : -1);
         }
         if (surface == null || !planting.needsProfile()) {
             single(layer);
@@ -1021,7 +1027,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (n == null || n.isZero()) { n = face; }
         vertices.add(p.x, p.y, p.z);
         vertices.add(n.x, n.y, n.z);
-        // The shader projects world position on the interpolated slope. Reuse the UV pair for scale and AO.
+        // Projected surfaces carry scale and AO. Negative AO marks loose rock for mesh.frag.
         vertices.add(scale, occlusion);
     }
 

@@ -15,7 +15,7 @@ import megamek.common.Configuration;
 import megamek.common.board.BoardModelBounds;
 
 /** Chipped rock clusters with a shared footprint and two instanced detail levels. */
-record VulkanStone(BoardScene.Surface family, int variant) {
+record VulkanStone(BoardScene.Surface family, String shape) {
     static BoardRelief.Stone scatter(BoardSurface surface, List<BoardSurface.Face> terrain,
           BoardScene.Feature feature) {
         var tile = surface.tile;
@@ -45,11 +45,11 @@ record VulkanStone(BoardScene.Surface family, int variant) {
             return null;
         }
         return new BoardRelief.Stone(base.x, base.y, base.z, (float) Math.toRadians(feature.rotation()),
-              radius, height, Math.round(feature.rotation()));
+              radius, height, Math.round(feature.rotation()), slab);
     }
 
     static VulkanStone key(BoardScene.Surface family, BoardRelief.Stone stone) {
-        return new VulkanStone(family, Math.floorMod(stone.variant(), BoardRocks.BOULDERS));
+        return new VulkanStone(family, BoardScatter.stoneName(family, stone.variant(), stone.slab()));
     }
 
     private static final BoardKit<Map<String, Geometry>> KIT = new BoardKit<>(VulkanStone::load);
@@ -94,7 +94,8 @@ record VulkanStone(BoardScene.Surface family, int variant) {
     }
 
     VulkanModel model(VulkanModel.Material surface, GpuAssets assets, int level) {
-        var rock = KIT.get().get("loose-" + variant + "-lod" + level);
+        var rock = KIT.get().get("loose-" + shape + "-lod" + level);
+        int variant = shape.hashCode();
         var data = rock.corners().clone();
         boolean arid = arid(family.ordinal());
         float span = arid ? assets.sculptTile(ROCK) : 3.7f;
@@ -109,6 +110,7 @@ record VulkanStone(BoardScene.Surface family, int variant) {
             data[i + 8] *= blue;
             data[i + 9] = family.ordinal();
             data[i + 10] = repeat;
+            data[i + 11] = -data[i + 11]; // Same signed occlusion as VulkanScene.terrainPoint.
         }
         var range = new VulkanModel.Range(0, data.length / RigidGlb.STRIDE, surface, null);
         // Both meshes share the footprint used for placement, frustum and shadow culling.
