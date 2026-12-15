@@ -208,6 +208,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private int firstIndex;
     private int terrainSlots;
     private final BitSet crustDraws = new BitSet();
+    private final BitSet levelDraws = new BitSet();
+    private final IntArray levelTriangles = new IntArray();
+    private final boolean separateTops;
+    private boolean perimeter;
     private final BitSet transmitting = new BitSet();
     private boolean drawCrust;
     private final float metres = BoardRelief.metres(1);
@@ -222,6 +226,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         backdropOnly = scene.tiles().stream().allMatch(tile -> tile.backdrop().present() && tile.features().isEmpty());
         // Survey once before packing relief. The installed revision takes ownership of this run planner.
         planting.survey(scene);
+        // Mixed lava boards already split the soil pass for volcanic materials. Keep two pipelines per board.
+        separateTops = planting.needsProfile() && scene.tiles().stream().noneMatch(tile -> tile.liquid().volcanic());
     }
 
     /** One editor window owns this snapshot. A cancelled build never publishes partial geometry. */
@@ -230,7 +236,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int reused() { return last == null ? 0 : last.reused; }
     }
 
-    private record Range(Coords owner, int count, BoundingBox box, float diameter, boolean crust) { }
+    private record Range(Coords owner, int count, BoundingBox box, float diameter, boolean crust, int levelCount) { }
     private record Plant(Coords owner, String species, Matrix4 pose) { }
 
     /** Ground before texture layers, indirect draw offsets and per-chunk LOD indices are assigned. */
@@ -257,7 +263,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 builder.owner = range.owner();
                 builder.box.set(range.box());
                 builder.drawCrust = range.crust();
-                builder.endHex(range.diameter());
+                builder.endHex(range.diameter(), range.levelCount());
             }
             for (Plant plant : plants) { props.plant(plant.owner(), plant.species(), plant.pose()); }
             if (builder.chunk.box.isValid()) { builder.groups.add(builder.chunk); }
@@ -274,6 +280,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         private final float floor;
         private final boolean profile;
         private final boolean riverbed;
+        private final boolean separateTops;
         private long bytes;
         private int reused;
         private int indexCount;
@@ -288,11 +295,12 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             this.floor = floor;
             profile = builder.planting.needsProfile();
             riverbed = builder.planting.riverbed();
+            separateTops = builder.separateTops;
         }
 
         Map<Coords, Section> candidates(Snapshot previous) {
             if (previous == null || lod != previous.lod || profile != previous.profile || riverbed != previous.riverbed
-                  || !settings.equals(previous.settings)) { return Map.of(); }
+                  || separateTops != previous.separateTops || !settings.equals(previous.settings)) { return Map.of(); }
             var changed = TerrainEdits.changedChunks(previous.scene, scene, previous.floor, floor);
             if (changed == null) { return Map.of(); }
             var result = new HashMap<>(previous.sections);
@@ -597,6 +605,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (!next.equals(owner)) {
             endHex();
             owner = next;
+            perimeter = next.getX() == 0 || next.getY() == 0 || next.getX() + 1 == scene.width()
+                  || next.getY() + 1 == scene.height();
         }
     }
 
@@ -647,6 +657,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         point(a, na, layer, surface, family, sa);
         point(b, nb, layer, surface, family, sb);
         point(c, nc, layer, surface, family, sc);
+        if (separateTops && level(sa, na) && level(sb, nb) && level(sc, nc)) { deferTop(); }
     }
 
     void classic(Coords at, VulkanClassic.Region art, BoardSurface.Face triangle) {
@@ -711,6 +722,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         blendPoint(t.a(), palette, main, first, second, third);
         blendPoint(t.b(), palette, main, first, second, third);
         blendPoint(t.c(), palette, main, first, second, third);
+        if (separateTops && level(a) && level(b) && level(c)) { deferTop(); }
     }
 
     @Override
@@ -741,6 +753,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         groundPoint(a, layer, family);
         groundPoint(b, layer, family);
         groundPoint(c, layer, family);
+        if (separateTops && level(a) && level(b) && level(c)) { deferTop(); }
     }
 
     private static boolean naturalCliff(BoardRelief.Shade shade) {
@@ -993,10 +1006,53 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     @Override
     public void endHex(float stoneDiameter) {
-        if (indices.size == firstIndex) { return; }
-        if (capture != null) {
-            capture.ranges.add(new Range(owner, indices.size - firstIndex, new BoundingBox(box), stoneDiameter, drawCrust));
+        int count = levelTriangles.size;
+        if (count > 0) {
+            indices.addAll(levelTriangles);
+            levelTriangles.clear();
         }
+        if (indices.size > firstIndex) { endHex(stoneDiameter, drawCrust || stoneDiameter > 0 ? 0 : count); }
+    }
+
+    // Only the top axis contributes for n.z >= .87 in mesh.frag. This cone is convex, so a
+    // triangle with all three normals inside stays there under perspective interpolation.
+    private static boolean level(Vector3 n) {
+        return n != null && n.z > 0 && n.x * n.x + n.y * n.y < .32f * n.z * n.z;
+    }
+
+    private static boolean level(BoardRelief.Shade shade, Vector3 n) {
+        return shade != null && shade.kind() == BoardRelief.Kind.GROUND && shade.foot() > 0 && level(n);
+    }
+
+    private static boolean level(VertexInfo v) {
+        // Keep rocks, banks and the ground touching a wall in their original tie order.
+        return v.color.b < .125f && v.color.a >= .25f && v.uv.y > 0 && level(v.normal);
+    }
+
+    private void deferTop() {
+        // Keep the exposed board cut ahead of any later tops along its shared rim.
+        if (perimeter && indices.size != firstIndex + 3) { return; }
+        // Move only the indices. Welding and the editor cache still share all vertices.
+        levelTriangles.addAll(indices.items, indices.size - 3, 3);
+        indices.size -= 3;
+    }
+
+    private void endHex(float stoneDiameter, int levelCount) {
+        if (capture != null) {
+            capture.ranges.add(new Range(owner, indices.size - firstIndex, new BoundingBox(box), stoneDiameter,
+                  drawCrust, levelCount));
+        }
+        int limit = indices.size - levelCount;
+        if (limit > firstIndex) { appendGround(stoneDiameter, limit); }
+        if (levelCount > 0) {
+            levelDraws.set(draws.size());
+            appendGround(0, indices.size);
+        }
+        box.inf();
+        welded.clear();
+    }
+
+    private void appendGround(float stoneDiameter, int end) {
         if (drawCrust) {
             crustDraws.set(draws.size());
             drawCrust = false;
@@ -1011,10 +1067,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             chunk.stoneDiameter = Math.max(chunk.stoneDiameter, stoneDiameter);
             instances.items[instances.size - 1] = groups.size();
         }
-        box.inf();
-        draws.add(new Draw(firstIndex, indices.size - firstIndex, 0, first, 1, stoneDiameter > 0 ? VulkanLod.STONES : 0));
-        firstIndex = indices.size;
-        welded.clear();
+        draws.add(new Draw(firstIndex, end - firstIndex, 0, first, 1, stoneDiameter > 0 ? VulkanLod.STONES : 0));
+        firstIndex = end;
     }
 
     /** Half-open draw ranges that can skip volcanic shading on a mixed board. Preserve editor and EID order. */
@@ -1592,6 +1646,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 for (var flag : flags.flags) { flag.firstVertex += geometry.tailVertexShift(); }
             }
         }
+        int[] plain = crustDraws.isEmpty()
+              ? VulkanGround.clusterTops(wire, levelDraws, firstRoad, commands, jobs, bounds.items, instances.items)
+              : plainGround(firstRoad);
         commands = trees.appendCasters(jobs, parts, commands, instances, transmitting);
         var batch = new Batch(points, order, instances.shrink(), jobs, parts, bounds.shrink(), commands, wire, geometry);
         if (editor != null) {
@@ -1608,7 +1665,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             if (props != null) { props.ext(span.bounds()); }
         });
         return new Revision(picking, batch, textures, atlas, terrain.toArray(), scorch, extent, firstRoad, afterRoad,
-              plainGround(firstRoad), meshDraws, firstMagma, opaqueDraws, draws.size() - firstTranslucent, paintDraws,
+              plain, meshDraws, firstMagma, opaqueDraws, draws.size() - firstTranslucent, paintDraws,
               volcanic, liquid,
               waterBox, currents, water.spray(), flags, trees, transmitting, groups.toArray(VulkanLod.Group[]::new),
               Collections.unmodifiableMap(roofs), atmosphere, groundCover, planting, reeds, sky, scenery.geysers(), scenery.spores());

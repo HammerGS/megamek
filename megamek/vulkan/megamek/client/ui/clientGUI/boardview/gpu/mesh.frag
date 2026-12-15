@@ -16,6 +16,9 @@ float occluderDepth(float z) {
 #endif
 #ifdef SOIL_PASS
 layout(constant_id=0) const bool hasBiomes = true;
+layout(constant_id=1) const bool topOnly = false;
+#else
+const bool topOnly = false;
 #endif
 #ifdef IMPOSTOR_PASS
 layout(location=3) flat in vec4 tint;
@@ -167,7 +170,7 @@ void preparePalette(vec3 n) {
     if (molten) { raw = crustCoverage; }
 #endif
 #ifdef SOIL_PASS
-    if (texCoord.x < 0.0) {
+    if (!topOnly && texCoord.x < 0.0) {
         prepareCliff(ids, n, raw);
 #ifdef CRUST_PASS
         // Preserve the volcanic material and heat mask when families expand into layer pairs.
@@ -244,7 +247,7 @@ vec4 mixedGround(vec2 projected, float shift, mat2 grad, out vec4 color, out vec
     vec4 coverage = tint / max(dot(tint, vec4(1.0)), .00001);
 #endif
 #ifdef SOIL_PASS
-    bool wall = texCoord.x < 0.0;
+    bool wall = !topOnly && texCoord.x < 0.0;
 #endif
     // Component vectors avoid a dynamically indexed local array of texels across height competition.
     vec4 red = vec4(0.0), green = vec4(0.0), blue = vec4(0.0);
@@ -460,14 +463,14 @@ vec4 projectedGround(vec3 n, vec3 wx, vec3 wy, out vec4 color, out vec3 orm, out
     }
 #endif
     // Single-layer tops bypass the wall and palette loops entirely.
-    if (surface.w >= 0.0 && n.z >= .87) {
+    if (surface.w >= 0.0 && (topOnly || n.z >= .87)) {
         vec2 uvScale = vec2(scale, -scale);
         vec2 xy;
         orm = groundLayer(world.xy * uvScale, mat2(wx.xy * uvScale, wy.xy * uvScale), color, xy);
         normal = u_normalMaps > .5 ? normalize(groundNormal(n, xy, 2)) : n;
         return vec4(0.0);
     }
-    float top = smoothstep(.25, .87, n.z);
+    float top = topOnly ? 1.0 : smoothstep(.25, .87, n.z);
     vec2 axes = n.xy * n.xy;
     axes *= axes;
     float side = axes.x / max(axes.x + axes.y, .00001);
@@ -476,7 +479,7 @@ vec4 projectedGround(vec3 n, vec3 wx, vec3 wy, out vec4 color, out vec3 orm, out
     color = vec4(0.0);
     orm = vec3(0.0);
     normal = vec3(0.0);
-    for (int axis = 0; axis < 3; axis++) {
+    for (int axis = topOnly ? 2 : 0; axis < 3; axis++) {
         float amount = weights[axis];
         if (amount == 0.0) { continue; }
         vec2 p = groundPlane(world, n, axis) * scale;
@@ -791,7 +794,7 @@ void main() {
     }
     if (natural && (weathered || turf.a > 0.0 || earth > 0.0 || sandstone > 0.0)) {
         vec3 p = world / u_metre;
-        vec3 fields = texCoord.x < 0.0 ? cliff.fields : groundPatches(p);
+        vec3 fields = !topOnly && texCoord.x < 0.0 ? cliff.fields : groundPatches(p);
         bankFields = fields.xy;
         if (turf.a > 0.0) {
             mat2 grad = mat2(wx.xy * vec2(1, -1), wy.xy * vec2(1, -1)) / u_metre;

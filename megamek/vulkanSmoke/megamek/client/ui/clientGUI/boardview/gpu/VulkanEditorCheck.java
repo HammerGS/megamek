@@ -50,6 +50,7 @@ final class VulkanEditorCheck {
     }
 
     static void verify(String device, boolean offsets) throws Exception {
+        verifyTops();
         VulkanEditorObjectCheck.verify(device, offsets);
         VulkanDecalCheck.verify(device, offsets);
         VulkanStructureCheck.verify(device, offsets);
@@ -78,6 +79,41 @@ final class VulkanEditorCheck {
                   + " plus cache parity for interior, corner and FAR builds");
         } finally {
             SwingUtilities.invokeAndWait(source::close);
+        }
+    }
+
+    private static void verifyTops() {
+        var board = Board.createEmptyBoard(17, 9);
+        board.setHex(new Coords(3, 3), new Hex(3, "", "desert"));
+        board.setHex(new Coords(13, 5), new Hex(2, "", "desert"));
+        var camera = new BoardCamera();
+        camera.resize(WIDTH, HEIGHT);
+        camera.center(BoardGeometry.center(new Coords(3, 3), 3));
+        var cache = new VulkanScene.EditCache();
+        new VulkanScene.Load(GpuEditorTerrainPreviews.scene(board), camera, BoardAtmosphere.DEFAULTS).build(cache);
+        board.setHex(new Coords(2, 3), new Hex(1, "", "desert"));
+        var scene = GpuEditorTerrainPreviews.scene(board);
+        var edited = new VulkanScene.Load(scene, camera, BoardAtmosphere.DEFAULTS).build(cache);
+        var fresh = new VulkanScene.Load(scene, camera, BoardAtmosphere.DEFAULTS).build();
+        var ranges = edited.plainGround();
+        if (cache.reused() == 0 || ranges.length != 2 || ranges[0] != 0 || ranges[1] >= edited.firstRoad()
+              || !Arrays.equals(ranges, fresh.plainGround()) || !sameTriangles(edited.batch(), fresh.batch())
+              || !equalBits(edited.batch().instances(), fresh.batch().instances())
+              || !equalBits(edited.batch().bounds(), fresh.batch().bounds())
+              || !Arrays.equals(edited.batch().jobs(), fresh.batch().jobs())) {
+            throw new AssertionError("Cached ground partition changed triangle, owner or culling order");
+        }
+        var batch = fresh.batch();
+        for (int i = 0; i < ranges[1]; i++) {
+            int offset = i * InstancePass.COMMAND_WORDS;
+            int first = batch.commands()[offset + 2], base = batch.commands()[offset + 3];
+            for (int j = first; j < first + batch.commands()[offset]; j++) {
+                int at = (batch.indices()[j] + base) * 16;
+                float x = batch.vertices()[at + 3], y = batch.vertices()[at + 4], z = batch.vertices()[at + 5];
+                if (batch.vertices()[at + 6] < 0 || !(z >= .87 * Math.sqrt(x * x + y * y + z * z))) {
+                    throw new AssertionError("Wall in the top projection at draw " + i);
+                }
+            }
         }
     }
 

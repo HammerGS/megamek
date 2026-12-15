@@ -2,13 +2,17 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
 import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder.VertexInfo;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.IntArray;
 import megamek.common.board.Coords;
+import org.megamek.render.InstancePass;
+import org.megamek.render.vulkan.VulkanWireframe;
 
 /** Emits an Enhanced chunk's opaque terrain from the same CPU preparation as drawing and picking. */
 final class VulkanGround {
@@ -43,6 +47,54 @@ final class VulkanGround {
 
         /** A positive diameter finishes the field stones drawn separately from their supporting ground. */
         void endHex(float stoneDiameter);
+    }
+
+    // Rebase wire indices before sorting. Within a page, only the index slice, owner,
+    // culling mask and sphere need to move. Keep the shared indirect and instance slots ordered.
+    static int[] clusterTops(VulkanWireframe wire, BitSet levelDraws, int end, int[] commands, int[] jobs,
+          float[] bounds, float[] instances) {
+        if (levelDraws.isEmpty()) { return new int[0]; }
+        if (levelDraws.nextClearBit(0) >= end) { return new int[] { 0, end }; }
+        var ranges = new IntArray();
+        int[] target = new int[end];
+        for (int page = 0; page < wire.pages() && wire.first(page) < end; page++) {
+            int start = wire.first(page), last = Math.min(end, wire.end(page));
+            int next = start;
+            for (int i = start; i < last; i++) {
+                if (levelDraws.get(i)) { target[i] = next++; }
+            }
+            if (next == start) { continue; }
+            ranges.add(start, next);
+            for (int i = start; i < last; i++) {
+                if (!levelDraws.get(i)) { target[i] = next++; }
+            }
+            for (int i = start; i < last; i++) {
+                while (target[i] != i) {
+                    int j = target[i];
+                    swap(commands, i * InstancePass.COMMAND_WORDS, j * InstancePass.COMMAND_WORDS);
+                    swap(commands, i * InstancePass.COMMAND_WORDS + 2, j * InstancePass.COMMAND_WORDS + 2);
+                    swap(jobs, i * InstancePass.JOB_WORDS + 3, j * InstancePass.JOB_WORDS + 3);
+                    swap(bounds, i, j, 4);
+                    swap(instances, i, j, InstancePass.INSTANCE_FLOATS);
+                    swap(target, i, j);
+                }
+            }
+        }
+        return ranges.toArray();
+    }
+
+    private static void swap(int[] data, int i, int j) {
+        int value = data[i];
+        data[i] = data[j];
+        data[j] = value;
+    }
+
+    private static void swap(float[] data, int i, int j, int width) {
+        for (int k = 0; k < width; k++) {
+            float value = data[i * width + k];
+            data[i * width + k] = data[j * width + k];
+            data[j * width + k] = value;
+        }
     }
 
     static Layer material(int family, boolean wall) {

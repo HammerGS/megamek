@@ -43,7 +43,9 @@ final class VulkanCover implements AutoCloseable {
         paintDraws = revision.paintDraws();
         boolean crust = revision.hasCrust();
         boolean profile = plan.needsProfile() || plan.has(GroundCoverPlan.Kind.GRASS);
-        plainGround = profile ? revision.plainGround() : new int[0];
+        int[] ranges = revision.plainGround();
+        boolean level = profile && !crust && ranges.length == 2 && ranges[0] == 0 && ranges[1] == revision.firstRoad();
+        plainGround = profile && !level ? ranges : new int[0];
         passes = new VulkanMeshPass[plan.layers.length];
         first = new int[2 * plan.layers.length];
         ends = new int[plan.layers.length + 1];
@@ -58,9 +60,10 @@ final class VulkanCover implements AutoCloseable {
                 var vertex = shader("soil.vert");
                 int detail = plan.needsSoil() ? 1 : 0;
                 soil = VulkanMeshPass.rigid(gpu, cache, renderPass, materials, vertex,
-                      shader(crust ? "soil-crust.frag" : "soil.frag"), detail);
+                      shader(crust ? "soil-crust.frag" : "soil.frag"), detail, level ? 1 : 0);
                 if (plainGround.length > 0) {
-                    plain = VulkanMeshPass.rigid(gpu, cache, renderPass, materials, vertex, shader("soil.frag"), detail);
+                    plain = VulkanMeshPass.rigid(gpu, cache, renderPass, materials, vertex,
+                          shader("soil.frag"), detail, crust ? 0 : 1);
                 }
             } else if (crust) {
                 soil = new VulkanMeshPass(gpu, cache, renderPass, materials, shader("mesh.vert"), shader("crust.frag"), false);
