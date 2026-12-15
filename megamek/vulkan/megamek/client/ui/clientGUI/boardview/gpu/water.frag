@@ -113,6 +113,10 @@ void main() {
     vec2 planeSlope = vec2(dFdx(gl_FragCoord.z), dFdy(gl_FragCoord.z));
     vec2 dx = dFdx(p), dy = dFdy(p);
     vec2 sheetDx = dFdx(texCoord), sheetDy = dFdy(texCoord);
+    vec2 gapSlope = vec2(dFdx(tint.x), dFdy(tint.x));
+    float arrival = waterImpactTime(texCoord.y, tint.x);
+    vec2 impactUv = vec2(dot(p, vec2(1.63, -.79)), arrival * .69) + .24 * p;
+    vec2 impactDx = dFdx(impactUv), impactDy = dFdy(impactUv);
 
     // The first strip of the fall is still horizontal river. Keep its waves, refraction
     // and foam, and only pay for both paths while water is turning over the rock.
@@ -221,6 +225,7 @@ void main() {
         float rough = .16;
         float froth = 1.0;
         float aerated = 0.0;
+        float impactLight = 0.0;
         float crest = 0.0;
         float rainCrest = 0.0;
         vec3 baseNormal = N;
@@ -282,6 +287,40 @@ void main() {
             float channel = max(wall, running * smoothstep(.0, .055, shore));
             large += river.rapid.rg * (.61 * running);
             slope += riverSlope(river, small.rg, running, descent, channel, agitation, detail, u_waterWind.z);
+            float boil = 0.0, landing = 0.0, submergedAir = 0.0;
+            if (!fall && tint.x < 3.0) {
+                // The impact lattice stores distance to the closest landing in radii. Recover its
+                // outward direction on the water plane, independent of camera azimuth and zoom.
+                vec2 gradient = vec2(dy.y * gapSlope.x - dx.y * gapSlope.y,
+                      dx.x * gapSlope.y - dy.x * gapSlope.x);
+                vec2 outward = gradient * sign(dx.x * dy.y - dx.y * dy.x)
+                      * inversesqrt(max(1e-18, dot(gradient, gradient)));
+                float volume = waterBoil(texCoord.x, texCoord.y, tint.y, tint.x);
+                // Move the broad upwelling outwards. Fine bubbles tear away on the local current.
+                vec4 roll = riverSample(impactUv, impactDx, impactDy);
+                vec2 eddy = .12 * roll.rg + .043 * small.gr;
+                vec4 spray = riverSample(CROSSING * a * 9.2 + eddy, wx * 9.2, wy * 9.2);
+                if (flowing > 0.0) {
+                    vec4 second = riverSample(CROSSING * b * 9.2 + eddy, wx * 9.2, wy * 9.2);
+                    spray = mix(spray, second, flow.weight.y) * preserve;
+                }
+                float veil = .65 * roll.b + .48 * small.b + .42 * river.rapid.b;
+                float lace = .58 * spray.b + .27 * spray.a + .26 * small.g + dot(river.capillary, vec2(.61, .39));
+                float radius = tint.x + .50 * veil;
+                float apron = volume * (1.0 - smoothstep(.45, 3.0, tint.x));
+                boil = apron * (1.0 - smoothstep(.58, 2.1, radius));
+                float shoulder = smoothstep(.06, .76, radius) * (1.0 - smoothstep(.85, 1.95, radius));
+                float breaker = sin(arrival * 9.5 + 4.7 * roll.g + 2.4 * small.r + 1.7 * spray.b);
+                vec2 roller = outward * (.15 * shoulder + .17 * breaker) + .48 * roll.rg;
+                slope += roller * apron * detail;
+                large += roller * (.46 * apron);
+                float torn = smoothstep(.21, .48, .51 * apron + veil + lace + .13 * breaker);
+                landing = max(boil * smoothstep(-.46, .13, lace + .28 * boil),
+                      torn * smoothstep(.0, .34, apron)) * mix(.83, 1.0, detail);
+                submergedAir = apron * clamp(.29 + .52 * veil + .12 * shoulder + .25 * lace, .0, .68);
+                // Bubbles close to the falls catch the same diffuse light as the suspended spray.
+                impactLight = .78 * apron;
+            }
             if (u_wetness > 0.0) {
                 vec3 rings = rainRippleField(p, detail);
                 slope += rings.xy;
@@ -294,11 +333,6 @@ void main() {
 
             float churn = mix(.55, 1.0, detail);
             float wash = max(wall, foamCoverage(optical, shore));
-            float boil = fall ? 0.0 : 1.0 - smoothstep(.35, 2.4, tint.x + small.b * .45);
-            if (boil > 0.0) {
-                boil *= waterBoil(texCoord.x, texCoord.y, tint.y, tint.x);
-            }
-            float landing = smoothstep(.27, .98, boil + small.b * .65) * boil;
             float whitecap = 0.0;
             if (caps > 0.0) {
                 float lace = riverSample(CROSSING * p * 2.3 + .53, wx * 2.3, wy * 2.3).b;
@@ -325,10 +359,11 @@ void main() {
             froth = mix(.78 + .34 * (small.b + .5), 1.25 + small.b, boil);
             aerated = max(agitation * mix(.10, .35, river.rapids) + channel * (.023 + .13 * river.milk),
                   boil * boil * .5) * churn * wash;
-            aerated = max(aerated, .10 * carried.r * wash);
+            aerated = max(aerated, max(.10 * carried.r, submergedAir) * wash);
             vec2 footprint = (abs(dx) + abs(dy)) * (OCEAN_SIZE * WATER_WIDTH / (u_metre * WAVE_PATCHES.z));
             rough = clamp(.16 + .04 * u_waterWind.z + .06 * log2(1.0 + max(footprint.x, footprint.y)), .16, .45);
             rough = waterSlopeRoughness(tilt, max(rough, .22 * running));
+            rough = mix(rough, .52, submergedAir);
         }
         if (fall) {
             N = normalize(mix(N, fallNormal(baseNormal, stream.ripple), spill));
@@ -373,7 +408,7 @@ void main() {
         foam *= 1.0 - steep * detail * .64 * (1.0 - smoothstep(-.36, .12, bubbles));
         froth *= 1.0 + .56 * bubbles * steep * detail;
         vec3 white = toLinear(vec3(.94, .97, 1.0))
-              * mix(light, fallIrradiance(light, sky, sunlight * max(L.z, 0.0)), max(spill, steep));
+              * mix(light, fallIrradiance(light, sky, sunlight * max(L.z, 0.0)), max(impactLight, max(spill, steep)));
         vec3 bed = vec3(0.0);
         vec3 column = vec3(0.0);
         if (pool) {

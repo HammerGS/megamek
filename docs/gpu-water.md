@@ -347,6 +347,11 @@ agitation. Foam persists between surges and travels outward. The sheet fades
 into the boil as it enters the pool. Both renderers draw the pools first,
 then the falling sheets and finally the spray.
 
+In Vulkan, the gradient of the landing distance steers ripples away from the
+impact in world space. A surge reaches each part of the pool after its flight
+and outward travel. The current pulls apart the resulting foam while bubbles
+below it soften the reflection. These changes use the existing pool vertices.
+
 Vulkan traces reflections into the same opaque colour and depth snapshot as refraction.
 The copy covers the visible water bounds plus the allowed ray reach. Scene reflections
 are disabled under a visibility mask and in tactical view, where the mask or the icons

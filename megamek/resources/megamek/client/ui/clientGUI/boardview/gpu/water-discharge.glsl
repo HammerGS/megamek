@@ -10,9 +10,14 @@ float waterDischarge(float across, float time, float thickness) {
     return smoothstep(.25, .97, thickness + ribs);
 }
 
-// A pool keeps some entrained air between surges. Carry the disturbance away from the contact.
+// Track the parcel back to the lip, including the outward travel through the receiving pool.
+float waterImpactTime(float delay, float distanceInRadii) {
+    return delay - u_fallTime + .36 * distanceInRadii;
+}
+
+// A pool keeps some entrained air between surges.
 float waterBoil(float across, float delay, float rate, float distanceInRadii) {
-    float arrival = delay - u_fallTime + .36 * distanceInRadii;
+    float arrival = waterImpactTime(delay, distanceInRadii);
     float volume = waterDischarge(across, arrival, .5 + .5 * rate);
     return mix(.45, 1.0, volume) * (.65 + .35 * rate);
 }
