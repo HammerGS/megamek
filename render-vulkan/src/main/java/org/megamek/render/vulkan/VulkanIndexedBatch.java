@@ -482,15 +482,16 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     }
 
     /** Replay contiguous spans of an indirect range, sharing the existing visibility and instance records. */
-    public void drawSelected(VkCommandBuffer cmd, VulkanMeshPass mesh, int first, int length, BitSet selected, boolean include) {
-        int end = first + length;
+    public int drawSelected(VkCommandBuffer cmd, VulkanMeshPass mesh, int first, int length, BitSet selected, boolean include) {
+        int end = first + length, calls = 0;
         while (first < end) {
             int start = include ? selected.nextSetBit(first) : selected.nextClearBit(first);
-            if (start < 0 || start >= end) { return; }
+            if (start < 0 || start >= end) { break; }
             int stop = include ? selected.nextClearBit(start) : selected.nextSetBit(start);
             first = stop < 0 ? end : Math.min(stop, end);
-            draw(cmd, mesh, start, first - start);
+            calls += draw(cmd, mesh, start, first - start);
         }
+        return calls;
     }
 
     public int draw(VkCommandBuffer cmd, VulkanMeshPass mesh, int first, int length) {

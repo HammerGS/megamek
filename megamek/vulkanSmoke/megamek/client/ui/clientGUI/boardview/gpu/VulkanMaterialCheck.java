@@ -12,6 +12,7 @@ import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardBillboard;
 import megamek.common.board.BoardDecoration;
+import megamek.common.board.BoardSceneryLayouts;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 import megamek.common.units.Terrain;
@@ -50,6 +51,11 @@ final class VulkanMaterialCheck {
             board.getHex(x, 5).setDecorations(List.of(new BoardDecoration("sign" + x, "prop", BoardBillboard.ASSET,
                   null, 0, 0, 0, false, 1, placement, 0).withBillboard(sign)));
         }
+        board.getHex(1, 9).setDecorations(List.of(new BoardDecoration("greenhouse", "prop",
+              "buildings/authored/frontier-hydroponics", null, 0, 0, 0, false, 1, BoardDecoration.Placement.ground(), 0)));
+        board.getHex(9, 9).setDecorations(List.of(new BoardDecoration("flowers", "prop",
+              "scenery/parks/garden-bed", null, 0, 0, 0, false, 1, BoardDecoration.Placement.ground(), 0)));
+        BoardSceneryLayouts.convert(board);
         return GpuEditorTerrainPreviews.scene(board);
     }
 
@@ -63,6 +69,20 @@ final class VulkanMaterialCheck {
             var revision = new VulkanScene.Load(scene, camera, DAY).build();
             for (var part : BoardElevator.Part.values()) {
                 revision.textures().layer(VulkanScene.boardMaterial(part.material));
+            }
+            if (revision.translucentDraws() <= revision.paintDraws()) {
+                throw new AssertionError("Hydroponics glass missing from the pane pass");
+            }
+            var textures = revision.textures();
+            int mulch = textures.layer(VulkanScene.boardMaterial("terrain/surfaces/concrete-mulch"));
+            var relief = textures.surfaceData();
+            if (relief.length <= 4 * mulch || (relief[4 * mulch] == 0 && relief[4 * mulch + 1] == 0)) {
+                throw new AssertionError("Garden bed lost its height map");
+            }
+            var flower = VulkanScene.boardMaterial("vegetation/cactus-flower-cutout");
+            if (revision.fading().isEmpty() || flower.scatter() <= 0
+                  || !VulkanTextures.hasChannelMap(textures.coordinate(flower))) {
+                throw new AssertionError("Missing flower cutout edges or scattering map");
             }
             return revision;
         }, false, offsets, null, view -> {

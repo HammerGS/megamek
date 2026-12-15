@@ -17,16 +17,27 @@ layout(binding=15) uniform sampler meshFilter;
 #define u_albedo sampler2DArray(albedoMap, meshFilter)
 layout(std430, binding=14) readonly buffer UnitMaterials { vec4 u_unitMaterials[]; };
 layout(binding=12) uniform sampler2DArray u_artwork;
+layout(binding=8) uniform sampler2DArray u_paint;
 layout(location=0) out vec4 outColor;
 layout(location=1) out uint outID;
 // UNIT_LIGHTING
 
-// Explicit gradients keep mip selection stable across mirrored tile boundaries.
+vec4 paintLevel(vec2 uv, float layer, ivec2 size, int level) {
+    vec2 extent = vec2(max(size >> level, ivec2(1)));
+    vec2 texel = clamp(uv * extent, vec2(0.5), extent - 0.5);
+    return textureLod(u_paint, vec3(texel / vec2(textureSize(u_paint, level).xy), layer), float(level));
+}
+
+// Compute the footprint before mirroring. Each image has its own mip extents, including non-square camo.
 vec4 mirroredArtwork(vec2 uv, float layer) {
-    vec2 du = dFdx(uv), dv = dFdy(uv);
+    ivec2 size = ivec2(u_unitMaterials[int(u_unitMaterials[0].x + layer)].xy);
+    vec2 du = dFdx(uv) * vec2(size), dv = dFdy(uv) * vec2(size);
     vec2 mirrored = 1.0 - abs(mod(uv, 2.0) - 1.0);
-    vec2 edge = min(vec2(0.5), 0.5 * max(1.0 / vec2(textureSize(u_artwork, 0).xy), max(abs(du), abs(dv))));
-    return textureGrad(u_artwork, vec3(clamp(mirrored, edge, 1.0 - edge), layer), du, dv);
+    int last = findMSB(max(size.x, size.y));
+    float lod = min(float(last), 0.5 * log2(max(1.0, max(dot(du, du), dot(dv, dv)))));
+    int level = int(lod);
+    return mix(paintLevel(mirrored, layer, size, level),
+               paintLevel(mirrored, layer, size, min(level + 1, last)), fract(lod));
 }
 
 void main() {
@@ -82,7 +93,7 @@ void main() {
                 }
             }
             if (layers.y > 0) {
-                vec4 overlay = mirroredArtwork(damageUV(damage.xy), float(textureSize(u_artwork, 0).z - layers.y));
+                vec4 overlay = mirroredArtwork(damageUV(damage.xy), float(textureSize(u_paint, 0).z - layers.y));
                 if (layers.y == 1 || damage.z > .5) { linear = mix(linear, overlay.rgb, overlay.a); }
             }
             N = shadingNormal(N, face, V);

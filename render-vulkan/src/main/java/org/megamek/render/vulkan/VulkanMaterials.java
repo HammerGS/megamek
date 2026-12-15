@@ -35,9 +35,9 @@ public final class VulkanMaterials implements AutoCloseable {
     private static final int SKY = 4;
     // Upload index only. The water pass reuses the impostor atlas and shape bindings for waves and exposure.
     private static final int EXPOSURE = HEXES + 1;
-    // The last four upload planes follow the roster, independently of the board and the editor cache.
-    private static final int ARTWORK = EXPOSURE + 1, UNIT_COLOR = ARTWORK + 1, UNIT_FINISH = UNIT_COLOR + 1;
-    private static final int UNIT_METAL = UNIT_FINISH + 1;
+    // The unit set borrows HEXES for icons and ATLAS for model paint and damage.
+    private static final int ARTWORK = EXPOSURE + 1, PAINT = ARTWORK + 1;
+    private static final int UNIT_COLOR = PAINT + 1, UNIT_FINISH = UNIT_COLOR + 1, UNIT_METAL = UNIT_FINISH + 1;
     private final VulkanWaveField ocean;
     private VulkanLiquidTransport transport;
     private final float[] exposureMap;
@@ -103,10 +103,14 @@ public final class VulkanMaterials implements AutoCloseable {
 
     public record UnitSurfaces(Atlas maps, int metalLayers, ByteBuffer metal, float[] parameters) { }
 
-    /** Mipmapped token and camouflage images, plus the fixed surfaces of the roster's textured models. */
-    public record Artwork(int width, int height, int levels, int layers, ByteBuffer pixels, UnitSurfaces surfaces) {
+    public record Images(int width, int height, int levels, int layers, ByteBuffer pixels) {
+        private Plane plane() { return new Plane(width, height, levels, layers, VK_FORMAT_R8G8B8A8_SRGB); }
+    }
+
+    public record Artwork(Images tokens, Images paint, UnitSurfaces surfaces) {
         private Plane plane(int slot) {
-            if (slot == ARTWORK) { return new Plane(width, height, levels, layers, VK_FORMAT_R8G8B8A8_SRGB); }
+            if (slot == ARTWORK) { return tokens.plane(); }
+            if (slot == PAINT) { return paint == null ? null : paint.plane(); }
             if (surfaces == null || surfaces.maps == null) { return null; }
             var maps = surfaces.maps;
             if (slot == UNIT_METAL) {
@@ -119,7 +123,8 @@ public final class VulkanMaterials implements AutoCloseable {
 
         private ByteBuffer pixels(int slot) {
             return switch (slot) {
-                case ARTWORK -> pixels;
+                case ARTWORK -> tokens.pixels;
+                case PAINT -> paint.pixels;
                 case UNIT_COLOR -> surfaces.maps.color;
                 case UNIT_FINISH -> surfaces.maps.shape;
                 case UNIT_METAL -> surfaces.metal;
@@ -752,6 +757,7 @@ public final class VulkanMaterials implements AutoCloseable {
                         // Disabled inputs can use the albedo array without allocating an empty texture.
                         var texture = i == OVERLAY ? image : images[i];
                         if (i == HEXES && destination == units) { texture = images[ARTWORK]; }
+                    if (i == ATLAS && destination == units) { texture = images[PAINT]; }
                         if (destination == units && i < SHADOW) { texture = images[UNIT_COLOR + i]; }
                         if (i == FIELD && destination != water && images[MASK] != null) { texture = images[MASK]; }
                         long filter = i == OVERLAY ? overlaySampler : i == FIELD && texture != null
@@ -850,7 +856,7 @@ public final class VulkanMaterials implements AutoCloseable {
             case DETAIL -> water.detail;
             case ATLAS -> atlas.color;
             case SHAPE -> atlas.shape;
-            case ARTWORK, UNIT_COLOR, UNIT_FINISH, UNIT_METAL -> artwork.pixels(i);
+            case ARTWORK, PAINT, UNIT_COLOR, UNIT_FINISH, UNIT_METAL -> artwork.pixels(i);
             case NOISE -> cover.noise;
             case HEXES -> cover.hexes;
             case EXPOSURE -> water.exposure.pixels;

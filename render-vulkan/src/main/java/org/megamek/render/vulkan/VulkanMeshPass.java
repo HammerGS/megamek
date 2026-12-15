@@ -22,7 +22,7 @@ public final class VulkanMeshPass implements AutoCloseable {
     private final VkDevice device;
     private final int limit;
     private final VulkanMaterials materials;
-    private enum Input { MESH, PREPASS, RIGID, MASK, WIREFRAME, UNIT, TEMPLATE, PLANT, COVERAGE, COAT, TRANSMISSION, TRANSLUCENT, OVERLAY }
+    private enum Input { MESH, PREPASS, RIGID, MASK, WIREFRAME, UNIT, TEMPLATE, PLANT, COVERAGE, COAT, TRANSMISSION, TRANSLUCENT, FRINGE, OVERLAY }
     private final boolean wireframe, template, overlay, units, receiver;
     private long layout, pipeline;
 
@@ -98,6 +98,12 @@ public final class VulkanMeshPass implements AutoCloseable {
         return new VulkanMeshPass(gpu, cache, target.linePass(), textures, vertex, fragment, false, 0, Input.TRANSLUCENT);
     }
 
+    /** Double-sided cutout edges blend against the opaque depth. Equal samples already drew in the solid pass. */
+    public static VulkanMeshPass fringe(VulkanDevice gpu, long cache, VulkanTarget target, VulkanMaterials textures,
+          ByteBuffer vertex, ByteBuffer fragment) {
+        return new VulkanMeshPass(gpu, cache, target.linePass(), textures, vertex, fragment, false, 0, Input.FRINGE);
+    }
+
     /** One indexed model with position and normal, blended in linear light without touching IDs or depth. */
     public static VulkanMeshPass overlay(VulkanDevice gpu, long cache, VulkanTarget target, VulkanMaterials textures,
           ByteBuffer vertex, ByteBuffer fragment) {
@@ -131,7 +137,7 @@ public final class VulkanMeshPass implements AutoCloseable {
         template = input == Input.TEMPLATE;
         overlay = input == Input.OVERLAY;
         receiver = !depthOnly && set1Layout == 0
-              && (input == Input.MESH || input == Input.COVERAGE || input == Input.RIGID);
+              && (input == Input.MESH || input == Input.COVERAGE || input == Input.RIGID || input == Input.FRINGE);
         if (receiver) { set1Layout = textures.occlusionLayout(); }
         materials = textures;
         device = gpu.handle();
@@ -151,7 +157,7 @@ public final class VulkanMeshPass implements AutoCloseable {
             bindings.get(1).binding(1).stride(INSTANCE_SIZE).inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
             int instance = wireframe ? 1 : 5;
             boolean extra = units || input == Input.MESH || input == Input.PREPASS
-                  || input == Input.COVERAGE || input == Input.TRANSLUCENT;
+                  || input == Input.COVERAGE || input == Input.TRANSLUCENT || input == Input.FRINGE;
             var attributes = VkVertexInputAttributeDescription.calloc(instance + (extra ? 4 : 3), stack);
             attributes.get(0).binding(0).location(0).offset(0)
                   .format(wireframe ? VK_FORMAT_R32_UINT : VK_FORMAT_R32G32B32_SFLOAT);
@@ -200,11 +206,12 @@ public final class VulkanMeshPass implements AutoCloseable {
                         ? VK_COMPARE_OP_LESS : VK_COMPARE_OP_GREATER);
             if (input == Input.COAT) { depth.depthWriteEnable(false).depthCompareOp(VK_COMPARE_OP_EQUAL); }
             if (input == Input.MASK) { depth.depthWriteEnable(false).depthCompareOp(VK_COMPARE_OP_LESS_OR_EQUAL); }
+            if (input == Input.FRINGE) { depth.depthWriteEnable(false); }
             boolean translucent = input == Input.TRANSLUCENT;
             if (translucent) { depth.depthWriteEnable(false).depthCompareOp(VK_COMPARE_OP_GREATER_OR_EQUAL); }
             if (overlay || input == Input.TRANSMISSION) { depth = null; }
             var outputs = depthOnly ? null : switch (input) {
-                case OVERLAY, TRANSLUCENT -> VulkanGraphicsPipeline.premultiplied(stack);
+                case OVERLAY, TRANSLUCENT, FRINGE -> VulkanGraphicsPipeline.premultiplied(stack);
                 case COAT -> gpu.independentBlend() ? VulkanGraphicsPipeline.coverage(stack)
                       : VulkanGraphicsPipeline.opaque(stack);
                 case COVERAGE -> VulkanGraphicsPipeline.coverage(stack);

@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static megamek.client.ui.clientGUI.boardview.gpu.VulkanBoardPreview.render;
 import static megamek.client.ui.clientGUI.boardview.gpu.VulkanBoardPreview.save;
 
+import java.awt.image.BufferedImage;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -55,6 +56,7 @@ final class VulkanDamageCheck {
                 var surface = dress(unit, UnitDamageDisplay.body(stage), unit.model().state());
                 checkSurface(view, readback, scene, surface, index, intact);
             }
+            checkTokenSize(view, readback, scene, unit, index);
             roster.set(index, dress(unit, damage, unit.model().state()));
             install(view, scene.withUnits(roster));
             view.board().status(status);
@@ -97,6 +99,19 @@ final class VulkanDamageCheck {
                 throw new AssertionError("Adding the tree lost a model or left the near arm unchanged");
             }
             save(pixels, output);
+
+            // The equipped Atlas has different rest bounds, but shares body meshes with its neighbors.
+            // Reordering changes the picking IDs. Compare just the color plane, including the paint.
+            int bytes = view.target().width() * view.target().height() * Integer.BYTES;
+            var reference = ByteBuffer.allocate(bytes).put(pixels.slice(0, bytes)).flip();
+            var reversed = changed.withUnits(roster.reversed());
+            view.replaceUnits(reversed);
+            install(view, reversed);
+            view.board().status(status);
+            var reordered = render(view.board(), view.target(), view.commands(), readback, 0);
+            if (reference.mismatch(reordered.slice(0, bytes)) >= 0) {
+                throw new AssertionError("Changing the first shared mesh changed the rendered paint");
+            }
         } finally {
             view.replaceUnits(scene);
             install(view, scene);
@@ -104,6 +119,35 @@ final class VulkanDamageCheck {
         }
         if (intact.mismatch(render(view.board(), view.target(), view.commands(), readback, 0)) >= 0) {
             throw new AssertionError("Removing the tree changed the original roster");
+        }
+    }
+
+    private static void checkTokenSize(VulkanBoardSession view, VulkanBuffer readback, BoardScene scene,
+          BoardScene.Unit unit, int index) {
+        var roster = new ArrayList<>(scene.units());
+        var damaged = dress(unit, UnitDamageDisplay.body(UnitDamageDisplay.Stage.ARMOR_STRIPPED), unit.model().state());
+        roster.set(index, damaged);
+        var status = view.units().status();
+        install(view, scene.withUnits(roster));
+        var target = view.target();
+        var pixels = render(view.board(), target, view.commands(), readback, 0);
+        var reference = ByteBuffer.allocate(pixels.remaining()).put(pixels.duplicate()).flip();
+        var large = new BoardScene.Pixels(new BufferedImage(512, 512, BufferedImage.TYPE_INT_ARGB));
+        roster.set(index, new BoardScene.Unit(unit.id(), unit.part(), unit.name(), unit.location(), large,
+              unit.sensorContact(), unit.annotations(), unit.height(), unit.airborne(), damaged.model(), unit.outlineRgb(),
+              unit.footprint(), unit.attachment(), unit.heat()));
+        var resized = scene.withUnits(roster);
+        try {
+            view.replaceUnits(resized);
+            install(view, resized);
+            view.board().status(status);
+            if (reference.mismatch(render(view.board(), target, view.commands(), readback, 0)) >= 0) {
+                throw new AssertionError("Token resolution changed model paint or damage");
+            }
+        } finally {
+            view.replaceUnits(scene);
+            install(view, scene);
+            view.board().status(status);
         }
     }
 

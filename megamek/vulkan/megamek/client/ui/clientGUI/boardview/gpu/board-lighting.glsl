@@ -206,6 +206,11 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
         indirect = (skyAccess * (ambient + ground * (1.0 - specular) * through) + reflection) * occlusion;
         matte = incidence > 0.0 ? matte : through * diffuseReflectance(-N, L, -V, rough, f0);
         incidence = abs(incidence);
+    } else if (transmission > 0.0 && scatteringModel()) {
+        // Normalized wrap lighting, as in surface-shading.glsl. Only the diffuse lobe wraps.
+        float wrapped = max(0.0, (dot(N, L) + transmission) / (1.0 + transmission));
+        matte = mix(matte * float(incidence > 0.0), diffuse * (1.0 - specular) * wrapped, transmission);
+        incidence = abs(incidence);
     } else if (transmission > 0.0) {
         // The weave scatters part of the light from the opposite side. Share the same shadow lookup.
         matte = mix(matte, diffuse * max(0.0, -dot(N, L)), transmission);

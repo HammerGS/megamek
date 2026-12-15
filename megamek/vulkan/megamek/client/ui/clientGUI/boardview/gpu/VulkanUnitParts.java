@@ -17,16 +17,17 @@ import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.graphics.g3d.model.NodePart;
-import com.badlogic.gdx.math.Matrix3;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.IntArray;
 import org.megamek.render.vulkan.VulkanMaterials;
 
 /** Rigid parts share geometry across units. A moving joint changes an instance transform, never its mesh. */
 final class VulkanUnitParts {
+    // Damage transform, projection scale and layer, then three rows of the rest transform (unit.vert).
+    private static final int JOINT_FLOATS = 5 * 4;
+
     private record Key(int id, int part) { }
     private record Surface(Mesh mesh, int start, int length, float roughness, float metal, String board) {
         static Surface of(NodePart part) {
@@ -39,18 +40,14 @@ final class VulkanUnitParts {
         }
 
         /** Remap only referenced vertices. Several material ranges can occupy the same source buffer. */
-        float pack(FloatArray vertices, IntArray indices, Matrix4 rest, BoundingBox box, int layer) {
+        float pack(FloatArray vertices, IntArray indices, int layer) {
             var data = mesh.getVerticesBuffer(false);
             var order = mesh.getIndicesBuffer(false);
             int[] remap = new int[mesh.getNumVertices()];
             Arrays.fill(remap, -1);
             int count = 0;
             float radius2 = 0;
-            float sx = 2 / Math.max(.001f, box.getWidth()), sy = 2 / Math.max(.001f, box.getHeight());
-            float sz = 1 / Math.max(.001f, box.getDepth());
             var point = new Vector3();
-            var normal = new Vector3();
-            var normalTransform = new Matrix3().set(rest).inv().transpose();
             for (int i = start; i < start + length; i++) {
                 int index = Short.toUnsignedInt(order.get(i));
                 if (remap[index] < 0) {
@@ -63,14 +60,7 @@ final class VulkanUnitParts {
                     if (layer < 0) { vertices.add(roughness, metal); }
                     else { vertices.add(data.get(at + 10), data.get(at + 11)); }
                     vertices.add(data.get(at + 6), data.get(at + 7), data.get(at + 8), layer);
-                    // Paint and EID use the same rest-space position. The negative layer selects a rig's
-                    // projection plane from its unposed normal, matching unit-material.vert.
-                    point.mul(rest);
-                    normal.set(data.get(at + 3), data.get(at + 4), data.get(at + 5)).mul(normalTransform);
-                    float x = Math.abs(normal.x), y = Math.abs(normal.y), z = Math.abs(normal.z);
-                    float plane = x > y && x > z ? -3 : y > z ? -2 : -1;
-                    vertices.add((point.x - box.getCenterX()) * sx, (point.y - box.getCenterY()) * sy,
-                          (point.z - box.min.z) * sz, plane);
+                    vertices.add(0, 0, 0, -1); // Token coordinates are unused by rigid parts.
                 }
                 indices.add(remap[index]);
             }
@@ -79,16 +69,9 @@ final class VulkanUnitParts {
     }
 
     private static final class Range {
-        final Matrix4 rest;
-        final BoundingBox box;
         int count;
         int layer = -1;
         VulkanUnitRun run;
-
-        Range(Node node, BoundingBox box) {
-            rest = node.globalTransform;
-            this.box = box;
-        }
     }
 
     record Joint(Node node, NodePart part, Range range, int rgb, int emission, int damage) {
@@ -144,6 +127,7 @@ final class VulkanUnitParts {
     /** Resolve the roster before uploading artwork. All detail levels share the same fixed surface maps. */
     VulkanMaterials.UnitSurfaces prepare(List<BoardScene.Pixels> images) {
         var parameters = new FloatArray();
+        parameters.add(0, 0, 0, 0); // VulkanArtwork appends the image extents and supplies their offset.
         var patterns = new HashMap<BoardScene.Pixels, Integer>();
         var visible = new HashSet<Integer>();
         for (var unit : current.get().units()) {
@@ -154,14 +138,21 @@ final class VulkanUnitParts {
             var image = camo == null ? null : camo.image();
             if (image != null && patterns.putIfAbsent(image, images.size()) == null) { images.add(image); }
             int layer = image == null ? -1 : patterns.get(image);
-            float aspect = image == null ? 1 : (float) image.width() / image.height();
-            var assembly = dress(unit, visual, parameters.size / 8, image);
+            var assembly = dress(unit, visual, (parameters.size - 4) / JOINT_FLOATS, image);
             units.put(new Key(unit.id(), unit.part()), assembly);
-            // Two vec4s per joint. Damage and paint can change independently without changing geometry.
+            if (assembly.joints().isEmpty()) { continue; }
+            // Parts of different variants can share vertices, but their rest pose and bounds belong to the unit.
+            var box = UnitBounds.local(visual.instance);
+            float sx = 2 / Math.max(.0001f, box.getWidth()), sy = 2 / Math.max(.0001f, box.getHeight());
+            float sz = 1 / Math.max(.0001f, box.getDepth());
             for (var joint : assembly.joints()) {
                 var t = UnitDamageDisplay.transform(UnitDamageDisplay.seed(unit.id(), joint.node.id));
                 parameters.add(t.cos(), t.sin(), t.offsetU(), t.offsetV());
-                parameters.add(layer, aspect, 0, 0);
+                parameters.add(sx, sy, sz, layer);
+                var m = joint.node.globalTransform.val;
+                parameters.add(m[Matrix4.M00], m[Matrix4.M01], m[Matrix4.M02], m[Matrix4.M03] - box.getCenterX());
+                parameters.add(m[Matrix4.M10], m[Matrix4.M11], m[Matrix4.M12], m[Matrix4.M13] - box.getCenterY());
+                parameters.add(m[Matrix4.M20], m[Matrix4.M21], m[Matrix4.M22], m[Matrix4.M23] - box.min.z);
             }
         }
         library.retainAssemblies(visible);
@@ -175,7 +166,7 @@ final class VulkanUnitParts {
                 });
             }
         });
-        if (parameters.isEmpty()) { return null; }
+        if (parameters.size == 4) { return null; }
         if (materials.isEmpty()) { return new VulkanMaterials.UnitSurfaces(null, 0, null, parameters.shrink()); }
         var textures = new VulkanTextures(materials, new TerrainLoadProgress(), () -> false);
         return textures.unitSurfaces(materials, parameters);
@@ -186,7 +177,7 @@ final class VulkanUnitParts {
             var surface = entry.getKey();
             var range = entry.getValue();
             int vertex = vertices.size / 16, start = indices.size;
-            float radius = surface.pack(vertices, indices, range.rest, range.box, range.layer);
+            float radius = surface.pack(vertices, indices, range.layer);
             range.run = new VulkanUnitRun(runs, range.count, vertex, start, surface.length(), radius);
         }
     }
@@ -196,22 +187,21 @@ final class VulkanUnitParts {
         var rig = visual == null || visual.rigs().isEmpty() ? null : new VulkanRig(visual, unit, surfaces, current);
         var joints = new ArrayList<Joint>();
         if (rig != null) {
-            var box = UnitBounds.local(visual.instance);
             var damage = new IdentityHashMap<NodePart, Integer>();
             unit.model().damage().stages().forEach((location, stage) ->
                   UnitDamageDisplay.forParts(rig.instance, location, (node, part) -> damage.put(part, 2 + stage.ordinal())));
-            for (var node : rig.instance.nodes) { gather(node, box, joints, damage); }
+            for (var node : rig.instance.nodes) { gather(node, joints, damage); }
         }
         return new Assembly(unit.model(), rig, joints, first, pattern);
     }
 
-    private void gather(Node node, BoundingBox box, List<Joint> joints, Map<NodePart, Integer> damage) {
+    private void gather(Node node, List<Joint> joints, Map<NodePart, Integer> damage) {
         for (var part : node.parts) {
-            var range = ranges.computeIfAbsent(Surface.of(part), ignored -> new Range(node, box));
+            var range = ranges.computeIfAbsent(Surface.of(part), ignored -> new Range());
             if (range.run == null) { range.count++; }
             joints.add(Joint.of(node, part, range, damage));
         }
-        for (var child : node.getChildren()) { gather(child, box, joints, damage); }
+        for (var child : node.getChildren()) { gather(child, joints, damage); }
     }
 
     int draws() { return ranges.size(); }
@@ -250,13 +240,14 @@ final class VulkanUnitParts {
         int index = assembly.first;
         for (var joint : assembly.joints()) {
             // unit.vert decodes the joint, the damage layer and the kind of paint from one negative mode.
-            int mode = -1 - (index++ * 16 + joint.damage) * 4;
+            int jointIndex = index++;
+            int mode = -1 - (jointIndex * 16 + joint.damage) * 4;
             if (!joint.visible(rig.instance)) { continue; }
             var run = joint.run();
             int slot = run.used++;
             world.set(rig.instance.transform).mul(joint.node.globalTransform);
             if (thermal) {
-                run.transform(slot, world, 2, heat);
+                run.transform(slot, world, 5 + jointIndex, heat);
             } else if (joint.rgb < 0) {
                 int kind = camo == null ? 0 : patterned ? 2 : 1;
                 run.transform(slot, world, mode - kind, paint);

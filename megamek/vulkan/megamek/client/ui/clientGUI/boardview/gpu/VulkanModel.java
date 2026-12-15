@@ -67,12 +67,12 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
     record Material(String id, float[] baseColor, float roughness, float metallic, float alphaCutoff,
           RigidGlb.Image albedo, RigidGlb.Image normal, RigidGlb.Image finish, RigidGlb.Image occlusion,
           float boardUV, boolean blended, boolean paintMask, RigidGlb.Relief relief, RigidGlb.Image height,
-          Light light, boolean buildingPaint) {
+          Light light, boolean buildingPaint, float scatter, boolean fade) {
         Material(String id, float[] baseColor, float roughness, float metallic, float alphaCutoff,
               RigidGlb.Image albedo, RigidGlb.Image normal, RigidGlb.Image finish, RigidGlb.Image occlusion,
               float boardUV, boolean blended, boolean paintMask) {
             this(id, baseColor, roughness, metallic, alphaCutoff, albedo, normal, finish, occlusion, boardUV,
-                  blended, paintMask, null, null, null, false);
+                  blended, paintMask, null, null, null, false, 0, false);
         }
 
         static Material read(RigidGlb.Data source, ModelMaterial model) {
@@ -82,21 +82,34 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
             var c = model.diffuse;
             boolean blended = source.blends.containsKey(id) || model.opacity < 1;
             boolean paint = source.paintMasks.contains(id);
-            // Only opaque UV surfaces can lend their alpha channel to relief. Projected terrain owns its height.
+            // Opaque meshes can use height even when the same map also supplies projected terrain.
+            // The terrain branch of mesh.frag handles its own projection.
             var relief = surface.relief();
             if (relief != null && (blended || paint || c.a < 1 || source.alphaTests.containsKey(id)
                   || GpuTerrain.canopyCard(id) || VulkanTextures.impostor(id) || id.startsWith("flag:")
-                  || GpuBiomeVegetation.SEDGE.equals(id) || (surface.board() != null && GpuMaterialMaps.sculpted(surface.board()))
+                  || GpuBiomeVegetation.SEDGE.equals(id)
                   || (relief.depthU() == 0 && relief.depthV() == 0))) {
                 relief = null;
             }
             var height = relief == null ? null : Objects.requireNonNull(source.images.get(relief.map()), relief.map());
-            return new Material(id, new float[] { c.r, c.g, c.b, c.a }, surface.roughness(), surface.metallic(),
+            float scatter = scatter(id, surface);
+            return new Material(id, new float[] { c.r, c.g, c.b, c.a }, surface.roughness(),
+                  scatter > 0 ? 0 : surface.metallic(),
                   source.alphaTests.getOrDefault(id, 0f), image(source, model, ModelTexture.USAGE_DIFFUSE),
                   image(source, model, ModelTexture.USAGE_NORMAL), source.images.get(surface.map()),
                   image(source, model, ModelTexture.USAGE_AMBIENT), source.boardUVs.getOrDefault(id, 0f),
                   blended, paint, relief, height, Light.read(source, model, surface),
-                  source.buildingPaint.contains(id) && !AuthoredBoardClip.CAP.equals(id));
+                  source.buildingPaint.contains(id) && !AuthoredBoardClip.CAP.equals(id), scatter, source.fades.contains(id));
+        }
+
+        // Board finishes bake the scatter factor into red. For a mapped material the factor alone is 1
+        // even when scattering is disabled. Only dielectrics can lend their spare metal channel to it.
+        private static float scatter(String id, RigidGlb.Surface surface) {
+            if (surface.board() == null || surface.scatter() <= 0 || GpuTerrain.canopyCard(id)
+                  || "crystal".equals(id)) { return 0; }
+            var board = GpuMaterialMaps.board(surface.board());
+            return board.subsurfaceEnabled() && board.subsurfaceStrength() > 0 && board.metallic() == 0
+                  ? surface.scatter() : 0;
         }
 
         boolean fungal() { return "fungus".equals(id) || "mycelium".equals(id); }
@@ -186,6 +199,10 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
         private final List<Range> ranges = new ArrayList<>();
 
         void add(RigidGlb.Data source, Vector3 offset) {
+            add(source, offset, null);
+        }
+
+        void add(RigidGlb.Data source, Vector3 offset, Builder glass) {
             var materials = materials(source);
             var parts = new HashMap<String, Material>();
             for (var node : source.nodes) {
@@ -204,23 +221,28 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                     if (part.primitiveType != GL20.GL_TRIANGLES || part.indices.length % 3 != 0) {
                         throw new IllegalArgumentException("Expected indexed triangles in " + part.id);
                     }
-                    int first = packed.size / RigidGlb.STRIDE;
-                    var welded = material.ruby() ? new GeneratedMesh.Welder(packed, RigidGlb.STRIDE)
-                          : byMaterial.computeIfAbsent(material.id(), key -> new GeneratedMesh.Welder(packed, RigidGlb.STRIDE));
-                    int startIndex = indices.size;
+                    var target = glass != null && material.blended() ? glass : this;
+                    int first = target.packed.size / RigidGlb.STRIDE;
+                    var welded = material.ruby() ? new GeneratedMesh.Welder(target.packed, RigidGlb.STRIDE)
+                          : byMaterial.computeIfAbsent(material.id(),
+                                key -> new GeneratedMesh.Welder(target.packed, RigidGlb.STRIDE));
+                    int startIndex = target.indices.size;
                     int window = material.reverseWindow();
                     for (int i = 0; i < part.indices.length; i += 3) {
                         for (int k = i; k < i + 3; k++) {
                             int at = Short.toUnsignedInt(part.indices[k]) * RigidGlb.STRIDE;
-                            indices.add(welded.add(mesh.vertices, at));
+                            target.indices.add(welded.add(mesh.vertices, at));
                         }
-                        finishTriangle(startIndex, window);
+                        target.finishTriangle(startIndex, window);
                     }
-                    finishRange(material, first, startIndex, offset);
+                    target.finishRange(material, first, startIndex, offset);
                 }
             }
             translate(start, offset);
+            if (glass != null) { glass.translate(0, offset); }
         }
+
+        boolean empty() { return indices.size == 0; }
 
         private void translate(int start, Vector3 offset) {
             for (int i = start; i < packed.size; i += RigidGlb.STRIDE) {
@@ -314,6 +336,8 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
         return result.shrink();
     }
 
+    boolean fades() { return ranges.stream().anyMatch(range -> range.material().fade()); }
+
     boolean transmits() {
         return ranges.getFirst().facets() != null && ranges.stream().allMatch(range -> range.facets() != null);
     }
@@ -340,7 +364,8 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
             // Dielectric branch cards use the metal selector for transmission.
             // Keep [-1,0) reserved for cloth, and distinguish the dry response of snow.
             float response = material.canopy() ? ("canopy-snow-cutout".equals(material.id()) ? -3 : -2)
-                  : range.facets() != null ? textures.volume(range.facets()) : material.metallic();
+                  : range.facets() != null ? textures.volume(range.facets())
+                  : material.scatter() > 0 ? 1.5f : material.metallic();
             // The tunnel's baked falloff also extinguishes reflections. Reserve 2 for these two dielectrics.
             if ("tunnel-floor".equals(material.id()) || "tunnel-lining".equals(material.id())) { response = 2; }
             float roughness = response < 0 ? 1 : material.roughness();
@@ -363,7 +388,7 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                 if (repeat != 0) { result[at + 11] = -Math.abs(repeat); }
                 result[at + 12] = roughness;
                 result[at + 13] = response;
-                result[at + 14] = material.alphaCutoff();
+                result[at + 14] = material.alphaCutoff() + (material.fade() ? 1 : 0);
                 result[at + 15] = layer;
             }
         }

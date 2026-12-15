@@ -26,14 +26,13 @@ layout(location=9) out vec3 damage;
 layout(location=10) flat out vec3 paint;
 layout(std430, binding=14) readonly buffer UnitMaterials { vec4 u_unitMaterials[]; };
 
-vec2 patternUV(float degrees, vec2 paint) {
-    // shape.xyz is the EID rest position. Reconstruct unit-material.vert's three projections.
-    vec2 uv = shape.w == -3.0 ? vec2(shape.y, 1.0 - 2.0 * shape.z)
-            : shape.w == -2.0 ? vec2(shape.x, 1.0 - 2.0 * shape.z) : vec2(shape.x, -shape.y);
-    float angle = radians(degrees);
+vec2 patternUV(vec3 rest, vec3 n, vec2 settings, vec2 size) {
+    // Same dominant rest-normal projection and pixel-space rotation as unit-material.vert.
+    vec2 uv = n.x > n.y && n.x > n.z ? vec2(rest.y, 1.0 - 2.0 * rest.z)
+            : n.y > n.z ? vec2(rest.x, 1.0 - 2.0 * rest.z) : vec2(rest.x, -rest.y);
+    float angle = radians(settings.y);
     float c = cos(angle), s = sin(angle);
-    vec2 aspect = vec2(paint.y, 1.0);
-    return 0.5 + (mat2(c, s, -s, c) * (uv * aspect)) * (0.5 * paint.x) / aspect;
+    return 0.5 + (mat2(c, s, -s, c) * (uv * size)) * (0.5 * settings.x) / size;
 }
 
 #endif
@@ -65,18 +64,28 @@ void main() {
     paint = vec3(1.0);
     layers = ivec2(-1, 0);
     damage = vec3(0.0);
-    if (basisX.w < 0.0) {
-        // VulkanUnitParts packs the joint, damage layer and paint type into the negative mode.
-        int code = int(-1.0 - basisX.w);
-        int joint = (code >> 6) * 2;
+    // Positive modes 1..4 are tokens. Thermal rigs start at 5 and use the same rest coordinates as paint.
+    bool thermal = basisX.w >= 5.0;
+    if (basisX.w < 0.0 || thermal) {
+        int code = thermal ? 0 : int(-1.0 - basisX.w);
+        int joint = 1 + (thermal ? int(basisX.w) - 5 : code >> 6) * 5;
         int kind = code & 3;
         layers = ivec2(int(color.a), (code >> 2) & 15);
         token = vec3(-2.0, 0.0, 0.0);
-        if (kind == 2) {
-            vec2 pattern = u_unitMaterials[joint + 1].xy;
-            vec2 settings = unpackHalf2x16(floatBitsToUint(basisY.w));
-            relative.xy = patternUV(settings.y, vec2(settings.x, pattern.y));
-            token.x = -3.0 - pattern.x;
+        if (thermal || kind == 2) {
+            vec4 projection = u_unitMaterials[joint + 1];
+            vec4 a = u_unitMaterials[joint + 2], b = u_unitMaterials[joint + 3], c = u_unitMaterials[joint + 4];
+            mat3 rest = transpose(mat3(a.xyz, b.xyz, c.xyz));
+            relative = (rest * position + vec3(a.w, b.w, c.w)) * projection.xyz;
+            if (thermal) {
+                token.yz = vec2(2.0, basisY.w);
+            } else {
+                mat3 cofactor = mat3(cross(rest[1], rest[2]), cross(rest[2], rest[0]), cross(rest[0], rest[1]));
+                vec2 size = u_unitMaterials[int(u_unitMaterials[0].x + projection.w)].xy;
+                vec2 settings = unpackHalf2x16(floatBitsToUint(basisY.w));
+                relative.xy = patternUV(relative, abs(cofactor * normal), settings, size);
+                token.x = -3.0 - projection.w;
+            }
         } else {
             vec3 rgb = toLinear(unpackUnorm4x8(uint(basisY.w)).bgr);
             if (kind == 0) { pigment *= rgb; }

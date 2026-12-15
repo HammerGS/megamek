@@ -160,7 +160,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
           int meshDraws, int firstMagma, int opaqueDraws, int translucentDraws, int paintDraws,
           VulkanMagma magma, VulkanIce.Plan ice, VulkanMaterials.Water water,
           BoundingBox waterBox, Map<Coords, BoardFlow.Current> currents, VulkanWater.Spray spray, VulkanFlags flags,
-          VulkanTrees trees, BitSet transmitting, VulkanLod.Group[] groups, Map<Coords, BoundingBox> roofs,
+          VulkanTrees trees, BitSet transmitting, BitSet fading, VulkanLod.Group[] groups,
+          Map<Coords, BoundingBox> roofs,
           BoardAtmosphere.Settings atmosphere, VulkanMaterials.Cover cover, GroundCoverPlan planting,
           VulkanReeds.Plan reeds, BoardSkyVisibility.Field sky,
           List<GpuGeysers.Emitter> geysers, List<GpuFungus.Emitter> spores) {
@@ -229,6 +230,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final boolean separateTops;
     private boolean perimeter;
     private final BitSet transmitting = new BitSet();
+    private final BitSet fading = new BitSet();
     private boolean drawCrust;
     private final float metres = BoardRelief.metres(1);
 
@@ -1364,7 +1366,13 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     /** Routed pipes and baked transforms are used once. Release the unwelded input after conversion. */
     @Override
     public VulkanModel unique(Coords at, RigidGlb.Data source, Matrix4 transform, int mask) {
-        var group = baked(at, VulkanModel.baked(source), transform, mask);
+        var solid = new VulkanModel.Builder();
+        var glass = new VulkanModel.Builder();
+        solid.add(source, Vector3.Zero, glass);
+        // Authored panes follow the same LOD as their frame, without joining its picking or shadow mesh.
+        if (!glass.empty()) { panes.add(baked(at, glass.build(), transform, mask)); }
+        if (solid.empty()) { return null; }
+        var group = baked(at, solid.build(), transform, mask);
         placements.add(group);
         return group.model();
     }
@@ -1385,6 +1393,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     public void authored(GpuAuthoredBuilding.Layout layout, Matrix4 transform, VulkanModel shell, List<Vector3> roof,
           VulkanModel floors) {
         nightLights(layout.cell(), transform, GpuAuthoredBuilding.nightLights(layout));
+        if (shell == null) { return; }
         var part = new VulkanBuildingPick(layout.cell(), transform, shell, roof, floors);
         buildings.add(part);
         if (editor != null) { editor.building(layout, part); }
@@ -1450,6 +1459,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 int first = instances.size / InstancePass.INSTANCE_FLOATS;
                 trees.reserve(name, level, instances, impostors);
                 if (model.transmits()) { transmitting.set(draws.size()); }
+                if (model.fades()) { fading.set(draws.size()); }
                 draws.add(new Draw(start, model.indices().length, base, first, 0, mask));
                 bounds.addAll(model.bounds());
             }
@@ -1676,9 +1686,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private void appendGroups(List<Group> pass, VulkanTextures textures) {
         for (var group : pass) {
             var model = group.model();
-            boolean filter = model.transmits();
+            boolean filter = model.transmits(), fade = model.fades();
             for (var run : group.runs().entrySet()) {
                 if (filter) { transmitting.set(draws.size()); }
+                if (fade) { fading.set(draws.size()); }
                 var records = run.getValue();
                 draws.add(new Draw(indices.size, model.indices().length, vertices.size / 16,
                       instances.size / InstancePass.INSTANCE_FLOATS, records.size / InstancePass.INSTANCE_FLOATS, run.getKey()));
@@ -1938,7 +1949,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return new Revision(picking, batch, textures, atlas, terrain.toArray(), terrainMetalMaps, altitudeLayers, scorch, extent,
               firstRoad, afterRoad, plain, meshDraws, firstMagma, opaqueDraws, draws.size() - firstTranslucent,
               paintDraws, volcanic, frozen, liquid,
-              waterBox, currents, water.spray(), flags, trees, transmitting, groups.toArray(VulkanLod.Group[]::new),
+              waterBox, currents, water.spray(), flags, trees, transmitting, fading,
+              groups.toArray(VulkanLod.Group[]::new),
               Collections.unmodifiableMap(roofs), atmosphere, groundCover, planting, reeds, sky, scenery.geysers(), scenery.spores());
     }
 }

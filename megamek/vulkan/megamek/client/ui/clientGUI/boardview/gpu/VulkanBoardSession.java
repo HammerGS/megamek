@@ -190,6 +190,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         materials, shader("water.vert"), shader("water.frag"), sceneTarget.snapshotLayout()) : null;
                   var spray = revision.spray() == null ? null : new VulkanAirPass(gpu, cache.handle(), target,
                         materials, weather.volumes, revision.spray().launches(), shader("spray.vert"), shader("spray.frag"));
+                  var fringe = revision.fading().isEmpty() ? null : VulkanMeshPass.fringe(gpu, cache.handle(),
+                        target, materials, shader("fade.vert"), shader("fade.frag"));
                   var glass = revision.translucentDraws() == 0 ? null : VulkanMeshPass.translucent(gpu, cache.handle(),
                         target, materials, vertex, shader("glass.frag"));
                   var edges = !wireframe && !dynamic ? null : VulkanMeshPass.wireframe(gpu, cache.handle(),
@@ -204,7 +206,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var cover = !crust && revision.cover().parameters().length == 0 && revision.reeds().empty() ? null
                         : new VulkanCover(gpu, cache.handle(), target.renderPass(), materials, revision, offsets);
                   var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, visibility, mesh, roads,
-                        foliage, shadow, depth, impostors, volcanic, magma, shimmer, waves, ice, water, spray, glass,
+                        foliage, shadow, depth, impostors, volcanic, magma, shimmer, waves, ice, water, spray, fringe, glass,
                         edges, tokens, unitDepth, ghost, units, cover, background, filters, weather,
                         effects ? combat : null, damage, offsets,
                         revision.editing() ? geometry : null)) {

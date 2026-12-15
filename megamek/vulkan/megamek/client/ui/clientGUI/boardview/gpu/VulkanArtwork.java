@@ -2,28 +2,49 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 import com.badlogic.gdx.graphics.Pixmap;
 import org.megamek.render.vulkan.VulkanMaterials;
 
-/** Token art stays at native resolution in the top left of each layer. Each mip contains all layers in order. */
+/** Token sprites and projected model artwork have independent resolutions and mip chains. */
 final class VulkanArtwork {
     private VulkanArtwork() { }
 
-    static VulkanMaterials.Artwork pack(List<BoardScene.Pixels> images, int tokens,
+    static VulkanMaterials.Artwork pack(List<BoardScene.Pixels> tokens, List<BoardScene.Pixels> patterns,
           VulkanMaterials.UnitSurfaces surfaces) {
-        if (images.isEmpty()) { throw new IllegalArgumentException("No token artwork"); }
+        var icons = packLayers(tokens, List.of(), null);
+        if (surfaces == null) { return new VulkanMaterials.Artwork(icons, null, null); }
+        var damage = new ArrayList<Pixmap>();
+        try {
+            // Count backward from the last layer. One is destroyed armor, then the ordinary damage stages.
+            var stages = UnitDamageDisplay.Stage.values();
+            for (int i = stages.length - 1; i >= -1; i--) {
+                damage.add(GpuColorTexture.decode(UnitDamageDisplay.artwork(i < 0 ? null : stages[i])));
+            }
+            int start = surfaces.parameters().length;
+            float[] parameters = Arrays.copyOf(surfaces.parameters(), start + 4 * (patterns.size() + damage.size()));
+            parameters[0] = start / 4;
+            var paint = packLayers(patterns, damage, parameters);
+            return new VulkanMaterials.Artwork(icons, paint, new VulkanMaterials.UnitSurfaces(surfaces.maps(),
+                  surfaces.metalLayers(), surfaces.metal(), parameters));
+        } finally { damage.forEach(Pixmap::dispose); }
+    }
+
+    private static VulkanMaterials.Images packLayers(List<BoardScene.Pixels> images, List<Pixmap> damage,
+          float[] parameters) {
         int width = 0, height = 0;
-        // Use the existing token resolution. A custom camouflage image should not enlarge every layer.
-        for (var image : images.subList(0, tokens)) {
+        for (var image : images) {
             width = Math.max(width, image.width());
             height = Math.max(height, image.height());
         }
-        // Count backward from the last layer. One is destroyed armor, then the ordinary damage stages.
-        var stages = UnitDamageDisplay.Stage.values();
-        int layers = images.size() + (surfaces == null ? 0 : 1 + stages.length);
+        for (var image : damage) {
+            width = Math.max(width, image.getWidth());
+            height = Math.max(height, image.getHeight());
+        }
+        int layers = images.size() + damage.size();
         int levels = GpuTextureCompression.levelCount(width, height);
         int[] offsets = new int[levels];
         int size = 0;
@@ -33,38 +54,42 @@ final class VulkanArtwork {
             size = Math.toIntExact(size + pixels * layers * 4);
         }
         var packed = ByteBuffer.allocateDirect(size);
-        var layer = new Pixmap(width, height, Pixmap.Format.RGBA8888);
-        try {
-            layer.setColor(0);
-            layer.setBlending(Pixmap.Blending.None);
-            var rgba = layer.getPixels().duplicate().order(ByteOrder.BIG_ENDIAN).asIntBuffer();
-            for (int i = 0; i < layers; i++) {
-                var image = i < images.size() ? images.get(i) : null;
-                boolean whole = image != null && image.width() == width && image.height() == height;
-                if (i < tokens && !whole) { layer.fill(); }
-                if (i >= tokens && !whole) {
-                    // Mirrored paint fills a whole layer so its edges and mipmaps have no transparent border.
-                    int stage = layers - i - 2;
-                    var source = image != null ? GpuTextures.pixmap(image, 0)
-                          : GpuColorTexture.decode(UnitDamageDisplay.artwork(stage < 0 ? null : stages[stage]));
-                    try {
-                        layer.drawPixmap(source, 0, 0, source.getWidth(), source.getHeight(), 0, 0, width, height);
-                    } finally { source.dispose(); }
-                } else if (image.width() == width) {
-                    image.writeRgba(rgba.clear(), 0, width * image.height());
-                } else {
-                    for (int y = 0; y < image.height(); y++) {
-                        image.writeRgba(rgba.position(y * width), y * image.width(), image.width());
-                    }
-                }
+        for (int i = 0; i < layers; i++) {
+            boolean icon = parameters == null;
+            var source = i < images.size() ? GpuTextures.pixmap(images.get(i), 0) : damage.get(i - images.size());
+            int w = icon ? width : source.getWidth(), h = icon ? height : source.getHeight();
+            if (!icon) {
+                int at = 4 * ((int) parameters[0] + i);
+                parameters[at] = w;
+                parameters[at + 1] = h;
+            }
+            // Pad tokens before filtering as their mesh UVs include the inset. Model images are filtered
+            // at native resolution, then each mip occupies the upper left of its own array layer.
+            var layer = new Pixmap(w, h, Pixmap.Format.RGBA8888);
+            try {
+                layer.setBlending(Pixmap.Blending.None);
+                layer.drawPixmap(source, 0, 0);
                 var mips = GpuColorTexture.allLevels(layer, false).levels();
                 for (int level = 0; level < levels; level++) {
-                    var data = level == 0 ? layer.getPixels() : mips[level - 1];
-                    packed.put(offsets[level], data, 0, data.capacity());
-                    offsets[level] += data.capacity();
+                    int stride = 4 * Math.max(1, width >> level);
+                    if (level <= mips.length) {
+                        var data = level == 0 ? layer.getPixels() : mips[level - 1];
+                        int row = 4 * Math.max(1, w >> level);
+                        if (row == stride) {
+                            packed.put(offsets[level], data, 0, data.capacity());
+                        } else {
+                            for (int y = 0; y < Math.max(1, h >> level); y++) {
+                                packed.put(offsets[level] + y * stride, data, y * row, row);
+                            }
+                        }
+                    }
+                    offsets[level] += stride * Math.max(1, height >> level);
                 }
+            } finally {
+                layer.dispose();
+                if (i < images.size()) { source.dispose(); }
             }
-        } finally { layer.dispose(); }
-        return new VulkanMaterials.Artwork(width, height, levels, layers, packed, surfaces);
+        }
+        return new VulkanMaterials.Images(width, height, levels, layers, packed);
     }
 }

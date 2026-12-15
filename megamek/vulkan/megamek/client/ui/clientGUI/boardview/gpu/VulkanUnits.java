@@ -252,17 +252,17 @@ final class VulkanUnits implements AutoCloseable {
         var kinds = List.copyOf(needed.keySet());
         var images = new ArrayList<>(counts.keySet());
         for (var kind : kinds) { images.add(GpuMarkers.artwork(kind)); }
-        int tokens = images.size();
+        var patterns = new ArrayList<BoardScene.Pixels>();
         VulkanMaterials.UnitSurfaces surfaces = null;
         if (mode == UnitDisplayMode.MODELS && !counts.isEmpty()) {
             if (library == null) { library = GpuUnitModels.cpu(); }
             models = new VulkanUnitParts(library, this::scene);
-            surfaces = models.prepare(images);
+            surfaces = models.prepare(patterns);
         }
-        artwork = VulkanArtwork.pack(images, tokens, surfaces);
+        artwork = VulkanArtwork.pack(images, patterns, surfaces);
         var vertices = new FloatArray();
         var indices = new IntArray();
-        for (int draw = 0; draw < tokens; draw++) {
+        for (int draw = 0; draw < images.size(); draw++) {
             var image = images.get(draw);
             var kind = draw < counts.size() ? null : kinds.get(draw - counts.size());
             // Leave room for more of the same symbol without rebuilding the roster after each placement.
@@ -282,8 +282,8 @@ final class VulkanUnits implements AutoCloseable {
             var tint = image == contact ? GpuColor.linear(GpuMarkers.color(GpuMarkers.SENSOR_RGB)) : null;
             float[] data = token.vertices();
             for (int i = 0; i < data.length; i += 16) {
-                data[i + 6] *= (float) image.width() / artwork.width();
-                data[i + 7] *= (float) image.height() / artwork.height();
+                data[i + 6] *= (float) image.width() / artwork.tokens().width();
+                data[i + 7] *= (float) image.height() / artwork.tokens().height();
                 if (tint != null) {
                     // Both faces and the rim of a spinning contact carry the same solid marker color.
                     data[i + 8] = tint.r;

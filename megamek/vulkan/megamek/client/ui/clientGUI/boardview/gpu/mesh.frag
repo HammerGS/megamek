@@ -73,6 +73,8 @@ layout(location=10) flat in vec2 stoneTurn;
 #define STONE_TURN
 #endif
 #ifdef THIN_LIGHTING
+// Dielectric models with a scatter map in place of metal keep their ordinary normals and finish.
+bool scatteringModel() { return surface.y == 1.5 && surface.x >= 0.0 && surface.w >= 0.0; }
 bool canopyCard() {
     return surface.y <= -2.0 && surface.x >= 0.0 && surface.z >= 0.0 && surface.w >= 0.0;
 }
@@ -851,7 +853,12 @@ vec4 projectedGround(vec3 n, vec3 face, vec3 wx, vec3 wy, out vec4 color, out ve
 #endif
 #ifndef CAMERA_DEPTH
 layout(location=0) out vec4 outColor;
+#ifdef FADE_PASS
+layout(early_fragment_tests) in;
+uint outID;
+#else
 layout(location=1) out uint outID;
+#endif
 #endif
 #endif
 #if !defined(IMPOSTOR_PASS) && !defined(OPAQUE_GROUND)
@@ -873,8 +880,18 @@ float coverageAt(vec2 uv, int layer, int level) {
 }
 
 void rejectCutout(vec4 base, float lod) {
+    // A fade material adds one to its cutoff. The camera prepass must agree with the visible solid pass
+    // or a depth-only texel can hide the background and leave a hole in the ID buffer. Shadows keep the file cutoff.
+    bool fade = surface.z > 1.0;
+    float cutoff = fade ? surface.z - 1.0 : surface.z;
+#ifdef FADE_PASS
+    // The solid pass already owns all samples at equal depth. Match GpuCutoutFade's lower bound.
+    cutoff = .02;
+#elif defined(THIN_LIGHTING) || defined(CAMERA_DEPTH)
+    if (fade) { cutoff = mix(.98, cutoff, smoothstep(1.0, 4.0, lod)); }
+#endif
     float alpha = base.a;
-    if (abs(alpha - surface.z) < 0.01) {
+    if (abs(alpha - cutoff) < 0.01) {
         int last = int(log2(float(textureSize(u_albedo, 0).x)));
         int level = min(int(lod), last);
         alpha = coverageAt(texCoord, int(surface.w), level);
@@ -883,7 +900,7 @@ void rejectCutout(vec4 base, float lod) {
         }
         alpha *= tint.a;
     }
-    if (alpha < surface.z) { discard; }
+    if (alpha < cutoff) { discard; }
 }
 #endif
 #if defined(VK_BOARD) && defined(THIN_LIGHTING)
@@ -1110,6 +1127,8 @@ void main() {
         if (canopy) {
             if (branch) { orm.b = -orm.b; }
             else { orm.gb = vec2(1.0, 0.0); }
+        } else if (scatteringModel()) {
+            orm.gb *= vec2(finish.x, -1.0);
         } else
 #endif
         { orm.gb *= finish; }
@@ -1531,7 +1550,7 @@ void main() {
 #endif
     float metal = clamp(orm.b, 0.0, 1.0);
 #ifdef THIN_LIGHTING
-    if (canopy) {
+    if (canopy || scatteringModel()) {
         metal = orm.b;
     } else if (!projected && !coat && surface.y < 0.0) {
         // Doubled fabric at the hem transmits less sunlight. Filter the narrow band at distance.
@@ -1557,7 +1576,11 @@ void main() {
     if (traceRuby) { linear += .4 * crystalTransport(base.rgb, face, V, rough); }
 #endif
 #endif
+#ifdef FADE_PASS
+    outColor = vec4(exposed(linear) * base.a, base.a);
+#else
     outColor = vec4(toDisplay(exposed(linear)), 1.0);
+#endif
 #ifdef ROAD_PASS
     if (blendRoad) { outColor.a = roadOpacity; }
 #endif

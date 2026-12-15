@@ -89,6 +89,10 @@ vec3 localIrradiance(vec3 p, vec3 n) {
 INSTANCE_PLACE
 invariant gl_Position;
 void main() {
+#ifdef FADE_PASS
+    // An indirect model draw can contain a trunk and leaves. Only authored fade triangles need a replay.
+    if (material.z <= 1.0) { gl_Position = vec4(0.0, 0.0, -1.0, 1.0); return; }
+#endif
     precise vec3 placed = placePoint(place, turn, position);
     vec4 p = vec4(placed, 1.0);
 #ifdef CROWN_WIND

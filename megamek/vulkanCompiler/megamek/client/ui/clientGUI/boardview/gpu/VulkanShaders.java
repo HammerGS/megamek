@@ -51,6 +51,10 @@ public final class VulkanShaders {
     private static String mesh(String file, boolean vulkan, boolean shadow, boolean cameraDepth) throws IOException {
         String prefix = vulkan ? "#version 450\n#define VK_BOARD\n#define MAX_SEARCHLIGHTS "
               + VulkanMaterials.MAX_SEARCHLIGHTS + "\n" : "#version 410 core\n";
+        if (file.startsWith("fade.")) {
+            file = file.replace("fade.", "mesh.");
+            prefix += "#define FADE_PASS\n";
+        }
         boolean crystal = file.startsWith("crystal.");
         if (crystal) {
             file = file.replace("crystal.", "mesh.");
@@ -408,7 +412,7 @@ public final class VulkanShaders {
                   "water.vert", "water.frag", "magma.vert", "magma.frag", "eid.vert", "eid.frag",
                   "unit.vert", "unit.frag", "map.vert", "map.frag", "cover.frag", "soil.vert", "soil.frag",
                   "crust.frag", "soil-crust.frag", "glass.frag", "reeds.vert", "reeds.frag",
-                  "spray.vert", "spray.frag", "road.frag" }) {
+                  "spray.vert", "spray.frag", "road.frag", "fade.vert", "fade.frag" }) {
                 int stage = name.endsWith(".vert") ? shaderc_vertex_shader : shaderc_fragment_shader;
                 compiler.compile(name, stage, mesh(name, true, false));
             }

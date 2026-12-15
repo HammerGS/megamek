@@ -128,7 +128,7 @@ final class VulkanTextures {
     private static boolean usesChannel(VulkanModel.Material material) {
         // Snow has an opaque, matte finish. Only exposed leaf cards read transmission in mesh.frag.
         if (material.canopy()) { return material.alphaCutoff() > 0 && "canopy-cutout".equals(material.id()); }
-        return !impostor(material.id()) && material.metallic() != 0;
+        return !impostor(material.id()) && (material.metallic() != 0 || material.scatter() > 0);
     }
 
     VulkanMaterials.Atlas atlas() {
@@ -190,12 +190,12 @@ final class VulkanTextures {
 
     // Different per-draw factors and emission tints can share the same texture inputs across pieces and LODs.
     private record Maps(String color, String normal, String finish, String occlusion, boolean paint,
-          RigidGlb.Relief relief) {
+          RigidGlb.Relief relief, float scatter) {
         Maps(VulkanModel.Material m) {
             // The same file as a tangent map and as a linear RGBA shape needs distinct slots and KTX keys.
             this(colorKey(m),
                   impostor(m.id()) ? "impostor-rgba:" + key(m.normal()) : key(m.normal()),
-                  key(m.finish()), key(m.occlusion()), m.paintMask(), m.relief());
+                  key(m.finish()), key(m.occlusion()), m.paintMask(), m.relief(), m.scatter());
         }
 
         private static String colorKey(VulkanModel.Material m) {
@@ -364,7 +364,7 @@ final class VulkanTextures {
             else { cutout(target, slot, BoardFlagCloth.paint(artwork.flag(), artwork.colours())); }
             return finish(slot, m, scratch);
         });
-        byte[] data = target == trees ? null : packFinish(slot, directions, m.canopy());
+        byte[] data = target == trees ? null : packFinish(slot, directions, m.canopy() || m.scatter() > 0);
         if (key == null) { return data; }
         var maps = new GpuTextureCompression.Levels[2];
         for (int i = 0; i < maps.length; i++) {
@@ -435,7 +435,7 @@ final class VulkanTextures {
         try {
             var rgba = image.getPixels();
             var layout = pixels(rgba, m.albedo(), ModelTexture.USAGE_DIFFUSE);
-            if (m.height() != null) {
+            if (m.height() != null && layout != GpuMaterialMaps.Layout.COLOR_HEIGHT) {
                 // HEIGHT applies the authored inversion. Filter height linearly, independently of colour coverage.
                 pixels(scratch, m.height(), GpuMaterialMaps.HEIGHT_USAGE);
                 for (int at = 0; at < rgba.capacity(); at += 4) { rgba.put(at + 3, scratch.get(at)); }
@@ -467,8 +467,9 @@ final class VulkanTextures {
         pixels(base, m.finish(), GpuMaterialMaps.METALLIC_ROUGHNESS_USAGE);
         pixels(auxiliary, m.occlusion(), ModelTexture.USAGE_AMBIENT);
         boolean ambientTransmission = m.canopy() && m.occlusion() != null;
+        byte scatter = (byte) Math.round(255 * m.scatter());
         for (int at = 0; at < base.capacity(); at += 4) {
-            base.put(at + 3, m.finish() != null ? base.get(at) : ambientTransmission ? auxiliary.get(at + 2) : 0);
+            base.put(at + 3, m.finish() != null ? base.get(at) : ambientTransmission ? auxiliary.get(at + 2) : scatter);
             base.put(at, auxiliary.get(at));
         }
         ByteBuffer[] directions = null;
@@ -501,8 +502,8 @@ final class VulkanTextures {
     }
 
     /** Preserve every authored texel, including the last mip. All-zero and all-white chains need no R8 layer. */
-    private byte[] packFinish(int slot, ByteBuffer[] directions, boolean canopy) {
-        int component = canopy ? 3 : 2;
+    private byte[] packFinish(int slot, ByteBuffer[] directions, boolean transmission) {
+        int component = transmission ? 3 : 2;
         byte first = standard.layer(standard.finish, 0, slot).get(component);
         byte[] channel = null;
         int pixels = 0;
