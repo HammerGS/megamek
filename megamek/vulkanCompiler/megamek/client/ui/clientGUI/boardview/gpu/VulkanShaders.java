@@ -27,6 +27,10 @@ public final class VulkanShaders {
     private static final String WAVE_PATCHES = "#define WAVE_PATCHES vec3(" + GpuOcean.SWELL_PATCH + ", "
           + GpuOcean.CHOP_PATCH + ", " + GpuOcean.RIPPLE_PATCH + ")\n";
 
+    private static String waves() throws IOException {
+        return WAVE_PATCHES + read("water-wave.glsl").replace("// WATER_CURRENT", read("water-current.glsl"));
+    }
+
     private static String biomes() throws IOException {
         return String.join("\n", read("board-biomes.glsl"),
               "const vec2 BOARD_HEX = vec2(" + BoardGeometry.TILE_WIDTH + ", " + BoardGeometry.TILE_HEIGHT + ");",
@@ -83,6 +87,12 @@ public final class VulkanShaders {
             prefix += "#define ROAD_PASS\n";
         }
         if (!shadow && !road && file.equals("mesh.frag")) { prefix += "#define THIN_LIGHTING\n"; }
+        if (file.equals("water.vert")) {
+            return prefix + "#define WATER_PASS\n#define WAVE_LIMIT " + (.5f * GpuOcean.MAX_WAVE_HEIGHT) + "\n"
+                  + "#define CALM_BREEZE " + GpuOcean.CALM_BREEZE + "\n"
+                  + read("board-parameters.glsl") + "\n" + waves()
+                  + "\n" + read("water-motion.glsl") + "\n" + read("mesh.vert").replace("INSTANCE_PLACE", placement());
+        }
         if (file.equals("soil.vert")) {
             return prefix + "#define SOIL_PASS\n" + read("board-parameters.glsl") + "\n"
                   + read("mesh.vert").replace("INSTANCE_PLACE", placement());
@@ -208,9 +218,9 @@ public final class VulkanShaders {
                       #define WATER_WIDTH u_boardScale.x
                       #define WATER_LEVEL u_boardScale.y
                       """ + read("liquid-flow.glsl") + "\n"
-                      + WAVE_PATCHES + read("water-column.glsl") + "\n"
+                      + read("water-column.glsl") + "\n"
                       + read("water-optics.glsl") + "\n" + read("coast-field.glsl") + "\n"
-                      + read("water-wave.glsl").replace("// WATER_CURRENT", read("water-current.glsl"))
+                      + waves()
                       + "\n" + read("water-river.glsl");
             } else {
                 lighting += "\nfloat pixelMetres;\n" + read("material-weights.glsl");
@@ -362,7 +372,7 @@ public final class VulkanShaders {
                 compiler.compile(name + ".frag", shaderc_fragment_shader, mesh("mesh.frag", true, shadow));
             }
             for (String name : new String[] { "crystal.vert", "crystal.frag", "impostor.vert", "impostor.frag",
-                  "transmission.vert", "transmission.frag", "water.frag", "magma.frag", "eid.vert", "eid.frag",
+                  "transmission.vert", "transmission.frag", "water.vert", "water.frag", "magma.frag", "eid.vert", "eid.frag",
                   "unit.vert", "unit.frag", "map.vert", "map.frag", "cover.frag", "soil.vert", "soil.frag",
                   "crust.frag", "soil-crust.frag", "glass.frag", "reeds.vert", "reeds.frag",
                   "spray.vert", "spray.frag", "road.frag" }) {

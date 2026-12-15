@@ -256,8 +256,8 @@ void main() {
             float shelter = 1.0 - .85 * wake.b;
             lit.yz *= shelter;
             energy.yz *= shelter;
-            // Reconstruct the rest point from the long band's horizontal displacement. The physical board,
-            // depth and picking stay on the canonical surface, including at waterfall lips and board cuts.
+            // The mesh carries vertical motion. Reconstruct horizontal compression in the surface
+            // so the water cannot pull sideways off a bank or a board cut.
             vec2 offset = vec2(0.0);
             vec4 swell = vec4(0.0);
             float compression = 0.0;

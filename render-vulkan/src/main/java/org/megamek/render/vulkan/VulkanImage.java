@@ -229,6 +229,7 @@ final class VulkanImage implements AutoCloseable {
               .srcAccessMask(VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT)
               .dstAccessMask(VK_ACCESS_SHADER_READ_BIT);
         int consumers = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+        if (format == VK_FORMAT_R16G16B16A16_SFLOAT) { consumers |= VK_PIPELINE_STAGE_VERTEX_SHADER_BIT; }
         if (format == VK_FORMAT_R8G8_UNORM) { consumers |= VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT; }
         vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, consumers, 0, null, null, barrier);
     }

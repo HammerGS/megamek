@@ -36,7 +36,8 @@ layout(location=10) flat out vec2 stoneTurn;
 #endif
 #endif
 #endif
-#if defined(VK_BOARD) && !defined(SOIL_PASS)
+#if defined(VK_BOARD) && !defined(SOIL_PASS) && !defined(WATER_PASS)
+#define CROWN_WIND
 layout(location=13) in vec4 crownWavesData;
 #endif
 INSTANCE_PLACE
@@ -44,7 +45,7 @@ invariant gl_Position;
 void main() {
     precise vec3 placed = placePoint(place, turn, position);
     vec4 p = vec4(placed, 1.0);
-#if defined(VK_BOARD) && !defined(SOIL_PASS)
+#ifdef CROWN_WIND
     // Camera and light compact the same travelling wind at the foot of each living plant.
     vec2 shear = vec2(0.0);
     if (recordData.x > .5 && crownWavesData.z > 0.0) {
@@ -53,6 +54,9 @@ void main() {
         float tip = material.y == -2.0 || material.y == -3.0 ? branchTip(uv.y, material.y == -3.0) : 0.0;
         p.xyz += crownOffset(local, lean, crownWavesData, tip, shear);
     }
+#endif
+#ifdef WATER_PASS
+    p.z += waveLift(p, material, color);
 #endif
     vec3 light = vec3(dot(u_light[0], p), dot(u_light[1], p), dot(u_light[2], p));
     texCoord = uv;
@@ -110,7 +114,7 @@ void main() {
     world = p.xyz;
     // Scatter carries a signed brightness variation derived once from the plant's turn.
     tint.rgb *= 1.0 + recordData.z;
-#if defined(VK_BOARD) && !defined(SOIL_PASS)
+#ifdef CROWN_WIND
     if (material.y == -2.0 && material.x >= 0.0 && material.z > 0.0) { tint.rgb *= crownPigment(turn.xy); }
 #endif
     // As in GpuTreeInstances, project after placement. Road coats use tint.zw as signed mask UVs.
@@ -126,7 +130,7 @@ void main() {
         tint.a = 1.0;
     }
     direction = placeTurn(turn, normal / placeScale(place, turn));
-#if defined(VK_BOARD) && !defined(SOIL_PASS)
+#ifdef CROWN_WIND
     direction.z -= dot(direction.xy, shear);
 #endif
     objectID = uint(recordData.y);

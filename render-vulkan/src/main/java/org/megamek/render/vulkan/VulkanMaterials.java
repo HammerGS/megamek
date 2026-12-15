@@ -42,7 +42,8 @@ public final class VulkanMaterials implements AutoCloseable {
     private static final int SPRAY_OFFSET = LIGHT_OFFSET + LIGHT_FLOATS + 8 + 16;
     private static final int SPRAY_FLOATS = 20;
     private static final int SURFACE_OFFSET = SPRAY_OFFSET + SPRAY_FLOATS;
-    private static final int OCCLUSION_OFFSET = SURFACE_OFFSET + 8;
+    private static final int WAVE_OFFSET = SURFACE_OFFSET + 8;
+    private static final int OCCLUSION_OFFSET = WAVE_OFFSET + 4;
     private static final int COVER_OFFSET = OCCLUSION_OFFSET + 8;
     private static final float[] UNOBSTRUCTED = new float[8];
     private final VulkanDevice gpu;
@@ -340,7 +341,8 @@ public final class VulkanMaterials implements AutoCloseable {
             for (int i = 0; i < bindings.capacity(); i++) {
                 int stages = VK_SHADER_STAGE_FRAGMENT_BIT;
                 // Water spray also reads the board scale on maps without vegetation.
-                if (i == PARAMS || cover != null && (i == NOISE || i == OVERLAY || i == OVERLAY_PARAMS)) {
+                if (i == PARAMS || ocean != null && (i == FIELD || i == ATLAS || i == SHAPE)
+                      || cover != null && (i == NOISE || i == OVERLAY || i == OVERLAY_PARAMS)) {
                     stages |= VK_SHADER_STAGE_VERTEX_BIT;
                 }
                 bindings.get(i).binding(i).descriptorCount(1).descriptorType(type(i)).stageFlags(stages);
@@ -510,10 +512,11 @@ public final class VulkanMaterials implements AutoCloseable {
     }
 
     /** Mist path, gravity-adjusted liquid clock and the available margin in the opaque snapshot. */
-    public void water(float[] offsets, float fallTime, int reflectionPixels) {
+    public void water(float[] offsets, float fallTime, int reflectionPixels, float wavePixels) {
         current.board.mapped().asFloatBuffer().position(SPRAY_OFFSET).put(offsets, 0, SPRAY_FLOATS);
         current.board.mapped().putFloat((SURFACE_OFFSET + 4) * Float.BYTES, fallTime);
         current.board.mapped().putFloat((SURFACE_OFFSET + 6) * Float.BYTES, reflectionPixels);
+        current.board.mapped().putFloat(WAVE_OFFSET * Float.BYTES, wavePixels);
     }
 
     /** The sea follows an eased bearing. Only its short-wave slopes respond immediately to gusts. */
@@ -721,6 +724,7 @@ public final class VulkanMaterials implements AutoCloseable {
         target.put(EMPTY_CROP).put(CLEAR_SKY).position(SURFACE_OFFSET);
         target.put(1).put(1).put(relief.length / 4).put(1).put(0).put(transmission == null ? 0 : 1);
         target.put(0).put(-1); // Reflection reach and transport blend when the board has no running liquid.
+        target.put(0); // No displacement until the water pass supplies the projected scale.
         target.position(OCCLUSION_OFFSET).put(UNOBSTRUCTED);
         if (cover != null) { target.put(cover.parameters); }
         if (target.hasRemaining()) { throw new IllegalArgumentException("Incomplete material parameters"); }
@@ -822,7 +826,9 @@ public final class VulkanMaterials implements AutoCloseable {
                       .dstAccessMask(VK_ACCESS_SHADER_READ_BIT);
             }
             int destinations = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
-            if (first <= FIELD && end > FIELD) { destinations |= VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT; }
+            if (first <= FIELD && end > FIELD) {
+                destinations |= VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT;
+            }
             if (end > NOISE) { destinations |= VK_PIPELINE_STAGE_VERTEX_SHADER_BIT; }
             vkCmdPipelineBarrier(uploads.command(), VK_PIPELINE_STAGE_TRANSFER_BIT, destinations,
                   0, null, null, transitions);

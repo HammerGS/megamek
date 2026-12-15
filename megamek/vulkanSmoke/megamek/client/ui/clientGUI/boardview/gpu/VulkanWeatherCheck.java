@@ -332,6 +332,9 @@ final class VulkanWeatherCheck {
             waveFrame(view, readback, clear, GpuOcean.TRANSITION_SECONDS);
             settled = waveFrame(view, readback, clear, 0);
             var next = waveFrame(view, readback, clear, phase);
+            if (sky == strong && Arrays.equals(settled, 2 * COUNT, settled.length, next, 2 * COUNT, next.length)) {
+                throw new AssertionError("Wind moved the surface shading but left the reservoir flat");
+            }
             if (!changed(moving, halfway) || !changed(halfway, next) || !changed(moving, next)) {
                 throw new AssertionError("Missing wave transition to wind " + wind);
             }
@@ -358,7 +361,8 @@ final class VulkanWeatherCheck {
         view.board().atmosphere(new BoardAtmosphere.Settings(13, 0, 0, 2, 0, 0, calm.effects(), calm.pressure(),
               calm.temperature(), calm.moonlight(), calm.taint(), 0));
         var still = waveFrame(view, readback, clear, 0);
-        if (changed(still, waveFrame(view, readback, clear, phase))) {
+        var later = waveFrame(view, readback, clear, phase);
+        if (changed(still, later) || !Arrays.equals(still, 2 * COUNT, still.length, later, 2 * COUNT, later.length)) {
             throw new AssertionError("Reservoir waves persisted without gravity");
         }
         view.board().atmosphere(calm);
@@ -370,7 +374,22 @@ final class VulkanWeatherCheck {
 
     private static int[] waveFrame(VulkanBoardSession view, VulkanBuffer readback, int[] clear, float seconds) {
         var pixels = sample(view, readback, 0, seconds);
-        checkGeometry(clear, pixels);
+        // Straight down, the moving surface may change depth only inside the reservoir.
+        if (!Arrays.equals(clear, COUNT, 2 * COUNT, pixels, COUNT, 2 * COUNT)) {
+            throw new AssertionError("Waves moved the reservoir outline");
+        }
+        var scene = view.board().scene();
+        var wet = new BitSet();
+        for (var tile : scene.tiles()) {
+            if (tile.liquid().present()) { wet.set(VulkanScene.id(scene, tile.coords())); }
+        }
+        for (int p = 0; p < COUNT; p++) {
+            if (pixels[2 * COUNT + p] == clear[2 * COUNT + p]) { continue; }
+            float depth = Float.intBitsToFloat(pixels[2 * COUNT + p]);
+            if (!wet.get(pixels[COUNT + p]) || !(depth > 0 && depth <= 1)) {
+                throw new AssertionError("Invalid wave depth at " + p);
+            }
+        }
         var hit = view.board().pick(WIDTH / 2, HEIGHT / 2, WIDTH, HEIGHT);
         if (hit == null || hit.face() != null || !CENTER.equals(hit.coords())
               || pixels[COUNT + COUNT / 2 + WIDTH / 2] != VulkanScene.id(view.board().scene(), CENTER)) {

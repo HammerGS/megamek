@@ -35,6 +35,7 @@ layout(std140, binding=5) uniform Board {
     float u_transmission; // Direct light through static coloured volumes.
     float u_reflectionPixels; // Maximum water ray displacement within the opaque snapshot, zero under tactical masks.
     float u_transportMix; // Interpolation between the two fixed-time slices. Negative for still basins.
+    float u_wavePixels; // Projected hex width at unit clip W, zero for tactical and weightless views.
     vec4 u_aoDepth; // Far, near - far, pivot and reversed perspective scale.
     vec4 u_aoFootprint; // ZW give the constant and distance-scaled world footprint per pixel.
 #if defined(COVER_PASS) || defined(SOIL_PASS)

@@ -998,7 +998,12 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     public void water(Coords at, float[] data, int[] order, VulkanWater.Layout atlas) {
         beginHex(at);
         int base = vertices.size / 16;
-        for (int i = 0; i < data.length; i += 16) { box.ext(data[i], data[i + 1], data[i + 2]); }
+        // Cull the displaced surface and include offscreen crests in the refractive snapshot.
+        float lift = atlas == null ? 0 : BoardRelief.metres(.5f * GpuOcean.MAX_WAVE_HEIGHT);
+        for (int i = 0; i < data.length; i += 16) {
+            box.ext(data[i], data[i + 1], data[i + 2] - lift);
+            box.ext(data[i], data[i + 1], data[i + 2] + lift);
+        }
         waterBox.ext(box);
         vertices.addAll(data);
         // Field placement belongs to this upload. Cached water vertices can serve a later atlas.

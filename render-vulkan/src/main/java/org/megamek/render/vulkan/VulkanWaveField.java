@@ -212,7 +212,8 @@ public final class VulkanWaveField implements AutoCloseable {
 
             if (ocean) {
                 image.srcAccessMask(readWrite | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);
-                vkCmdPipelineBarrier(cmd, compute | fragment | transfer, compute, 0, memory, null, image);
+                vkCmdPipelineBarrier(cmd, compute | fragment | VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | transfer,
+                      compute, 0, memory, null, image);
                 // The finish stage shares the FFT's layout, descriptor set and step constants.
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, finishPipeline);
                 vkCmdDispatch(cmd, size / 8, size / 8, 1);
