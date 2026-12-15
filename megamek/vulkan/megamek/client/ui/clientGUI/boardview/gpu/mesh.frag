@@ -1545,6 +1545,7 @@ void main() {
 #endif
     float absorption = 0.0;
 #ifdef SOIL_PASS
+    vec2 wash = vec2(0.0);
     if (bankProfile.y < 0.0) {
         float margin = .65 * waterLine;
         absorption = .65 * (1.0 - smoothstep(0.0, margin, bankProfile.x))
@@ -1558,10 +1559,11 @@ void main() {
         film = max(film, .69 * (1.0 - smoothstep(.04, .27, height)));
     }
     if (hasShore && u_wavePixels > 0.0 && bankProfile.y != 0.0 && bankProfile.y > -1.5 && !topOnly) {
-        vec2 wetEdge = shoreWetting(world, face, bankProfile.xy, surfaceOwner, waterLine,
-              max(length(wx), length(wy)) / u_metre);
+        vec4 wetEdge = shoreWetting(world, bankProfile.y < 0.0 ? slopeNormal : face, bankProfile.xy, surfaceOwner, waterLine,
+              max(length(wx), length(wy)) / u_metre, u_detail, N);
         absorption = max(absorption, wetEdge.x);
         film = max(film, wetEdge.y);
+        wash = wetEdge.zw;
     }
 #endif
     if (u_wetness > 0.0 && (projected || coat)) {
@@ -1605,6 +1607,13 @@ void main() {
     }
 #endif
     if (absorption > 0.0) { base.rgb = wetAlbedo(base.rgb, absorption); }
+#ifdef SOIL_PASS
+    // Sand remains visible through the running sheet. Stranded bubbles scatter
+    // light above the wet grains and break up their otherwise continuous highlight.
+    base.rgb = mix(base.rgb, base.rgb * vec3(.28, .93, .83) + vec3(.007, .091, .064), wash.x);
+    base.rgb = mix(base.rgb, vec3(.78, .88, .87), wash.y);
+    film *= 1.0 - .72 * wash.y;
+#endif
     if (projected) {
         float gridWeight = smoothstep(.15, .35, face.z);
 #ifdef SOIL_PASS
