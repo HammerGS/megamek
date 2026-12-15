@@ -81,6 +81,35 @@ record VulkanCanopyCheck(VulkanBoardSession view, VulkanBuffer readback) {
               2 * BoardGeometry.level()).len();
         if (PINE.equals(species)) { checkLight(camera, diameter); }
         checkTransitions(camera, diameter, species);
+        if ("vegetation/palm".equals(species)) { checkMulch(camera); }
+    }
+
+    /** Sample the mound above the paving and below the top of the kerb, clear of the trunk. */
+    private void checkMulch(BoardCamera camera) {
+        float metre = BoardRelief.metres(1);
+        Vector3 root = BoardGeometry.center(ROOT, 0);
+        camera.orbit(29 - camera.azimuth(), 69 - camera.tilt());
+        camera.camera.zoom = 7 * metre / SIZE;
+        camera.center(root);
+        var image = frame(MORNING);
+        var inverse = new Matrix4();
+        VulkanCamera.pixelToWorld(inverse, view.board().projection(), SIZE, SIZE);
+        var point = new Vector3();
+        int earth = 0, samples = 0;
+        for (int i = 0; i < SIZE * SIZE; i++) {
+            int at = i * Integer.BYTES;
+            point.set(i % SIZE + .5f, i / SIZE + .5f, image.getFloat(2 * BYTES + at)).prj(inverse).sub(root);
+            float edge = Math.max(Math.abs(point.x), Math.abs(point.y));
+            if (edge < .7f * metre || edge > 1.1f * metre || point.z < .04f * metre || point.z > .11f * metre) {
+                continue;
+            }
+            int red = image.get(at) & 255, green = image.get(at + 1) & 255, blue = image.get(at + 2) & 255;
+            if (red > green + 6 && green > blue + 3) { earth++; }
+            samples++;
+        }
+        if (samples < 500 || earth < samples / 2) {
+            throw new AssertionError("Missing bark mulch in the tree pit, " + earth + " of " + samples + " pixels");
+        }
     }
 
     private void checkLight(BoardCamera camera, float diameter) throws IOException {

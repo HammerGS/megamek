@@ -30,6 +30,8 @@ final class VulkanGround {
         }
     }
     static final Layer CONCRETE_WALL = WALL[BoardScene.Surface.CONCRETE.ordinal()];
+    private static final Layer TREE_MULCH = new Layer("terrain/surfaces/concrete-mulch",
+          BoardScene.Surface.CONCRETE.ordinal());
 
     private VulkanGround() { }
 
@@ -183,6 +185,8 @@ final class VulkanGround {
 
     private static Layer faceMaterial(BoardSurface surface, BoardSurface.Face face) {
         var shade = surface.relief.shade(face.a());
+        // The pit shares the pavement's family. Only the soil inside its concrete kerb carries a low tint.
+        if (shade != null && shade.kind() == BoardRelief.Kind.PIT && shade.tint() < .5f) { return TREE_MULCH; }
         boolean wall = shade == null ? face.finish() == BoardSurface.Finish.WALL
               : shade.kind().cliff() || shade.kind() == BoardRelief.Kind.ROCK
                     || shade.kind() == BoardRelief.Kind.SUBMERGED_CLIFF;
