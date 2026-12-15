@@ -188,7 +188,8 @@ public final class VulkanShaders {
             if (vulkan && file.equals("mesh.frag")) { lighting += "\n" + read("model-parallax.glsl"); }
             if (impostor) {
                 prefix += "#define IMPOSTOR_PASS\n";
-                lighting += "\n" + read("tree-crown.glsl") + "\n" + read("impostor-sample.glsl")
+                lighting += "\n" + read("rain-surface.glsl") + "\n" + read("tree-crown.glsl")
+                      + "\n" + read("impostor-sample.glsl")
                       .replace("// IMPOSTOR_FRAMES", read("impostor-frames.glsl"))
                       .replace("in vec3 v_impostorPoint;", "layout(location=2) in vec3 v_impostorPoint;")
                       .replace("flat in vec3 v_impostorFrame;", "layout(location=6) flat in vec3 v_impostorFrame;")

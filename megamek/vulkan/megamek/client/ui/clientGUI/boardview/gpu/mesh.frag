@@ -1112,20 +1112,23 @@ void main() {
         base.rgb = materialReflectance(base.rgb);
     }
 #endif
-#ifndef IMPOSTOR_PASS
-    orm.g = mix(orm.g, .06, film);
+#ifdef IMPOSTOR_PASS
+    // The atlas packs the solid fraction in green. Keep the same wet leaf response as the mesh.
+    float leaves = 1.0 - tint.g;
+    float wet = u_wetness * leaves;
+    float film = .15 * wet;
 #endif
+    orm.g = mix(orm.g, .06, film);
     float rough = boardRoughness(clamp(orm.g, MIN_ROUGHNESS, 1.0), variance);
 #ifdef IMPOSTOR_PASS
     vec3 L = normalize(-u_light[2].xyz);
     float NoL = max(dot(N, L), 0.0);
-    vec3 f0 = vec3(0.04);
-    vec3 diffuse = base.rgb;
+    vec3 f0 = vec3(mix(.04, .02037, film));
+    vec3 diffuse = wetAlbedo(base.rgb, .2 * wet);
     vec3 specular = surfaceReflectance(N, L, V, rough, f0);
     // As in terrain-foliage.frag, widen the lobe of a texel averaging many different leaf directions.
     float wrap = 0.76 * clamp(5.0 * (1.0 - coherence), 0.0, 1.0);
     float wrapped = max(0.0, (dot(N, L) + wrap) / (1.0 + wrap));
-    float leaves = 1.0 - tint.g;
     vec3 through = min(diffuse * (leaves * tint.a), max(1.0 - diffuse, vec3(0.0)));
     vec3 matte = diffuse * mix(NoL, wrapped, wrap) + through * max(0.0, -dot(N, L));
     vec2 localLight = screenVisibility(gl_FragDepth);

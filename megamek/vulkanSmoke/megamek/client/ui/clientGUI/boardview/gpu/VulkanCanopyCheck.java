@@ -18,7 +18,7 @@ import megamek.common.board.Coords;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanTarget;
 
-/** Turn the sun across the same cutout pine at the native pixel scale of each mesh. */
+/** Turn the sun across a cutout pine and check silhouettes at the actual palm and pine zoom switches. */
 record VulkanCanopyCheck(VulkanBoardSession view, VulkanBuffer readback) {
     private static final int SIZE = 480, BYTES = SIZE * SIZE * Integer.BYTES;
     private static final Coords ROOT = new Coords(2, 2);
@@ -26,14 +26,23 @@ record VulkanCanopyCheck(VulkanBoardSession view, VulkanBuffer readback) {
     private static final BoardAtmosphere.Settings MORNING = new BoardAtmosphere.Settings(8, 0, 0, 2, 0, 0);
     private static final BoardAtmosphere.Settings AFTERNOON = new BoardAtmosphere.Settings(16, 0, 0, 2, 0, 0);
 
+    private static final BoardAtmosphere.Settings RAIN = new BoardAtmosphere.Settings(8, 0, 0, 2, 0, 0,
+          new BoardAtmosphere.Effects(1, 0, 0, 0, 0, 0, 0));
+
     static void verify(String device, boolean offsets) throws IOException {
-        var pine = new BoardScene.Feature(PINE, 0, 0, 0, 1, 2, 0, BoardScene.FeatureKind.TREE);
+        verify(device, offsets, PINE);
+        verify(device, offsets, "vegetation/palm");
+        verify(device, offsets, "vegetation/palm-bent");
+    }
+
+    private static void verify(String device, boolean offsets, String species) throws IOException {
+        var plant = new BoardScene.Feature(species, 0, 0, 0, 1, 2, 0, BoardScene.FeatureKind.TREE);
         var ground = BoardScene.Tile.Ground.plain(0, -1, BoardScene.Surface.CONCRETE);
         var tiles = new ArrayList<BoardScene.Tile>();
         for (int x = 0; x < 5; x++) {
             for (int y = 0; y < 5; y++) {
                 var at = new Coords(x, y);
-                tiles.add(new BoardScene.Tile(at, ground, at.equals(ROOT) ? List.of(pine) : List.of(),
+                tiles.add(new BoardScene.Tile(at, ground, at.equals(ROOT) ? List.of(plant) : List.of(),
                       BoardScene.Cover.NONE, false, false, List.of(), null, null, BoardFireSmoke.NONE, false, null));
             }
         }
@@ -48,7 +57,7 @@ record VulkanCanopyCheck(VulkanBoardSession view, VulkanBuffer readback) {
               ignored -> new VulkanScene.Load(scene, camera, MORNING).build(), false, offsets, null, view -> {
                   try (var buffer = new VulkanBuffer(view.gpu(), view.target().readbackBytes(),
                         VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
-                      new VulkanCanopyCheck(view, buffer).check(camera);
+                      new VulkanCanopyCheck(view, buffer).check(camera, species);
                   }
                   return false;
               });
@@ -61,15 +70,20 @@ record VulkanCanopyCheck(VulkanBoardSession view, VulkanBuffer readback) {
         return data.slice(0, 3 * BYTES).order(data.order());
     }
 
-    private void check(BoardCamera camera) throws IOException {
+    private void check(BoardCamera camera, String species) throws IOException {
         view.board().setGrass(false, 1);
-        var path = Path.of("captures", view.gpu().name().replaceAll("[^A-Za-z0-9-]+", "-"));
-        Files.createDirectories(path);
-        // The unrotated pine has its authored width and a fitted height of two levels.
-        float[] box = BoardModelBounds.bounds(PINE);
+        // The unrotated tree has its authored width and a fitted height of two levels.
+        float[] box = BoardModelBounds.bounds(species);
         float scale = BoardGeometry.hexScale();
         float diameter = new Vector3((box[3] - box[0]) * scale, (box[4] - box[1]) * scale,
               2 * BoardGeometry.level()).len();
+        if (PINE.equals(species)) { checkLight(camera, diameter); }
+        checkTransition(camera, diameter, species);
+    }
+
+    private void checkLight(BoardCamera camera, float diameter) throws IOException {
+        var path = Path.of("captures", view.gpu().name().replaceAll("[^A-Za-z0-9-]+", "-"));
+        Files.createDirectories(path);
         var reference = ByteBuffer.allocate(3 * BYTES);
         var options = view.board().switches();
         var alternate = options.with(BoardSwitch.AMBIENT_OCCLUSION, !options.on(BoardSwitch.AMBIENT_OCCLUSION));
@@ -86,7 +100,8 @@ record VulkanCanopyCheck(VulkanBoardSession view, VulkanBuffer readback) {
             }
             reference.order(morning.order()).put(0, morning, 0, 3 * BYTES);
             VulkanBoardPreview.save(reference, path.resolve("pine-lod" + level + ".png"), SIZE, SIZE);
-            int count = measure(level, reference, frame(AFTERNOON));
+            int count = measure(level, reference, AFTERNOON);
+            measure(level, reference, RAIN);
             // Reusing camera depth must admit the same nearest samples, including the impostor's per-texel depth.
             view.board().switches(alternate);
             if (!reference.slice(BYTES, 2 * BYTES).equals(frame(MORNING).slice(BYTES, 2 * BYTES))) {
@@ -102,12 +117,11 @@ record VulkanCanopyCheck(VulkanBoardSession view, VulkanBuffer readback) {
                 throw new AssertionError("Pine crown coverage at LOD" + level + " relative to near " + coverage / near);
             }
         }
-        checkTransition(camera, diameter);
     }
 
-    /** Straddle the outward 24 px switch including hysteresis. Average out individual edge pixels. */
-    private void checkTransition(BoardCamera camera, float diameter) {
-        float threshold = 24 * (1 - TreeLod.HYSTERESIS);
+    /** Straddle the outward LOD switch including hysteresis. Average out individual edge pixels. */
+    private void checkTransition(BoardCamera camera, float diameter, String species) {
+        float threshold = TreeLod.pixels(species)[TreeLod.IMPOSTOR - 1] * (1 - TreeLod.HYSTERESIS);
         int mesh = 0, card = 0;
         for (int bearing = 0; bearing < 360; bearing += 45) {
             camera.orbit(bearing - camera.azimuth(), 0);
@@ -115,47 +129,58 @@ record VulkanCanopyCheck(VulkanBoardSession view, VulkanBuffer readback) {
             card += crown(camera, diameter, threshold - .1f, true);
         }
         double ratio = (double) card / Math.max(1, mesh);
-        System.out.printf("Pine mesh to impostor, %d to %d pixels across eight bearings%n", mesh, card);
-        if (ratio < .8 || ratio > 1.2) { throw new AssertionError("Pine coverage jumped at the switch by " + ratio); }
+        System.out.printf("%s mesh to impostor, %d to %d pixels across eight bearings%n", species, mesh, card);
+        if (ratio < .8 || ratio > 1.2) {
+            throw new AssertionError(species + " coverage jumped at the switch by " + ratio);
+        }
     }
 
     private int crown(BoardCamera camera, float diameter, float pixels, boolean impostor) {
         camera.camera.zoom = diameter / pixels;
         camera.update();
         var sample = frame(MORNING);
-        if (view.board().drawsImpostors() != impostor) { throw new AssertionError("Missed pine switch at " + pixels); }
+        if (view.board().drawsImpostors() != impostor) { throw new AssertionError("Missed foliage switch at " + pixels); }
         return measure(impostor ? TreeLod.IMPOSTOR : TreeLod.IMPOSTOR - 1, sample, null);
     }
 
-    private int measure(int level, ByteBuffer morning, ByteBuffer afternoon) {
-        if (afternoon != null && !morning.slice(BYTES, 2 * BYTES).equals(afternoon.slice(BYTES, 2 * BYTES))) {
+    private int measure(int level, ByteBuffer morning, BoardAtmosphere.Settings light) {
+        ByteBuffer changed = light == null ? null : frame(light);
+        boolean rain = RAIN.equals(light);
+        if (changed != null && !morning.slice(BYTES, 2 * BYTES).equals(changed.slice(BYTES, 2 * BYTES))) {
             throw new AssertionError("Relighting changed canopy depth or IDs at LOD" + level);
         }
         var inverse = new Matrix4();
         VulkanCamera.pixelToWorld(inverse, view.board().projection(), SIZE, SIZE);
         var point = new Vector3();
         int owner = VulkanScene.id(view.board().scene(), ROOT);
-        int[] values = afternoon == null ? null : new int[SIZE * SIZE];
+        int[] values = changed == null || rain ? null : new int[SIZE * SIZE];
         int count = 0, brighter = 0, darker = 0;
         for (int p = 0; p < SIZE * SIZE; p++) {
             int i = p * Integer.BYTES;
             float depth = morning.getFloat(2 * BYTES + i);
-            // Only the pine rises above the concrete. Exclude its foot and the cast shadow.
+            // Only the tree rises above the concrete. Exclude its foot and the cast shadow.
             if (depth <= 0) { continue; }
             point.set(p % SIZE + .5f, p / SIZE + .5f, depth).prj(inverse);
             if (point.z < .5f * BoardGeometry.level()) { continue; }
-            if (morning.getInt(BYTES + i) != owner) { throw new AssertionError("Pine lost its owner at LOD" + level); }
-            if (afternoon == null) {
+            if (morning.getInt(BYTES + i) != owner) { throw new AssertionError("Tree lost its owner at LOD" + level); }
+            if (changed == null) {
                 count++;
                 continue;
             }
             int value = luma(morning, i);
-            values[count++] = value;
-            int delta = luma(afternoon, i) - value;
+            if (values != null) { values[count] = value; }
+            count++;
+            int delta = luma(changed, i) - value;
             if (delta > 1) { brighter++; }
             if (delta < -1) { darker++; }
         }
-        if (afternoon == null) { return count; }
+        if (changed == null) { return count; }
+        if (rain) {
+            System.out.printf("Wet pine LOD%d, %d brighter and %d darker of %d%n", level, brighter, darker, count);
+            // A dry crown can brighten in the rain from changes in sky light alone.
+            if (darker <= count / 5) { throw new AssertionError("Dry crown in rain at LOD" + level); }
+            return count;
+        }
         if (count < 24) { throw new AssertionError("Missing pine crown at LOD" + level); }
         Arrays.sort(values, 0, count);
         int low = values[count / 10], high = values[9 * count / 10];

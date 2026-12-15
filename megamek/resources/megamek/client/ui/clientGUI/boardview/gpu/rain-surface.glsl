@@ -6,7 +6,7 @@ vec3 wetAlbedo(vec3 dry, float absorption) {
     return dry * (1.0 - clamp(absorption, 0.0, 1.0) * (1.0 - clamp(dry, 0.0, 1.0)));
 }
 
-#ifndef COVER_PASS
+#if !defined(COVER_PASS) && !defined(IMPOSTOR_PASS)
 // Shared by puddles and horizontal water. No scene capture, marching, or per-drop geometry.
 #ifndef VK_BOARD
 // SURFACE_NOISE
