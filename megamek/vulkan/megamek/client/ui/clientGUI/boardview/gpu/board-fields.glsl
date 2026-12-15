@@ -260,6 +260,14 @@ void naturalGround(vec3 p, vec3 fields, vec3 face, vec3 normal, ivec4 family, in
             int id = family[i];
             vec3 response = share * materialWeathering(float(id), wear, fields, orm.r);
             if (id == 5) { snow += response; continue; }
+            // A raised lip exposes fresh regolith. Only the relief of the actual top drives this
+            // response, so the light ejecta and recessed fines follow the same profile as shadows.
+            if (id == int(LUNAR_FAMILY) && bankProfile.y == 0.0) {
+                float h = (world.z - u_levelHeight * round(world.z / u_levelHeight)) / u_metre;
+                float lip = smoothstep(.0, .146, h);
+                float bed = smoothstep(.003, .248, -h);
+                response += share * vec3(.160 * lip - .086 * bed) * (.21 + fields.x + .57 * fields.z);
+            }
             pigment += response;
             bvec4 tests = bvec4(id == 2, id == int(DESERT_FAMILY), id == int(MARS_FAMILY), false);
             tone += share * (groundToneOf(tests, vec3(1.0), p, fields.x, fields.y, fields.z, 0.0, 0.0) - 1.0);

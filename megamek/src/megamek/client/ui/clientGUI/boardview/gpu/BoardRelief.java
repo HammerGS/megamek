@@ -3716,17 +3716,22 @@ final class BoardRelief {
             }
         }
         List<BoardSurface.Face> top = fan && !rounded ? destination : new ArrayList<>();
-        if (fan) {
+        Vector3[] core = null;
+        if (streamBanks == null && tile.surface() == BoardScene.Surface.LUNAR && detail.formations()) {
+            var ground = new BoardLunar(detail, center, destination, this::impactShade);
+            core = ground.carve(tile, boundary, starts, top);
+        }
+        if (core == null && fan) {
             for (int j = 0; j < boundary.size(); j++) {
                 addTriangle(top, center, boundary.get(j), boundary.get((j + 1) % boundary.size()), BoardSurface.Finish.TOP);
             }
-            if (!rounded) {
-                rocks(destination, center);
-                pits(destination);
-                return;
-            }
-        } else {
+        } else if (core == null) {
             BoardSurface.polygon(boundary.toArray(Vector3[]::new), BoardSurface.Finish.TOP, top);
+        }
+        if (top == destination) {
+            rocks(destination, center);
+            pits(destination);
+            return;
         }
         // Rounded rims need interior shading samples even when a centre fan is geometrically valid. Otherwise
         // their normals and rock coverage extend across the flat top. Concave rims use the shore triangulator;
@@ -3735,6 +3740,11 @@ final class BoardRelief {
         var pending = new BitSet(top.size());
         pending.set(0, top.size());
         var splits = TopEdges.acquire();
+        if (core != null) {
+            for (int i = 0; i < core.length; i++) {
+                splits.lock(core[i], core[(i + 1) % core.length]);
+            }
+        }
         for (int i = 0; i < boundary.size(); i++) {
             splits.lock(boundary.get(i), boundary.get((i + 1) % boundary.size()));
         }
@@ -3784,7 +3794,7 @@ final class BoardRelief {
             top = refined;
         }
         splits.release();
-        if (fan) {
+        if (fan || core != null) {
             destination.addAll(top);
         } else {
             for (BoardSurface.Face face : top) {
@@ -5316,9 +5326,17 @@ final class BoardRelief {
     }
 
     private Shade groundShade(Vector3 p) {
+        return groundShade(p, groundNormal(p), 1);
+    }
+
+    private void impactShade(Vector3 p, Vector3 normal, float light) {
+        shades.put(p, groundShade(p, normal, light));
+    }
+
+    private Shade groundShade(Vector3 p, Vector3 normal, float light) {
         if (drops == null) { segments(); }
         StepDistance crest = nearest(drops, p.x, p.y), toe = nearest(rises, p.x, p.y);
-        return new Shade(groundNormal(p), Kind.GROUND, groundOcclusion(toe.metres()), self.level(),
+        return new Shade(normal, Kind.GROUND, groundOcclusion(toe.metres()) * light, self.level(),
               crest.metres(), toe.metres(), cliffTint(crest.metres() <= toe.metres() ? crest : toe));
     }
 
