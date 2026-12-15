@@ -6,6 +6,7 @@ layout(location=3) in vec4 tint;
 layout(location=4) flat in vec4 surface;
 layout(location=5) flat in uint objectID;
 layout(location=6) in vec3 lightPosition;
+layout(location=11) in vec2 currentSlope;
 layout(location=0) out vec4 outColor;
 layout(location=1) out uint outID;
 layout(constant_id=0) const bool blendStreams = false;
@@ -157,9 +158,9 @@ void main() {
     bool pool = !cut && spill < 1.0;
     vec2 current = waterSurfaceCurrent(field);
     vec4 carried = vec4(0.0);
-    if (pool && dot(current, current) > .002 * .002) {
+    if (pool && u_transportMix >= 0.0 && dot(current, current) > .002 * .002) {
         carried = liquidHistory(uv);
-        current = waterDeflection(current, carried.ba);
+        current = waterDeflection(current, waterSigned(carried.ba).x);
     }
     float flowing = waterFlowShare(current);
     float running = pool ? flowing * smoothstep(0.0, .04, depth) : 0.0;
@@ -286,6 +287,8 @@ void main() {
             vec2 slope, large;
             float elevation, caps;
             waveSlopes(swell, chop, ripple, energy, lit, flowing, slope, large, elevation, caps);
+            slope += currentSlope;
+            large += currentSlope;
             crest = max(smoothstep(-.1, 1.0, elevation / (.25 + 1.6 * u_waterWind.z)),
                   smoothstep(.15, .55, compression));
             float channel = max(wall, running * smoothstep(.0, .055, shore));

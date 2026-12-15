@@ -14,7 +14,6 @@ uniform vec4 u_waterExposureMap;
 const float WATER_FETCH = 600.0;   // metres of open water the exposure map encodes (GpuWaterExposure.FETCH_METRES)
 const float WATER_OFFSHORE = 480.0; // metres from land its lower half encodes (GpuWaterExposure.OFFSHORE_METRES)
 const float SHORE_RANGE = 0.4;     // hex widths of bank distance the field encodes (GpuWaterShader.SHORE_RANGE)
-const float HEX_METRES = 30.0;     // BoardRelief.metres: a hex is 30 m across at any scale
 const float OCEAN_SIZE = 128.0;    // texels along a side of each ocean cascade (GpuOcean.SIZE)
 
 // Metres of open water from the west, east, south and north; zero on descents, falls, ice and land.

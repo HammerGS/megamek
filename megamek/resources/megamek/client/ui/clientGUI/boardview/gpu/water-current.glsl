@@ -1,17 +1,18 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
-// Field.prepare stores still current as byte128. Keep filtering affine around that exact zero.
-vec2 waterCurrent(vec4 field) { return (field.ba * 255.0 - 128.0) / 127.0; }
+const float HEX_METRES = 30.0; // BoardRelief.metres, at any board scale.
+// The current field and the signed history channels both use byte 128 for exact zero.
+vec2 waterSigned(vec2 encoded) { return (encoded * 255.0 - 128.0) / 127.0; }
 
 // Visual bottom drag: a shallow film carries slower, smaller ripples. Use the continuous optical column rather
 // than the hex's depth label, so the motion eases over shelves and bars without another tile boundary.
 vec2 waterSurfaceCurrent(vec4 field) {
     float depth = field.g * 4.0;
-    return waterCurrent(field) * mix(.2, 1.0, smoothstep(.02, .45, depth));
+    return waterSigned(field.ba) * mix(.2, 1.0, smoothstep(.02, .45, depth));
 }
 
 // A sheltered patch can turn the current sideways without reversing its downhill component.
-vec2 waterDeflection(vec2 current, vec2 turn) {
-    return current + vec2(-current.y, current.x) * (.26 * (turn.x - turn.y));
+vec2 waterDeflection(vec2 current, float turn) {
+    return current + vec2(-current.y, current.x) * (.26 * turn);
 }
 
 // Spread reflected sunlight gradually as a channel steepens. Blend GGX alpha from the

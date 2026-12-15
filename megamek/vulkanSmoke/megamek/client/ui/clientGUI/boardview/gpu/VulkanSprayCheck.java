@@ -13,6 +13,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
+
 import megamek.client.ui.clientGUI.boardview.BoardArtwork;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
@@ -20,17 +23,20 @@ import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
 import org.megamek.render.vulkan.VulkanTarget;
 
-/** A shallow stream over rock and a raised pool surrounded by lower water. */
+/** Flowing water over cliffs and around obstacles. */
 record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
     private static final int WIDTH = 960, HEIGHT = 640;
     private static final int BYTES = WIDTH * HEIGHT * Integer.BYTES;
 
+    private static final int CHANNEL_METRES = 50;
+
+    private enum Site { STREAM, LAKE, CHANNEL }
+
     static void verify(String device) throws IOException {
-        verify(device, false);
-        verify(device, true);
+        for (var site : Site.values()) { verify(device, site); }
     }
 
-    private static void verify(String device, boolean lake) throws IOException {
+    private static BoardScene waterfall(boolean lake) {
         int width = lake ? 11 : 5, height = lake ? 9 : 6;
         var tiles = new ArrayList<BoardScene.Tile>();
         for (int x = 0; x < width; x++) {
@@ -53,7 +59,28 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
                       false, List.of(), null, null, BoardFireSmoke.NONE, false, null));
             }
         }
-        var scene = new BoardScene(0, width, height, tiles, List.of(), List.of(), -1, "", List.of());
+        return new BoardScene(0, width, height, tiles, List.of(), List.of(), -1, "", List.of());
+    }
+
+    /** A level river running left to right, squeezed between two exposed boulders. */
+    private static BoardScene channel() {
+        var tiles = new ArrayList<BoardScene.Tile>();
+        var rocks = List.of(
+              new BoardScene.Feature("rough-boulder", 0, -15, 24, 2.1f, 1.85f, 0, BoardScene.FeatureKind.BOULDER),
+              new BoardScene.Feature("rough-boulder", 1, 16, 105, 2.05f, 1.8f, 0, BoardScene.FeatureKind.BOULDER));
+        for (int x = 0; x < 15; x++) {
+            for (int y = 0; y < 9; y++) {
+                int depth = y >= 3 && y <= 5 - (x & 1) ? 1 : -1;
+                var ground = BoardScene.Tile.Ground.plain(0, depth, BoardScene.Surface.GRASS);
+                tiles.add(new BoardScene.Tile(new Coords(x, y), ground, x == 6 && y == 4 ? rocks : List.of(),
+                      BoardScene.Cover.NONE, false, false, List.of(), null, null, BoardFireSmoke.NONE, false, null));
+            }
+        }
+        return new BoardScene(0, 15, 9, tiles, List.of(), List.of(), -1, "", List.of());
+    }
+
+    private static void verify(String device, Site site) throws IOException {
+        var scene = site == Site.CHANNEL ? channel() : waterfall(site == Site.LAKE);
         var camera = new BoardCamera();
         camera.resize(WIDTH, HEIGHT);
         camera.setPerspective(false);
@@ -67,11 +94,49 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
                       var path = Path.of("captures", view.gpu().name().replaceAll("[^A-Za-z0-9-]+", "-"));
                       Files.createDirectories(path);
                       var check = new VulkanSprayCheck(view, readback);
-                      if (lake) { check.layers(camera, path.resolve("waterfall-layers.png")); }
-                      else { check.verify(camera, path.resolve("waterfall-spray.png")); }
+                      switch (site) {
+                          case STREAM -> check.verify(camera, path.resolve("waterfall-spray.png"));
+                          case LAKE -> check.layers(camera, path.resolve("waterfall-layers.png"));
+                          case CHANNEL -> check.current(camera, path.resolve("river-channel.png"));
+                      }
                   }
                   return false;
               });
+    }
+
+    /** Measure actual surface displacement with the wind off, independent of foam, reflections and light. */
+    private void current(BoardCamera camera, Path capture) throws IOException {
+        var board = view.board();
+        var middle = new Coords(6, 4);
+        float level = BoardGeometry.waterZ(board.scene().tile(middle));
+        camera.setIsometric(false);
+        camera.camera.zoom = BoardRelief.metres(CHANNEL_METRES) / WIDTH;
+        camera.center(BoardGeometry.center(middle, 0).add(0, 0, level));
+        board.atmosphere(wind(0, 0));
+        VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 0);
+        var pixels = VulkanBoardPreview.render(board, view.target(), view.commands(), readback, .2f);
+        var inverse = new Matrix4();
+        VulkanCamera.pixelToWorld(inverse, board.projection(), WIDTH, HEIGHT);
+        float upstream = height(inverse, -16, 0);
+        float left = height(inverse, -7, 5);
+        float right = height(inverse, -7, -5);
+        float gap = height(inverse, 0, 0);
+        float recovery = height(inverse, 8, 0);
+        if (!(Math.abs(upstream - level / BoardRelief.metres(1)) < .06f
+              && Math.min(left, right) > upstream + .08f && Math.max(left, right) < upstream + .5f
+              && gap < upstream - .08f && gap > upstream - .4f && recovery > upstream + .08f)) {
+            throw new AssertionError("Unexpected river profile " + List.of(upstream, left, right, gap, recovery));
+        }
+        System.out.printf("Verified calm river, rises %.2f/%.2f m, drawdown %.2f m, recovery %.2f m%n",
+              left - upstream, right - upstream, upstream - gap, recovery - upstream);
+        VulkanBoardPreview.save(pixels, capture, WIDTH, HEIGHT);
+    }
+
+    private float height(Matrix4 inverse, int x, int y) {
+        int column = WIDTH / 2 + x * WIDTH / CHANNEL_METRES;
+        int row = HEIGHT / 2 - y * WIDTH / CHANNEL_METRES;
+        float depth = readback.mapped().getFloat(2 * BYTES + (row * WIDTH + column) * Float.BYTES);
+        return new Vector3(column + .5f, row + .5f, depth).prj(inverse).z / BoardRelief.metres(1);
     }
 
     /** The outermost streams on the right have deep water, not the cliff, behind them. */

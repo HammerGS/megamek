@@ -1165,7 +1165,8 @@ public final class VulkanBoardPreview {
             // BoardGeometry reports squared distance from the near plane. Keep interior ground, away from
             // cliff and shore triangles which may extend into a neighbouring hex's picking footprint.
             var ray = VulkanCamera.ray(camera, x, y, WIDTH, HEIGHT);
-            var point = ray.origin.mulAdd(ray.direction, (float) Math.sqrt(hit.distance()));
+            float distance = (float) Math.sqrt(hit.distance());
+            var point = ray.getEndPoint(new Vector3(), distance);
             if (point.dst(center) > BoardGeometry.width() * .25f) { continue; }
             // The ID attachment includes props. Establish ground visibility from the depth attachment
             // independently of the ID, including for overhanging trees and roofs.
@@ -1176,14 +1177,27 @@ public final class VulkanBoardPreview {
             // Allow rounding through the [-1, 1] to [0, 1] conversion. A wider interval can include
             // the neighbouring building's thin raised slab even when the ray hits the ground below it.
             float z = pixels.getFloat(4 * (2 * count + p));
+            float lower = depth - tolerance, upper = depth + tolerance;
             if (wet) {
-                if (tile.liquid().molten()) { molten++; } else { pools++; }
-                if (z < depth - tolerance) {
+                if (tile.liquid().molten()) {
+                    molten++;
+                } else {
+                    pools++;
+                    // The CPU picks the nominal water plane. Even in calm air a river can rise
+                    // or draw down by up to half a metre. Project both limits along this pixel's
+                    // ray so we still verify ownership throughout the displaced surface.
+                    if (ray.direction.z < 0 && (z < lower || z > upper)) {
+                        float span = BoardRelief.metres(.5f) / -ray.direction.z;
+                        lower = depth(camera, ray.getEndPoint(point, distance + span)) - tolerance;
+                        upper = depth(camera, ray.getEndPoint(point, distance - span)) + tolerance;
+                    }
+                }
+                if (z < lower) {
                     throw new AssertionError("Missing " + tile.liquid().kind() + " over " + hit.coords()
                           + ": expected depth " + depth + ", got " + z);
                 }
             }
-            if (Math.abs(depth - z) > tolerance) { continue; }
+            if (z < lower || z > upper) { continue; }
             int expected = VulkanScene.id(scene, hit.coords());
             int actual = pixels.getInt(4 * (count + p));
             if (actual != expected && !adjacentId(pixels, count + p, expected)

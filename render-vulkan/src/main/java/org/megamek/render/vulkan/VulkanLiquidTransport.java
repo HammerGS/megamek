@@ -82,7 +82,7 @@ final class VulkanLiquidTransport implements AutoCloseable {
         boolean reset = latest == Integer.MIN_VALUE || next < latest || next > latest + 4;
         try (var stack = MemoryStack.stackPush()) {
             int compute = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-            int fragment = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+            int readers = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | (molten ? 0 : VK_PIPELINE_STAGE_VERTEX_SHADER_BIT);
             int readWrite = VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT;
             var barrier = VkImageMemoryBarrier.calloc(1, stack).sType$Default().image(history.handle())
                   .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
@@ -93,7 +93,7 @@ final class VulkanLiquidTransport implements AutoCloseable {
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, stack.longs(set), null);
             var push = stack.malloc(PUSH_BYTES);
             for (int i = reset ? next - 1 : latest + 1; i <= next; i++) {
-                vkCmdPipelineBarrier(cmd, compute | fragment, compute, 0, null, null, barrier);
+                vkCmdPipelineBarrier(cmd, compute | readers, compute, 0, null, null, barrier);
                 barrier.oldLayout(VK_IMAGE_LAYOUT_GENERAL);
                 push.clear().putFloat(scaleX).putFloat(scaleY).putFloat((float) i / RATE).putFloat(1f / RATE)
                       .putInt(i & 1).putInt((molten ? 1 : 0) | (reset && i < next ? 2 : 0)).flip();
@@ -101,7 +101,7 @@ final class VulkanLiquidTransport implements AutoCloseable {
                 vkCmdDispatch(cmd, (width + 7) / 8, (height + 7) / 8, 1);
             }
             barrier.dstAccessMask(VK_ACCESS_SHADER_READ_BIT);
-            vkCmdPipelineBarrier(cmd, compute, fragment, 0, null, null, barrier);
+            vkCmdPipelineBarrier(cmd, compute, readers, 0, null, null, barrier);
             latest = next;
         }
         return blend;

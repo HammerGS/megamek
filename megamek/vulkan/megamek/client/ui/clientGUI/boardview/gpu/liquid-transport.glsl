@@ -24,14 +24,16 @@ vec4 advect(vec2 uv) {
     vec4 field = flowAt(uv);
     vec2 flow = velocity(field, molten);
     float speed = length(flow);
-    if (field.r < .5 || speed < .002) return vec4(0.0);
+    // Water stores bubbles, silt, signed turn and signed surface height in metres. A dry
+    // cell must interpolate toward still water at the bank. Lava keeps its own packing.
+    vec4 carried = molten ? vec4(0.0) : vec4(0.0, 0.0, vec2(128.0 / 255.0));
+    if (field.r < .5 || speed < .002) return carried;
     vec2 along = flow / speed;
     vec2 across = vec2(-along.y, along.x);
-    vec4 carried = vec4(0.0);
     if (!start) {
         vec4 halfway = flowAt(uv - .5 * dt * flow * scale);
         vec2 mid = velocity(halfway, molten);
-        if (!molten) mid = waterDeflection(mid, textureLod(previous, vec3(uv, 1 - layer), 0.0).ba);
+        if (!molten) mid = waterDeflection(mid, waterSigned(textureLod(previous, vec3(uv, 1 - layer), 0.0).ba).x);
         vec2 from = uv - mid * scale * dt;
         if (halfway.r >= .5 && flowAt(from).r >= .5) {
             carried = textureLod(previous, vec3(from, 1 - layer), 0.0);
@@ -88,12 +90,19 @@ vec4 advect(vec2 uv) {
     // Half a code point keeps the UNORM histories from rounding back up to permanent residue.
     float bubbles = start ? foam : mix(max(0.0, carried.r * exp(-dt / 3.6) - .5 / 255.0), 1.0, foam * dt * 2.2);
     float silt = start ? .5 * sediment : mix(max(0.0, carried.g * exp(-dt / 8.5) - .5 / 255.0), 1.0, sediment * dt * .53);
-    // Carry signed deflections as separate positive and negative lobes. Both decay to zero
-    // in undisturbed water, including the dry texels that the bank interpolates against.
+    // Convert lost velocity head to a bow wave. A faster throat draws down the free
+    // surface. Liquid time already scales velocity by sqrt(gravity), cancelling g here.
+    // Reject probes through a rock and bound the response of white water and thin films.
+    float pressure = (inflow * inflow - speed * speed) * (HEX_METRES * HEX_METRES / (2.0 * 9.81));
+    pressure *= smoothstep(.012, .08, inflow) * smoothstep(.5, .56, head.r);
+    float cap = pressure > 0.0 ? .48 : .32;
+    float lift = pressure * inversesqrt(1.0 + pressure * pressure / (cap * cap));
+    lift *= smoothstep(.0, .055, field.g);
+
     float eddy = clamp(shear * bank + obstruction * pulse, -1.0, 1.0) * activeFlow;
     eddy = mix(eddy, clamp((rightAlong - leftAlong) * 5.0 + .64 * pulse, -1.0, 1.0), roll);
-    float turn = start ? eddy : mix(carried.b - carried.a, eddy, .26);
-    return vec4(bubbles, silt, max(0.0, turn), max(0.0, -turn));
+    float turn = start ? eddy : mix(waterSigned(carried.ba).x, eddy, .26);
+    return vec4(bubbles, silt, (128.0 + 127.0 * vec2(turn, lift)) / 255.0);
 }
 
 void main() {

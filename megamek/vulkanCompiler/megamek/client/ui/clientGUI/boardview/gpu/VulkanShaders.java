@@ -91,6 +91,7 @@ public final class VulkanShaders {
             return prefix + "#define WATER_PASS\n#define WAVE_LIMIT " + (.5f * GpuOcean.MAX_WAVE_HEIGHT) + "\n"
                   + "#define CALM_BREEZE " + GpuOcean.CALM_BREEZE + "\n"
                   + read("board-parameters.glsl") + "\n" + waves() + "\n" + read("coast-timing.glsl")
+                  + "\n" + read("liquid-history.glsl")
                   + "\n" + read("water-motion.glsl") + "\n" + read("mesh.vert").replace("INSTANCE_PLACE", placement());
         }
         if (file.equals("soil.vert")) {

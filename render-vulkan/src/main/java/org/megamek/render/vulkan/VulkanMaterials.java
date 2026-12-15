@@ -23,7 +23,8 @@ public final class VulkanMaterials implements AutoCloseable {
     // Binding 5 packs retention, terrain, scale, light, weather, shadow crop and optional cover in std140.
     private static final int TERRAIN_FLOATS = 16 + 8 + 64 * 4, LIGHT_FLOATS = 12;
     private static final int WIND_OFFSET = TERRAIN_FLOATS + 16, LIGHT_OFFSET = WIND_OFFSET + 12;
-    private static final int SHADOW = 3, MASK = 4, PARAMS = 5, FIELD = 6, DETAIL = 7, ATLAS = 8, SHAPE = 9, ARTWORK = 10;
+    private static final int HISTORY = 2, SHADOW = 3, MASK = 4, PARAMS = 5, FIELD = 6, DETAIL = 7;
+    private static final int ATLAS = 8, SHAPE = 9, ARTWORK = 10;
     private static final int NOISE = 11, HEXES = 12, OVERLAY = 13, OVERLAY_PARAMS = 14;
     private static final int MESH_FILTER = 15, GROUND_FILTER = 16, NEAR_SHADOW = 17, CUTOUT_FILTER = 18;
     // The water pass adds two more images. Keep this layout at 14 by sharing binding 12
@@ -342,7 +343,8 @@ public final class VulkanMaterials implements AutoCloseable {
             for (int i = 0; i < bindings.capacity(); i++) {
                 int stages = VK_SHADER_STAGE_FRAGMENT_BIT;
                 // Water spray also reads the board scale on maps without vegetation.
-                if (i == PARAMS || i == OVERLAY_PARAMS || ocean != null && (i == FIELD || i == ATLAS || i == SHAPE)
+                if (i == PARAMS || i == OVERLAY_PARAMS || ocean != null
+                      && (i == FIELD || i == ATLAS || i == SHAPE || i == HISTORY || i == CUTOUT_FILTER)
                       || cover != null && (i == NOISE || i == OVERLAY)) {
                     stages |= VK_SHADER_STAGE_VERTEX_BIT;
                 }
@@ -643,7 +645,7 @@ public final class VulkanMaterials implements AutoCloseable {
                     } else if (i == MESH_FILTER || i == GROUND_FILTER || i == CUTOUT_FILTER) {
                         long filter = i == GROUND_FILTER ? groundSampler : i == CUTOUT_FILTER ? overlaySampler : sampler;
                         write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(filter));
-                    } else if (i == 2 && transport != null && destination == (ocean == null ? set : water)) {
+                    } else if (i == HISTORY && transport != null && destination == (ocean == null ? set : water)) {
                         write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(transport.view())
                               .imageLayout(VK_IMAGE_LAYOUT_GENERAL));
                     } else if (destination == water && contacts != null && (i == HEXES || i == OVERLAY)) {
