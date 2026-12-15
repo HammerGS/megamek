@@ -653,8 +653,11 @@ final class GpuRoads {
             return (x, y, scratch) -> {
                 Color tint = color(road, patch, x, y, scratch, sampler);
                 // The shader reads a mask's tint as sRGB.
-                float light = (float) Math.pow(BoardTunnel.light(tunnel.depth(cx + x * scale, cy + y * scale)), 1 / 2.2);
-                return tint.set(tint.r * light, tint.g * light, tint.b * light, tint.a);
+                float access = BoardTunnel.light(tunnel.depth(cx + x * scale, cy + y * scale));
+                float light = (float) Math.pow(access, 1 / 2.2);
+                // Even black paint reflects the sky. Fade the whole coat into the dark floor before the back wall.
+                float opacity = tint.a * BoardRelief.smooth((access - .05f) / .35f);
+                return tint.set(tint.r * light, tint.g * light, tint.b * light, opacity);
             };
         }, 4);
     }

@@ -648,6 +648,9 @@ void main() {
     vec3 anchored = uv;
 #else
     bool projected = !foliageOnly && (mixed || surface.x < 0.0);
+#ifdef THIN_LIGHTING
+    bool tunnel = !foliageOnly && !projected && surface.y == 2.0;
+#endif
 #endif
 #ifdef VK_BOARD
     // Opaque low-altitude sky occupies the hex. Only SPACE leaves the far plane exposed.
@@ -697,6 +700,9 @@ void main() {
         vec2 finish = vec2(factors >> 12, factors & 4095) / 4095.0;
 #else
         vec2 finish = surface.xy;
+#ifdef THIN_LIGHTING
+        if (tunnel) { finish.y = 0.0; }
+#endif
 #ifdef CRYSTAL_PASS
         if (ruby()) { finish.y = 0.0; }
 #endif
@@ -1092,6 +1098,10 @@ void main() {
     }
 #endif
     vec3 linear = boardSurface(base.rgb, N, face, V, rough, metal, orm.r, film) + emission;
+#ifdef THIN_LIGHTING
+    // The authored interior darkens the albedo, but also needs to lose the sky and wet highlights before the cap.
+    if (tunnel) { linear *= smoothstep(.04, .38, tint.r); }
+#endif
 #ifdef CRYSTAL_PASS
     if (traceRuby) { linear += .4 * crystalTransport(base.rgb, face, V, rough); }
 #endif

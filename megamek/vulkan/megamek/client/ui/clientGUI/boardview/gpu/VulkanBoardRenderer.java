@@ -824,12 +824,12 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         }
         if (timings != null) { timings.mark(cmd); }
         if (roads != null) {
-            // Coats blend over the finished terrain in the same render pass, before props and vegetation.
             calls += drawRange(cmd, target, mesh, first, firstRoad);
-            calls += drawRange(cmd, target, roads, firstRoad, afterRoad);
             first = afterRoad;
         }
         calls += drawRange(cmd, target, mesh, first, trees.firstDraw());
+        // The opaque receiver can be a tunnel floor or a bridge deck. Blend only once it is in the framebuffer.
+        if (roads != null) { calls += drawRange(cmd, target, roads, firstRoad, afterRoad); }
         if (foliage != null) { calls += drawRange(cmd, target, foliage, trees.firstDraw(), meshDraws); }
         if (drawsImpostors()) { calls += drawRange(cmd, target, impostors, meshDraws, firstMagma); }
         if (magma != null) {
@@ -854,12 +854,12 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (cover != null && cover.hasSoil()) { cover.bindSoil(cmd, target, view); }
         else { mesh.bind(cmd, width, height, view); }
         cut.draw(cmd, batch, 0, firstRoad);
+        mesh.bind(cmd, width, height, view);
+        cut.draw(cmd, batch, afterRoad, trees.firstDraw());
         if (roads != null) {
             roads.bind(cmd, width, height, view);
             cut.draw(cmd, batch, firstRoad, afterRoad);
         }
-        mesh.bind(cmd, width, height, view);
-        cut.draw(cmd, batch, afterRoad, trees.firstDraw());
         if (foliage != null) {
             foliage.bind(cmd, width, height, view);
             cut.draw(cmd, batch, trees.firstDraw(), meshDraws);

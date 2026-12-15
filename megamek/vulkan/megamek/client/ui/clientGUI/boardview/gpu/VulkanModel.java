@@ -305,6 +305,8 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
             // Keep [-1,0) reserved for cloth, and distinguish the dry response of snow.
             float response = material.canopy() ? ("canopy-snow-cutout".equals(material.id()) ? -3 : -2)
                   : range.facets() != null ? textures.volume(range.facets()) : material.metallic();
+            // The tunnel's baked falloff also extinguishes reflections. Reserve 2 for these two dielectrics.
+            if ("tunnel-floor".equals(material.id()) || "tunnel-lining".equals(material.id())) { response = 2; }
             for (int index = range.first(); index < range.end(); index++) {
                 int at = offset + index * 16;
                 int src = index * RigidGlb.STRIDE;

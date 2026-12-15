@@ -362,6 +362,17 @@ final class VulkanProps {
     private RigidGlb.Data portal(Portal key, GpuAssets assets) {
         // Only the near asset includes a floor. Keep this small closed shell at every zoom, as in GpuTerrain.
         var model = (RigidGlb.Data) RigidGlb.loadLods(RigidGlb.source(root, key.asset()), root.toPath()).getFirst();
+        // The shoulder dips .02 under the approach and has different seams from the lining. Extend the vertical
+        // piers through it so grazing views cannot pick up the sky between the two meshes.
+        for (var mesh : model.meshes) {
+            var vertices = mesh.vertices;
+            for (int i = 0; i < vertices.length; i += RigidGlb.STRIDE) {
+                if (Math.abs(vertices[i]) == BoardTunnel.HALF_WIDTH && vertices[i + 2] == 0
+                      && Math.abs(vertices[i + 3]) > .99f) {
+                    vertices[i + 2] = -.04f;
+                }
+            }
+        }
         if (assets != null) {
             for (int i = 0; i < model.materials.size; i++) {
                 if ("tunnel-floor".equals(model.materials.get(i).id)) {
