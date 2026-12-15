@@ -353,6 +353,9 @@ void main() {
 
             float churn = mix(.55, 1.0, detail);
             float wash = max(wall, foamCoverage(optical, shore));
+            // Even over a visible bed, air caught at a pier or in a rock's wake breaks the surface.
+            wash = max(wash, .68 * smoothstep(.04, .42, carried.r) * smoothstep(.0, .04, depth)
+                  * smoothstep(.0, .01, shore));
             float whitecap = 0.0;
             if (caps > 0.0) {
                 float lace = riverSample(CROSSING * p * 2.3 + .53, wx * 2.3, wy * 2.3).b;

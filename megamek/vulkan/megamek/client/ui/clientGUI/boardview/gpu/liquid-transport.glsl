@@ -67,13 +67,16 @@ vec4 advect(vec2 uv) {
 
     float obstruction = (1.0 - smoothstep(.49, .57, head.r)) * smoothstep(.5, .64, field.r);
     float collision = smoothstep(.035, .18, head.r - field.r) * bank;
-    float activeFlow = smoothstep(.015, .12, speed);
+    // The same speed breaks more readily in a thin film. Scale entrainment only, keeping bottom drag.
+    float shoal = 1.0 + 1.8 * (1.0 - smoothstep(.015, .075, field.g));
+    float activeFlow = smoothstep(.015, .12, speed * shoal);
     float breaking = max(obstruction, max(collision, max(-strain, 0.0) * 1.4));
     float churn = clamp(breaking + abs(shear) * bank * .55, 0.0, 1.0) * activeFlow;
     // Two streams of equal speed can be running in opposite directions. Air collects between
     // the returning eddy and the passing jet, even where the speed difference alone is zero.
     float leftAlong = dot(leftFlow, along), rightAlong = dot(rightFlow, along);
-    float roll = smoothstep(.0, .06, -min(leftAlong, rightAlong)) * smoothstep(.012, .06, speed)
+    float roll = smoothstep(.0, .06, -min(leftAlong, rightAlong) * shoal)
+          * smoothstep(.012, .06, speed * shoal)
           * (1.0 - smoothstep(.69, .96, field.r));
     churn = max(churn, .86 * roll);
     float foam = churn * (.55 + .45 * pulse);

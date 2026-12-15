@@ -986,8 +986,10 @@ final class GpuWaterShader extends Attribute {
                     }
                 }
             }
-            float distance = (float) Math.sqrt(nearest) / BoardGeometry.width();
-            result[0] = inside == null || inside.inPier(x, y) ? -distance : distance;
+            float distance = (float) Math.sqrt(nearest);
+            if (inside == null) { distance = -distance; }
+            else if (!molten) { distance = inside.pierShore(x, y, distance); }
+            result[0] = distance / BoardGeometry.width();
             blend(x, y, result);
             outletPull = inside != null && !molten ? draw(x, y, inside, result) : 0;
             if (inside != null || molten) {
@@ -1243,11 +1245,15 @@ final class GpuWaterShader extends Attribute {
             return surface.cliffWater.stream().anyMatch(face -> Float.isFinite(face.height(x, y)));
         }
 
-        boolean inPier(float x, float y) {
+        float pierShore(float x, float y, float distance) {
             for (int i = firstPier; i < banks.length; i += 16) {
-                if (Intersector.isPointInPolygon(banks, i, 16, x, y)) { return true; }
+                if (Intersector.isPointInPolygon(banks, i, 16, x, y)) { return -distance; }
+                // A thin maglev shaft can fall entirely between samples. Cover the nearest texel centre
+                // (at most half a diagonal away) without enlarging the footprint of a wider bridge pier.
+                float cx = .5f * (banks[i] + banks[i + 8]), cy = .5f * (banks[i + 1] + banks[i + 9]);
+                distance = Math.min(distance, Vector2.dst(x, y, cx, cy) - .71f * Field.spacing());
             }
-            return false;
+            return distance;
         }
 
         /** Squared distance to the nearest bank segment, or the given bound when every bank is further away. */

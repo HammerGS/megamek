@@ -12,6 +12,7 @@ import java.util.Map;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
+import megamek.common.board.RailRoute;
 import org.junit.jupiter.api.Test;
 
 /** Sample the rendered current in texel steps about an actual waterline, including both sides of a chunk seam. */
@@ -69,6 +70,18 @@ class GpuWaterObstaclesTest {
             assertTrue(at(water, center, 3 * sign, 0).x * sign < -1, "Return flow in the lee");
             assertEquals(free, at(water, center, 10 * sign, 0).x * sign, 1, "Rejoin the river");
         }
+    }
+
+    @Test
+    void aThinMaglevPierBetweenTexelCentresStillDivertsTheCurrent() {
+        var scene = BoardScenes.scene(at -> at.equals(AT) || at.equals(NEXT)
+              ? BridgeScenes.routeTile(at, true, RailRoute.Kind.MAGLEV, 3, 9, true, 0)
+              : BoardScenes.tile(at, BoardScene.Surface.GRASS, 0, 1, 0));
+        var center = BoardGeometry.center(AT, 0).lerp(BoardGeometry.center(NEXT, 0), .5f);
+        var water = field(scene, AT, .11f);
+        assertTrue(at(water, center, 0, 0).len() < 3);
+        assertTrue(at(water, center, 0, 2).x > 15);
+        assertTrue(at(water, center, 3, 0).x < 0);
     }
 
     @Test
