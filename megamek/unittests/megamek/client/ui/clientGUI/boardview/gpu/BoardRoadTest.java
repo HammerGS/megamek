@@ -179,7 +179,7 @@ class BoardRoadTest {
         assertTrue(asphalt.stream().allMatch(mask -> BoardScenes.maskAlpha(mask, gravel.x, gravel.y) == 0));
         assertTrue(patches.stream().anyMatch(p -> p.texture().equals("roads/gravel") && p.shape().contains(gravel.x, gravel.y)
               && GpuRoads.coverage(road, p, gravel.x, gravel.y) > 0));
-        var divider = patches.stream().filter(p -> p.texture().equals("concrete-ground")).findFirst().orElseThrow();
+        var divider = patches.stream().filter(p -> p.texture().equals(GpuRoads.MARKINGS)).findFirst().orElseThrow();
         var apron = road.endZone(BoardBridgeFooting.apronLength());
         apron.intersect(divider.shape());
         assertTrue(apron.isEmpty(), "Lane paint stops before the worn end");

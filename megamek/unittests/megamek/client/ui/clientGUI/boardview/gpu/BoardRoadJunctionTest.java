@@ -172,7 +172,7 @@ class BoardRoadJunctionTest {
             var tile = BoardScenes.tile(at, kind, 27, 0, BoardScene.Surface.GRASS);
             var patches = GpuRoads.patches(tile, BoardRoad.layout(at, 27, kind, direction -> kind));
             assertEquals(kind == BoardRoad.Kind.PAVED,
-                  patches.stream().anyMatch(patch -> patch.texture().equals("concrete-ground") && patch.shape().contains(x, y)),
+                  patches.stream().anyMatch(patch -> patch.texture().equals(GpuRoads.MARKINGS) && patch.shape().contains(x, y)),
                   "Only painted roads get stop-line material");
         }
     }
@@ -259,7 +259,7 @@ class BoardRoadJunctionTest {
                     when(tile.appearance()).thenReturn(Map.of("road", HexAppearance.withTrafficControl(null, control)));
                     var road = BoardRoad.layout(AT, exits, kind, d -> kind).control(control);
                     boolean yellow = GpuRoads.patches(tile, road).stream()
-                          .anyMatch(patch -> patch.texture().equals("concrete-ground") && patch.tint().b < .2f);
+                          .anyMatch(patch -> patch.texture().equals(GpuRoads.MARKINGS) && patch.tint().b < .2f);
                     assertEquals(exits == 27 && kind == BoardRoad.Kind.PAVED && control != HexAppearance.TrafficControl.STOPS,
                           yellow, "Only an actual signal-controlled paved crossing receives the box");
                 }

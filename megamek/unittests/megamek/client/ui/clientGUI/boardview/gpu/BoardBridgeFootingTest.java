@@ -220,7 +220,7 @@ class BoardBridgeFootingTest {
         // The opaque core: its only fade carries the traffic wear (GpuRoads.patches).
         var asphalt = patches.stream().filter(p -> p.texture().equals("roads/asphalt")
               && (p.fade() == null || p.fade().wheels())).findFirst().orElseThrow();
-        var marks = patches.stream().filter(p -> p.texture().equals("concrete-ground")).findFirst().orElseThrow();
+        var marks = patches.stream().filter(p -> p.texture().equals(GpuRoads.MARKINGS)).findFirst().orElseThrow();
         var coat = GpuRoads.deck(tile, BoardBridge.feature(tile), asphalt, painted, surfaces, shape);
         var paint = GpuRoads.deck(tile, BoardBridge.feature(tile), marks, painted, surfaces, shape);
         float scale = BoardGeometry.hexScale();
@@ -815,7 +815,7 @@ class BoardBridgeFootingTest {
         var mask = GpuRoads.mask(road, asphalt);
         assertTrue(mask.y() < -BoardGeometry.TILE_HEIGHT / 2 - reach + 1);
         int painted = 0, gaps = 0;
-        var marks = patches.stream().filter(p -> p.texture().equals("concrete-ground")).findFirst().orElseThrow();
+        var marks = patches.stream().filter(p -> p.texture().equals(GpuRoads.MARKINGS)).findFirst().orElseThrow();
         float paintEnd = -BoardGeometry.TILE_HEIGHT / 2 - reach
               + BoardRelief.metres(1.8f) / BoardGeometry.hexScale();
         for (float y = -BoardGeometry.TILE_HEIGHT / 2 - .25f; y > -BoardGeometry.TILE_HEIGHT / 2 - reach + .25f; y -= .25f) {

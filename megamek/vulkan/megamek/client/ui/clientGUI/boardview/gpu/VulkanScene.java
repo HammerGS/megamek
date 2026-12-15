@@ -671,9 +671,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
         var layer = surfaces.computeIfAbsent(material.name(), this::surface);
         drawCrust |= family >= BoardSurfaceBlend.CRUST;
-        point(a, na, layer, surface, family, sa);
-        point(b, nb, layer, surface, family, sb);
-        point(c, nc, layer, surface, family, sc);
+        point(a, na, layer, surface, material, sa);
+        point(b, nb, layer, surface, material, sb);
+        point(c, nc, layer, surface, material, sc);
         if (separateTops && surface != null && level(sa, na) && level(sb, nb) && level(sc, nc)
               && GpuTerrain.openWater(surface.tile) == null) {
             deferTop();
@@ -770,9 +770,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
         var layer = surfaces.computeIfAbsent(material.name(), this::surface);
         drawCrust |= family >= BoardSurfaceBlend.CRUST;
-        groundPoint(a, layer, family);
-        groundPoint(b, layer, family);
-        groundPoint(c, layer, family);
+        groundPoint(a, layer, material);
+        groundPoint(b, layer, material);
+        groundPoint(c, layer, material);
         if (separateTops && level(a) && level(b) && level(c)) { deferTop(); }
     }
 
@@ -845,10 +845,16 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         weld(v.position);
     }
 
-    private void groundPoint(VertexInfo v, Surface layer, int family) {
-        // Clipping into a water sheet moves the rock's tint from alpha to the spare UV.
-        float tint = v.color.b >= .875f ? (v.color.b < .999f ? v.uv.y : v.color.a) : 1;
-        terrainPoint(v.position, v.normal, layer, family, groundLight(v), tint);
+    private void groundPoint(VertexInfo v, Surface layer, VulkanGround.Layer material) {
+        if (material == VulkanGround.CONCRETE_WALL && v.color.b < .625f) {
+            // Water clipping preserves both wall distances. Depth-zero water tags the rim by its sign.
+            float projection = v.color.b == .45f ? (v.color.a - .5f) * (2 * (float) Math.PI) : Float.NaN;
+            slabPoint(v.position, v.normal, layer, groundLight(v), v.uv.x, v.uv.y < 0 ? -1 - v.uv.y : v.uv.y, projection);
+        } else {
+            // Clipping into a water sheet moves the rock's tint from alpha to the spare UV.
+            float tint = v.color.b >= .875f ? (v.color.b < .999f ? v.uv.y : v.color.a) : 1;
+            terrainPoint(v.position, v.normal, layer, material.family(), groundLight(v), tint);
+        }
         if (planting.needsProfile()) { profile(v, -1, terrainSlot(layer)); }
         else { single(layer); }
         weld(v.position);
@@ -950,6 +956,15 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         vertices.add(pigment, pigment, pigment, family);
     }
 
+    // A cast wall uses the three pigment channels for height, depth and fixed rim azimuth, even on a board
+    // without a ground profile. Negative red distinguishes it from a tinted surface in mesh.frag.
+    private void slabPoint(Vector3 p, Vector3 n, Surface layer, float occlusion, float height, float depth,
+          float projection) {
+        position(p, n, layer.scale(), occlusion);
+        if (!Float.isFinite(projection)) { projection = (float) Math.atan2(face.y, face.x); }
+        vertices.add(-1 - Math.max(0, height), depth, projection, VulkanGround.CONCRETE_WALL.family());
+    }
+
     private void sandstone(Vector3 p, Vector3 n, BoardRelief.Shade shade, Surface layer, int family) {
         // Light dust settles on the upper faces of a fragment. Vary its mineral grain at stone scale.
         float dust = Math.max(0, n == null ? face.z : n.z);
@@ -960,11 +975,16 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         weld(p);
     }
 
-    private void point(Vector3 p, Vector3 n, Surface layer, BoardSurface surface, int family, BoardRelief.Shade shade) {
+    private void point(Vector3 p, Vector3 n, Surface layer, BoardSurface surface, VulkanGround.Layer material,
+          BoardRelief.Shade shade) {
         boolean rock = shade != null && shade.kind() == BoardRelief.Kind.ROCK;
         float occlusion = shade == null ? 1 : shade.occlusion();
         if (shade != null && shade.kind() == BoardRelief.Kind.PIT_WALL) { occlusion = pitHeight(shade.rim()); }
-        terrainPoint(p, n, layer, family, occlusion, rock ? shade.tint() : 1);
+        if (material == VulkanGround.CONCRETE_WALL && shade != null && !rock) {
+            slabPoint(p, n, layer, occlusion, shade.rim(), shade.foot(), shade.projection());
+        } else {
+            terrainPoint(p, n, layer, material.family(), occlusion, rock ? shade.tint() : 1);
+        }
         if (surface == null || !planting.needsProfile()) {
             single(layer);
         } else {

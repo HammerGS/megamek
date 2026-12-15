@@ -586,9 +586,7 @@ vec2 groundPlane(vec3 p, vec3 n, int axis) {
 
 // Project only the planes that contribute. Flat ground and vertical axis-aligned faces need a single sample set.
 // Derive the footprint from world gradients so changes of projection and material never enter the derivatives.
-vec4 projectedGround(vec3 n, vec3 wx, vec3 wy, out vec4 color, out vec3 orm, out vec3 normal, out vec2 rain) {
-    rain = vec2(0.0);
-    if (surface.w >= 0.0 && u_wetness > 0.0) { rain = rainResponse(int(round(tint.a))); }
+vec4 projectedGround(vec3 n, vec3 wx, vec3 wy, out vec4 color, out vec3 orm, out vec3 normal, inout vec2 rain) {
 #ifdef CRUST_PASS
     if (surface.w >= 0.0 && solidSlots.x > 0.0) {
         volcanic = 1.0;
@@ -853,17 +851,34 @@ void main() {
         outID = objectID;
         return;
     }
-    vec2 rain;
+    vec2 rain = vec2(0.0);
 #ifdef CRUST_PASS
     prepareCrust(slopeNormal, V);
 #endif
     vec4 turf = vec4(0.0);
+    float surfaceOcclusion = texCoord.y;
     if (projected) {
         shadowOffset = terrainShadowOffset(face);
         pixelMetres = sqrt(max(dot(wx, wx), dot(wy, wy))) / u_boardScale.z;
-        turf = projectedGround(slopeNormal, wx, wy, base, orm, N, rain);
-        // Single projections carry linear pigment. Palettes use the same channels for material weights.
-        if (!mixed) { base.rgb *= tint.rgb; }
+        if (!mixed && u_wetness > 0.0) { rain = rainResponse(int(round(tint.a))); }
+        if (!topOnly && !mixed && tint.r < 0.0) {
+            // VulkanScene.slabPoint keeps the same rim direction across each cast wall's facets.
+            float metre = u_boardScale.z;
+            ConcretePanel panel = concretePanel(world / metre, wx / metre, wy / metre, vec2(cos(tint.b), sin(tint.b)),
+                  -1.0 - tint.r, tint.g, u_boardScale.y / metre, 1.0 / (texCoord.x * metre));
+            vec2 xy;
+            orm = groundLayer(panel.uv, panel.gradient, base, xy, -1);
+            base.rgb *= panel.shade;
+            surfaceOcclusion = panel.occlusion;
+            if (u_normalMaps > .5) {
+                xy = xy * 2.0 - 1.0;
+                N = concreteNormal(panel.tangent, slopeNormal, vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy)))));
+            }
+        } else {
+            turf = projectedGround(slopeNormal, wx, wy, base, orm, N, rain);
+            // Single projections carry linear pigment. Palettes use the same channels for material weights.
+            if (!mixed) { base.rgb *= tint.rgb; }
+        }
     } else
 #endif
     {
@@ -1307,7 +1322,7 @@ void main() {
     if (projected) { terrainCavity = orm.r; }
 #endif
     // Large-scale occlusion attenuates indirect light, independently of the surface microstructure.
-    orm.r *= projected ? min(texCoord.y, localLight.x) : localLight.x;
+    orm.r *= projected ? min(surfaceOcclusion, localLight.x) : localLight.x;
 #endif
     float metal = clamp(orm.b, 0.0, 1.0);
 #ifdef THIN_LIGHTING

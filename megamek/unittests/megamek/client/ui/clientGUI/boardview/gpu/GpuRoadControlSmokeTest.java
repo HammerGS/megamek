@@ -105,6 +105,18 @@ class GpuRoadControlSmokeTest {
                                 }
                             }
                             GpuReviewFrame.save(new File(output, names.get(i) + (angled ? "-oblique.png" : "-top.png")));
+                            if (!angled && (scene == signals || scene == bridge)) {
+                                // The box is centred on the junction, clear of the signals and the white stop bars.
+                                var pixels = com.badlogic.gdx.utils.ScreenUtils.getFrameBufferPixels(
+                                      Gdx.graphics.getBackBufferWidth() / 2 - 50, Gdx.graphics.getBackBufferHeight() / 2 - 50,
+                                      100, 100, false);
+                                int yellow = 0;
+                                for (int p = 0; p < pixels.length; p += 4) {
+                                    int blue = pixels[p + 2] & 255;
+                                    if ((pixels[p] & 255) > blue + 45 && (pixels[p + 1] & 255) > blue + 25) { yellow++; }
+                                }
+                                assertTrue(yellow > 100, names.get(i) + " lost the yellow marking tint");
+                            }
                             if ((i == 1 || i == 4) && angled) {
                                 assertSignalLod(terrain, asset, 1);
                                 captureBlink(terrain, frame, camera, scene, output, names.get(i));

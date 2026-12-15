@@ -212,7 +212,8 @@ final class GpuRoads {
         Soil() { super(TYPE, 1); }
     }
     /** Road materials, in the order of their maps in {@link GpuAssets#roadArray}. */
-    static final List<String> MATERIALS = List.of("asphalt", "dirt", "gravel", "colony-slabs");
+    static final List<String> MATERIALS = List.of("asphalt", "dirt", "gravel", "colony-slabs", "markings");
+    static final String MARKINGS = "roads/markings";
     /** A paved road laid in a colony's precast slabs (#material), whose maps follow its course (BoardRoad#slab). */
     static final String SLABS = "roads/colony-slabs";
     /**
@@ -351,9 +352,8 @@ final class GpuRoads {
     /** Carried grit and spills lie over the asphalt and its paint. */
     private static final float CARRIED_LIFT = .07f;
 
-    /** Road markings: concrete-ground tinted with paint, at the paint's lift. */
     private static boolean paint(Patch patch) {
-        return patch.texture().equals("concrete-ground") && patch.lift() == PAINT_LIFT;
+        return patch.texture().equals(MARKINGS);
     }
 
     /** Markings lie over the asphalt and its wear, under nothing. */
@@ -685,7 +685,7 @@ final class GpuRoads {
         }
         for (var patch : patches) {
             Area head = new Area(patch.shape());
-            if (patch.texture().equals("concrete-ground")) {
+            if (paint(patch) || patch.texture().equals("concrete-ground")) {
                 head.subtract(shore ? landing : road.endZone(apron
                       + BoardBridgeFooting.terminalLength() + BoardRelief.metres(.3f) / BoardGeometry.hexScale()));
                 result.add(new Patch(head, patch.texture(), patch.tint(), patch.repeat(), patch.lift(), patch.fade()));
@@ -819,7 +819,7 @@ final class GpuRoads {
                 Area box = keepClear(road, exits, approaches);
                 box.subtract(crossing.clearance());
                 if (!box.isEmpty()) {
-                    patches.add(new Patch(box, "concrete-ground", CLEAR_BOX, 1.5f, PAINT_LIFT, null));
+                    patches.add(new Patch(box, MARKINGS, CLEAR_BOX, 1.5f, PAINT_LIFT, null));
                 }
             }
         }
@@ -835,12 +835,12 @@ final class GpuRoads {
             stops.add(road.approachArrows(exits));
             stops.subtract(crossing.clearance());
             if (!stops.isEmpty()) {
-                patches.add(new Patch(stops, "concrete-ground", new Color(.96f, .96f, .92f, 1), 1.5f, PAINT_LIFT, null));
+                patches.add(new Patch(stops, MARKINGS, new Color(.96f, .96f, .92f, 1), 1.5f, PAINT_LIFT, null));
             }
             Area median = road.medianLines();
             median.subtract(crossing.clearance());
             if (!median.isEmpty()) {
-                patches.add(new Patch(median, "concrete-ground", new Color(.96f, .96f, .92f, 1), 1.5f, PAINT_LIFT, null));
+                patches.add(new Patch(median, MARKINGS, new Color(.96f, .96f, .92f, 1), 1.5f, PAINT_LIFT, null));
             }
         }
         // Past a crossing into the next hex's road of its kind, that hex's coats paint the road on (BoardRoad#onward).
@@ -866,7 +866,7 @@ final class GpuRoads {
         Area concrete = road.concreteClearance();
         if (!concrete.isEmpty()) {
             for (var patch : patches) {
-                if (patch.texture().equals("concrete-ground")) { patch.shape().subtract(concrete); }
+                if (paint(patch)) { patch.shape().subtract(concrete); }
             }
         }
         // Rails bound a deck: loose margins and wear must never float outside its carriageway.
@@ -923,7 +923,7 @@ final class GpuRoads {
     }
 
     static Patch markings(BoardRoad road, Coords coords, int exits) {
-        return new Patch(road.markings(coords, exits), "concrete-ground", new Color(.96f, .96f, .92f, 1), 1.5f, PAINT_LIFT,
+        return new Patch(road.markings(coords, exits), MARKINGS, new Color(.96f, .96f, .92f, 1), 1.5f, PAINT_LIFT,
               null);
     }
 

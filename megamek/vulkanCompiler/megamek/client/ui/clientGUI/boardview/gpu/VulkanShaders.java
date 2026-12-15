@@ -235,6 +235,7 @@ public final class VulkanShaders {
                 lighting += "\nfloat pixelMetres;\n" + read("material-weights.glsl");
                 if (vulkan) {
                     lighting += "\n" + read("backdrop-clouds.glsl") + "\n" + read("rain-surface.glsl")
+                          + "\n" + read("terrain-concrete.glsl")
                           + "\n" + read("terrain-ground-color.glsl") + "\n#define GROUND_DAMAGE_FRAGMENT\n"
                           + damage() + "\n" + read("scar-material.glsl");
                     if (road) {

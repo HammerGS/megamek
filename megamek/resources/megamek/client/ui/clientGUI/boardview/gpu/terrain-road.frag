@@ -63,12 +63,12 @@ vec3 toLinear(vec3 c);
 vec4 wearNoise(vec2 m, float size, float offset, float pixel);
 
 // GpuRoads.MATERIALS.size(): a merged coat's maps past the road materials are sculpt materials.
-const int ROAD_MATERIALS = 4;
+const int ROAD_MATERIALS = FINISH_COUNT - ROAD_FINISH;
 
 // A surface's maps and settings: from its material, or for a merged coat from its vertices.
 struct RoadMaps {
     int maps;           // a merged coat's road material, or ROAD_MATERIALS plus its sculpt material
-    float transition;   // positive: material joins; negative: loose, wear, landings, tracks (GpuRoads#attribute)
+    float transition;   // 1 and 2 are material joins, 3 is paint, negative values cover wear and tracks (GpuRoads#finish)
     float response;     // wet response; negative excludes the surface from liquid water
     bool mapped;        // has a surface map: grain, roughness and occlusion
     bool soil;          // compact soil, which holds mud and shallow water
@@ -353,9 +353,11 @@ void main() {
     materialUV += roadParallax(m, uv, roadGradient, face, dFdx(v_cloudPosition), dFdy(v_cloudPosition), -viewDirection());
 #endif
     vec3 tint = roadColor.rgb;
-    // Landing masks carry ordinary colour, including persistent soot at damaged ends; other special masks carry data.
+    // Markings and landings carry ordinary colour. Joins carry road coordinates in the same channels.
+    bool markings = m.transition > 2.5;
+    bool joining = m.transition > .5 && !markings;
     bool landing = m.transition < -2.5 && m.transition > -4.5;
-    if (m.mapped && !landing && (m.transition > .5 || m.transition < -1.5)) { tint = vec3(1.0); }
+    if (m.mapped && !landing && (joining || m.transition < -1.5)) { tint = vec3(1.0); }
 #ifdef roadMaskFlag
     // Ordinary masks repeat one authored tint at every texel, including transparent borders, so filtering cannot
     // change it. Their shared atlas also holds join coordinates and wheel directions, which must remain data.
@@ -400,13 +402,13 @@ void main() {
         // Settled dust, anchored to the ground, varies the repeating slabs.
         wearPatches = texture(u_surfaceNoise, rainNoiseAt(groundUV / 18.0)).g;
         albedo *= mix(.92, 1.06, wearPatches);
-    } else if (m.mapped && abs(m.transition) > .5) {
+    } else if (m.mapped && !markings && abs(m.transition) > .5) {
         wearPatches = texture(u_surfaceNoise, rainNoiseAt(groundUV / 18.0)).g;
         loosePatches = texture(u_surfaceNoise, rainNoiseAt(groundUV / 5.0 + .37)).b;
         albedo *= mix(.95, 1.05, wearPatches);
     }
     float trackAlpha = trackCoverage(trackEdge, roadColor.a, !gravelMaps(m), m.transition < -5.5);
-    if (m.mapped && m.transition > .5) {
+    if (m.mapped && joining) {
         vec4 profile = roadProfile();
         float along = (roadColor.r - .5) * 2.0 * profile.x;
         float across = abs((roadColor.g - .5) * 2.0 * profile.x);
@@ -532,7 +534,7 @@ void main() {
         broken *= smoothstep(0.0, .025, roadColor.a);
         float dust = m.transition < -3.5 ? .16 : .025;
         alpha = mix(broken, roadColor.a, dust);
-    } else if (m.transition > 2.5) {
+    } else if (markings) {
         vec2 paint = paintWear(wearMetres, wearPixel);
         alpha *= 1.0 - paint.x;
         albedo *= 1.0 - .22 * paint.y;

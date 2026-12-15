@@ -363,7 +363,7 @@ class BoardRoadSingleLaneTest {
     /** Every road paint of J's tile, as one area. */
     private static java.awt.geom.Area paint(BoardScene scene) {
         var area = new java.awt.geom.Area();
-        GpuRoads.patches(scene.tile(J), of(scene, J)).stream().filter(patch -> patch.texture().equals("concrete-ground"))
+        GpuRoads.patches(scene.tile(J), of(scene, J)).stream().filter(patch -> patch.texture().equals(GpuRoads.MARKINGS))
               .forEach(patch -> area.add(new java.awt.geom.Area(patch.shape())));
         return area;
     }
@@ -573,7 +573,7 @@ class BoardRoadSingleLaneTest {
         float x = frame.x() + frame.nx() * 8 - frame.ny() * lane, y = frame.y() + frame.ny() * 8 + frame.nx() * lane;
         var tile = scene(exitTakenFrom(0, null)).tile(J);
         assertTrue(GpuRoads.patches(tile, north).stream()
-              .anyMatch(patch -> patch.texture().equals("concrete-ground") && patch.shape().contains(x, y)), "They are painted");
+              .anyMatch(patch -> patch.texture().equals(GpuRoads.MARKINGS) && patch.shape().contains(x, y)), "They are painted");
     }
 
     @ParameterizedTest

@@ -29,6 +29,7 @@ final class VulkanGround {
             WALL[i] = new Layer("terrain/surfaces/" + GpuTerrain.wallMaterial(family), i);
         }
     }
+    static final Layer CONCRETE_WALL = WALL[BoardScene.Surface.CONCRETE.ordinal()];
 
     private VulkanGround() { }
 
@@ -126,7 +127,9 @@ final class VulkanGround {
                     for (var face : plan.bed()) { sculpt(sink, surface, face, plan.bedNormals()); }
                 }
                 for (var face : surface.containmentWalls) { concrete(sink, owner, face); }
-                for (var face : surface.pouredWalls) { concrete(sink, owner, face); }
+                for (var face : surface.pouredWalls) {
+                    sink.triangle(owner, CONCRETE_WALL, face.a(), face.b(), face.c(), null, null, null, surface);
+                }
             }
             var shape = prepared.bridgeShapes().get(owner);
             if (shape != null) {
@@ -258,7 +261,9 @@ final class VulkanGround {
         for (var f : shape.facets()) {
             // The route mesh includes its own elevated guideway. Only the supports are concrete.
             if (guideway && f.part() != BoardBridge.Part.PIER) { continue; }
-            var layer = material(family, deck.natural() && f.part() != BoardBridge.Part.TOP);
+            // Use the cast finish on the whole parapet, including its cap. The deck's directional paving
+            // grooves otherwise catch the sun on a different face as the time of day changes.
+            var layer = material(family, f.part() != BoardBridge.Part.TOP && f.part() != BoardBridge.Part.STEEL);
             sink.triangle(owner, layer, f.a(), f.b(), f.c(),
                   normals == null ? f.normal() : normals.get(f.a()), normals == null ? f.normal() : normals.get(f.b()),
                   normals == null ? f.normal() : normals.get(f.c()), null);
