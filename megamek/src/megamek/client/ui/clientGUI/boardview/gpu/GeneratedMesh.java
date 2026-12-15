@@ -283,16 +283,20 @@ final class GeneratedMesh {
 
     /** The part of a triangle over the hex (its outline about the centre), attributes interpolated. */
     void clipped(String material, List<float[]> hex, float[] a, float[] b, float[] c) {
-        List<float[]> polygon = List.of(a, b, c);
+        List<float[]> polygon = clipToHex(List.of(a, b, c), hex);
+        for (int i = 1; i < polygon.size() - 1; i++) {
+            triangle(material, normalised(polygon.get(0)), normalised(polygon.get(i)), normalised(polygon.get(i + 1)));
+        }
+    }
+
+    static List<float[]> clipToHex(List<float[]> polygon, List<float[]> hex) {
         for (int corner = 0; corner < 6 && !polygon.isEmpty(); corner++) {
             float[] p = hex.get(corner), q = hex.get((corner + 1) % 6);
             float length = (float) Math.hypot(q[0] - p[0], q[1] - p[1]);
             float nx = (q[1] - p[1]) / length, ny = -(q[0] - p[0]) / length;
             polygon = clip(polygon, nx, ny, nx * p[0] + ny * p[1], false);
         }
-        for (int i = 1; i < polygon.size() - 1; i++) {
-            triangle(material, normalised(polygon.get(0)), normalised(polygon.get(i)), normalised(polygon.get(i + 1)));
-        }
+        return polygon;
     }
 
     /** The geometry where every half plane in {@code keeps} holds, each triangle clipped, attributes interpolated. */

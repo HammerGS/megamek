@@ -277,6 +277,12 @@ final class BoardRelief {
             return Math.max(0, BoardConcrete.signed(pad, x, y) - BoardRoadBank.PAD_RIM * BoardGeometry.hexScale());
         }
 
+        /** Fade rock ledges where a foundation leaves too little room for them on an ordinary slope. */
+        float slopeRelief(float x, float y, float drop) {
+            if (pad == null || prominence(drop) > 0) { return 1; }
+            return Math.min(1, padClearance(x, y) / stepRoom());
+        }
+
         boolean spillsBeside(Site land) {
             return spillwayBanks != 0 && land != null && (spillwayBanks & 1 << coords.direction(land.coords())) != 0;
         }
@@ -1509,7 +1515,7 @@ final class BoardRelief {
                 own = profile(corner.x + band[0], corner.y + band[1], z, bottom, top, drop, family, footPinned,
                       rimPinned, corner.banded);
             }
-            d += own;
+            d += corner.banded ? own * site.slopeRelief(corner.x, corner.y, drop) : own;
             solids++;
         }
         d *= pin / solids;
@@ -2839,6 +2845,7 @@ final class BoardRelief {
             float fx = px + bx, fy = py + by;
             d = profile(fx, fy, z, edge.bottom(), edge.top(), edge.drop, edge.upper.family(), edge.footPinned,
                   edge.rimPinned, edge.room > 0);
+            if (edge.room > 0) { d *= edge.upper.slopeRelief(px, py, edge.drop); }
             if (d > 0) { d *= held(edge, t); }
         }
         // A corner's relief slides the edges through it along themselves too. A band can shorten the available edge,
@@ -3272,10 +3279,10 @@ final class BoardRelief {
             float bench = .2f + .35f * shoulder;
             t = 1 - 2 * (height + bench * (float) Math.sin(4 * Math.PI * height) / (4 * (float) Math.PI));
         }
-        // A building needs the top of its bank. Let the foot run out over unused level paving instead,
-        // staying clear of the lane and its shoulder even where two steps share a corner.
-        if (upper.pad() != null && !lower.liquid() && lower.family() == CONCRETE
-              && !lower.structure() && lower.ramps() == 0) {
+        // Fit the whole slope between the building's rim and the available foot. Clamping just the top
+        // of a symmetric slope against a wide foundation would leave a vertical strip below it.
+        if (upper.pad() != null && !lower.liquid() && !lower.structure() && lower.ramps() == 0
+              && (!wall || lower.family() == CONCRETE)) {
             float apron = room;
             if (lower.road()) {
                 float scale = BoardGeometry.hexScale();

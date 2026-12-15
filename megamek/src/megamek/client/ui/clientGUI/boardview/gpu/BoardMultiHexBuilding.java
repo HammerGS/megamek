@@ -171,6 +171,14 @@ final class BoardMultiHexBuilding {
             }
             corridorGates = List.copyOf(corridorGates);
         }
+
+        boolean block() { return domes.isEmpty() && tunnels.isEmpty(); }
+
+        float[] blockReach() {
+            float[] heights = new float[6];
+            for (int direction = 0; direction < 6; direction++) { heights[direction] = reach.get(direction); }
+            return heights;
+        }
     }
 
     record Point(float x, float y) { }
@@ -962,11 +970,14 @@ final class BoardMultiHexBuilding {
     }
 
     private static List<float[]> podiumOutline(Fit fit) {
-        List<float[]> result = new ArrayList<>();
+        return podiumOutline(fit.x(), fit.y(), fit.podium());
+    }
+
+    private static List<float[]> podiumOutline(float x, float y, float radius) {
+        List<float[]> result = new ArrayList<>(12);
         for (int corner = 0; corner < 12; corner++) {
             double angle = Math.PI / 6 * corner;
-            result.add(new float[] { fit.x() + fit.podium() * (float) Math.cos(angle),
-                  fit.y() + fit.podium() * (float) Math.sin(angle) });
+            result.add(new float[] { x + radius * (float) Math.cos(angle), y + radius * (float) Math.sin(angle) });
         }
         return result;
     }
@@ -1691,11 +1702,9 @@ final class BoardMultiHexBuilding {
 
     private static GeneratedMesh mesh(Layout layout, int lod) {
         var mesh = new GeneratedMesh(lod);
-        float[] reach = new float[6];
-        for (int direction = 0; direction < 6; direction++) { reach[direction] = layout.reach().get(direction); }
-        if (layout.domes().isEmpty() && layout.tunnels().isEmpty()) {
+        if (layout.block()) {
             // A footprint too narrow for any dome, or an annex without a module of its own, stands at its own height.
-            shell(mesh, layout.top(), reach);
+            shell(mesh, layout.top(), layout.blockReach());
         }
         for (Dome dome : layout.domes()) {
             if (layout.annex()) {
@@ -1867,6 +1876,44 @@ final class BoardMultiHexBuilding {
     /** Keep the foundation inside the fitted clearance, with a hair of room at tangent hex cuts. */
     private static final float SKIRT = (DOME_MARGIN - .1f) * (float) Math.cos(Math.PI / 12);
 
+    /** The points resting on this hex's soil. A dome crosses hexes, but each plinth starts at its own ground level. */
+    static List<float[]> foundation(Layout layout) {
+        List<float[]> points = new ArrayList<>();
+        if (layout.block()) { points.addAll(outline(closed(layout.blockReach(), 0), SETBACK)); }
+        var hex = hex();
+        for (Dome dome : layout.domes()) {
+            for (var pad : pads(dome)) { points.addAll(GeneratedMesh.clipToHex(pad, hex)); }
+        }
+        for (Tunnel tunnel : layout.tunnels()) {
+            for (Point p : tunnel.outline()) { points.add(new float[] { p.x(), p.y() }); }
+        }
+        for (Gear gear : layout.gear()) {
+            if (gear.piece().equals("airlock") && gear.z() > EPSILON) {
+                points.addAll(GeneratedMesh.clipToHex(airlockPad(gear), hex));
+            }
+        }
+        return points;
+    }
+
+    /** The podium, annex wings and wider roots before cutting them to each hex. */
+    private static List<List<float[]>> pads(Dome dome) {
+        float flat = dome.podium() * (float) Math.cos(Math.PI / 12);
+        float corner = (flat + SKIRT) / (float) Math.cos(Math.PI / 12);
+        var pads = new ArrayList<List<float[]>>();
+        pads.add(podiumOutline(dome.x(), dome.y(), corner));
+        var modules = dome.modules();
+        for (int at = 0; at < modules.size(); at += 4) {
+            float ux = modules.get(at), uy = modules.get(at + 1), outer = modules.get(at + 2);
+            float inner = ringMiddle(dome.radius(), dome.podium());
+            pads.add(moduleOutline(dome.x(), dome.y(), ux, uy, inner, outer + 2, MODULE_HALF + HEAD + 2, MODULE_CHAMFER));
+            pads.add(moduleOutline(dome.x(), dome.y(), ux, uy, inner,
+                  Math.min(outer, flat + ROOT_REACH) + 2, MODULE_HALF + ROOT + 2, MODULE_CHAMFER));
+        }
+        return pads;
+    }
+
+    private static List<float[]> airlockPad(Gear gear) { return grown(footprint(equipment(), gear), 2); }
+
     /**
      * The domes' plinth under what stands on it alone, cut to the hex, so the regolith shows between, as round a real
      * colony's buildings: a foundation round each podium, pads under its annexes' modules and under each airlock; and
@@ -1874,27 +1921,10 @@ final class BoardMultiHexBuilding {
      */
     private static void skirt(GeneratedMesh mesh, Layout layout, int lod) {
         List<float[]> hex = hex();
-        var kit = equipment();
         for (Dome dome : layout.domes()) {
             float top = dome.foot(), flat = dome.podium() * (float) Math.cos(Math.PI / 12);
-            List<float[]> foundation = new ArrayList<>(12);
-            float corner = (flat + SKIRT) / (float) Math.cos(Math.PI / 12);
-            for (int k = 0; k < 12; k++) {
-                double angle = Math.PI / 6 * k;
-                foundation.add(new float[] { dome.x() + corner * (float) Math.cos(angle), dome.y() + corner * (float) Math.sin(angle) });
-            }
-            prism(mesh, hex, PLINTH_MATERIAL, foundation, 0, top, foundation.size());
-            var modules = dome.modules();
-            for (int at = 0; at < modules.size(); at += 4) {
-                float ux = modules.get(at), uy = modules.get(at + 1), outer = modules.get(at + 2);
-                float inner = ringMiddle(dome.radius(), dome.podium());
-                List<float[]> pad = moduleOutline(dome.x(), dome.y(), ux, uy, inner, outer + 2, MODULE_HALF + HEAD + 2,
-                      MODULE_CHAMFER);
+            for (var pad : pads(dome)) {
                 prism(mesh, hex, PLINTH_MATERIAL, pad, 0, top, pad.size());
-                // Under its wider root too.
-                List<float[]> root = moduleOutline(dome.x(), dome.y(), ux, uy, inner,
-                      Math.min(outer, flat + ROOT_REACH) + 2, MODULE_HALF + ROOT + 2, MODULE_CHAMFER);
-                prism(mesh, hex, PLINTH_MATERIAL, root, 0, top, root.size());
             }
             // Each vehicle gate, in from the road's end; each airlock's tube, out of the podium square to it and bending
             // round to the airlock's back.
@@ -1932,7 +1962,7 @@ final class BoardMultiHexBuilding {
         // the door, else runs in from it to the gatehouse over the annex's centre.
         for (Gear gear : layout.gear()) {
             if (!gear.piece().equals("airlock")) { continue; }
-            List<float[]> pad = grown(footprint(kit, gear), 2);
+            List<float[]> pad = airlockPad(gear);
             if (gear.z() > EPSILON && !pad.isEmpty()) { prism(mesh, hex, PLINTH_MATERIAL, pad, 0, gear.z(), pad.size()); }
             float from = (float) Math.hypot(gear.x(), gear.y());
             if (!layout.annex() || from <= EPSILON) { continue; }

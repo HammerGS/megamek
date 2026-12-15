@@ -419,9 +419,8 @@ final class BoardConcrete {
             if (feature.kind() != BoardScene.FeatureKind.BUILDING || feature.decoration() != null
                   || feature.elevation() != 0) { continue; }
             var points = kit(scene, tile, feature);
-            if (points == null && GpuBuilding.kitAsset(feature.asset())
-                  && !BoardMultiHexBuilding.supports(feature.asset()) && !BoardGroundCut.digs(feature.asset())) {
-                points = BoardObstacles.base(tile.coords(), feature);
+            if (points == null && GpuBuilding.kitAsset(feature.asset()) && !BoardGroundCut.digs(feature.asset())) {
+                points = BoardObstacles.base(scene, tile, feature);
             }
             if (points == null) { continue; }
             var hull = ConcreteFit.hull(points);
