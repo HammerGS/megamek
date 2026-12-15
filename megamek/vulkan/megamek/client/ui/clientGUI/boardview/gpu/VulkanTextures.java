@@ -133,13 +133,8 @@ final class VulkanTextures {
 
     private static GpuTextureCompression.Kind colorKind(VulkanModel.Material m) {
         if (m.paintMask()) { return GpuTextureCompression.Kind.PAINT; }
-        if (m.height() == null) {
-            if (GpuColorTexture.canopyCoverage(m.id(), m.alphaCutoff())) { return GpuTextureCompression.Kind.CANOPY; }
-            if (GpuColorTexture.coniferCoverage(m.id(), m.alphaCutoff(), m.albedo())) {
-                return GpuTextureCompression.Kind.CONIFER;
-            }
-        }
-        return GpuTextureCompression.Kind.COLOR;
+        return m.height() == null ? GpuTextureCompression.Kind.albedo(m.id(), m.alphaCutoff(), m.albedo())
+              : GpuTextureCompression.Kind.COLOR;
     }
 
     // Different per-draw factors and emission tints can share the same texture inputs across pieces and LODs.
@@ -158,6 +153,7 @@ final class VulkanTextures {
             return switch (colorKind(m)) {
                 case CANOPY -> "canopy-gaps:" + key;
                 case CONIFER -> "conifer:" + key;
+                case FROND -> "frond:" + key;
                 default -> m.canopy() ? "canopy:" + key : GpuBiomeVegetation.SEDGE.equals(m.id()) ? "cutout:" + key : key;
             };
         }

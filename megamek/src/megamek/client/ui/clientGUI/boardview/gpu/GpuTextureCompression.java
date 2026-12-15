@@ -82,7 +82,8 @@ final class GpuTextureCompression {
 
     /** How a model image's role is stored: its colour (sRGB) with alpha as coverage or paint, a normal, finish data, height. */
     enum Kind {
-        COLOR(BC1_SRGB, BC3_SRGB), CANOPY(BC1_SRGB, BC3_SRGB), CONIFER(BC1_SRGB, BC3_SRGB), PAINT(BC3_SRGB, BC3_SRGB),
+        COLOR(BC1_SRGB, BC3_SRGB), CANOPY(BC1_SRGB, BC3_SRGB), CONIFER(BC1_SRGB, BC3_SRGB),
+        FROND(BC1_SRGB, BC3_SRGB), PAINT(BC3_SRGB, BC3_SRGB),
         NORMAL(BC5, 0), DATA(BC1, BC3), HEIGHT(BC4, BC4);
 
         final int opaqueFormat, alphaFormat;
@@ -92,10 +93,24 @@ final class GpuTextureCompression {
             this.alphaFormat = alphaFormat;
         }
 
+        /** GL and Vulkan must choose the same coverage when the card shrinks to a few texels. */
+        static Kind albedo(String material, float cutoff, RigidGlb.Image image) {
+            boolean canopy = "canopy-cutout".equals(material);
+            if (canopy && cutoff == .30f) { return CANOPY; }
+            if (cutoff != .5f || image == null || image.file() == null
+                  || !(canopy || "canopy-snow-cutout".equals(material))) { return COLOR; }
+            return switch (new File(image.file()).getName()) {
+                case "conifer-cutout_albedo.png", "conifer-snow-cutout_albedo.png" -> CONIFER;
+                case "palm-frond-cutout_albedo.png", "date-palm-frond-cutout_albedo.png" -> canopy ? FROND : COLOR;
+                default -> COLOR;
+            };
+        }
+
         GpuColorTexture.Cutout colorLevels(Pixmap image) {
             return switch (this) {
                 case CANOPY -> GpuColorTexture.canopyLevels(image);
                 case CONIFER -> GpuColorTexture.coniferLevels(image);
+                case FROND -> GpuColorTexture.frondLevels(image);
                 case COLOR, PAINT -> GpuColorTexture.allLevels(image, this == PAINT);
                 default -> throw new IllegalArgumentException("Expected a colour texture");
             };
@@ -193,7 +208,7 @@ final class GpuTextureCompression {
         }
         long start = System.nanoTime();
         byte[][] levels = switch (kind) {
-            case COLOR, CANOPY, CONIFER, PAINT -> colorLevels(image, rgba, kind);
+            case COLOR, CANOPY, CONIFER, FROND, PAINT -> colorLevels(image, rgba, kind);
             case NORMAL -> unit(dataLevels(image, rgba));
             case DATA, HEIGHT -> dataLevels(image, rgba);
         };

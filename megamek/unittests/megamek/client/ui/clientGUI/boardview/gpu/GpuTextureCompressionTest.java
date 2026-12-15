@@ -19,6 +19,7 @@ import java.util.stream.Stream;
 
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelTexture;
+import megamek.client.ui.clientGUI.boardview.gpu.GpuTextureCompression.Kind;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -48,10 +49,10 @@ class GpuTextureCompressionTest {
 
     @Test
     void lowCutoffCanopiesKeepGapsWithoutChangingColourOrSharingOrdinaryMips() {
-        assertTrue(GpuColorTexture.canopyCoverage("canopy-cutout", .30f));
-        assertFalse(GpuColorTexture.canopyCoverage("canopy-snow-cutout", .30f));
-        assertFalse(GpuColorTexture.canopyCoverage("canopy-cutout", .50f));
-        assertFalse(GpuColorTexture.canopyCoverage("impostor", .30f));
+        assertEquals(Kind.CANOPY, Kind.albedo("canopy-cutout", .30f, null));
+        assertEquals(Kind.COLOR, Kind.albedo("canopy-snow-cutout", .30f, null));
+        assertEquals(Kind.COLOR, Kind.albedo("canopy-cutout", .50f, null));
+        assertEquals(Kind.COLOR, Kind.albedo("impostor", .30f, null));
 
         // Alternating three leaves and five holes per row. Plain averaging closes every gap at mip four.
         Texel leaf = i -> i % 8 < 3 ? new int[] { 10, 90, 15, 255 } : new int[] { 220, 0, 0, 0 };
@@ -83,16 +84,50 @@ class GpuTextureCompressionTest {
     }
 
     @Test
+    void frondsRetainTheirLeafletsUntilTheImpostorSwitch() {
+        var palm = new RigidGlb.Image("palm", null, "palm-frond-cutout_albedo.png", 0, 0, 0, 0);
+        var date = new RigidGlb.Image("date#clamp", null, "vegetation/date-palm-frond-cutout_albedo.png", 0, 0, 0, 0);
+        assertEquals(Kind.FROND, Kind.albedo("canopy-cutout", .5f, palm));
+        assertEquals(Kind.FROND, Kind.albedo("canopy-cutout", .5f, date));
+        assertEquals(Kind.COLOR, Kind.albedo("canopy-snow-cutout", .5f, palm));
+        assertEquals(Kind.COLOR, Kind.albedo("impostor", .5f, palm));
+
+        // More leaflets at the base than the tip. The higher coverage must survive in the 2x2 level alone.
+        Texel frond = i -> i % 16 < (i < 128 * 64 ? 4 : 2)
+              ? new int[] { 60, 95, 40, 255 } : new int[] { 200, 50, 0, 0 };
+        var plain = GpuColorTexture.allLevels(image(128, 128, frond), false);
+        var chain = Kind.FROND.colorLevels(image(128, 128, frond));
+        try {
+            assertEquals(plain.image().getPixels(), chain.image().getPixels());
+            for (int level = 0; level < chain.levels().length; level++) {
+                var before = plain.levels()[level];
+                var after = chain.levels()[level];
+                if (level < 3) { assertEquals(before, after); }
+                for (int j = 0; j < before.limit(); j++) {
+                    if (j % 4 != 3) { assertEquals(before.get(j), after.get(j)); }
+                }
+            }
+            assertTrue((chain.levels()[5].get(3) & 255) >= 128);
+            assertTrue((chain.levels()[5].get(11) & 255) < 128);
+            assertTrue((chain.levels()[6].get(3) & 255) < 128);
+        } finally {
+            plain.image().dispose();
+            chain.image().dispose();
+        }
+        var compressed = GpuTextureCompression.prepare(image(128, 128, frond), Kind.FROND).levels();
+        assertTrue(bc4First(compressed.data()[6], 0) >= 128);
+        assertTrue(bc4First(compressed.data()[7], 0) < 128);
+    }
+
+    @Test
     void coniferMipsRetainSmallSpraysWithoutClosingTheFinalLevel() {
         // A clamped glTF sampler adds a suffix to the key. The file still identifies the authored cutout.
         var pine = new RigidGlb.Image("pine#sampler", null, "vegetation/conifer-cutout_albedo.png", 0, 0, 0, 0);
         var snow = new RigidGlb.Image("snow", null, "vegetation/conifer-snow-cutout_albedo.png", 0, 0, 0, 0);
-        var palm = new RigidGlb.Image("palm", null, "palm-frond-cutout_albedo.png", 0, 0, 0, 0);
-        assertTrue(GpuColorTexture.coniferCoverage("canopy-cutout", .5f, pine));
-        assertTrue(GpuColorTexture.coniferCoverage("canopy-snow-cutout", .5f, snow));
-        assertFalse(GpuColorTexture.coniferCoverage("canopy-cutout", .5f, palm));
-        assertFalse(GpuColorTexture.coniferCoverage("canopy-cutout", .3f, pine));
-        assertFalse(GpuColorTexture.coniferCoverage("impostor", .5f, pine));
+        assertEquals(Kind.CONIFER, Kind.albedo("canopy-cutout", .5f, pine));
+        assertEquals(Kind.CONIFER, Kind.albedo("canopy-snow-cutout", .5f, snow));
+        assertEquals(Kind.CANOPY, Kind.albedo("canopy-cutout", .3f, pine));
+        assertEquals(Kind.COLOR, Kind.albedo("impostor", .5f, pine));
 
         // One third of a spray survives in each quadrant. The 2x2 mip must still show needles.
         Texel needles = i -> i % 32 < 11

@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import java.io.File;
 import java.lang.ref.Reference;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
@@ -87,11 +86,6 @@ final class GpuColorTexture {
         return levels(image, paint, true);
     }
 
-    /** These branch cards accept less than half a texel of foliage. Snow and denser cutouts use their own coverage. */
-    static boolean canopyCoverage(String materialId, float cutoff) {
-        return "canopy-cutout".equals(materialId) && cutoff == .30f;
-    }
-
     /**
      * Keep gaps between leaves open when filtering broadens the edges of low-cutoff cards. Adjust only the
      * finished mip alpha so the next level still averages the original coverage and linear colour. The curve
@@ -107,14 +101,6 @@ final class GpuColorTexture {
         return chain;
     }
 
-    static boolean coniferCoverage(String materialId, float cutoff, RigidGlb.Image image) {
-        // Palms and ferns also use a half-coverage test, with different silhouettes.
-        if (cutoff != .5f || image == null || image.file() == null
-              || !("canopy-cutout".equals(materialId) || "canopy-snow-cutout".equals(materialId))) { return false; }
-        String file = new File(image.file()).getName();
-        return file.equals("conifer-cutout_albedo.png") || file.equals("conifer-snow-cutout_albedo.png");
-    }
-
     /**
      * A distant conifer loses whole sprays as the half-coverage test averages needles with air. Lift only the
      * 4x4, 2x2 and 1x1 levels after filtering. The last sample must stay below the cutoff for an edge-on card.
@@ -127,6 +113,31 @@ final class GpuColorTexture {
         if (count >= 3) { adjustCoverage(levels[count - 3], .24f); }
         if (count >= 2) { adjustCoverage(levels[count - 2], .72f); }
         if (count >= 1) { adjustCoverage(levels[count - 1], .42f); }
+        return chain;
+    }
+
+    /**
+     * Tiny fronds average less than a quarter leaf per texel. Lift the coarse mips after filtering, preserving
+     * the relative density of the four quadrants. Leave the final average below the half-coverage cutoff so
+     * edge-on fronds disappear instead of turning into solid rectangles.
+     */
+    static Cutout frondLevels(Pixmap image) {
+        var chain = allLevels(image, false);
+        var levels = chain.levels();
+        int count = levels.length;
+        if (count >= 4) { adjustCoverage(levels[count - 4], .1f); }
+        if (count >= 3) { adjustCoverage(levels[count - 3], .65f); }
+        if (count >= 2) {
+            int mean = levels[count - 1].get(3) & 255;
+            float gain = Math.clamp(.535f * 255 / Math.max(1, mean), 1f, 3f);
+            ByteBuffer quarters = levels[count - 2];
+            for (int at = 3; at < quarters.limit(); at += 4) {
+                int alpha = quarters.get(at) & 255;
+                quarters.put(at, (byte) Math.min(255, Math.round(alpha * gain)));
+            }
+            int limit = Math.round(.43f * 255);
+            levels[count - 1].put(3, (byte) Math.max(mean, Math.min(limit, mean * 3)));
+        }
         return chain;
     }
 

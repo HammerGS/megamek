@@ -40,19 +40,24 @@ final class ModelTextures {
           Pattern.compile(".*[\\\\/]structures[\\\\/]buildings[\\\\/][^\\\\/]+-far_[a-z]+\\.png");
 
     // The same albedo may be used with different cutoffs. Keep the mip policy in the role through cache lookup.
-    private static final int CANOPY = -3, PAINT = -4, CONIFER = -5;
+    private static final int CANOPY = -3, PAINT = -4, CONIFER = -5, FROND = -6;
 
     private static int usage(ModelData data, String material, ModelTexture texture) {
         int usage = texture.usage;
         if (usage != ModelTexture.USAGE_DIFFUSE || !(data instanceof RigidGlb.Data glb)) { return usage; }
         if (glb.paintMasks.contains(material)) { return PAINT; }
         float cutoff = glb.alphaTests.getOrDefault(material, 0f);
-        if (GpuColorTexture.coniferCoverage(material, cutoff, glb.images.get(texture.fileName))) { return CONIFER; }
-        return GpuColorTexture.canopyCoverage(material, cutoff) ? CANOPY : usage;
+        return switch (GpuTextureCompression.Kind.albedo(material, cutoff, glb.images.get(texture.fileName))) {
+            case CANOPY -> CANOPY;
+            case CONIFER -> CONIFER;
+            case FROND -> FROND;
+            default -> usage;
+        };
     }
 
     private static int textureUsage(int usage) {
-        return usage == CANOPY || usage == CONIFER || usage == PAINT ? ModelTexture.USAGE_DIFFUSE : usage;
+        return usage == CANOPY || usage == CONIFER || usage == FROND || usage == PAINT
+              ? ModelTexture.USAGE_DIFFUSE : usage;
     }
 
     /** An image as one glTF role reads it, with its own mip levels and sampler. */
@@ -62,6 +67,7 @@ final class ModelTextures {
         GpuColorTexture.Cutout levels(Pixmap image) {
             if (usage == CANOPY) { return GpuColorTexture.canopyLevels(image); }
             if (usage == CONIFER) { return GpuColorTexture.coniferLevels(image); }
+            if (usage == FROND) { return GpuColorTexture.frondLevels(image); }
             return usage == PAINT ? GpuColorTexture.paintLevels(image) : GpuColorTexture.cutoutLevels(image);
         }
 
@@ -72,6 +78,7 @@ final class ModelTextures {
             return switch (usage) {
                 case CANOPY -> GpuTextureCompression.Kind.CANOPY;
                 case CONIFER -> GpuTextureCompression.Kind.CONIFER;
+                case FROND -> GpuTextureCompression.Kind.FROND;
                 default -> kind;
             };
         }
@@ -326,6 +333,7 @@ final class ModelTextures {
         String prefix = switch (usage) {
             case CANOPY -> "canopy:";
             case CONIFER -> "conifer:";
+            case FROND -> "frond:";
             case PAINT -> "paint:";
             default -> color ? "color:" : "data:";
         };
