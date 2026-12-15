@@ -14,12 +14,57 @@ import java.util.List;
 import java.util.Set;
 
 import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Configuration;
+import megamek.common.equipment.EquipmentType;
 import megamek.common.loaders.MekFileParser;
+import megamek.common.units.BipedMek;
+import megamek.common.units.Mek;
 import org.junit.jupiter.api.Test;
 
 class GpuUnitModelsCpuTest {
+    @Test
+    void uprootedTreeKeepsItsBoardMaterialsAndSitsInEitherPalmWithoutGl() throws Exception {
+        GdxNativesLoader.load();
+        var models = GpuUnitModels.cpu();
+        try {
+            String asset = "units/modular/equipment/uprooted-tree.json";
+            for (String chassis : List.of("atlas", "marauder")) {
+                var body = models.modular("units/modular/bodies/" + chassis + ".json");
+                for (int location : List.of(Mek.LOC_LEFT_ARM, Mek.LOC_RIGHT_ARM)) {
+                    var mek = new BipedMek();
+                    mek.addEquipment(EquipmentType.get("Tree Club"), location);
+                    var selection = new BoardScene.UnitModel("units/modular/meks/" + chassis + ".json", null, chassis,
+                          1, 0, BoardScene.LocationDamage.NONE, UnitModelState.capture(mek));
+                    var visual = models.get(selection, location);
+                    assertNotNull(visual);
+                    var binding = visual.equipment().getFirst();
+                    assertFalse(binding.embedded());
+                    var prop = visual.instance.getNode(binding.node());
+                    String arm = location == Mek.LOC_LEFT_ARM ? "LA" : "RA";
+                    assertSame(visual.instance.getNode(arm + "@hand"), prop.getParent());
+                    var palm = UnitBounds.subtree(body.model().getNode(arm + "@hand")).getCenter(new Vector3());
+                    assertTrue(palm.epsilonEquals(prop.globalTransform.getTranslation(new Vector3()), .01f));
+                    var elbow = body.model().getNode(arm + "-forearm").globalTransform.getTranslation(new Vector3());
+                    var trunk = new Vector3(Vector3.Y).rot(prop.globalTransform).nor();
+                    assertTrue(Math.abs(trunk.dot(palm.sub(elbow).nor())) < .05f, chassis + " " + arm);
+                    assertEquals(asset, binding.asset());
+                }
+            }
+            var tree = models.modular(asset);
+            assertTrue(tree.triangles(0) > tree.triangles(1) && tree.triangles(1) > tree.triangles(2));
+            for (var level : tree.levels()) {
+                var bark = level.getMaterial("bark").get(GpuModelMaterial.class, GpuModelMaterial.TYPE);
+                var wood = level.getMaterial("authored/timber-endgrain");
+                assertEquals("vegetation/forest-bark", bark.board);
+                assertEquals("scenery/timber-endgrain", wood.get(GpuModelMaterial.class, GpuModelMaterial.TYPE).board);
+            }
+        } finally {
+            models.dispose();
+        }
+    }
+
     @Test
     void paintedMaraudersKeepTheirArmAnatomyAcrossLevelsWithoutGl() throws Exception {
         GdxNativesLoader.load();

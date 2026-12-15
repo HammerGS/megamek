@@ -69,7 +69,7 @@ final class GpuUnitCamouflage implements Disposable {
             // dark the paint takes (GpuUnitShader); its finish and normal map stay.
             var surface = material.get(GpuModelMaterial.class, GpuModelMaterial.TYPE);
             var own = material.get(TextureAttribute.class, TextureAttribute.Diffuse);
-            Texture plate = camo != null && surface != null && surface.board && own != null
+            Texture plate = camo != null && surface != null && surface.board != null && own != null
                   ? own.textureDescription.texture : null;
             if (plate != null) {
                 material.remove(TextureAttribute.Diffuse);

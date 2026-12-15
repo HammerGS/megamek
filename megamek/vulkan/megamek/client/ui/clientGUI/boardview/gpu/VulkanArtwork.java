@@ -12,7 +12,8 @@ import org.megamek.render.vulkan.VulkanMaterials;
 final class VulkanArtwork {
     private VulkanArtwork() { }
 
-    static VulkanMaterials.Artwork pack(List<BoardScene.Pixels> images, int tokens) {
+    static VulkanMaterials.Artwork pack(List<BoardScene.Pixels> images, int tokens,
+          VulkanMaterials.UnitSurfaces surfaces) {
         if (images.isEmpty()) { throw new IllegalArgumentException("No token artwork"); }
         int width = 0, height = 0;
         // Use the existing token resolution. A custom camouflage image should not enlarge every layer.
@@ -59,6 +60,6 @@ final class VulkanArtwork {
                 }
             }
         } finally { layer.dispose(); }
-        return new VulkanMaterials.Artwork(width, height, levels, images.size(), packed);
+        return new VulkanMaterials.Artwork(width, height, levels, images.size(), packed, surfaces);
     }
 }

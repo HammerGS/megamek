@@ -7,6 +7,12 @@ layout(location=4) in vec3 relative;
 layout(location=5) flat in uint objectID;
 layout(location=6) in vec3 lightPosition;
 layout(location=7) flat in vec3 token;
+layout(binding=0) uniform texture2DArray albedoMap;
+layout(binding=1) uniform texture2DArray finishMap;
+layout(binding=2) uniform texture2DArray metalMap;
+layout(binding=15) uniform sampler meshFilter;
+#define u_albedo sampler2DArray(albedoMap, meshFilter)
+layout(std430, binding=14) readonly buffer UnitMaterials { vec4 u_unitMaterials[]; };
 layout(binding=12) uniform sampler2DArray u_artwork;
 layout(location=0) out vec4 outColor;
 layout(location=1) out uint outID;
@@ -32,17 +38,41 @@ void main() {
             vec2 edge = min(vec2(0.5), 0.5 * max(1.0 / vec2(textureSize(u_artwork, 0).xy), max(abs(du), abs(dv))));
             mirrored = clamp(mirrored, edge, 1.0 - edge);
             linear *= textureGrad(u_artwork, vec3(mirrored, -3.0 - token.x), du, dv).rgb;
-        } else if (token.x >= 0.0 && mode != 3.0) {
+        } else if (token.x >= 0.0 && mode >= 0.0 && mode != 3.0) {
             linear *= textureGrad(u_artwork, vec3(texCoord, token.x), du, dv).rgb;
         }
         // Tactical icons and sensor glyphs keep their authored colors.
-        if (mode == 0.0) {
+        if (mode <= 0.0) {
             vec3 face = visibleFace(dx, dy, V);
             vec3 N = normalize(direction);
-            N = shadingNormal(dot(N, face) < 0.0 ? -N : N, face, V);
-            // Opaque rigs store their material factors in the unused artwork UV pair.
+            if (dot(N, face) < 0.0) { N = -N; }
             vec2 finish = token.x < -1.0 ? texCoord : vec2(0.85, 0.0);
-            linear = exposed(boardSurface(linear, N, face, V, finish.x, finish.y, 1.0, 0.0));
+            float occlusion = 1.0;
+            if (mode < 0.0) {
+                int slot = 2 * int(token.x);
+                vec4 surface = u_unitMaterials[slot];
+                vec3 at = vec3(texCoord, surface.x);
+                vec3 tangent, bitangent;
+                bool mapped = u_normalMaps > .5 && modelFrame(N, dx, dy, du, dv, tangent, bitangent);
+                if (mapped && u_parallax > .5) {
+                    at.xy += modelParallax(at, u_unitMaterials[slot + 1], V, tangent, bitangent, N, du, dv);
+                }
+                linear *= textureGrad(u_albedo, at, du, dv).rgb;
+                vec4 maps = textureGrad(sampler2DArray(finishMap, meshFilter), at, du, dv);
+                float metal = surface.w;
+                if (metal >= 2.0) {
+                    metal = textureGrad(sampler2DArray(metalMap, meshFilter), vec3(at.xy, metal - 2.0), du, dv).r;
+                }
+                finish = surface.yz * vec2(maps.g, metal);
+                occlusion = maps.r;
+                if (mapped) {
+                    vec2 xy = maps.ba * 2.0 - 1.0;
+                    vec3 detail = vec3(xy, sqrt(max(0.0, 1.0 - dot(xy, xy))));
+                    N = normalize(mat3(tangent, bitangent, N) * detail);
+                }
+            }
+            N = shadingNormal(N, face, V);
+            linear = exposed(boardSurface(linear, N, face, V, finish.x, finish.y, occlusion, 0.0));
         }
     }
     outColor = vec4(toDisplay(linear), 1.0);

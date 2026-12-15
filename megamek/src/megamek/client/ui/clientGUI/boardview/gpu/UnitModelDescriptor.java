@@ -155,7 +155,7 @@ record UnitModelDescriptor(int schema, String kind, String family, String mesh, 
             // on a board material is a painted plate, whose maps stay under the camouflage (GpuUnitCamouflage).
             if (material.textures != null) {
                 for (var texture : material.textures) {
-                    var usages = authored || "paint".equals(material.id) ? Set.of(
+                    var usages = !"detail".equals(material.id) ? Set.of(
                           com.badlogic.gdx.graphics.g3d.model.data.ModelTexture.USAGE_DIFFUSE,
                           com.badlogic.gdx.graphics.g3d.model.data.ModelTexture.USAGE_NORMAL,
                           com.badlogic.gdx.graphics.g3d.model.data.ModelTexture.USAGE_AMBIENT,

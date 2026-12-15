@@ -8194,7 +8194,8 @@ final class GpuTerrain implements Disposable {
         image.scaleU = (float) (uv.ux() * repeat);
         image.scaleV = (float) (uv.vy() * repeat);
         var plate = material.get(GpuModelMaterial.class, GpuModelMaterial.TYPE);
-        material.set(new GpuModelMaterial(PLATE_PAINT_ROUGHNESS, 0, 0, null, plate.tint, plate.glow, true, plate.relief));
+        material.set(new GpuModelMaterial(PLATE_PAINT_ROUGHNESS, 0, 0, null, plate.tint, plate.glow,
+              plate.board, plate.relief));
         return material;
     }
 

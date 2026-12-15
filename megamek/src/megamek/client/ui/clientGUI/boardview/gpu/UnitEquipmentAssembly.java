@@ -600,7 +600,9 @@ final class UnitEquipmentAssembly {
     private static void attach(GpuUnitModels library, Model assembled, Pending item,
           Map<String, MountFrame> areas, List<Binding> bindings, boolean holdingGun) {
         var point = item.point();
-        Node parent = assembled.getNode(point.node());
+        Node hand = !holdingGun && "hand-prop-v1".equals(item.module().descriptor().rig())
+              ? assembled.getNode(point.location() + "@hand") : null;
+        Node parent = hand == null ? assembled.getNode(point.node()) : hand;
         Matrix4 socket = new Matrix4(parent.globalTransform);
         if (holdingGun) {
             // Every weapon in a hand that holds a gun leaves from the front face of the gun body, not the centre of
@@ -613,9 +615,21 @@ final class UnitEquipmentAssembly {
                 socket.translate(offset[0], offset[1], offset[2]);
             }
         }
-        socket.mul(point.transform());
-        // The packer steps x and z; a planned mount's offsetY brings a weapon centred on its trunnion to a rear datum.
-        socket.translate(item.offsetX(), item.placement().getFloat("offsetY", 0), item.offsetZ());
+        if (hand != null) {
+            // Meshes can share their elbow's pivot. A lowered arm and a forward arm hold the same prop
+            // across the palm, perpendicular to the visible forearm in the hand's local YZ plane.
+            var palm = UnitBounds.subtree(hand).getCenter(new Vector3());
+            socket.setTranslation(palm);
+            var forearm = assembled.getNode(point.location() + "@forearm");
+            if (forearm != null) {
+                var reach = palm.sub(UnitBounds.subtree(forearm).getCenter(new Vector3())).unrotate(socket);
+                socket.rotateRad(Vector3.X, (float) Math.atan2(reach.y, -reach.z));
+            }
+        } else {
+            socket.mul(point.transform());
+            // The packer steps x and z. A planned offsetY aligns a module's rear face.
+            socket.translate(item.offsetX(), item.placement().getFloat("offsetY", 0), item.offsetZ());
+        }
         float scale = item.scale();
         if (!Float.isFinite(scale) || scale <= 0 || scale > point.maxScale()) {
             throw new IllegalArgumentException("Invalid mount scale: " + point.id());
@@ -627,7 +641,7 @@ final class UnitEquipmentAssembly {
         boolean isPartialWing = point.id().equals("partial-wing");
         boolean isChassisRule = item.placement().getBoolean("rule", false);
         boolean isHeldBarrel = item.visual().held();
-        var area = (isPartialWing || isChassisRule || isHeldBarrel)
+        var area = (hand != null || isPartialWing || isChassisRule || isHeldBarrel)
               ? new MountFrame(socket)
               // Two locations can share one face, as a Locust's head and centre weapons share its chin turret; the
               // packer then keeps them apart instead of drawing one over the other.

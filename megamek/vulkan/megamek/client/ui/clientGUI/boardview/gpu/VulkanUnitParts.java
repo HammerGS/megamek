@@ -22,21 +22,23 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.IntArray;
+import org.megamek.render.vulkan.VulkanMaterials;
 
 /** Rigid parts share geometry across units. A moving joint changes an instance transform, never its mesh. */
 final class VulkanUnitParts {
     private record Key(int id, int part) { }
-    private record Surface(Mesh mesh, int start, int length, float roughness, float metal) {
+    private record Surface(Mesh mesh, int start, int length, float roughness, float metal, String board) {
         static Surface of(NodePart part) {
             var range = part.meshPart;
             var material = part.material;
             var finish = material.get(GpuModelMaterial.class, GpuModelMaterial.TYPE);
             return new Surface(range.mesh, range.offset, range.size,
-                  finish == null ? .85f : finish.roughness, finish == null ? 0 : finish.metallic);
+                  finish == null ? .85f : finish.roughness, finish == null ? 0 : finish.metallic,
+                  finish == null || "paint".equals(material.id) ? null : finish.board);
         }
 
         /** Remap only referenced vertices. Several material ranges can occupy the same source buffer. */
-        float pack(FloatArray vertices, IntArray indices, Matrix4 rest, BoundingBox box) {
+        float pack(FloatArray vertices, IntArray indices, Matrix4 rest, BoundingBox box, int layer) {
             var data = mesh.getVerticesBuffer(false);
             var order = mesh.getIndicesBuffer(false);
             int[] remap = new int[mesh.getNumVertices()];
@@ -57,8 +59,9 @@ final class VulkanUnitParts {
                     radius2 = Math.max(radius2, point.len2());
                     vertices.add(point.x, point.y, point.z);
                     vertices.add(data.get(at + 3), data.get(at + 4), data.get(at + 5));
-                    vertices.add(roughness, metal);
-                    vertices.add(data.get(at + 6), data.get(at + 7), data.get(at + 8), 1);
+                    if (layer < 0) { vertices.add(roughness, metal); }
+                    else { vertices.add(data.get(at + 10), data.get(at + 11)); }
+                    vertices.add(data.get(at + 6), data.get(at + 7), data.get(at + 8), data.get(at + 9));
                     // Paint and EID use the same rest-space position. The negative layer selects a rig's
                     // projection plane from its unposed normal, matching unit-material.vert.
                     point.mul(rest);
@@ -66,7 +69,7 @@ final class VulkanUnitParts {
                     float x = Math.abs(normal.x), y = Math.abs(normal.y), z = Math.abs(normal.z);
                     float plane = x > y && x > z ? -3 : y > z ? -2 : -1;
                     vertices.add((point.x - box.getCenterX()) * sx, (point.y - box.getCenterY()) * sy,
-                          (point.z - box.min.z) * sz, plane);
+                          (point.z - box.min.z) * sz, layer < 0 ? plane : -4 - layer);
                 }
                 indices.add(remap[index]);
             }
@@ -78,6 +81,7 @@ final class VulkanUnitParts {
         final Matrix4 rest;
         final BoundingBox box;
         int count;
+        int layer = -1;
         VulkanUnitRun run;
 
         Range(Node node, BoundingBox box) {
@@ -134,7 +138,8 @@ final class VulkanUnitParts {
         return appearance == null ? null : appearance.camo();
     }
 
-    void prepare(List<BoardScene.Pixels> images) {
+    /** Resolve the roster before uploading artwork. All detail levels share the same fixed surface maps. */
+    VulkanMaterials.UnitSurfaces prepare(List<BoardScene.Pixels> images) {
         var visible = new HashSet<Integer>();
         for (var unit : current.get().units()) {
             if (!supported(unit)) { continue; }
@@ -147,6 +152,19 @@ final class VulkanUnitParts {
             }
         }
         library.retainAssemblies(visible);
+        var materials = new ArrayList<VulkanModel.Material>();
+        var slots = new HashMap<String, Integer>();
+        ranges.forEach((surface, range) -> {
+            if (surface.board != null) {
+                range.layer = slots.computeIfAbsent(surface.board, name -> {
+                    materials.add(VulkanScene.boardMaterial(name));
+                    return materials.size() - 1;
+                });
+            }
+        });
+        if (materials.isEmpty()) { return null; }
+        var textures = new VulkanTextures(materials, new TerrainLoadProgress(), () -> false);
+        return textures.unitSurfaces(materials);
     }
 
     void append(List<VulkanUnitRun> runs, FloatArray vertices, IntArray indices) {
@@ -154,7 +172,7 @@ final class VulkanUnitParts {
             var surface = entry.getKey();
             var range = entry.getValue();
             int vertex = vertices.size / 16, start = indices.size;
-            float radius = surface.pack(vertices, indices, range.rest, range.box);
+            float radius = surface.pack(vertices, indices, range.rest, range.box, range.layer);
             range.run = new VulkanUnitRun(runs, range.count, vertex, start, surface.length(), radius);
         }
     }

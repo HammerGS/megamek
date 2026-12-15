@@ -2044,7 +2044,7 @@ final class GpuAssets implements Disposable {
         var finish = GpuMaterialMaps.modelFinish(definition(name));
         material.set(new GpuModelMaterial(finish.roughness(), finish.metallic(), finish.scatter(),
               finish.map() == null ? null : texture(name, GpuMaterialMaps.Layout.METALLIC_ROUGHNESS, false), finish.tint(),
-              finish.glow(), true, new float[] { finish.depthU(), finish.depthV(), finish.minimumLayers(),
+              finish.glow(), name, new float[] { finish.depthU(), finish.depthV(), finish.minimumLayers(),
                     finish.maximumLayers() }));
         if (finish.emission() != null) {
             material.set(TextureAttribute.createEmissive(texture(new FileHandle(finish.emission()), true)));

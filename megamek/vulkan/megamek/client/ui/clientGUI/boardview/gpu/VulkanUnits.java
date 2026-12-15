@@ -252,12 +252,13 @@ final class VulkanUnits implements AutoCloseable {
         var images = new ArrayList<>(counts.keySet());
         for (var kind : kinds) { images.add(GpuMarkers.artwork(kind)); }
         int tokens = images.size();
+        VulkanMaterials.UnitSurfaces surfaces = null;
         if (mode == UnitDisplayMode.MODELS && !counts.isEmpty()) {
             if (library == null) { library = GpuUnitModels.cpu(); }
             models = new VulkanUnitParts(library, this::scene);
-            models.prepare(images);
+            surfaces = models.prepare(images);
         }
-        artwork = VulkanArtwork.pack(images, tokens);
+        artwork = VulkanArtwork.pack(images, tokens, surfaces);
         var vertices = new FloatArray();
         var indices = new IntArray();
         for (int draw = 0; draw < tokens; draw++) {

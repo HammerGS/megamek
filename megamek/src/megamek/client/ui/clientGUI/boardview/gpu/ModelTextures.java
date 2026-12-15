@@ -264,7 +264,7 @@ final class ModelTextures {
                 var relief = surface.relief();
                 material.set(new GpuModelMaterial(surface.roughness(), surface.metallic(), surface.scatter(),
                       surface.map() == null ? null : load.apply(surface.map(), GpuMaterialMaps.METALLIC_ROUGHNESS_USAGE),
-                      surface.tint(), surface.glow(), surface.board() != null, relief == null ? new float[4]
+                      surface.tint(), surface.glow(), surface.board(), relief == null ? new float[4]
                             : new float[] { relief.depthU(), relief.depthV(), relief.minimumLayers(), relief.maximumLayers() },
                       glb.paintMasks.contains(id), glb.boardUVs.getOrDefault(id, 0f)));
                 // The heightmap is the material's bump texture (GpuModelMaterial).

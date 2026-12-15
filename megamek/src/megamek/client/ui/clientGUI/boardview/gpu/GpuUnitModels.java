@@ -21,7 +21,6 @@ import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
 import com.badlogic.gdx.graphics.g3d.model.MeshPart;
 import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.graphics.g3d.model.NodePart;
@@ -73,7 +72,6 @@ final class GpuUnitModels implements Disposable {
     private record AssemblyKey(int unit, int part) { }
     private final Set<Path> failed = new HashSet<>();
     private final Map<String, Texture> modelTextures = new HashMap<>();
-    private Texture bark;
     // Asset previews use authored models. The board supplies its window's selection before each frame.
     private UnitDisplayMode displayMode = UnitDisplayMode.MODELS;
     private boolean tactical;
@@ -245,7 +243,7 @@ final class GpuUnitModels implements Disposable {
                 levels.add(geometry);
                 counts.add(previous < level ? counts.get(previous) : value.validate(geometry, level));
                 if (cpuOnly && previous == level && geometry instanceof RigidGlb.Data rigid && !rigid.images.isEmpty()) {
-                    cpuPaint(rigid, finishes);
+                    cpuMaterials(rigid, finishes);
                 }
             }
             return new Decoded(value, List.copyOf(levels), List.copyOf(counts));
@@ -254,40 +252,39 @@ final class GpuUnitModels implements Disposable {
         }
     }
 
-    /** The CPU renderer applies its own livery and uses the plate's mean finish across all levels. */
-    private static void cpuPaint(RigidGlb.Data data, Map<String, float[]> finishes) {
+    /**
+     * The CPU library keeps the names of fixed board surfaces so the unit pass can bind their maps.
+     * Paint takes the livery and the plate's mean finish across all levels.
+     */
+    private static void cpuMaterials(RigidGlb.Data data, Map<String, float[]> finishes) {
         for (var material : data.materials) {
             var surface = data.surfaces.get(material.id);
             if (material.textures == null && surface.map() == null) {
                 continue;
             }
-            if (!"paint".equals(material.id) || surface.board() == null || data.paintMasks.contains(material.id)) {
+            if (surface.board() == null || data.paintMasks.contains(material.id)) {
                 throw new IllegalArgumentException("Unsupported CPU unit texture on " + material.id);
             }
             material.textures = null;
-            if (surface.map() != null) {
+            if ("paint".equals(material.id) && surface.map() != null) {
                 float[] mean = finishes.computeIfAbsent(surface.board(), GpuMaterialMaps::meanFinish);
                 data.surfaces.put(material.id, new RigidGlb.Surface(mean[0], mean[1], null));
             }
         }
-        data.images.clear();
     }
 
     /** Keep libGDX's node, material and transform loading. Only the mesh storage differs from a GL model. */
     private static final class CpuModel extends Model {
         CpuModel(ModelData geometry) {
-            if (!(geometry instanceof RigidGlb.Data data) || !data.images.isEmpty()
-                  || !data.alphaTests.isEmpty() || !data.blends.isEmpty()) {
-                throw new IllegalArgumentException("Expected an opaque, untextured unit mesh");
+            if (!(geometry instanceof RigidGlb.Data data) || !data.alphaTests.isEmpty() || !data.blends.isEmpty()) {
+                throw new IllegalArgumentException("Expected an opaque unit mesh");
             }
             try {
                 load(data, file -> { throw new IllegalArgumentException("Unsupported unit texture " + file); });
                 for (var material : materials) {
-                    if ("bark".equals(material.id)) {
-                        throw new IllegalArgumentException("Bark requires a board texture");
-                    }
                     var surface = data.surfaces.get(material.id);
-                    material.set(new GpuLinearColors(), new GpuModelMaterial(surface.roughness(), surface.metallic(), null));
+                    material.set(new GpuLinearColors(), new GpuModelMaterial(surface.roughness(), surface.metallic(),
+                          surface.scatter(), null, surface.tint(), surface.glow(), surface.board(), new float[4]));
                 }
             } catch (RuntimeException | Error failure) {
                 dispose();
@@ -336,16 +333,6 @@ final class GpuUnitModels implements Disposable {
                             ? GpuColorTexture.create(new FileHandle(filename), true)
                             : GpuColorTexture.createData(new FileHandle(filename), true)));
                 levels.add(model);
-                for (var material : model.materials) {
-                    if ("bark".equals(material.id) && !material.has(TextureAttribute.Diffuse)) {
-                        if (bark == null) {
-                            bark = GpuColorTexture.create(() -> GpuMaterialMaps.color("vegetation/bark"), true, true);
-                            bark.setWrap(Texture.TextureWrap.Repeat, Texture.TextureWrap.Repeat);
-                            bark.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
-                        }
-                        material.set(TextureAttribute.createDiffuse(bark));
-                    }
-                }
             }
             return new ModularAsset(decoded.descriptor(), List.copyOf(levels), decoded.triangles());
         } catch (RuntimeException | Error error) {
@@ -800,10 +787,6 @@ final class GpuUnitModels implements Disposable {
         modular.clear();
         modelTextures.values().forEach(Texture::dispose);
         modelTextures.clear();
-        if (bark != null) {
-            bark.dispose();
-            bark = null;
-        }
         descriptors.clear();
         failed.clear();
         // Decodes still running end in plain data, which no one takes.

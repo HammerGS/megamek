@@ -128,6 +128,24 @@ final class VulkanTextures {
               trees.layers, trees.color.duplicate(), trees.finish.duplicate());
     }
 
+    /** Keep the board's height, finish and metal channels. Each fixed material indexes two vec4s in unit.frag. */
+    VulkanMaterials.UnitSurfaces unitSurfaces(List<VulkanModel.Material> materials) {
+        var parameters = new float[8 * materials.size()];
+        int at = 0;
+        for (var material : materials) {
+            int layer = layer(material);
+            parameters[at] = layer;
+            parameters[at + 1] = material.roughness();
+            parameters[at + 2] = material.metallic();
+            // As in mesh.frag, 0 and 1 are uniform. Higher selectors index compact R8 layers.
+            parameters[at + 3] = (coordinate(material) - layer) * CHANNEL_SCALE;
+            if (relief != null) { System.arraycopy(relief, 4 * layer, parameters, at + 4, 4); }
+            at += 8;
+        }
+        var maps = new VulkanMaterials.Atlas(size(), size(), levels(), layers(), albedo(), finish());
+        return new VulkanMaterials.UnitSurfaces(maps, metalLayers(), metal(), parameters);
+    }
+
     static int offset(int level, int layers, int channels) {
         return offset(SIZE, SIZE, level, layers, channels);
     }

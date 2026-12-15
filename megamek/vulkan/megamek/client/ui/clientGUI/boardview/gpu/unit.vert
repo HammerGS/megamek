@@ -59,7 +59,10 @@ void main() {
     objectID = uint(basisZ.w);
     bool cap = shape.w >= 0.0 && (marker ? abs(normal.z) : normal.z) > 0.5;
     token = vec3(shape.w < 0.0 ? -2.0 : cap ? shape.w : -1.0, basisX.w, basisY.w);
-    if (basisX.w < 0.0) {
+    if (shape.w <= -4.0 && basisX.w == 0.0) {
+        // An opaque model's own UVs and finish maps. Thermal mode still needs the rest position above.
+        token = vec3(-4.0 - shape.w, -1.0, 0.0);
+    } else if (basisX.w < 0.0) {
         // A negative mode packs the layer and rotation. The tint slot carries density and image aspect.
         int pattern = int(-1.0 - basisX.w);
         relative.xy = patternUV(float(pattern % 360), unpackHalf2x16(floatBitsToUint(basisY.w)));

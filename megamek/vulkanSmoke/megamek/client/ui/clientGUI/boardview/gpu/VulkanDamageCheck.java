@@ -9,9 +9,12 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 import com.badlogic.gdx.math.Vector3;
+import megamek.client.ui.tileset.EquipmentModelPolicy;
+import megamek.client.ui.tileset.UnitModelEquipment;
 import megamek.common.loaders.EntityLoadingException;
 import megamek.common.loaders.MekFileParser;
 import megamek.common.units.Mek;
@@ -38,6 +41,7 @@ final class VulkanDamageCheck {
         var status = view.units().status();
         int sample;
         try {
+            tree(view, readback, scene, index, arm, intact, path.resolve(name + "-units-models-tree.png"));
             var pattern = unit.model().state().appearance().camo();
             if (pattern == null || pattern.image() == null) { throw new AssertionError("Missing player camouflage"); }
             // Rotating or scaling a single resident image cannot change its mean. Both must change the surface.
@@ -62,6 +66,39 @@ final class VulkanDamageCheck {
         if (intact.mismatch(render(view.board(), target, view.commands(), readback, 0)) >= 0
               || !unit.equals(view.board().pickUnit(sample % w, sample / w, w, h))) {
             throw new AssertionError("Restoring the Atlas failed to restore color, ID, depth or arm pick");
+        }
+    }
+
+    /** Introduce the first fixed surface maps on an already camouflaged roster, then remove them again. */
+    private static void tree(VulkanBoardSession view, VulkanBuffer readback, BoardScene scene, int index, int arm,
+          ByteBuffer intact, Path output) throws IOException {
+        var roster = new ArrayList<>(scene.units());
+        var unit = roster.get(index);
+        var state = unit.model().state();
+        var equipment = new ArrayList<>(state.structure().equipment());
+        int next = equipment.stream().mapToInt(UnitModelEquipment.Mount::index).max().orElse(-1) + 1;
+        equipment.add(new UnitModelEquipment.Mount(next, "Tree Club", arm == Mek.LOC_LEFT_ARM ? "LA" : "RA", "",
+              false, false, 0, EquipmentModelPolicy.PHYSICAL_WEAPON, "club", List.of()));
+        var equipped = new UnitModelState(state.structure().withEquipment(equipment), state.appearance(), state.pose());
+        roster.set(index, dress(unit, unit.model().damage(), equipped));
+        var changed = scene.withUnits(roster);
+        var status = view.units().status();
+        try {
+            view.replaceUnits(changed);
+            install(view, changed);
+            view.board().status(status);
+            var pixels = render(view.board(), view.target(), view.commands(), readback, 0);
+            if (view.units().modelsDrawn() != roster.size() || intact.mismatch(pixels) < 0) {
+                throw new AssertionError("Adding the tree lost a model or left the near arm unchanged");
+            }
+            save(pixels, output);
+        } finally {
+            view.replaceUnits(scene);
+            install(view, scene);
+            view.board().status(status);
+        }
+        if (intact.mismatch(render(view.board(), view.target(), view.commands(), readback, 0)) >= 0) {
+            throw new AssertionError("Removing the tree changed the original roster");
         }
     }
 

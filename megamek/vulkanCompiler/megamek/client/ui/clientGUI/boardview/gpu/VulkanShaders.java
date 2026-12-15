@@ -193,7 +193,8 @@ public final class VulkanShaders {
                 return prefix + source.replace("// COVER_LIGHTING", lighting);
             }
             if (file.equals("unit.frag")) {
-                return prefix + source.replace("// UNIT_LIGHTING", lighting + "\n" + read("unit-thermal.glsl"));
+                return prefix + source.replace("// UNIT_LIGHTING", lighting + "\n" + read("model-frame.glsl")
+                      + "\n" + read("model-parallax.glsl") + "\n" + read("unit-thermal.glsl"));
             }
             if (file.equals("spray.frag")) {
                 return prefix + source.replace("// SPRAY_LIGHTING", lighting + "\n" + read("water-column.glsl"));
