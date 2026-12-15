@@ -130,7 +130,9 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             var sceneTarget = filters.fsr().scene(target);
             boolean frozen = revision != null && revision.ice() != null
                   && revision.ice().firstSheet() < revision.opaqueDraws();
-            if (!refractive && !frozen) { sceneTarget.releaseSnapshot(); }
+            var lava = revision == null ? null : revision.magma();
+            boolean heat = lava != null && !lava.heat().plumes.isEmpty();
+            if (!refractive && !frozen && !heat) { sceneTarget.releaseSnapshot(); }
             if (revision == null) {
                 horizons.close();
                 combat.clearTerrain();
@@ -145,7 +147,6 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             boolean crystals = revision.textures().crystals();
             var modelVertex = crystals ? shader("crystal.vert") : vertex;
             var fragment = shader(crystals ? "crystal.frag" : "mesh.frag");
-            var lava = revision.magma();
             boolean crust = revision.hasCrust();
             float anisotropy = revision.picking().settings().switches().get(BoardSwitch.TERRAIN_ANISOTROPY);
             var sky = horizons.install(gpu, cache.handle(), revision);
@@ -172,6 +173,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         revision, shadow, anisotropy, sky, revision.editing() ? iceTextures : null);
                   var magma = waves == null ? null : VulkanMeshPass.coverage(gpu, cache.handle(), target.renderPass(),
                         volcanic, vertex, shader("magma.frag"), waves.layout());
+                  var shimmer = heat ? new VulkanAirPass(gpu, cache.handle(), sceneTarget, null, weather.volumes,
+                        lava.heat().plumes.toArray(), shader("lava-heat.vert"), shader("lava-heat.frag")) : null;
                   var mesh = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
                         modelVertex, fragment, false);
                   var foliage = revision.trees().firstDraw() == revision.meshDraws() ? null
@@ -185,7 +188,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                               shader("impostor.vert"), shader("impostor.frag"), false);
                   var water = refractive ? VulkanMeshPass.coverage(gpu, cache.handle(), target.renderPass(),
                         materials, shader("water.vert"), shader("water.frag"), sceneTarget.snapshotLayout()) : null;
-                  var spray = revision.spray() == null ? null : new VulkanSprayPass(gpu, cache.handle(), target,
+                  var spray = revision.spray() == null ? null : new VulkanAirPass(gpu, cache.handle(), target,
                         materials, weather.volumes, revision.spray().launches(), shader("spray.vert"), shader("spray.frag"));
                   var glass = revision.translucentDraws() == 0 ? null : VulkanMeshPass.translucent(gpu, cache.handle(),
                         target, materials, vertex, shader("glass.frag"));
@@ -201,8 +204,9 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var cover = !crust && revision.cover().parameters().length == 0 && revision.reeds().empty() ? null
                         : new VulkanCover(gpu, cache.handle(), target.renderPass(), materials, revision, offsets);
                   var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, visibility, mesh, roads,
-                        foliage, shadow, depth, impostors, volcanic, magma, waves, ice, water, spray, glass, edges, tokens,
-                        unitDepth, ghost, units, cover, background, filters, weather, effects ? combat : null, damage, offsets,
+                        foliage, shadow, depth, impostors, volcanic, magma, shimmer, waves, ice, water, spray, glass,
+                        edges, tokens, unitDepth, ghost, units, cover, background, filters, weather,
+                        effects ? combat : null, damage, offsets,
                         revision.editing() ? geometry : null)) {
                 if (revision.editing()) {
                     textures.commit();

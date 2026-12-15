@@ -416,6 +416,9 @@ public final class VulkanShaders {
                       .replace("// LIGHT_MODEL", read("color-space.glsl"));
                 compiler.compile(name, stage, source);
             }
+            compiler.compile("lava-heat.vert", shaderc_vertex_shader, read("lava-heat.vert"));
+            compiler.compile("lava-heat.frag", shaderc_fragment_shader, read("lava-heat.frag")
+                  .replace("// LIGHT_MODEL", read("color-space.glsl")));
             compiler.compile("effect-model.vert", shaderc_vertex_shader, read("effect-model.vert"));
             compiler.compile("missile.frag", shaderc_fragment_shader, effect("missile.frag"));
             compiler.compile("effect-quads.vert", shaderc_vertex_shader, read("effect-quads.vert"));

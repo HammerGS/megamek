@@ -19,18 +19,19 @@ import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.BoardArtwork;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
+import megamek.common.planetaryConditions.Atmosphere;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
 import org.megamek.render.vulkan.VulkanTarget;
 
-/** Flowing water over cliffs and around obstacles. */
+/** Waterfall spray, currents and refraction above volcanic terrain. */
 record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
     private static final int WIDTH = 960, HEIGHT = 640;
     private static final int BYTES = WIDTH * HEIGHT * Integer.BYTES;
 
     private static final int CHANNEL_METRES = 50;
 
-    private enum Site { STREAM, LAKE, CHANNEL }
+    private enum Site { STREAM, LAKE, CHANNEL, LAVA }
 
     static void verify(String device) throws IOException {
         for (var site : Site.values()) { verify(device, site); }
@@ -60,6 +61,19 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
             }
         }
         return new BoardScene(0, width, height, tiles, List.of(), List.of(), -1, "", List.of());
+    }
+
+    private static BoardScene lava() {
+        var tiles = new ArrayList<BoardScene.Tile>();
+        var pool = new BoardScene.PixelPool();
+        for (int x = 0; x < 7; x++) {
+            for (int y = 0; y < 7; y++) {
+                var art = new BoardArtwork.HexImage(new Coords(x, y), List.of(), Map.of(), null);
+                var hex = new Hex(y < 3 ? 2 : 0, x == 3 && y == 3 ? "magma:2" : "magma:1", "volcano");
+                tiles.add(BoardScene.captureTile(hex, art, null, pool, ignored -> null));
+            }
+        }
+        return new BoardScene(0, 7, 7, tiles, List.of(), List.of(), -1, "", List.of());
     }
 
     /** A level river running left to right, squeezed between two exposed boulders. */
@@ -103,7 +117,11 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
     }
 
     private static void verify(String device, Site site) throws IOException {
-        var scene = site == Site.CHANNEL ? channel() : waterfall(site == Site.LAKE);
+        var scene = switch (site) {
+            case CHANNEL -> channel();
+            case LAVA -> lava();
+            default -> waterfall(site == Site.LAKE);
+        };
         var camera = new BoardCamera();
         camera.resize(WIDTH, HEIGHT);
         camera.setPerspective(false);
@@ -125,10 +143,44 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
                           case STREAM -> check.verify(camera, path.resolve("waterfall-spray.png"));
                           case LAKE -> check.layers(camera, path.resolve("waterfall-layers.png"));
                           case CHANNEL -> check.current(camera, path.resolve("river-channel.png"));
+                          case LAVA -> check.heat(camera, path.resolve("lava-heat.png"));
                       }
                   }
                   return false;
               });
+    }
+
+    /** Freeze the melt. Changes now come from the air between the camera and the cliff. */
+    private void heat(BoardCamera camera, Path capture) throws IOException {
+        camera.orbit(9, 68);
+        camera.camera.zoom = BoardRelief.metres(47) / WIDTH;
+        camera.center(BoardGeometry.center(new Coords(3, 3), 0).add(0, 0, BoardRelief.metres(2)));
+        var board = view.board();
+        var reference = ByteBuffer.allocate(3 * BYTES).order(readback.mapped().order());
+        int moving = 0;
+        for (var pressure : List.of(Atmosphere.STANDARD, Atmosphere.VACUUM)) {
+            board.atmosphere(new BoardAtmosphere.Settings(13, 0, 0, 2, 0, 0, wind(0, 0).effects(), pressure));
+            var target = view.target();
+            var commands = view.commands();
+            VulkanBoardPreview.render(board, target, commands, readback, 0, 0);
+            var frame = VulkanBoardPreview.render(board, target, commands, readback, 1, 0);
+            reference.put(0, frame, 0, reference.capacity());
+            var paused = VulkanBoardPreview.render(board, target, commands, readback, 1, 0);
+            if (!reference.equals(paused.slice(0, reference.capacity()))) {
+                throw new AssertionError("Paused lava shimmer moved");
+            }
+            var next = VulkanBoardPreview.render(board, target, commands, readback, 1.2f, 0);
+            if (pressure.isVacuum()) {
+                if (!reference.equals(next.slice(0, reference.capacity()))) {
+                    throw new AssertionError("Heat shimmer without an atmosphere");
+                }
+            } else {
+                moving = compare(reference, next);
+                if (moving < 200) { throw new AssertionError("Missing lava shimmer"); }
+                VulkanBoardPreview.save(next, capture, WIDTH, HEIGHT);
+            }
+        }
+        System.out.printf("Verified lava shimmer in %d pixels, stable depth, picks, pause and vacuum%n", moving);
     }
 
     /** Measure actual surface displacement with the wind off, independent of foam, reflections and light. */

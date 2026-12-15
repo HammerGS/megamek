@@ -4,13 +4,28 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 
+import com.badlogic.gdx.math.collision.BoundingBox;
+import com.badlogic.gdx.utils.FloatArray;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuMaterialMaps.Layout;
 import megamek.client.ui.clientGUI.boardview.gpu.VulkanSurfaceMaps.Surface;
 import org.megamek.render.vulkan.VulkanMaterials;
 
 /** Full-resolution repeating volcanic materials. When both are present, molten precedes crust in every mip. */
 record VulkanMagma(int size, int levels, int layers, ByteBuffer color, ByteBuffer data, float[] parameters,
-      VulkanMaterials.Water field, boolean crust) {
+      VulkanMaterials.Water field, boolean crust, Heat heat) {
+    /** Populated with the board lights. The projected bounds limit the scene colour copy. */
+    static final class Heat {
+        final FloatArray plumes = new FloatArray();
+        final BoundingBox bounds = new BoundingBox().inf();
+
+        void add(float x, float y, float z, float radius, float height) {
+            plumes.add(x, y, z, radius);
+            plumes.add(height);
+            bounds.ext(x - radius, y - radius, z - height);
+            bounds.ext(x + radius, y + radius, z + height);
+        }
+    }
+
     private static Surface load(GpuAssets assets, boolean molten) {
         String name = GpuAssets.magmaName(molten);
         return new Surface(assets.definition(name), assets.coverage(name), molten ? 24 : 12, Layout.RELIEF,
@@ -44,6 +59,7 @@ record VulkanMagma(int size, int levels, int layers, ByteBuffer color, ByteBuffe
         surfaces.add(solid);
 
         var maps = VulkanSurfaceMaps.prepare(surfaces);
-        return new VulkanMagma(maps.size(), maps.levels(), maps.layers(), maps.color(), maps.data(), parameters, field, crust);
+        return new VulkanMagma(maps.size(), maps.levels(), maps.layers(), maps.color(), maps.data(), parameters, field,
+              crust, new Heat());
     }
 }

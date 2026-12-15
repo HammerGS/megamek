@@ -682,7 +682,7 @@ final class BoardAtmosphere {
     }
 
     /** Representative category optical densities, not measured pressures or gas compositions. */
-    private static float airDensity(Atmosphere pressure) {
+    static float airDensity(Atmosphere pressure) {
         return switch (pressure) {
             case VACUUM -> 0;
             case TRACE -> 0.15f;

@@ -38,7 +38,7 @@ public final class VulkanVolumes implements AutoCloseable {
                   .descriptorType(VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT);
             bindings.get(1).binding(1).descriptorCount(1).stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT)
                   .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
-            bindings.get(2).binding(2).descriptorCount(1).stageFlags(VK_SHADER_STAGE_COMPUTE_BIT)
+            bindings.get(2).binding(2).descriptorCount(1).stageFlags(STAGES)
                   .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
             bindings.get(3).binding(3).descriptorCount(1).stageFlags(STAGES).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
             var sizes = VkDescriptorPoolSize.calloc(3, stack);

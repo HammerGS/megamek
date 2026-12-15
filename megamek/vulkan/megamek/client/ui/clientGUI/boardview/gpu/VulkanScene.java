@@ -1852,7 +1852,20 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                     var tile = scene.tiles().get(i);
                     if (!tile.liquid().molten() || tile.frozen()) { continue; }
                     var source = GpuLavaLighting.lava(i, tile, assets);
-                    if (source != null) { lights.add(source, false); }
+                    if (source == null) { continue; }
+                    lights.add(source, false);
+                    var p = source.position();
+                    volcanic.heat().add(p.x, p.y, p.z + BoardRelief.metres(1.5f), source.size() * .72f,
+                          BoardRelief.metres(5.5f));
+                }
+                // Narrow plumes join the upper and lower pools at each falling stream.
+                for (var vent : scenery.geysers()) {
+                    if (!vent.magma() || !vent.falling()) { continue; }
+                    var foot = vent.origin();
+                    var lip = vent.inlet();
+                    float radius = Math.max(BoardRelief.metres(2.2f), 6 * vent.scale());
+                    volcanic.heat().add((foot.x + lip.x) * .5f, (foot.y + lip.y) * .5f,
+                          (foot.z + lip.z) * .5f, radius, (lip.z - foot.z) * .5f + radius);
                 }
             }
         }

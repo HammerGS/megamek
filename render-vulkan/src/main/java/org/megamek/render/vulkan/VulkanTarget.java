@@ -340,6 +340,15 @@ public final class VulkanTarget implements AutoCloseable {
         return saved.copies[0];
     }
 
+    /** Heat shimmer samples the shared colour copy. Depth stays read-only in the line pass. */
+    long colorLayout() { return snapshot(false).color().layout; }
+
+    long heatColor(VkCommandBuffer cmd, int x, int y, int w, int h) {
+        var saved = snapshot(false);
+        saved.copy(cmd, x, y, w, h, 1);
+        return saved.color().set;
+    }
+
     /**
      * After the opaque end(), freeze color and depth for refraction, then load the existing attachments.
      * Bind the returned set for this target and call end() before readback or presentation.
@@ -416,7 +425,12 @@ public final class VulkanTarget implements AutoCloseable {
         private final int[] sources = { 0, depthIndex };
         private final VulkanImage[] copies = { copyImage(0), null };
         private long overlay;
-        private Samples samples;
+        private Samples samples, color;
+
+        Samples color() {
+            if (color == null) { color = new Samples(new VulkanImage[] { copies[0] }, VK_SHADER_STAGE_FRAGMENT_BIT); }
+            return color;
+        }
 
         private VulkanImage copyImage(int source) {
             return new VulkanImage(gpu, width, height, formats[source],
@@ -464,6 +478,7 @@ public final class VulkanTarget implements AutoCloseable {
 
         @Override
         public void close() {
+            if (color != null) { color.close(); }
             if (samples != null) { samples.close(); }
             vkDestroyRenderPass(device, overlay, null);
             for (var copy : copies) { if (copy != null) { copy.close(); } }
