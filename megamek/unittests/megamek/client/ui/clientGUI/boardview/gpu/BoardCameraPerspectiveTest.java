@@ -16,6 +16,8 @@ import megamek.common.board.BoardDecoration;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class BoardCameraPerspectiveTest {
     @BeforeAll
@@ -181,9 +183,27 @@ class BoardCameraPerspectiveTest {
     }
 
     @Test
-    void zoomedOutOrthographicPanningKeepsTheWholeViewportInFrontOfTheNearPlane() {
+    void closeOrbitResolvesBridgePavementAboveTheDeck() {
+        BoardCamera camera = camera();
+        // Grassland 2, halfway down the ramp from 0908 to 1007.
+        var gate = BoardGeometry.center(new Coords(8, 7), 1).lerp(BoardGeometry.center(new Coords(9, 6), 0), .5f);
+        gate.z = BoardBridge.deckZ(.5f);
+        var pavement = gate.cpy().add(0, 0, GpuRoads.DECK_COAT * BoardGeometry.hexScale());
+        camera.look(gate, .05f);
+        for (float tilt : new float[] { 32, 54, 63 }) {
+            camera.orbit(30, tilt - camera.tilt());
+            // Leave room for rounding both surfaces when interpolating depth across a sloped triangle.
+            float gap = project(camera, gate).z - project(camera, pavement).z;
+            assertTrue(gap > 2f / (1 << 24), "Deck and pavement too close in the depth buffer at tilt " + tilt);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = { 0, 240 })
+    void zoomedOutOrthographicPanningKeepsTheWholeViewportBetweenClipPlanes(int topPanel) {
         for (float tilt : new float[] { 0, 55, 80 }) {
             BoardCamera camera = camera();
+            camera.viewableArea(0, 1200, 0, topPanel);
             camera.orbit(45, tilt);
             camera.camera.zoom = 40;
             camera.center(new Vector3(6000, -7000, 90));
@@ -195,7 +215,7 @@ class BoardCameraPerspectiveTest {
                     for (float y : new float[] { -.45f, .45f }) {
                         Vector3 point = camera.focus.cpy()
                               .mulAdd(right, x * camera.camera.viewportWidth * camera.camera.zoom)
-                              .mulAdd(upOnGround, y * camera.camera.viewportHeight * camera.camera.zoom);
+                              .mulAdd(upOnGround, (y * camera.camera.viewportHeight + topPanel * .5f) * camera.camera.zoom);
                         Vector3 screen = project(camera, point);
                         assertEquals((x + .5f) * 1200, screen.x, .1f);
                         assertEquals((y + .5f) * 800, screen.y, .1f);

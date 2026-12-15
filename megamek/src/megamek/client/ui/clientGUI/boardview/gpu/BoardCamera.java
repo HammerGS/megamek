@@ -1426,21 +1426,26 @@ final class BoardCamera {
     private void updateCamera() {
         orientation(azimuth, tilt, camera.direction, camera.up);
         camera.direction.scl(-1);
-        // Parallel rays still need their origins in front of all visible ground. At a tilted, zoomed-out view,
-        // the viewport spans depth as well as width; a fixed eye distance clips its lower half when panning.
-        float distance = camera.perspective ? camera.distance() : 10000
-              + camera.viewportHeight * camera.zoom * .5f * camera.up.z / Math.max(.01f, -camera.direction.z);
+        float distance;
+        if (camera.perspective) {
+            distance = camera.distance();
+            // Keep the near plane a fiftieth of the way to the pivot for depth precision during orbit.
+            camera.near = firstPerson ? 1 : Math.max(1, distance / 50);
+            camera.far = firstPerson ? 100000 : Math.max(100000, distance * 4);
+        } else {
+            // A tilted viewport spans ground on both sides of the pivot. Give both halves the same clearance.
+            // A much farther clip plane rounds the asphalt and concrete of a bridge ramp to the same depth.
+            float halfHeight = (camera.viewportHeight * .5f + Math.abs(viewVerticalOffset)) * camera.zoom;
+            distance = 10000 + halfHeight * camera.up.z / Math.max(.01f, -camera.direction.z);
+            camera.near = 1;
+            camera.far = 2 * distance;
+        }
         camera.pivotDepth = distance;
         if (!firstPerson) {
             camera.position.set(camera.direction).scl(-distance).add(focus);
             camera.position.mulAdd(new Vector3(camera.direction).crs(camera.up).nor(), viewOffsetPixels * camera.zoom);
             camera.position.mulAdd(camera.up, viewVerticalOffset * camera.zoom);
         }
-        // Perspective depth precision falls with the square of distance over the near plane: keep the near plane a
-        // fiftieth of the way to the pivot, so depth comparisons (occluded outlines, text, fog edges) stay exact there
-        // while terrain rising close to a low camera is not clipped.
-        camera.near = camera.perspective && !firstPerson ? Math.max(1, distance / 50) : 1;
-        camera.far = firstPerson ? 100000 : Math.max(100000, distance * 4);
         camera.update();
         revision++;
     }

@@ -3501,6 +3501,13 @@ final class BoardSurface {
             int arms = corners ? 1 << (d + 2) % 6 | 1 << (d + 4) % 6 : 63;
             if ((next.wayExits() & arms) == 0 && (corners
                   || next.floor() == tile.floor() && !BoardRoadGrade.apron(tile, next, d))) { continue; }
+            // A ground portal cuts its own arch in this hex. Its approach must not also cut a vertical
+            // slot through the overhanging rock or split the faces along the road's outline.
+            int toward = (d + 3) % 6;
+            if (eased && next.elevation() < tile.elevation() && (next.roadExits() & 1 << toward) != 0
+                  && BoardTunnel.entrances(scene, next).stream().anyMatch(p -> !p.bridge() && p.direction() == toward)) {
+                continue;
+            }
             var grade = BoardRoadGrade.of(scene, next, eased);
             if (grade != null) { grades.add(grade); }
         }

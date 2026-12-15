@@ -519,7 +519,7 @@ vec4 levelLayer(vec4 entry, int id, vec2 wx, vec2 wy, out vec3 finish, out vec2 
 }
 
 void settleGround(ivec4 ids, int count, float fungus, vec3 face, vec2 wx, vec2 wy,
-      inout vec4 base, inout vec3 orm, inout vec3 normal) {
+      inout vec4 base, inout vec3 orm, inout vec3 normal, inout vec4 turf) {
     if (hasFloors && lowerCoverShare > 0.0) {
         vec4 pigment = vec4(0.0);
         vec3 finish = vec3(0.0);
@@ -539,6 +539,8 @@ void settleGround(ivec4 ids, int count, float fungus, vec3 face, vec2 wx, vec2 w
             share += weight;
         }
         base = base * (1.0 - share) + pigment;
+        // grassSurface replaces only the turf still present in the blended pigment.
+        turf *= 1.0 - share;
         orm = orm * (1.0 - share) + finish;
         if (u_normalMaps > .5 && share > 0.0) {
             normal = normalize(mix(normal, groundNormal(face, direction / share, 2), share));
@@ -562,6 +564,7 @@ void settleGround(ivec4 ids, int count, float fungus, vec3 face, vec2 wx, vec2 w
         vec4 pigment = levelLayer(layer, int(FUNGUS_FAMILY), wx, wy, finish, xy);
         float share = fungus * materialWeights(vec4(1.0 - amount, amount, 0.0, 0.0), vec4(base.a, pigment.a, 0.0, 0.0)).y;
         base = mix(base, pigment, share);
+        turf *= 1.0 - share;
         orm = mix(orm, finish, share);
         if (u_normalMaps > .5) { normal = normalize(mix(normal, groundNormal(face, xy, 2), share)); }
     }
@@ -654,10 +657,9 @@ void bankDeposits(vec3 p, vec3 fields, float desert, float earth, int apron, vec
     bool mineral = mineralCap(apron);
     bool basalt = apron == int(VOLCANO_FAMILY);
     float cap = mineral ? u_cliffLayers[apron].y : u_desertCap;
-    if (mineral) {
-        desert = smoothstep(.50, .92, share);
-        if (bankProfile.y < 0.0) { desert *= smoothstep(-.45, .24, bankProfile.x); }
-    }
+    if (mineral) { desert = smoothstep(.50, .92, share); }
+    // Dry banks carry the same fractured cap as the adjoining ground down to the waterline.
+    if (bankProfile.y < 0.0) { desert *= smoothstep(-.45, .24, bankProfile.x); }
     if (cap >= 0.0 && desert > 0.0) {
         float foot = exp(-above / (1.5 + 6.0 * variation));
         float scree = mineral || texCoord.x < 0.0 || u_aridGravel.x < 0.0 ? 0.0 : foot * .55 * smoothstep(.28, .64, variation)
@@ -667,8 +669,12 @@ void bankDeposits(vec3 p, vec3 fields, float desert, float earth, int apron, vec
             float fray = GROUND_NOISE((p.xy + p.z * vec2(.43, .27)) / 25.0 + .17).g - .5;
             float broken = dot(vec2(fields.y, pockets) - .5, vec2(.135, .33)) + fray * .21;
             float wind = smoothstep(.493, .708, shell + .395 * broken + (basalt ? .011 : 0.0));
-            float shelf = .92 * wind * smoothstep(.79, .97, up) * (1.0 - .83 * foot);
+            // The wind scours one continuous surface. On level sand the water mesh has no
+            // cliff-rim distance, so use the slope to fade out the rim accent on both sides.
+            float shelf = .92 * wind * (mineral ? smoothstep(.79, .97, up) * (1.0 - .83 * foot)
+                  : smoothstep(.72, .96, up));
             float edge = 1.0 - smoothstep(.05, 1.15 + 3.65 * variation, below);
+            if (!mineral) { edge *= 1.0 - smoothstep(.78, .96, up); }
             float shoulder = edge * smoothstep(.35, .86, up)
                   * (.08 + .90 * smoothstep(.235, .71, fields.x * .4 + pockets * .6 + broken));
             float basin = 1.0 - smoothstep(-u_levelHeight, 0.0, world.z);
@@ -1285,7 +1291,7 @@ void main() {
     natural = natural && volcanic < .999;
 #endif
     if (natural && (lowerCoverShare > 0.0 || (hasFungus && bankProfile.y >= 0.0))) {
-        settleGround(families, mixed ? 4 : 1, fungus, slopeNormal, wx.xy, wy.xy, base, orm, N);
+        settleGround(families, mixed ? 4 : 1, fungus, slopeNormal, wx.xy, wy.xy, base, orm, N, turf);
     }
     if (natural && desert > 0.0 && bankProfile.y > 0.0) {
         float abrasion = (1.0 - smoothstep(.15, 2.2, bankProfile.x)) * smoothstep(.45, .95, slopeNormal.z);
@@ -1301,9 +1307,10 @@ void main() {
     if (natural && up >= .25 && texCoord.y >= 0.0) {
         int id = mixed ? families[dominantPair(coverShares).x] : families.x;
         bool mineral = mineralCap(id);
-        if (mineral && u_cliffLayers[id].y >= 0.0 && (bankProfile.y >= 0.0 || bankProfile.x > -.45)) {
+        bool exposed = bankProfile.y >= 0.0 || bankProfile.x > -.45;
+        if (mineral && u_cliffLayers[id].y >= 0.0 && exposed) {
             apron = id;
-        } else if (hasDesert && bankProfile.y >= 0.0 && up > .35) {
+        } else if (hasDesert && exposed && up > .35) {
             sandstone = desert;
             if (mixed && desert > 0.0) {
                 // Fade the sandstone away at a transition to a different cap.
@@ -1318,7 +1325,8 @@ void main() {
                   && id < 12 && id != 4 && id != int(FUNGUS_FAMILY) && u_cliffLayers[id].z >= 0.0) {
                 apron = id;
             } else if (u_gravelSlot >= 0.0 && up < .99 && bankProfile.z < (bankProfile.y > 0.0 ? 4.8 : 8.6)) {
-                earth = desert + dot(coverShares, vec4(lessThanEqual(families, ivec4(3))));
+                // Sandstone already sheds its own arid scree. Ordinary gravel belongs at the waterline.
+                earth = dot(coverShares, vec4(lessThanEqual(families, ivec4(3))));
             }
         }
     }

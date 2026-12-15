@@ -1582,8 +1582,12 @@ final class BoardRelief {
             if (weight <= 0) { continue; }
             Vector3 normal = bandNormal(upper, lower);
             float nx = normal.x, ny = normal.y;
-            float b = band(upper, lower, z, corner.x, corner.y);
-            widest = Math.max(widest, room(upper, lower));
+            // A level verge sharing a paved foot must start on the same fixed corner. Give both
+            // halves of the hillside the one-sided profile so the rim can still recede above it.
+            Site third = corner.around[(i + 2) % 3];
+            Site foot = !lower.fixedOutline() && third.fixedPaving() && third.level() == lower.level() ? third : lower;
+            float b = band(upper, foot, z, corner.x, corner.y);
+            widest = Math.max(widest, room(upper, foot));
             a11 += weight * nx * nx;
             a12 += weight * nx * ny;
             a22 += weight * ny * ny;
@@ -1897,8 +1901,19 @@ final class BoardRelief {
      */
     private boolean fullRows(Edge edge) {
         return detail == TerrainLod.MEDIUM && edge.profiled && edge.upper != null && edge.lower != null
-              && portals.computeIfAbsent(edge.lower.coords(),
-                    key -> BoardTunnel.entrances(scene, scene.tile(key))).isEmpty();
+              && portals(edge.lower.coords()).isEmpty();
+    }
+
+    private List<BoardTunnel> portals(Coords road) {
+        return portals.computeIfAbsent(road, key -> BoardTunnel.entrances(scene, scene.tile(key)));
+    }
+
+    /** Where the ground portal holds the cliff flat at road height and cuts its own arch. */
+    private boolean atPortal(Coords road, float x, float y) {
+        for (var portal : portals(road)) {
+            if (!portal.bridge() && portal.relief(x, y, portal.origin().z) == 0) { return true; }
+        }
+        return false;
     }
 
     /** Canonical sample count of an edge: cliffs need finer columns than open ground. */
@@ -2534,6 +2549,9 @@ final class BoardRelief {
         for (Corner end : ends) {
             for (Site site : end.around) {
                 if (site == null || !site.road() || site.liquid() || site.family() == CONCRETE) { continue; }
+                // A portal already clears its approach. Pushing that cliff away from the road would
+                // pull the rock above the arch across the shared corner of the adjoining wall.
+                if (atPortal(site.coords(), px, py)) { continue; }
                 BoardRoad road = bed(site);
                 float bx = (px - site.x()) / scale, by = (py - site.y()) / scale;
                 if (road.distance(bx, by) < clear && mouth(site, ends)) { continue; }
@@ -2980,7 +2998,7 @@ final class BoardRelief {
                 }
                 // A tunnel portal's wings stand on the lattice line: the face it is set into stays flat to its top, and
                 // the rock above and beside it eases back to the natural face as a buttress round the portal.
-                for (BoardTunnel portal : portals.computeIfAbsent(site.coords(), key -> BoardTunnel.entrances(scene, scene.tile(key)))) {
+                for (BoardTunnel portal : portals(site.coords())) {
                     keep = Math.min(keep, portal.relief(px, py, z));
                     walled.add(portal);
                 }
@@ -3141,9 +3159,10 @@ final class BoardRelief {
      */
     private static boolean pavedFoot(Site paving, Site[] around) {
         for (Site site : around) {
-            if (site == null || site.liquid() || site.level() < paving.level()
-                  || (site.level() == paving.level() ? site.family() != CONCRETE
-                  : site.family() == CONCRETE || site.road() || room(site, paving) <= 0)) {
+            if (site == null || site.liquid() || site.level() < paving.level()) { return false; }
+            if (site.level() == paving.level()) {
+                if (site.family() != CONCRETE && (site.ramps() != 0 || site.pad() != null)) { return false; }
+            } else if (site.family() == CONCRETE || site.road() || room(site, paving) <= 0) {
                 return false;
             }
         }

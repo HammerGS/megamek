@@ -50,6 +50,22 @@ class BoardReliefTest {
     }
 
     @Test
+    void parkDistrictBankRecedesAboveTheEndOfTheSidewalk() throws Exception {
+        var scene = BoardScenes.installedScene("Map Pack City/City Districts/16x17 Park District.board");
+        var hill = new Coords(2, 2);
+        var building = new Coords(2, 3);
+        var verge = new Coords(3, 2);
+        // The bank of 0303 turns from the sidewalk of 0304 to the road verge of 0403.
+        Vector3 corner = BoardConcrete.of(scene).corner(building, 1);
+        var road = new BoardSurface(scene, scene.tile(verge));
+        assertTrue(corner.epsilonEquals(road.relief.seam(3, 3, 0), .001f), "The foot meets the fitted sidewalk");
+        var surface = new BoardSurface(scene, scene.tile(hill));
+        Vector3 rim = surface.relief.seam(4, 5, 0);
+        assertTrue(rim.epsilonEquals(surface.relief.seam(5, 5, 0), .001f), "Both banks share the rim");
+        assertTrue(rim.y > corner.y + BoardRelief.stepRoom() / 2, "The slope continues around the corner");
+    }
+
+    @Test
     void plateauMeasuresFromTheSculptedRimAtEveryDetail() {
         BoardScene scene = BoardScenes.reliefScene(4, BoardScene.Surface.DESERT);
         for (var detail : TerrainLod.values()) {

@@ -14,6 +14,7 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Configuration;
+import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -279,6 +280,35 @@ class BoardTunnelTest {
         assertEquals(1 << direction, scene.tile(at).roadExits(), "Portals never invent another road exit");
         Vector3 forward = new Vector3(0, 1, 0).rot(tunnel.transform()).nor();
         assertTrue(forward.epsilonEquals(tunnel.along(), .0001f));
+    }
+
+    @Test
+    void parkDistrictCliffStaysClosedAboveTheTunnel() throws Exception {
+        var scene = BoardScenes.installedScene("Map Pack City/City Districts/16x17 Park District.board");
+        var tunnel = BoardTunnel.entrances(scene, scene.tile(new Coords(12, 10))).getFirst();
+        var upper = scene.tile(tunnel.road().translated(tunnel.direction()));
+        var transform = tunnel.transform();
+        float scale = BoardGeometry.hexScale(), top = upper.elevation() * BoardGeometry.level();
+        for (var detail : List.of(TerrainLod.FULL, TerrainLod.DISTANT)) {
+            var walls = new BoardSurface(scene, upper, detail).walls(scene, BoardGeometry.floor(scene));
+            // The left shoulder folded across the adjacent wall, exposing three layers of rock.
+            Vector3 left = new Vector3(-18.25f, -5, 0).mul(transform);
+            left.z = top - 20 * scale;
+            Ray ray = new Ray(left, tunnel.along());
+            Vector3 point = new Vector3();
+            assertEquals(1, walls.stream().filter(face ->
+                  Intersector.intersectRayTriangle(ray, face.a(), face.b(), face.c(), point)
+                        && point.dst(left) < 32 * scale).count(), detail + " folded cliff at the left wing");
+            // The right lip projects out over the road. Rays here used to pass right through it.
+            for (float x = 9.25f; x < BoardTunnel.HALF_WIDTH; x += .5f) {
+                Vector3 start = new Vector3(x, -5, 0).mul(transform);
+                for (float below : new float[] { 2, 8, 24 }) {
+                    start.z = top - below * scale;
+                    assertTrue(hit(walls, new Ray(start, tunnel.along()), 32 * scale),
+                          detail + " missing cliff above the arch at " + start);
+                }
+            }
+        }
     }
 
     private static boolean hit(List<BoardSurface.Face> faces, Ray ray, float reach) {
