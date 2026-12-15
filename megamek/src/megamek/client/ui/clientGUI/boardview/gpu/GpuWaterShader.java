@@ -913,7 +913,7 @@ final class GpuWaterShader extends Attribute {
                 if (outlet.equals(drop)) { pull = share; }
                 total += share * outlet.a().dst(outlet.b());
             }
-            float speed = (float) Math.hypot(owner.currentX, owner.currentY);
+            float speed = speed(currents.getOrDefault(at, BoardFlow.Current.STILL));
             float volume = .18f + speed + .62f * incoming;
             // The sheet uses this rate for both the opening and the launch speed. Share the
             // discharge once across those two factors, or a many-sided spill dries up twice.
@@ -1011,7 +1011,9 @@ final class GpuWaterShader extends Attribute {
                 }
             }
             if (total <= 0) { return; }
-            float fade = BoardRelief.smooth(total / .42f);
+            // The compact mouth weights already approach zero smoothly. A second steep threshold
+            // here would squeeze a turn into two or three samples and fold the advected texture.
+            float fade = Math.min(1, total / (.25f + .75f * total));
             result[1] = BoardRelief.lerp(result[1], pullX / total, fade);
             result[2] = BoardRelief.lerp(result[2], pullY / total, fade);
         }
@@ -1182,16 +1184,29 @@ final class GpuWaterShader extends Attribute {
             maxY = highY;
             centerX = BoardGeometry.centerX(surface.tile.coords());
             centerY = BoardGeometry.centerY(surface.tile.coords());
-            // Texture displacement per second, as BoardFlow reports it, becomes world velocity in hex widths.
-            currentX = -current.u();
-            currentY = current.v() * BoardGeometry.height() / BoardGeometry.width();
+            // The routing graph can name just one of several equal drops. Feeding its full velocity into
+            // the approach makes the water turn across the river and then double back towards the other lips.
+            // Blend the actual mouth velocities upstream. draw() resolves the individual branches near the rim.
+            if (outlets.size() > 1) {
+                float x = 0, y = 0, width = 0;
+                for (var outlet : outlets) {
+                    x += outlet.nx * outlet.speed * outlet.halfWidth;
+                    y += outlet.ny * outlet.speed * outlet.halfWidth;
+                    width += outlet.halfWidth;
+                }
+                currentX = x / width;
+                currentY = y / width;
+            } else {
+                currentX = -current.u();
+                currentY = current.v() * BoardGeometry.height() / BoardGeometry.width();
+            }
             float rapids = switch (surface.tile.liquid().rapids()) {
                 case 1 -> .5f;
                 case 2 -> .9f;
                 default -> 0;
             };
             // A pool pouring over a lip churns as it accelerates, and so does any fast current.
-            float approach = Math.clamp(((float) Math.hypot(currentX, currentY) - .12f) / .5f, 0, .6f);
+            float approach = Math.clamp((speed(current) - .12f) / .5f, 0, .6f);
             agitation = Math.max(rapids, Math.max(approach, surface.waterfalls.isEmpty() ? 0 : .2f));
         }
 

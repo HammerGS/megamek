@@ -246,6 +246,33 @@ class BoardFlowTest {
     }
 
     @Test
+    void aThreeWayFallSplitsWithoutSwingingTheApproachTowardsOneLip() throws Exception {
+        var scene = BoardScenes.capturedScene("unofficial/Lanceman/16x17 Waterfall.board");
+        var at = new Coords(6, 4);
+        var surface = new BoardSurface(scene, scene.tile(at));
+        assertEquals(3, surface.waterfalls.size());
+        var field = GpuWaterShader.Field.prepare(scene, GpuWaterShader.surfaceCurrents(scene, BoardFlow.calculate(scene)),
+              Map.of(at, surface));
+        var center = BoardGeometry.center(at, 5);
+        float step = field.spacing();
+        // 0705 is fed from the north. Its left and right arms must separate gradually on the way south.
+        for (int row = 0; row <= 5; row++) {
+            var approach = sampledCurrent(field, center.cpy().add(0, row * step, 0));
+            assertTrue(-approach.y > 2 * Math.abs(approach.x), "Sideways approach at row " + row + ": " + approach);
+        }
+        for (int side : new int[] { -1, 1 }) {
+            var shoulder = center.cpy().add(side * 3 * step, 0, 0);
+            var flow = sampledCurrent(field, shoulder);
+            assertTrue(flow.x * side > 3 && flow.y < -8, "The near branch draws its own shoulder: " + flow);
+            for (int row = 1; row <= 6; row++) {
+                var upstream = sampledCurrent(field, shoulder.add(0, step, 0));
+                assertTrue(upstream.dst(flow) < 10, "Sharp turn between " + upstream + " and " + flow);
+                flow = upstream;
+            }
+        }
+    }
+
+    @Test
     void lagomortisDrawsWaterTowardsEveryNearbyDropEvenWithinOneHex() throws Exception {
         var scene = BoardScenes.capturedScene("buildingsnobasement/lagomortis.board");
         var currents = GpuWaterShader.surfaceCurrents(scene, BoardFlow.calculate(scene));

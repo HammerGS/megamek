@@ -1,6 +1,8 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 // Water advection. Each phase resets only at zero weight and material layers use the same UVs.
-const float FLOW_CYCLE = 2.4;    // seconds per two-phase advection cycle
+// Keep the two traces short through a fast turn. At equal weight each travels only a third of
+// a second. Changing the lifetime leaves displacement per second set by the actual current.
+const float FLOW_CYCLE = 1.32;
 struct LiquidFlow {
     vec2 phase;
     vec2 weight;
@@ -11,7 +13,7 @@ struct LiquidFlow {
 LiquidFlow liquidFlow(float time, float duration, float stagger) {
     vec2 cycles = vec2(time / duration + stagger) + vec2(0.0, .5);
     vec2 phase = fract(cycles);
-    float second = abs(phase.x * 2.0 - 1.0);
+    float second = smoothstep(0.0, 1.0, abs(phase.x * 2.0 - 1.0));
     return LiquidFlow(phase, vec2(1.0 - second, second), floor(cycles), duration);
 }
 
