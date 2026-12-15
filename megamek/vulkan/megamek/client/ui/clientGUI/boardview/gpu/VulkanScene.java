@@ -661,7 +661,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         point(a, na, layer, surface, family, sa);
         point(b, nb, layer, surface, family, sb);
         point(c, nc, layer, surface, family, sc);
-        if (separateTops && level(sa, na) && level(sb, nb) && level(sc, nc)) { deferTop(); }
+        if (separateTops && surface != null && level(sa, na) && level(sb, nb) && level(sc, nc)
+              && GpuTerrain.openWater(surface.tile) == null) {
+            deferTop();
+        }
     }
 
     void classic(Coords at, VulkanClassic.Region art, BoardSurface.Face triangle) {

@@ -1,5 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
-layout(location=8) in vec4 bankProfile; // rim or water distance, wall/shore tag, distance to foot, authored blend
+layout(location=8) in vec4 profileData; // rim or water distance, wall/shore tag, distance to foot, authored blend
+vec4 bankProfile;
 layout(location=10) in vec4 lowerCover;
 layout(binding=7) uniform sampler2DArray u_detail;
 

@@ -117,6 +117,8 @@ final class VulkanEditorCheck {
         var board = Board.createEmptyBoard(17, 9);
         board.setHex(new Coords(3, 3), new Hex(3, "", "desert"));
         board.setHex(new Coords(13, 5), new Hex(2, "", "desert"));
+        board.setHex(new Coords(5, 5), new Hex(0, "water:0", "desert"));
+        board.setHex(new Coords(6, 5), new Hex(0, "water:2", "desert"));
         var camera = new BoardCamera();
         camera.resize(WIDTH, HEIGHT);
         camera.center(BoardGeometry.center(new Coords(3, 3), 3));
@@ -149,6 +151,10 @@ final class VulkanEditorCheck {
                 float x = batch.vertices()[at + 3], y = batch.vertices()[at + 4], z = batch.vertices()[at + 5];
                 if (batch.vertices()[at + 6] < 0 || !(z >= .87 * Math.sqrt(x * x + y * y + z * z))) {
                     throw new AssertionError("Wall in the top projection at draw " + i);
+                }
+                // The soil shader specializes away water and wall code only for groundTag profiles.
+                if (batch.vertices()[at + 14] > -3 || batch.vertices()[at + 15] >= 0) {
+                    throw new AssertionError("Non-ground profile in dry top draw " + i);
                 }
             }
         }

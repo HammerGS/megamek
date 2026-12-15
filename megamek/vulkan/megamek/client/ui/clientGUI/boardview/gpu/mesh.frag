@@ -614,6 +614,11 @@ const bool foliageOnly = false;
 #endif
 
 void main() {
+#ifdef SOIL_PASS
+    // Top draws contain dry ground only. Fold out shore, submersion and wall shading at pipeline creation.
+    bankProfile = profileData;
+    if (topOnly) { bankProfile.y = 0.0; }
+#endif
 #ifdef IMPOSTOR_PASS
     // The selected frame can differ between neighbouring pixels. Its gradients come from the continuous quad.
     vec2 du, dv;
@@ -707,14 +712,14 @@ void main() {
     }
     vec3 anchored = uv;
 #else
-    bool projected = !foliageOnly && (mixed || surface.x < 0.0);
+    bool projected = topOnly || (!foliageOnly && (mixed || surface.x < 0.0));
 #ifdef THIN_LIGHTING
     bool tunnel = !foliageOnly && !projected && surface.y == 2.0;
 #endif
 #endif
 #ifdef VK_BOARD
     // Opaque low-altitude sky occupies the hex. Only SPACE leaves the far plane exposed.
-    if (!foliageOnly && !coat && surface.y == -10.0) {
+    if (!topOnly && !foliageOnly && !coat && surface.y == -10.0) {
         float skyPixel = max(length(du), length(dv));
         vec3 sky = backdropClouds(texCoord, skyPixel, normalize(-u_light[2].xyz));
         outColor = vec4(toDisplay(exposed(sky)), 1.0);
