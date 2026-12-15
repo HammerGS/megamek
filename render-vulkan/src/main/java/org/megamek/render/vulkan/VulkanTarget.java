@@ -112,14 +112,14 @@ public final class VulkanTarget implements AutoCloseable {
     VulkanImage ids() { return images[1]; }
 
     /** A lower resolution scene has the same render pass contract as its display, plus fragment sampling. */
-    VulkanTarget scaled(int width, int height) {
+    public VulkanTarget scaled(int width, int height) {
         requireDisplay();
         if (!hasDepth()) { throw new IllegalStateException("Scene scaling requires depth"); }
         return new VulkanTarget(gpu, width, height, hasIds() ? Mode.READBACK : Mode.DISPLAY, true);
     }
 
     /** Sample the completed scene in place, then restore the layout used by readback and the next frame. */
-    void filterLayout(MemoryStack stack, VkCommandBuffer cmd, boolean read) {
+    public void filterLayout(MemoryStack stack, VkCommandBuffer cmd, boolean read) {
         int transfer = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, shader = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         int before = VK_PIPELINE_STAGE_TRANSFER_BIT | DRAW_STAGES;
         int fragment = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;

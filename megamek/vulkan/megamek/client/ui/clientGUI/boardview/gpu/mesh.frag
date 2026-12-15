@@ -95,7 +95,8 @@ vec2 screenVisibility(float depth) {
 #ifdef SOIL_PASS
     if (dryLight) { return vec2(1.0); }
 #endif
-    if (u_aoFootprint.z + u_aoFootprint.w <= 0.0) { return vec2(1.0); }
+    // The wider reflection view has no screen-space occlusion buffer of its own.
+    if (u_aoFootprint.z + u_aoFootprint.w <= 0.0 || u_view == u_reflectionView) { return vec2(1.0); }
     float range = u_aoDepth.w > 0.0 ? u_aoDepth.w * u_aoDepth.x / (depth + u_aoDepth.w)
                                     : fma(u_aoDepth.y, depth, u_aoDepth.x - u_aoDepth.z);
     float tolerance = 16.0 * (u_aoFootprint.z + u_aoFootprint.w * range);

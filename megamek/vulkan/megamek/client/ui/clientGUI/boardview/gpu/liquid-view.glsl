@@ -4,9 +4,12 @@ layout(set=1,binding=1) uniform sampler2D u_depth;
 
 // Decode the RGBA8 snapshot before applying absorption. Bound saturated channels at the white code's
 // lower edge so the inverse shoulder cannot amplify quantization into bright streaks under the surface.
-vec3 incident(vec2 pixel) {
-    vec3 display = textureLod(u_scene, pixel / vec2(textureSize(u_scene, 0)), 0.0).rgb;
+vec3 incidentRadiance(vec3 display) {
     return inverseShoulder(toLinear(min(display, vec3(254.51 / 255.0)))) / u_illumination[1].w;
+}
+
+vec3 incident(vec2 pixel) {
+    return incidentRadiance(textureLod(u_scene, pixel / vec2(textureSize(u_scene, 0)), 0.0).rgb);
 }
 
 // Vertical depth to the opaque surface behind this pixel along the eye ray.

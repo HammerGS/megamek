@@ -446,7 +446,7 @@ void main() {
             // Fine capillaries broaden the light lobe. Let larger waves and the current steer its centre.
             vec3 mirror = normalize(mix(baseNormal, N, .32 + .42 * u_waterWind.z + .18 * running));
             vec4 hit = waterReflection(reflect(-V, mirror), rough);
-            reflection = mix(reflection, hit.rgb, hit.a * (1.0 - spill));
+            reflection += (hit.rgb - hit.a * reflection) * (1.0 - spill);
         }
         float glint = pointReflectance(N, L, V, rough, f0).r;
         if (orthographicView()) {

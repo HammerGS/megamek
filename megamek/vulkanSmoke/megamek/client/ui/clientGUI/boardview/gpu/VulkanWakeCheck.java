@@ -232,6 +232,9 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
         camera.center(BoardGeometry.center(START, 0));
         view.board().atmosphere(wind(0));
         reflection(scene, unit, START, 1, 330, "near");
+        // The token starts above the frame. Its shadow falls above the measured rows.
+        camera.center(BoardGeometry.center(START, 0).add(0, -BoardRelief.metres(52), 0));
+        reflection(scene, unit, START, 2, 270, "beyond");
         // At twelve degrees the ray to the base of a piece four levels up exceeds 110 metres.
         camera.tilt(2);
         camera.camera.zoom = 3.3f * BoardGeometry.width() / WIDTH;
@@ -251,6 +254,9 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
         present(scene.withUnits(List.of(raised)), idle);
         frame(0);
         var mirrored = capture(.5f, "reflection-" + name);
+        if (name.equals("beyond") && !clear.slice(BYTES, 2 * BYTES).equals(mirrored.slice(BYTES, 2 * BYTES))) {
+            throw new AssertionError("The elevated piece must be outside the image");
+        }
         int pixels = 0;
         for (int i = row * WIDTH * Integer.BYTES; i < BYTES; i += Integer.BYTES) {
             if (clear.getInt(BYTES + i) != mirrored.getInt(BYTES + i)

@@ -536,9 +536,14 @@ final class VulkanUnits implements AutoCloseable {
         if (wideMoved) { shadows(cmd, frame, shadow, previous, flags, trees.wide); }
         if (nearMoved) { shadows(cmd, nearLight, near, previousNear, flags, trees.near); }
         if (visible && (changed || wideMoved || nearMoved || !Arrays.equals(culledPlanes, frame.planes))) {
-            batch.cullPrefix(cmd, frame.planes, 0, drawCount(), 0);
-            System.arraycopy(frame.planes, 0, culledPlanes, 0, culledPlanes.length);
+            cull(cmd, frame);
         }
+    }
+
+    void cull(VkCommandBuffer cmd, VulkanCamera view) {
+        if (!visible) { return; }
+        batch.cullPrefix(cmd, view.planes, 0, drawCount(), 0);
+        System.arraycopy(view.planes, 0, culledPlanes, 0, culledPlanes.length);
     }
 
     /** Restore the previous footprint once, then redraw every moving caster that can overlap it. */
@@ -847,6 +852,8 @@ final class VulkanUnits implements AutoCloseable {
     }
 
     int poseRevision() { return poseRevision; }
+
+    BoundingBox visibleCasters() { return visible && casters.isValid() ? casters : null; }
 
     BoardScene.Unit pick(Ray ray) {
         // A concealment may arrive between input polling and recording the new poses.

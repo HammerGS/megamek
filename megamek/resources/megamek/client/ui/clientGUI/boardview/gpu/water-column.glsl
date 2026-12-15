@@ -6,10 +6,14 @@ const mat2 CROSSING = mat2(0.52, 0.85, -0.85, 0.52);
 #ifdef VK_BOARD
 // Project a world-space separation into the reversed depth difference from this
 // fragment to depth z. Includes the change in clip.w under perspective.
+vec3 waterDepthGradient(mat4 view, float z) {
+    vec3 depth = vec3(view[0].z, view[1].z, view[2].z);
+    vec3 w = vec3(view[0].w, view[1].w, view[2].w);
+    return depth - z * w;
+}
+
 vec3 waterDepthGradient(float z) {
-    vec3 depth = vec3(u_view[0].z, u_view[1].z, u_view[2].z);
-    vec3 w = vec3(u_view[0].w, u_view[1].w, u_view[2].w);
-    return gl_FragCoord.w * (depth - z * w);
+    return gl_FragCoord.w * waterDepthGradient(u_view, z);
 }
 #endif
 

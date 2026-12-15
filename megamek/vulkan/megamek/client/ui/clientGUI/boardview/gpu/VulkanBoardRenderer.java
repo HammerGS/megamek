@@ -99,6 +99,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private boolean eid;
     private final int meshDraws, firstMagma, firstIce, opaqueDraws, waterDraws, paintDraws, totalDraws;
     private final BoundingBox waterBox;
+    private final VulkanWaterReflection mirror;
     private final Rectangle snapshot = new Rectangle();
     private final float[] canopy = new float[InstancePass.WIND_FLOATS];
     private double seconds, gust, magmaTime;
@@ -249,6 +250,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         groups = revision.groups();
         masks = new float[groups.length * 4];
         var box = revision.box();
+        mirror = waterDraws > 0 ? new VulkanWaterReflection(revision) : null;
         lightCenter = box.getCenter(new Vector3());
         lightSpan = box.getDimensions(new Vector3()).len() + 2 * BoardGeometry.width();
         atmosphere(revision.atmosphere());
@@ -382,6 +384,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     @Override
     public void close() {
+        if (mirror != null) { mirror.close(); }
         if (section != null) { section.close(); }
         if (impostorDepth != null) { impostorDepth.close(); }
         if (cameraDepth != null) { cameraDepth.close(); }
@@ -710,6 +713,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             firstTranslucent += paintDraws;
         }
         if (!snapshot.isEmpty()) {
+            if (reflection > 0 && mirror != null
+                  && mirror.update(cmd, target, board, camera, atmosphere, units, materials)) {
+                calls += drawReflection(cmd);
+            }
             long set = target.beginOverlay(cmd, snapshot.x, snapshot.y, snapshot.width, snapshot.height);
             if (waterDraws > 0) {
                 camera.camera[19] = liquidSeconds;
@@ -794,9 +801,41 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         trees.update(cmd, batch, now, !eid);
     }
 
+    private int drawReflection(VkCommandBuffer cmd) {
+        var target = mirror.target;
+        var view = mirror.view;
+
+        // Only the opaque prefix is finished. Keep the water and translucent counts of the display view.
+        VulkanInstancePass.beforeRewrite(cmd);
+        int mask = VulkanLod.display(VulkanLod.FAR) | VulkanLod.STONES;
+        batch.cullPrefix(cmd, view.planes, mirror.minimumRadius(), firstMagma, mask);
+        boolean actors = tokens != null && mirror.drawsUnits();
+        if (actors) { units.cull(cmd, view); }
+        VulkanInstancePass.beforeDraw(cmd);
+        target.begin(cmd);
+        int calls = opaqueMeshes(cmd, target, view, 0, impostors != null);
+        if (actors) {
+            tokens.bind(cmd, target.width(), target.height(), view.camera);
+            calls += units.draw(cmd, tokens);
+        }
+        mirror.finish(cmd);
+        if (actors) {
+            // Unit outlines still use the main view later in the frame.
+            VulkanInstancePass.beforeRewrite(cmd);
+            units.cull(cmd, camera);
+            VulkanInstancePass.beforeDraw(cmd);
+        }
+        return calls;
+    }
+
     private int drawRange(VkCommandBuffer cmd, VulkanTarget target, VulkanMeshPass pass, int first, int end) {
+        return drawRange(cmd, target, pass, first, end, camera);
+    }
+
+    private int drawRange(VkCommandBuffer cmd, VulkanTarget target, VulkanMeshPass pass, int first, int end,
+          VulkanCamera view) {
         if (first == end) { return 0; }
-        pass.bind(cmd, target.width(), target.height(), camera.camera);
+        pass.bind(cmd, target.width(), target.height(), view.camera);
         return batch.draw(cmd, pass, first, end - first);
     }
 
@@ -866,6 +905,20 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         return (float) (magmaTime + (liquidSeconds - (float) seconds) * magmaRate);
     }
 
+    private int opaqueMeshes(VkCommandBuffer cmd, VulkanTarget target, VulkanCamera view, int first, boolean billboards) {
+        int calls = 0;
+        if (roads != null) {
+            calls += drawRange(cmd, target, mesh, first, firstRoad, view);
+            first = afterRoad;
+        }
+        calls += drawRange(cmd, target, mesh, first, trees.firstDraw(), view);
+        // The opaque receiver can be a tunnel floor or a bridge deck. Blend only once it is in the framebuffer.
+        if (roads != null) { calls += drawRange(cmd, target, roads, firstRoad, afterRoad, view); }
+        if (foliage != null) { calls += drawRange(cmd, target, foliage, trees.firstDraw(), meshDraws, view); }
+        if (billboards) { calls += drawRange(cmd, target, impostors, meshDraws, firstMagma, view); }
+        return calls;
+    }
+
     private int shaded(VkCommandBuffer cmd, VulkanTarget target, float liquidSeconds, VulkanTimings timings) {
         int calls = ambient(cmd, target);
         if (timings != null) { timings.mark(cmd); }
@@ -878,15 +931,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             first = firstRoad;
         }
         if (timings != null) { timings.mark(cmd); }
-        if (roads != null) {
-            calls += drawRange(cmd, target, mesh, first, firstRoad);
-            first = afterRoad;
-        }
-        calls += drawRange(cmd, target, mesh, first, trees.firstDraw());
-        // The opaque receiver can be a tunnel floor or a bridge deck. Blend only once it is in the framebuffer.
-        if (roads != null) { calls += drawRange(cmd, target, roads, firstRoad, afterRoad); }
-        if (foliage != null) { calls += drawRange(cmd, target, foliage, trees.firstDraw(), meshDraws); }
-        if (drawsImpostors()) { calls += drawRange(cmd, target, impostors, meshDraws, firstMagma); }
+        calls += opaqueMeshes(cmd, target, camera, first, drawsImpostors());
         if (magma != null) {
             float clock = camera.camera[19];
             camera.camera[19] = magmaSeconds(liquidSeconds);

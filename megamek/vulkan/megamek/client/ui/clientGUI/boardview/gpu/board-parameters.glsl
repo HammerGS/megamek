@@ -46,6 +46,8 @@ layout(std140, binding=5) uniform Board {
     float u_daylight;
     vec4 u_aoDepth; // Far, near - far, pivot and reversed perspective scale.
     vec4 u_aoFootprint; // ZW give the constant and distance-scaled world footprint per pixel.
+    float u_reflectionTop; // Highest opaque surface that can intersect a rising reflection ray.
+    mat4 u_reflectionView; // Extended opaque projection for off-screen water reflections.
 #if defined(COVER_PASS) || defined(SOIL_PASS)
     vec4 u_coverLight[3];
     vec4 u_coverParams;

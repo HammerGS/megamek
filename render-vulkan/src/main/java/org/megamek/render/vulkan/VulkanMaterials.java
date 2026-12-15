@@ -45,7 +45,8 @@ public final class VulkanMaterials implements AutoCloseable {
     private static final int SURFACE_OFFSET = SPRAY_OFFSET + SPRAY_FLOATS;
     private static final int WAVE_OFFSET = SURFACE_OFFSET + 8;
     private static final int OCCLUSION_OFFSET = WAVE_OFFSET + 4;
-    private static final int COVER_OFFSET = OCCLUSION_OFFSET + 8;
+    private static final int REFLECTION_OFFSET = OCCLUSION_OFFSET + 8;
+    private static final int COVER_OFFSET = REFLECTION_OFFSET + 20;
     private static final float[] UNOBSTRUCTED = new float[8];
     private final VulkanDevice gpu;
     private final VulkanShadow shadow;
@@ -524,6 +525,16 @@ public final class VulkanMaterials implements AutoCloseable {
         current.board.mapped().asFloatBuffer().position(WAVE_OFFSET).put(wavePixels).put(shoreTime);
     }
 
+    /** Share the mesh albedo and finish slots with water. Each command slot keeps its own descriptors. */
+    public void waterReflection(VulkanTarget scene, float[] projection, float top) {
+        if (scene != current.reflection) {
+            current.reflection = scene;
+            current.write(current.water, null);
+        }
+        current.board.mapped().asFloatBuffer().position(REFLECTION_OFFSET)
+              .put(top).position(REFLECTION_OFFSET + 4).put(scene == null ? CLEAR_SKY : projection, 0, 16);
+    }
+
     /** The sea follows an eased bearing. Only its short-wave slopes respond immediately to gusts. */
     public void waterWind(float x, float y, float strength, float storm, float gustX, float gustY) {
         current.board.mapped().asFloatBuffer().position(WIND_OFFSET)
@@ -558,6 +569,7 @@ public final class VulkanMaterials implements AutoCloseable {
         private VulkanCloudField clouds;
         private long pool, set, ground, units, water, filter, receiver;
         private VulkanImage visibility;
+        private VulkanTarget reflection;
         private VulkanBuffer contacts;
         private VulkanDynamicImage wake;
         private VulkanCrossSection cuts;
@@ -643,7 +655,20 @@ public final class VulkanMaterials implements AutoCloseable {
                         write.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(buffer.handle()).range(buffer.size()));
                     } else if (i == MESH_FILTER || i == GROUND_FILTER || i == CUTOUT_FILTER) {
                         long filter = i == GROUND_FILTER ? groundSampler : i == CUTOUT_FILTER ? overlaySampler : sampler;
+                        if (destination == water && i != CUTOUT_FILTER) {
+                            // The unbound view uses a depth image for both slots, which requires nearest filtering.
+                            filter = i == GROUND_FILTER && reflection != null ? overlaySampler : shadowSampler;
+                        }
                         write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(filter));
+                    } else if (destination == water && i < HISTORY) {
+                        if (reflection == null) {
+                            write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(shadow.view())
+                                  .imageLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL));
+                        } else {
+                            var source = i == 0 ? reflection.color() : reflection.depth();
+                            write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(source.view())
+                                  .imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
+                        }
                     } else if (i == HISTORY && transport != null && destination == (ocean == null ? set : water)) {
                         write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(transport.view())
                               .imageLayout(VK_IMAGE_LAYOUT_GENERAL));
@@ -730,7 +755,7 @@ public final class VulkanMaterials implements AutoCloseable {
         target.put(1).put(1).put(relief.length / 4).put(1).put(0).put(transmission == null ? 0 : 1);
         target.put(0).put(-1); // Reflection reach and transport blend when the board has no running liquid.
         target.put(0).put(0); // No displacement or shoreline motion on dry boards.
-        target.position(OCCLUSION_OFFSET).put(UNOBSTRUCTED);
+        target.position(OCCLUSION_OFFSET).put(UNOBSTRUCTED).put(0).position(REFLECTION_OFFSET + 4).put(CLEAR_SKY);
         if (cover != null) { target.put(cover.parameters); }
         if (target.hasRemaining()) { throw new IllegalArgumentException("Incomplete material parameters"); }
     }
