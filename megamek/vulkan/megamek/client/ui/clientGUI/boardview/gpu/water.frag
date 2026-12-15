@@ -442,7 +442,7 @@ void main() {
             reflection += coverage * (.5 + .5 * reflected.z) * (cloud - .9 * sky);
         }
         reflection = shelteredSky(world, reflected, ground, reflection);
-        if (pool && u_reflectionPixels > 0.0 && foam < .96 && spill < .95) {
+        if (pool && u_reflectionRange > 0.0 && foam < .96 && spill < .95) {
             // Fine capillaries broaden the light lobe. Let larger waves and the current steer its centre.
             vec3 mirror = normalize(mix(baseNormal, N, .32 + .42 * u_waterWind.z + .18 * running));
             vec4 hit = waterReflection(reflect(-V, mirror), rough);

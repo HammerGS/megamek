@@ -642,10 +642,13 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         damage.bind(cmd, materials, combat);
         snapshot.setBounds(0, 0, 0, 0);
         // The tactical visibility mask is applied after water. Never mirror an unmasked neighbour through it.
-        int reflection = fieldOfView == null && !tacticalShadow ? Math.min(960, target.height() * 3 / 4) : 0;
+        float reflection = fieldOfView == null && !tacticalShadow ? BoardRelief.metres(250) : 0;
         if (!eid && (waterDraws > 0 || firstIce < opaqueDraws)) {
+            // A parallel ray cannot project farther than its world length. Flight can cross the whole view.
+            int radius = board.camera.perspective && reflection > 0 ? Math.max(target.width(), target.height())
+                  : (int) Math.ceil(reflection * hexPixels / BoardGeometry.width());
             camera.project(board.camera, waterBox, target.width(), target.height(),
-                  waterDraws > 0 ? Math.max(VulkanWater.REFRACTION_PIXELS, reflection) : 1, snapshot);
+                  waterDraws > 0 ? Math.max(VulkanWater.REFRACTION_PIXELS, radius) : 1, snapshot);
         }
         var clouds = eid || tacticalShadow ? null : weather.prepareClouds(cmd, waterDraws > 0 && !snapshot.isEmpty());
         float[] projection = weather.clouds.projection.val;

@@ -516,11 +516,11 @@ public final class VulkanMaterials implements AutoCloseable {
         target.put(vegetationPhase).put(0).put(light, 0, LIGHT_FLOATS);
     }
 
-    /** Mist path, gravity-adjusted liquid clock and the available margin in the opaque snapshot. */
-    public void water(float[] offsets, float fallTime, int reflectionPixels, float wavePixels, float shoreTime) {
+    /** Mist path, gravity-adjusted liquid clock and the world-space reach of water reflections. */
+    public void water(float[] offsets, float fallTime, float reflectionRange, float wavePixels, float shoreTime) {
         current.board.mapped().asFloatBuffer().position(SPRAY_OFFSET).put(offsets, 0, SPRAY_FLOATS);
         current.board.mapped().putFloat((SURFACE_OFFSET + 4) * Float.BYTES, fallTime);
-        current.board.mapped().putFloat((SURFACE_OFFSET + 6) * Float.BYTES, reflectionPixels);
+        current.board.mapped().putFloat((SURFACE_OFFSET + 6) * Float.BYTES, reflectionRange);
         current.board.mapped().asFloatBuffer().position(WAVE_OFFSET).put(wavePixels).put(shoreTime);
     }
 

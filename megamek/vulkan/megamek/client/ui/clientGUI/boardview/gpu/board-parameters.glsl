@@ -38,7 +38,7 @@ layout(std140, binding=5) uniform Board {
     float boardFilters; // Bit 0 filters specular highlights. Bit 1 softens shadows with caster distance.
     float u_fallTime; // Accumulated seconds at standard gravity for currents, falls, spray and foam.
     float u_transmission; // Direct light through static coloured volumes.
-    float u_reflectionPixels; // Maximum water ray displacement within the opaque snapshot, zero under tactical masks.
+    float u_reflectionRange; // World units, zero under tactical masks.
     float u_transportMix; // Interpolation between the two fixed-time slices. Negative for still basins.
     float u_wavePixels; // Projected hex width at unit clip W, zero for tactical and weightless views.
     float u_shoreTime; // Gravity-adjusted terrain clock. Diagnostic captures can freeze it independently.
