@@ -3959,11 +3959,25 @@ final class BoardSurface {
         return sampleHeight(geometry, x, y, fallback, false);
     }
 
+    private static final EnumSet<Finish> SOLID = EnumSet.complementOf(EnumSet.of(Finish.DRESSING));
+    private static final EnumSet<Finish> GROUND = EnumSet.complementOf(EnumSet.of(Finish.DRESSING, Finish.ICE));
+    private static final EnumSet<Finish> LAND_TOP = EnumSet.of(Finish.TOP);
+    private static final EnumSet<Finish> WET_TOP = EnumSet.of(Finish.TOP, Finish.BED);
+
+    // Scatter queries this once per rock. Filter in place instead of copying the mesh for each sample.
+    static float topHeight(List<Face> geometry, float x, float y, float fallback, boolean liquid) {
+        return sampleHeight(geometry, x, y, fallback, liquid ? WET_TOP : LAND_TOP);
+    }
+
     /** Solid contact may include ice; placement's existing ground-only queries retain their original behavior. */
     static float sampleHeight(List<Face> geometry, float x, float y, float fallback, boolean includeIce) {
+        return sampleHeight(geometry, x, y, fallback, includeIce ? SOLID : GROUND);
+    }
+
+    private static float sampleHeight(List<Face> geometry, float x, float y, float fallback, EnumSet<Finish> support) {
         float height = Float.NEGATIVE_INFINITY;
         for (Face face : geometry) {
-            if ((includeIce || face.finish() != Finish.ICE) && face.finish() != Finish.DRESSING) {
+            if (support.contains(face.finish())) {
                 float exact = face.height(x, y, 0);
                 if (Float.isFinite(exact)) { height = Math.max(height, exact); }
             }
@@ -3974,7 +3988,7 @@ final class BoardSurface {
         if (Float.isFinite(height)) { return height; }
         float tolerance = .001f * BoardGeometry.hexScale();
         for (Face face : geometry) {
-            if ((includeIce || face.finish() != Finish.ICE) && face.finish() != Finish.DRESSING) {
+            if (support.contains(face.finish())) {
                 height = Math.max(height, face.height(x, y, tolerance));
             }
         }

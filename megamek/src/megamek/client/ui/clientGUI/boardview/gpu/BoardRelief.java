@@ -4933,9 +4933,7 @@ final class BoardRelief {
 
     /** Dressing rests on the emitted ground or shallow bed, clear of already placed rocks and shrubs. */
     private float topHeight(List<BoardSurface.Face> destination, float x, float y) {
-        return BoardSurface.sampleHeight(destination.stream()
-              .filter(face -> face.finish() == BoardSurface.Finish.TOP
-                    || self.liquid() && face.finish() == BoardSurface.Finish.BED).toList(), x, y, groundHeight(x, y));
+        return BoardSurface.topHeight(destination, x, y, groundHeight(x, y), self.liquid());
     }
 
     /** One flat face of a tree pit, its earth or its kerb, counter-clockwise from above or outside, own vertices. */
