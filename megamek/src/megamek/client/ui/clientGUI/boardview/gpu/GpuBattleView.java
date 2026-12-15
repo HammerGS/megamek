@@ -2941,13 +2941,21 @@ class GpuBattleView extends ApplicationAdapter {
         }
         cameraReviewing = playback.reviewing();
         boolean firing = playback.attack() != null && playback.attack().shot();
-        if (!instant && !firing && playback.movement() == null) { boardCamera.clearPlaybackFrame(); }
+        var boarding = playback.attachment();
+        // Getting on or off a carrier plays where its move was just framed: that framing finishes undisturbed.
+        if (!instant && !firing && playback.movement() == null && boarding == null) { boardCamera.clearPlaybackFrame(); }
         // Keep the last idle selection until the entire playback, including its completion hold, ends; a reviewed
         // attack is framed as a live one.
         if (playback.busy() || playback.reviewing()) {
             // A structure coming down, an elevator moving, a strike, a bombardment or an explosion leaves the camera
             // where the player has it: no framing, and nothing to fly back to.
             if (playback.transition() != null || playback.detonation() != null) {
+                cameraFollowingPlayback = false;
+                return;
+            }
+            if (boarding != null && (boardCamera.isFraming() || boardCamera.shows(BoardGeometry.center(
+                  boarding.event.before().location().coords(), boarding.event.before().location().elevation()),
+                  playbackCameraWidth()))) {
                 cameraFollowingPlayback = false;
                 return;
             }
