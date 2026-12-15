@@ -656,6 +656,30 @@ class BoardConcreteShoreTest {
         }
     }
 
+    /**
+     * AeroBase 1's runway sides run straight on to the board's edge: the last corner of each leaves its hex corner for
+     * the fitted side and stays on the board's outline, instead of the side turning back to that hex corner.
+     */
+    @Test
+    void fittedSidesRunStraightOnToTheBoardsEdge() {
+        BoardConcrete shape = BoardConcrete.of(BoardScenes.pavedMapScene(1));
+        // The end on the board's edge, two corners of the side it ends, and the far end of the outline edge it slides on.
+        int[][][] ends = {
+              { { 4, 0, 3 }, { 4, 0, 4 }, { 4, 1, 3 }, { 3, 0, 2 } },
+              { { 5, 0, 1 }, { 5, 0, 0 }, { 5, 0, 5 }, { 5, 0, 2 } },
+              { { 1, 16, 3 }, { 1, 16, 2 }, { 2, 16, 3 }, { 1, 16, 4 } },
+              { { 5, 16, 0 }, { 5, 16, 1 }, { 5, 13, 1 }, { 6, 16, 5 } } };
+        for (int[][] end : ends) {
+            Coords at = new Coords(end[0][0], end[0][1]);
+            Vector3 corner = BoardGeometry.corner(at, 0, end[0][2]), fitted = shape.corner(at, end[0][2]);
+            Vector3 far = BoardGeometry.corner(new Coords(end[3][0], end[3][1]), 0, end[3][2]);
+            assertTrue(fitted.dst(corner) > 1, "The side's end leaves its hex corner: " + at);
+            assertEquals(0, distance(shape.corner(new Coords(end[1][0], end[1][1]), end[1][2]),
+                  shape.corner(new Coords(end[2][0], end[2][1]), end[2][2]), fitted), .01f, "Straight to the edge: " + at);
+            assertEquals(0, distance(corner, far, fitted), .01f, "On the board's outline: " + at);
+        }
+    }
+
     @Test
     void fittedAeroBasesKeepTerrainCentresAndUnfoldedMeshes() {
         for (int number : new int[] { 1, 2 }) {

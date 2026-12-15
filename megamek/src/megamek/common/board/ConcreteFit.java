@@ -670,17 +670,58 @@ public final class ConcreteFit {
         }
         Set<Coords> fitted = new HashSet<>();
         corners.forEach((key, corner) -> {
-            float dx = corner.point.x - corner.original.x, dy = corner.point.y - corner.original.y;
-            // A corner on the board's edge keeps its place, or one of its hexes' edges would leave the board's hex
-            // outline: the side fitted through it there turns back to it after the last corner before the edge.
+            Point point = corner.border ? onBoardEdge(corner) : corner.point;
+            float dx = point.x - corner.original.x, dy = point.y - corner.original.y;
             // A held corner goes back on its hex; the run it lies on stays as fitted.
-            if (Math.hypot(dx, dy) > .001f && !corner.border && !held.contains(key(corner.original))) {
+            if (Math.hypot(dx, dy) > .001f && !held.contains(key(corner.original))) {
                 shifts[slot(key)] = new Shift(dx, dy);
                 corner.tiles.forEach(tile -> fitted.add(tile.coords()));
             }
         });
         // Surface blending asks for this polygon repeatedly per vertex: derive it once from the same corner shifts.
         footprints(fitted);
+    }
+
+    /**
+     * Where the side fitted through a run's end on the board's edge meets that edge. Only two of the corner's three hexes
+     * lie on the board, so the board's outline turns inward there: each one's edge on the outline, carried on past the
+     * corner, runs into the other hex. The end slides along one of those onto the fitted side, so the side runs straight
+     * on to the edge, the hex it moves into loses the sliver beyond, and no hex reaches past the board's outline. The
+     * corner keeps its place where the side meets neither within {@link #maxMove}, where its last edge would not clear
+     * the hexes' centres, and where the side is not between dry ground at one level (water, a step, a level wall or a
+     * separated side), whose board cut stands on the hex corner.
+     */
+    private Point onBoardEdge(Corner corner) {
+        Corner inland = corner.next != null ? corner.next : corner.previous;
+        if (plateau != null || hands != null || inland == null || corner.point.dst(corner.original) < .001f * scale
+              || corner.tiles.stream().anyMatch(Cell::liquid)
+              || corner.tiles.stream().mapToInt(Cell::level).distinct().count() > 1) {
+            return corner.original;
+        }
+        Point along = corner.point.sub(inland.point);
+        if (along.len2() < 1e-6f * scale * scale) { return corner.original; }
+        along = along.nor();
+        Line side = new Line(-along.y, along.x, -along.y * inland.point.x + along.x * inland.point.y);
+        Point best = corner.original;
+        float nearest = maxMove;
+        for (Cell tile : corner.tiles) {
+            int k = cornerOf(tile, corner);
+            for (int e : new int[] { k, (k + 5) % 6 }) {
+                if (cell(tile.coords().translated(HexTile.edgeDirection(e))) != null) { continue; }
+                Point far = original(tile.coords(), e == k ? (k + 1) % 6 : (k + 5) % 6);
+                Point out = corner.original.sub(far).nor();
+                Point joint = new Line(-out.y, out.x, -out.y * far.x + out.x * far.y).intersection(side);
+                if (joint == null) { continue; }
+                float distance = joint.sub(corner.original).dot(out);
+                if (distance > .001f * scale && distance < nearest) {
+                    best = joint;
+                    nearest = distance;
+                }
+            }
+        }
+        if (best == corner.original) { return best; }
+        boolean clear = corner.next == inland ? clearEdge(corner, best, inland.point) : clearEdge(inland, inland.point, best);
+        return clear ? best : corner.original;
     }
 
     private void footprints(Set<Coords> fitted) {
@@ -1027,7 +1068,7 @@ public final class ConcreteFit {
         Point[] points = new Point[last - first + 1];
         points[0] = chain.get(first).point;
         points[points.length - 1] = chain.get(last).point;
-        // A run ends where the map ends: fit it on to the map's edge, whose corner itself keeps its place (#fit).
+        // A run ends where the map ends: fit it on to the map's edge, whose corner then slides along it (#onBoardEdge).
         if (!runs.isEmpty()) {
             if (chain.get(first).border && !chain.get(first).pinned) {
                 points[0] = runs.getFirst().line.project(chain.get(first).point);
