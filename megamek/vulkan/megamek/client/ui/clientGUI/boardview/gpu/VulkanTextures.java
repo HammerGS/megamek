@@ -26,7 +26,7 @@ import org.megamek.render.vulkan.VulkanMaterials;
  * Shared CPU input for the reference and Vulkan draws. Each mip contains every layer in the same order and
  * rows retain the authored UV orientation. Finish packs occlusion, roughness and tangent XY in RGBA8.
  * The sparse R8 array holds metal or, on dielectric leaf cards, transmission. Constant black and
- * white channels need no extra read. Cached RGBA mips retain all channels until the final pack.
+ * white channels need no extra read. Cached levels already use the final upload layout.
  * Impostors store colour and linear normal/depth in a separate pair of native-resolution arrays.
  */
 final class VulkanTextures {
@@ -201,39 +201,44 @@ final class VulkanTextures {
         var next = new AtomicInteger();
         progress.begin("textures", unique.size());
         IntStream.range(0, workers).parallel().forEach(worker -> {
-            // At most three RGBA mip chains plus the KTX header, sizes and source fingerprints.
-            var input = new GpuTextureCompression.ReadBuffer(offset(LEVELS, 3, 4) + 64 * 1024);
+            // Two packed RGBA chains, an optional R8 chain, and space for the KTX header and source fingerprints.
+            var input = new GpuTextureCompression.ReadBuffer(offset(LEVELS, 1, 9) + 64 * 1024);
             ByteBuffer scratch = null;
             // Stop between layers. Allow every writer to return before the coordinator drops the planes.
             for (int i; !cancelled.getAsBoolean() && (i = next.getAndIncrement()) < unique.size(); progress.advance()) {
                 var m = unique.get(i);
                 var target = i < layers() ? standard : trees;
                 int slot = i < layers() ? i : i - layers();
+                boolean channel = target == standard && channels.get(slot);
                 var key = cacheKey(m, target);
-                boolean tangent = target == standard && m.normal() != null;
                 var kept = key == null ? null : GpuTextureCompression.readArray(key, GpuTextureCompression.RGBA8,
-                      target.width, target.height, target.levels, tangent ? 3 : 2, input);
-                ByteBuffer[] directions;
-                if (kept != null) {
+                      target.width, target.height, target.levels, 2, input);
+                if (kept != null && (target == trees || validChannel(input.channel()))) {
                     hits.incrementAndGet();
                     for (int level = 0; level < target.levels; level++) {
                         target.layer(target.color, level, slot).put(kept[0].data()[level]);
                         target.layer(target.finish, level, slot).put(kept[1].data()[level]);
                     }
-                    directions = tangent ? kept[2].data() : null;
+                    if (channel) {
+                        metals[slot] = new byte[input.channel().remaining()];
+                        input.channel().get(metals[slot]);
+                    }
                 } else {
                     if (scratch == null && target == standard) { scratch = ByteBuffer.allocateDirect(SIZE * SIZE * 4); }
-                    directions = prepare(key, target, slot, m, scratch, artwork.get(m));
-                }
-                // Repack only after writing the original KTX, and before the worker reuses its read buffer.
-                if (target == standard) {
-                    metals[slot] = packFinish(slot, directions, channels.get(slot), m.canopy());
+                    var data = prepare(key, target, slot, m, scratch, artwork.get(m));
+                    if (channel) { metals[slot] = data; }
                 }
             }
         });
         int count = 0;
         for (int slot = 0; slot < layers(); slot++) {
-            if (metals[slot] != null) { coordinates[slot] = coordinate(slot, 2 + count++); }
+            if (metals[slot] == null) { continue; }
+            if (metals[slot].length == 1) {
+                coordinates[slot] = coordinate(slot, metals[slot][0] == 0 ? 0 : 1);
+                metals[slot] = null;
+            } else {
+                coordinates[slot] = coordinate(slot, 2 + count++);
+            }
         }
         metalLayers = count;
         metal = count == 0 ? null : ByteBuffer.allocateDirect(offset(LEVELS, count, 1));
@@ -262,6 +267,12 @@ final class VulkanTextures {
         return values == null ? new float[0] : values;
     }
 
+    private static boolean validChannel(ByteBuffer values) {
+        if (values == null) { return false; }
+        return values.remaining() == offset(LEVELS, 1, 1)
+              || values.remaining() == 1 && (values.get(0) == 0 || values.get(0) == -1);
+    }
+
     private String cacheKey(VulkanModel.Material m, Planes target) {
         String format = target == trees ? "Vulkan atlas " + target.width + "x" + target.height
               : "Vulkan material " + SIZE;
@@ -282,8 +293,8 @@ final class VulkanTextures {
               megamek.common.board.BoardFlag.class);
     }
 
-    /** Keep all maps in one source-checked KTX. Normal mip levels are already RGBA before packing XY for Vulkan. */
-    private ByteBuffer[] prepare(String key, Planes target, int slot, VulkanModel.Material m, ByteBuffer scratch,
+    /** Filter full normals before packing XY. Only the final packed chains go into the KTX. */
+    private byte[] prepare(String key, Planes target, int slot, VulkanModel.Material m, ByteBuffer scratch,
           VulkanFlags.Artwork artwork) {
         var files = new LinkedHashSet<GpuTextureCompression.Source>();
         var directions = GpuTextureCompression.recording(files, () -> {
@@ -295,19 +306,17 @@ final class VulkanTextures {
             else { cutout(target, slot, BoardFlagCloth.paint(artwork.flag(), artwork.colours())); }
             return finish(slot, m, scratch);
         });
-        if (key == null) { return directions; }
-        var maps = new GpuTextureCompression.Levels[directions == null ? 2 : 3];
+        byte[] data = target == trees ? null : packFinish(slot, directions, m.canopy());
+        if (key == null) { return data; }
+        var maps = new GpuTextureCompression.Levels[2];
         for (int i = 0; i < maps.length; i++) {
-            ByteBuffer[] levels = directions;
-            if (i < 2) {
-                var plane = i == 0 ? target.color : target.finish;
-                levels = new ByteBuffer[target.levels];
-                for (int j = 0; j < levels.length; j++) { levels[j] = target.layer(plane, j, slot); }
-            }
+            var plane = i == 0 ? target.color : target.finish;
+            var levels = new ByteBuffer[target.levels];
+            for (int j = 0; j < levels.length; j++) { levels[j] = target.layer(plane, j, slot); }
             maps[i] = new GpuTextureCompression.Levels(GpuTextureCompression.RGBA8, target.width, target.height, levels);
         }
-        GpuTextureCompression.writeArray(key, maps, files);
-        return directions;
+        GpuTextureCompression.writeArray(key, maps, files, data);
+        return data;
     }
 
     private static Pixmap decode(RigidGlb.Image image) {
@@ -430,16 +439,16 @@ final class VulkanTextures {
     }
 
     /** Preserve every authored texel, including the last mip. All-zero and all-white chains need no R8 layer. */
-    private byte[] packFinish(int slot, ByteBuffer[] directions, boolean enabled, boolean canopy) {
+    private byte[] packFinish(int slot, ByteBuffer[] directions, boolean canopy) {
         int component = canopy ? 3 : 2;
-        byte first = enabled ? standard.layer(standard.finish, 0, slot).get(component) : 0;
+        byte first = standard.layer(standard.finish, 0, slot).get(component);
         byte[] channel = null;
         int pixels = 0;
         for (int level = 0; level < LEVELS; level++) {
             var packed = standard.layer(standard.finish, level, slot);
             var normal = directions == null ? null : directions[level];
             for (int at = 0; at < packed.capacity(); at += 4, pixels++) {
-                byte value = enabled ? packed.get(at + component) : 0;
+                byte value = packed.get(at + component);
                 if (channel == null && (value != first || first != 0 && first != -1)) {
                     channel = new byte[offset(LEVELS, 1, 1)];
                     if (first != 0) { Arrays.fill(channel, 0, pixels, first); }
@@ -449,7 +458,6 @@ final class VulkanTextures {
                 packed.put(at + 3, normal == null ? (byte) 128 : normal.get(at + 1));
             }
         }
-        if (channel == null) { coordinates[slot] = coordinate(slot, first == 0 ? 0 : 1); }
-        return channel;
+        return channel == null ? new byte[] { first } : channel;
     }
 }

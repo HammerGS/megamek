@@ -185,6 +185,36 @@ class GpuTextureCompressionTest {
     }
 
     @Test
+    void packedChannelSharesArraySourcesAndReaderLifetime() throws IOException {
+        var source = Files.writeString(cache.resolve("finish.bin"), "a");
+        var sources = new HashSet<GpuTextureCompression.Source>();
+        var layer = GpuTextureCompression.recording(sources, () -> {
+            GpuTextureCompression.used(source.toFile(), new byte[] { 'a' });
+            return new GpuTextureCompression.Levels(GpuTextureCompression.RGBA8, 2, 1, new ByteBuffer[] {
+                  ByteBuffer.wrap(new byte[] { 1, 2, 3, 4, 5, 6, 7, 8 }),
+                  ByteBuffer.wrap(new byte[] { 9, 10, 11, 12 }) });
+        });
+        String key = GpuTextureCompression.cookKey(List.of("packed finish"));
+        var scratch = new GpuTextureCompression.ReadBuffer(4096);
+        var layers = new GpuTextureCompression.Levels[] { layer, layer };
+        for (var channel : List.of(new byte[] { -1 }, new byte[] { 0 }, new byte[] { 0, -1, 72 })) {
+            GpuTextureCompression.writeArray(key, layers, sources, channel);
+            var kept = GpuTextureCompression.readArray(key, layer.format(), 2, 1, 2, 2, scratch);
+            assertEquals(ByteBuffer.wrap(channel), scratch.channel());
+            assertEquals(List.of(layer.data()), List.of(kept[1].data()));
+        }
+        Files.writeString(source, "b");
+        assertNull(GpuTextureCompression.readArray(key, layer.format(), 2, 1, 2, 2, scratch));
+        assertNull(scratch.channel());
+        GpuTextureCompression.writeArray(key, layers, Set.of(), new byte[] { 0, -1, 72 });
+        assertNotNull(GpuTextureCompression.readArray(key, layer.format(), 2, 1, 2, 2, scratch));
+        assertEquals(3, scratch.channel().remaining());
+        GpuTextureCompression.writeArray(key, layers, Set.of());
+        assertNotNull(GpuTextureCompression.readArray(key, layer.format(), 2, 1, 2, 2, scratch));
+        assertNull(scratch.channel());
+    }
+
+    @Test
     void reusedArrayReadsRespectFileBoundsAndLeaveIndependentReadsIntact() throws IOException {
         int format = GpuTextureCompression.RGBA8;
         var a = new GpuTextureCompression.Levels(format, 1, 1,

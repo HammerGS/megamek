@@ -78,6 +78,7 @@ final class GpuTextureCompression {
     // A terrain load verifies many cached layers on each worker. Reuse its read buffer across files.
     private static final ThreadLocal<byte[]> SOURCE_BUFFER = ThreadLocal.withInitial(() -> new byte[64 * 1024]);
     private static final String SOURCES = "megamek.sources";
+    private static final byte[] CHANNEL = "megamek.channel\0".getBytes(StandardCharsets.UTF_8);
     private static final byte[] IDENTIFIER = { (byte) 0xAB, 'K', 'T', 'X', ' ', '1', '1', (byte) 0xBB, '\r', '\n', 0x1A, '\n' };
 
     /** How a model image's role is stored: its colour (sRGB) with alpha as coverage or paint, a normal, finish data, height. */
@@ -219,7 +220,7 @@ final class GpuTextureCompression {
         ENCODING.addAndGet(System.nanoTime() - start);
         ENCODED.incrementAndGet();
         var result = new Levels(format, width, height, data);
-        write(key, new Levels[] { result }, false, sources);
+        write(key, new Levels[] { result }, false, sources, null);
         return new Prepared(result, null);
     }
 
@@ -338,6 +339,10 @@ final class GpuTextureCompression {
     static final class ReadBuffer {
         private final int capacity;
         private ByteBuffer bytes;
+        private ByteBuffer channel;
+
+        /** Optional single-channel mip data, borrowed for the same lifetime as the array levels. */
+        ByteBuffer channel() { return channel; }
 
         ReadBuffer(int capacity) {
             if (capacity <= 0) { throw new IllegalArgumentException("Empty texture read buffer"); }
@@ -354,6 +359,7 @@ final class GpuTextureCompression {
     /** With scratch, consume all returned levels before reading another file into it. */
     static Levels[] readArray(String key, int format, int width, int height, int levels, int count,
           ReadBuffer scratch) {
+        if (scratch != null) { scratch.channel = null; }
         var kept = read(key, null, new Layout(format, width, height, levels, count), scratch);
         if (kept != null) { COOKED_HITS.incrementAndGet(); }
         return kept;
@@ -361,8 +367,13 @@ final class GpuTextureCompression {
 
     /** Keeps {@code layers} under {@code key} as one file, made from {@code sources}. */
     static void writeArray(String key, Levels[] layers, Collection<Source> sources) {
+        writeArray(key, layers, sources, null);
+    }
+
+    /** Store auxiliary material data with the same source fingerprints and atomic replacement as the RGBA layers. */
+    static void writeArray(String key, Levels[] layers, Collection<Source> sources, byte[] auxiliary) {
         COOKED.incrementAndGet();
-        write(key, layers, true, sources);
+        write(key, layers, true, sources, auxiliary);
     }
 
     /**
@@ -656,7 +667,7 @@ final class GpuTextureCompression {
      * A KTX 1.1 file (Khronos): its 64-byte header, the {@link #SOURCES} pair where there are sources, then each
      * level's size and data, every layer's in turn where {@code array}. One texture is a file of no array elements.
      */
-    private static void write(String key, Levels[] layers, boolean array, Collection<Source> sources) {
+    private static void write(String key, Levels[] layers, boolean array, Collection<Source> sources, byte[] auxiliary) {
         Path temporary = null;
         try {
             Path directory = directory();
@@ -664,6 +675,8 @@ final class GpuTextureCompression {
             Levels first = layers[0];
             int format = first.format(), count = first.data().length;
             byte[] keyValue = keyValue(sources);
+            int payload = auxiliary == null ? 0 : CHANNEL.length + auxiliary.length;
+            int extra = payload == 0 ? 0 : 4 + (payload + 3) / 4 * 4;
             int base = switch (format) {
                 case BC1, BC1_SRGB -> GL_RGB;
                 case BC4 -> GL_RED;
@@ -671,11 +684,15 @@ final class GpuTextureCompression {
                 default -> GL_RGBA;
             };
             boolean raw = raw(format);
-            ByteBuffer header = ByteBuffer.allocate(64 + keyValue.length).order(ByteOrder.LITTLE_ENDIAN);
+            ByteBuffer header = ByteBuffer.allocate(64 + keyValue.length + extra).order(ByteOrder.LITTLE_ENDIAN);
             header.put(IDENTIFIER).putInt(0x04030201).putInt(raw ? GL_UNSIGNED_BYTE : 0).putInt(1)
                   .putInt(raw ? GL_RGBA : 0).putInt(format).putInt(base).putInt(first.width()).putInt(first.height())
                   .putInt(0)
-                  .putInt(array ? layers.length : 0).putInt(1).putInt(count).putInt(keyValue.length).put(keyValue);
+                  .putInt(array ? layers.length : 0).putInt(1).putInt(count).putInt(keyValue.length + extra);
+            if (auxiliary != null) {
+                header.putInt(payload).put(CHANNEL).put(auxiliary).position(64 + extra);
+            }
+            header.put(keyValue);
             // Gather the existing upload buffers without copying an entire mip chain onto the heap.
             ByteBuffer[] parts = new ByteBuffer[1 + count * (1 + layers.length)];
             int next = 0;
@@ -798,7 +815,16 @@ final class GpuTextureCompression {
             int keyValues = in.getInt();
             if (keyValues < 0 || (model != null && keyValues == 0)) { return damaged(file); }
             int end = in.position() + keyValues;
-            if (!unchanged(in.slice(in.position(), keyValues).order(ByteOrder.LITTLE_ENDIAN))) { return null; }
+            ByteBuffer auxiliary = null;
+            var metadata = in.slice(in.position(), keyValues).order(ByteOrder.LITTLE_ENDIAN);
+            if (metadata.remaining() >= 4 + CHANNEL.length
+                  && metadata.slice(4, CHANNEL.length).equals(ByteBuffer.wrap(CHANNEL))) {
+                int size = metadata.getInt();
+                if (size < CHANNEL.length || size > metadata.remaining()) { return damaged(file); }
+                auxiliary = metadata.slice(4 + CHANNEL.length, size - CHANNEL.length);
+                metadata.position(4 + (size + 3) / 4 * 4);
+            }
+            if (!unchanged(metadata)) { return null; }
             in.position(end);
             int layers = Math.max(1, count);
             var data = new ByteBuffer[layers][levels];
@@ -819,6 +845,7 @@ final class GpuTextureCompression {
             for (int layer = 0; layer < layers; layer++) {
                 result[layer] = new Levels(format, width, height, data[layer]);
             }
+            if (scratch != null) { scratch.channel = auxiliary; }
             return result;
         } catch (BufferUnderflowException | IllegalArgumentException | IndexOutOfBoundsException truncated) {
             return damaged(file);
