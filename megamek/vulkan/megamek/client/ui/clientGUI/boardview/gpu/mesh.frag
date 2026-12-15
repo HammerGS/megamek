@@ -719,9 +719,14 @@ void main() {
     vec3 anchored = uv;
 #else
     bool projected = topOnly || (!foliageOnly && (mixed || surface.x < 0.0));
+#endif
 #ifdef THIN_LIGHTING
     bool tunnel = !foliageOnly && !projected && surface.y == 2.0;
+#else
+    const bool tunnel = false;
 #endif
+#ifdef PORTAL_LIGHTING
+    if (!foliageOnly) { portalDaylight(wx, wy); }
 #endif
 #ifdef VK_BOARD
     // Opaque low-altitude sky occupies the hex. Only SPACE leaves the far plane exposed.
@@ -767,7 +772,9 @@ void main() {
             uv.xy += modelParallax(uv, relief, V, tangent, bitangent, N, du, dv);
         }
 #endif
-        if (!earlyCutout) { base = textureLod(u_albedo, uv, lod) * (coat ? vec4(1.0) : tint); }
+        if (!earlyCutout) {
+            base = textureLod(u_albedo, uv, lod) * (coat || tunnel ? vec4(1.0) : tint);
+        }
 #ifdef ROAD_PASS
         int factors = int(surface.x);
         vec2 finish = vec2(factors >> 12, factors & 4095) / 4095.0;
@@ -1175,8 +1182,8 @@ void main() {
 #endif
     vec3 linear = boardSurface(base.rgb, N, face, V, rough, metal, orm.r, film) + emission;
 #ifdef THIN_LIGHTING
-    // The authored interior darkens the albedo, but also needs to lose the sky and wet highlights before the cap.
-    if (tunnel) { linear *= smoothstep(.04, .38, tint.r); }
+    // Attenuate the whole lighting response once, including reflections at grazing angles.
+    if (tunnel) { linear *= tint.r; }
 #endif
 #ifdef CRYSTAL_PASS
     if (traceRuby) { linear += .4 * crystalTransport(base.rgb, face, V, rough); }

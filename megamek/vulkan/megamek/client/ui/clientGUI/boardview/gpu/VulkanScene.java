@@ -1541,7 +1541,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int firstRoad = draws.size();
         load.progress.task.begin("roads", 1);
         var materials = reserveMeshes(roads, water, magma);
-        var atlas = roads.pack(this);
+        var atlas = roads.pack(this, scenery.entrances());
         endHex();
         int afterRoad = draws.size();
         load.check();

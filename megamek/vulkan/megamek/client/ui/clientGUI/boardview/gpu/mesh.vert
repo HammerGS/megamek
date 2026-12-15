@@ -30,6 +30,9 @@ layout(location=6) out vec3 lightPosition;
 layout(location=7) flat out float v_levelDissolve;
 #ifdef VK_BOARD
 layout(location=9) flat out int surfaceOwner;
+#if !defined(SOIL_PASS) && !defined(CRYSTAL_PASS)
+layout(location=8) out float portalDepth;
+#endif
 #endif
 #endif
 #if defined(VK_BOARD) && !defined(SOIL_PASS)
@@ -127,6 +130,14 @@ void main() {
 #endif
     objectID = uint(recordData.y);
 #ifdef VK_BOARD
+#if !defined(SOIL_PASS) && !defined(CRYSTAL_PASS)
+    // Decode the sub-tag fraction before interpolation (VulkanRoads.portalOffset).
+    portalDepth = -96.0;
+    if (material.x >= 0.0 && material.w >= 0.0) {
+        if (material.z < 0.0) { portalDepth = fract(-64.0 * material.z) * 512.0 - 96.0; }
+        else if (material.y == 2.0) { portalDepth = color.g; }
+    }
+#endif
     // Do not project structure damage onto foliage, road coats or scatter with the same picking ID.
     surfaceOwner = recordData.x < 0.0 ? -int(objectID)
           : (material.x < 0.0 || material.w < 0.0) ? int(objectID) : 0;

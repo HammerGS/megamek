@@ -90,6 +90,7 @@ final class VulkanProps {
     private record Pending(Coords at, BoardScene.Feature feature) { }
     private record Portal(String asset, String road, BoardTunnel.Bore bore) { }
     private final Map<Portal, RigidGlb.Data> portals = new HashMap<>();
+    private final Map<Coords, List<BoardTunnel>> entrances = new HashMap<>();
     private record Asset(String path, BoardDecoration.Colours colours, String label, int parts) { }
     private final Map<Asset, List<ModelData>> objects = new HashMap<>();
     private final Map<BoardWall.Layout, List<ModelData>> walls = new HashMap<>();
@@ -99,6 +100,7 @@ final class VulkanProps {
     private Map<Coords, BoundingBox> colonies;
     private List<GpuFungus.Emitter> spores;
 
+    Map<Coords, List<BoardTunnel>> entrances() { return entrances; }
     List<GpuGeysers.Emitter> geysers() { return List.copyOf(geysers); }
 
     List<GpuFungus.Emitter> spores() {
@@ -361,6 +363,17 @@ final class VulkanProps {
     /** Route ghosts only need the geometry. The installed floor uses the approach road's world-space material. */
     private RigidGlb.Data portal(Portal key, GpuAssets assets) {
         var model = key.bore().model(root, key.asset());
+        // These two parts have greyscale lighting in red. Keep local depth in green before wide portals
+        // have their placement baked, so the daylight on the lining, floor and road paint stays aligned.
+        for (var mesh : model.meshes) {
+            for (var part : mesh.parts) {
+                if (!part.id.equals("tunnel-floor") && !part.id.equals("tunnel-lining")) { continue; }
+                for (short index : part.indices) {
+                    int i = Short.toUnsignedInt(index) * RigidGlb.STRIDE;
+                    mesh.vertices[i + 7] = mesh.vertices[i + 1];
+                }
+            }
+        }
         if (assets != null) {
             for (int i = 0; i < model.materials.size; i++) {
                 if ("tunnel-floor".equals(model.materials.get(i).id)) {
@@ -386,7 +399,9 @@ final class VulkanProps {
             var tile = scene.tile(owner);
             // Match the wall cut exactly, including raised bridge decks and widened road/rail corridors.
             if (tile.roadExits() != 0 || tile.deckRoadExits() != 0) {
-                for (var tunnel : BoardTunnel.entrances(scene, tile)) {
+                var mouths = BoardTunnel.entrances(scene, tile);
+                if (!mouths.isEmpty()) { entrances.put(owner, mouths); }
+                for (var tunnel : mouths) {
                     var key = new Portal(tunnel.asset(), GpuRoads.texture(tunnel.kind()), tunnel.bore());
                     var model = portals.computeIfAbsent(key, k -> portal(k, assets));
                     sink.add(owner, model, tunnel.transform(), false, 0);

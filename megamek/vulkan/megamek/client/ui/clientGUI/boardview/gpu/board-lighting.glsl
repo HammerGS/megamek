@@ -33,6 +33,35 @@ vec3 sunlightAt(vec3 position) {
 
 float contactVisibility = 1.0;
 
+#if defined(VK_BOARD) && !defined(CRYSTAL_PASS) && (defined(ROAD_PASS) || defined(THIN_LIGHTING))
+#define PORTAL_LIGHTING
+layout(location=8) in float portalDepth;
+float shelter = 0.0, aperture = 0.0;
+
+// Portal depth is linear in model units along the road. Recover the world step along that
+// coordinate even on sloping decks and vertical lining. Take derivatives before cutout tests.
+void portalDaylight(vec3 wx, vec3 wy) {
+    vec2 gradient = vec2(dFdx(portalDepth), dFdy(portalDepth));
+    if (portalDepth <= -32.0) { return; }
+    shelter = smoothstep(-32.0, -14.0, portalDepth);
+    aperture = 1.0 - smoothstep(-27.0, 22.0, portalDepth);
+    if (aperture <= 0.0 || u_illumination[0].w <= 0.0) { return; }
+
+    // A high cliff can shade the whole approach. Probe the road outside the arch one metre above
+    // the pavement, following the tunnel's grade only as far as its lip. Use the broad map at all zooms.
+    vec3 across = wy * gradient.x - wx * gradient.y;
+    vec3 along = cross(across, cross(wx, wy)) / max(dot(across, across), 1e-18);
+    vec3 offset = along * (-24.0 - portalDepth);
+    offset.z = u_boardScale.z - along.z * max(0.0, portalDepth - 3.0);
+    vec3 probe = lightPosition + vec3(dot(u_light[0].xyz, offset), dot(u_light[1].xyz, offset),
+          dot(u_light[2].xyz, offset));
+    vec4 depths = textureGather(u_shadow, probe.xy * vec2(.5, -.5) + .5);
+    float fade = max(u_boardScale.z * length(u_light[2].xyz), 1.5 / float(textureSize(u_shadow, 0).x));
+    float access = dot(smoothstep(-2.0 * fade, 0.0, depths - (.5 * probe.z + .5)), vec4(.25));
+    aperture *= mix(1.0, access, u_illumination[0].w);
+}
+#endif
+
 #ifdef RECEIVE_TRANSMISSION
 layout(set=1, binding=1) uniform sampler2D lightFilter;
 #endif
@@ -158,6 +187,13 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
     }
 #endif
     vec3 sun = directLight(sunlight, incidence);
+#ifdef PORTAL_LIGHTING
+    // Trade direct sun for diffuse light from the aperture, leaving ambient alone deep inside.
+    if (shelter > 0.0) {
+        indirect += sunlight * diffuse * (.79 * max(L.z, 0.0) * aperture * shelter);
+        sun *= 1.0 - shelter * (1.0 - .045 * aperture);
+    }
+#endif
 #ifdef SOIL_PASS
     sun *= clamp(abs(dot(N, L)) + 2.0 * terrainCavity * terrainCavity - 1.0, 0.0, 1.0);
     if (bedDepth > 0.0) {

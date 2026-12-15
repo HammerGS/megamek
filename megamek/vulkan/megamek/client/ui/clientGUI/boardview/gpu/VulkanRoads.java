@@ -162,8 +162,25 @@ final class VulkanRoads {
         }
     }
 
+    // Keep the axial distance linear across large triangles. The fraction below half a tag step
+    // leaves round(fract(layer) * 64) unchanged for both the road shader and the vegetation mask.
+    private static float portalOffset(List<BoardTunnel> mouths, float[] vertex, int at) {
+        float depth = -96;
+        for (var mouth : mouths) {
+            float d = mouth.depth(vertex[at], vertex[at + 1]);
+            float rise = Math.max(0, d - BoardTunnel.SETBACK) * mouth.bore().rise()
+                  / (mouth.bore().depth() - BoardTunnel.SETBACK);
+            // A bridge can carry a second road over the portal's approach.
+            float height = mouth.origin().z + rise * BoardGeometry.hexScale();
+            if (Math.abs(vertex[at + 2] - height) < .5f * BoardGeometry.level()) {
+                depth = Math.max(depth, d);
+            }
+        }
+        return (Math.min(96, depth) + 96) / (512 * 64);
+    }
+
     /** Finish and consume the collected board. A board without coats needs no atlas. */
-    Atlas pack(Sink sink) {
+    Atlas pack(Sink sink, Map<Coords, List<BoardTunnel>> entrances) {
         if (coats.isEmpty()) { return null; }
         var ordered = new ArrayList<>(cells.values());
         ordered.sort(Comparator.comparingInt((Cell c) -> c.task.join().mask().height()).reversed());
@@ -186,6 +203,7 @@ final class VulkanRoads {
         for (Cell cell : ordered) { cell.write(pixels, width, height); }
         for (Coat coat : coats) {
             var cell = coat.cell();
+            var mouths = entrances.get(coat.owner());
             // A negative cutoff marks a coat. Five fractional bits below .5 keep array sampling on the same layer.
             float tag = -1 - cell.layer - coat.metadata() / 64f;
             float region = cell.region();
@@ -200,7 +218,7 @@ final class VulkanRoads {
                 scratch[at + 10] = u;
                 scratch[at + 11] = v;
                 scratch[at + 13] = region;
-                scratch[at + 14] = tag;
+                scratch[at + 14] = mouths == null ? tag : tag - portalOffset(mouths, scratch, at);
             }
             sink.patch(coat.owner(), coat.material(), scratch, count, coat.indices(), coat.indices().length);
         }
