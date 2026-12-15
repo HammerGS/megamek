@@ -70,7 +70,7 @@ vec2 refractedPixel(vec3 ray, float levels, vec2 planeSlope) {
     vec4 clip = u_view * vec4(world + ray * travel, 1.0);
     if (clip.w <= 0.0) return here;
     vec2 offset = (.5 + vec2(.5, -.5) * clip.xy / clip.w) * size - gl_FragCoord.xy;
-    vec2 sampleAt = gl_FragCoord.xy + offset * inversesqrt(1.0 + dot(offset, offset) / (WATER_PROBE_METRES * WATER_PROBE_METRES));
+    vec2 sampleAt = gl_FragCoord.xy + offset * inversesqrt(1.0 + dot(offset, offset) / (WATER_RADIUS * WATER_RADIUS));
     if (any(lessThan(sampleAt, vec2(0.0))) || any(greaterThanEqual(sampleAt, size))) return here;
     // A bilinear color sample can see four different objects. Reject the whole footprint if any
     // contributor is sky or could be above the water plane. Include the plane slope across one texel.
@@ -404,7 +404,7 @@ void main() {
             float rim = smoothstep(.05, .25, circulation) * (1.0 - smoothstep(.33, .84, circulation))
                   * smoothstep(.04, .22, length(currentShape.zw));
             float strandsAtRim = smoothstep(.08, .41, strands + .19 * carried.r + .12 * rim);
-            carriedFoam = max(carriedFoam, rim * (.08 + .79 * strandsAtRim));
+            carriedFoam = max(carriedFoam, .85 * rim * strandsAtRim);
             wash = max(wash, .61 * max(riffle, thin * rim));
             float flecks = smoothstep(.115, .39, strands + .13 * carried.r + .06 * riffle + .19 * river.capillary.y);
             carriedFoam = max(carriedFoam, .78 * riffle * flecks);
