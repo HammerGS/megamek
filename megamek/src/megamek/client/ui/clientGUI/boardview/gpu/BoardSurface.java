@@ -1567,11 +1567,13 @@ final class BoardSurface {
                 iceFace(opening, a, b, c, Vector3.Z);
                 iceFace(opening, a, c, d, Vector3.Z);
             }
-            // Rubble of the broken edge floats in the wider stretches of the lead.
-            if (!pocket && recess[k] > 2.2f * scale && random.nextFloat() < .4f) {
-                Vector3 centre = new Vector3(drawn[k]).lerp(base.get(k), .5f);
-                piece(centre, Math.min(.3f * recess[k], 1.4f * scale) * (.6f + .4f * random.nextFloat()),
-                      water + .35f * scale, water - .8f * scale, random);
+            // Thin splinters sit low in the water. Vary their distance from shore, so the
+            // rubble does not trace a dotted line along the middle of the lead.
+            if (!pocket && recess[k] > 2 * scale && random.nextFloat() < .27f) {
+                float across = .19f + .62f * random.nextFloat();
+                var centre = new Vector3(drawn[k]).lerp(base.get(k), across);
+                float radius = Math.min(across, 1 - across) * recess[k] * (.43f + .55f * random.nextFloat());
+                piece(centre, radius, water + .12f * radius, water - .7f * radius, true, random);
             }
         }
         for (int i = 0; i < n; i++) { slab[i] = drawn[samples[i]]; }
@@ -1702,18 +1704,19 @@ final class BoardSurface {
             if (!clear) { continue; }
             centres.add(centre);
             radii.add(radius);
-            piece(centre, radius, water + .5f * scale, water - scale, random);
+            piece(centre, radius, water + .5f * scale, water - scale, false, random);
         }
     }
 
     /** One broken piece of ice, an irregular polygon round centre with its own cut edge. */
-    private void piece(Vector3 centre, float radius, float top, float bottom, Random random) {
-        int sides = 5 + random.nextInt(3);
+    private void piece(Vector3 centre, float radius, float top, float bottom, boolean splinter, Random random) {
+        int sides = (splinter ? 3 : 5) + random.nextInt(3);
         double turn = random.nextDouble() * 2 * Math.PI;
         Vector3[] ring = new Vector3[sides];
         for (int s = 0; s < sides; s++) {
             double angle = turn + (s + (random.nextDouble() - .5) * .5) * 2 * Math.PI / sides;
             float r = radius * (.7f + .3f * random.nextFloat());
+            if (splinter && s % 2 == 1) { r *= .61f; }
             ring[s] = new Vector3(centre.x + (float) Math.cos(angle) * r, centre.y + (float) Math.sin(angle) * r, top);
         }
         Vector3 middle = new Vector3(centre.x, centre.y, top);

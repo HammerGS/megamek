@@ -324,7 +324,7 @@ vec3 iceFinish(vec3 underlying, vec3 worldDx, vec3 worldDy, vec3 border, bool me
         vec3 lit, reflection, sheen;
         float fresnel;
         iceOptics(face, geometric, MIN_ROUGHNESS, vec3(.02037), lit, reflection, sheen, fresnel);
-        float slush = smoothstep(.5, .85, properties.a) * .55;
+        float slush = .056 + .42 * smoothstep(.34, .79, properties.a * .59 + floes.g * .41);
         vec3 water = mix(ICE_DEEP * lit, ICE_BARE * lit * .8, slush);
         float alpha = mix(.86, .95, slush);
         fragColor.a = alpha;
