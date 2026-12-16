@@ -26,6 +26,8 @@ final class VulkanLoadProgress {
 
     int count() { return columns * rows; }
 
+    synchronized int percent() { return 100 * ready / Math.max(1, count()); }
+
     synchronized TerrainLoadProgress start() {
         var job = new TerrainLoadProgress();
         active.addLast(job);
@@ -59,6 +61,6 @@ final class VulkanLoadProgress {
             details.add(new Status(sections.number(index++), count(), job.snapshot()));
         }
         if (details.isEmpty()) { details.add(new Status(0, 0, step)); }
-        return new Snapshot(100 * ready / Math.max(1, count()), sections, List.copyOf(details), step);
+        return new Snapshot(percent(), sections, List.copyOf(details), step);
     }
 }

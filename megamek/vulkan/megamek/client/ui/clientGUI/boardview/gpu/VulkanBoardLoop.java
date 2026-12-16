@@ -42,6 +42,7 @@ final class VulkanBoardLoop {
     private VulkanBoardRenderer.Time time;
     private TerrainLod installedDetail;
     private boolean classic;
+    private boolean reloadAssets;
     private VulkanScene.EditCache edits;
     private VulkanScene.Revision preparedEdit;
 
@@ -140,6 +141,12 @@ final class VulkanBoardLoop {
     }
 
     private VulkanScene.Revision prepare(VulkanBoardSession view) throws IOException {
+        if (reloadAssets) {
+            // All users of the old revision have retired, including the editor worker and in-flight draws.
+            edits = null;
+            view.assets().close();
+            reloadAssets = false;
+        }
         if (preparedEdit != null) {
             // Already checked against the current document in the presentation loop.
             var revision = preparedEdit;
@@ -239,6 +246,8 @@ final class VulkanBoardLoop {
         private VulkanScene.Load request;
         private Future<VulkanScene.Revision> pending;
         private VulkanEditorStroke stroke;
+
+        int percent() { return pending == null ? -1 : request.progress.percent(); }
 
         boolean ready(BoardSwitches switches, VulkanEditorStroke active) throws IOException {
             var desired = timeline.scene();
@@ -381,6 +390,12 @@ final class VulkanBoardLoop {
             boolean checkArtwork = host != null && host.droppedArtDue();
             timeline.take(source, first ? 0 : elapsed);
             if (source.isClosed()) { return false; }
+            var battle = withHud ? view.ui().battle(view, source, timeline.history, host) : null;
+            var reload = view.ui().reload;
+            if (battle != null) {
+                reloadAssets = reload.poll(source, battle);
+                if (reload.running() && update != null) { update.discard(); }
+            }
             var switches = view.ui().switches(preferences);
             // A slider drag immediately thins the cover. Rebuild the static mesh only at a new level on release.
             boolean rebuild = false;
@@ -391,15 +406,15 @@ final class VulkanBoardLoop {
                 detailScale = scale;
             }
             boolean upToDate = !rebuild && matches(installed, settings, state, switches);
-            boolean editing = !upToDate && update != null && !rebuild && !timeline.replaced()
+            boolean editing = !upToDate && update != null && !rebuild && !timeline.replaced() && !reload.running()
                   && classic == (preferences.graphics() == BoardGraphics.CLASSIC)
                   && timeline.scene() != null && !timeline.busy() && timeline.frame().timeline().isEmpty()
                   && settings.revision() == BoardGeometry.liveRevision()
                   && VulkanScene.sameLayers(settings.switches(), switches);
             // An undo can restore the installed tiles before the outstanding job completes.
             if (upToDate && update != null) { update.discard(); }
-            boolean replace = editing ? update.ready(switches, view.input().stroke())
-                  : !upToDate || !updateUnits(view, first);
+            boolean replace = reloadAssets || (editing ? update.ready(switches, view.input().stroke())
+                  : upToDate ? !updateUnits(view, first) : !reload.running() || timeline.scene() == null);
             if (replace) {
                 if (preparedEdit == null) { source.setHover(null); }
                 eid = board.eid();
@@ -431,7 +446,6 @@ final class VulkanBoardLoop {
             float factor = size.framebufferScale(preference);
             view.ui().update(board, withHud ? frame.scene() : null, overlays.hexTypes(),
                   overlays.hexLabelOutline(), map && !withHud ? frame.tooltip() : "", factor, frame.panels().los());
-            var battle = withHud ? view.ui().battle(view, source, timeline.history, host) : null;
             if (battle != null) {
                 if (battle.ui instanceof GpuMapHud mapHud) {
                     var printer = view.printer();
@@ -449,6 +463,7 @@ final class VulkanBoardLoop {
                 battle.prepare(frame, view.units(), pick, timeline.hudBusy(), elapsed, factor);
                 var tuning = battle.tuning;
                 tuning.syncCamera();
+                tuning.terrainProgress(editing ? update.percent() : -1);
                 board.setGrass(tuning.grass(), tuning.grassHeight());
                 board.tuneWeather(tuning.atmosphereOptions());
                 view.resolution(tuning.renderResolution());
@@ -473,7 +488,10 @@ final class VulkanBoardLoop {
                 view.display(preferences.display());
             }
             if (!view.present(source, frame)) { continue; }
-            if (battle != null) { battle.services.frameRate.presented(System.nanoTime()); }
+            if (battle != null) {
+                battle.services.frameRate.presented(System.nanoTime());
+                if (first) { reload.installed(battle.tuning); }
+            }
             if (host != null) { host.boardDrawn(checkArtwork); }
             var pointer = view.input().hover(source, size, board, timeline.playback.movement() != null);
             var tool = source.isEditor() ? source.editorState() : null;
