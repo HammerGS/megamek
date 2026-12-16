@@ -1,0 +1,172 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import static megamek.client.ui.clientGUI.boardview.gpu.VulkanBoardPreview.render;
+import static megamek.client.ui.clientGUI.boardview.gpu.VulkanBoardPreview.save;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.file.Path;
+import java.util.List;
+import javax.swing.JPanel;
+
+import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.math.Vector3;
+import megamek.client.ui.clientGUI.boardview.BoardClientState;
+import megamek.common.Player;
+import megamek.common.battleArmor.BattleArmor;
+import megamek.common.board.Board;
+import megamek.common.board.Coords;
+import megamek.common.enums.GamePhase;
+import megamek.common.game.Game;
+import megamek.common.units.Entity;
+import megamek.common.units.EntityMovementMode;
+import megamek.common.units.Tank;
+import org.megamek.render.vulkan.VulkanBuffer;
+
+/** A squad goes into a tank's bay and comes back out. Its figures file through the door, its token slides whole. */
+record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardSource.Frame unloaded, int squad,
+      Coords carrier) {
+    /** The squad's pixels on screen and their middle. */
+    private record Shown(int pixels, Vector2 middle) { }
+
+    /** Publish the loading and unloading from the game's own state. The tank's rear door faces the squad. */
+    static VulkanBayCheck capture(Board board, Coords at, Coords spot) throws IOException {
+        var game = new Game();
+        game.setBoard(board);
+        game.setPhase(GamePhase.MOVEMENT);
+        var owner = new Player(0, "Local");
+        game.addPlayer(owner.getId(), owner);
+        var tank = new Tank();
+        tank.setWeight(80);
+        tank.setMovementMode(EntityMovementMode.TRACKED);
+        for (int location = 0; location < tank.locations(); location++) { tank.initializeInternal(10, location); }
+        var squad = new BattleArmor();
+        squad.setSquadSize(4);
+        for (int member = 1; member <= squad.getSquadSize(); member++) { squad.initializeInternal(1, member); }
+        VulkanUnitFixture.deploy(game, tank, 1, owner, at, spot.direction(at));
+        VulkanUnitFixture.deploy(game, squad, 2, owner, spot, 0);
+        try (var view = new BoardClientState(game, null, null, 0, null)) {
+            view.setLocalPlayer(owner);
+            var panel = new JPanel();
+            try (var source = new GpuBoardSource(view, () -> panel)) {
+                var parked = source.takeFrame();
+                squad.setTransportId(tank.getId());
+                squad.setPosition(null);
+                source.refresh();
+                var loaded = source.takeFrame();
+                squad.setTransportId(Entity.NONE);
+                squad.setPosition(spot);
+                source.refresh();
+                return new VulkanBayCheck(parked, loaded, source.takeFrame(), squad.getId(), at);
+            }
+        }
+    }
+
+    void verify(VulkanBoardSession view, VulkanBuffer readback, BoardCamera camera, Path path, String name)
+          throws IOException {
+        var scene = parked.scene();
+        var spot = unit(scene).location();
+        var from = BoardGeometry.center(spot.coords(), spot.elevation());
+        var to = BoardGeometry.center(carrier, scene.tile(carrier).elevation());
+        camera.setTactical(false, scene);
+        camera.look(from.cpy().lerp(to, .5f), BoardGeometry.width() / 420);
+        try {
+            var way = project(view, camera, to).sub(project(view, camera, from));
+            for (var mode : List.of(UnitDisplayMode.MODELS, UnitDisplayMode.ALL_MEEPLES)) {
+                view.display(mode);
+                boolean figures = mode == UnitDisplayMode.MODELS;
+                verify(view, readback, way, figures,
+                      path.resolve(name + "-bay-" + (figures ? "figures" : "token") + ".png"));
+            }
+        } finally {
+            camera.endLook(scene);
+        }
+    }
+
+    private void verify(VulkanBoardSession view, VulkanBuffer readback, Vector2 way, boolean figures, Path path)
+          throws IOException {
+        var timeline = new VulkanPlayback();
+        double half = UnitAttachmentMotion.BAY_DURATION / (2 * timeline.history.speed().rate);
+        var rest = shown(view, present(view, readback, timeline, parked.withTimeline(List.of()), 0));
+        if (rest == null || figures != view.units().modelsDrawn() > 0) { throw new AssertionError("No squad to load"); }
+
+        var start = shown(view, present(view, readback, timeline, loaded, 0));
+        if (start == null || Math.abs(walked(rest, start, way)) > .05f) {
+            throw new AssertionError("The squad left its spot before its walk: " + rest + ", " + start);
+        }
+        var image = present(view, readback, timeline, loaded.withTimeline(List.of()), half);
+        save(image, path);
+        var entering = shown(view, image);
+        verifyHalfway(rest, entering, way);
+        verifySettled(view, readback, timeline, loaded);
+
+        var door = shown(view, present(view, readback, timeline, unloaded, 0));
+        if (door != null && door.pixels() > rest.pixels() / 10) {
+            throw new AssertionError("The squad showed before it left the door: " + door);
+        }
+        var leaving = shown(view, present(view, readback, timeline, unloaded.withTimeline(List.of()), half));
+        verifyHalfway(rest, leaving, way);
+        verifySettled(view, readback, timeline, unloaded);
+        System.out.printf("Verified a squad's %s through a bay door, %.0f%% in and %.0f%% out halfway%n",
+              figures ? "figures" : "token", 100 * walked(rest, entering, way), 100 * walked(rest, leaving, way));
+    }
+
+    private static void verifyHalfway(Shown rest, Shown now, Vector2 way) {
+        float share = now == null ? Float.NaN : walked(rest, now, way);
+        if (!(share > .15f && share < .9f)) {
+            throw new AssertionError("The squad is not on its way through the door: " + now + " from " + rest);
+        }
+    }
+
+    /** Once through, nothing of the walk may remain in the poses, the shadows or the picks. */
+    private static void verifySettled(VulkanBoardSession view, VulkanBuffer readback, VulkanPlayback timeline,
+          BoardSource.Frame frame) {
+        var idle = frame.withTimeline(List.of());
+        var image = present(view, readback, timeline, idle, 10);
+        var settled = ByteBuffer.allocate(image.remaining()).put(image.duplicate()).flip();
+        if (timeline.busy() || !settled.equals(present(view, readback, new VulkanPlayback(), idle, 0))) {
+            throw new AssertionError("The walk through the door left the squad or its carrier changed");
+        }
+    }
+
+    /** Present a publication after {@code seconds} of playback, as the window's loop does. */
+    private static ByteBuffer present(VulkanBoardSession view, VulkanBuffer readback, VulkanPlayback timeline,
+          BoardSource.Frame next, double seconds) {
+        timeline.accept(next, seconds, false);
+        if (!timeline.apply(view.board(), true)) {
+            view.replaceUnits(timeline.scene());
+            if (!timeline.apply(view.board(), true)) { throw new AssertionError("The squad's artwork did not fit"); }
+        }
+        return render(view.board(), view.target(), view.commands(), readback, 0);
+    }
+
+    /** How far the squad's middle has come from its spot, as a share of the way to the carrier's. */
+    private static float walked(Shown rest, Shown now, Vector2 way) {
+        return now.middle().cpy().sub(rest.middle()).dot(way) / way.len2();
+    }
+
+    private Shown shown(VulkanBoardSession view, ByteBuffer pixels) {
+        var scene = view.board().scene();
+        var unit = unit(scene);
+        if (unit == null) { return null; }
+        int id = scene.tiles().size() + 1 + scene.units().indexOf(unit);
+        int width = view.target().width(), size = width * view.target().height(), count = 0;
+        var sum = new Vector2();
+        for (int p = 0; p < size; p++) {
+            if (pixels.getInt(4 * (size + p)) != id) { continue; }
+            sum.add(p % width, p / width);
+            count++;
+        }
+        return count == 0 ? null : new Shown(count, sum.scl(1f / count));
+    }
+
+    private BoardScene.Unit unit(BoardScene scene) {
+        return scene.units().stream().filter(unit -> unit.id() == squad).findFirst().orElse(null);
+    }
+
+    private static Vector2 project(VulkanBoardSession view, BoardCamera camera, Vector3 point) {
+        var ndc = point.cpy().prj(camera.camera.combined);
+        return new Vector2((1 + ndc.x) * view.target().width() / 2, (1 - ndc.y) * view.target().height() / 2);
+    }
+}

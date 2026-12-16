@@ -194,6 +194,7 @@ public final class VulkanBoardPreview {
             }
             if (fixture.movement() != null) {
                 VulkanUnitCheck.verify(view, readback, fixture, camera, path, name);
+                fixture.bay().verify(view, readback, camera, path, name);
                 return;
             }
             if (Boolean.getBoolean("checkUi")) {

@@ -64,7 +64,9 @@ final class VulkanUnits implements AutoCloseable {
           VulkanUnitRun token, int id) { }
 
     /** A unit as this frame draws it: standing on the board, or as the preview the pointer still places. */
-    private record Drawn(Group group, VulkanUnitParts.Assembly assembly, Matrix4 pose) { }
+    private record Drawn(Group group, VulkanUnitParts.Assembly assembly, Matrix4 pose) {
+        ModelInstance shape() { return assembly == null ? group.model.instance : assembly.rig().instance; }
+    }
 
     /** A single cutout and indirect draw per kind. The owner colour belongs to the instance. */
     private record Symbol(GpuUnitModel model, VulkanUnitRun run) { }
@@ -623,8 +625,12 @@ final class VulkanUnits implements AutoCloseable {
             afloat = true;
             position.z += swell.offset(position);
         }
+        var bay = playback.bay(unit);
+        // The playback lists a passenger after its carrier, which already stands in this frame's pose.
+        var carrier = bay == null ? null : drawn(bay.event.carrier());
+        var door = carrier == null ? null : UnitAttachmentMotion.door(carrier.shape(), carrier.pose());
         var assembly = mode == UnitDisplayMode.MODELS && models != null && !tactical
-              ? models.pose(camera, unit, travel, playback, seconds) : null;
+              ? models.pose(camera, unit, travel, playback, door, seconds) : null;
         GpuUnitInstance instance;
         if (assembly != null) {
             instance = assembly.rig().instance;
@@ -645,6 +651,7 @@ final class VulkanUnits implements AutoCloseable {
                   travel.facing(), playback.conversion(), overhead);
             UnitScreenScale.grow(placement, instance, anchor, growth);
         }
+        if (door != null && (assembly == null || !assembly.rig().walkedBay())) { bay.slide(instance.transform, door); }
         if (unit == placing) {
             // A later occupant can reuse this token slot. Only the preview needs this transform.
             preview = group;
@@ -830,8 +837,7 @@ final class VulkanUnits implements AutoCloseable {
         var mover = plotted == null ? null : drawn(plotted.mover());
         if (mover == null) { return null; }
         plotted.place(destination, mover.pose());
-        var shape = mover.assembly() == null ? mover.group().model.instance : mover.assembly().rig().instance;
-        return picking.distance(new ModelInstance(shape, destination), ray) < Float.POSITIVE_INFINITY
+        return picking.distance(new ModelInstance(mover.shape(), destination), ray) < Float.POSITIVE_INFINITY
               ? plotted.arrival().coords() : null;
     }
 

@@ -63,7 +63,8 @@ record UnitPlacement(Vector3 position, float facing, UnitMotion.Sample sample, U
 
     /**
      * An unplaced unit under the pointer has a pose in the scene while the battle status still lists it without a hex.
-     * This also covers walk-on previews during movement. A unit placed on its entry hex is already solid.
+     * This also covers walk-on previews during movement. A unit placed on its entry hex is already solid. The local
+     * player places only own units, and none aboard a carrier: a playback can still show that one walking into the bay.
      */
     static boolean placingPreview(BoardScene.Unit unit, GpuBattleStatus.Snapshot status) {
         if (status == null || unit.sensorContact() || unit.attachment() != null
@@ -72,7 +73,8 @@ record UnitPlacement(Vector3 position, float facing, UnitMotion.Sample sample, U
         }
         for (GpuBattleStatus.UnitStatus listed : status.units()) {
             if (listed.id() == unit.id()) {
-                return listed.position() == null;
+                return listed.position() == null && listed.side() == GpuBattleStatus.Side.OWN
+                      && listed.deployWait() != GpuBattleStatus.Wait.CARRIED;
             }
         }
         return false;

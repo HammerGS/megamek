@@ -18,7 +18,7 @@ import org.megamek.render.vulkan.VulkanTarget;
 final class VulkanMarks implements GpuBoardMarks.Triangle {
     private final VulkanShapes bands;
     private final VulkanTactical terrain;
-    private final VulkanShapes ranges, actions, damage, routes, strikes, mines, stamps;
+    private final VulkanShapes ranges, actions, damage, routes, strikes, mines, stamps, flight;
     private BoardMinefields minefields;
     final BoardOrderGeometry orders;
     private GpuHudData panels;
@@ -35,7 +35,8 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
     private BoardScene scene;
     private GpuFireOrders.Snapshot fire;
     private GpuPhysicalOptions.Snapshot physical;
-    private boolean rebuild, overhead;
+    private GpuMovePlan.Snapshot move;
+    private boolean rebuild, overhead, replan, planTop;
     private boolean hidden;
     private final GpuBoardMarks marks = new GpuBoardMarks();
     private final Map<BoardScene.Unit, UnitFootprint.Pose> footprints = new IdentityHashMap<>();
@@ -55,6 +56,7 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
         strikes = bands.retainedTriangles(5);
         mines = bands.retainedTriangles(6);
         stamps = bands.retainedTriangles(7);
+        flight = bands.retainedTriangles(8);
         reach = new GpuBoardReach(surfaces);
         orders = new BoardOrderGeometry(surfaces, reach);
         routes.clear();
@@ -64,6 +66,7 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
         actions.clear();
         mines.clear();
         stamps.clear();
+        flight.clear();
     }
 
     void update(BoardSource.Frame presented, GpuHudState hud, int hovered, Coords hex, boolean hideArrows,
@@ -96,6 +99,9 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
               ? Set.of() : BoardOrderGeometry.selected(hud);
         rebuild |= fire != panels.fire() || physical != panels.physical()
               || panels.physical().active() && !GpuBoardMarks.sameDrawing(this.scene, scene);
+        replan |= move != panels.move()
+              || move.traits().flight() != null && !GpuBoardMarks.sameDrawing(this.scene, scene);
+        move = panels.move();
         this.scene = scene;
         physical = panels.physical();
         if (captured != scene.firingLines() || status != presented.status() || fire != presented.panels().fire()
@@ -125,6 +131,12 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
         if (orders.update(scene, camera.tactical(), panels.botRoutes(), groundOrders, selected)) {
             begin(routes);
             orders.draw(this);
+        }
+        if (replan || planTop != camera.tactical()) {
+            replan = false;
+            planTop = camera.tactical();
+            begin(flight);
+            BoardFlightGeometry.draw(scene, surfaces, move, planTop, this, this);
         }
         if (!camera.tactical() && !orders.strikes().isEmpty()) {
             begin(strikes);
@@ -163,11 +175,9 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
     private int draw(VulkanShapes.Pass pass, VulkanCamera camera, boolean top) {
         int calls = terrain.draw(pass, camera, top);
         float[] view = camera.camera;
-        if (top) {
-            // Tactical overlays sit above the unit bases and never write scene depth.
-            System.arraycopy(view, 0, above, 0, 16);
-            for (int i = 2; i < 16; i += 4) { above[i] = view[i + 1]; }
-        }
+        // Tactical overlays and a flight's plan sit above the unit bases and never write scene depth.
+        System.arraycopy(view, 0, above, 0, 16);
+        for (int i = 2; i < 16; i += 4) { above[i] = view[i + 1]; }
         calls += pass.draw(mines, top ? above : view);
         calls += pass.draw(stamps, top ? above : view);
         calls += pass.draw(damage, top ? above : view);
@@ -183,6 +193,7 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
         if (actions.triangleCount() > 0) {
             calls += pass.draw(actions, top ? above : view);
         }
+        if (flight.triangleCount() != 0) { calls += pass.draw(flight, above); }
         if (strikes.triangleCount() != 0) { calls += pass.draw(strikes, view); }
         if (marks.empty(top)) { return calls; }
         if (drawn != marks.revision() || top != tactical) {

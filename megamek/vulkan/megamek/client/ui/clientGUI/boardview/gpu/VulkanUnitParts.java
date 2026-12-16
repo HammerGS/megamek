@@ -213,7 +213,8 @@ final class VulkanUnitParts {
               && library.assembled(unit.model(), unit.id(), unit.part());
     }
 
-    Assembly pose(BoardCamera camera, BoardScene.Unit unit, UnitPlacement travel, UnitPlayback playback, float seconds) {
+    Assembly pose(BoardCamera camera, BoardScene.Unit unit, UnitPlacement travel, UnitPlayback playback, Vector3 door,
+          float seconds) {
         if (!supported(unit)) { return null; }
         var key = new Key(unit.id(), unit.part());
         var assembly = units.get(key);
@@ -222,7 +223,7 @@ final class VulkanUnitParts {
             assembly = dress(unit, assembly.rig().instance.visual(), assembly.first, assembly.pattern);
             units.put(key, assembly);
         }
-        assembly.rig().pose(camera, unit, travel, playback, seconds);
+        assembly.rig().pose(camera, unit, travel, playback, door, seconds);
         return assembly;
     }
 

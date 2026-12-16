@@ -7,6 +7,7 @@ import java.util.function.Supplier;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
+import com.badlogic.gdx.math.Vector3;
 
 /** One unit's pose and paint. The unit library owns the shared meshes, and the view owns the playback clock. */
 final class VulkanRig {
@@ -28,13 +29,19 @@ final class VulkanRig {
 
     private static int channel(float linear) { return Math.min(255, Math.round(255 * GpuColor.display(linear))); }
 
-    void pose(BoardCamera camera, BoardScene.Unit unit, UnitPlacement travel, UnitPlayback playback, float seconds) {
+    /** {@code door} is the carrier's while the unit goes into or comes out of its bay, else null. */
+    void pose(BoardCamera camera, BoardScene.Unit unit, UnitPlacement travel, UnitPlayback playback, Vector3 door,
+          float seconds) {
         var visual = instance.visual();
         var placement = travel.placement();
         var sample = travel.sample();
         boolean moving = travel.motion() != null && travel.motion().isMoving();
         float twist = visual.turnsUpperBody() && !moving ? unit.model().twist() * 60f : 0;
         float growth = camera.unitGrowth();
+        if (door != null) {
+            var bay = playback.attachment();
+            animator.bay(door, bay.progress(), bay.embarking());
+        }
         // Playback supplies the animated sample. Snap unsampled changes since an idle pose may be reused indefinitely.
         animator.apply(visual, instance, unit, sample, seconds, 0, true, twist,
               UnitScreenScale.growth(placement, growth));
@@ -58,6 +65,9 @@ final class VulkanRig {
         }
         instance.equipmentDetail(camera.camera, focused);
     }
+
+    /** Whether the last pose walked figures through the door, rather than leaving the unit to go through it whole. */
+    boolean walkedBay() { return animator.walkedBay(); }
 
     /** One pass for all shots from this attacker, after every token has reacted to its hits. */
     void aim(BoardScene.Unit unit, List<UnitAttack> attacks, Map<String, ModelInstance> instances, UnitPicking picking) {

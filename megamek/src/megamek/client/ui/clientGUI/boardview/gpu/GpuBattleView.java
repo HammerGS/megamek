@@ -1879,24 +1879,11 @@ class GpuBattleView extends ApplicationAdapter {
         }
     }
 
-
-    /** The unit's way into or out of a carrier's bay while it plays; null for none, and at Instant speed. */
-    private UnitAttachmentMotion bayMotion(BoardScene.Unit unit) {
-        var motion = playback.attachment();
-        return motion != null && motion.bay() && motion.progress() < 1 && motion.event.entityId() == unit.id()
-              && history.speed() != UnitMotion.Speed.INSTANT ? motion : null;
-    }
-
-    /**
-     * The door a unit goes into or comes out of its carrier by: the middle of the rear of the carrier's drawn hull
-     * (models face +y), at its base; null without a drawn carrier.
-     */
+    /** The door of the carrier a unit goes into or comes out of; null for none, or without a drawn carrier. */
     private Vector3 bayDoor(UnitAttachmentMotion motion) {
         var carrier = motion == null ? null : motion.event.carrier();
         var host = carrier == null ? null : unitInstances.get(carrier.id() + ":" + carrier.part());
-        if (host == null) { return null; }
-        var box = UnitBounds.local(host);
-        return new Vector3(box.getCenterX(), box.min.y, box.min.z).mul(host.transform);
+        return host == null ? null : UnitAttachmentMotion.door(host, host.transform);
     }
 
     private void prepareUnits() {
@@ -2102,7 +2089,7 @@ class GpuBattleView extends ApplicationAdapter {
                 boolean isMoving = (motion != null) && motion.isMoving();
                 facing -= turnUpperBody(visual, instance, key, unit, isMoving ? 0 : unit.model().twist());
             }
-            var bayMotion = bayMotion(unit);
+            var bayMotion = playback.bay(unit);
             var door = bayDoor(bayMotion);
             boolean walkedBay = false;
             if (authored && unit.model().state() != null && !visual.rigs().isEmpty()) {

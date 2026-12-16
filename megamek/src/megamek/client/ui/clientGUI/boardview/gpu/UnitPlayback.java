@@ -808,6 +808,12 @@ final class UnitPlayback {
 
     UnitAttachmentMotion attachment() { return attachment; }
 
+    /** The unit's way into or out of its carrier's bay while it plays, or null. */
+    UnitAttachmentMotion bay(BoardScene.Unit unit) {
+        return attachment != null && attachment.bay() && attachment.progress() < 1
+              && attachment.event.entityId() == unit.id() ? attachment : null;
+    }
+
     boolean busy() { return active != null || !pending.isEmpty(); }
 
     /** The units whose actions are under way or still queued: an action's acting unit. */

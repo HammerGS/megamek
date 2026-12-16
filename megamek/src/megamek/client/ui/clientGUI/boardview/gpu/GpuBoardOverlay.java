@@ -3,14 +3,12 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.clientGUI.boardview.gpu.BoardActionGeometry.*;
 import static megamek.client.ui.clientGUI.boardview.gpu.BoardOrderGeometry.disc;
-import static megamek.client.ui.clientGUI.boardview.gpu.BoardOrderGeometry.point;
 import static megamek.client.ui.clientGUI.boardview.gpu.BoardOrderGeometry.rgb;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuBoardMarks.*;
 import static megamek.client.ui.clientGUI.boardview.gpu.UnitPlacement.*;
 import static megamek.client.ui.gdx.UiTheme.alpha;
 
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -47,7 +45,6 @@ import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardTagProjection.HexTag;
 import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
 import megamek.common.board.Coords;
-import megamek.common.enums.MoveStepType;
 import megamek.common.units.Entity;
 import megamek.logging.MMLogger;
 
@@ -67,8 +64,6 @@ final class GpuBoardOverlay implements Disposable {
     static final float ROUTE_LIFT = GpuMoveRoute.LIFT;
     /** The vertices of every route and movement mark (Sink). */
     private static final long VERTICES = VertexAttributes.Usage.Position | VertexAttributes.Usage.ColorPacked;
-    /** A flight's thrust turns and its way off the map: the HUD's amber. */
-    private static final Color FLIGHT_AMBER = new Color(1, .72f, .30f, 1);
     private static final MMLogger LOGGER = MMLogger.create(GpuBoardOverlay.class);
     /** An incoming artillery round's target mark: a red ring and centre, pulsing once in this many seconds. */
     private static final Color INCOMING_RED = new Color(1, .12f, .08f, 1);
@@ -113,8 +108,6 @@ final class GpuBoardOverlay implements Disposable {
     private boolean tactical;
     private boolean columns;
     private int revision = -1;
-    /** The hex radius in world units while building. */
-    private float radius;
     // The ghost of the plotted route: the moving unit as the scene shows it and where the route leaves it, or null.
     private GpuMoveRoute.Ghost plotted;
     /** The ghost last drawn: a copy of {@link #ghostSource} as it looked at build {@link #ghostBuild}. */
@@ -206,7 +199,6 @@ final class GpuBoardOverlay implements Disposable {
         if (scene == null) {
             return;
         }
-        radius = BoardGeometry.WIDTH / 2;
         overlay = build();
     }
 
@@ -674,14 +666,7 @@ final class GpuBoardOverlay implements Disposable {
         if (moving != null) {
             sink.material(material(true));
             route(sink, markers, moving);
-            if (move.traits().flight() != null) {
-                GpuFlightActions.Landing landing = move.traits().flight().actions().landing();
-                if (landing.armed() != null) {
-                    strip(markers, landing.approach(landing.armed() == MoveStepType.VERTICAL_LAND));
-                } else {
-                    owed(sink, markers, moving, move.traits().flight());
-                }
-            }
+            BoardFlightGeometry.draw(scene, surfaces, move, tactical, sink, markers);
             sink.material(material(tactical));
         }
         BoardActionGeometry.draw(scene, surfaces, fire, physical, tactical, sink);
@@ -822,119 +807,8 @@ final class GpuBoardOverlay implements Disposable {
         }
     }
 
-    /**
-     * An armed landing's ground (mock 7): one mint outline around the runway it rolls out on, or its own hex for a
-     * vertical landing. It replaces the owed hexes, which it won't fly.
-     */
-    private void strip(Sink markers, GpuFlightActions.Approach approach) {
-        Set<Coords> hexes = new HashSet<>();
-        for (Coords coords : approach.hexes()) {
-            if (scene.tile(coords) != null) {
-                hexes.add(coords);
-            }
-        }
-        if (!hexes.isEmpty()) {
-            outline(scene, surfaces, markers, hexes, tactical ? .03f : .05f, false, alpha(MINT, .9f));
-        }
-    }
-
-    /**
-     * A flight's owed hexes: the hexes straight ahead its velocity still carries it, from the route's end (or the
-     * unit) at its level. Hexes where it may not turn yet are a dotted line; where it may turn every hex, a thin solid
-     * line, amber for turns paid in thrust. A gate (stubs toward the left and right turns) marks the first hex it may
-     * turn and each free turn, mint; where the line leaves the map an amber head points off it.
-     */
-    private void owed(Sink sink, Sink markers, BoardScene.Unit moving, GpuFlight flight) {
-        List<GpuMovePlan.Step> route = move.route();
-        BoardScene.Waypoint from = route.isEmpty() || route.getLast().boardId() != scene.boardId()
-              ? moving.location()
-              : new BoardScene.Waypoint(route.getLast().coords(), route.getLast().level(), route.getLast().facing());
-        if (scene.tile(from.coords()) == null) {
-            return;
-        }
-        List<BoardScene.Waypoint> points = new ArrayList<>(List.of(from));
-        List<GpuFlight.Mark> marks = new ArrayList<>(List.of(flight.turnLeft().free() || flight.turnRight().free()
-              ? GpuFlight.Mark.FREE
-              : flight.turnLeft().able() || flight.turnRight().able() ? GpuFlight.Mark.THRUST : GpuFlight.Mark.NONE));
-        for (GpuFlight.Owed hex : flight.owed()) {
-            if (hex.boardId() != scene.boardId() || scene.tile(hex.coords()) == null) {
-                break;
-            }
-            points.add(new BoardScene.Waypoint(hex.coords(), from.elevation(), hex.facing()));
-            marks.add(hex.mark());
-        }
-        List<Vector3> at = new ArrayList<>();
-        for (BoardScene.Waypoint point : points) {
-            Vector3 center = BoardGeometry.center(point.coords(), point.elevation());
-            at.add(tactical || onGround(point) ? orders.on(scene.tile(point.coords()), center, .07f)
-                  : center.add(0, 0, .07f * radius));
-        }
-        Color dot = alpha(Color.WHITE, .6f);
-        float dotSize = tactical ? 1.5f * PIXEL : .035f;
-        float gap = tactical ? 9 * PIXEL : .3f;
-        float line = tactical ? PIXEL : .018f;
-        boolean gated = marks.getFirst() != GpuFlight.Mark.NONE;
-        for (int i = 1; i < at.size(); i++) {
-            Vector3 a = at.get(i - 1);
-            Vector3 b = at.get(i);
-            float length = a.dst(b) / radius;
-            boolean draped = tactical || onGround(points.get(i - 1)) && onGround(points.get(i));
-            GpuFlight.Mark mark = marks.get(i);
-            float start = i == 1 ? .2f : 0;
-            if (mark == GpuFlight.Mark.NONE || marks.get(i - 1) == GpuFlight.Mark.NONE) {
-                for (float d = start; d < length; d += gap) {
-                    disc(sink, orders.above(a, b, d / length, draped), dotSize, 8, dot);
-                }
-            } else {
-                Color color = alpha(mark == GpuFlight.Mark.FREE && marks.get(i - 1) == GpuFlight.Mark.FREE
-                      ? MINT : FLIGHT_AMBER, .8f);
-                Vector3 previous = orders.above(a, b, start / length, draped);
-                for (float d = start + gap; ; d += gap) {
-                    Vector3 next = orders.above(a, b, Math.min(d, length) / length, draped);
-                    segment(sink, previous, next, line, color);
-                    previous = next;
-                    if (d >= length) {
-                        break;
-                    }
-                }
-            }
-            if (mark != GpuFlight.Mark.NONE && (!gated || mark == GpuFlight.Mark.FREE)) {
-                gated = true;
-                gate(markers, b, points.get(i).facing(), mark == GpuFlight.Mark.FREE ? MINT : FLIGHT_AMBER);
-            }
-        }
-        GpuFlight.Exit exit = flight.exit();
-        if (exit != null && exit.from().equals(points.getLast().coords())) {
-            Vector3 center = at.getLast();
-            float angle = points.getLast().facing() * 60 * MathUtils.degreesToRadians;
-            Vector3 ahead = new Vector3(MathUtils.sin(angle), MathUtils.cos(angle), 0).scl(radius);
-            Vector3 across = new Vector3(ahead.y, -ahead.x, 0);
-            markers.triangle(point(center, ahead, 1.05f, across, 0), point(center, ahead, .6f, across, .26f),
-                  point(center, ahead, .6f, across, -.26f), FLIGHT_AMBER);
-        }
-    }
-
-    /**
-     * A turn gate at {@code center}: two short stubs from the hex toward the hexes a left and a right turn would face
-     * from {@code facing}, where a flight may turn.
-     */
-    private void gate(Sink sink, Vector3 center, float facing, Color color) {
-        float width = tactical ? 2 * PIXEL : .045f;
-        for (int side : new int[] { 1, -1 }) {
-            float angle = (facing + side) * 60 * MathUtils.degreesToRadians;
-            Vector3 toward = new Vector3(MathUtils.sin(angle), MathUtils.cos(angle), 0).scl(radius);
-            segment(sink, new Vector3(center).mulAdd(toward, .16f), new Vector3(center).mulAdd(toward, .62f), width,
-                  color);
-        }
-        disc(sink, center, tactical ? 3 * PIXEL : .085f, 12, color);
-    }
-
     private Color moveColor(GpuMovePlan.Band band) {
         return rgb(movementColors.get(band));
-    }
-
-    private boolean onGround(BoardScene.Waypoint point) {
-        return point.elevation() == scene.tile(point.coords()).elevation();
     }
 
     /**

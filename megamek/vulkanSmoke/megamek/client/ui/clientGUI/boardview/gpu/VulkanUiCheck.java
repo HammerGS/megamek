@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -22,8 +23,11 @@ import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.common.ManeuverType;
 import megamek.common.board.Coords;
+import megamek.common.enums.MoveStepType;
 import megamek.common.units.Entity;
+import megamek.common.units.EntityMovementType;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
 
@@ -354,6 +358,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
             if (walls < 64 || !clean.equals(draw())) { throw new AssertionError("Range wall pixels " + walls); }
             botOrders(clear, state, shot);
             minefield(clear, state, timeline.playback.minefields, to.coords());
+            flight(clear, state, shot.attacker());
 
             units.marks(bands, declared, state, Entity.NONE, null);
             int arrows = tinted(draw(), UiTheme.MINT, 3);
@@ -388,10 +393,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         var p = frame.panels();
         var routed = new GpuHudData(p.phase(), p.move(), p.fire(), p.physical(), p.record(), p.preview(), p.chat(),
               p.toasts(), p.los(), p.players(), p.ownRecord(), p.bots(), List.of(route));
-        var ordered = new BoardSource.Frame(frame.scene(), frame.timeline(), frame.context(), frame.globalCommands(),
-              frame.tooltip(), frame.centerRequest(), frame.boardGeneration(), frame.actorName(),
-              frame.scenarioAtmosphere(), frame.reports(), frame.status(), routed);
-        units.marks(bands, ordered, state, Entity.NONE, null);
+        units.marks(bands, withPanels(frame, routed), state, Entity.NONE, null);
         if (clean.equals(draw())) { throw new AssertionError("Bot route missing"); }
         state.plannedFire = new GpuBotOrderMarks.Aim(0xFF4060, ids, ArtilleryOrder.BARRAGE, List.of(to), List.of(3),
               true);
@@ -438,6 +440,54 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         } finally {
             minefields.clock = live;
         }
+    }
+
+    /** The hexes a flight still owes lie ahead of it, until it arms a landing: then only its landing strip shows. */
+    private void flight(BoardSource.Frame frame, GpuHudState state, BoardScene.Unit unit) throws IOException {
+        var units = view.units();
+        var bands = view.ui().bands();
+        var scene = frame.scene();
+        var hexes = new ArrayList<Coords>();
+        for (var hex = unit.location().coords().translated(0); hexes.size() < 3 && scene.tile(hex) != null;
+              hex = hex.translated(0)) {
+            hexes.add(hex);
+        }
+        var turn = GpuFlight.Mark.THRUST;
+        var owed = hexes.stream().map(hex -> new GpuFlight.Owed(hex, scene.boardId(), 0, turn)).toList();
+        var flying = new GpuFlight(3, 3, 3, 0, 5, 8, 3, 1, 0, GpuFlight.Turn.NONE, GpuFlight.Turn.NONE, owed, null,
+              List.of(), -1, -1);
+        var strip = new GpuFlightActions.Approach(7, hexes, hexes.size(), null, -1, null);
+        var landing = flying.withActions(new GpuFlightActions(List.of(), ManeuverType.MAN_NONE,
+              GpuFlightActions.Evade.NONE, new GpuFlightActions.Landing(1, true, false, false, false, strip,
+              GpuFlightActions.Approach.NONE, MoveStepType.LAND), false, 0));
+        units.marks(bands, planned(frame, unit.id(), flying), state, Entity.NONE, null);
+        int turns = tinted(draw(), BoardFlightGeometry.AMBER, 3);
+        units.marks(bands, planned(frame, unit.id(), landing), state, Entity.NONE, null);
+        var armed = draw();
+        int outline = tinted(armed, GpuBoardMarks.MINT, 24), stale = tinted(armed, BoardFlightGeometry.AMBER, 3);
+        if (turns < 64 || outline < 64 || stale != 0) {
+            throw new AssertionError("Flight pixels " + turns + " owed, " + outline + " landing, " + stale + " stale");
+        }
+        units.marks(bands, frame, state, Entity.NONE, null);
+        if (!clean.equals(draw())) { throw new AssertionError("Stale landing strip"); }
+        System.out.printf("Verified a flight's owed hexes and landing strip, %d amber and %d mint pixels%n", turns,
+              outline);
+    }
+
+    private static BoardSource.Frame planned(BoardSource.Frame frame, int unit, GpuFlight flight) {
+        var p = frame.panels();
+        var move = new GpuMovePlan.Snapshot(true, false, false, unit, GpuMovePlan.Mode.AUTO, false, "", List.of(),
+              List.of(), List.of(), null, -1, 0, 0, EntityMovementType.MOVE_SAFE_THRUST, "", true, 0, 0, true,
+              List.of(), true, false, true, Map.of(), Set.of(), 0, false, false,
+              new GpuMovePlan.Traits(false, false, false, 0, false, flight));
+        return withPanels(frame, new GpuHudData(p.phase(), move, p.fire(), p.physical(), p.record(), p.preview(),
+              p.chat(), p.toasts(), p.los(), p.players(), p.ownRecord(), p.bots()));
+    }
+
+    private static BoardSource.Frame withPanels(BoardSource.Frame frame, GpuHudData panels) {
+        return new BoardSource.Frame(frame.scene(), frame.timeline(), frame.context(), frame.globalCommands(),
+              frame.tooltip(), frame.centerRequest(), frame.boardGeneration(), frame.actorName(),
+              frame.scenarioAtmosphere(), frame.reports(), frame.status(), panels);
     }
 
     private static BoardSource.Frame fireCommands(BoardSource.Frame frame, List<BoardScene.FiringLine> lines,

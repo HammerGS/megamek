@@ -23,8 +23,9 @@ import megamek.common.units.UnitLocation;
 
 /** Ordered EDT publications from a real map or a game with concealment, sensor updates and a walk. */
 record VulkanUnitFixture(BoardSource.Frame start, BoardSource.Frame tracked, BoardSource.Frame concealed,
-      BoardSource.Frame blip, BoardSource.Frame detected, BoardSource.Frame walked, int id, VulkanClickCheck input) {
-    VulkanUnitFixture(BoardSource.Frame map) { this(map, null, null, null, map, null, -1, null); }
+      BoardSource.Frame blip, BoardSource.Frame detected, BoardSource.Frame walked, int id, VulkanClickCheck input,
+      VulkanBayCheck bay) {
+    VulkanUnitFixture(BoardSource.Frame map) { this(map, null, null, null, map, null, -1, null, null); }
 
     BoardScene initial() { return start.scene(); }
     BoardScene before() { return detected.scene(); }
@@ -79,11 +80,12 @@ record VulkanUnitFixture(BoardSource.Frame start, BoardSource.Frame tracked, Boa
         var to = positions.get(1);
         int facing = from.direction(to);
         var atlas = new File(System.getProperty("megamek.vulkan.unitFixture"));
-        var mover = deploy(game, atlas, 1, local, from, facing);
-        var friend = deploy(game, atlas, 2, local, positions.get(2), facing);
+        var mover = deploy(game, new MekFileParser(atlas).getEntity(), 1, local, from, facing);
+        var friend = deploy(game, new MekFileParser(atlas).getEntity(), 2, local, positions.get(2), facing);
         var contact = positions.get(3);
         var approach = positions.get(4);
-        var enemy = deploy(game, atlas, 3, opponent, approach, approach.direction(contact));
+        var enemy = deploy(game, new MekFileParser(atlas).getEntity(), 3, opponent, approach,
+              approach.direction(contact));
         return new Setup(mover, friend, enemy, to, contact);
     }
 
@@ -150,7 +152,8 @@ record VulkanUnitFixture(BoardSource.Frame start, BoardSource.Frame tracked, Boa
                     throw new AssertionError("Expected a single visible walk from " + from + " to " + to);
                 }
                 return new VulkanUnitFixture(initialFrame, tracked, hidden, spotted, detected, frame, id,
-                      new VulkanClickCheck(game, local, friend.getId()));
+                      new VulkanClickCheck(game, local, friend.getId()),
+                      VulkanBayCheck.capture(game.getBoard(), from, to));
             }
         }
     }
@@ -164,8 +167,7 @@ record VulkanUnitFixture(BoardSource.Frame start, BoardSource.Frame tracked, Boa
         game.fireGameEvent(new GameEntityChangeEvent(game, unit, path));
     }
 
-    private static Entity deploy(Game game, File file, int id, Player owner, Coords at, int facing) throws Exception {
-        var unit = new MekFileParser(file).getEntity();
+    static Entity deploy(Game game, Entity unit, int id, Player owner, Coords at, int facing) {
         unit.setId(id);
         unit.setOwner(owner);
         unit.setPosition(at);

@@ -135,7 +135,7 @@ record GpuMoveRoute(List<Leg> legs, List<Pin> pins, BoardScene.Waypoint destinat
               new Vector3(center).mulAdd(ahead, .55f).mulAdd(across, -.24f));
     }
 
-    private static boolean onGround(BoardScene scene, BoardScene.Waypoint point) {
+    static boolean onGround(BoardScene scene, BoardScene.Waypoint point) {
         return point.elevation() == scene.tile(point.coords()).elevation();
     }
 

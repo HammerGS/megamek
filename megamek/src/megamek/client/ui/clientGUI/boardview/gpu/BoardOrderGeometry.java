@@ -442,7 +442,7 @@ final class BoardOrderGeometry {
         }
     }
 
-    Vector3 above(Vector3 a, Vector3 b, float t, boolean draped) {
+    private Vector3 above(Vector3 a, Vector3 b, float t, boolean draped) {
         return GpuMoveRoute.above(scene, surfaces, a, b, t, draped);
     }
 
@@ -550,7 +550,7 @@ final class BoardOrderGeometry {
               MathUtils.sin(angle) * distance * radius, 0);
     }
 
-    Vector3 on(BoardScene.Tile tile, Vector3 point, float dy) {
+    private Vector3 on(BoardScene.Tile tile, Vector3 point, float dy) {
         return GpuMoveRoute.on(scene, surfaces, tile, point, dy);
     }
 

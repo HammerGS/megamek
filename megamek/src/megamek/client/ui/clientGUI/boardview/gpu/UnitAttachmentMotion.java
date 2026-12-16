@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.HashMap;
 import java.util.Map;
 
+import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
@@ -33,6 +34,15 @@ final class UnitAttachmentMotion {
     boolean embarking() { return event.release() == BoardScene.Release.EMBARK; }
 
     boolean thrown() { return !boarding() && !bay() && event.release() != BoardScene.Release.CLIMB_DOWN; }
+
+    /**
+     * The door a unit goes into or comes out of its carrier by: the middle of the rear of the carrier's {@code hull}
+     * (models face +y), at its base, where {@code pose} draws it.
+     */
+    static Vector3 door(ModelInstance hull, Matrix4 pose) {
+        var box = UnitBounds.local(hull);
+        return new Vector3(box.getCenterX(), box.min.y, box.min.z).mul(pose);
+    }
 
     float grip() { return boarding() ? UnitAttack.smooth(progress()) : 1 - UnitAttack.smooth(progress() * 4); }
 
