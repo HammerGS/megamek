@@ -198,7 +198,7 @@ vec3 groundBounceFor(float f) {
     if (abs(f - DESERT_FAMILY) < .5) return vec3(.35, .23, .13);
     if (abs(f - MARS_FAMILY) < .5) return vec3(.34, .14, .07);
     if (abs(f - VOLCANO_FAMILY) < .5) return vec3(.14, .16, .19);
-    if (abs(f - TROPICAL_FAMILY) < .5) return vec3(.13, .15, .065);
+    if (abs(f - TROPICAL_FAMILY) < .5) return TROPICAL_GROUND;
     if (abs(f - 3.0) < .5 || abs(f - LUNAR_FAMILY) < .5) return vec3(.22, .21, .19);
     if (abs(f - FUNGUS_FAMILY) < .5) return vec3(.23, .20, .28);
     if (abs(f - 4.0) < .5) return vec3(.30, .29, .27);

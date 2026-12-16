@@ -1354,6 +1354,9 @@ void main() {
         settleGround(families, mixed ? 4 : 1, fungus, slopeNormal, wx.xy, wy.xy, base, orm, N, turf);
     }
     if (natural && !topOnly && bankProfile.y > 0.0 && texCoord.y >= 0.0 && tint.r >= 0.0) {
+        // Dense tropical cover reflects less light onto the shaded rock below it.
+        float tropical = dot(coverShares, vec4(equal(families, ivec4(int(TROPICAL_FAMILY)))));
+        groundReflectance = mix(GROUND_ALBEDO, TROPICAL_GROUND, tropical);
         float exposed = cliff.exposed.x + cliff.exposed.y;
         if (exposed > 0.0) {
             vec2 deposits = cliffDeposits(float(mixed ? families[cliff.indices.x] : families.x));

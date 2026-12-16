@@ -32,6 +32,7 @@ vec3 sunlightAt(vec3 position) {
 }
 
 float contactVisibility = 1.0;
+vec3 groundReflectance = GROUND_ALBEDO;
 float skyOcclusion = 1.0;
 
 #if defined(VK_BOARD) && !defined(CRYSTAL_PASS) && (defined(ROAD_PASS) || defined(THIN_LIGHTING))
@@ -84,14 +85,14 @@ vec3 directLight(vec3 sunlight, float incidence) {
 }
 
 vec3 groundBounce(vec3 sunlight, vec3 light) {
-    return GROUND_ALBEDO * (u_illumination[1].rgb + sunlight * max(light.z, 0.0));
+    return groundReflectance * (u_illumination[1].rgb + sunlight * max(light.z, 0.0));
 }
 
 // When relief blocks the sky, substitute a shaded wall reflecting ambient light. Ground bounce below
 // the horizon is unchanged. Evaluate the diffuse and reflected directions separately on glossy surfaces.
 vec3 shelteredSky(vec3 position, vec3 direction, vec3 ground, vec3 open) {
     float visible = skyVisibility(position, direction);
-    vec3 hidden = mix(ground, GROUND_ALBEDO * u_illumination[1].rgb, .5 + .5 * direction.z);
+    vec3 hidden = mix(ground, groundReflectance * u_illumination[1].rgb, .5 + .5 * direction.z);
     return mix(min(open, hidden), open, visible);
 }
 
