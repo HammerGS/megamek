@@ -25,16 +25,18 @@ import org.megamek.render.vulkan.VulkanTarget;
 /** A brush has one CPU build in flight. Only the current result can reach the command buffer. */
 final class VulkanEditorGhosts implements AutoCloseable {
     private static final MMLogger LOGGER = MMLogger.create(VulkanEditorGhosts.class);
-    private final VulkanShapes meshes, volumes;
+    private final VulkanShapes meshes, volumes, outlines;
     private final VulkanEditorPaint paint;
     private GpuEditorPreview.Data brush, built;
     private VulkanScene.Picking picking, installed;
     private CompletableFuture<Void> pending;
 
-    VulkanEditorGhosts(VulkanShapes triangles, VulkanDevice gpu, long cache) {
+    VulkanEditorGhosts(VulkanShapes triangles, VulkanShapes outlines, VulkanDevice gpu, long cache) {
         paint = new VulkanEditorPaint(gpu, cache);
+        this.outlines = outlines;
         volumes = triangles;
-        meshes = triangles.retained(0);
+        // The tactical and battle marks retain streams 0–12, including in games with work under way.
+        meshes = triangles.retained(13);
     }
 
     void update(VulkanScene.Picking board, GpuEditorPreview.Data next) {
@@ -44,6 +46,7 @@ final class VulkanEditorGhosts implements AutoCloseable {
         volumes.clear();
         if (next.routeBrush()) { return; }
         var tint = new Color(next.tint());
+        var centerline = GpuEditorPreview.centerline(next.erase());
         float level = BoardGeometry.level();
         for (var part : next.standIns()) {
             float top = (part.high() + .06f) * level, bottom = part.low() * level;
@@ -64,8 +67,8 @@ final class VulkanEditorGhosts implements AutoCloseable {
                     var u = new Vector3(centre).sub(offset);
                     var v = new Vector3(edge).sub(offset);
                     var w = edge.add(offset);
-                    triangle(volumes, u, v, w, Color.WHITE, .9f);
-                    triangle(volumes, u, w, new Vector3(centre).add(offset), Color.WHITE, .9f);
+                    triangle(volumes, u, v, w, centerline, .9f);
+                    triangle(volumes, u, w, new Vector3(centre).add(offset), centerline, .9f);
                 }
             }
         }
@@ -79,6 +82,7 @@ final class VulkanEditorGhosts implements AutoCloseable {
             try { pending.join(); }
             catch (CompletionException failure) {
                 meshes.clear();
+                outlines.clear();
                 paint.reset();
                 LOGGER.warn(failure, "Could not prepare editor placement");
             }
@@ -89,6 +93,7 @@ final class VulkanEditorGhosts implements AutoCloseable {
             var data = built = brush;
             var board = installed = picking;
             meshes.clear();
+            outlines.clear();
             paint.reset();
             if (!data.objects().isEmpty() || !data.routes().isEmpty()) {
                 pending = CompletableFuture.runAsync(() -> board.settings().run(() ->
@@ -97,6 +102,7 @@ final class VulkanEditorGhosts implements AutoCloseable {
         } else {
             meshes.ghost(cmd, target, projection, .22f);
             paint.draw(cmd, target, projection);
+            outlines.draw(cmd, target, projection, 1, .33f, .3f, GpuBattleView.HOVER_OCCLUDED_ALPHA);
         }
     }
 
@@ -140,7 +146,7 @@ final class VulkanEditorGhosts implements AutoCloseable {
                 if (tile == null) { continue; }
                 for (var feature : entry.getValue()) {
                     if (!GpuEditorPreview.objectGhost(tile, feature, erase)) { continue; }
-                    if (++count > GpuEditorPreview.GHOSTS) { target.clear(); paint.reset(); return; }
+                    if (++count > GpuEditorPreview.GHOSTS) { target.clear(); outlines.clear(); paint.reset(); return; }
                     if (feature.decoration() != null && feature.decoration().kind().equals("decal")) {
                         paint.add(board, at, feature.decoration(), colour(at));
                     } else { props.preview(at, feature); }
@@ -168,19 +174,34 @@ final class VulkanEditorGhosts implements AutoCloseable {
             props.preview(side.scene(), prepared, cells);
             props.decorations(side.scene(), board.surfaces(), prepared.bridgeShapes(), board.buildings());
             for (var at : cells) {
+                var bounds = brush.erase() && erase ? new BoundingBox().inf() : null;
                 var bridge = prepared.bridgeShapes().get(at);
                 if (bridge != null) {
                     for (var face : bridge.facets()) {
                         triangle(target, face.a(), face.b(), face.c(), colour(at), .55f);
+                        if (bounds != null) { bounds.ext(face.a()).ext(face.b()).ext(face.c()); }
                     }
                     emitted.add(at);
                 }
                 for (var coat : GpuTerrain.coats(side, at)) {
                     for (var face : coat.triangles()) {
                         triangle(target, face.a(), face.b(), face.c(), colour(at), .55f);
+                        if (bounds != null) { bounds.ext(face.a()).ext(face.b()).ext(face.c()); }
                         emitted.add(at);
                     }
                 }
+                if (bounds != null && bounds.isValid()) { outline(bounds); }
+            }
+        }
+
+        private void outline(BoundingBox box) {
+            for (int i = 0; i < 8; i++) {
+                float x = (i & 1) == 0 ? box.min.x : box.max.x;
+                float y = (i & 2) == 0 ? box.min.y : box.max.y;
+                float z = (i & 4) == 0 ? box.min.z : box.max.z;
+                if ((i & 1) == 0) { outlines.line(x, y, z, box.max.x, y, z, 1); }
+                if ((i & 2) == 0) { outlines.line(x, y, z, x, box.max.y, z, 1); }
+                if ((i & 4) == 0) { outlines.line(x, y, z, x, y, box.max.z, 1); }
             }
         }
 
@@ -192,6 +213,7 @@ final class VulkanEditorGhosts implements AutoCloseable {
 
         private void emit(Coords at, VulkanModel mesh, Matrix4 pose) {
             emitted.add(at);
+            if (brush.erase() && erase) { outline(new BoundingBox(mesh.box()).mul(pose)); }
             var colour = colour(at);
             for (int i = 0; i < mesh.indices().length; i += 3) {
                 point(a, mesh, i, pose);

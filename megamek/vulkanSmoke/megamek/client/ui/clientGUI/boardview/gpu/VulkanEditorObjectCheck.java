@@ -118,6 +118,7 @@ final class VulkanEditorObjectCheck {
         switch (step++) {
             case 0 -> {
                 ground = z;
+                VulkanInkCheck.verify(view, camera, START);
                 var deck = picking.placement(above(BRIDGE));
                 if (deck == null || !"bridge".equals(deck.receiver()) || picking.decoration(above(BRIDGE)) != null) {
                     throw new AssertionError("A bridge must support the brush and hide objects beneath it: " + deck);

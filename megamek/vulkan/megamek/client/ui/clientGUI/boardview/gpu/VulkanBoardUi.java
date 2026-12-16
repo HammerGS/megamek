@@ -41,6 +41,7 @@ final class VulkanBoardUi implements AutoCloseable {
     private Coords hovered;
     private List<Coords> footprint;
     private GpuEditorPreview.Data preview;
+    private GpuEditorPreview.Data work = GpuEditorPreview.Data.NONE;
     private int red, gold;
     private VulkanEditorGhosts ghosts;
     private float top = Float.NaN;
@@ -91,6 +92,7 @@ final class VulkanBoardUi implements AutoCloseable {
         hovered = null;
         footprint = null;
         preview = null;
+        work = GpuEditorPreview.Data.NONE;
         projection = null;
         clearText();
     }
@@ -169,6 +171,7 @@ final class VulkanBoardUi implements AutoCloseable {
         } else if (labels != null && !projected.empty()) {
             labels.clear(projected);
         }
+        board.ink().labels(batch, target, !projected.empty() && !camera.tactical());
         int w = target.width(), h = target.height();
         boolean same = los.equals(ruler);
         GpuCardPlacement.Line line = null;
@@ -211,7 +214,7 @@ final class VulkanBoardUi implements AutoCloseable {
         if (battle == null) {
             battle = new VulkanBattleHud(gpu, cache, target, renderer(), camera, source, history);
             if (source.isEditor()) {
-                ghosts = new VulkanEditorGhosts(bands(), gpu, cache.handle());
+                prepareGhosts();
                 battle.editor = new VulkanEditorOverlay(renderer, camera, view.input());
             }
             battle.tuning.setUnitDisplayMode(initialMode);
@@ -263,7 +266,15 @@ final class VulkanBoardUi implements AutoCloseable {
 
     GpuMoveRoute.Ghost route(BoardSource.Frame frame, GpuBoardSource game) throws IOException {
         annotations(frame.scene());
+        work = game.workGhosts();
+        if (work != GpuEditorPreview.Data.NONE) { prepareGhosts(); }
         return active.route(game.uiPreferences().movementColors());
+    }
+
+    private void prepareGhosts() throws IOException {
+        if (ghosts != null) { return; }
+        prepareOutline();
+        ghosts = new VulkanEditorGhosts(bands(), outline.retained(1), gpu, cache.handle());
     }
 
     /** One depth-tested world batch survives board replacements. The installed unit renderer borrows it. */
@@ -386,6 +397,10 @@ final class VulkanBoardUi implements AutoCloseable {
                   stems.line(top.x, top.y, top.z, top.x, top.y, ground, 1));
             stems.draw(cmd, target, view.board().projection(), STEM.r, STEM.g, STEM.b, 0);
         }
+        if (work != GpuEditorPreview.Data.NONE && view.board() != null) {
+            ghosts.update(view.board().picking(), work);
+            ghosts.draw(cmd, target, view.board().projection());
+        }
         if (projection != null && footprint != null) {
             if (ghosts != null) { ghosts.draw(cmd, target, projection); }
             float faded = GpuBattleView.HOVER_OCCLUDED_ALPHA;
@@ -397,7 +412,7 @@ final class VulkanBoardUi implements AutoCloseable {
         } else if (projection != null) {
             outline.draw(cmd, target, projection, 1, 1, 1, GpuBattleView.HOVER_OCCLUDED_ALPHA);
         }
-        if (batch != null) { batch.draw(cmd, target); }
+        if (batch != null) { batch.draw(cmd, target, view.board() == null ? null : view.board().ink().inverse()); }
         if (battle != null) { battle.preview = preview; }
         if (renderer != null) {
             if (pulse == null && active != null) { pulse = active.plottedPulse(); }

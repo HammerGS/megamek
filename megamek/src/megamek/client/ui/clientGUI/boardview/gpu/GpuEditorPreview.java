@@ -87,6 +87,7 @@ final class GpuEditorPreview implements Disposable {
 
     /** Erase's red: the editor's issue red. */
     private static final Color ERASE = Color.valueOf("FF554C");
+    private static final Color ERASE_LINE = new Color(1, .8f, .78f, 1);
     private static final Color ERASE_GLOW = new Color(ERASE.r * .5f, ERASE.g * .3f, ERASE.b * .3f, 1);
     private static final float FILL_OPACITY = .38f, HIDDEN = .4f;
     /** The stand-ins' tops lie this many levels above their level, over the drawn ground's small relief. */
@@ -498,6 +499,8 @@ final class GpuEditorPreview implements Disposable {
         }
     }
 
+    static Color centerline(boolean erase) { return erase ? ERASE_LINE : Color.WHITE; }
+
     /** The stand-ins as one mesh: their tinted tops and sides, and their centrelines in white (Erase: pale red). */
     private static Model standInModel(List<StandIn> standIns, Color tint, boolean erase) {
         var builder = new ModelBuilder();
@@ -529,7 +532,7 @@ final class GpuEditorPreview implements Disposable {
             }
         }
         MeshPartBuilder lines = builder.part("lines", GL20.GL_TRIANGLES, VertexAttributes.Usage.Position,
-              material("lines", erase ? new Color(1, .8f, .78f, 1) : Color.WHITE));
+              material("lines", centerline(erase)));
         for (StandIn standIn : standIns) {
             Coords at = standIn.coords();
             float top = (standIn.high() + LIFT) * level;
