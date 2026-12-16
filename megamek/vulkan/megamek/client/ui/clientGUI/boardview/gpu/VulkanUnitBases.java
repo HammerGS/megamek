@@ -33,11 +33,12 @@ final class VulkanUnitBases {
         ground.clear();
     }
 
-    /** As GpuBattleView updates its bases in the Tactical View; a renderer with no dying units passes none. */
+    /** Keep the status and casualty badges tied to the pose which was actually drawn. */
     void update(BoardScene scene, GpuBattleStatus.Snapshot status, Map<BoardScene.Unit, UnitFootprint.Pose> poses,
-          int actor, int focus, int hoveredUnit, Coords hovered, BoardCamera camera, float seconds, boolean statusBadges) {
+          int actor, int focus, int hoveredUnit, Coords hovered, BoardCamera camera, float seconds, boolean statusBadges,
+          List<MeepleCasualties.Casualty> casualties) {
         bases.update(scene, status, poses, actor, focus, hoveredUnit, hovered,
-              UnitScreenScale.hexPixels(camera.camera.zoom, 1), seconds, statusBadges, List.of());
+              UnitScreenScale.hexPixels(camera.camera.zoom, 1), seconds, statusBadges, casualties);
         ground.clear();
         for (var placed : bases.placed()) {
             if (placed.visible(camera.camera)) { emit(placed, placed.base(), null, camera.camera); }

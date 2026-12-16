@@ -1,9 +1,16 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static megamek.client.ui.clientGUI.boardview.gpu.BoardActionGeometry.ring;
+import static megamek.client.ui.clientGUI.boardview.gpu.BoardOrderGeometry.disc;
+import static megamek.client.ui.clientGUI.boardview.gpu.BoardOrderGeometry.rgb;
+import static megamek.client.ui.gdx.UiTheme.alpha;
+
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
@@ -170,5 +177,50 @@ record GpuMoveRoute(List<Leg> legs, List<Pin> pins, BoardScene.Waypoint destinat
         }
         point.z = ground + dy * (BoardGeometry.width() / 2);
         return point;
+    }
+
+    /** Both boards follow the same draped dashes, filled arrow, rings and pulse samples. */
+    void draw(BoardScene scene, BoardSurface.Cache surfaces, GpuMovePlan.Snapshot move,
+          Map<GpuMovePlan.Band, Integer> colors, BoardOrderGeometry orders, GpuRoutePulse pulse,
+          GpuBoardMarks.Triangle sink, GpuBoardMarks.Triangle markers) {
+        if (ghost != null) {
+            // The pulse runs to the ghost and keeps its rhythm while the plan stays the same.
+            pulse.arrive(List.of(ghost.mover().id(), ghost.mover().location().coords(), move.route()), hexes,
+                  center, rgb(colors.get(band)));
+        }
+        if (!legs.isEmpty()) {
+            var lit = ghost != null ? pulse : null;
+            for (var leg : legs) {
+                Color color = alpha(rgb(colors.get(leg.band())), strength);
+                if (lit != null) {
+                    orders.trace(lit, leg.from(), leg.to(), leg.jump(), leg.draped(), leg.travelled(), leg.length(), color);
+                }
+                for (var mark : leg.strokes()) {
+                    if (leg.jump()) {
+                        disc(sink, mark.from(), JUMP_DOT, 10, color);
+                        if (lit != null) {
+                            lit.mark(mark.from(), mark.to(), JUMP_DOT, mark.distance(), color);
+                        }
+                    } else {
+                        orders.dash(sink, mark.from(), mark.to(), DASH_WIDTH, mark.distance(), color, lit);
+                    }
+                }
+                if (lit != null) {
+                    lit.mark(leg.to(), leg.to(), STEP_DOT, leg.travelled() + leg.length(), color);
+                }
+            }
+            for (var leg : legs) {
+                disc(sink, leg.to(), STEP_DOT, 16, alpha(rgb(colors.get(leg.band())), strength));
+            }
+            ring(scene, surfaces, markers, scene.tile(destination.coords()), .05f, .02f, .02f,
+                  alpha(rgb(colors.get(band)), strength), center.z);
+        }
+        Color white = alpha(Color.WHITE, legs.isEmpty() ? 1 : strength);
+        markers.triangle(arrow.tip(), arrow.left(), arrow.notch(), white, white.a);
+        markers.triangle(arrow.tip(), arrow.notch(), arrow.right(), white, white.a);
+        if (legs.isEmpty()) { return; }
+        for (var pin : pins) {
+            ring(scene, surfaces, markers, pin.tile(), .06f, .2f, .02f, alpha(Color.WHITE, .95f), pin.center().z);
+        }
     }
 }

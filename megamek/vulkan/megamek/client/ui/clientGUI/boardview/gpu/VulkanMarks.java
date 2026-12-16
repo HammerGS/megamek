@@ -29,9 +29,13 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
     private int hoveredUnit;
     private Coords hoveredHex;
     private boolean statusBadges = true;
-    private final VulkanShapes ranges, actions, damage, routes, strikes, mines, stamps, flight;
+    private final VulkanShapes ranges, actions, damage, routes, strikes, mines, stamps, flight, path;
     private BoardMinefields minefields;
     final BoardOrderGeometry orders;
+    final GpuRoutePulse pulse = new GpuRoutePulse();
+    private Map<GpuMovePlan.Band, Integer> colors = Map.of();
+    private GpuMoveRoute.Ghost plotted;
+    private boolean replot;
     private GpuHudData panels;
     private GpuBotOrderMarks.Ground groundOrders;
     private Set<Integer> selected;
@@ -71,6 +75,8 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
         stamps = bands.retained(7);
         flight = bands.retained(8);
         bases = new VulkanUnitBases(skin, bands.retained(9));
+        path = bands.retained(10);
+        path.clear();
         reach = new GpuBoardReach(surfaces);
         orders = new BoardOrderGeometry(surfaces, reach);
         routes.clear();
@@ -86,6 +92,9 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
     void update(BoardSource.Frame presented, GpuHudState hud, int hovered, Coords hex, boolean hideArrows,
           UnitPlayback playback, BoardSource.UiPreferences.Overlays overlays) {
         var scene = presented.scene();
+        replot |= move != presented.panels().move()
+              || move.route().isEmpty() && hoveredUnit != hovered
+              || !GpuBoardMarks.sameDrawing(this.scene, scene);
         hoveredUnit = hovered;
         hoveredHex = hex;
         statusBadges = overlays.statusBadges();
@@ -134,10 +143,38 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
         }
         // Use this frame's camera even before the unit pass switches between models and tactical tokens.
         marks.update(presented, hud, camera.tactical(), hovered);
+        if (orders.update(scene, camera.tactical(), panels.botRoutes(), groundOrders, selected)) {
+            begin(routes);
+            orders.draw(this);
+        }
     }
 
+    /** Camera moves only change the projection of these world triangles, never their sampling or pulse clock. */
+    GpuMoveRoute.Ghost route(Map<GpuMovePlan.Band, Integer> next) {
+        if (!replot && colors.equals(next)) { return plotted; }
+        colors = next;
+        replot = false;
+        plotted = null;
+        begin(path);
+        pulse.begin(BoardGeometry.WIDTH / 2);
+        if (GpuMovePlan.drawsRoute(move)) {
+            for (var unit : scene.units()) {
+                if (unit.id() != move.entityId()) { continue; }
+                var plan = GpuMoveRoute.build(scene, surfaces, move, unit, hoveredUnit);
+                if (plan != null) {
+                    plotted = plan.ghost();
+                    plan.draw(scene, surfaces, move, colors, orders, pulse, this, this);
+                }
+                break;
+            }
+        }
+        return plotted;
+    }
+
+    GpuRoutePulse plottedPulse() { return plotted == null ? null : pulse; }
+
     /** Prepare animated markings after posing the units. Keep draped order geometry across camera moves. */
-    void prepare(float seconds) {
+    void prepare(float seconds, List<MeepleCasualties.Casualty> casualties, List<GpuArrivalCues.Arrival> arrivals) {
         if (minefields != null && !minefields.stamping().isEmpty()) {
             begin(stamps);
             minefields.drawStamps(this);
@@ -147,14 +184,11 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
         float elapsed = Float.isFinite(lastTime) ? Math.max(0, seconds - lastTime) : 0;
         lastTime = seconds;
         orders.advance(elapsed);
+        pulse.advance(elapsed);
         electronicWarfare.advance(elapsed);
         if (camera.tactical()) {
             bases.update(scene, status, footprints, marks.acting(), marks.focused(), hoveredUnit, hoveredHex,
-                  camera, elapsed, statusBadges);
-        }
-        if (orders.update(scene, camera.tactical(), panels.botRoutes(), groundOrders, selected)) {
-            begin(routes);
-            orders.draw(this);
+                  camera, elapsed, statusBadges, casualties);
         }
         if (replan || planTop != camera.tactical()) {
             replan = false;
@@ -231,6 +265,7 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
             calls += pass.draw(actions, top ? above : view);
         }
         if (flight.triangleCount() != 0) { calls += pass.draw(flight, above); }
+        if (path.triangleCount() != 0) { calls += pass.draw(path, above); }
         if (strikes.triangleCount() != 0) { calls += pass.draw(strikes, view); }
         if (marks.empty(top)) { return calls; }
         if (drawn != marks.revision() || top != tactical) {

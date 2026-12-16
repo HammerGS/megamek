@@ -2,8 +2,6 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.clientGUI.boardview.gpu.BoardActionGeometry.*;
-import static megamek.client.ui.clientGUI.boardview.gpu.BoardOrderGeometry.disc;
-import static megamek.client.ui.clientGUI.boardview.gpu.BoardOrderGeometry.rgb;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuBoardMarks.*;
 import static megamek.client.ui.clientGUI.boardview.gpu.UnitPlacement.*;
 import static megamek.client.ui.gdx.UiTheme.alpha;
@@ -765,50 +763,7 @@ final class GpuBoardOverlay implements Disposable {
         var path = GpuMoveRoute.build(scene, surfaces, move, moving, hoveredUnit);
         if (path == null) { return; }
         plotted = path.ghost();
-        if (plotted != null) {
-            // The pulse runs to the ghost and keeps its rhythm while the plan stays the same.
-            pulse.arrive(List.of(moving.id(), moving.location().coords(), move.route()), path.hexes(),
-                  path.center(), moveColor(path.band()));
-        }
-        if (!path.legs().isEmpty()) {
-            var lit = plotted != null ? pulse : null;
-            for (var leg : path.legs()) {
-                Color color = alpha(moveColor(leg.band()), path.strength());
-                if (lit != null) {
-                    orders.trace(lit, leg.from(), leg.to(), leg.jump(), leg.draped(), leg.travelled(), leg.length(), color);
-                }
-                for (var mark : leg.strokes()) {
-                    if (leg.jump()) {
-                        disc(sink, mark.from(), GpuMoveRoute.JUMP_DOT, 10, color);
-                        if (lit != null) {
-                            lit.mark(mark.from(), mark.to(), GpuMoveRoute.JUMP_DOT, mark.distance(), color);
-                        }
-                    } else {
-                        orders.dash(sink, mark.from(), mark.to(), GpuMoveRoute.DASH_WIDTH, mark.distance(), color, lit);
-                    }
-                }
-                if (lit != null) {
-                    lit.mark(leg.to(), leg.to(), GpuMoveRoute.STEP_DOT, leg.travelled() + leg.length(), color);
-                }
-            }
-            for (var leg : path.legs()) {
-                disc(sink, leg.to(), GpuMoveRoute.STEP_DOT, 16, alpha(moveColor(leg.band()), path.strength()));
-            }
-            ring(scene, surfaces, markers, scene.tile(path.destination().coords()), .05f, .02f, .02f,
-                  alpha(moveColor(path.band()), path.strength()), path.center().z);
-        }
-        var arrow = path.arrow();
-        Color white = alpha(Color.WHITE, path.legs().isEmpty() ? 1 : path.strength());
-        markers.triangle(arrow.tip(), arrow.left(), arrow.notch(), white);
-        markers.triangle(arrow.tip(), arrow.notch(), arrow.right(), white);
-        if (path.legs().isEmpty()) { return; }
-        for (var pin : path.pins()) {
-            ring(scene, surfaces, markers, pin.tile(), .06f, .2f, .02f, alpha(Color.WHITE, .95f), pin.center().z);
-        }
-    }
-
-    private Color moveColor(GpuMovePlan.Band band) {
-        return rgb(movementColors.get(band));
+        path.draw(scene, surfaces, move, movementColors, orders, pulse, sink, markers);
     }
 
     /**

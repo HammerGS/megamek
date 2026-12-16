@@ -6,7 +6,9 @@ import java.awt.FontFormatException;
 import java.io.File;
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 
 import com.badlogic.gdx.graphics.Color;
 import megamek.client.ui.Messages;
@@ -14,12 +16,14 @@ import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.gdx.UiDefaults;
 import megamek.common.Configuration;
 import megamek.common.board.Coords;
+import megamek.logging.MMLogger;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.GlyphAtlas;
 import org.megamek.render.vulkan.*;
 
 /** The window keeps its text cache and pipeline across scene changes and swaps of the framebuffer. */
 final class VulkanBoardUi implements AutoCloseable {
+    private static final MMLogger LOGGER = MMLogger.create(VulkanBoardUi.class);
     private static final Color STEM = GpuColor.linear(GpuBattleView.TETHER_COLOR);
     private final VulkanDevice gpu;
     private final VulkanPipelineCache cache;
@@ -46,7 +50,8 @@ final class VulkanBoardUi implements AutoCloseable {
     private VulkanHexLabels labels;
     private VulkanMapCard map;
     private VulkanBattleHud battle;
-    private VulkanMovePath path;
+    private Map<String, String> reported = Map.of();
+    private VulkanMarks active;
     private VulkanTacticalLabels annotations;
     private String card = "";
     private int width, height;
@@ -79,6 +84,7 @@ final class VulkanBoardUi implements AutoCloseable {
         if (renderer != null) { renderer.clear(); }
         if (battle != null) { battle.clear(); }
         if (outline != null) { outline.clear(); }
+        active = null;
         hovered = null;
         footprint = null;
         preview = null;
@@ -93,7 +99,6 @@ final class VulkanBoardUi implements AutoCloseable {
             panel.projection(null);
             measurement.clear();
         }
-        if (path != null) { path.clear(); }
         if (annotations != null) { annotations.clear(); }
         ruler = RulerModel.Snapshot.NONE;
         card = "";
@@ -139,7 +144,6 @@ final class VulkanBoardUi implements AutoCloseable {
         batch = new VulkanUi(gpu, cache.handle(), target, atlas);
         projected = batch.addLayer();
         annotations = new VulkanTacticalLabels(batch.addLayer());
-        path = new VulkanMovePath(batch.addLayer());
         measurement = batch.addLayer();
         panel = batch.addLayer();
     }
@@ -219,29 +223,34 @@ final class VulkanBoardUi implements AutoCloseable {
             }
         }
         if (battle.editor != null) { battle.editor.install(view.board()); }
+        var missing = view.board().picking().missing();
+        if (missing != reported) {
+            var added = new HashSet<>(missing.keySet());
+            added.removeAll(reported.keySet());
+            for (var name : added) { LOGGER.warn("Board model {} draws as a marked box: {}", name, missing.get(name)); }
+            battle.ui.reportMissing(added);
+            reported = missing;
+        }
         battle.tuning.showFullscreen(window.fullscreen());
         battle.tuning.showVsync(chain.vsync(), chain.vsyncAdjustable());
         return battle;
     }
 
-    GpuMoveRoute.Ghost route(VulkanBoardRenderer board, BoardSource.Frame frame, GpuBoardSource game, int hovered,
-          float factor) throws IOException {
+    void mapMarks(VulkanBoardRenderer board, BoardSource.Frame frame, BoardSource.UiPreferences.Overlays overlays,
+          float elapsed) throws IOException {
+        annotations.update(atlas, camera, frame.scene(), target.width(), target.height());
+    }
+
+    GpuMoveRoute.Ghost route(BoardSource.Frame frame, GpuBoardSource game) throws IOException {
         initialize();
         try {
-            actions(board, frame, game, hovered, factor);
+            annotations.update(atlas, camera, frame.scene(), target.width(), target.height());
         } catch (GlyphAtlas.Full full) {
             clearText();
             atlas.reset();
-            actions(board, frame, game, hovered, factor);
+            annotations.update(atlas, camera, frame.scene(), target.width(), target.height());
         }
-        return path.ghost();
-    }
-
-    private void actions(VulkanBoardRenderer board, BoardSource.Frame frame, GpuBoardSource game, int hovered,
-          float factor) throws IOException {
-        annotations.update(atlas, camera, frame.scene(), target.width(), target.height());
-        path.update(atlas, regular(), camera, frame, hovered, game.uiPreferences().movementColors(),
-              target.width(), target.height(), factor, board.picking());
+        return active.route(game.uiPreferences().movementColors());
     }
 
     /** One depth-tested world batch survives board replacements. The installed unit renderer borrows it. */
@@ -256,7 +265,8 @@ final class VulkanBoardUi implements AutoCloseable {
             fields = new VulkanCellDrape(gpu, cache.handle(), target, VulkanSpirv.shader("ecm-field.vert"),
                   VulkanSpirv.shader("ecm-field.frag"));
         }
-        return new VulkanMarks(bands(), fields, ground, camera, renderer().theme.skin);
+        active = new VulkanMarks(bands(), fields, ground, camera, renderer().theme.skin);
+        return active;
     }
 
     void prepareOutline() throws IOException {
@@ -366,6 +376,7 @@ final class VulkanBoardUi implements AutoCloseable {
         if (batch != null) { batch.draw(cmd, target); }
         if (battle != null) { battle.preview = preview; }
         if (renderer != null) {
+            if (pulse == null && active != null) { pulse = active.plottedPulse(); }
             renderer.draw(cmd, battle, camera.camera, pulse, camera.tactical() ? view.units() : null);
         }
     }
