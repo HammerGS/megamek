@@ -36,7 +36,7 @@ final class VulkanWake implements AutoCloseable {
     private final Map<Coords, BoardFlow.Current> currents;
     private final List<Pose> poses = new ArrayList<>();
     private final GpuWaders waders = new GpuWaders();
-    private final BoardWaterWake field = new BoardWaterWake();
+    private final BoardWaterWake field;
     private final int[] owners = new int[GpuWaders.MAX];
     private final IntArray[] parts = new IntArray[GpuWaders.MAX];
     private int poseCount;
@@ -49,9 +49,11 @@ final class VulkanWake implements AutoCloseable {
     private boolean changed;
     private float previous = Float.NaN, observed = Float.NaN;
 
-    VulkanWake(VulkanDevice gpu, long cache, VulkanScene.Revision revision) {
+    VulkanWake(VulkanDevice gpu, long cache, VulkanScene.Revision revision, BoardWaterWake field) {
         this.gpu = gpu;
         this.cache = cache;
+        this.field = field;
+        field.invalidateUpload();
         scene = revision.picking().scene();
         currents = revision.currents();
         splashes = new VulkanSplashes(currents);

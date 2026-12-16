@@ -90,6 +90,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
     /** Each session owns its cache entries. A print takes references to the last completed uploads only. */
     static final class Assets implements AutoCloseable {
         final GpuUnitModels models = GpuUnitModels.cpu();
+        // CPU foam survives terrain installs. A print or preview fork gets its own undisturbed field.
+        final BoardWaterWake wake = new BoardWaterWake();
         final VulkanDevice gpu;
         final VulkanPipelineCache cache;
         final VulkanVolumes.Noise noise;
@@ -220,7 +222,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var visibility = new VulkanInstancePass(gpu.handle(), cache.handle(),
                         3 + revision.batch().wire().pages() + (dynamic ? VulkanMaterials.EXTRA_UNIT_PAGES : 0),
                         shader("compact"), shader("cull"));
-                  var wake = refractive && dynamic ? new VulkanWake(gpu, cache.handle(), revision) : null;
+                  var wake = refractive && dynamic ? new VulkanWake(gpu, cache.handle(), revision, assets.wake) : null;
                   var units = new VulkanUnits(revision.picking(), ui.unitDisplayMode(), assets.models, window != null);
                   var shadow = new VulkanShadow(gpu, 2048, dynamic || revision.flags() != null || revision.trees().sways());
                   var volcanic = lava == null ? null : new VulkanMaterials(gpu, lava.size(), lava.levels(),

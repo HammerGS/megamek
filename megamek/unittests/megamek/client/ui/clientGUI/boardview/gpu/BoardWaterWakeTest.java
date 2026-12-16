@@ -61,6 +61,11 @@ class BoardWaterWakeTest {
         field.update(scene.withUnits(List.of()), Map.of(), unit, 1, 1, 0, 0, 0);
         assertTrue(field.active());
         assertTrue(field.dirty.isEmpty());
+        field.invalidateUpload();
+        field.update(pool(false), Map.of(), unit, 1, 1, 0, 0, 0);
+        assertFalse(field.dirty.isEmpty());
+        field.update(pool(false), Map.of(), unit, 1, 1, 0, 0, 0);
+        assertTrue(field.dirty.isEmpty());
         field.update(pool(true), Map.of(), new GpuWaders(), 1, 1, 0, 0, 0);
         assertCleared(field);
     }
@@ -93,7 +98,9 @@ class BoardWaterWakeTest {
         field.update(scene, flow, unit, 0, 1, 0, 0, 0);
         int edge = field.dirty.x + field.dirty.width;
         unit.count = 0;
-        field.update(scene, flow, unit, 0, 1, 0, 1, 1);
+        // The revision changes after the unit leaves. Advection continues from the old field.
+        field.invalidateUpload();
+        field.update(pool(false), flow, unit, 0, 1, 0, 1, 1);
         assertTrue(field.active());
         var data = field.pixels();
         int downstream = 0;

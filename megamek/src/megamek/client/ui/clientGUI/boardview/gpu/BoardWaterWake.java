@@ -54,6 +54,9 @@ final class BoardWaterWake {
     /** A rewind discards the future trail. Keep its bounds so the next upload also erases those texels. */
     void clearOnNextUpdate() { clear = active(); }
 
+    /** A replacement image has none of the old texels, even if the first pose packs exactly the same bytes. */
+    void invalidateUpload() { packed.setBounds(0, 0, 0, 0); }
+
     /** Follows the board's tiles, then fades, drifts and marks the map. */
     void update(BoardScene scene, Map<Coords, BoardFlow.Current> currents, GpuWaders waders, float wind, float windX,
           float windY, float clock, float delta) {
@@ -323,7 +326,7 @@ final class BoardWaterWake {
         line = null;
         bytes = null;
         clear = false;
-        packed.setBounds(0, 0, 0, 0);
+        invalidateUpload();
         mapping[0] = 1 / (texel * width);
         mapping[1] = 1 / (texel * height);
         mapping[2] = -originX / (texel * width);

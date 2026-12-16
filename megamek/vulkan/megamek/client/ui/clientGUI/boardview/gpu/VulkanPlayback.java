@@ -13,6 +13,7 @@ final class VulkanPlayback {
     private GpuHud hud;
     private GpuBoardTuning tuning;
     private VulkanUnits units;
+    private BoardWaterWake wake;
     private BoardSource.Frame frame, shown;
     private BoardScene.Landscape landscape;
     private final VulkanElevators.Terrain elevators = new VulkanElevators.Terrain();
@@ -29,7 +30,10 @@ final class VulkanPlayback {
         focus = new BoardCameraFocus(camera, playback, history);
     }
 
-    void units(VulkanUnits current) { units = current; }
+    void installed(VulkanBoardSession view) {
+        units = view.units();
+        wake = view.assets().wake;
+    }
 
     void hud(VulkanBattleHud battle) {
         hud = battle.hud;
@@ -75,6 +79,7 @@ final class VulkanPlayback {
               || previous.height() != scene.height();
         if (replaced) {
             landscape = null;
+            if (wake != null) { wake.clearOnNextUpdate(); }
             resetGround |= frame != null;
             playback.clear();
             history.clear();

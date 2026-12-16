@@ -391,7 +391,7 @@ final class VulkanBoardLoop {
     private boolean draw(VulkanBoardSession view, TerrainLoad update) throws IOException {
         var board = view.board();
         view.ui().prepareOutline();
-        timeline.units(view.units());
+        timeline.installed(view);
         boolean withHud = source instanceof GpuBoardSource || host != null;
         if (withHud) {
             var battle = view.ui().battle(view, source, timeline.history, host);
