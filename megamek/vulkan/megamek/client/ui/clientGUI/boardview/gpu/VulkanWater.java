@@ -4,7 +4,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -88,20 +87,12 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
     VulkanWater(boolean molten, boolean editing) {
         this.molten = molten;
         motion = molten ? new GpuLavaMotion() : null;
-        atlasHash = editing ? sha256() : null;
-    }
-
-    private static MessageDigest sha256() {
-        try {
-            return MessageDigest.getInstance("SHA-256");
-        } catch (NoSuchAlgorithmException missing) {
-            throw new IllegalStateException(missing);
-        }
+        atlasHash = editing ? GpuTextureCompression.sha256() : null;
     }
 
     // Source order breaks ties in overlapping margins. Include placement as well as the RGBA samples.
     private static byte[] fingerprint(GpuWaterShader.Field.Prepared image) {
-        var hash = sha256();
+        var hash = GpuTextureCompression.sha256();
         hash.update(ByteBuffer.allocate(20).putInt(image.width()).putInt(image.height()).putFloat(image.spacing())
               .putInt(image.firstX()).putInt(image.firstY()).flip());
         return hash.digest(image.pixels());
