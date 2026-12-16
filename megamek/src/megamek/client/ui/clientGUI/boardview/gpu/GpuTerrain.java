@@ -4269,7 +4269,7 @@ final class GpuTerrain implements Disposable {
             progress.advance();
         }
         Infrastructure infrastructure = prepareInfrastructure(scene, chunkTiles, lod, settings, surfaces, check,
-              progress, masks, true, null);
+              progress, masks, true, null, null);
         return new Prepared(surfaces, null, null, columns, Map.of(), Map.of(), currents, infrastructure.roads(),
               infrastructure.bridges(), infrastructure.bridgeShapes(), Map.of(), reused, paint, false, infrastructure.authored(),
               Map.of());
@@ -4877,7 +4877,7 @@ final class GpuTerrain implements Disposable {
             })));
         }
         Infrastructure infrastructure = prepareInfrastructure(scene, chunkTiles, lod, settings, surfaces, check,
-              progress, masks, false, keptRoads);
+              progress, masks, false, planting, keptRoads);
         progress.begin("water", 2);
         var water = obstacles.call(() -> GpuWaterShader.Field.prepare(scene, currents, surfaces, false));
         progress.advance();
@@ -4992,7 +4992,8 @@ final class GpuTerrain implements Disposable {
      * receiver. Other builders provide no selector and bake the damaged ends into the paint. */
     private static Infrastructure prepareInfrastructure(BoardScene scene, List<BoardScene.Tile> chunkTiles,
           TerrainLod lod, TerrainSettings settings, Map<Coords, BoardSurface> surfaces, Runnable check,
-          TerrainLoadProgress progress, GpuRoads.Masks masks, boolean columns, Function<BoardSurface, BoardScene> keptRoads) {
+          TerrainLoadProgress progress, GpuRoads.Masks masks, boolean columns, BoardPlanting planting,
+          Function<BoardSurface, BoardScene> keptRoads) {
         Map<Coords, List<RoadPatch>> roads = new java.util.concurrent.ConcurrentHashMap<>();
         Map<Coords, BoardBridge.Deck> bridges = new java.util.concurrent.ConcurrentHashMap<>();
         Map<Coords, BoardBridge.Shape> bridgeShapes = new java.util.concurrent.ConcurrentHashMap<>();
@@ -5021,7 +5022,7 @@ final class GpuTerrain implements Disposable {
             // On a cold rebuild, a surviving street still lies on its original roadbed. Its surroundings
             // (crater walls, props and picking surface) always come from the live board.
             BoardSurface bed = streets == scene ? surface : new BoardSurface(streets, streets.tile(tile.coords()), lod);
-            if (bed != surface) { bed.finishedWalls(); }
+            if (bed != surface) { bed.walls(streets, planting.floor(settings)); }
             var batches = streets == scene ? paints : originalPaint;
             for (BoardRoad shared : bed == null ? List.<BoardRoad>of() : painting(streets, bed.tile, columns)) {
                 // The far level paints a road on its own hex only: what spills past the hex's edge is under a pixel.
@@ -9259,7 +9260,7 @@ final class GpuTerrain implements Disposable {
             tiles.parallelStream().forEach(tile -> settings.run(() -> surfaces.put(tile.coords(),
                   columns ? BoardSurface.columns(scene, tile, lod) : new BoardSurface(scene, tile, lod))));
             return new RouteSide(scene, surfaces, prepareInfrastructure(scene, tiles, lod, settings, surfaces, () -> { },
-                  new TerrainLoadProgress(), new GpuRoads.Masks(), columns, null));
+                  new TerrainLoadProgress(), new GpuRoads.Masks(), columns, null, null));
         }
     }
 

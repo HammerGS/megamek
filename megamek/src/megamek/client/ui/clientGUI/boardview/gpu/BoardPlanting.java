@@ -104,6 +104,10 @@ final class BoardPlanting {
         return new BoardSurface(scene, scene.tile(at));
     }
 
+    float floor(TerrainSettings settings) {
+        return floors.computeIfAbsent(settings, each -> each.call(() -> BoardGeometry.floor(scene)));
+    }
+
     boolean cleared(Coords at) { return removed.contains(at); }
 
     /** Only open ground from the original snapshot can carry field stones and shrubs. */
@@ -143,7 +147,7 @@ final class BoardPlanting {
             if (held != null) { result.put(tile.coords(), held); } else { needed.add(tile); }
         }
         if (needed.isEmpty()) { return result; }
-        float floor = floors.computeIfAbsent(settings, each -> each.call(() -> BoardGeometry.floor(scene)));
+        float floor = floor(settings);
         Map<Coords, BoardSurface> surfaces = new ConcurrentHashMap<>();
         var obstacles = new BoardObstacles.Cache(scene);
         needed.parallelStream().forEach(tile -> settings.run(() -> obstacles.run(() -> {
