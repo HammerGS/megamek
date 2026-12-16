@@ -41,7 +41,7 @@ layout(std140, binding=5) uniform Board {
     float u_reflectionRange; // World units, zero under tactical masks.
     float u_transportMix; // Interpolation between the two fixed-time slices. Negative for still basins.
     float u_wavePixels; // Projected hex width at unit clip W, zero for tactical and weightless views.
-    float u_shoreTime; // Gravity-adjusted terrain clock. Diagnostic captures can freeze it independently.
+    float wavePadding;
     float u_bladePixels; // Hex pixels at unit clip W, zero when the ground carries the full sward.
     float u_daylight;
     vec4 u_aoDepth; // Far, near - far, pivot and reversed perspective scale.

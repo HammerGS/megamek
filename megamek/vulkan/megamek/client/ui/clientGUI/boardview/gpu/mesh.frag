@@ -1650,7 +1650,7 @@ void main() {
             float detail = rainRippleDetail(footprint[0], footprint[1]);
             // An interpolated frozen-bed tag needs a tolerance. Tinted open water still focuses light.
             if (detail > 0.0 && abs(bankProfile.y + 1.5) > .25 && u_wavePixels > 0.0) {
-                caustic = waterBedCaustics(u_detail, world.xy / u_boardScale.x, footprint, bedDepth, u_levelClock) * detail;
+                caustic = waterBedCaustics(u_detail, world.xy / u_boardScale.x, footprint, bedDepth, u_fallTime) * detail;
             }
         }
 #else

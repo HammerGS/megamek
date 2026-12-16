@@ -130,7 +130,7 @@ public final class VulkanShaders {
             source = source.replace("// SOIL_SURFACE", String.join("\n", biomes(), read("terrain-patterns.glsl"),
                   read("terrain-beach.glsl"),
                   "#define BOARD_HEX_ONLY", read("ground-layer.glsl"), read("coast-timing.glsl"),
-                  read("shore-wetting.glsl"),
+                  read("shore-wave.glsl"), read("shore-wetting.glsl"),
                   "#define CROP_HEX_METRES (u_boardScale.x / u_metre)", "#define CROP_KEEP u_cropKeep",
                   "#define CROP_FADE u_cropFade", "#define u_detailScale u_coverParams.z",
                   "#define MEADOW_SURFACE", read("terrain-vegetation-wind.glsl"),
@@ -268,7 +268,7 @@ public final class VulkanShaders {
                       + read("water-column.glsl") + "\n" + read("liquid-view.glsl") + "\n"
                       + read("water-optics.glsl").replace("// COAST_TIMING", read("coast-timing.glsl"))
                       + "\n" + read("coast-field.glsl") + "\n"
-                      + waves()
+                      + waves() + "\n" + read("shore-wave.glsl")
                       + "\n" + read("water-river.glsl");
             } else {
                 lighting += "\nfloat pixelMetres;\n" + read("material-weights.glsl");

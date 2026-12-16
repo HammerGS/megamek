@@ -30,13 +30,17 @@ bool wallSpray(inout vec4 pos) {
     if (u_wavePixels < 52.0 * abs(clip.w) || any(greaterThan(abs(clip.xy), vec2(clip.w) + pad))) return false;
     vec2 p = pos.xy / u_boardScale.x;
     float cycle = floor(coastTiming(p).x / COAST_PERIOD);
-    float peakTime = (cycle * COAST_PERIOD + COAST_PEAK) / COAST_RATE;
-    vec2 packet = coastTimingAt(p, peakTime);
     vec2 seaward = a_normal.xy;
-    float impact = coastImpact(seaward, packet.y);
+    float impact = coastImpact(seaward, coastPacket(p, cycle));
     if (impact < .07) return false;
     float seed = fract(a_color.r + a_normal.z + cycle * .618);
-    float birth = peakTime + (cycle * COAST_PERIOD + .61 - packet.x) / COAST_RATE;
+    // Invert the local phase at contact, then let gravity carry the droplets
+    // independently of the changing wave speed. Only a main crest can throw a fan.
+    float target = cycle * COAST_PERIOD + COAST_HIT;
+    float birth = target / COAST_RATE;
+    for (int i = 0; i < 3; i++) {
+        birth += (target - coastTimingAt(p, birth).x) / COAST_RATE;
+    }
     float t = u_fallTime - birth - .18 * seed;
     float spread = fract(a_color.g + cycle * .414 + a_normal.z) * 2.0 - 1.0;
     float droplet = step(.25, a_color.a);

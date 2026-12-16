@@ -16,6 +16,7 @@ float riverShore(vec2 at) {
 #endif
 }
 
+#ifndef VK_BOARD
 // A crest slows over the shelf, spills and drains. Return both the broken foam and
 // the receding edge so the two travel with the same incoming wave.
 vec2 coastBreakers(vec2 position, vec2 seaward, float shore, float exposure, float residual,
@@ -49,6 +50,7 @@ vec2 coastBreakers(vec2 position, vec2 seaward, float shore, float exposure, flo
     float retreat = shallows * (.45 - coastSurge(timing.x)) * .022;
     return vec2(breaker, retreat);
 }
+#endif
 
 struct RiverDetail {
     vec3 rapid;

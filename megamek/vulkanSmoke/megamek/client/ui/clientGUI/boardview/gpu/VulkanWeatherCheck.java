@@ -318,11 +318,12 @@ final class VulkanWeatherCheck {
         return wet;
     }
 
-    /** Freeze the sea and let just the wet edge advance across the bare sand. */
+    /** Freeze the liquid clock, then advance the whole swash while the rest of the scene stays still. */
     private static void checkShore(VulkanBoardSession view, VulkanBuffer readback, int[] first, float phase) {
-        var later = sample(view, readback, 1.7f, phase);
-        checkGeometry(first, later);
-        if (!Arrays.equals(later, sample(view, readback, 1.7f, phase))) {
+        var held = sample(view, readback, 1.7f, phase);
+        checkGeometry(first, held);
+        var later = waveFrame(view, readback, first, phase + 1.7f);
+        if (!Arrays.equals(later, sample(view, readback, 0, phase + 1.7f))) {
             throw new AssertionError("Wet shore changed while paused");
         }
         var inverse = new Matrix4();
@@ -331,7 +332,7 @@ final class VulkanWeatherCheck {
         var point = new Vector3();
         int wet = 0;
         for (int p = 0; p < COUNT; p++) {
-            if (first[p] == later[p] || first[COUNT + p] == 0) { continue; }
+            if (first[COUNT + p] == 0 || first[2 * COUNT + p] != later[2 * COUNT + p]) { continue; }
             float depth = Float.intBitsToFloat(first[2 * COUNT + p]);
             float above = point.set(p % WIDTH + .5f, p / WIDTH + .5f, depth).prj(inverse).z - line;
             // The sand meets dry ground one hex-scale unit above the pool. A moving wash that
@@ -340,10 +341,13 @@ final class VulkanWeatherCheck {
                   && Math.abs(((later[p] >>> 8) & 255) - ((first[p] >>> 8) & 255)) > 4) {
                 throw new AssertionError("The wet edge reached the outer edge of the sand bank");
             }
-            if (above > BoardRelief.metres(.02f) && above < BoardRelief.metres(1.5f)) { wet++; }
+            if (above > BoardRelief.metres(.02f) && above < BoardRelief.metres(1.5f)) {
+                if (first[p] != held[p]) { throw new AssertionError("Wet sand advanced with the sea frozen"); }
+                if (first[p] != later[p]) { wet++; }
+            }
         }
         if (wet < 8) { throw new AssertionError("No moving wet edge above the waterline"); }
-        System.out.printf("Verified %d changing bank pixels with fixed waves, picks and depth%n", wet);
+        System.out.printf("Verified %d bank pixels tracking liquid time with stable picks and bank depth%n", wet);
     }
 
     /** Compare the turning sea with both settled winds at the same wave phase, independent of the sky clock. */

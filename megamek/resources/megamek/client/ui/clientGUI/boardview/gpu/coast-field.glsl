@@ -13,7 +13,9 @@ float coastSpeed(vec4 field) { return length(field.ba * 255.0 - 128.0) / 127.0; 
 vec4 coastBank(COAST_MAP map, vec2 uv, vec2 metre, vec4 field) {
     float inland = (.5 - field.r) * 24.0;
     float speed = coastSpeed(field);
-    if (abs(inland) > 10.0 || speed >= .10) return vec4(0.0, 0.0, 0.0, inland);
+    // Even where the current suppresses offshore surf, the last shallow
+    // sheet needs a direction to carry its bubbles across the contact.
+    if (abs(inland) > 10.0 || (speed >= .10 && abs(inland) > 1.75)) return vec4(0.0, 0.0, 0.0, inland);
     vec2 dx = vec2(metre.x * 1.8, 0.0), dy = vec2(0.0, metre.y * 1.8);
     vec2 normal = vec2(coastField(map, uv + dx).r - coastField(map, uv - dx).r,
           coastField(map, uv + dy).r - coastField(map, uv - dy).r);

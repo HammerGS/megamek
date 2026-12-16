@@ -52,8 +52,8 @@ float waveLift(vec4 p, vec4 patchData, vec4 contact) {
         }
         float wall = riverWall(field.g * 4.0, bank) * reach;
         if (wall > 0.0) {
-            vec2 timing = coastTiming(p.xy / u_boardScale.x);
-            height += breeze * wall * coastReach(timing) * (1.35 * coastSurge(timing.x + 14.0 * bank) - .45);
+            CoastSet waves = coastSet(p.xy / u_boardScale.x, coastLead(max(0.0, bank) * HEX_METRES));
+            height += breeze * wall * coastReach() * (1.35 * coastRun(waves, 0.0) - .45);
         }
     }
     // Shoaling limits the trough before the shallow bed can break through it.

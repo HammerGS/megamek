@@ -249,6 +249,7 @@ void main() {
         float rough = .16;
         float froth = 1.0;
         float aerated = 0.0;
+        float swash = 0.0;
         float impactLight = 0.0;
         float crest = 0.0;
         float rainCrest = 0.0;
@@ -334,19 +335,28 @@ void main() {
             slope += steepening;
             large += steepening;
             float surf = 0.0;
-            // Use the incoming energy before shallow-water damping. Calm ponds and the
-            // sheltered side of a headland cannot feed a breaking wave.
+            // Keep the short wash alive through the last translucent centimetres.
+            // Farther out only exposed shelves have room to carry the incoming set.
             float incoming = max(fetchEnergy.x, fetchEnergy.y * smoothstep(.0, .45, u_waterWind.z));
-            float surfEnergy = incoming * (1.0 - flowing) * level;
-            if (!fall && surfEnergy > .001 && shore < .28) {
+            float distance = max(0.0, shore * HEX_METRES);
+            float bankWash = (1.0 - smoothstep(.0, 1.75, distance)) * (1.0 - steepBank)
+                  * smoothstep(.025, .21, u_waterWind.z);
+            if (!fall && u_wavePixels > 0.0 && level > .001 && distance < 7.0
+                  && (bankWash > .001 || incoming * (1.0 - flowing) > .001)) {
                 vec4 bank = coastBank(u_field, uv, fieldPerHex / HEX_METRES, field);
-                float exposure = bank.z * surfEnergy;
+                float exposure = level * mix(bank.z * sqrt(incoming) * (1.0 - flowing), 1.0, bankWash);
                 if (exposure > .001) {
-                    float residual = smoothstep(250.0, WATER_FETCH, max(max(fetch.x, fetch.y), max(fetch.z, fetch.w)));
                     vec2 seaward = bank.xy / max(length(bank.xy), .45);
-                    vec2 wave = coastBreakers(p, seaward, shore, exposure, residual, shorePixel, slope, large);
-                    surf = wave.x * smoothstep(0.0, .012 + shorePixel, shore);
-                    edge = max(max(wetBank, wall), smoothstep(wave.y, .02 + wave.y, shore));
+                    float pixel = max(length(dx), length(dy)) * HEX_METRES;
+                    ShoreWave wave = shoreWave(u_detail, p, seaward, distance, pixel, fetchEnergy.x);
+                    surf = wave.foam * exposure;
+                    float shoal = exposure * (1.0 - smoothstep(2.0, 7.0, distance));
+                    swash = shoal * (.34 + .66 * wave.sheet) * smoothstep(.05, .7, u_waterWind.z);
+                    vec2 roll = seaward * (.29 * wave.slope * shoal);
+                    slope = slope * (1.0 - .61 * shoal) - roll;
+                    large = large * (1.0 - .61 * shoal) - roll;
+                    float retreat = shoal * (.45 - wave.sheet) * .016;
+                    edge = max(max(wetBank, wall), smoothstep(retreat, .02 + retreat, shore));
                 }
             }
             float boil = 0.0, landing = 0.0, submergedAir = 0.0;
@@ -440,10 +450,9 @@ void main() {
             // A reflected crest leaves short, torn streaks even where the bulk current runs parallel
             // to a quay. Break them into the existing foam, just behind the rising contact line.
             if (!fall && steepBank > .01 && u_waterWind.z > CALM_BREEZE) {
-                vec2 timing = coastTiming(p);
-                float run = coastSurge(timing.x - .32 + 14.0 * shore);
-                float reach = coastReach(timing) * (.45 + run);
-                float distance = max(0.0, shore) * HEX_METRES;
+                CoastSet waves = coastSet(p, coastLead(distance));
+                float run = coastRun(waves, COAST_HIT);
+                float reach = coastReach() * (.45 + run);
                 float splash = steepBank * smoothstep(.13, .70, u_waterWind.z) * level
                       * (1.0 - smoothstep(.0, reach + .19, distance));
                 surf = max(surf, splash * smoothstep(.15, .53, strands + .32 * run + .17 * river.rapid.g));
@@ -566,7 +575,11 @@ void main() {
             // Apply the column tint once, across the entire visible bed.
             waterCoast = 0.0;
             vec3 transmission = waterBedTint(palette, optical);
-            column = body + bed * transmission * (1.0 - opacity);
+            // The turbulent sheet scatters light that otherwise draws a bright,
+            // stationary line of focused sunlight across the incoming crests.
+            float frothy = swash * (1.0 - smoothstep(.03, .34, optical));
+            column = body + bed * transmission * (1.0 - opacity) * (1.0 - .52 * frothy);
+            column += light * waterShallows(palette) * (.10 * frothy);
             float suspended = carried.g * smoothstep(.0, .2, optical);
             column = mix(column, light * vec3(.16, .124, .073), .28 * suspended);
         }

@@ -724,7 +724,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             units.stir(cmd, surfaceBreeze, liquidSeconds);
         }
         if (waterDraws > 0) {
-            materials.water(weather.surfaceWind.trail().offsets, flowTime, reflection, wavePixels, magmaSeconds(seconds));
+            materials.water(weather.surfaceWind.trail().offsets, flowTime, reflection, wavePixels);
         }
         if (waterDraws > 0 && !snapshot.isEmpty()) {
             materials.transport(cmd, flowTime);
@@ -799,7 +799,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         }
         // Like airborne lava, spray can cross dry ground. It follows scene time when a capture
         // advances the surface alone. Both use the same gravity clock in play.
-        calls += drawSpray(cmd, target, seconds);
+        calls += drawSpray(cmd, target, liquidSeconds);
         if (!eid && fringe != null) {
             fringe.beginTranslucent(cmd, target, camera.camera);
             calls += batch.drawSelected(cmd, fringe, afterRoad, meshDraws - afterRoad, fading, true);

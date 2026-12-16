@@ -17,18 +17,6 @@ float cliffSpray(int owner, ivec2 pool) {
     return float((pair >> ((side & 1) * 4)) & 15) / 15.0;
 }
 
-// A retreating sheet leaves bubbles caught in the sand. Their texture and high-water
-// line stay fixed until they drain or the next front washes over them.
-vec2 beachTrace(float age, float peak, float height, float width, float grain) {
-    float coverage = smoothstep(-width, width, peak - height);
-    float ebb = smoothstep(COAST_PEAK, 2.8, age);
-    float damp = coverage * (1.0 - smoothstep(3.0, 10.8, age + grain * 1.8));
-    float lace = 1.0 - smoothstep(.022, .081 + width, abs(height - peak + .036));
-    float stranded = lace * smoothstep(.01, .30, grain - .050 * (age - 3.0))
-          * (1.0 - smoothstep(4.1, 8.6, age));
-    return vec2(damp, stranded) * ebb;
-}
-
 // Pigment stays dark after the reflective film drains. Reconstruct the last wash from the same
 // phase as the breakers so pause, rewind and camera motion need no persistent wetness buffer.
 vec4 shoreWetting(vec3 position, vec3 normal, vec2 profile, int owner, float rim, float pixel,
@@ -59,64 +47,45 @@ vec4 shoreWetting(vec3 position, vec3 normal, vec2 profile, int owner, float rim
     }
     if (above < -.55 || above > 2.3 + 9.0 * spray) return vec4(0.0);
 
-    vec2 timing = coastTiming(p);
-    float wash = coastSurge(timing.x);
-    float reach = coastReach(timing);
     vec2 grain = (position.xy + position.z * vec2(.57, -.82)) / u_metre;
     float patchiness = biomeNoise(grain * 1.6) - .5;
     float runs = biomeNoise(position.xy / u_metre * 3.2 + position.z / u_metre * .17) - .5;
     float visible = detail * smoothstep(-.55, -.04, above);
     if (profile.y < 0.0 && normal.z > .52 && above < rim) {
-        // Cover the actual sloping bank. Height limits the run-up, so the same wave
-        // spreads farther across a shallow beach. Drain completely at the dry seam.
-        float cycle = floor(timing.x / COAST_PERIOD);
-        float age = timing.x - cycle * COAST_PERIOD;
         vec2 seaward = normal.xy / max(.08, length(normal.xy));
-        float arrival = max(0.0, -dot(seaward, u_seaWind.xy));
-        float force = u_seaWind.z * (.61 + .39 * arrival);
-        float peak = coastPacket(p, cycle);
-        float last = coastPacket(p, cycle - 1.0);
-        vec2 marks = (.083 + .285 * force) * (.43 + .64 * vec2(peak, last));
-        float width = .039 + .29 * pixel;
-        float height = above - (.094 * patchiness + .045 * runs) * detail;
-        float lift = marks.x * wash;
-        vec2 metres = position.xy / u_metre;
-        float lod = log2(max(.1, pixel * 60.0));
-        vec4 sand = textureLod(waterDetail, vec3(metres * .16, 0.0), lod - .58) - .5;
-        vec4 froth = textureLod(waterDetail, vec3((metres + seaward * (lift * 5.6)) * .29
-              + sand.rg * .13, 0.0), lod + .3) - .5;
-        float grainFoam = sand.b + .51 * sand.a + .35 * patchiness;
-        vec2 trace = max(beachTrace(age, marks.x, height, width, grainFoam),
-              beachTrace(age + COAST_PERIOD, marks.y, height, width, grainFoam));
-        float front = lift - height + .047 * froth.b + .072 * sand.r;
-        float sheet = smoothstep(-width, width, front);
-        float lip = 1.0 - smoothstep(.0, width + .072, abs(front - .018));
-        float bubbles = smoothstep(-.13, .22, froth.b + .56 * froth.a + .41 * sand.b + .23 * lip);
-        float foam = max(lip * bubbles * smoothstep(.0, .08, lift), trace.y * (1.0 - sheet));
+        // Keep the run-up on the sloping ground. The thin submerged overlap fills
+        // the translucent edge where the water column fades into the bed.
+        float height = above - (.044 * patchiness + .026 * runs) * detail * smoothstep(.0, .12, above);
+        ShoreWave wave = shoreWave(waterDetail, p, seaward, -RUN_PER_RISE * height, pixel, 0.0);
         visible *= 1.0 - smoothstep(.68 * rim, rim, above);
-        float cover = visible * smoothstep(.52, .86, normal.z) * smoothstep(.0, .26, force);
-        vec3 ripple = vec3(.23 * froth.rg + seaward * (.05 + .16 * lip), 1.0);
-        N = normalize(mix(N, ripple, .90 * sheet * cover));
-        float layer = smoothstep(-.047, .18, front + .12 * froth.g);
-        return vec4(visible * max(.66 * sheet, .57 * trace.x), visible * max(sheet, .27 * trace.x),
-              cover * layer, cover * foam * (.45 + .55 * force));
+        visible *= smoothstep(.025, .21, u_seaWind.z);
+        float cover = visible * smoothstep(.52, .86, normal.z) * smoothstep(-.16, -.025, above);
+        float layer = cover * wave.sheet * smoothstep(.0, .30, u_seaWind.z)
+              * (1.0 - smoothstep(.0, .24, above) * .57);
+        vec3 ripple = vec3(seaward * (.065 + .25 * wave.slope) + .12 * vec2(patchiness, runs), 1.0);
+        N = normalize(mix(N, ripple, .90 * layer));
+        return vec4(visible * max(.66 * wave.sheet, .57 * wave.damp),
+              visible * max(wave.sheet, .27 * wave.damp), layer * .67, cover * wave.foam);
     }
+    CoastSet waves = coastSet(p, 0.0);
+    float wash = coastRun(waves, 0.0);
+    float reach = coastReach();
     float edge = above - (.22 * patchiness + .20 * runs) * detail;
     float blur = .075 + .55 * pixel;
     float front = .06 + reach * wash;
     if (profile.y > 0.0 && u_seaWind.z > .21) {
-        float packet = coastPacket(p, floor(timing.x / COAST_PERIOD));
-        float leap = coastImpact(normal.xy, packet) * coastSurge(timing.x - .39);
+        float leap = max(coastImpact(normal.xy, waves.power.x) * coastSurge(waves.age - COAST_HIT),
+              coastImpact(normal.xy, waves.power.y) * coastSurge(waves.age + COAST_STEP - COAST_HIT));
         front += leap * (.89 + .68 * runs + .37 * patchiness);
     }
     float film = 1.0 - smoothstep(front - blur, front + blur, edge);
     // The fast front deposits a film and then a slower capillary stain remains.
-    float trail = coastSurge(timing.x - .83);
+    float trail = coastRun(waves, .83);
     float damp = 1.0 - smoothstep(.12 + reach * .51, .35 + reach * (1.10 + .38 * trail) + blur, edge);
     float mist = 0.0;
     if (spray > 0.0) {
         // The wall stays soaked behind the plunge. Smaller rivulets drain down the rock between impacts.
-        float trickle = biomeNoise(grain * vec2(1.7, .9) + vec2(.12, .53) * u_shoreTime);
+        float trickle = biomeNoise(grain * vec2(1.7, .9) + vec2(.12, .53) * u_fallTime);
         float fringe = edge - spray * (2.7 * runs + 1.6 * patchiness + .7 * trickle);
         mist = sqrt(spray) * (1.0 - smoothstep(.72, 1.45 + 7.1 * spray, fringe));
     }
