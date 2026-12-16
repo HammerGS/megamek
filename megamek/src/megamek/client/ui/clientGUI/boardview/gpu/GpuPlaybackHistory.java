@@ -86,6 +86,12 @@ final class GpuPlaybackHistory {
         this.playback = playback;
     }
 
+    /** Sample before advancing the action, and again for effects so the impact frame runs at full speed. */
+    float timeScale(boolean dramaticDeath) {
+        return speed() == UnitMotion.Speed.INSTANT || !running() && !playback.reviewing()
+              ? 1 : UnitSlowMotion.scale(playback.attacks(), dramaticDeath);
+    }
+
     /**
      * One frame (GL, before {@link #advance}): reads the steps of the log, retains the frame's shots, truncates the
      * shots of units it conceals at once, and passes its events to the playback, or holds them back while a review
@@ -152,6 +158,7 @@ final class GpuPlaybackHistory {
      */
     void advance(double seconds, Predicate<UnitPlayback> cameraReady) {
         UnitAttack reviewed = playback.reviewing() ? playback.attack() : null;
+        if (reviewed != null && live != null) { playback.prepareReview(live); }
         playback.advance(seconds, speed(), cameraReady);
         if (landing != null && (reviewed == null || reviewed.seconds >= reviewed.contactSeconds)) {
             // A re-presented shot pops up as it lands, like a live one; a review cut short before that does not.

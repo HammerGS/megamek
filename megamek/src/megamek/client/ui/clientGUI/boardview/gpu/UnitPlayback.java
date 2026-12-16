@@ -91,6 +91,7 @@ final class UnitPlayback {
     /** The shoves that pushed their target off the board as they played live, which a review of them plays again. */
     private final Set<UUID> pushedOffResults = new HashSet<>();
     private List<UnitAttack> reviewed = List.of();
+    private final Set<Integer> gone = new HashSet<>();
     private Predicate<BoardScene.Unit> transports = ignored -> false;
     private final Consumer<BoardScene.Movement> completeMovement;
     private final java.util.function.BiConsumer<UnitAttack, Boolean> soundCue;
@@ -481,6 +482,7 @@ final class UnitPlayback {
      * again afterwards. Null ends a review.
      */
     void review(BoardScene.Combat event) {
+        gone.clear();
         review = event == null ? null : new UnitAttack(event);
         reviewed = review == null ? List.of() : List.of(review);
         reviewClock = 0;
@@ -488,6 +490,25 @@ final class UnitPlayback {
     }
 
     boolean reviewing() { return review != null; }
+
+    /** Only the live roster can tell whether a captured participant needs rebuilding for a review. */
+    void prepareReview(BoardScene live) {
+        if (review == null) { return; }
+        gone.clear();
+        checkParticipant(live, review.event.attacker());
+        checkParticipant(live, review.event.target());
+        reviewGone(!gone.isEmpty());
+    }
+
+    private void checkParticipant(BoardScene live, BoardScene.Unit participant) {
+        if (participant == null || participant.sensorContact()) { return; }
+        for (var unit : live.units()) {
+            if (unit.id() == participant.id() && !unit.dead()) { return; }
+        }
+        gone.add(participant.id());
+    }
+
+    boolean reviewedDead(BoardScene.Unit unit) { return gone.contains(unit.id()); }
 
     /**
      * Whether the review re-presents a participant the game has destroyed or removed since, as the view sees it before

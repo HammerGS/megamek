@@ -645,6 +645,23 @@ class UnitPlaybackTest {
     }
 
     @Test
+    void historyFindsTheMissingParticipantBeforeReviewAdvances() {
+        var live = UnitPlaybackFixture.unit(1, 4);
+        var missing = UnitPlaybackFixture.unit(2, 5);
+        var playback = new UnitPlayback();
+        var history = new GpuPlaybackHistory(playback);
+        history.accept(List.of(), UnitPlaybackFixture.scene(live), GpuReportLog.Snapshot.EMPTY, ignored -> false);
+        playback.review(UnitPlaybackFixture.attack(live, missing, ResolvedAttack.Kind.SHOT, true));
+        history.advance(UnitPlayback.BUILD_SECONDS / 2, ignored -> true);
+        assertTrue(playback.reviewedDead(missing));
+        assertFalse(playback.reviewedDead(live));
+        assertEquals(0, playback.attack().seconds);
+        assertTrue(playback.built() > 0 && playback.built() < 1);
+        playback.review(null);
+        assertFalse(playback.reviewedDead(missing));
+    }
+
+    @Test
     void aReviewOfAUnitGoneSinceBuildsItUpPausesPlaysPausesAndBuildsItDown() {
         var retained = UnitPlaybackFixture.attack(UnitPlaybackFixture.unit(1, 4), UnitPlaybackFixture.unit(2, 5),
               ResolvedAttack.Kind.SHOT, true);

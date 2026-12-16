@@ -178,8 +178,6 @@ class GpuBattleView extends ApplicationAdapter {
     private GpuBattleStatus.Snapshot shownStatus;
     /** Battle seconds over which such a unit fades in and out. */
     private static final float GHOST_FADE_SECONDS = .25f;
-    /** The units alive in the frame's scene before a review's holds: a review shows the others fading (#prepareUnits). */
-    private final Set<Integer> aliveUnits = new HashSet<>();
     private final GpuUnitModels unitModels = GpuUnitModels.ENABLED ? new GpuUnitModels() : null;
     private final UnitDamageDisplay damageDisplay = new UnitDamageDisplay();
     private final MeepleCasualties casualties = new MeepleCasualties(damageDisplay);
@@ -868,18 +866,10 @@ class GpuBattleView extends ApplicationAdapter {
             terrain.clearCollapses();
             attackEffects.clearArtilleryBlasts();
         }
-        updateSlowMotion();
-        aliveUnits.clear();
-        for (var unit : scene.units()) {
-            if (!unit.dead()) { aliveUnits.add(unit.id()); }
-        }
-        // A review of a unit destroyed or removed since builds it up before the attack and down after it.
-        UnitAttack reviewed = playback.reviewing() ? playback.attack() : null;
-        playback.reviewGone(reviewed != null && Stream.of(reviewed.event.attacker(), reviewed.event.target())
-              .anyMatch(unit -> unit != null && reviewedDead(unit)));
+        timeScale = history.timeScale(tuning.dramaticDeath());
         history.advance(Gdx.graphics.getDeltaTime() * timeScale, state -> preparePlaybackCamera(state, scene));
         // The impact frame's explosion and debris already use full speed, without waiting for the next frame.
-        updateSlowMotion();
+        timeScale = history.timeScale(tuning.dramaticDeath());
         // Historical review is presentation only: it must never signal a live movement completion to Swing.
         source.playbackState(frame, history.running());
         scene = playback.present(scene);
@@ -1961,7 +1951,7 @@ class GpuBattleView extends ApplicationAdapter {
             boolean dead = unit.dead();
             // A review holds the units of its attack as they were (UnitPlayback#present): one the game has dead or gone
             // since plays it as one destroyed earlier in the phase does, and does not die again.
-            boolean reviewedDead = playback.reviewing() && reviewedDead(unit);
+            boolean reviewedDead = playback.reviewedDead(unit);
             var death = playback.attacks().stream().filter(attack -> attack.death() && attack.event.entityId() == unit.id())
                   .findFirst().orElse(null);
             float collapse = death == null ? dead ? 1 : 0 : death.event.result().crewLoss() ? 0 : death.deathProgress();
@@ -2204,11 +2194,6 @@ class GpuBattleView extends ApplicationAdapter {
             unit.footprint().forEach(coords -> occupiedGround.computeIfAbsent(coords, ignored -> new ArrayList<>()).add(ground));
         }
         crowds.pack(occupiedGround);
-    }
-
-    /** Whether a unit a review holds is one the frame's scene has dead or gone: {@link #aliveUnits} lacks it. */
-    private boolean reviewedDead(BoardScene.Unit unit) {
-        return !unit.sensorContact() && !aliveUnits.contains(unit.id());
     }
 
 
@@ -2454,20 +2439,6 @@ class GpuBattleView extends ApplicationAdapter {
     private float animationSeconds() {
         return !playback.clockRunning() ? 0
               : (float) (Gdx.graphics.getDeltaTime() * history.speed().rate * timeScale);
-    }
-
-    /**
-     * A shot that hits can slow before landing ({@link #BULLET_TIME}). A killing blow ({@link #DRAMATIC_DEATH}) slows
-     * to 0.1 just before its scheduled death effect. Impact restores full speed immediately.
-     * Physical attacks, crew loss and deaths without a ranged cause never trigger the effect.
-     * The camera and the HUD keep real time.
-     */
-    private void updateSlowMotion() {
-        if (history.speed() == UnitMotion.Speed.INSTANT || !history.running() && !playback.reviewing()) {
-            timeScale = 1;
-            return;
-        }
-        timeScale = UnitSlowMotion.scale(playback.attacks(), tuning.dramaticDeath());
     }
 
     private boolean hasInfantryTransports(BoardScene.Unit unit) {

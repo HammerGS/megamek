@@ -12,6 +12,7 @@ final class VulkanPlayback {
     private final BoardCameraFocus focus;
     private GpuHud hud;
     private GpuBoardTuning tuning;
+    private VulkanUnits units;
     private BoardSource.Frame frame, shown;
     private BoardScene.Landscape landscape;
     private boolean replaced, dirty, playing;
@@ -26,6 +27,8 @@ final class VulkanPlayback {
     VulkanPlayback(BoardCamera camera) {
         focus = new BoardCameraFocus(camera, playback, history);
     }
+
+    void units(VulkanUnits current) { units = current; }
 
     void hud(VulkanBattleHud battle) {
         hud = battle.hud;
@@ -96,9 +99,10 @@ final class VulkanPlayback {
         boolean active = playing || busy();
         BoardScene.Animation instant = null;
         var speed = history.speed();
+        boolean dramatic = tuning == null ? GpuBattleView.DRAMATIC_DEATH : tuning.dramaticDeath();
         if (replaced || active || !next.timeline().isEmpty() || next.reports() != last.reports()
               || scene.units() != previous.units() || scene.tiles() != previous.tiles()) {
-            history.accept(next.timeline(), scene, next.reports(), ignored -> false);
+            history.accept(next.timeline(), scene, next.reports(), unit -> units != null && units.hasTransports(unit));
             if (editor && !replaced && scene.tiles() != previous.tiles() && next.timeline().isEmpty()) {
                 history.skip();
             }
@@ -110,7 +114,8 @@ final class VulkanPlayback {
             // A one-shot Skip returns to the selected speed inside advance().
             speed = history.speed();
             instant = speed == UnitMotion.Speed.INSTANT ? playback.lastAction() : null;
-            history.advance(replaced ? 0 : elapsed, state -> focus == null || focus.prepare(state, live, hud));
+            history.advance(replaced ? 0 : elapsed * history.timeScale(dramatic),
+                  state -> focus == null || focus.prepare(state, live, hud));
             scene = playback.present(live);
             pendingContacts = true;
             playback.takeBrokenTrees();
@@ -122,7 +127,8 @@ final class VulkanPlayback {
             effectSeconds = 0;
         } else if (!replaced && playback.clockRunning()) {
             // Smoke can outlive the action queue. Reviews and single steps run even while live play is paused.
-            effectSeconds += Math.max(0, elapsed) * speed.rate * GpuArtilleryBlast.SECONDS_PER_PLAYBACK;
+            effectSeconds += Math.max(0, elapsed) * speed.rate * history.timeScale(dramatic)
+                  * GpuArtilleryBlast.SECONDS_PER_PLAYBACK;
         }
         playing = busy();
         // The next unit's sensor ranges, plan and firing lines wait as well, like the movement a playback hides.
@@ -154,6 +160,8 @@ final class VulkanPlayback {
         if ((dirty || installed) && !board.units(shown.scene(), playback)) { return false; }
         // A deployment can become solid while retaining the same pose and unit list.
         board.status(shown.status());
+        board.units().advance((float) (effectSeconds / GpuArtilleryBlast.SECONDS_PER_PLAYBACK),
+              skipped || history.speed() == UnitMotion.Speed.INSTANT, tuning);
         // A minimized or resizing window can still miss the next acquisition. Completed shots stay
         // on UnitPlayback until the renderer records the frame against installed terrain.
         var ground = board.damage();

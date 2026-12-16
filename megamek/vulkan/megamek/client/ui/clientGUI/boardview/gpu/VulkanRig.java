@@ -15,6 +15,8 @@ final class VulkanRig {
     /** The unit's facing in the last pose, which troops are not turned to ({@link GpuUnitModel#placedFacing}). */
     float facing;
     private final UnitAnimator animator;
+    private final UpperBodyTurn turn = new UpperBodyTurn();
+    private final ArmFlip flip = new ArmFlip();
     private boolean focused;
     private final Supplier<BoardScene> scene;
 
@@ -33,28 +35,31 @@ final class VulkanRig {
 
     /** {@code door} is the carrier's while the unit goes into or comes out of its bay, else null. */
     void pose(BoardCamera camera, BoardScene.Unit unit, UnitPlacement travel, UnitPlayback playback, Vector3 door,
-          float seconds) {
+          float clock, float seconds, boolean instant) {
         var visual = instance.visual();
         var placement = travel.placement();
         var sample = travel.sample();
         facing = travel.facing();
         boolean moving = travel.motion() != null && travel.motion().isMoving();
-        float twist = visual.turnsUpperBody() && !moving ? unit.model().twist() * 60f : 0;
+        float duration = instant ? Float.MAX_VALUE : seconds;
+        if (visual.turnsUpperBody()) { turn.advance(moving ? 0 : unit.model().twist(), duration); }
         float growth = camera.unitGrowth();
         if (door != null) {
             var bay = playback.attachment();
             animator.bay(door, bay.progress(), bay.embarking());
         }
-        // Playback supplies the animated sample. Snap unsampled changes since an idle pose may be reused indefinitely.
-        animator.apply(visual, instance, unit, sample, seconds, 0, true, twist,
+        animator.apply(visual, instance, unit, sample, clock, seconds, instant, turn.degrees(),
               UnitScreenScale.growth(placement, growth));
         var attacks = playback.attacks();
         animator.attacks(visual, unit, attacks);
         animator.conversion(playback.conversion(), unit);
         // The animator restores each shoulder from the rest pose before applying the gait.
         var pose = unit.model().state().pose();
-        if (pose != null && pose.armsFlipped() && visual.flipsArms()) { visual.flipArms(instance, 180); }
-        var anchor = visual.place(instance, camera.camera, travel.position(), travel.facing() - twist, placement);
+        if (visual.flipsArms()) {
+            flip.advance(pose != null && pose.armsFlipped(), duration);
+            if (flip.degrees() != 0) { visual.flipArms(instance, flip.degrees()); }
+        }
+        var anchor = visual.place(instance, camera.camera, travel.position(), travel.facing() - turn.targetDegrees(), placement);
         UnitScreenScale.grow(placement, instance, anchor, growth);
         var board = scene.get();
         animator.groundSupports(board, placement, sample);
