@@ -3944,11 +3944,13 @@ final class BoardSurface {
     /** Area-weighted shared normals for an emitted surface, used by the mesh renderer and its road contacts. */
     static Map<Vector3, Vector3> vertexNormals(List<Face> faces) {
         Map<Vector3, Vector3> normals = new HashMap<>();
+        var normal = new Vector3();
+        var edge = new Vector3();
         for (Face face : faces) {
-            Vector3 normal = new Vector3(face.b()).sub(face.a()).crs(new Vector3(face.c()).sub(face.a()));
-            for (Vector3 p : List.of(face.a(), face.b(), face.c())) {
-                normals.computeIfAbsent(p, key -> new Vector3()).add(normal);
-            }
+            normal.set(face.b()).sub(face.a()).crs(edge.set(face.c()).sub(face.a()));
+            normals.computeIfAbsent(face.a(), key -> new Vector3()).add(normal);
+            normals.computeIfAbsent(face.b(), key -> new Vector3()).add(normal);
+            normals.computeIfAbsent(face.c(), key -> new Vector3()).add(normal);
         }
         normals.values().forEach(Vector3::nor);
         return normals;
