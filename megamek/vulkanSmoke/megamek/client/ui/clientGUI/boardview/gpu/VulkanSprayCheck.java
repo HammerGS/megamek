@@ -181,6 +181,7 @@ record VulkanSprayCheck(VulkanBoardSession view, VulkanBuffer readback) {
             }
         }
         System.out.printf("Verified lava shimmer in %d pixels, stable depth, picks, pause and vacuum%n", moving);
+        new VulkanHeatCheck(view, readback).verify();
     }
 
     /** Measure actual surface displacement with the wind off, independent of foam, reflections and light. */

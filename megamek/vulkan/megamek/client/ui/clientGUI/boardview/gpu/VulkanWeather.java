@@ -1,17 +1,23 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
+
+import java.io.IOException;
+import java.util.Arrays;
+
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanCloudField;
 import org.megamek.render.vulkan.VulkanComposite;
+import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanTarget;
 import org.megamek.render.vulkan.VulkanVolumes;
 
 /** Ground weather and foreground precipitation share the session clock across terrain edits. */
-final class VulkanWeather {
+final class VulkanWeather implements AutoCloseable {
     final VulkanVolumes volumes;
     final BoardClouds clouds = new BoardClouds();
     // A new terrain mesh must inherit the wind turns already seen by the rain and water.
@@ -30,6 +36,8 @@ final class VulkanWeather {
     private final GpuAtmosphere.GroundBounds bounds = new GpuAtmosphere.GroundBounds();
     GpuAtmosphere.Options options = GpuAtmosphere.Options.DEFAULTS;
     private final VulkanComposite grade;
+    private VulkanComposite hotGrade;
+    private float[] heatField;
     private final Vector3 whiteBalanceShift = new Vector3();
     private final float[] gradeParameters = new float[32];
     private boolean scattering;
@@ -46,6 +54,28 @@ final class VulkanWeather {
         this.precipitation = precipitation;
         this.storm = storm;
         this.grade = grade;
+    }
+
+    /** Install the extra grade only for a molten field. Solid crust uses the ordinary colour path. */
+    VulkanComposite molten(VulkanDevice gpu, long cache, VulkanTarget target, boolean enabled) throws IOException {
+        if (!enabled) {
+            close();
+        } else if (hotGrade == null) {
+            heatField = new float[32];
+            hotGrade = new VulkanComposite(gpu, cache, target, shader("fov.vert"), shader("heat-grade.frag"),
+                  new VulkanComposite.Heat(shader("heat-sources.frag"), shader("heat-horizontal.frag"),
+                        shader("heat-vertical.frag")));
+        }
+        return hotGrade;
+    }
+
+    @Override
+    public void close() {
+        if (hotGrade != null) {
+            hotGrade.close();
+            hotGrade = null;
+            heatField = null;
+        }
     }
 
     void configure(BoardScene scene, BoardAtmosphere.Settings settings, BoardAtmosphere.Lighting lighting,
@@ -139,7 +169,10 @@ final class VulkanWeather {
     }
 
     int draw(VkCommandBuffer cmd, VulkanTarget target, BoardCamera camera, float[] projection, BoardScene scene,
-          BoardAtmosphere.Settings settings, float seconds, boolean showWeather, GpuArtilleryBlast.Flash flash) {
+          BoardAtmosphere.Settings settings, float seconds, boolean eid, float exposure,
+          VulkanFieldOfView visibility, GpuArtilleryBlast.Flash flash) {
+        boolean showWeather = !eid && !camera.tactical();
+        boolean glow = !eid && hotGrade != null;
         int calls = 0;
         boolean measure = showWeather && depthCues;
         layer[51] = showWeather && direct && oriented.sunlight() ? scatteringDensity * options.rays() : 0;
@@ -175,9 +208,17 @@ final class VulkanWeather {
             layer[27] = (float) drift.crossGrains;
             VulkanCamera.pixelToWorld(inverse, projection, target.width(), target.height());
         }
+        // Fog and blowing sand can push even a clipped ember below the heat threshold in RGBA8.
+        // Bloom first so the actual weather blend attenuates the halo with the rock that receives it.
+        // In clear air extract and grade with a single colour copy.
+        if (glow && (scatter || measure)) {
+            Arrays.fill(gradeParameters, 0);
+            calls += glow(cmd, target, visibility, exposure);
+            glow = false;
+        }
         // The vignette follows display contrast. Without a grade it can stay in the cheaper weather blend.
         float night = showWeather ? source.nightVision(settings.moonlight()) : 0;
-        boolean grading = night > 0 || !whiteBalanceShift.isZero() || options.saturation() != 1
+        boolean grading = glow || night > 0 || !whiteBalanceShift.isZero() || options.saturation() != 1
               || options.contrast() != 1 || flash.intensity() > 0;
         boolean blendVignette = vignette && !grading;
         if (measure || scatter || blendVignette || flare > 0) {
@@ -200,9 +241,23 @@ final class VulkanWeather {
             gradeParameters[5] = options.contrast() - 1;
             gradeParameters[6] = night;
             GpuAtmosphere.projectFlash(camera.camera, flash, glareRight, gradeParameters, 8);
-            grade.draw(cmd, target, gradeParameters);
-            calls++;
+            if (glow) {
+                calls += glow(cmd, target, visibility, exposure);
+            } else {
+                grade.draw(cmd, target, gradeParameters);
+                calls++;
+            }
         }
         return calls;
+    }
+
+    private int glow(VkCommandBuffer cmd, VulkanTarget target, VulkanFieldOfView visibility, float exposure) {
+        gradeParameters[15] = GpuAtmosphere.HEAT_GLOW_STRENGTH;
+        heatField[16] = 0;
+        int[] cells = visibility == null ? null : visibility.heat(heatField);
+        heatField[20] = exposure;
+        hotGrade.drawHeat(cmd, target, gradeParameters, heatField, cells,
+              visibility == null ? 0 : visibility.revision());
+        return 4;
     }
 }

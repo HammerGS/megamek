@@ -106,6 +106,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               var clouds = new VulkanCloudField(gpu, cache.handle(), volumes, shader("cloud-field"), BoardClouds.SIZE);
               var precipitation = new VulkanPrecipitation(gpu, cache.handle(), target, volumes);
               var storm = new VulkanStorm(gpu, cache.handle(), volumes, window != null);
+              var weather = new VulkanWeather(volumes, clouds, precipitation, storm, grade);
               var combat = new VulkanCombat();
               var damage = new VulkanDamage(gpu);
               var ui = new VulkanBoardUi(gpu, cache, target, window, camera, gameplay);
@@ -115,7 +116,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             if (chain != null) { chain.vsync(GpuBoardWindow.DEFAULT_VSYNC); }
             var host = new Host(gpu, commands, target, window, chain, input, camera, ui, background,
                   new Filters(smaa, fsr, ink, shadows, cache.handle()),
-                  new VulkanWeather(volumes, clouds, precipitation, storm, grade), combat, damage, assets, printer);
+                  weather, combat, damage, assets, printer);
             var empty = host.empty();
             while (host.install(prepare.load(empty), wireframe, offsets, gameplay, frames)) {
                 ui.clear();
@@ -225,7 +226,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             boolean frozen = revision != null && revision.ice() != null
                   && revision.ice().firstSheet() < revision.opaqueDraws();
             var lava = revision == null ? null : revision.magma();
-            boolean heat = lava != null && !lava.heat().plumes.isEmpty();
+            boolean heat = lava != null && lava.field() != null;
+            weather.molten(gpu, filters.cache(), target, heat);
             if (!refractive && !frozen && !heat) { sceneTarget.releaseSnapshot(); }
             if (revision == null) {
                 filters.shadows().clear();

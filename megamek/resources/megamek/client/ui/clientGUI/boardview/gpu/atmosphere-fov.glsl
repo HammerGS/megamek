@@ -56,15 +56,17 @@ vec2 fovSurfaceHex(vec3 position, vec3 normal) {
     return boardHex(vec2(inside.x, -inside.y) / u_fovHexSize);
 }
 
-#ifndef VK_BOARD
 float fovHeatTransmission(vec2 uv, float depth) {
     vec3 position = fovPosition(uv, depth);
     vec3 normal = fovNormal(position);
     // As in the composite, derive the surface normal before branching away background lanes.
+#ifdef VK_BOARD
+    if (depth <= 0.0) return 1.0;
+#else
     if (depth >= 1.0) return 1.0;
+#endif
     return 1.0 - fovOpacity(fovAt(fovSurfaceHex(position, normal)));
 }
-#endif
 
 float fovBorder(vec2 neighbor, float distance, vec4 mask) {
     // A hex interior cannot contribute to this edge. Avoid fetching its neighbor there.

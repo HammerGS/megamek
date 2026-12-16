@@ -473,9 +473,18 @@ public final class VulkanShaders {
             compiler.compile("storm-light.frag", shaderc_fragment_shader, read("storm-light.frag")
                   .replace("// LIGHT_MODEL", String.join("\n", read("color-space.glsl"), read("tone-curve.glsl"),
                         read("effect-noise.glsl"))));
-            compiler.compile("color-grade.frag", shaderc_fragment_shader, read("color-grade.frag")
+            String grade = read("color-grade.frag")
                   .replace("// ATMOSPHERE_GRADE", String.join("\n", read("color-space.glsl"), read("tone-curve.glsl"),
-                        read("atmosphere-grade.glsl"), vignette)));
+                        read("atmosphere-grade.glsl"), vignette));
+            compiler.compile("color-grade.frag", shaderc_fragment_shader, grade);
+            compiler.compile("heat-grade.frag", shaderc_fragment_shader,
+                  once(grade, "#define VK_BOARD", "#define VK_BOARD\n#define HEAT_GLOW"));
+            String blur = read("heat-blur.frag");
+            String axis = "#version 450\n#define VK_BOARD\n#define HEAT_AXIS ";
+            compiler.compile("heat-horizontal.frag", shaderc_fragment_shader,
+                  once(blur, "#version 330 core", axis + 0));
+            compiler.compile("heat-vertical.frag", shaderc_fragment_shader,
+                  once(blur, "#version 330 core", axis + 1));
             for (String name : new String[] { "smaa-edges.frag", "smaa-weights.frag", "smaa-blend.frag",
                   "fsr-easu.frag", "fsr-rcas.frag" }) {
                 String filter = read(name).replace("#version 330 core", "#version 450\n#define VK_BOARD");
@@ -501,8 +510,12 @@ public final class VulkanShaders {
             compiler.compile("cut-mask.frag", shaderc_fragment_shader, read("cut-mask.frag"));
             compiler.compile("unit-outline.frag", shaderc_fragment_shader, read("unit-outline.frag")
                   .replace("// OUTLINE_COMMON", String.join("\n", read("color-space.glsl"), read("ground-layer.glsl"))));
-            compiler.compile("fov.frag", shaderc_fragment_shader, read("fov.frag").replace("// FIELD_OF_VIEW",
-                  String.join("\n", read("color-space.glsl"), read("ground-layer.glsl"), read("atmosphere-fov.glsl"))));
+            String fov = String.join("\n", read("color-space.glsl"), read("ground-layer.glsl"),
+                  read("fov-cell.glsl"), read("atmosphere-fov.glsl"));
+            compiler.compile("fov.frag", shaderc_fragment_shader, read("fov.frag").replace("// FIELD_OF_VIEW", fov));
+            compiler.compile("heat-sources.frag", shaderc_fragment_shader, read("heat-sources.frag")
+                  .replace("// FIELD_OF_VIEW", fov).replace("// HEAT_RADIANCE",
+                        String.join("\n", read("tone-curve.glsl"), read("heat-radiance.glsl"))));
             String hexOwner = "#define BOARD_HEX_ONLY\n" + read("ground-layer.glsl");
             compiler.compile("hex-ink", shaderc_compute_shader, once(read("hex-ink.vert"), "#version 330 core",
                   "#version 450\n#define VK_BOARD\n" + read("color-space.glsl")));

@@ -1,9 +1,16 @@
 #version 330 core
 layout(location = 0) out vec4 fragColor;
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
+#ifdef VK_BOARD
+layout(binding=HEAT_AXIS) uniform sampler2D u_source;
+layout(push_constant) uniform Blur { vec2 u_pixel; };
+#define v_uv (gl_FragCoord.xy * u_pixel)
+#define u_step (HEAT_AXIS == 0 ? vec2(u_pixel.x, 0.0) : vec2(0.0, u_pixel.y))
+#else
 in vec2 v_uv;
 uniform sampler2D u_source;
 uniform vec2 u_step;
+#endif
 
 void main() {
     // Linear-filtered pairs implement a nine-texel Gaussian with five fetches per direction.

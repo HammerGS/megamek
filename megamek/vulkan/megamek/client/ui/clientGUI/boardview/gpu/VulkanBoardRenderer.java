@@ -463,6 +463,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     BoardScene scene() { return units.scene(); }
     VulkanUnits units() { return units; }
+    VulkanWeather weather() { return weather; }
     VulkanScene.Picking picking() { return picking; }
 
     /** Borrowed world bounds of the installed roof or span, or null if the hex has neither. */
@@ -870,14 +871,15 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (shimmer != null && !eid && !tacticalShadow && fieldOfView == null && !atmosphere.pressure().isVacuum()) {
             calls += drawHeat(cmd, target, seconds, hexPixels);
         }
-        calls += weather.draw(cmd, target, board, camera.camera, picking.scene(), atmosphere, seconds, showWeather,
-              combat == null ? GpuArtilleryBlast.Flash.NONE : combat.flash());
+        if (fieldOfView != null) { fieldOfView.project(board, camera); }
+        calls += weather.draw(cmd, target, board, camera.camera, picking.scene(), atmosphere, seconds, eid, light[7],
+              fieldOfView, combat == null ? GpuArtilleryBlast.Flash.NONE : combat.flash());
         boolean measureFilters = timings != null && (antiAliasing || scaling());
         if (measureFilters) { timings.mark(cmd); }
         calls += filters.smaa().draw(cmd, target, antiAliasing && !eid);
         // LOS reconstructs cliff normals from adjacent depths. A nearest-upscaled 2x2 quad can be flat.
         if (fieldOfView != null) {
-            fieldOfView.draw(cmd, target, board, camera);
+            fieldOfView.draw(cmd, target);
             calls++;
         }
         calls += ink().draw(cmd, target, output, board, camera.camera, picking.scene(), eid);

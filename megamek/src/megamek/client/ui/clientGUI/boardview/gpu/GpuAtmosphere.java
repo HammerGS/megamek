@@ -43,6 +43,7 @@ final class GpuAtmosphere implements Disposable {
     /** Fog travel at full wind strength, in hex widths per second: the whole layer's speed ceiling. */
     static final float FOG_WIND_DRIFT = 0.6f;
     static final float MAX_SAND_OPACITY = 0.25f;
+    static final float HEAT_GLOW_STRENGTH = 0.12f;
     /** Particle colors are authored bright, so they take this share of the light on level ground. */
     private static final float PARTICLE_ALBEDO = 0.4f;
     private static final BoardAtmosphere.SkyPalette TACTICAL_BACKDROP = BoardAtmosphere.skyPalette(
@@ -893,7 +894,7 @@ final class GpuAtmosphere implements Disposable {
             compositeShader.setUniformi("u_weather", weatherDrawn ? 7 : 0);
             compositeShader.setUniformf("u_weatherEnabled", weatherDrawn ? 1 : 0);
             compositeShader.setUniformf("u_heatEnabled", molten ? 1 : 0);
-            compositeShader.setUniformf("u_heatGlowStrength", glowActive ? 0.12f : 0);
+            compositeShader.setUniformf("u_heatGlowStrength", glowActive ? HEAT_GLOW_STRENGTH : 0);
             compositeShader.setUniformf("u_fogEnabled", hasScattering() ? 1 : 0);
             if (hasScattering()) {
                 // renderFog just projected its volume. Sand may subsequently bind a different, lower volume.

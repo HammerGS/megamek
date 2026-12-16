@@ -125,14 +125,23 @@ public final class VulkanTarget implements AutoCloseable {
 
     /** Sample the completed scene in place, then restore the layout used by readback and the next frame. */
     public void filterLayout(MemoryStack stack, VkCommandBuffer cmd, boolean read) {
+        filterLayout(stack, cmd, read, 0);
+    }
+
+    /** A downsampled screen pass can sample the last attachment without touching colour or IDs. */
+    void filterDepth(MemoryStack stack, VkCommandBuffer cmd, boolean read) {
+        filterLayout(stack, cmd, read, depthIndex);
+    }
+
+    private void filterLayout(MemoryStack stack, VkCommandBuffer cmd, boolean read, int first) {
         int transfer = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, shader = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
         int before = VK_PIPELINE_STAGE_TRANSFER_BIT | DRAW_STAGES;
         int fragment = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
-        var barriers = VkImageMemoryBarrier.calloc(images.length, stack);
-        for (int i = 0; i < images.length; i++) {
+        var barriers = VkImageMemoryBarrier.calloc(images.length - first, stack);
+        for (int i = first; i < images.length; i++) {
             int access = VK_ACCESS_TRANSFER_READ_BIT | (i == depthIndex
                   ? VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT : VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
-            barriers.get(i).sType$Default().image(images[i].handle())
+            barriers.get(i - first).sType$Default().image(images[i].handle())
                   .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
                   .oldLayout(read ? transfer : shader).newLayout(read ? shader : transfer)
                   .srcAccessMask(read ? access : VK_ACCESS_SHADER_READ_BIT)
