@@ -225,9 +225,10 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var wake = refractive && dynamic ? new VulkanWake(gpu, cache.handle(), revision, assets.wake) : null;
                   var units = new VulkanUnits(revision.picking(), ui.unitDisplayMode(), assets.models, window != null);
                   var shadow = new VulkanShadow(gpu, 2048, dynamic || revision.flags() != null || revision.trees().sways());
-                  var volcanic = lava == null ? null : new VulkanMaterials(gpu, lava.size(), lava.levels(),
-                        lava.layers(), 3 * lava.layers(), 0, shadow, 0, 0, 0, lava.field(), null, null, false, null,
-                        anisotropy, null, null, sky, null, retain ? assets.lavaTextures : null);
+                  var volcanic = lava == null ? null : new VulkanMaterials(gpu,
+                        VulkanMaterials.Layers.triplets(lava.size(), lava.levels(), lava.layers()), shadow, sky,
+                        anisotropy, retain ? assets.lavaTextures : null, lava.field(), null,
+                        VulkanMaterials.Terrain.NONE);
                   var ocean = refractive ? new VulkanWaveField(gpu, cache.handle(), shader("ocean-seed"),
                         shader("ocean-fft"), shader("ocean-finish"), GpuOcean.SIZE, GpuOcean.deviates()) : null;
                   var materials = materials(gpu, shadow, revision, units.artwork(), dynamic, anisotropy,
@@ -270,11 +271,14 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var outlines = dynamic ? new VulkanUnitVisibility(gpu, cache.handle(), materials, camera) : null;
                   var cover = !crust && revision.cover().parameters().length == 0 && revision.reeds().empty() ? null
                         : new VulkanCover(gpu, cache.handle(), target.renderPass(), materials, revision, offsets);
-                  var board = VulkanBoardRenderer.install(gpu, commands, camera, revision, visibility, mesh, roads,
-                        foliage, shadow, depth, impostors, volcanic, magma, shimmer, waves, ice, water, spray, fringe, glass,
-                        edges, tokens, unitDepth, ghost, units, cover, background, filters, weather,
-                        effects ? combat : null, damage, offsets,
-                        retain ? assets.geometry : null)) {
+                  var board = VulkanBoardRenderer.install(gpu, commands, camera, revision,
+                        new VulkanBoardRenderer.Passes(
+                              new VulkanBoardRenderer.Terrain(visibility, mesh, roads, cover, foliage, impostors,
+                                    fringe),
+                              new VulkanBoardRenderer.Liquids(volcanic, magma, shimmer, waves, ice, water, spray),
+                              glass, edges, new VulkanBoardRenderer.Actors(units, tokens, ghost, unitDepth),
+                              shadow, depth, background, filters, weather, effects ? combat : null, damage),
+                        offsets, retain ? assets.geometry : null)) {
                 if (dynamic) { units.casualtyPass(gpu, cache.handle(), target, materials); }
                 if (retain) {
                     assets.textures.commit();
@@ -312,13 +316,11 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
     private static VulkanMaterials materials(VulkanDevice gpu, VulkanShadow shadow, VulkanScene.Revision revision,
           VulkanMaterials.Artwork artwork, boolean dynamic, float anisotropy, VulkanMaterials detail,
           VulkanWaveField ocean, VulkanMaterials.Sky sky, VulkanMaterials.TextureCache cache) {
-        var masks = revision.masks();
         var textures = revision.textures();
-        return new VulkanMaterials(gpu, textures.size(), textures.levels(), textures.layers(),
-              textures.layers(), textures.metalLayers(), shadow, masks == null ? 0 : masks.width(),
-              masks == null ? 0 : masks.height(), masks == null ? 0 : masks.layers(),
-              revision.water(), revision.textures().atlas(), artwork, dynamic, revision.cover(), anisotropy, detail, ocean,
-              sky, textures.surfaceData(), cache);
+        var terrain = new VulkanMaterials.Terrain(revision.masks(), textures.atlas(), artwork, dynamic, detail, ocean,
+              textures.surfaceData());
+        return new VulkanMaterials(gpu, textures.layout(), shadow, sky, anisotropy, cache, revision.water(),
+              revision.cover(), terrain);
     }
 
     void display(BoardDisplaySettings display) throws IOException {

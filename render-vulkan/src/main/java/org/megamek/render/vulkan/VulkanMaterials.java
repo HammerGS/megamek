@@ -309,41 +309,53 @@ public final class VulkanMaterials implements AutoCloseable {
         }
     }
 
-    /** Upload once before first draw. The optional third array contains one byte per texel. */
-    public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, int metalLayers, VulkanShadow shadow,
-          Sky sky) {
-        this(gpu, size, levels, layers, layers, metalLayers, shadow, 0, 0, 0, null, null, null, false, null, 1, null, null, sky, null);
+    /** The colour, finish and optional metal arrays use the same square extent and mip chain. */
+    public record Layers(int size, int levels, int colors, int data, int metals) {
+        public static Layers paired(int size, int levels, int colors, int metals) {
+            return new Layers(size, levels, colors, colors, metals);
+        }
+
+        /** Ice and molten rock carry three finish layers for each colour. */
+        public static Layers triplets(int size, int levels, int colors) {
+            return new Layers(size, levels, colors, 3 * colors, 0);
+        }
     }
+
+    /** BC4 road masks. Each uses one cell for coverage and adjacent cells for variable colour or wear. */
+    public record Masks(int width, int height, int layers, ByteBuffer pixels) { }
 
     /**
      * Reserve artwork when a scene can receive its first sprites later. The optional ground pass borrows another
      * material set's color, data and field in place of the impostor and water bindings. Both detail and the optional ocean field must outlive this set.
      */
-    public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, int dataLayers, int metalLayers,
-          VulkanShadow shadow, int maskWidth, int maskHeight, int maskLayers, Water water, Atlas atlas, Artwork artwork,
-          boolean reserveArtwork, Cover cover, float anisotropy, VulkanMaterials detail, VulkanWaveField ocean, Sky sky,
-          float[] relief) {
-        this(gpu, size, levels, layers, dataLayers, metalLayers, shadow, maskWidth, maskHeight, maskLayers, water,
-              atlas, artwork, reserveArtwork, cover, anisotropy, detail, ocean, sky, relief, null);
+    public record Terrain(Masks masks, Atlas atlas, Artwork artwork, boolean reserveArtwork, VulkanMaterials detail,
+          VulkanWaveField ocean, float[] relief) {
+        public static final Terrain NONE = new Terrain(null, null, null, false, null, null, null);
+    }
+
+    public VulkanMaterials(VulkanDevice gpu, Layers textures, VulkanShadow shadow, Sky sky) {
+        this(gpu, textures, shadow, sky, 1, null, null, null, Terrain.NONE);
     }
 
     /** Optionally borrow immutable images from a prepared cache. Descriptors and samplers stay local to this set. */
-    public VulkanMaterials(VulkanDevice gpu, int size, int levels, int layers, int dataLayers, int metalLayers,
-          VulkanShadow shadow, int maskWidth, int maskHeight, int maskLayers, Water water, Atlas atlas, Artwork artwork,
-          boolean reserveArtwork, Cover cover, float anisotropy, VulkanMaterials detail, VulkanWaveField ocean, Sky sky,
-          float[] relief, TextureCache cache) {
+    public VulkanMaterials(VulkanDevice gpu, Layers textures, VulkanShadow shadow, Sky sky, float anisotropy,
+          TextureCache cache, Water water, Cover cover, Terrain terrain) {
+        int size = textures.size, levels = textures.levels, layers = textures.colors, metalLayers = textures.metals;
+        var artwork = terrain.artwork;
+        var atlas = terrain.atlas;
+        var masks = terrain.masks;
         if (metalLayers < 0 || metalLayers > layers) { throw new IllegalArgumentException("Invalid metal layers"); }
         this.gpu = gpu;
         this.shadow = shadow;
         this.sky = sky;
-        this.detail = detail;
-        this.relief = relief == null ? new float[0] : relief;
+        detail = terrain.detail;
+        relief = terrain.relief == null ? new float[0] : terrain.relief;
         if (this.relief.length != 0 && (this.relief.length < 4 * layers || this.relief.length % 4 != 0)) {
             throw new IllegalArgumentException("Expected one relief vector per color layer followed by optional material data");
         }
         device = gpu.handle();
-        acceptsArtwork = artwork != null || reserveArtwork;
-        this.ocean = ocean;
+        acceptsArtwork = artwork != null || terrain.reserveArtwork;
+        ocean = terrain.ocean;
         var exposure = water == null ? null : water.exposure;
         if ((ocean == null) != (exposure == null)) { throw new IllegalArgumentException("Incomplete ocean"); }
         planes = new Plane[UNIT_METAL + 1];
@@ -352,13 +364,13 @@ public final class VulkanMaterials implements AutoCloseable {
             planes[EXPOSURE] = new Plane(exposure.width, exposure.height, 1, 1, VK_FORMAT_R8G8B8A8_UNORM);
         }
         planes[0] = new Plane(size, size, levels, layers, VK_FORMAT_R8G8B8A8_SRGB);
-        planes[1] = new Plane(size, size, levels, dataLayers, VK_FORMAT_R8G8B8A8_UNORM);
+        planes[1] = new Plane(size, size, levels, textures.data, VK_FORMAT_R8G8B8A8_UNORM);
         if (metalLayers > 0) { planes[2] = new Plane(size, size, levels, metalLayers, VK_FORMAT_R8_UNORM); }
-        if (maskWidth != 0 || maskHeight != 0 || maskLayers != 0) {
-            if (maskWidth < 1 || maskHeight < 1 || maskLayers < 1 || ((maskWidth | maskHeight) & 3) != 0) {
+        if (masks != null) {
+            if (masks.width < 1 || masks.height < 1 || masks.layers < 1 || ((masks.width | masks.height) & 3) != 0) {
                 throw new IllegalArgumentException("Expected complete 4x4 mask blocks");
             }
-            planes[MASK] = new Plane(maskWidth, maskHeight, 1, maskLayers,
+            planes[MASK] = new Plane(masks.width, masks.height, 1, masks.layers,
                   gpu.bc4() ? VK_FORMAT_BC4_UNORM_BLOCK : VK_FORMAT_R8_UNORM);
         }
         if (water != null) {

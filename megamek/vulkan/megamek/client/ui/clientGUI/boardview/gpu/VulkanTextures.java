@@ -60,6 +60,7 @@ final class VulkanTextures {
     int size() { return standard.width; }
     int levels() { return standard.levels; }
     int layers() { return standard.layers; }
+    VulkanMaterials.Layers layout() { return VulkanMaterials.Layers.paired(size(), levels(), layers(), metalLayers); }
     int layer(VulkanModel.Material material) { return Objects.requireNonNull(slots.get(new Maps(material)), material.id()); }
     ByteBuffer albedo() { return standard.color.duplicate(); }
     ByteBuffer finish() { return standard.finish.duplicate(); }

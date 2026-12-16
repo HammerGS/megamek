@@ -157,7 +157,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
     }
 
-    record Revision(Picking picking, Batch batch, VulkanTextures textures, VulkanRoads.Atlas masks,
+    record Revision(Picking picking, Batch batch, VulkanTextures textures, VulkanMaterials.Masks masks,
           float[] terrain, boolean terrainMetalMaps, int altitudeLayers, int scorchSlot, BoundingBox box, int firstRoad,
           int afterRoad, int[] plainGround,
           int meshDraws, int firstMagma, int opaqueDraws, int translucentDraws, int paintDraws,

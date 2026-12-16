@@ -47,8 +47,8 @@ public final class VulkanKitSmoke {
               var target = new VulkanTarget(gpu, WIDTH, HEIGHT);
               var shadow = new VulkanShadow(gpu, 2048);
               var openSky = new VulkanSkyVisibility(gpu);
-              var materials = new VulkanMaterials(gpu, VulkanTextures.SIZE, VulkanTextures.LEVELS,
-                    textures.layers(), textures.metalLayers(), shadow, new VulkanMaterials.Sky(openSky, new float[8]));
+              var materials = new VulkanMaterials(gpu, textures.layout(), shadow,
+                    new VulkanMaterials.Sky(openSky, new float[8]));
               var compute = new VulkanInstancePass(gpu.handle(), cache.handle(), 2,
                     shader("compact"), shader("cull"));
               var structures = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,

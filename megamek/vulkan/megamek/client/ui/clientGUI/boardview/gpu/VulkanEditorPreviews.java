@@ -157,8 +157,7 @@ final class VulkanEditorPreviews implements GpuEditorPreviews {
             releaseMaterials();
             layers = textures.layers();
             metals = textures.metalLayers();
-            materials = new VulkanMaterials(gpu, textures.size(), textures.levels(), layers, metals,
-                  shadow, new VulkanMaterials.Sky(sky, new float[8]));
+            materials = new VulkanMaterials(gpu, textures.layout(), shadow, new VulkanMaterials.Sky(sky, new float[8]));
         }
         if (mesh == null) {
             mesh = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,

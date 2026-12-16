@@ -125,17 +125,30 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final long uploadBytes;
     private final int stagingBytes;
 
+    /** The session owns the passes. Keep the CPU revision and its upload buffers out of the installed set. */
+    record Terrain(VulkanInstancePass visibility, VulkanMeshPass mesh, VulkanMeshPass roads, VulkanCover cover,
+          VulkanMeshPass foliage, VulkanMeshPass impostors, VulkanMeshPass fringe) { }
+
+    record Liquids(VulkanMaterials volcanic, VulkanMeshPass magma, VulkanAirPass shimmer, VulkanWaveField waves,
+          VulkanIcePass ice, VulkanMeshPass water, VulkanAirPass spray) { }
+
+    record Actors(VulkanUnits units, VulkanMeshPass tokens, VulkanMeshPass ghost, VulkanMeshPass depth) { }
+
+    record Passes(Terrain terrain, Liquids liquids, VulkanMeshPass glass, VulkanMeshPass edges, Actors actors,
+          VulkanShadow shadow, VulkanMeshPass depth, VulkanBackdrop background, VulkanBoardSession.Filters filters,
+          VulkanWeather weather, VulkanCombat combat, VulkanDamage damage) { }
+
     static VulkanBoardRenderer install(VulkanDevice gpu, VulkanCommands commands, BoardCamera camera,
-          VulkanScene.Revision revision, VulkanInstancePass visibility, VulkanMeshPass mesh, VulkanMeshPass roads,
-          VulkanMeshPass foliage, VulkanShadow shadow, VulkanMeshPass depth, VulkanMeshPass impostors, VulkanMaterials volcanic,
-          VulkanMeshPass magma, VulkanAirPass shimmer, VulkanWaveField waves, VulkanIcePass ice, VulkanMeshPass water,
-          VulkanAirPass spray, VulkanMeshPass fringe, VulkanMeshPass glass, VulkanMeshPass edges, VulkanMeshPass tokens,
-          VulkanMeshPass unitDepth, VulkanMeshPass ghost,
-          VulkanUnits units, VulkanCover cover, VulkanBackdrop background, VulkanBoardSession.Filters filters,
-          VulkanWeather weather,
-          VulkanCombat combat, VulkanDamage damage, boolean offsets, VulkanGeometry.Cache geometry) throws IOException {
-        damage.install(revision.picking());
-        var materials = mesh.materials();
+          VulkanScene.Revision revision, Passes passes, boolean offsets, VulkanGeometry.Cache geometry)
+          throws IOException {
+        passes.damage.install(revision.picking());
+        var materials = passes.terrain.mesh.materials();
+        var units = passes.actors.units;
+        var volcanic = passes.liquids.volcanic;
+        var ice = passes.liquids.ice;
+        var magma = passes.liquids.magma;
+        var weather = passes.weather;
+        var filters = passes.filters;
         long bytes = (long) materials.uploadBytes() + revision.batch().uploadBytes(gpu, geometry) + units.uploadBytes(gpu);
         if (volcanic != null) { bytes += volcanic.uploadBytes(); }
         if (ice != null) { bytes += ice.materials.uploadBytes(); }
@@ -162,7 +175,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
                 if (river && melt) { break; }
             }
             float density = BoardGeometry.width() / GpuWaterShader.Field.spacing();
-            if (water != null && revision.water() != null && revision.water().hasField()) {
+            if (passes.liquids.water != null && revision.water() != null && revision.water().hasField()) {
                 materials.prepareTransport(filters.cache(), shader("liquid-transport"), density,
                       revision.water(), false, river);
             }
@@ -170,14 +183,14 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
                 volcanic.prepareTransport(filters.cache(), shader("liquid-transport"), density,
                       revision.magma().field(), true, true);
             }
-            batch = revision.batch().upload(gpu, visibility, uploads, offsets, geometry);
-            units.upload(gpu, visibility, uploads, offsets, materials, shadow, unitDepth, ghost);
-            var renderer = new VulkanBoardRenderer(gpu, camera, revision, batch, mesh, roads, foliage, impostors, magma,
-                  shimmer, waves, ice, water, spray, fringe, glass, edges, tokens, units, cover, background, filters, shadow,
-                  depth, damage, bytes, uploads.stagingBytes(), weather, combat);
+            batch = revision.batch().upload(gpu, passes.terrain.visibility, uploads, offsets, geometry);
+            units.upload(gpu, passes.terrain.visibility, uploads, offsets, materials, passes.shadow,
+                  passes.actors.depth, passes.actors.ghost);
+            var renderer = new VulkanBoardRenderer(gpu, camera, revision, batch, passes, bytes, uploads.stagingBytes());
             if (!revision.transmitting().isEmpty()) {
                 // Half-width on compact boards. Retain a full texel footprint on large maps.
-                int size = renderer.lightSpan < BoardGeometry.width() * 64 ? shadow.size() / 2 : shadow.size();
+                int size = passes.shadow.size();
+                if (renderer.lightSpan < BoardGeometry.width() * 64) { size /= 2; }
                 materials.transmission(filters.cache(), size, shader("transmission.vert"), shader("transmission.frag"));
             }
             materials.parameters(revision.terrain(), BoardGeometry.width(), BoardGeometry.level(),
@@ -200,52 +213,47 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         }
     }
 
-    private VulkanBoardRenderer(VulkanDevice gpu, BoardCamera board, VulkanScene.Revision revision, VulkanIndexedBatch batch,
-          VulkanMeshPass mesh, VulkanMeshPass roads, VulkanMeshPass foliage, VulkanMeshPass impostors,
-          VulkanMeshPass magma, VulkanAirPass shimmer, VulkanWaveField waves, VulkanIcePass ice, VulkanMeshPass water,
-          VulkanAirPass spray, VulkanMeshPass fringe, VulkanMeshPass glass,
-          VulkanMeshPass edges, VulkanMeshPass tokens, VulkanUnits units, VulkanCover cover,
-          VulkanBackdrop background, VulkanBoardSession.Filters filters, VulkanShadow shadow, VulkanMeshPass depth,
-          VulkanDamage damage, long bytes, int stagingBytes, VulkanWeather weather, VulkanCombat combat) {
+    private VulkanBoardRenderer(VulkanDevice gpu, BoardCamera board, VulkanScene.Revision revision,
+          VulkanIndexedBatch batch, Passes passes, long bytes, int stagingBytes) {
         this.gpu = gpu;
         uploadBytes = bytes;
         this.stagingBytes = stagingBytes;
         this.board = board;
-        this.background = background;
-        this.filters = filters;
-        this.weather = weather;
+        background = passes.background;
+        filters = passes.filters;
+        weather = passes.weather;
+        mesh = passes.terrain.mesh;
         materials = mesh.materials();
-        this.damage = damage;
-        this.combat = combat;
-        this.mesh = mesh;
-        this.roads = roads;
-        this.edges = edges;
-        this.tokens = tokens;
-        this.shadow = shadow;
-        this.depth = depth;
-        this.units = units;
+        damage = passes.damage;
+        combat = passes.combat;
+        roads = passes.terrain.roads;
+        edges = passes.edges;
+        tokens = passes.actors.tokens;
+        shadow = passes.shadow;
+        depth = passes.depth;
+        units = passes.actors.units;
         flags = revision.flags();
         if (flags != null) { flags.install(revision.batch().wire(), batch, depth); }
-        this.cover = cover;
+        cover = passes.terrain.cover;
         firstRoad = revision.firstRoad();
         afterRoad = revision.afterRoad();
-        this.foliage = foliage;
-        this.impostors = impostors;
+        foliage = passes.terrain.foliage;
+        impostors = passes.terrain.impostors;
         meshDraws = revision.meshDraws();
-        this.magma = magma;
+        magma = passes.liquids.magma;
         melt = revision.melt();
-        this.shimmer = shimmer;
+        shimmer = passes.liquids.shimmer;
         heatBounds = shimmer == null ? null : revision.magma().heat().bounds;
-        this.ice = ice;
+        ice = passes.liquids.ice;
         firstIce = ice == null ? revision.opaqueDraws() : ice.first;
-        this.waves = waves;
+        waves = passes.liquids.waves;
         firstMagma = revision.firstMagma();
-        this.water = water;
-        this.spray = spray;
+        water = passes.liquids.water;
+        spray = passes.liquids.spray;
         sprayBounds = spray == null ? null : revision.spray().bounds();
         ocean = water == null ? null : new VulkanOcean();
-        this.fringe = fringe;
-        this.glass = glass;
+        fringe = passes.terrain.fringe;
+        glass = passes.glass;
         waterBox = revision.waterBox();
         opaqueDraws = revision.opaqueDraws();
         totalDraws = revision.trees().firstCaster();

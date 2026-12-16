@@ -16,12 +16,10 @@ import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.utils.MeshBuilder;
 import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.board.Coords;
+import org.megamek.render.vulkan.VulkanMaterials;
 
 /** Collects the prepared road coats without retaining their terrain chunks, then packs the board's coverage masks. */
 final class VulkanRoads {
-    /** BC4 layers. Each mask uses one cell for coverage, plus three adjacent cells for variable colour or wear. */
-    record Atlas(int width, int height, int layers, ByteBuffer pixels) { }
-
     interface Sink {
         /** Borrowed vertices with position, normal, UV, atlas UV, local mask UV, finish, mask region, coat tag and slot. */
         void patch(Coords owner, String material, float[] vertices, int vertexCount, short[] indices, int indexCount);
@@ -202,7 +200,7 @@ final class VulkanRoads {
     }
 
     /** Finish and consume the collected board. A board without coats needs no atlas. */
-    Atlas pack(Sink sink, Map<Coords, List<BoardTunnel>> entrances) {
+    VulkanMaterials.Masks pack(Sink sink, Map<Coords, List<BoardTunnel>> entrances) {
         if (coats.isEmpty()) { return null; }
         var ordered = new ArrayList<>(cells.values());
         ordered.sort(Comparator.comparingInt((Cell c) -> c.task.join().mask().height()).reversed());
@@ -246,6 +244,6 @@ final class VulkanRoads {
         }
         cells.clear();
         coats.clear();
-        return new Atlas(width, height, layer + 1, pixels);
+        return new VulkanMaterials.Masks(width, height, layer + 1, pixels);
     }
 }
