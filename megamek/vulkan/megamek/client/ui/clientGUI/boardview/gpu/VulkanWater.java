@@ -164,7 +164,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
     VulkanMaterials.Water pack(Sink sink, boolean wetland, BoardScene scene) {
         if (!hasSurface()) {
             layout = null;
-            return wetland ? water(0, 0, null, null, null) : null;
+            return wetland ? water(null, null) : null;
         }
         var digest = atlasHash == null ? null : atlasHash.digest();
         Supplier<ByteBuffer> samples;
@@ -183,7 +183,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
         var pixels = ByteBuffer.allocate(wind.fetch().length + wind.offshore().length);
         pixels.put(wind.fetch()).put(wind.offshore()).flip();
         var exposure = new VulkanMaterials.Exposure(wind.width(), wind.height(), pixels, wind.mapping());
-        return water(layout.width(), layout.height(), samples, exposure, digest);
+        return water(samples, exposure);
     }
 
     VulkanMagma magma(Sink sink, GpuAssets assets, boolean crust) {
@@ -201,15 +201,16 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
     }
 
     /** Surface pools share the ripple mip chain even on boards without any open water. */
-    private static VulkanMaterials.Water water(int width, int height, Supplier<ByteBuffer> field,
-          VulkanMaterials.Exposure exposure, byte[] digest) {
+    private VulkanMaterials.Water water(Supplier<ByteBuffer> field, VulkanMaterials.Exposure exposure) {
         int size = GpuWaterShader.DETAIL_SIZE;
         var levels = GpuTextureCompression.boxLevels(GpuWaterShader.prepareDetail().join(), size, size, false);
         int bytes = 0;
         for (var level : levels) { bytes += level.length; }
         var detail = ByteBuffer.allocate(bytes);
         for (var level : levels) { detail.put(level); }
-        return new VulkanMaterials.Water(width, height, field, size, detail.flip(), exposure, digest);
+        if (layout == null) { return new VulkanMaterials.Water(0, 0, null, size, detail.flip(), exposure); }
+        return new VulkanMaterials.Water(layout.width(), layout.height(), field, size, detail.flip(), exposure,
+              layout.digest(), layout.firstX(), layout.firstY());
     }
 
     record Spray(float[] launches, BoundingBox bounds) { }

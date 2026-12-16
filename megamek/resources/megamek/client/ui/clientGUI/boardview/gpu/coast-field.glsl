@@ -28,4 +28,15 @@ vec4 coastBank(COAST_MAP map, vec2 uv, vec2 metre, vec4 field) {
     room *= 1.0 - smoothstep(.01, .095, max(speed, coastSpeed(beyond)));
     return vec4(normal, room, inland);
 }
+
+#ifdef VK_BOARD
+// Water just behind the edge means a small bar. Leave some windward chop
+// without focusing a breaker or its drifting foam from every direction.
+float coastBacking(COAST_MAP map, vec2 uv, vec2 metre, vec2 seaward, float distance) {
+    vec2 inland = uv - seaward * metre * (distance + 3.2);
+    float backing = smoothstep(.18, 2.4, (.5 - coastField(map, inland).r) * 24.0);
+    float facing = max(0.0, -dot(u_seaWind.xy, seaward));
+    return mix(.22 * facing * facing, 1.0, backing);
+}
+#endif
 #undef COAST_MAP

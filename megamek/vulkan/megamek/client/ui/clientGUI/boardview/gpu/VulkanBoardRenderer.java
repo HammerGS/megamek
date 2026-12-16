@@ -148,7 +148,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
                 volcanic.upload(uploads, lava.color(), lava.data(), null, null, lava.field(), null, null, null);
             }
             if (ice != null) { ice.upload(uploads, revision.ice()); }
-            // Closed basins keep their existing waves. Only routed liquids need a transport history.
+            // A closed basin can carry foam too. Its history sleeps until the first breaking waves.
             boolean river = false, melt = false;
             for (var flow : revision.currents().entrySet()) {
                 if (flow.getValue().equals(BoardFlow.Current.STILL)) { continue; }
@@ -157,11 +157,13 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
                 if (river && melt) { break; }
             }
             float density = BoardGeometry.width() / GpuWaterShader.Field.spacing();
-            if (river && water != null) {
-                materials.prepareTransport(filters.cache(), shader("liquid-transport"), density, false);
+            if (water != null && revision.water() != null && revision.water().hasField()) {
+                materials.prepareTransport(filters.cache(), shader("liquid-transport"), density,
+                      revision.water(), false, river);
             }
             if (melt && volcanic != null && revision.magma().field() != null) {
-                volcanic.prepareTransport(filters.cache(), shader("liquid-transport"), density, true);
+                volcanic.prepareTransport(filters.cache(), shader("liquid-transport"), density,
+                      revision.magma().field(), true, true);
             }
             batch = revision.batch().upload(gpu, visibility, uploads, offsets, geometry);
             units.upload(gpu, visibility, uploads, offsets, materials, shadow, unitDepth, ghost);
@@ -722,9 +724,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             materials.water(weather.surfaceWind.trail().offsets, flowTime, reflection, wavePixels);
         }
         if (waterDraws > 0 && !snapshot.isEmpty()) {
-            materials.transport(cmd, flowTime);
             ocean.update(cmd, materials.ocean(), liquidSeconds, atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY,
                   light[12], light[13], tacticalShadow ? 0 : atmosphere.effects().wind());
+            float surfWind = ocean.strength() > GpuOcean.CALM_BREEZE ? ocean.strength() : 0;
+            materials.transport(cmd, flowTime, ocean.windX(), ocean.windY(), surfWind);
             materials.waterWind(ocean.windX(), ocean.windY(), ocean.strength(), ocean.storm(),
                   ocean.gustX(), ocean.gustY());
         }
@@ -741,7 +744,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             magma.materials().clearOverlay();
             magma.materials().lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection,
                   null, 0, 0, 1, normalMaps, false, specularAA, softShadows);
-            magma.materials().transport(cmd, flowTime);
+            magma.materials().transport(cmd, flowTime, 0, 0, 0);
             weather.storm.illuminate(magma.materials());
             magma.materials().displacement(wavePixels);
             if (wavePixels > 0) {

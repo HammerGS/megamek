@@ -189,7 +189,7 @@ void main() {
     bool pool = !cut && spill < 1.0;
     vec2 current = waterSurfaceCurrent(field);
     vec4 carried = vec4(0.0);
-    if (pool && u_transportMix >= 0.0 && dot(current, current) > .002 * .002) {
+    if (pool && u_transportMix >= 0.0 && (dot(current, current) > .002 * .002 || (!fall && field.r < .90))) {
         carried = liquidHistory(uv);
         carried.ba = waterSigned(carried.ba);
         current += currentShape.zw * length(current);
@@ -370,12 +370,7 @@ void main() {
                 vec4 bank = coastBank(u_field, uv, fieldPerHex / HEX_METRES, field);
                 float exposure = level * mix(bank.z * sqrt(incoming) * (1.0 - flowing), 1.0, bankWash);
                 vec2 seaward = bank.xy / max(length(bank.xy), .45);
-                // A tiny bar has water again just behind its edge. Keep a little
-                // windward chop there without focusing a breaker in from every side.
-                vec2 inland = uv - seaward * fieldPerHex * ((distance + 3.2) / HEX_METRES);
-                float backing = smoothstep(.18, 2.4, -riverShore(inland) * HEX_METRES);
-                float facing = max(0.0, -dot(u_waterWind.xy, seaward));
-                exposure *= mix(.22 * facing * facing, 1.0, backing);
+                exposure *= coastBacking(u_field, uv, fieldPerHex / HEX_METRES, seaward, distance);
                 if (exposure > .001) {
                     float pixel = max(length(dx), length(dy)) * HEX_METRES;
                     ShoreWave wave = shoreWave(u_detail, p, seaward, distance, pixel, fetchEnergy.x, metresDeep);
@@ -502,6 +497,9 @@ void main() {
             // to a quay. Break them into the existing foam, just behind the rising contact line.
             surf = max(surf, wallSplash * smoothstep(.15, .53, strands + foamLoad + .17 * river.rapid.g));
             surf = max(surf, 2.7 * rebound * smoothstep(.10, .48, strands + .23 * river.rapid.g));
+            // Break the residual foam into threads even after the last sheet drains away.
+            float residue = (1.0 - flowing) * smoothstep(.035, .39, carried.r);
+            surf = max(surf, .79 * residue * smoothstep(.03, .32, strands + .28 * carried.r));
             // The chop envelope survives when individual capillary waves are smaller than a pixel.
             // Let short opposing waves tear the moving crest into flecks of spray.
             float crestLoad = ripple.z + .38 * chop.z * fetchEnergy.y;

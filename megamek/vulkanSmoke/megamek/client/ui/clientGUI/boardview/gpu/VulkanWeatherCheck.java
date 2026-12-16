@@ -354,6 +354,30 @@ final class VulkanWeatherCheck {
         }
         if (wet < 8) { throw new AssertionError("No moving wet edge above the waterline"); }
         System.out.printf("Verified %d bank pixels tracking liquid time with stable picks and bank depth%n", wet);
+        checkFoam(view, readback, later, phase + 1.7f);
+    }
+
+    /** Reach the same breaking wave by continuous playback and by a seek with no preceding backwash. */
+    private static void checkFoam(VulkanBoardSession view, VulkanBuffer readback, int[] fresh, float end) {
+        for (int step = 16; step > 0; step--) {
+            sample(view, readback, 0, end - step * .2f);
+        }
+        var carried = sample(view, readback, 0, end);
+        checkGeometry(fresh, carried);
+        if (!Arrays.equals(carried, sample(view, readback, 0, end))) {
+            throw new AssertionError("Foam drifted while paused");
+        }
+        var water = waterIds(view.board().scene());
+        int brighter = 0;
+        for (int p = 0; p < COUNT; p++) {
+            if (water.get(carried[COUNT + p]) && (carried[p] & 255) > (fresh[p] & 255) + 4) { brighter++; }
+        }
+        if (brighter < 8) { throw new AssertionError("No persistent foam between breakers"); }
+        sample(view, readback, 0, end - 1);
+        if (!Arrays.equals(fresh, sample(view, readback, 0, end))) {
+            throw new AssertionError("Foam survived a liquid clock reset");
+        }
+        System.out.printf("Verified %d bright foam pixels retained on a still basin, pause and rewind%n", brighter);
     }
 
     /** Compare the turning sea with both settled winds at the same wave phase, independent of the sky clock. */

@@ -508,7 +508,8 @@ public final class VulkanShaders {
                   "#define WAVE_BITS " + Integer.numberOfTrailingZeros(GpuOcean.SIZE),
                   "#define WAVE_LOOP " + GpuOcean.LOOP_SECONDS) + "\n";
             compiler.compile("liquid-transport", shaderc_compute_shader, String.join("\n", "#version 450",
-                  read("water-current.glsl"), read("magma-current.glsl"), read("liquid-transport.glsl")));
+                  read("water-current.glsl"), read("magma-current.glsl"), read("liquid-transport.glsl")
+                        .replace("// SHORE_TRANSPORT", read("coast-timing.glsl") + "\n" + read("coast-field.glsl"))));
             String transform = read("ocean-spectrum.glsl") + "\n" + read("wave-fft.glsl");
             compiler.compile("lava-fft", shaderc_compute_shader,
                   wave + "#define WAVE_METRES " + GpuOcean.LAVA_PATCH + "\n" + transform);

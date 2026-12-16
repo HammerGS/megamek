@@ -10,15 +10,54 @@ layout(push_constant) uniform Step {
     float dt;
     int layer;
     int mode;
+    vec2 origin; // world position of the first field sample, in hex widths
+    vec3 u_seaWind;
 };
 
-vec4 flowAt(vec2 uv) { return textureLod(currentMap, vec3(uv, 0.0), 0.0); }
+#define VK_BOARD
+#define u_fallTime seconds
+// SHORE_TRANSPORT
+
+vec4 flowAt(vec2 uv) { return coastField(currentMap, uv); }
 
 vec2 velocity(vec4 field, bool molten) {
     return molten ? magmaCurrent(field) * MAGMA_CURRENT_SPEED : waterSurfaceCurrent(field);
 }
 
 float spinAt(vec2 uv) { return waterSigned(textureLod(previous, vec3(uv, 1 - layer), 0.0).ba).x; }
+
+// Backwash carries air offshore between crests. Oblique waves also sweep it along
+// the bank. Sample the same packet and travel time as the visible breaking lip.
+vec3 shoreDrift(vec2 uv, vec4 field) {
+    vec2 metre = scale / HEX_METRES;
+    vec4 bank = coastBank(currentMap, uv, metre, field);
+    float distance = -bank.w;
+    float wall = riverWall(field.g * 4.0, distance / HEX_METRES);
+    if (max(wall, bank.z) <= .001) return vec3(0.0);
+    vec2 seaward = bank.xy / max(length(bank.xy), .45);
+    float lead = coastLead(distance, field.g * WATER_COLUMN_METRES);
+    vec2 p = origin + uv / scale;
+    // A hard bank reflects even in a fast channel where offshore surf is suppressed.
+    // Follow the returning packet at a wall and the incoming one over a shelf.
+    bool reflected = wall > bank.z;
+    CoastSet waves = coastSet(reflected ? p : p - seaward * (distance / HEX_METRES), reflected ? -lead : lead);
+    float crest = smoothstep(-.25, .12, waves.age) * (1.0 - smoothstep(.26, 1.16, waves.age));
+    float wind = dot(u_seaWind.xy, seaward);
+    vec2 tangent = u_seaWind.xy - wind * seaward;
+    float exposure = max(wall, bank.z) * coastBacking(currentMap, uv, metre, seaward, distance);
+    float energy = smoothstep(.10, .86, u_seaWind.z) * exposure * (.62 + .38 * max(0.0, -wind));
+    float reach = 1.0 - smoothstep(.9, 2.7 + 2.5 * waves.power.x, distance);
+    float air = energy * reach * crest * (.31 + .69 * waves.power.x);
+    if (reflected) air = exposure * coastLeap(seaward, waves);
+    float drain = coastRun(waves, .30) - crest * (.68 + waves.power.x);
+    vec2 drift = .83 * tangent + seaward * (.18 + .75 * drain);
+    return vec3(drift * (energy / HEX_METRES), air);
+}
+
+float aerate(float old, float source, float lifetime, bool start) {
+    float remaining = max(0.0, old * exp(-dt / lifetime) - .5 / 255.0);
+    return start ? source : mix(remaining, 1.0, source * dt * 2.2);
+}
 
 vec4 advect(vec2 uv) {
     bool molten = (mode & 1) != 0;
@@ -29,7 +68,19 @@ vec4 advect(vec2 uv) {
     // Water stores bubbles, silt, signed circulation and signed surface height in metres. A dry
     // cell must interpolate toward still water at the bank. Lava keeps its own packing.
     vec4 carried = molten ? vec4(0.0) : vec4(0.0, 0.0, vec2(128.0 / 255.0));
-    if (field.r < .5 || speed < .002) return carried;
+    if (field.r < .5) return carried;
+    bool shore = !molten && field.r < .90;
+    if (speed < .002 && !shore) return carried;
+    vec3 wash = vec3(0.0);
+    if (shore && u_seaWind.z > 0.0 && (speed < .095 || field.r < .574)) wash = shoreDrift(uv, field);
+    if (speed < .002) {
+        // No river here. Only the foam channel is live. Air lingers in sheltered pockets.
+        vec2 from = uv - wash.xy * scale * dt;
+        if (!start && flowAt(from).r >= .5) carried.r = textureLod(previous, vec3(from, 1 - layer), 0.0).r;
+        float lifetime = mix(5.4, 3.6, smoothstep(.0, .032, length(wash.xy)));
+        carried.r = aerate(carried.r, wash.z, lifetime, start);
+        return carried;
+    }
     vec2 along = flow / speed;
     vec2 across = vec2(-along.y, along.x);
     if (!start) {
@@ -78,7 +129,6 @@ vec4 advect(vec2 uv) {
     // The surface adjusts to the bed here. Only entrained air travels on with the water.
     // Use lengths in metres. Liquid time scales speeds by sqrt(gravity), cancelling g in v²/g.
     const float kinetic = HEX_METRES * HEX_METRES / 9.81;
-    const float column = 4.0 * 6.0; // four levels in field.g, six metres per level
     vec4 ahead = flowAt(uv + along * scale * .15);
     vec2 outgoing = waterSurfaceCurrent(ahead);
     float headWet = smoothstep(.5, .56, head.r);
@@ -88,8 +138,8 @@ vec4 advect(vec2 uv) {
           * smoothstep(.0, .65, dot(approach, along));
     float energy = speed * speed * kinetic;
     float upstream = inflow * inflow * kinetic;
-    float froude2 = energy / max(.15, field.g * column);
-    float incoming2 = upstream / max(.15, head.g * column);
+    float froude2 = energy / max(.15, field.g * WATER_COLUMN_METRES);
+    float incoming2 = upstream / max(.15, head.g * WATER_COLUMN_METRES);
     // Fast shallow water running into a slower, deeper pool piles up into a short roller.
     // Test both sides of critical flow so a uniform rapid cannot turn white everywhere.
     float jump = through * smoothstep(.67, 1.38, incoming2) * (1.0 - smoothstep(.62, 1.23, froude2))
@@ -146,7 +196,7 @@ vec4 advect(vec2 uv) {
     // Fine material settles more slowly than entrained air escapes. Strong shear lifts
     // it primarily over shallow beds, keeping deep channels clear.
     float sediment = churn * (1.0 - smoothstep(.06, .4, field.g));
-    float bubbles = start ? foam : mix(max(0.0, carried.r * exp(-dt / 3.6) - .5 / 255.0), 1.0, foam * dt * 2.2);
+    float bubbles = aerate(carried.r, max(foam, wash.z), 3.6, start);
     float silt = start ? .5 * sediment : mix(max(0.0, carried.g * exp(-dt / 8.5) - .5 / 255.0), 1.0, sediment * dt * .53);
     // Convert lost velocity head to a bow wave. A faster throat draws down the free
     // surface. Reject probes through a rock and bound the response in thin films.

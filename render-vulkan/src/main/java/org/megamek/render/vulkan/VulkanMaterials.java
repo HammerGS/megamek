@@ -89,9 +89,9 @@ public final class VulkanMaterials implements AutoCloseable {
 
     /** Optional world-aligned RGBA8 field and repeating square RGBA8 wave detail, largest mip first. */
     public record Water(int width, int height, Supplier<ByteBuffer> fieldPixels, int size, ByteBuffer detail,
-          Exposure exposure, byte[] fieldDigest) {
+          Exposure exposure, byte[] fieldDigest, int firstX, int firstY) {
         public Water(int width, int height, ByteBuffer field, int size, ByteBuffer detail, Exposure exposure) {
-            this(width, height, field == null ? null : () -> field, size, detail, exposure, null);
+            this(width, height, field == null ? null : () -> field, size, detail, exposure, null, 0, 0);
         }
 
         public boolean hasField() { return fieldPixels != null; }
@@ -493,16 +493,18 @@ public final class VulkanMaterials implements AutoCloseable {
     public VulkanWaveField ocean() { return ocean; }
 
     /** The current atlas remains immutable. Only the liquid draws borrow the unused metal-map slot. */
-    public void prepareTransport(long cache, ByteBuffer code, float samplesPerHex, boolean molten) {
+    public void prepareTransport(long cache, ByteBuffer code, float samplesPerHex, Water atlas, boolean molten,
+          boolean running) {
         var field = planes[FIELD];
         transport = new VulkanLiquidTransport(gpu, cache, code, field.width, field.height,
-              images[FIELD].view(), maskSampler, samplesPerHex, molten);
+              images[FIELD].view(), maskSampler, samplesPerHex, atlas.firstX(), atlas.firstY(), molten, running);
         base.write(null);
     }
 
-    public void transport(VkCommandBuffer cmd, float time) {
+    public void transport(VkCommandBuffer cmd, float time, float windX, float windY, float strength) {
         if (transport != null) {
-            current.board.mapped().putFloat((SURFACE_OFFSET + 7) * Float.BYTES, transport.update(cmd, time));
+            float mix = transport.update(cmd, time, windX, windY, strength);
+            current.board.mapped().putFloat((SURFACE_OFFSET + 7) * Float.BYTES, mix);
         }
     }
 
