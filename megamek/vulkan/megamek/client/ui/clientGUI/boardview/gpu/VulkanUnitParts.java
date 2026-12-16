@@ -201,11 +201,10 @@ final class VulkanUnitParts {
             if (rig == null) { rig = new VulkanRig(surfaces, current, crowds); }
             var shown = preview.damage(visual, unit.model());
             rig.dress(visual, unit, shown);
-            var instance = rig.instance;
-            if (unit.dead() && UnitDamageDisplay.prepareWreck(instance, visual) == UnitDamageDisplay.Wreck.BODY) {
+            var pose = rig.instance.pose();
+            if (unit.dead() && UnitDamageDisplay.prepareWreck(pose, visual) == UnitDamageDisplay.Wreck.BODY) {
                 shown = UnitDamageDisplay.body(UnitDamageDisplay.Stage.BODY_100);
             }
-            var pose = instance.pose();
             var damage = new IdentityHashMap<UnitPose.Part, Integer>();
             shown.stages().forEach((location, stage) -> pose.forParts(location,
                   (node, part) -> damage.put(part, 2 + stage.ordinal())));

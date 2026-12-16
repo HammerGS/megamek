@@ -27,9 +27,9 @@ final class VulkanRig {
     /** Replace only the materials and part visibility. The animator keeps its eased joint angles. */
     void dress(GpuUnitModel visual, BoardScene.Unit unit, BoardScene.LocationDamage damage) {
         instance = new GpuUnitInstance(visual);
-        UnitDamageDisplay.show(instance, damage);
+        UnitDamageDisplay.show(instance.pose(), damage);
         var appearance = unit.model().state().appearance();
-        if (appearance != null) { visual.showEquipment(instance, appearance); }
+        if (appearance != null) { visual.showEquipment(instance.pose(), appearance); }
     }
 
     /** {@code door} is the carrier's while the unit goes into or comes out of its bay, else null. */

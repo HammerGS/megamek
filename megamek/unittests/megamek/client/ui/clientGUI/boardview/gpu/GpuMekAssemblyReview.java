@@ -111,11 +111,11 @@ final class GpuMekAssemblyReview {
                       entry[0] + ": equipment " + binding.index() + " is embedded in the body");
             }
             var drawn = new ModelInstance(visual.instance.model);
-            visual.showEquipment(drawn, selected.state().appearance());
+            visual.showEquipment(GpuUnitInstance.pose(drawn), selected.state().appearance());
             instances.add(drawn);
             // Every case gets its own full review; the frozen pre-modular bakes it was once compared with are retired.
             var alone = new ModelInstance(visual.instance.model);
-            visual.showEquipment(alone, selected.state().appearance());
+            visual.showEquipment(GpuUnitInstance.pose(alone), selected.state().appearance());
             soloReviews.add(alone);
             soloNames.add(mek.getShortNameRaw());
             evidence.add(Map.of("unit", mek.getShortNameRaw(), "chassis", entry[1], "bindings", visual.equipment()));
@@ -139,7 +139,7 @@ final class GpuMekAssemblyReview {
                 posed.calculateTransforms();
                 binding.emitters().getFirst().world(posed.pose(), after, direction);
                 assertFalse(before.epsilonEquals(after, .01f));
-                UnitDamageDisplay.show(posed, new BoardScene.LocationDamage(Set.of("LA"), Set.of()));
+                UnitDamageDisplay.show(posed.pose(), new BoardScene.LocationDamage(Set.of("LA"), Set.of()));
                 assertTrue(UnitDamageDisplay.locationParts(posed, "LA").stream().noneMatch(part -> part.enabled));
                 instances.add(new ModelInstance(refit.instance.model));
             }
@@ -193,7 +193,7 @@ final class GpuMekAssemblyReview {
         assertTrue(visual.flipsArms(), "the authored body must carry LA and RA nodes");
 
         var posed = new GpuUnitInstance(visual.instance.model);
-        visual.showEquipment(posed, selected.state().appearance());
+        visual.showEquipment(posed.pose(), selected.state().appearance());
         Vector3 forward = armReach(posed, "RA");
         float restWidth = armSpan(posed, "RA");
 

@@ -172,7 +172,7 @@ final class GpuVariantSheetReview {
             }
             var visual = library.get(selected, mek.getId());
             var drawn = new ModelInstance(visual.instance.model);
-            visual.showEquipment(drawn, selected.state().appearance());
+            visual.showEquipment(GpuUnitInstance.pose(drawn), selected.state().appearance());
             seen.add(mek.getModel());
             variants.add(new Variant(mek.getModel(), drawn, triangles(drawn.nodes)));
         }

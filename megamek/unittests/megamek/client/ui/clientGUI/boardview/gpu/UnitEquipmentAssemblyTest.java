@@ -16,7 +16,6 @@ import java.util.Set;
 import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.model.MeshPart;
 import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.graphics.g3d.model.NodePart;
@@ -98,13 +97,13 @@ class UnitEquipmentAssemblyTest {
             assertEquals(1, binding.emitters().size());
             assertTrue(binding.emitters().getFirst().node().startsWith(arm + "-equipment-7-"));
 
-            var damaged = new ModelInstance(model.instance.model);
-            model.showEquipment(damaged, new UnitModelState.Appearance(Set.of(7), false, null));
+            var damaged = new GpuUnitInstance(model.instance.model);
+            model.showEquipment(damaged.pose(), new UnitModelState.Appearance(Set.of(7), false, null));
             assertTrue(damaged.getNode(binding.emitters().getFirst().node()).parts.first().material.id
                   .endsWith(UnitDamageDisplay.WRECKED_SUFFIX), "A critical hit still finds the gun by its original index");
             assertFalse(damaged.getNode(torsoBinding.emitters().getFirst().node()).parts.first().material.id
                   .endsWith(UnitDamageDisplay.WRECKED_SUFFIX));
-            UnitDamageDisplay.show(damaged, new BoardScene.LocationDamage(Set.of(arm), Set.of()));
+            UnitDamageDisplay.show(damaged.pose(), new BoardScene.LocationDamage(Set.of(arm), Set.of()));
             assertFalse(damaged.getNode(binding.emitters().getFirst().node()).parts.first().enabled,
                   "A blown-off arm cannot leave its split gun floating behind");
             assertTrue(damaged.getNode(torsoBinding.emitters().getFirst().node()).parts.first().enabled);
@@ -208,6 +207,7 @@ class UnitEquipmentAssemblyTest {
         Node root = node("barrel");
         MeshPart mesh = new MeshPart();
         mesh.mesh = mock(Mesh.class);
+        mesh.size = 3;
         root.parts.add(new NodePart(mesh, new Material("paint")));
         shape.nodes.add(root);
         var emitter = new UnitModelDescriptor.Emitter("muzzle", "barrel", List.of(0f, 2f, 0f), List.of(0f, 1f, 0f),
@@ -241,6 +241,7 @@ class UnitEquipmentAssemblyTest {
         Node barrel = node("barrel");
         MeshPart mesh = new MeshPart();
         mesh.mesh = mock(Mesh.class);
+        mesh.size = 3 * gunTriangles;
         barrel.parts.add(new NodePart(mesh, new Material("paint")));
         gun.nodes.add(barrel);
         var emitter = new UnitModelDescriptor.Emitter("muzzle", "barrel", List.of(0f, 2f, 0f), List.of(0f, 1f, 0f),

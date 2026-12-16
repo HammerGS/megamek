@@ -2421,9 +2421,10 @@ class GpuBattleView extends ApplicationAdapter {
      */
     private List<String> dress(ModelInstance instance, GpuUnitModel visual, int unitId,
           BoardScene.LocationDamage damage, UnitModelState.Appearance appearance) {
-        List<String> missing = UnitDamageDisplay.show(instance, damage);
+        var pose = GpuUnitInstance.pose(instance);
+        List<String> missing = UnitDamageDisplay.show(pose, damage);
         if (appearance != null) {
-            visual.showEquipment(instance, appearance);
+            visual.showEquipment(pose, appearance);
             camouflage.apply(instance, visual.instance, appearance);
         }
         damageDisplay.applyTexture(instance, damage, unitId);

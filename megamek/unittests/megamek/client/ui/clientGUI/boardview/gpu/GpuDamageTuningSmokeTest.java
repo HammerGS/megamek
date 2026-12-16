@@ -65,7 +65,7 @@ class GpuDamageTuningSmokeTest {
                 try {
                     var instance = new ModelInstance(model);
                     var preview = UnitDamageDisplay.preview(BoardScene.LocationDamage.NONE, true, 1);
-                    UnitDamageDisplay.show(instance, preview);
+                    UnitDamageDisplay.show(GpuUnitInstance.pose(instance), preview);
                     damage.applyTexture(instance, preview, 42);
                     var camera = new OrthographicCamera(64, 64);
                     camera.position.set(0, 0, 100);
@@ -91,13 +91,13 @@ class GpuDamageTuningSmokeTest {
                               stage + " must still cover armor and dark details");
                     }
                     var destroyedCockpit = new ModelInstance(glass);
-                    UnitDamageDisplay.show(destroyedCockpit, preview);
+                    UnitDamageDisplay.show(GpuUnitInstance.pose(destroyedCockpit), preview);
                     damage.applyTexture(destroyedCockpit, preview, 42);
                     assertArrayEquals(original, pixels(batch, buffer, camera, destroyedCockpit),
                           "Destroyed artwork covers glass just like armor");
 
                     var rebuilt = new ModelInstance(model);
-                    UnitDamageDisplay.show(rebuilt, preview);
+                    UnitDamageDisplay.show(GpuUnitInstance.pose(rebuilt), preview);
                     damage.applyTexture(rebuilt, preview, 42);
                     assertArrayEquals(original, pixels(batch, buffer, camera, rebuilt), "Rebuilding preserves the unit's splats");
                     damage.applyTexture(rebuilt, preview, 43);
@@ -296,8 +296,8 @@ class GpuDamageTuningSmokeTest {
                 var preview = UnitDamageDisplay.preview(BoardScene.LocationDamage.NONE, true, loss);
                 var first = new ModelInstance(instance(view, 1).model);
                 var second = new ModelInstance(first.model);
-                UnitDamageDisplay.show(first, preview);
-                UnitDamageDisplay.show(second, preview);
+                UnitDamageDisplay.show(GpuUnitInstance.pose(first), preview);
+                UnitDamageDisplay.show(GpuUnitInstance.pose(second), preview);
                 damage.applyTexture(first, preview, 42);
                 damage.applyTexture(second, preview, 43);
                 first.transform.setToTranslation(-38, 0, 0);

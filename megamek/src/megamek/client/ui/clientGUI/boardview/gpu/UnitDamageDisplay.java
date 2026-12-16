@@ -265,15 +265,15 @@ final class UnitDamageDisplay implements Disposable {
     enum Wreck { NONE, BODY, PARTS }
 
     /** A later attack may need the destroyed participant again. Keep soldiers in their captured state. */
-    static Wreck prepareWreck(ModelInstance instance, GpuUnitModel model) {
+    static Wreck prepareWreck(UnitPose pose, GpuUnitModel model) {
         if (model.rigs().stream().anyMatch(UnitRig::trooper)) { return Wreck.NONE; }
         if (model.rigs().stream().noneMatch(UnitRig::mek)) { return Wreck.BODY; }
-        for (var node : instance.nodes) { wreck(node); }
+        pose.forParts("*", (joint, part) -> part.wreck());
         return Wreck.PARTS;
     }
 
     void wreck(ModelInstance instance, GpuUnitModel model, int unitId) {
-        var wreck = prepareWreck(instance, model);
+        var wreck = prepareWreck(GpuUnitInstance.pose(instance), model);
         if (wreck == Wreck.BODY) {
             Texture overlay = overlay(Stage.BODY_100);
             if (overlay != null) { paint(instance, "*", overlay, unitId); }
@@ -283,11 +283,7 @@ final class UnitDamageDisplay implements Disposable {
     }
 
     static void wreck(Node node) {
-        for (var part : node.parts) {
-            if (!part.material.id.endsWith(WRECKED_SUFFIX)) {
-                part.material = wrecked(part.material);
-            }
-        }
+        for (var part : node.parts) { part.material = wrecked(part.material); }
         node.getChildren().forEach(UnitDamageDisplay::wreck);
     }
 
@@ -337,26 +333,13 @@ final class UnitDamageDisplay implements Disposable {
      *
      * @return the abbreviations the model has no part for, which therefore show nothing; empty when all were found
      */
-    static List<String> show(ModelInstance instance, BoardScene.LocationDamage damage) {
+    static List<String> show(UnitPose pose, BoardScene.LocationDamage damage) {
         List<String> missing = new ArrayList<>();
         for (String location : damage.removed()) {
-            List<NodePart> parts = locationParts(instance, location);
-            if (parts.isEmpty()) {
-                missing.add(location);
-            }
-            for (NodePart part : parts) {
-                part.enabled = false;
-            }
-            if (instance instanceof GpuUnitInstance unit) { unit.removeDetailParts(parts); }
+            if (!pose.forParts(location, (joint, part) -> part.remove())) { missing.add(location); }
         }
         for (String location : damage.wrecked()) {
-            List<NodePart> parts = locationParts(instance, location);
-            if (parts.isEmpty()) {
-                missing.add(location);
-            }
-            for (NodePart part : parts) {
-                part.material = wrecked(part.material);
-            }
+            if (!pose.forParts(location, (joint, part) -> part.wreck())) { missing.add(location); }
         }
         return missing;
     }
@@ -374,7 +357,7 @@ final class UnitDamageDisplay implements Disposable {
         return parts;
     }
 
-    static void forParts(ModelInstance instance, String location, BiConsumer<Node, NodePart> action) {
+    private static void forParts(ModelInstance instance, String location, BiConsumer<Node, NodePart> action) {
         if ("*".equals(location)) {
             for (Node root : instance.nodes) { collect(root, null, action); }
             return;
@@ -402,10 +385,9 @@ final class UnitDamageDisplay implements Disposable {
 
     /** A copy, so that neither the shared model nor the unit's player tint on the other parts is touched. */
     static Material wrecked(Material material) {
+        if (material.id.endsWith(WRECKED_SUFFIX)) { return material; }
         Material copy = material.copy();
-        if (!copy.id.endsWith(WRECKED_SUFFIX)) {
-            copy.id += WRECKED_SUFFIX;
-        }
+        copy.id += WRECKED_SUFFIX;
         copy.remove(TextureAttribute.Diffuse | ColorAttribute.Emissive | TextureAttribute.Emissive | Overlay.TYPE);
         copy.set(ColorAttribute.createDiffuse(GpuLinearColors.authored(copy, WRECKED)));
         return copy;

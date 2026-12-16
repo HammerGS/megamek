@@ -12,11 +12,9 @@ import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute;
-import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.FloatAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.IntAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
-import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.math.Quaternion;
@@ -264,7 +262,7 @@ final class GpuUnitModel implements Disposable {
     }
 
     /** Apply to a fresh instance, alongside location damage, so repairs restore the original shared artwork. */
-    void showEquipment(ModelInstance placed, UnitModelState.Appearance appearance) {
+    void showEquipment(UnitPose placed, UnitModelState.Appearance appearance) {
         for (var binding : equipment) {
             var effective = binding.memberId() < 0 ? appearance : appearance.fighters().get(binding.memberId());
             if (effective == null) {
@@ -272,25 +270,12 @@ final class GpuUnitModel implements Disposable {
             }
             boolean broken = effective.inoperableEquipment().contains(binding.index());
             boolean lamp = binding.emitters().stream().anyMatch(emitter -> "lamp".equals(emitter.role()));
-            if (broken || lamp) {
-                showEquipment(placed.getNode(binding.node()), broken, lamp && effective.searchlightOn());
+            if (broken) {
+                placed.joint(binding.node()).forParts(UnitPose.Part::wreck);
+            } else if (lamp) {
+                placed.joint(binding.node()).forParts(part -> part.lamp(effective.searchlightOn()));
             }
         }
-    }
-
-    private static void showEquipment(Node node, boolean broken, boolean lit) {
-        for (var part : node.parts) {
-            var material = part.material.copy();
-            boolean wrecked = broken || material.id.endsWith(UnitDamageDisplay.WRECKED_SUFFIX);
-            if (wrecked) {
-                material = UnitDamageDisplay.wrecked(material);
-            } else if ("detail".equals(material.id)) {
-                material.set(ColorAttribute.createEmissive(GpuLinearColors.authored(material,
-                      new com.badlogic.gdx.graphics.Color(lit ? .8f : 0, lit ? .75f : 0, lit ? .45f : 0, 1))));
-            }
-            part.material = material;
-        }
-        node.getChildren().forEach(child -> showEquipment(child, broken, lit));
     }
 
     /**

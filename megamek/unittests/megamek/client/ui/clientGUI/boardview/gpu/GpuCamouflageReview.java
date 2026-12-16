@@ -88,7 +88,8 @@ final class GpuCamouflageReview {
             assertTrue(second.getNode("CT").rotation.isIdentity());
 
             var damaged = new ModelInstance(model.instance.model);
-            UnitDamageDisplay.show(damaged, new BoardScene.LocationDamage(Set.of("LA"), Set.of("RL")));
+            UnitDamageDisplay.show(GpuUnitInstance.pose(damaged),
+                  new BoardScene.LocationDamage(Set.of("LA"), Set.of("RL")));
             paints.apply(damaged, model.instance, appearance(pixels, 0, 10));
             damage.applyTexture(damaged);
             assertFalse(damaged.getNode("LA").parts.first().enabled);

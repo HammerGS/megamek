@@ -66,13 +66,13 @@ final class GpuDamageReview {
             var old = new ModelInstance(model.instance.model);
             var wrecked = new ModelInstance(model.instance.model);
             var locations = new BoardScene.LocationDamage(Set.of(), Set.of("RT", "LA", "RL"));
-            UnitDamageDisplay.show(old, locations);
+            UnitDamageDisplay.show(GpuUnitInstance.pose(old), locations);
             for (var part : parts(old.nodes)) {
                 if (part.material.id.endsWith(UnitDamageDisplay.WRECKED_SUFFIX)) {
                     part.material.set(ColorAttribute.createDiffuse(GpuColor.linear(.13f, .12f, .11f)));
                 }
             }
-            UnitDamageDisplay.show(wrecked, locations);
+            UnitDamageDisplay.show(GpuUnitInstance.pose(wrecked), locations);
             damage.applyTexture(wrecked);
             var texture = texture(UnitDamageDisplay.locationParts(wrecked, "RL").getFirst());
             assertNotNull(texture);
@@ -111,7 +111,7 @@ final class GpuDamageReview {
                 mek.destroyLocation(location, true);
             }
             var detached = new ModelInstance(model.instance.model);
-            UnitDamageDisplay.show(detached, UnitModelSelection.damage(mek));
+            UnitDamageDisplay.show(GpuUnitInstance.pose(detached), UnitModelSelection.damage(mek));
             for (String location : List.of("HD", "LA", "RL")) {
                 assertTrue(UnitDamageDisplay.locationParts(detached, location).stream().noneMatch(part -> part.enabled),
                       "A blown-off location hides all owned anatomy and equipment: " + location);

@@ -103,7 +103,8 @@ final class GpuUnitAnimationReview {
                 sameTime.apply(model, before.pose(), unit(mek, selection), UnitMotion.Sample.STILL, 1, .01f, false, 0);
             }
             assertTrue(java.util.Arrays.equals(matrix.val, before.getNode("root").globalTransform.val), "No cumulative pose drift");
-            UnitDamageDisplay.show(before, new BoardScene.LocationDamage(Set.of(mek.getLocationAbbr(Mek.LOC_LEFT_ARM)), Set.of()));
+            UnitDamageDisplay.show(before.pose(),
+                  new BoardScene.LocationDamage(Set.of(mek.getLocationAbbr(Mek.LOC_LEFT_ARM)), Set.of()));
             sameTime.apply(model, before.pose(), unit(mek, selection), gait, 2, .1f, false, 0);
             assertTrue(UnitDamageDisplay.locationParts(before, mek.getLocationAbbr(Mek.LOC_LEFT_ARM)).stream()
                   .noneMatch(part -> part.enabled), "Animation cannot restore detached geometry");

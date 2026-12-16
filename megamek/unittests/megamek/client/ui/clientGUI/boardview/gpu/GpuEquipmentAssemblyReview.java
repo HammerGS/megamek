@@ -64,12 +64,12 @@ final class GpuEquipmentAssemblyReview {
         var lamp = visual.equipment().stream().filter(binding -> binding.index() == mounted.getEquipmentNum())
               .findFirst().orElseThrow();
         var lit = new ModelInstance(visual.instance.model);
-        visual.showEquipment(lit, state.appearance());
+        visual.showEquipment(GpuUnitInstance.pose(lit), state.appearance());
         assertTrue(emission(lit.getNode(lamp.node())) > 0);
         assertTrue(emission(lit.getNode(external.node())) > 0);
         mek.setSearchlightState(false);
         var off = new ModelInstance(visual.instance.model);
-        visual.showEquipment(off, UnitModelState.capture(mek).appearance());
+        visual.showEquipment(GpuUnitInstance.pose(off), UnitModelState.capture(mek).appearance());
         assertEquals(0, emission(off.getNode(lamp.node())));
         assertTrue(emission(lit.getNode(lamp.node())) > 0, "Changing another instance cannot darken this one");
         mek.setSearchlightState(true);
@@ -77,14 +77,14 @@ final class GpuEquipmentAssemblyReview {
         var damaged = UnitModelState.capture(mek);
         assertSame(visual, library.get(selection("meks/warhammer.json", damaged), 1100));
         var burnt = new ModelInstance(visual.instance.model);
-        visual.showEquipment(burnt, damaged.appearance());
+        visual.showEquipment(GpuUnitInstance.pose(burnt), damaged.appearance());
         assertEquals(0, emission(burnt.getNode(lamp.node())));
         assertTrue(emission(burnt.getNode(external.node())) > 0);
         assertTrue(parts(burnt.getNode(lamp.node())).stream()
               .allMatch(part -> part.material.id.endsWith(UnitDamageDisplay.WRECKED_SUFFIX)));
         mounted.setDestroyed(false);
         var repaired = new ModelInstance(visual.instance.model);
-        visual.showEquipment(repaired, UnitModelState.capture(mek).appearance());
+        visual.showEquipment(GpuUnitInstance.pose(repaired), UnitModelState.capture(mek).appearance());
         assertTrue(emission(repaired.getNode(lamp.node())) > 0);
         mek.setExternalSearchlight(false);
         var removed = library.get(selection("meks/warhammer.json", UnitModelState.capture(mek)), 1100);

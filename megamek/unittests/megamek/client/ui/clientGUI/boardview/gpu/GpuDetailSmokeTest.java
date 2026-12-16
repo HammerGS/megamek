@@ -229,7 +229,7 @@ class GpuDetailSmokeTest {
                     instance.equipmentDetail(camera.camera, false);
                     assertEquals(0, instance.hiddenEquipment(), "Closer inspection restores detail");
                 }
-                UnitDamageDisplay.show(instance, new BoardScene.LocationDamage(Set.of("RA"), Set.of()));
+                UnitDamageDisplay.show(instance.pose(), new BoardScene.LocationDamage(Set.of("RA"), Set.of()));
                 var damaged = flags(instance.nodes);
                 camera.camera.zoom = 20;
                 instance.equipmentDetail(camera.camera, false);
@@ -302,7 +302,7 @@ class GpuDetailSmokeTest {
             var armParts = UnitDamageDisplay.locationParts(instance, "RA");
             var enabledParts = armParts.stream().map(part -> part.enabled).toList();
             assertTrue(enabledParts.contains(true), "The bounds fixture must have a visible arm to remove");
-            UnitDamageDisplay.show(instance, new BoardScene.LocationDamage(Set.of("RA"), Set.of()));
+            UnitDamageDisplay.show(instance.pose(), new BoardScene.LocationDamage(Set.of("RA"), Set.of()));
             frameBounds.begin();
             assertEquals(UnitBounds.world(instance).max, frameBounds.get(instance).max, "Disabled parts must update bounds");
             // Damage application intentionally cannot regrow limbs; restore this fixture before the shadow checks.
@@ -393,7 +393,7 @@ class GpuDetailSmokeTest {
             profiler.reset();
             terrain.renderShadows(camera.camera, units);
             assertEquals(0, profiler.getDrawCalls(), "An unchanged pose and camera reuse the map");
-            UnitDamageDisplay.show(instance, new BoardScene.LocationDamage(Set.of("RA"), Set.of()));
+            UnitDamageDisplay.show(instance.pose(), new BoardScene.LocationDamage(Set.of("RA"), Set.of()));
             terrain.renderShadows(camera.camera, units);
             assertTrue(profiler.getDrawCalls() > 0, "Losing a part must remove its shadow without moving the camera");
         } finally {

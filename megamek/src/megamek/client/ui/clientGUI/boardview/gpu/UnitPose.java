@@ -24,6 +24,9 @@ final class UnitPose {
     interface Part {
         boolean enabled();
         void enabled(boolean shown);
+        void remove();
+        void wreck();
+        void lamp(boolean lit);
         boolean drawn();
         String material();
         UnitGeometry.Finish finish();
@@ -175,20 +178,24 @@ final class UnitPose {
 
     List<Joint> joints() { return joints; }
 
-    void forParts(String location, BiConsumer<Joint, Part> operation) {
+    /** Visit a location and its own sub-parts. A missing or empty location has no visible damage. */
+    boolean forParts(String location, BiConsumer<Joint, Part> operation) {
         boolean whole = "*".equals(location);
         var root = whole ? null : joint(location);
-        if (!whole && root == null) { return; }
+        if (!whole && root == null) { return false; }
+        boolean found = false;
         int end = whole ? joints.size() : root.end;
         for (int i = whole ? 0 : root.first; i < end;) {
             var node = joints.get(i);
             if (whole || node == root || UnitDamageDisplay.subPart(location, node.id)) {
+                found |= !node.parts.isEmpty();
                 for (var part : node.parts) { operation.accept(node, part); }
                 i++;
             } else {
                 i = node.end;
             }
         }
+        return found;
     }
 
     BoundingBox local(BoundingBox result, Vector3 corner) {

@@ -127,7 +127,7 @@ final class GpuMekLodReview {
         assertEquals(lod2 + equipment, drawnTriangles(instance.nodes));
 
         // A severed arm, including its equipment and every LOD, stays absent across zoom and focus changes.
-        UnitDamageDisplay.show(instance, new BoardScene.LocationDamage(Set.of("RA"), Set.of()));
+        UnitDamageDisplay.show(instance.pose(), new BoardScene.LocationDamage(Set.of("RA"), Set.of()));
         for (boolean focused : new boolean[] { true, false }) {
             instance.bodyDetail(20 / model.figureHeight(), focused);
             for (var part : UnitDamageDisplay.locationParts(instance, "RA")) { assertFalse(part.enabled); }

@@ -86,7 +86,7 @@ class GpuUnitLodSmokeTest {
             for (var part : other.getNode("RA").parts) {
                 assertEquals(meshes.get(0).contains(part.meshPart.mesh), part.enabled);
             }
-            UnitDamageDisplay.show(instance, new BoardScene.LocationDamage(Set.of("RA"), Set.of()));
+            UnitDamageDisplay.show(instance.pose(), new BoardScene.LocationDamage(Set.of("RA"), Set.of()));
             instance.bodyDetail(200 / model.figureHeight(), false);
             instance.bodyDetail(1 / model.figureHeight(), false);
             instance.bodyDetail(1 / model.figureHeight(), true);

@@ -179,7 +179,7 @@ final class GpuFamilyAssemblyReview {
         assertTrue(changed.state().appearance().fighters().get(fighters.getFirst().getId()).inoperableEquipment().contains(0));
         assertTrue(selection.state().appearance().fighters().get(fighters.getFirst().getId()).inoperableEquipment().isEmpty());
         var damaged = new ModelInstance(model.instance.model);
-        model.showEquipment(damaged, changed.state().appearance());
+        model.showEquipment(GpuUnitInstance.pose(damaged), changed.state().appearance());
         for (var binding : model.equipment()) {
             var parts = UnitDamageDisplay.locationParts(damaged, binding.node());
             assertFalse(parts.isEmpty());

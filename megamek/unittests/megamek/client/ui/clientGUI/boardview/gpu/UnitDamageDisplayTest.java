@@ -61,7 +61,9 @@ class UnitDamageDisplayTest {
     private Node part(String id, Node... children) {
         Node node = new Node();
         node.id = id;
-        node.parts.add(new NodePart(new MeshPart(), paint));
+        var triangle = new MeshPart();
+        triangle.size = 3;
+        node.parts.add(new NodePart(triangle, paint));
         for (Node child : children) {
             node.addChild(child);
         }
@@ -69,14 +71,14 @@ class UnitDamageDisplayTest {
     }
 
     /** The shape every Mek body has: legs under the hips, everything else under the center torso. */
-    private ModelInstance biped() {
+    private GpuUnitInstance biped() {
         Model model = new Model();
         model.materials.add(paint);
         model.nodes.add(part("pelvis",
               part("CT", part("LT"), part("RT"), part("HD"), part("LA"), part("RA")),
               part("LL", part("LL-shin")),
               part("RL", part("RL-shin"))));
-        return new ModelInstance(model);
+        return new GpuUnitInstance(model);
     }
 
     private static boolean isWrecked(ModelInstance instance, String id) {
@@ -85,8 +87,8 @@ class UnitDamageDisplayTest {
 
     @Test
     void aLostArmIsNotDrawnAndNothingElseChanges() {
-        ModelInstance instance = biped();
-        List<String> missing = UnitDamageDisplay.show(instance,
+        var instance = biped();
+        List<String> missing = UnitDamageDisplay.show(instance.pose(),
               new BoardScene.LocationDamage(Set.of("RA"), Set.of()));
         assertTrue(missing.isEmpty());
         assertFalse(instance.getNode("RA").parts.first().enabled);
@@ -96,8 +98,8 @@ class UnitDamageDisplayTest {
 
     @Test
     void aLostLegIsBurntOutWithItsShinButStillDrawn() {
-        ModelInstance instance = biped();
-        UnitDamageDisplay.show(instance, new BoardScene.LocationDamage(Set.of(), Set.of("LL")));
+        var instance = biped();
+        UnitDamageDisplay.show(instance.pose(), new BoardScene.LocationDamage(Set.of(), Set.of("LL")));
         assertTrue(isWrecked(instance, "LL"));
         assertTrue(isWrecked(instance, "LL-shin"));
         assertTrue(instance.getNode("LL").parts.first().enabled);
@@ -109,8 +111,8 @@ class UnitDamageDisplayTest {
 
     @Test
     void aLostCenterTorsoDoesNotBurnOutTheLocationsHangingFromIt() {
-        ModelInstance instance = biped();
-        UnitDamageDisplay.show(instance, new BoardScene.LocationDamage(Set.of(), Set.of("CT")));
+        var instance = biped();
+        UnitDamageDisplay.show(instance.pose(), new BoardScene.LocationDamage(Set.of(), Set.of("CT")));
         assertTrue(isWrecked(instance, "CT"));
         assertFalse(isWrecked(instance, "LA"));
         assertFalse(isWrecked(instance, "HD"));
@@ -118,17 +120,17 @@ class UnitDamageDisplayTest {
 
     @Test
     void theSharedModelAndOtherUnitsAreLeftAlone() {
-        ModelInstance damaged = biped();
+        var damaged = biped();
         Material before = damaged.model.nodes.first().getChild("LL", true, false).parts.first().material;
-        UnitDamageDisplay.show(damaged, new BoardScene.LocationDamage(Set.of(), Set.of("LL")));
+        UnitDamageDisplay.show(damaged.pose(), new BoardScene.LocationDamage(Set.of(), Set.of("LL")));
         assertEquals("paint", before.id);
         assertFalse(before.has(ColorAttribute.Diffuse));
     }
 
     @Test
     void aLocationTheModelHasNoPartForIsReported() {
-        ModelInstance instance = biped();
-        List<String> missing = UnitDamageDisplay.show(instance,
+        var instance = biped();
+        List<String> missing = UnitDamageDisplay.show(instance.pose(),
               new BoardScene.LocationDamage(Set.of("CL"), Set.of("FLL")));
         assertEquals(Set.of("CL", "FLL"), Set.copyOf(missing));
     }
@@ -164,10 +166,10 @@ class UnitDamageDisplayTest {
 
     @Test
     void fullMekPreviewBurnsEveryPartWithoutDetachingIntactLocations() {
-        ModelInstance instance = biped();
+        var instance = biped();
         var damage = UnitDamageDisplay.preview(new BoardScene.LocationDamage(Set.of("LA"), Set.of()), true, 1);
         assertTrue(damage.stages().isEmpty(), "Destroyed damage has no armor or structure overlay");
-        assertTrue(UnitDamageDisplay.show(instance, damage).isEmpty());
+        assertTrue(UnitDamageDisplay.show(instance.pose(), damage).isEmpty());
         assertTrue(UnitDamageDisplay.locationParts(instance, "*").stream()
               .allMatch(part -> part.material.id.endsWith(UnitDamageDisplay.WRECKED_SUFFIX)));
         assertFalse(instance.getNode("LA").parts.first().enabled);
@@ -191,8 +193,8 @@ class UnitDamageDisplayTest {
         var destroyed = UnitDamageDisplay.preview(actual, true, 1, "RA");
         assertEquals(Set.of("RL", "RA"), destroyed.wrecked());
         assertEquals(repaired.stages(), destroyed.stages());
-        ModelInstance instance = biped();
-        UnitDamageDisplay.show(instance, destroyed);
+        var instance = biped();
+        UnitDamageDisplay.show(instance.pose(), destroyed);
         assertTrue(isWrecked(instance, "RA"));
         assertFalse(isWrecked(instance, "CT"));
         assertFalse(instance.getNode("LA").parts.first().enabled);

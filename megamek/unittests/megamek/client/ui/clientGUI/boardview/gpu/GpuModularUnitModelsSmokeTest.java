@@ -109,7 +109,7 @@ class GpuModularUnitModelsSmokeTest {
                           point.toString());
                     assertTrue(direction.epsilonEquals(Vector3.Z, .001f), direction.toString());
                     assertTrue(second.getNode("CT").rotation.isIdentity());
-                    UnitDamageDisplay.show(second, new BoardScene.LocationDamage(Set.of("LA"), Set.of("RL")));
+                    UnitDamageDisplay.show(second.pose(), new BoardScene.LocationDamage(Set.of("LA"), Set.of("RL")));
                     assertFalse(second.getNode("LA").parts.first().enabled);
                     assertTrue(first.getNode("LA").parts.first().enabled);
 

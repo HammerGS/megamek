@@ -130,7 +130,7 @@ class GpuPartialWingSmokeTest {
                         wing.setDestroyed(true);
                         var state = UnitModelState.capture(mek);
                         assertSame(visual, library.get(selection(asset, mek), 8001));
-                        visual.showEquipment(posed, state.appearance());
+                        visual.showEquipment(GpuUnitInstance.pose(posed), state.appearance());
                         assertTrue(parts(posed.getNode(binding.node())).stream()
                               .allMatch(part -> part.material.id.endsWith(UnitDamageDisplay.WRECKED_SUFFIX)));
                         assertTrue(parts(node).stream()

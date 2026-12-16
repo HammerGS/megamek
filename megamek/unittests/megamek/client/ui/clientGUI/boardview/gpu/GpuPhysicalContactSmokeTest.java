@@ -157,7 +157,8 @@ class GpuPhysicalContactSmokeTest {
                                         assertTrue(source.transform.getTranslation(new Vector3()).dst(origin.cpy().add(0, 0, .5f)) < .001f,
                                               "Recovery cannot retain a contact lunge");
                                         int visibleLimb = limb == Mek.LOC_CENTER_LEG ? Mek.LOC_LEFT_LEG : limb;
-                                        UnitDamageDisplay.show(source, new BoardScene.LocationDamage(Set.of(entity.getLocationAbbr(visibleLimb)), Set.of()));
+                                        UnitDamageDisplay.show(GpuUnitInstance.pose(source),
+                                              new BoardScene.LocationDamage(Set.of(entity.getLocationAbbr(visibleLimb)), Set.of()));
                                         assertNull(animator.physicalTip(model, attack), "A blown-off selected limb cannot animate a substitute");
                                         source = new ModelInstance(model.instance.model);
                                     }

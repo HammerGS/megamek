@@ -48,7 +48,8 @@ class GpuUnitInstanceSmokeTest {
                         var merged = new GpuUnitInstance(model.instance.model);
                         for (boolean damaged : List.of(false, true)) {
                             if (damaged) {
-                                UnitDamageDisplay.show(merged, new BoardScene.LocationDamage(Set.of("RA"), Set.of("CT")));
+                                UnitDamageDisplay.show(merged.pose(),
+                                      new BoardScene.LocationDamage(Set.of("RA"), Set.of("CT")));
                                 merged.materials.first().set(new BlendingAttribute(.7f));
                             }
                             for (float twist : new float[] { 0, 60 }) {

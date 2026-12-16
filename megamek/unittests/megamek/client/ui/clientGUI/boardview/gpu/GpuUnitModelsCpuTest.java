@@ -107,11 +107,18 @@ class GpuUnitModelsCpuTest {
                 assertEquals(active, instance.getNode(arm + "@" + part) != null, file + " " + arm + " " + part);
             }
         }
+        var pose = instance.pose();
+        var arm = pose.joint("RA");
+        assertTrue(arm.visible());
+        assertTrue(UnitDamageDisplay.show(pose, new BoardScene.LocationDamage(Set.of("RA"), Set.of())).isEmpty());
         instance.bodyDetail(.01f, false);
         assertEquals(2, instance.detailLevel());
+        assertFalse(arm.visible(), "A removed arm cannot return on the distant mesh");
         assertTrue(UnitBounds.local(instance).isValid());
         instance.bodyDetail(.01f, true);
         assertEquals(0, instance.detailLevel());
+        assertFalse(arm.visible(), "Focusing cannot restore the removed near mesh");
+        assertTrue(pose.joint("LA").visible());
     }
 
     @Test
@@ -241,7 +248,8 @@ class GpuUnitModelsCpuTest {
             var mount = first.equipment().stream().filter(item -> "RT".equals(item.location())).findFirst().orElseThrow();
             var right = b.pose().joint(mount.node());
             assertTrue(right.visible());
-            b.pose().forParts("RT", (node, surface) -> surface.enabled(false));
+            var removed = new BoardScene.LocationDamage(Set.of("RT"), Set.of());
+            assertTrue(UnitDamageDisplay.show(b.pose(), removed).isEmpty());
             assertFalse(right.visible());
             assertTrue(b.pose().joint("RA").visible());
             var shown = UnitBounds.world(b);

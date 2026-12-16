@@ -104,6 +104,25 @@ final class GpuUnitInstance extends ModelInstance {
         @Override
         public void enabled(boolean shown) { source.enabled = shown; }
 
+        /** Detach from LOD switching so zooming cannot restore a lost limb. Repairs create a fresh pose. */
+        @Override
+        public void remove() {
+            source.enabled = false;
+            if (owner != null && owner.detailParts.remove(source)) { owner.detailRevision++; }
+        }
+
+        @Override
+        public void wreck() { source.material = UnitDamageDisplay.wrecked(source.material); }
+
+        @Override
+        public void lamp(boolean lit) {
+            if (!"detail".equals(material())) { return; }
+            var copy = source.material.copy();
+            copy.set(ColorAttribute.createEmissive(GpuLinearColors.authored(copy,
+                  new Color(lit ? .8f : 0, lit ? .75f : 0, lit ? .45f : 0, 1))));
+            source.material = copy;
+        }
+
         @Override
         public boolean drawn() { return enabled() && (owner == null || owner.visible(node)); }
 
@@ -236,11 +255,6 @@ final class GpuUnitInstance extends ModelInstance {
     int detailLevel() { return detailLevel; }
 
     int detailRevision() { return detailRevision; }
-
-    /** Removed locations no longer participate in detail switching; repairs already rebuild the instance. */
-    void removeDetailParts(List<NodePart> removed) {
-        if (detailParts.removeAll(removed)) { detailRevision++; }
-    }
 
     boolean hidden(Node node) {
         var attachment = attachments.get(node);
