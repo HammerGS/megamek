@@ -518,6 +518,7 @@ class GpuBuildingTurretSmokeTest {
 
     private static void checkRecoil(GpuUnitModel model) {
         var posed = new GpuUnitInstance(model);
+        var pose = GpuUnitInstance.pose(posed);
         for (var binding : model.equipment()) {
             if (binding.aimNode() == null) { continue; }
             var tip = binding.emitters().getFirst();
@@ -527,14 +528,14 @@ class GpuBuildingTurretSmokeTest {
             var rest = mount.translation.cpy();
             var collar = posed.getNode(binding.node() + "-collar");
             var collarRest = collar == null ? null : collar.globalTransform.cpy();
-            UnitAnimator.applyWeaponRecoil(posed, model.instance, binding, 1);
+            UnitAnimator.applyWeaponRecoil(pose, model.restPose(), binding, 1);
             UnitModelAttachment.emitter(posed, tip, after, new Vector3());
             assertTrue(mount.translation.epsilonEquals(rest, .0001f), "The attachment must not recoil");
             if (collar != null) { assertArrayEquals(collarRest.val, collar.globalTransform.val, .0001f, "Receiver stays on its bearings"); }
             if (binding.recoilNode() == null) { assertTrue(after.epsilonEquals(before, .0001f)); }
             else {
                 assertTrue(before.y > after.y + .1f);
-                UnitAnimator.applyWeaponRecoil(posed, model.instance, binding, 0);
+                UnitAnimator.applyWeaponRecoil(pose, model.restPose(), binding, 0);
                 UnitModelAttachment.emitter(posed, tip, after, new Vector3());
                 assertTrue(after.epsilonEquals(before, .0001f), "Return to battery");
             }

@@ -60,24 +60,6 @@ final class UnitModelAttachment {
     /** Formation members may share node IDs; resolve within the member before evaluating its world transform. */
     static void emitter(ModelInstance instance, Node node, UnitModelDescriptor.Emitter emitter, Vector3 position,
           Vector3 direction) {
-        var point = emitter.position();
-        var forward = emitter.direction();
-        position.set(point.get(0), point.get(1), point.get(2)).mul(node.globalTransform).mul(instance.transform);
-        direction.set(forward.get(0), forward.get(1), forward.get(2)).rot(node.globalTransform).rot(instance.transform).nor();
-    }
-
-    /** Authored barrel direction in the attachment parent's space, including its fitting and emitter transforms. */
-    static Vector3 barrelDirection(ModelInstance instance, Node attachment, UnitModelDescriptor.Emitter emitter,
-          Vector3 result) {
-        Node source = emitter == null ? attachment : instance.getNode(emitter.node());
-        if (emitter == null || source == null) {
-            return result.set(Vector3.Y).mul(attachment.rotation).nor();
-        }
-        var forward = emitter.direction();
-        result.set(forward.get(0), forward.get(1), forward.get(2)).rot(source.globalTransform);
-        if (attachment.getParent() != null) {
-            result.rot(attachment.getParent().globalTransform.cpy().inv());
-        }
-        return result.nor();
+        emitter.world(instance.transform, node.globalTransform, position, direction);
     }
 }

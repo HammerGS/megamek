@@ -242,7 +242,7 @@ class GpuInfantryMeepleSmokeTest {
         animator.groundSupports(scene, unit, UnitMotion.Sample.STILL);
         Map<String, Float> offsets = new LinkedHashMap<>();
         for (var rig : model.rigs()) {
-            var root = UnitAnimator.find(placed.getNode(rig.container()).getChildren(), "root");
+            var root = GpuUnitInstance.find(placed.getNode(rig.container()).getChildren(), "root");
             offsets.put(rig.container(), root.globalTransform.getTranslation(new Vector3()).z * placed.transform.getScaleZ());
         }
         return offsets;

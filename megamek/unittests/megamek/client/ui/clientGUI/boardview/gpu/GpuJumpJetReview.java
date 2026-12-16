@@ -180,7 +180,7 @@ final class GpuJumpJetReview {
             var container = rig.container() == null ? null : instance.getNode(rig.container());
             for (var emitter : rig.emitters()) {
                 if (!"exhaust".equals(emitter.role())) { continue; }
-                var node = UnitAnimator.find(container == null ? instance.nodes : container.getChildren(), emitter.node());
+                var node = GpuUnitInstance.find(container == null ? instance.nodes : container.getChildren(), emitter.node());
                 UnitModelAttachment.emitter(instance, node, emitter, new Vector3(), exhaust);
                 assertTrue(exhaust.dot(travel) < -.05f && exhaust.z < -.5f, "The pack tilts with its jumping troop");
                 checked++;

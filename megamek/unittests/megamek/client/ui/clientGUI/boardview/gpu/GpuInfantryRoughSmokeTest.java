@@ -179,7 +179,7 @@ class GpuInfantryRoughSmokeTest {
             float gap = Float.POSITIVE_INFINITY;
             for (var joint : rig.joints().entrySet()) {
                 if (!joint.getKey().endsWith("Foot")) { continue; }
-                var foot = UnitAnimator.find(instance.getNode(rig.container()).getChildren(), joint.getValue());
+                var foot = GpuUnitInstance.find(instance.getNode(rig.container()).getChildren(), joint.getValue());
                 var bounds = UnitBounds.subtree(foot);
                 Vector3 point = new Vector3(bounds.getCenterX(), bounds.getCenterY(), bounds.min.z).mul(instance.transform);
                 float ground = UnitLandingSupports.ground(scene, point.x, point.y, surfaces);

@@ -130,7 +130,7 @@ final class GpuUnitAnimationReview {
         assertEquals(heading, instance.getNode("trooper-3").rotation, "Gameplay facing must not rotate the formation members");
         GpuModularUnitModelsSmokeTest.renderReview(batch, List.of(instance), "runtime-animation-ba-idle", 110, 8);
         var survivorHeading = instance.getNode("trooper-6").rotation.cpy();
-        var survivorKnee = UnitAnimator.find(instance.getNode("trooper-6").getChildren(), "rightLegShin").rotation.cpy();
+        var survivorKnee = GpuUnitInstance.find(instance.getNode("trooper-6").getChildren(), "rightLegShin").rotation.cpy();
         for (int member = 1; member < 6; member++) {
             armor.setInternal(0, member);
         }
@@ -139,7 +139,7 @@ final class GpuUnitAnimationReview {
         instance = new ModelInstance(model.instance.model);
         animator.apply(model, instance, unit(armor, selection), UnitMotion.Sample.STILL, 0, 0, false, 0);
         assertEquals(survivorHeading, instance.getNode("trooper-6").rotation, "Casualties preserve surviving headings");
-        assertEquals(survivorKnee, UnitAnimator.find(instance.getNode("trooper-6").getChildren(), "rightLegShin").rotation,
+        assertEquals(survivorKnee, GpuUnitInstance.find(instance.getNode("trooper-6").getChildren(), "rightLegShin").rotation,
               "Casualties preserve each surviving member's rest stance");
 
         int direction = 0;
@@ -194,15 +194,15 @@ final class GpuUnitAnimationReview {
         int kneeling = 0;
         for (var rig : model.rigs()) {
             var root = placed.getNode(rig.container());
-            var shin = UnitAnimator.find(root.getChildren(), rig.joints().get("rightShin"));
+            var shin = GpuUnitInstance.find(root.getChildren(), rig.joints().get("rightShin"));
             if (!shin.rotation.isIdentity(.001f)) {
                 kneeling++;
                 float kneeHeight = shin.globalTransform.getTranslation(new Vector3()).z;
                 assertTrue(kneeHeight < 4, "The resting knee reaches the ground: " + kneeHeight);
             }
             var base = model.instance.getNode(rig.container());
-            var torso = UnitAnimator.find(root.getChildren(), rig.joints().get("torso"));
-            var original = UnitAnimator.find(base.getChildren(), rig.joints().get("torso"));
+            var torso = GpuUnitInstance.find(root.getChildren(), rig.joints().get("torso"));
+            var original = GpuUnitInstance.find(base.getChildren(), rig.joints().get("torso"));
             assertSame(original.parts.first().meshPart.mesh, torso.parts.first().meshPart.mesh);
             assertEquals(0, UnitBounds.subtree(root).min.z, .001, "Every animated member settles on the ground");
         }
@@ -212,7 +212,7 @@ final class GpuUnitAnimationReview {
         for (var motion : List.of(walk, jump)) {
             animator.apply(model, placed, unit, motion, 0, 0, false, 0);
             var first = placed.getNode(model.rigs().getFirst().container());
-            var leg = UnitAnimator.find(first.getChildren(), "leftLeg");
+            var leg = GpuUnitInstance.find(first.getChildren(), "leftLeg");
             assertFalse(leg.rotation.isIdentity(.001f), "The same joints walk and tuck for flight");
             var pose = leg.globalTransform.cpy();
             animator.apply(model, placed, unit, motion, 0, 0, false, 0);
@@ -221,8 +221,8 @@ final class GpuUnitAnimationReview {
         }
         animator.apply(model, placed, unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
         for (var rig : model.rigs()) {
-            var before = UnitAnimator.find(idle.getNode(rig.container()).getChildren(), "rightLegShin");
-            var after = UnitAnimator.find(placed.getNode(rig.container()).getChildren(), "rightLegShin");
+            var before = GpuUnitInstance.find(idle.getNode(rig.container()).getChildren(), "rightLegShin");
+            var after = GpuUnitInstance.find(placed.getNode(rig.container()).getChildren(), "rightLegShin");
             assertArrayEquals(before.globalTransform.val, after.globalTransform.val, "Skip restores the same grounded rest pose");
         }
         for (int index = 0; index < poses.size(); index++) {

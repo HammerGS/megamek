@@ -79,7 +79,7 @@ final class GpuFamilyMotionReview {
             for (var rig : model.rigs()) {
                 assertFalse(rig.mek(), family);
                 var container = rig.container() == null ? instance.nodes : instance.getNode(rig.container()).getChildren();
-                assertTrue(UnitAnimator.find(container, rig.joints().get("root")).rotation.isIdentity(), family + " ignores Mek-only poses");
+                assertTrue(GpuUnitInstance.find(container, rig.joints().get("root")).rotation.isIdentity(), family + " ignores Mek-only poses");
             }
         }
         conversions(library, renderer);

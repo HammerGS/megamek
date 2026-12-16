@@ -126,7 +126,7 @@ final class GpuJumpJets implements Disposable {
             for (var emitter : rig.emitters()) {
                 if ("exhaust".equals(emitter.role())) {
                     emit(key + "/body/" + rig.container() + "/" + emitter.id(), instance,
-                          UnitAnimator.find(nodes, emitter.node()), emitter, individual, rig.trooper() ? .8f : 1.8f);
+                          GpuUnitInstance.find(nodes, emitter.node()), emitter, individual, rig.trooper() ? .8f : 1.8f);
                 }
             }
         }

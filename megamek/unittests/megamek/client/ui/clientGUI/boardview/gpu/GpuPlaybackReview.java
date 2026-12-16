@@ -232,8 +232,8 @@ final class GpuPlaybackReview {
                     }
                     var wheelId = rig.joints().entrySet().stream().filter(entry -> entry.getKey().startsWith("wheel-"))
                           .findFirst().orElseThrow().getValue();
-                    var wheel = UnitAnimator.find(container.getChildren(), wheelId);
-                    var restWheel = UnitAnimator.find(model.instance.getNode(rig.container()).getChildren(), wheelId);
+                    var wheel = GpuUnitInstance.find(container.getChildren(), wheelId);
+                    var restWheel = GpuUnitInstance.find(model.instance.getNode(rig.container()).getChildren(), wheelId);
                     float radius = UnitBounds.subtree(restWheel).getDepth() * .5f * model.horizontalScale(unit);
                     float angle = wheel.rotation.getAngleAround(Vector3.X);
                     var position = container.globalTransform.getTranslation(new Vector3()).mul(instance.transform);
@@ -298,7 +298,7 @@ final class GpuPlaybackReview {
                 Vector3 planted = null;
                 String supporting = "";
                 for (String foot : feet) {
-                    var position = UnitAnimator.find(container, foot).globalTransform.getTranslation(new Vector3()).mul(instance.transform);
+                    var position = GpuUnitInstance.find(container, foot).globalTransform.getTranslation(new Vector3()).mul(instance.transform);
                     if (planted == null || position.z < planted.z) { planted = position; supporting = foot; }
                 }
                 var individual = motion.sample().member(unit.id(), rig.container());

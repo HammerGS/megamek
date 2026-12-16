@@ -86,6 +86,19 @@ final class GpuUnitInstance extends ModelInstance {
         }
     }
 
+    static Node find(Iterable<Node> nodes, String id) {
+        for (Node node : nodes) {
+            if (id.equals(node.id)) {
+                return node;
+            }
+            Node found = find(node.getChildren(), id);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
     GpuUnitInstance(Model model) { super(model); }
 
     /** A detached casualty keeps its own posed hierarchy even when the live slot is reused or repaired. */

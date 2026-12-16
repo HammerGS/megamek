@@ -302,6 +302,12 @@ record UnitModelDescriptor(int schema, String kind, String family, String mesh, 
                         "lamp", "exhaust", "melee", "none")
                   .contains(effect), "Unknown emitter effect");
         }
+
+        /** Resolve the authored point and facing using the evaluated joint and the whole unit's placement. */
+        void world(Matrix4 placement, Matrix4 joint, Vector3 origin, Vector3 forward) {
+            origin.set(position.get(0), position.get(1), position.get(2)).mul(joint).mul(placement);
+            forward.set(direction.get(0), direction.get(1), direction.get(2)).rot(joint).rot(placement).nor();
+        }
     }
 
     static Vector3 vector(List<Float> values) {

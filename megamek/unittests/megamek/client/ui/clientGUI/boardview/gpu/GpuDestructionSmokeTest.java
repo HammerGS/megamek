@@ -89,8 +89,8 @@ class GpuDestructionSmokeTest {
                             var before = rig.container() == null ? terminal.nodes : terminal.getNode(rig.container()).getChildren();
                             var after = rig.container() == null ? restored.nodes : restored.getNode(rig.container()).getChildren();
                             for (String joint : rig.joints().values()) {
-                                var a = UnitAnimator.find(before, joint);
-                                var b = UnitAnimator.find(after, joint);
+                                var a = GpuUnitInstance.find(before, joint);
+                                var b = GpuUnitInstance.find(after, joint);
                                 assertEquals(a.translation, b.translation, selection.asset() + " " + joint);
                                 assertEquals(a.rotation, b.rotation, selection.asset() + " " + joint);
                             }
