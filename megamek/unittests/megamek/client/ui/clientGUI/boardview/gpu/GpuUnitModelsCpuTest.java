@@ -15,7 +15,6 @@ import java.util.Set;
 
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Configuration;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.loaders.MekFileParser;
@@ -26,7 +25,6 @@ import org.junit.jupiter.api.Test;
 class GpuUnitModelsCpuTest {
     @Test
     void uprootedTreeKeepsItsBoardMaterialsAndSitsInEitherPalmWithoutGl() throws Exception {
-        GdxNativesLoader.load();
         var models = GpuUnitModels.cpu();
         try {
             String asset = "units/modular/equipment/uprooted-tree.json";
@@ -67,7 +65,6 @@ class GpuUnitModelsCpuTest {
 
     @Test
     void paintedMaraudersKeepTheirArmAnatomyAcrossLevelsWithoutGl() throws Exception {
-        GdxNativesLoader.load();
         var models = GpuUnitModels.cpu();
         try {
             var body = models.modular("units/modular/bodies/marauder.json");
@@ -114,7 +111,6 @@ class GpuUnitModelsCpuTest {
 
     @Test
     void twoAtlasesShareGeometryAndPoseIndependentlyWithoutGl() throws Exception {
-        GdxNativesLoader.load();
         var atlas = new MekFileParser(new File("testresources/megamek/common/units/Atlas AS7-D.mtf")).getEntity();
         var selection = new BoardScene.UnitModel("units/modular/meks/atlas.json", null, "Atlas AS7-D", 1, 0,
               BoardScene.LocationDamage.NONE, UnitModelState.capture(atlas));

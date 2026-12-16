@@ -2,33 +2,34 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+import java.awt.image.BufferedImage;
 import java.util.List;
 
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.VertexAttribute;
+import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
+import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.model.MeshPart;
 import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.graphics.g3d.model.NodePart;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import org.junit.jupiter.api.Test;
 
 class UnitPickingTest {
     @Test
     void hiddenAttachmentLetsTheRayReachTheBodyUntilFocusRestoresIt() {
-        GdxNativesLoader.load();
         var model = new Model();
         try {
-            var mesh = new Mesh(Mesh.VertexDataType.VertexArray, true, 3, 3, VertexAttribute.Position());
+            var mesh = new UnitMesh(new VertexAttributes(VertexAttribute.Position()),
+                  new float[] { 0, 0, 0, 1, 0, 0, 0, 1, 0 }, new short[] { 0, 1, 2 });
             model.manageDisposable(mesh);
-            mesh.setVertices(new float[] { 0, 0, 0, 1, 0, 0, 0, 1, 0 });
-            mesh.setIndices(new short[] { 0, 1, 2 });
             var triangle = new MeshPart("triangle", mesh, 0, 3, GL20.GL_TRIANGLES);
             var body = new Node();
             body.id = "body";
@@ -59,6 +60,32 @@ class UnitPickingTest {
             assertEquals(4f, picking.distance(instance, ray));
         } finally {
             model.dispose();
+        }
+    }
+
+    @Test
+    void intactAndFreshlyCutTokensShareTheSamePickSurface() {
+        var sprite = new BufferedImage(32, 48, BufferedImage.TYPE_INT_RGB);
+        var visual = GpuUnitModel.meeple(new BoardScene.Pixels(sprite), null);
+        try {
+            var picking = new UnitPicking();
+            var ray = new Ray(new Vector3(2, 3, MeepleVisual.HEIGHT + 16), new Vector3(0, 0, -1));
+            float hit = picking.distance(visual.instance, ray);
+            assertEquals(16 * 16, hit, .001f);
+            var root = visual.instance.getNode(MeepleVisual.ROOT);
+            var cut = MeepleShatter.cutter(root, Vector3.Z, 3, 271).get();
+            String managed = Mesh.getManagedStatus();
+            var pieces = MeepleShatter.model(root.id, root, cut, true);
+            assertNotNull(pieces);
+            try {
+                assertEquals(managed, Mesh.getManagedStatus(), "Only GL models need context restoration");
+                // The intact mesh is indexed. Fragments have consecutive triangle vertices.
+                assertEquals(hit, picking.distance(new ModelInstance(pieces), ray), .001f);
+            } finally {
+                pieces.dispose();
+            }
+        } finally {
+            visual.dispose();
         }
     }
 }

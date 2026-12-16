@@ -19,6 +19,7 @@ import java.util.function.Function;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.model.MeshPart;
@@ -290,19 +291,17 @@ final class GpuUnitModels implements Disposable {
         protected void convertMesh(ModelMesh source) {
             int count = 0;
             for (var part : source.parts) { count = Math.addExact(count, part.indices.length); }
-            var mesh = new Mesh(Mesh.VertexDataType.VertexArray, true, source.vertices.length / RigidGlb.STRIDE,
-                  count, source.attributes);
+            short[] indices = source.parts.length == 1 ? source.parts[0].indices : new short[count];
+            var mesh = new UnitMesh(new VertexAttributes(source.attributes), source.vertices, indices);
             manageDisposable(mesh);
             meshes.add(mesh);
-            mesh.setVertices(source.vertices);
-            var indices = mesh.getIndicesBuffer(true).clear();
+            int offset = 0;
             for (var part : source.parts) {
-                meshParts.add(new MeshPart(part.id, mesh, indices.position(), part.indices.length, part.primitiveType));
-                indices.put(part.indices);
-            }
-            indices.flip();
-            for (var part : meshParts) {
-                if (part.mesh == mesh) { part.update(); }
+                if (indices != part.indices) { System.arraycopy(part.indices, 0, indices, offset, part.indices.length); }
+                var range = new MeshPart(part.id, mesh, offset, part.indices.length, part.primitiveType);
+                range.update();
+                meshParts.add(range);
+                offset += part.indices.length;
             }
         }
     }

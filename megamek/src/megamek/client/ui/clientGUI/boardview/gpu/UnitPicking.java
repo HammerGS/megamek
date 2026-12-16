@@ -8,7 +8,6 @@ import java.util.Map;
 import java.util.Set;
 
 import com.badlogic.gdx.graphics.Mesh;
-import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.math.Intersector;
@@ -17,11 +16,9 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.math.collision.Ray;
 
-/** Picks the rendered rigid parts, including their current pose. CPU mesh copies live only with the view. */
+/** Picks the rendered rigid parts, including their current pose. Only uploaded GL meshes need a local copy. */
 final class UnitPicking {
-    private record Geometry(float[] vertices, short[] indices, int stride, int position) { }
-
-    private final Map<Mesh, Geometry> meshes = new IdentityHashMap<>();
+    private final Map<Mesh, UnitGeometry> meshes = new IdentityHashMap<>();
 
     record SurfacePoint(Node node, Vector3 local) {
         Vector3 world(ModelInstance instance, Vector3 result) {
@@ -40,7 +37,7 @@ final class UnitPicking {
         var world = new Matrix4(root).mul(node.globalTransform);
         for (var part : node.parts) {
             if (!part.enabled) { continue; }
-            Geometry geometry = meshes.computeIfAbsent(part.meshPart.mesh, UnitPicking::read);
+            var geometry = UnitMesh.read(part.meshPart.mesh, meshes);
             int end = part.meshPart.offset + part.meshPart.size;
             for (int index = part.meshPart.offset; index < end; index++) {
                 var point = new Vector3();
@@ -72,7 +69,7 @@ final class UnitPicking {
         UnitDamageDisplay.forParts(instance, location, (node, part) -> {
             if (!part.enabled) { return; }
             world.set(instance.transform).mul(node.globalTransform);
-            Geometry geometry = meshes.computeIfAbsent(part.meshPart.mesh, UnitPicking::read);
+            var geometry = UnitMesh.read(part.meshPart.mesh, meshes);
             int end = part.meshPart.offset + part.meshPart.size;
             for (int index = part.meshPart.offset; index + 2 < end; index += 3) {
                 vertex(geometry, index, a); a.mul(world);
@@ -115,7 +112,7 @@ final class UnitPicking {
         UnitDamageDisplay.forParts(instance, location, (node, part) -> {
             if (!part.enabled) { return; }
             world.set(instance.transform).mul(node.globalTransform);
-            Geometry geometry = meshes.computeIfAbsent(part.meshPart.mesh, UnitPicking::read);
+            var geometry = UnitMesh.read(part.meshPart.mesh, meshes);
             int end = part.meshPart.offset + part.meshPart.size;
             for (int index = part.meshPart.offset; index + 2 < end; index += 3) {
                 for (int corner = 0; corner < 3; corner++) { vertex(geometry, index + corner, vertices[corner]); vertices[corner].mul(world); }
@@ -155,7 +152,7 @@ final class UnitPicking {
             if (!part.enabled) {
                 continue;
             }
-            Geometry geometry = meshes.computeIfAbsent(part.meshPart.mesh, UnitPicking::read);
+            var geometry = UnitMesh.read(part.meshPart.mesh, meshes);
             int end = part.meshPart.offset + part.meshPart.size;
             for (int index = part.meshPart.offset; index + 2 < end; index += 3) {
                 vertex(geometry, index, a);
@@ -172,18 +169,8 @@ final class UnitPicking {
         return nearest;
     }
 
-    private static Geometry read(Mesh mesh) {
-        int stride = mesh.getVertexSize() / Float.BYTES;
-        float[] vertices = new float[mesh.getNumVertices() * stride];
-        short[] indices = new short[mesh.getNumIndices()];
-        mesh.getVertices(vertices);
-        mesh.getIndices(indices);
-        return new Geometry(vertices, indices, stride, mesh.getVertexAttribute(VertexAttributes.Usage.Position).offset / Float.BYTES);
-    }
-
-    private static void vertex(Geometry geometry, int index, Vector3 point) {
-        int at = (geometry.indices().length == 0 ? index : Short.toUnsignedInt(geometry.indices()[index]))
-              * geometry.stride() + geometry.position();
+    private static void vertex(UnitGeometry geometry, int index, Vector3 point) {
+        int at = geometry.offset(index) + geometry.position();
         point.set(geometry.vertices()[at], geometry.vertices()[at + 1], geometry.vertices()[at + 2]);
     }
 

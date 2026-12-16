@@ -53,6 +53,8 @@ public final class GpuApplicationRelease implements TestExecutionListener {
         } catch (IllegalAccessException failure) {
             throw new IllegalStateException(failure);
         }
+        // Mesh keeps an empty null-key bucket after a CPU model releases its registration without a UI host.
+        applications.remove(null);
         applications.forEach(GpuHost::forget);
     }
 

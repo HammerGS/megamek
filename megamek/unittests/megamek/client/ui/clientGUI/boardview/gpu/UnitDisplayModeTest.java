@@ -11,7 +11,6 @@ import static org.mockito.Mockito.when;
 
 import java.io.File;
 
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.tileset.MekTileset;
 import megamek.common.Configuration;
 import megamek.common.loaders.MekFileParser;
@@ -39,7 +38,6 @@ class UnitDisplayModeTest {
 
     @Test
     void missingPrimaryUsesCapturedGenericModelAndMeepleModesKeepTheirTokens() throws Exception {
-        GdxNativesLoader.load();
         var entity = new MekFileParser(new File("testresources/megamek/common/units/Atlas AS7-D.mtf")).getEntity();
         var tileset = new MekTileset(Configuration.unitImagesDir());
         tileset.loadFromFile("mekset.txt");

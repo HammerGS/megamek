@@ -4,7 +4,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
@@ -33,7 +32,6 @@ final class MeepleVisual {
      * scene's water and effects see the board beneath an icon: its depth follows them (GpuUnitVisibility.renderDepth).
      */
     static final float ICON_DEPTH = .001f;
-    private static final long TOKEN_VERTEX = VertexAttributes.Usage.Position | VertexAttributes.Usage.TextureCoordinates | VertexAttributes.Usage.Normal;
 
     private MeepleVisual() { }
 
@@ -69,7 +67,7 @@ final class MeepleVisual {
 
     /** Links the icons' unlit program, for artwork in {@code texture}, behind the loading stage (GpuBattleView's warm-up): the first T links none. */
     static void prepareIcon(ModelBatch units, Texture texture) {
-        GpuUnitShader.prepareUnlit(units, artwork(texture, true), MeshBuilder.createAttributes(TOKEN_VERTEX));
+        GpuUnitShader.prepareUnlit(units, artwork(texture, true), MeshBuilder.createAttributes(GpuStandee.ATTRIBUTES));
     }
 
     /** Whether {@code material} is one of a 3D meeple token's solid parts: its artwork cap, walls or underside. */
@@ -90,7 +88,7 @@ final class MeepleVisual {
         builder.begin();
         builder.node().id = ROOT;
         // ModelBuilder reuses builders for identical attributes; keep the textured caps and painted walls separate.
-        long attributes = TOKEN_VERTEX;
+        long attributes = GpuStandee.ATTRIBUTES;
         var caps = new MeshBuilder();
         var sides = new MeshBuilder();
         var underside = new MeshBuilder();
@@ -117,8 +115,8 @@ final class MeepleVisual {
 
     private static Mesh finish(MeshBuilder builder, boolean cpu) {
         if (!cpu) { return builder.end(); }
-        return builder.end(new Mesh(Mesh.VertexDataType.VertexArray, true,
-              builder.getNumVertices(), builder.getNumIndices(), builder.getAttributes()));
+        var part = GpuStandee.part(builder);
+        return new UnitMesh(builder.getAttributes(), part.vertices(), part.indices());
     }
 
     /** Caps already contain the tileset's clean camouflage; paint only the walls through the shared material path. */

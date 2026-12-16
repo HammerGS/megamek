@@ -237,8 +237,7 @@ final class MeepleShatter {
           boolean supports) {
         List<Channel> channels = new ArrayList<>();
         List<FloatArray> triangles = new ArrayList<>();
-        Map<Mesh, float[]> vertices = new IdentityHashMap<>();
-        Map<Mesh, short[]> indices = new IdentityHashMap<>();
+        Map<Mesh, UnitGeometry> copies = new IdentityHashMap<>();
         for (Source source : sources) {
             Mesh mesh = source.part().mesh;
             int index = 0;
@@ -248,8 +247,7 @@ final class MeepleShatter {
                 channels.add(new Channel(source.material(), mesh.getVertexAttributes()));
                 triangles.add(new FloatArray());
             }
-            read(channels.get(index), source, origin, vertices.computeIfAbsent(mesh, MeepleShatter::vertices),
-                  indices.computeIfAbsent(mesh, MeepleShatter::indices), triangles.get(index));
+            read(channels.get(index), source, origin, UnitMesh.read(mesh, copies), triangles.get(index));
         }
         if (caps != null) {
             channels.add(new Channel(caps.material(), caps.attributes()));
@@ -310,18 +308,6 @@ final class MeepleShatter {
         return parts;
     }
 
-    private static float[] vertices(Mesh mesh) {
-        float[] result = new float[mesh.getNumVertices() * mesh.getVertexSize() / Float.BYTES];
-        mesh.getVertices(result);
-        return result;
-    }
-
-    private static short[] indices(Mesh mesh) {
-        short[] result = new short[mesh.getNumIndices()];
-        if (result.length > 0) { mesh.getIndices(result); }
-        return result;
-    }
-
     /**
      * GpuUnitShader.linearVertex's board mapping (boardUV) of a point at x, y on the board into {@code uv} at
      * {@code at}: north up, one repeat per {@code repeat} units; with a negative repeat along {@code way}, one sense for
@@ -344,8 +330,7 @@ final class MeepleShatter {
      * its transform, normals and tangents turned with it, a mirrored transform's triangles wound back the right way
      * round, and board UVs baked where they lie.
      */
-    private static void read(Channel channel, Source source, Vector3 origin, float[] vertices, short[] indices,
-          FloatArray result) {
+    private static void read(Channel channel, Source source, Vector3 origin, UnitGeometry geometry, FloatArray result) {
         MeshPart part = source.part();
         Matrix4 transform = source.transform();
         Matrix3 normals = transform == null ? null : new Matrix3().set(transform).inv().transpose();
@@ -357,8 +342,7 @@ final class MeepleShatter {
         var way = new Vector3();
         int first = result.size;
         for (int index = part.offset; index < end; index++) {
-            int vertex = indices.length == 0 ? index : Short.toUnsignedInt(indices[index]);
-            System.arraycopy(vertices, vertex * stride, record, 0, stride);
+            System.arraycopy(geometry.vertices(), geometry.offset(index), record, 0, stride);
             if (transform != null) {
                 channel.position(record, point).mul(transform);
                 record[channel.position] = point.x;
@@ -730,13 +714,18 @@ final class MeepleShatter {
         }
         for (int index = 0; index < cut.channels.size(); index++) {
             Channel channel = cut.channels.get(index);
-            var vertices = new FloatArray();
-            for (Piece piece : pieces) { vertices.addAll(piece.triangles()[index]); }
-            if (vertices.size == 0) { continue; }
-            int count = vertices.size / channel.stride;
-            var mesh = cpu ? new Mesh(Mesh.VertexDataType.VertexArray, true, count, 0, channel.attributes)
-                  : new Mesh(true, count, 0, channel.attributes);
-            mesh.setVertices(vertices.items, 0, vertices.size);
+            int size = 0;
+            for (Piece piece : pieces) { size += piece.triangles()[index].size; }
+            if (size == 0) { continue; }
+            float[] vertices = new float[size];
+            int offset = 0;
+            for (Piece piece : pieces) {
+                var part = piece.triangles()[index];
+                System.arraycopy(part.items, 0, vertices, offset, part.size);
+                offset += part.size;
+            }
+            var mesh = cpu ? new UnitMesh(channel.attributes, vertices, new short[0])
+                  : new Mesh(true, size / channel.stride, 0, channel.attributes).setVertices(vertices);
             model.meshes.add(mesh);
             model.manageDisposable(mesh);
             if (!model.materials.contains(channel.material, true)) { model.materials.add(channel.material); }

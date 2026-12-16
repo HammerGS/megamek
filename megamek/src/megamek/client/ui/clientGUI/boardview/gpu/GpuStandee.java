@@ -20,7 +20,7 @@ public final class GpuStandee {
     /** Floats per vertex: position, normal and texture coordinates. */
     public static final int STRIDE = 8;
 
-    private static final long ATTRIBUTES = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal
+    static final long ATTRIBUTES = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal
           | VertexAttributes.Usage.TextureCoordinates;
     /** The whole picture, texture coordinates 0 to 1 with v down the image. */
     private static final TextureRegion WHOLE = new TextureRegion() {
@@ -73,7 +73,7 @@ public final class GpuStandee {
               pixels.width(), pixels.height(), depth);
     }
 
-    private static Part part(MeshBuilder builder) {
+    static Part part(MeshBuilder builder) {
         if (builder.getAttributes().vertexSize / Float.BYTES != STRIDE) {
             throw new IllegalStateException("Unexpected standee vertex layout");
         }
