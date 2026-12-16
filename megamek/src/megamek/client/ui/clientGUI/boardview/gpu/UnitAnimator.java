@@ -237,7 +237,7 @@ final class UnitAnimator {
         mountSpin.clear();
         if (instance != placed) {
             instance = placed;
-            pose = GpuUnitInstance.pose(placed);
+            pose = placed instanceof GpuUnitInstance drawn ? drawn.pose() : GpuUnitInstance.pose(placed);
             List<Body> previous = new ArrayList<>(bodies);
             bodies.clear();
             var rest = model.restPose();

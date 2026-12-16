@@ -12,9 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
-import com.badlogic.gdx.graphics.g3d.model.Node;
-import com.badlogic.gdx.graphics.g3d.model.NodePart;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
@@ -39,15 +36,6 @@ final class VulkanUnitParts {
 
     private record Key(int id, int part) { }
     private record Surface(UnitGeometry mesh, int start, int length, float roughness, float metal, String board) {
-        static Surface of(NodePart part) {
-            var range = part.meshPart;
-            var material = part.material;
-            var finish = material.get(GpuModelMaterial.class, GpuModelMaterial.TYPE);
-            return new Surface(UnitMesh.geometry(part), range.offset, range.size,
-                  finish == null ? .85f : finish.roughness, finish == null ? 0 : finish.metallic,
-                  finish == null ? null : finish.board);
-        }
-
         /** Remap only referenced vertices. Several material ranges can occupy the same source buffer. */
         float pack(FloatArray vertices, IntArray indices, int layer) {
             float[] data = mesh.vertices();
@@ -83,19 +71,9 @@ final class VulkanUnitParts {
         VulkanUnitRun run;
     }
 
-    record Joint(Node node, NodePart part, Range range, int rgb, int emission, int damage, int fighter) {
+    record Joint(UnitPose.Joint node, UnitPose.Part part, Range range, int rgb, int emission, int damage, int fighter) {
         VulkanUnitRun run() { return range.run; }
-        boolean visible(GpuUnitInstance pose) { return part.enabled && pose.visible(node); }
-
-        static Joint of(Node node, NodePart part, Range range, Map<NodePart, Integer> damage, int fighter) {
-            var material = part.material;
-            var diffuse = material.get(ColorAttribute.class, ColorAttribute.Diffuse);
-            var glow = material.get(ColorAttribute.class, ColorAttribute.Emissive);
-            int rgb = diffuse == null ? 0xffffff : VulkanRig.rgb(diffuse.color);
-            int layer = material.id.endsWith(UnitDamageDisplay.WRECKED_SUFFIX) ? 1 : damage.getOrDefault(part, 0);
-            return new Joint(node, part, range, "paint".equals(material.id) ? -1 : rgb,
-                  glow == null ? 0 : VulkanRig.rgb(glow.color), layer, fighter);
-        }
+        boolean visible() { return part.drawn(); }
     }
 
     record Assembly(BoardScene.UnitModel model, VulkanRig rig, List<Joint> joints, int first, Preview preview,
@@ -148,7 +126,7 @@ final class VulkanUnitParts {
     }
 
     private static void parameters(FloatArray data, Map<BoardScene.Pixels, Integer> patterns, int first,
-          UnitModelState.Camo camo, int seed, BoundingBox box, Node node) {
+          UnitModelState.Camo camo, int seed, BoundingBox box, UnitPose.Joint node) {
         var t = UnitDamageDisplay.transform(seed);
         data.add(t.cos(), t.sin(), t.offsetU(), t.offsetV());
         int layer = layer(patterns, camo == null ? null : camo.image(), first);
@@ -183,7 +161,7 @@ final class VulkanUnitParts {
             var members = new HashMap<Integer, BoundingBox>();
             for (var joint : assembly.joints()) {
                 var area = joint.fighter < 0 ? box : members.computeIfAbsent(joint.fighter, member ->
-                      visual.instance.getNode("fighter-" + member).extendBoundingBox(new BoundingBox(), true));
+                      visual.restPose().joint("fighter-" + member).meshBounds());
                 parameters(parameters, patterns, images.size(), camo(unit.model(), joint.fighter),
                       UnitDamageDisplay.seed(unit.id(), joint.node.id), area, joint.node);
             }
@@ -227,25 +205,28 @@ final class VulkanUnitParts {
             if (unit.dead() && UnitDamageDisplay.prepareWreck(instance, visual) == UnitDamageDisplay.Wreck.BODY) {
                 shown = UnitDamageDisplay.body(UnitDamageDisplay.Stage.BODY_100);
             }
-            var damage = new IdentityHashMap<NodePart, Integer>();
-            shown.stages().forEach((location, stage) -> UnitDamageDisplay.forParts(instance, location,
-                  (node, part) -> damage.put(part, 2 + stage.ordinal())));
+            var pose = instance.pose();
+            var damage = new IdentityHashMap<UnitPose.Part, Integer>();
+            shown.stages().forEach((location, stage) -> pose.forParts(location,
+                  part -> damage.put(part, 2 + stage.ordinal())));
             var appearance = unit.model().state().appearance();
-            for (var node : rig.instance.nodes) {
-                gather(node, joints, damage, appearance == null ? -1 : appearance.fighter(node.id));
+            int fighter = -1;
+            for (var node : pose.joints()) {
+                if (node.parent == null && appearance != null) { fighter = appearance.fighter(node.id); }
+                for (var part : node.parts) {
+                    var finish = part.finish();
+                    var surface = new Surface(part.geometry(), part.first(), part.count(),
+                          finish.roughness(), finish.metal(), finish.board());
+                    var range = ranges.computeIfAbsent(surface, ignored -> new Range());
+                    if (range.run == null) { range.count++; }
+                    int layer = part.material().endsWith(UnitDamageDisplay.WRECKED_SUFFIX) ? 1 : damage.getOrDefault(part, 0);
+                    int rgb = "paint".equals(part.material()) ? -1 : finish.rgb();
+                    joints.add(new Joint(node, part, range, rgb, finish.emission(), layer, fighter));
+                }
             }
         }
         return new Assembly(unit.model(), rig, joints, first, preview,
               previous == null ? unit.model().state().appearance() : previous.projected());
-    }
-
-    private void gather(Node node, List<Joint> joints, Map<NodePart, Integer> damage, int fighter) {
-        for (var part : node.parts) {
-            var range = ranges.computeIfAbsent(Surface.of(part), ignored -> new Range());
-            if (range.run == null) { range.count++; }
-            joints.add(Joint.of(node, part, range, damage, fighter));
-        }
-        for (var child : node.getChildren()) { gather(child, joints, damage, fighter); }
     }
 
     int draws() { return ranges.size(); }
@@ -316,7 +297,7 @@ final class VulkanUnitParts {
             // unit.vert decodes the joint, the damage layer and the kind of paint from one negative mode.
             int jointIndex = index++;
             int mode = -1 - (jointIndex * 16 + joint.damage) * 4;
-            if (!joint.visible(rig.instance)) { continue; }
+            if (!joint.visible()) { continue; }
             var run = joint.run();
             int slot = run.used++;
             world.set(rig.instance.transform).mul(joint.node.globalTransform);

@@ -26,6 +26,7 @@ final class MeepleVisual {
     private static final VertexAttributes ATTRIBUTES = new VertexAttributes(
           VertexAttribute.Position(), VertexAttribute.Normal(), VertexAttribute.TexCoords(0));
     static final String ROOT = "meeple";
+    static final String ARTWORK = "meeple-artwork";
     static final float HEIGHT = 32;
     /** How bright the token's plain underside is, as a share of its walls' colour. */
     private static final float UNDERSIDE = .4f;
@@ -77,11 +78,11 @@ final class MeepleVisual {
     /** Whether {@code material} is one of a 3D meeple token's solid parts: its artwork cap, walls or underside. */
     static boolean solid(Material material) {
         return "paint".equals(material.id) || "underside".equals(material.id)
-              || "meeple-artwork".equals(material.id) && !material.has(DepthTestAttribute.Type);
+              || ARTWORK.equals(material.id) && !material.has(DepthTestAttribute.Type);
     }
 
     private static Material artwork(Texture texture, boolean icon) {
-        var artwork = new Material("meeple-artwork", new GpuLinearColors(), IntAttribute.createCullFace(GL20.GL_NONE));
+        var artwork = new Material(ARTWORK, new GpuLinearColors(), IntAttribute.createCullFace(GL20.GL_NONE));
         if (texture != null) { artwork.set(TextureAttribute.createDiffuse(texture)); }
         if (icon) { artwork.set(new DepthTestAttribute(GL20.GL_LEQUAL, 0, ICON_DEPTH, false)); }
         return artwork;

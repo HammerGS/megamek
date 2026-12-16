@@ -885,8 +885,8 @@ final class VulkanUnits implements AutoCloseable {
                 return;
             }
             // Match the flat icon in unit.vert. Hidden walls must neither raise the cap nor take a perspective pick.
-            for (var part : instance.getNode(MeepleVisual.ROOT).parts) {
-                part.enabled = !tactical || "meeple-artwork".equals(part.material.id);
+            for (var part : instance.pose().joint(MeepleVisual.ROOT).parts) {
+                part.enabled(!tactical || MeepleVisual.ARTWORK.equals(part.material()));
             }
             var placement = travel.placement();
             if (resting && !waiting) { UnitPlacement.pit(scene, tile, surfaces, position); }
@@ -1176,7 +1176,7 @@ final class VulkanUnits implements AutoCloseable {
             }
             int calls = 0;
             for (var joint : assembly.joints()) {
-                if (!joint.visible(assembly.rig().instance)) { continue; }
+                if (!joint.visible()) { continue; }
                 drawGhost(cmd, camera, joint.run(), jointPose.set(root).mul(joint.node().globalTransform));
                 calls++;
             }

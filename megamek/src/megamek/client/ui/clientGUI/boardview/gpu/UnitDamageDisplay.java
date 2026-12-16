@@ -390,11 +390,14 @@ final class UnitDamageDisplay implements Disposable {
             action.accept(node, part);
         }
         for (Node child : node.getChildren()) {
-            boolean isSubPart = location == null || child.id.startsWith(location + "-") || child.id.startsWith(location + "@");
-            if (isSubPart) {
+            if (location == null || subPart(location, child.id)) {
                 collect(child, location, action);
             }
         }
+    }
+
+    static boolean subPart(String location, String child) {
+        return child.startsWith(location + "-") || child.startsWith(location + "@");
     }
 
     /** A copy, so that neither the shared model nor the unit's player tint on the other parts is touched. */

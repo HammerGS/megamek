@@ -18,10 +18,16 @@ final class UnitPose {
     private final List<Joint> joints = new ArrayList<>();
     private final Map<String, Joint> named = new HashMap<>();
 
-    /** A part's switch is shared with detail selection and damage. */
+    /** Visibility stays live while the geometry and finish are read once when packing a model. */
     interface Part {
         boolean enabled();
         void enabled(boolean shown);
+        boolean drawn();
+        String material();
+        UnitGeometry.Finish finish();
+        UnitGeometry geometry();
+        int first();
+        int count();
         void extend(BoundingBox bounds, Vector3 corner, Matrix4 frame);
     }
 
@@ -36,7 +42,7 @@ final class UnitPose {
         private final boolean inherit, animated;
         private final int first;
         private int end;
-        private final List<Part> parts;
+        final List<Part> parts;
 
         Joint(String id, Joint parent, Vector3 translation, Quaternion rotation, Vector3 scale,
               Matrix4 local, Matrix4 global, boolean inherit, boolean animated, List<Part> parts) {
@@ -77,6 +83,20 @@ final class UnitPose {
                 }
             }
             return false;
+        }
+
+        /** Follow the actual vertices when fitting artwork to a fighter's extents, independent of its squadron. */
+        BoundingBox meshBounds() {
+            var result = new BoundingBox();
+            for (int i = first; i < end; i++) {
+                var joint = joints.get(i);
+                for (var part : joint.parts) {
+                    if (part.enabled()) {
+                        UnitBounds.extend(result, part.geometry(), part.first(), part.count(), joint.globalTransform);
+                    }
+                }
+            }
+            return result;
         }
 
         BoundingBox bounds() {
@@ -120,6 +140,27 @@ final class UnitPose {
                 globalTransform.set(parent.globalTransform).mul(localTransform);
             } else {
                 globalTransform.set(localTransform);
+            }
+        }
+    }
+
+    List<Joint> joints() { return joints; }
+
+    void forParts(String location, Consumer<Part> operation) {
+        if ("*".equals(location)) {
+            for (var joint : joints) { joint.parts.forEach(operation); }
+            return;
+        }
+        var root = joint(location);
+        if (root == null) { return; }
+        root.parts.forEach(operation);
+        for (int i = root.first + 1; i < root.end;) {
+            var next = joints.get(i);
+            if (UnitDamageDisplay.subPart(location, next.id)) {
+                next.parts.forEach(operation);
+                i++;
+            } else {
+                i = next.end;
             }
         }
     }

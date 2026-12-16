@@ -11,9 +11,6 @@ import java.util.List;
 import java.util.function.Function;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
-import com.badlogic.gdx.graphics.g3d.model.Node;
-import com.badlogic.gdx.graphics.g3d.model.NodePart;
 import com.badlogic.gdx.math.Matrix4;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanDevice;
@@ -26,7 +23,7 @@ final class VulkanCasualtyPass implements AutoCloseable {
     private static final int STRIDE = 12 * Float.BYTES;
 
     private record Source(MeepleCasualties.Casualty casualty, int revision) { }
-    private record Piece(MeepleCasualties.Casualty casualty, Node node, int first, int count,
+    private record Piece(MeepleCasualties.Casualty casualty, UnitPose.Joint node, int first, int count,
           UnitDamageDisplay.Transform damage) { }
 
     private final VulkanDevice gpu;
@@ -53,7 +50,9 @@ final class VulkanCasualtyPass implements AutoCloseable {
             pieces.clear();
             for (var casualty : casualties) {
                 sources.add(new Source(casualty, casualty.revision()));
-                for (var root : casualty.instance.nodes) { pack(casualty, root); }
+                // The set of nodes can change when a falling figure breaks into its component meshes.
+                var current = GpuUnitInstance.pose(casualty.instance);
+                for (var node : current.joints()) { pack(casualty, node); }
             }
         }
         if (pieces.isEmpty()) { return 0; }
@@ -102,13 +101,12 @@ final class VulkanCasualtyPass implements AutoCloseable {
         return false;
     }
 
-    private void pack(MeepleCasualties.Casualty casualty, Node node) {
-        if (!casualty.instance.visible(node)) { return; }
+    private void pack(MeepleCasualties.Casualty casualty, UnitPose.Joint node) {
         int first = geometry.position() / STRIDE;
         UnitDamageDisplay.Transform damage = null;
         for (var part : node.parts) {
-            if (!part.enabled) { continue; }
-            boolean burnt = part.material.id.endsWith(UnitDamageDisplay.WRECKED_SUFFIX);
+            if (!part.drawn()) { continue; }
+            boolean burnt = part.material().endsWith(UnitDamageDisplay.WRECKED_SUFFIX);
             if (burnt && damage == null) {
                 damage = UnitDamageDisplay.transform(UnitDamageDisplay.seed(casualty.unit.id(), node.id));
             }
@@ -116,37 +114,39 @@ final class VulkanCasualtyPass implements AutoCloseable {
         }
         int count = geometry.position() / STRIDE - first;
         if (count > 0) { pieces.add(new Piece(casualty, node, first, count, damage)); }
-        for (var child : node.getChildren()) { pack(casualty, child); }
     }
 
     /** The original bodies use short indices. Cuts already come as non-indexed triangles. */
-    private void pack(BoardScene.Unit unit, NodePart part, UnitDamageDisplay.Transform damage) {
-        var range = part.meshPart;
-        int required = geometry.position() + range.size * STRIDE;
+    private void pack(BoardScene.Unit unit, UnitPose.Part part, UnitDamageDisplay.Transform damage) {
+        int required = geometry.position() + part.count() * STRIDE;
         if (required > geometry.capacity()) {
             var next = ByteBuffer.allocateDirect(Math.max(required, geometry.capacity() * 2)).order(ByteOrder.nativeOrder());
             next.put(geometry.flip());
             geometry = next;
         }
-        var mesh = UnitMesh.geometry(part);
+        var mesh = part.geometry();
         float[] vertices = mesh.vertices();
         int pos = mesh.position(), normal = mesh.normal(), uv = mesh.uv(), rgb = mesh.color();
-        var diffuse = part.material.get(ColorAttribute.class, ColorAttribute.Diffuse);
-        var base = diffuse == null ? Color.WHITE : diffuse.color;
-        if ("paint".equals(part.material.id) && VulkanUnitParts.supported(unit)) {
+        var finish = part.finish();
+        float red = finish.red(), green = finish.green(), blue = finish.blue();
+        if ("paint".equals(part.material()) && VulkanUnitParts.supported(unit)) {
             var appearance = unit.model().state().appearance();
             if (appearance != null && appearance.camo() != null) {
                 var paint = appearance.camo();
+                Color base;
                 if (paint.image() != null) { base = GpuCutout.averageColor(paint.image()); }
                 else {
                     var color = new Color();
                     Color.rgb888ToColor(color, paint.rgb());
                     base = GpuColor.linear(color);
                 }
+                red = base.r;
+                green = base.g;
+                blue = base.b;
             }
         }
-        float textured = damage != null ? -1 : "meeple-artwork".equals(part.material.id) ? 1 : 0;
-        for (int i = range.offset; i < range.offset + range.size; i++) {
+        float textured = damage != null ? -1 : MeepleVisual.ARTWORK.equals(part.material()) ? 1 : 0;
+        for (int i = part.first(); i < part.first() + part.count(); i++) {
             int at = mesh.offset(i);
             for (int j = 0; j < 3; j++) { geometry.putFloat(vertices[at + pos + j]); }
             for (int j = 0; j < 3; j++) { geometry.putFloat(normal < 0 ? j == 2 ? 1 : 0 : vertices[at + normal + j]); }
@@ -155,9 +155,9 @@ final class VulkanCasualtyPass implements AutoCloseable {
             } else {
                 for (int j = 0; j < 2; j++) { geometry.putFloat(uv < 0 ? 0 : vertices[at + uv + j]); }
             }
-            geometry.putFloat(base.r * (rgb < 0 ? 1 : vertices[at + rgb]));
-            geometry.putFloat(base.g * (rgb < 0 ? 1 : vertices[at + rgb + 1]));
-            geometry.putFloat(base.b * (rgb < 0 ? 1 : vertices[at + rgb + 2]));
+            geometry.putFloat(red * (rgb < 0 ? 1 : vertices[at + rgb]));
+            geometry.putFloat(green * (rgb < 0 ? 1 : vertices[at + rgb + 1]));
+            geometry.putFloat(blue * (rgb < 0 ? 1 : vertices[at + rgb + 2]));
             geometry.putFloat(textured);
         }
     }

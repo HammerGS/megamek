@@ -5,7 +5,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.Vector3;
 
@@ -32,10 +31,6 @@ final class VulkanRig {
         var appearance = unit.model().state().appearance();
         if (appearance != null) { visual.showEquipment(instance, appearance); }
     }
-
-    static int rgb(Color color) { return channel(color.r) << 16 | channel(color.g) << 8 | channel(color.b); }
-
-    private static int channel(float linear) { return Math.min(255, Math.round(255 * GpuColor.display(linear))); }
 
     /** {@code door} is the carrier's while the unit goes into or comes out of its bay, else null. */
     void pose(BoardCamera camera, BoardScene.Unit unit, UnitPlacement travel, UnitPlayback playback, Vector3 door,

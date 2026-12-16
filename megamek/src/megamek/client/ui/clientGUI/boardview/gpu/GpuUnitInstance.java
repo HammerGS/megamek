@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.badlogic.gdx.graphics.Camera;
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.g3d.Model;
@@ -15,6 +16,7 @@ import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.Renderable;
 import com.badlogic.gdx.graphics.g3d.RenderableProvider;
 import com.badlogic.gdx.graphics.g3d.attributes.BlendingAttribute;
+import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.DepthTestAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.FloatAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.IntAttribute;
@@ -52,33 +54,69 @@ final class GpuUnitInstance extends ModelInstance {
     private boolean forcedDetail;
     private int detailRevision;
     private GpuUnitModel visual;
+    private UnitPose pose;
 
     GpuUnitModel visual() { return visual; }
 
-    /** Bind the live transform storage once. Animation, picking and the draw calls then see the same matrices. */
-    static UnitPose pose(ModelInstance instance) {
-        var pose = new UnitPose(instance.transform);
-        for (var root : instance.nodes) { bind(pose, null, root); }
+    /** The roster keeps its hierarchy until the instance is replaced on a repair or reassembly. */
+    UnitPose pose() {
+        if (pose == null) { pose = pose(this); }
         return pose;
     }
 
-    private static void bind(UnitPose pose, UnitPose.Joint parent, Node node) {
+    /** Bind current storage. A detached casualty can acquire a fresh hierarchy on each shatter revision. */
+    static UnitPose pose(ModelInstance instance) {
+        var pose = new UnitPose(instance.transform);
+        var owner = instance instanceof GpuUnitInstance unit ? unit : null;
+        for (var root : instance.nodes) { bind(pose, null, root, owner); }
+        return pose;
+    }
+
+    private static void bind(UnitPose pose, UnitPose.Joint parent, Node node, GpuUnitInstance owner) {
         List<UnitPose.Part> parts = node.parts.isEmpty() ? List.of() : new ArrayList<>(node.parts.size);
         for (var part : node.parts) {
-            if (part.meshPart.size > 0) { parts.add(new Surface(part)); }
+            if (part.meshPart.size > 0) { parts.add(new Surface(part, node, owner)); }
         }
         var joint = pose.new Joint(node.id, parent, node.translation, node.rotation, node.scale,
               node.localTransform, node.globalTransform, node.inheritTransform, node.isAnimated, parts);
-        for (var child : node.getChildren()) { bind(pose, joint, child); }
+        for (var child : node.getChildren()) { bind(pose, joint, child, owner); }
         joint.finish();
     }
 
-    private record Surface(NodePart source) implements UnitPose.Part {
+    private record Surface(NodePart source, Node node, GpuUnitInstance owner) implements UnitPose.Part {
         @Override
         public boolean enabled() { return source.enabled; }
 
         @Override
         public void enabled(boolean shown) { source.enabled = shown; }
+
+        @Override
+        public boolean drawn() { return enabled() && (owner == null || owner.visible(node)); }
+
+        @Override
+        public String material() { return source.material.id; }
+
+        @Override
+        public UnitGeometry geometry() { return UnitMesh.geometry(source); }
+
+        @Override
+        public int first() { return source.meshPart.offset; }
+
+        @Override
+        public int count() { return source.meshPart.size; }
+
+        @Override
+        public UnitGeometry.Finish finish() {
+            var material = source.material;
+            var diffuse = material.get(ColorAttribute.class, ColorAttribute.Diffuse);
+            var base = diffuse == null ? Color.WHITE : diffuse.color;
+            var glow = material.get(ColorAttribute.class, ColorAttribute.Emissive);
+            var finish = material.get(GpuModelMaterial.class, GpuModelMaterial.TYPE);
+            return new UnitGeometry.Finish(base.r, base.g, base.b, base.a,
+                  glow == null ? 0 : UnitGeometry.Finish.rgb(glow.color.r, glow.color.g, glow.color.b),
+                  finish == null ? .85f : finish.roughness, finish == null ? 0 : finish.metallic,
+                  finish == null ? null : finish.board);
+        }
 
         @Override
         public void extend(BoundingBox bounds, Vector3 corner, Matrix4 frame) {

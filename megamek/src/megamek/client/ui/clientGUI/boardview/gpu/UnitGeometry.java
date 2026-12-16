@@ -6,6 +6,16 @@ package megamek.client.ui.clientGUI.boardview.gpu;
  * A missing optional attribute has offset -1. Indices are unsigned shorts, or empty for unindexed cut faces.
  */
 record UnitGeometry(float[] vertices, short[] indices, int stride, int position, int normal, int uv, int color) {
+    /** Unquantized linear tint for tokens and fragments, with the finish used by the rigid mesh pass. */
+    record Finish(float red, float green, float blue, float alpha, int emission, float roughness, float metal, String board) {
+        int rgb() { return rgb(red, green, blue); }
+
+        static int rgb(float red, float green, float blue) {
+            return (GpuColor.quantize(red, true) & 255) << 16 | (GpuColor.quantize(green, true) & 255) << 8
+                  | (GpuColor.quantize(blue, true) & 255);
+        }
+    }
+
     /** Material ranges in one vertex stream use the same index order for picking, cuts and drawing. */
     static short[] pack(short[][] groups) {
         int count = 0;

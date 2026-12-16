@@ -171,7 +171,7 @@ class GpuUnitModelsCpuTest {
             var model = models.get(selection, 1);
             assertNotNull(model);
             var drawn = new GpuUnitInstance(model);
-            var pose = GpuUnitInstance.pose(drawn);
+            var pose = drawn.pose();
             var first = model.rigs().getFirst();
             var second = model.rigs().get(1);
             String shin = first.joints().get("leftShin");
@@ -229,13 +229,22 @@ class GpuUnitModelsCpuTest {
             a.calculateTransforms();
             assertNotEquals(x, torso.globalTransform.val[Matrix4.M03]);
             // Fit the resting torso and attachments in the moving torso's frame without moving the second Atlas.
-            var projected = GpuUnitInstance.pose(b).joint("CT").bounds(torso.globalTransform);
+            var projected = b.pose().joint("CT").bounds(torso.globalTransform);
             var posed = UnitBounds.subtree(torso);
             assertEquals(posed.min, projected.min);
             assertEquals(posed.max, projected.max);
             assertEquals(x, other.globalTransform.val[Matrix4.M03]);
             models.retainAssemblies(Set.of(2));
             assertTrue(UnitBounds.local(b).isValid());
+
+            // Damage to one torso section follows its fitted parts, without hiding the adjacent arm.
+            var mount = first.equipment().stream().filter(item -> "RT".equals(item.location())).findFirst().orElseThrow();
+            var right = b.pose().joint(mount.node());
+            assertTrue(right.visible());
+            b.pose().forParts("RT", surface -> surface.enabled(false));
+            assertFalse(right.visible());
+            assertTrue(b.pose().joint("RA").visible());
+            assertTrue(a.pose().joint(mount.node()).visible());
         } finally {
             models.dispose();
         }
