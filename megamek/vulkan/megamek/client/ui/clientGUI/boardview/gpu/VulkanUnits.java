@@ -46,8 +46,6 @@ final class VulkanUnits implements AutoCloseable {
     private static final class Group {
         final GpuUnitModel model;
         final VulkanUnitRun run;
-        GpuUnitModel card;
-        VulkanUnitRun cap;
         final GpuUnitInstance[] poses, active;
         final VulkanUnitParts.Assembly[] assemblies;
         final BoardScene.Unit[] shown;
@@ -63,23 +61,6 @@ final class VulkanUnits implements AutoCloseable {
             shown = new BoardScene.Unit[run.capacity];
             positions = new Vector3[run.capacity];
         }
-
-        /** A missing model uses only the token's artwork cap. No second vertex or texture upload. */
-        void reserveCap(List<VulkanUnitRun> runs) {
-            var root = model.instance.getNode(MeepleVisual.ROOT);
-            int length = root == null || root.parts.isEmpty() ? 0 : root.parts.first().meshPart.size;
-            cap = new VulkanUnitRun(runs, run.capacity, run.vertex, run.start, length, run.radius);
-        }
-
-        GpuUnitModel card(BoardScene.Pixels image) {
-            if (card == null) { card = GpuUnitModel.icon(image, null); }
-            return card;
-        }
-
-        void dispose() {
-            if (card != null) { card.dispose(); }
-            model.dispose();
-        }
     }
 
     /** Keep draw order and picking IDs while aim and impact wait for all the base poses. */
@@ -87,7 +68,9 @@ final class VulkanUnits implements AutoCloseable {
           VulkanUnitRun token, int id) { }
 
     /** A unit as this frame draws it: standing on the board, or as the preview the pointer still places. */
-    private record Drawn(VulkanUnitRun token, VulkanUnitParts.Assembly assembly, ModelInstance shape, Matrix4 pose) { }
+    private record Drawn(Group group, VulkanUnitParts.Assembly assembly, Matrix4 pose) {
+        ModelInstance shape() { return assembly == null ? group.model.instance : assembly.rig().instance; }
+    }
 
     /** A single cutout and indirect draw per kind. The owner colour belongs to the instance. */
     private record Symbol(GpuUnitModel model, VulkanUnitRun run) { }
@@ -121,7 +104,6 @@ final class VulkanUnits implements AutoCloseable {
     private VulkanUnitParts models;
     final VulkanSearchlights searchlights = new VulkanSearchlights();
     private int modelsDrawn, culledDraws;
-    private boolean cardsDrawn;
     private long poseView = -1;
     private final VulkanScene.Picking ground;
     private final Map<BoardScene.Pixels, Group> groups = new LinkedHashMap<>();
@@ -157,7 +139,8 @@ final class VulkanUnits implements AutoCloseable {
     private GpuBattleCues cues;
     private boolean arriving;
     private BoardScene.Unit placing;
-    private Drawn preview;
+    private Group preview;
+    private VulkanUnitParts.Assembly previewAssembly;
     private final float[] ghostPush = new float[32];
     private final Matrix4 ghostTransform = new Matrix4(), destination = new Matrix4(), jointPose = new Matrix4();
     private boolean hazard;
@@ -424,9 +407,6 @@ final class VulkanUnits implements AutoCloseable {
             vertices.addAll(data);
             indices.addAll(token.indices());
         }
-        for (var group : groups.values()) {
-            if (group != sensors) { group.reserveCap(runs); }
-        }
         if (models != null) { models.append(runs, vertices, indices); }
         int draws = runs.size();
         int[] jobs = new int[draws * JOB_WORDS], parts = new int[draws * PART_WORDS];
@@ -600,12 +580,11 @@ final class VulkanUnits implements AutoCloseable {
         }
         float factor = camera.unitGrowth();
         boolean bob = afloat && wavesChanged;
-        boolean rigged = modelsDrawn > 0 || preview != null && preview.assembly() != null;
-        boolean rebuild = dirty || bob || step > 0 && (rigged || hovering || riders)
+        boolean rebuild = dirty || bob || step > 0 && (modelsDrawn > 0 || previewAssembly != null || hovering || riders)
               || growth != factor || tactical != camera.tactical()
               || eid != thermal || overhead != camera.isTopDown();
         boolean moved = poseView != camera.revision();
-        if (!rebuild && rigged && moved) {
+        if (!rebuild && (modelsDrawn > 0 || previewAssembly != null) && moved) {
             rebuild = models.detailChanged(camera);
         }
         poseView = camera.revision();
@@ -613,7 +592,6 @@ final class VulkanUnits implements AutoCloseable {
             projection = null;
             searchlights.clear();
             modelsDrawn = 0;
-            cardsDrawn = false;
             growth = factor;
             tactical = camera.tactical();
             overhead = camera.isTopDown();
@@ -636,6 +614,7 @@ final class VulkanUnits implements AutoCloseable {
                 group.used = 0;
             }
             preview = null;
+            previewAssembly = null;
             boolean markPoses = marks != null && (dirty || bob);
             if (markPoses) { marks.clearPoses(); }
             var stacks = UnitPlacement.stackOffsets(scene, unit -> unit == placing);
@@ -770,18 +749,12 @@ final class VulkanUnits implements AutoCloseable {
         boolean waiting = resting && UnitAnimator.waiting(unit);
         var assembly = models != null && !tactical
               ? models.pose(camera, unit, travel, playback, door, clock, seconds, instant, previewDamage) : null;
-        var token = group.run;
         GpuUnitInstance instance;
         if (assembly != null) {
             instance = assembly.rig().instance;
             if (riders) { animators.put(unit.id() + ":" + unit.part(), assembly.rig().animator); }
         } else {
-            boolean card = !unit.sensorContact() && !tactical && !mode.meeple(unit.model())
-                  && !library.pending(unit.id(), unit.part());
-            var visual = card ? group.card(unit.image()) : group.model;
-            if (group.poses[slot] == null || group.poses[slot].visual() != visual) {
-                group.poses[slot] = new GpuUnitInstance(visual);
-            }
+            if (group.poses[slot] == null) { group.poses[slot] = new GpuUnitInstance(group.model); }
             instance = group.poses[slot];
             if (unit.sensorContact()) {
                 if (outlines != null && unit != placing && GpuMarkers.outlineEnabled(BoardMarker.Kind.SENSOR_CONTACT)) {
@@ -793,18 +766,10 @@ final class VulkanUnits implements AutoCloseable {
                 return;
             }
             var placement = travel.placement();
-            Vector3 anchor;
-            if (card) {
-                token = group.cap;
-                cardsDrawn = true;
-                anchor = visual.place(instance, camera.camera, position, travel.facing(), placement);
-            } else {
-                if (resting && !waiting) { UnitPlacement.pit(scene, tile, surfaces, position); }
-                anchor = MeepleAnimator.place(visual, instance, placement, travel.sample(), camera.camera, position,
-                      travel.facing(), playback.conversion(), overhead);
-            }
+            if (resting && !waiting) { UnitPlacement.pit(scene, tile, surfaces, position); }
+            var anchor = MeepleAnimator.place(group.model, instance, placement, travel.sample(), camera.camera, position,
+                  travel.facing(), playback.conversion(), overhead);
             UnitScreenScale.grow(placement, instance, anchor, growth);
-            if (card) { instance.transform.translate(0, 0, -MeepleVisual.HEIGHT); }
         }
         if (door != null && (assembly == null || !assembly.rig().walkedBay())) { bay.slide(instance.transform, door); }
         if (waiting) { UnitPlacement.hide(scene, tile, surfaces, instance, position); }
@@ -816,8 +781,9 @@ final class VulkanUnits implements AutoCloseable {
         }
         if (unit == placing) {
             // A later occupant can reuse this token slot. Only the preview needs this transform.
+            preview = group;
+            previewAssembly = assembly;
             ghostTransform.set(instance.transform);
-            preview = new Drawn(token, assembly, assembly == null ? instance.visual().instance : instance, ghostTransform);
             hazard = UnitPlacement.hazard(tile) != null;
             return;
         }
@@ -832,9 +798,9 @@ final class VulkanUnits implements AutoCloseable {
         }
         if (defer) {
             combat.put(unit.id() + ":" + unit.part(), instance);
-            pending.add(new CombatPose(unit, instance, assembly, token, id));
+            pending.add(new CombatPose(unit, instance, assembly, group.run, id));
         } else {
-            writePose(unit, instance, assembly, token, id);
+            writePose(unit, instance, assembly, group.run, id);
         }
     }
 
@@ -953,7 +919,7 @@ final class VulkanUnits implements AutoCloseable {
         }
     }
 
-    private int drawCount() { return modelsDrawn == 0 && !cardsDrawn ? groups.size() + symbols.size() : runs.size(); }
+    private int drawCount() { return modelsDrawn == 0 ? groups.size() + symbols.size() : runs.size(); }
 
     int draw(VkCommandBuffer cmd, VulkanMeshPass pipeline) {
         return visible ? batch.draw(cmd, pipeline, 0, drawCount()) : 0;
@@ -968,7 +934,7 @@ final class VulkanUnits implements AutoCloseable {
         try {
             if (preview != null && (plotted == null || !plotted.arrival().coords().equals(placingHex()))) {
                 ghostColor(hazard);
-                calls += drawPreview(cmd, camera, preview, ghostTransform);
+                calls += drawPreview(cmd, camera, preview, previewAssembly, ghostTransform);
             }
             if (plotted != null) { calls += drawDestination(cmd, camera); }
         } finally {
@@ -991,21 +957,21 @@ final class VulkanUnits implements AutoCloseable {
             ghostPush[31] += (1 - ghostPush[31]) * Math.min(1, surge) * GpuRoutePulse.GHOST_SURGE_OPACITY;
         }
         plotted.place(destination, mover.pose());
-        return drawPreview(cmd, camera, mover, destination);
+        return drawPreview(cmd, camera, mover.group(), mover.assembly(), destination);
     }
 
     /** Null for a sensor contact or a unit this frame does not draw. */
     private Drawn drawn(BoardScene.Unit unit) {
         if (unit.sensorContact()) { return null; }
-        if (preview != null && unit.equals(placing)) { return preview; }
+        if (preview != null && unit.equals(placing)) {
+            return new Drawn(preview, previewAssembly, ghostTransform);
+        }
         var group = groups.get(unit.image());
         if (group == null) { return null; }
         for (int i = 0; i < group.used; i++) {
             var shown = group.shown[i];
             if (shown.id() == unit.id() && shown.part() == unit.part()) {
-                var pose = group.active[i];
-                return new Drawn(pose.visual() == group.card ? group.cap : group.run,
-                      group.assemblies[i], pose, pose.transform);
+                return new Drawn(group, group.assemblies[i], group.active[i].transform);
             }
         }
         return null;
@@ -1036,10 +1002,10 @@ final class VulkanUnits implements AutoCloseable {
         return null;
     }
 
-    private int drawPreview(VkCommandBuffer cmd, VulkanCamera camera, Drawn drawn, Matrix4 root) {
-        var assembly = drawn.assembly();
+    private int drawPreview(VkCommandBuffer cmd, VulkanCamera camera, Group group, VulkanUnitParts.Assembly assembly,
+          Matrix4 root) {
         if (assembly == null) {
-            drawGhost(cmd, camera, drawn.token(), root);
+            drawGhost(cmd, camera, group.run, root);
             return 1;
         }
         int calls = 0;
@@ -1150,6 +1116,7 @@ final class VulkanUnits implements AutoCloseable {
         dirty = true;
         visible = false;
         preview = null;
+        previewAssembly = null;
         placing = null;
         plotted = null;
         sensors = null;
@@ -1161,7 +1128,7 @@ final class VulkanUnits implements AutoCloseable {
         combat.clear();
         pending.clear();
         if (marks != null) { marks.clearPoses(); }
-        groups.values().forEach(Group::dispose);
+        groups.values().forEach(group -> group.model.dispose());
         groups.clear();
         markers(List.of());
         symbols.values().forEach(symbol -> symbol.model().dispose());
