@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.io.File;
+import java.io.UncheckedIOException;
 import java.util.Set;
 
 import com.badlogic.gdx.Gdx;
@@ -128,9 +129,8 @@ final class GpuTraceOverlay implements Disposable {
             loaded = file;
             if (!file.isBlank()) {
                 try {
-                    texture = new Texture(Gdx.files.absolute(new File(file).getAbsolutePath()), com.badlogic.gdx.graphics.Pixmap.Format.RGBA8888, true);
-                    texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
-                } catch (GdxRuntimeException failure) {
+                    texture = GpuTextures.picture(MaterialPixels.read(new File(file), 0), true);
+                } catch (IllegalArgumentException | UncheckedIOException | GdxRuntimeException failure) {
                     LOGGER.warn("The trace overlay image {} could not be loaded: {}", file, failure.getMessage());
                 }
             }

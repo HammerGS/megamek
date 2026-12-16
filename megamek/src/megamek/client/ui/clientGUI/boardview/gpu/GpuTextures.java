@@ -302,7 +302,7 @@ final class GpuTextures<K> implements Disposable {
         }
         for (int i = priorPages; i < atlas.pages.size(); i++) {
             Page page = atlas.pages.get(i);
-            Texture texture = new Texture(UiPixels.atlas(atlas.width, atlas.height, page.rgba, mipmaps, sceneColors));
+            Texture texture = new Texture(UiPixels.page(atlas.width, atlas.height, page.rgba, mipmaps, sceneColors));
             page.texture = texture;
             texture.setFilter(mipmaps ? Texture.TextureFilter.MipMapLinearLinear : Texture.TextureFilter.Linear,
                   Texture.TextureFilter.Linear);
@@ -351,6 +351,30 @@ final class GpuTextures<K> implements Disposable {
     private static void regenerateMipmaps(Texture texture) {
         texture.bind();
         Gdx.gl.glGenerateMipmap(GL20.GL_TEXTURE_2D);
+    }
+
+    /** Dialog and trace images use trilinear filtering. The persistent trace keeps its pixels for context reloads. */
+    static Texture picture(MaterialPixels image, boolean managed) {
+        byte[] source = image.bytes();
+        ByteBuffer pixels = ByteBuffer.allocateDirect(image.width() * image.height() * 4);
+        if (image.channels() == 4) {
+            pixels.put(source);
+        } else {
+            for (int i = 0; i < source.length; i += image.channels()) {
+                switch (image.channels()) {
+                    // Single-channel UI images indicate coverage of white, unlike greyscale material maps.
+                    case 1 -> pixels.putInt(0xFFFFFF00 | (source[i] & 255));
+                    case 2 -> pixels.put(source[i]).put(source[i]).put(source[i]).put(source[i + 1]);
+                    case 3 -> pixels.put(source[i]).put(source[i + 1]).put(source[i + 2]).put((byte) 255);
+                }
+            }
+        }
+        pixels.flip();
+        Texture texture = managed
+              ? new Texture(UiPixels.page(image.width(), image.height(), pixels, true, false))
+              : UiPixels.rgba(image.width(), image.height(), pixels, true);
+        texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
+        return texture;
     }
 
     static Pixmap pixmap(BoardScene.Pixels image, int border) {

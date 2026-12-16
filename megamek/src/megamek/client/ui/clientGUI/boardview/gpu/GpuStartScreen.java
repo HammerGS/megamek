@@ -68,6 +68,7 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiListPopup;
 import megamek.client.ui.gdx.UiModal;
 import megamek.client.ui.gdx.UiOptionBar;
+import megamek.client.ui.gdx.UiPixels;
 import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.settings.ClientSettingsForm;
@@ -1426,16 +1427,14 @@ final class GpuStartScreen extends ApplicationAdapter {
     static Texture texture(BufferedImage image, boolean mipMaps) {
         int width = image.getWidth();
         int height = image.getHeight();
-        int[] argb = image.getRGB(0, 0, width, height, null, 0, width);
-        Pixmap pixmap = new Pixmap(width, height, Pixmap.Format.RGBA8888);
-        ByteBuffer buffer = pixmap.getPixels();
-        for (int value : argb) {
-            buffer.put((byte) (value >> 16)).put((byte) (value >> 8)).put((byte) value).put((byte) (value >>> 24));
+        int[] row = new int[width];
+        ByteBuffer pixels = ByteBuffer.allocateDirect(width * height * 4);
+        for (int y = 0; y < height; y++) {
+            image.getRGB(0, y, width, 1, row, 0, width);
+            for (int argb : row) { pixels.putInt(Integer.rotateLeft(argb, 8)); }
         }
-        buffer.flip();
-        Texture texture = new Texture(pixmap, mipMaps);
+        Texture texture = UiPixels.rgba(width, height, pixels.flip(), mipMaps);
         texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-        pixmap.dispose();
         return texture;
     }
 

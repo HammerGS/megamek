@@ -1,12 +1,13 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.nio.ByteBuffer;
 import java.util.concurrent.Future;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.utils.Disposable;
+import megamek.client.ui.gdx.UiPixels;
 
 /** Offscreen renderer for cards without shipped artwork. Only finished RGBA pixels cross onto the UI thread. */
 interface GpuEditorPreviews extends Disposable {
@@ -18,13 +19,10 @@ interface GpuEditorPreviews extends Disposable {
     void reload();
 
     default Texture texture(String id, byte[] rgba, int width, int height) {
-        var image = new Pixmap(width, height, Pixmap.Format.RGBA8888);
-        try {
-            image.getPixels().put(rgba).flip();
-            var texture = new Texture(image);
-            texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-            if (id != null) { cache(id, rgba, width, height); }
-            return texture;
-        } finally { image.dispose(); }
+        ByteBuffer pixels = ByteBuffer.allocateDirect(rgba.length).put(rgba).flip();
+        var texture = UiPixels.rgba(width, height, pixels, false);
+        texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        if (id != null) { cache(id, rgba, width, height); }
+        return texture;
     }
 }

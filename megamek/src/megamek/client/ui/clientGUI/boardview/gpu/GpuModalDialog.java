@@ -11,7 +11,6 @@ import java.util.function.Supplier;
 
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Actor;
@@ -236,18 +235,12 @@ final class GpuModalDialog implements GpuHud.Component {
             Label text = paragraph(request.message());
             try {
                 byte[] bytes = Base64.getDecoder().decode(request.image());
-                Pixmap pixmap = new Pixmap(bytes, 0, bytes.length);
-                try {
-                    texture = new Texture(pixmap, true);
-                } finally {
-                    pixmap.dispose();
-                }
+                texture = GpuTextures.picture(MaterialPixels.decode(bytes, 0), false);
             } catch (RuntimeException unreadable) {
                 LOGGER.warn(unreadable, "The dialog \"{}\" shows its text without its image, which does not decode",
                       request.title());
                 return text;
             }
-            texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
             float scale = Math.min(1, Math.min(IMAGE_WIDTH / texture.getWidth(), IMAGE_HEIGHT / texture.getHeight()));
             Image image = new Image(new TextureRegionDrawable(texture));
             image.setName("modal-image");
