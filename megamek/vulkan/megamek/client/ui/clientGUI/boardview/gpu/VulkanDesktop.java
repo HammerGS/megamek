@@ -136,7 +136,9 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
     }
 
     static void run(GpuHost.Root root, VulkanWindow window, VulkanDevice gpu, VulkanPipelineCache cache) {
-        try (var target = new VulkanTarget(gpu, window.width(), window.height(), VulkanTarget.Mode.COLOR);
+        // A board can return to the menu while the shared window is minimized at 0 x 0.
+        try (var target = new VulkanTarget(gpu, Math.max(1, window.width()), Math.max(1, window.height()),
+                    VulkanTarget.Mode.COLOR);
               var sprites = new VulkanSprites(gpu, cache.handle(), target);
               var chain = new VulkanSwapchain(gpu)) {
             var desktop = new VulkanDesktop(sprites, chain, cache, target);
@@ -144,7 +146,6 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
                 GpuHost.desktop = desktop;
                 desktop.input(window.handle(), services);
                 chain.vsync(GpuBoardWindow.DEFAULT_VSYNC);
-                System.out.println("Vulkan desktop on " + gpu.name());
                 try {
                     root.create();
                     desktop.loop(root, window, gpu, target, sprites, services, null);
@@ -192,7 +193,8 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
             services.begin(Math.min(.1f, (now - previous) * 1e-9f));
             previous = now;
             if (!drawable) {
-                glfwWaitEventsTimeout(.05);
+                root.advanceScene(false);
+                if (!services.exiting) { glfwWaitEventsTimeout(.05); }
                 continue;
             }
             batch.resize(target.width(), target.height());
@@ -211,6 +213,8 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
                 services.frameRate.presented(System.nanoTime());
                 if (!visible) {
                     window.show();
+                    // Quit can exit the JVM directly from Swing without closing this long-lived desktop.
+                    if (!GpuHost.everOpened() && !cache.loaded()) { cache.save(); }
                     GpuHost.windowOpened();
                     chain.invalidate();
                     visible = true;
@@ -259,7 +263,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
             var listener = Gdx.input.getInputProcessor();
             if (listener != null) { listener.scrolled((float) -horizontal, (float) -vertical); }
         });
-        glfwSetKeyCallback(window, (handle, key, scan, action, mods) -> services.key(null, key, action, 0));
+        glfwSetKeyCallback(window, (handle, key, scan, action, mods) -> services.key(null, key, action, 0, false));
         glfwSetCharCallback(window, (handle, codepoint) -> {
             var listener = Gdx.input.getInputProcessor();
             if (listener != null) {

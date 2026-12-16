@@ -8,13 +8,13 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.nio.file.Path;
 import javax.imageio.ImageIO;
 
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.MegaMek;
 import megamek.client.ui.util.ScreenFit;
+import megamek.common.Configuration;
 import megamek.logging.MMLogger;
 import org.lwjgl.glfw.GLFWImage;
 import org.lwjgl.system.MemoryStack;
@@ -55,6 +55,8 @@ public final class VulkanClient implements GpuHost.DesktopRenderer {
             open(game.title());
             new VulkanBoardLoop(window, 0, start).play(game, gpu, cache, false,
                   game.map() ? null : UnitDisplayMode.DEFAULT);
+            // The shared desktop survives the board and the EDT can exit the JVM before close().
+            if (GpuHost.keepsOpen()) { cache.save(); }
         } catch (IOException failure) {
             throw new UncheckedIOException("Could not open the Vulkan board", failure);
         } finally {
@@ -90,7 +92,7 @@ public final class VulkanClient implements GpuHost.DesktopRenderer {
             gpu = window.openDevice(filter, filter.isEmpty() && card != null && !GpuGraphicsCard.cards().isEmpty()
                   ? card::matches : null);
             LOGGER.info("3D board: Vulkan {} on {}, driver {}", gpu.apiVersion(), gpu.name(), gpu.driverVersion());
-            cache = new VulkanPipelineCache(gpu, Path.of("cache"));
+            cache = new VulkanPipelineCache(gpu, Configuration.configDir().toPath().resolve("gpu-pipeline-cache"));
         } catch (RuntimeException | Error failure) {
             close();
             throw failure;

@@ -825,8 +825,8 @@ public final class GpuHost {
             }
         }
 
-        @Override
-        public void render() {
+        /** Allow cancellation and board handoff even while a minimized window has no framebuffer. */
+        boolean advanceScene(boolean drawable) {
             if (current != null && current != wanted()) {
                 stop(null);
             }
@@ -838,10 +838,11 @@ public final class GpuHost {
                     trackBounds(true);
                     handoff = true;
                     Gdx.app.exit();
-                    return;
+                    return false;
                 }
+                if (next != null && !drawable) { return false; }
                 synchronized (LOCK) {
-                    if (requested != next) { return; }
+                    if (requested != next) { return false; }
                     current = next;
                 }
                 fallback = null;
@@ -849,9 +850,15 @@ public final class GpuHost {
                     start(next);
                 } else if (!keepOpen) {
                     Gdx.app.exit();
-                    return;
+                    return false;
                 }
             }
+            return true;
+        }
+
+        @Override
+        public void render() {
+            if (!advanceScene(true)) { return; }
             if (desktop == null) { trackBounds(false); }
             if (listener != null) {
                 try {
