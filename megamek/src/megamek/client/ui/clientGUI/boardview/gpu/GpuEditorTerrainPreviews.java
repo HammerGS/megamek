@@ -202,7 +202,12 @@ final class GpuEditorTerrainPreviews implements Disposable {
         if (theme) {
             camera.orbit(-15, 0);
             camera.fit(scene, THEME_HEXES.stream().map(scene::tile).toList());
-        } else { camera.fit(scene); }
+        } else {
+            var tile = scene.tiles().getFirst();
+            float headroom = tile.fireSmoke().present() ? BoardPlumes.SMOKE_LEVELS
+                  : BoardBiome.kind(tile) == BoardScene.Biome.FIELD ? GpuBiomeVegetation.CROP_HEIGHT : 0;
+            camera.fit(scene, scene.tiles(), headroom);
+        }
     }
 
     private void createRenderer() {

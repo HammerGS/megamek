@@ -11,12 +11,32 @@ import java.nio.file.Path;
 import javax.imageio.ImageIO;
 
 import megamek.common.Configuration;
+import megamek.common.board.Board;
+import megamek.common.units.Terrain;
+import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class GpuEditorThumbnailTest {
     @TempDir
     Path folder;
+
+    @Test
+    void previewIncludesTheCropAndSmokeAboveTheGround() {
+        var camera = new BoardCamera();
+        int width = GpuEditorTerrainPreviews.WIDTH;
+        camera.resize(width, GpuEditorTerrainPreviews.HEIGHT);
+        for (int terrain : new int[] { Terrains.FIELDS, Terrains.FIRE, Terrains.SMOKE }) {
+            var board = Board.createEmptyBoard(1, 1);
+            board.getHex(0, 0).addTerrain(new Terrain(terrain, 1));
+            var scene = GpuEditorTerrainPreviews.scene(board);
+            GpuEditorTerrainPreviews.frame(camera, scene, false);
+            float top = terrain == Terrains.FIELDS ? GpuBiomeVegetation.CROP_HEIGHT : BoardPlumes.SMOKE_LEVELS;
+            for (int corner = 0; corner < 6; corner++) {
+                assertTrue(camera.shows(BoardGeometry.corner(scene.tiles().getFirst().coords(), top, corner), width));
+            }
+        }
+    }
 
     @Test
     void rgbaRowsKeepOrientationAndAlphaIncludingTransparentColours() throws Exception {

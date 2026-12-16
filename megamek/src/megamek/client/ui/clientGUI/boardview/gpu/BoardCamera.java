@@ -1080,6 +1080,11 @@ final class BoardCamera {
 
     /** Frame a displayed subset with the same projection and height bounds as a complete board. */
     void fit(BoardScene scene, List<BoardScene.Tile> shown) {
+        fit(scene, shown, 0);
+    }
+
+    /** Reserve additional levels above the nominal feature bounds for procedural cover and effects. */
+    void fit(BoardScene scene, List<BoardScene.Tile> shown, float headroom) {
         updateBoardBounds(scene);
         setFirstPerson(false);
         stopFraming();
@@ -1093,7 +1098,7 @@ final class BoardCamera {
             List<Vector3> points = new ArrayList<>();
             float floor = BoardGeometry.floor(scene) / BoardGeometry.level();
             for (BoardScene.Tile tile : shown) {
-                addHex(points, tile.coords(), floor, fitTop(tile));
+                addHex(points, tile.coords(), floor, fitTop(tile) + headroom);
             }
             if (!points.isEmpty()) {
                 var pose = perspectiveFit(points, camera.viewportWidth - 2 * (viewOffsetPixels + viewLeftPixels),
@@ -1111,7 +1116,7 @@ final class BoardCamera {
         float maxY = Float.NEGATIVE_INFINITY;
         float floor = BoardGeometry.floor(scene) / BoardGeometry.level();
         for (BoardScene.Tile tile : shown) {
-            float top = fitTop(tile);
+            float top = fitTop(tile) + headroom;
             for (int corner = 0; corner < 6; corner++) {
                 for (float elevation : new float[] { top, floor }) {
                     Vector3 point = BoardGeometry.corner(tile.coords(), elevation, corner).sub(focus);
