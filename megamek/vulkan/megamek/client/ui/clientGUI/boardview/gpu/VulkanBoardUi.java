@@ -53,7 +53,7 @@ final class VulkanBoardUi implements AutoCloseable {
     private VulkanEditorGhosts ghosts;
     private float top = Float.NaN;
     private GlyphAtlas atlas;
-    private VulkanUi.Layer projected, measurement, panel;
+    private VulkanUi.Layer projected, measurement, panel, editorText;
     private RulerModel.Snapshot ruler = RulerModel.Snapshot.NONE;
     private final float[] rulerView = new float[16];
     private VulkanHexLabels labels;
@@ -113,6 +113,7 @@ final class VulkanBoardUi implements AutoCloseable {
             measurement.clear();
         }
         if (annotations != null) { annotations.clear(); }
+        if (editorText != null) { editorText.clear(); }
         ruler = RulerModel.Snapshot.NONE;
         card = "";
     }
@@ -126,7 +127,7 @@ final class VulkanBoardUi implements AutoCloseable {
           float factor, RulerModel.Snapshot los) throws IOException {
         // The preview's captured tiles carry the current Hex Coords and Hex Types selections.
         BoardScene scene = preview == null && camera.tactical() ? board.scene() : preview;
-        if (batch == null && scene == null && text.isEmpty() && !los.open()) { return; }
+        if (batch == null && scene == null && text.isEmpty() && !los.open() && this.preview == null) { return; }
         initialize();
         try {
             layout(board, scene, types, outlines, text, factor, los);
@@ -197,6 +198,14 @@ final class VulkanBoardUi implements AutoCloseable {
         }
         board.ink().labels(batch, target, !projected.empty() && !camera.tactical());
         int w = target.width(), h = target.height();
+        if (editorText != null) { editorText.clear(); }
+        var editor = battle == null ? null : battle.editor;
+        if (editor != null || preview != null && !preview.label().isEmpty()) {
+            if (editorText == null) { editorText = batch.addLayer(); }
+            if (labels == null) { labels = new VulkanHexLabels(fonts); }
+            labels.editor(editorText, atlas, camera, scene == null ? board.scene() : scene, w, h, factor,
+                  editor == null ? List.of() : editor.prepare(), preview);
+        }
         boolean same = los.equals(ruler);
         GpuCardPlacement.Line line = null;
         boolean moved = false;
@@ -496,7 +505,6 @@ final class VulkanBoardUi implements AutoCloseable {
         if (pulse == null && battle == null && badges == null) { return; }
         sprites().clear();
         if (pulse != null) { drawPulse(pulse); }
-        if (battle != null) { battle.preview = preview; }
         if (renderer != null) { renderer.append(cmd, battle, camera.camera, badges); }
         sprites.draw(cmd, target);
     }

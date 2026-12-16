@@ -7,7 +7,6 @@ import java.util.Map;
 import java.util.Objects;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.common.board.Coords;
@@ -26,14 +25,12 @@ final class VulkanBattleHud implements AutoCloseable {
     private final VulkanHudRenderer renderer;
     private final VulkanHudBatch batch;
     private final GpuMarkers.Labels labels = new GpuMarkers.Labels(MeepleVisual.HEIGHT);
-    private final Matrix4 pixels = new Matrix4();
     final VulkanHudServices services;
     final GpuBoardHud ui;
     final GpuHud hud;
     final GpuBoardTuning tuning;
     final VulkanFieldOfView fieldOfView;
     VulkanEditorOverlay editor;
-    GpuEditorPreview.Data preview;
     private BoardSource.Frame frame;
     private VulkanUnits units;
     private GpuBoardClicks.Pick pick;
@@ -141,30 +138,6 @@ final class VulkanBattleHud implements AutoCloseable {
 
     Coords placingHex() { return units == null ? null : units.placingHex(); }
 
-    private void previewLabel() {
-        var at = preview.at();
-        var tile = frame.scene().tile(at);
-        if (tile == null) { return; }
-        float top = tile.elevation();
-        for (var volume : preview.standIns()) {
-            if (at.equals(volume.coords())) { top = volume.high(); break; }
-        }
-        var p = camera.camera.project(BoardGeometry.center(at, top + .5f), 0, 0, width, height);
-        if (p.z < 0 || p.z > 1) { return; }
-        var font = renderer.theme.skin.getFont("default-font");
-        int center = com.badlogic.gdx.utils.Align.center;
-        var saved = new Color(font.getColor());
-        batch.setProjectionMatrix(pixels.setToOrtho2D(0, 0, width, height));
-        batch.setTransformMatrix(pixels.idt());
-        batch.begin();
-        font.setColor(0, 0, 0, .85f);
-        font.draw(batch, preview.label(), p.x + scale, p.y - scale, 0, center, false);
-        font.setColor(preview.erase() ? Color.CORAL : Color.WHITE);
-        font.draw(batch, preview.label(), p.x, p.y, 0, center, false);
-        font.setColor(saved);
-        batch.end();
-    }
-
     private void markerLabels() {
         if (units == null || !units.labels(labels)) { return; }
         batch.beginPixels(camera.camera);
@@ -190,7 +163,6 @@ final class VulkanBattleHud implements AutoCloseable {
             ui.update(frame, view, game == null ? null : game.dialog(), source.uiPreferences());
             if (editor != null) { editor.draw((GpuMapHud) ui, scale, width, height, pick.coords()); }
             if (hud != null) { markerLabels(); }
-            if (preview != null && !preview.label().isEmpty()) { previewLabel(); }
             if (ui.isModal()) { keys.cancel(source); }
             float opacity = camera.entranceOpacity();
             if (!renderer.loading() && opacity < 1) {

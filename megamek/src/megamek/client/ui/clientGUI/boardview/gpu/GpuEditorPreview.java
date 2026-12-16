@@ -64,6 +64,9 @@ import megamek.common.units.Terrains;
  * game, the same ghosts show the work under way ({@link #work}).
  */
 final class GpuEditorPreview implements Disposable {
+    /** Capital height of editor readouts in layout units. */
+    static final float LABEL_HEIGHT = 11;
+
     /**
      * The preview as the render thread draws it, made on the EDT ({@link #data}): the hex the event lands on, whether it
      * erases, the hexes it changes (while a route is drawn by hand, the hexes of its path), the objects it shows by hex
@@ -76,6 +79,15 @@ final class GpuEditorPreview implements Disposable {
           List<StandIn> standIns, int tint, String label, List<Coords> stubs, List<DeckOutline> decks,
           Map<Coords, BoardScene.Tile> routes, boolean routeBrush) {
         static final Data NONE = new Data(null, false, List.of(), Map.of(), List.of(), 0, "", List.of(), List.of(), Map.of(), false);
+
+        /** Anchor the label over the proposed surface, or the existing ground when there is no stand-in. */
+        Vector3 labelPoint(BoardScene scene) {
+            for (var volume : standIns) {
+                if (at.equals(volume.coords())) { return BoardGeometry.center(at, volume.high() + .5f); }
+            }
+            var tile = scene.tile(at);
+            return BoardGeometry.center(at, (tile == null ? 0 : tile.elevation()) + .5f);
+        }
     }
     record DeckOutline(Coords at, int level, boolean removed) { }
 
@@ -432,9 +444,7 @@ final class GpuEditorPreview implements Disposable {
             owned.add(model);
             standIns = new ModelInstance(model);
         }
-        var labelled = data.standIns().stream().filter(standIn -> standIn.coords().equals(data.at())).findFirst();
-        float top = labelled.map(StandIn::high).orElse(scene.tile(data.at()) == null ? 0f : scene.tile(data.at()).elevation());
-        labelPoint.set(BoardGeometry.center(data.at(), top + .5f));
+        labelPoint.set(data.labelPoint(scene));
     }
 
     /** Compares the built preview's pending route neighbourhood with the installed scene, on a worker. */

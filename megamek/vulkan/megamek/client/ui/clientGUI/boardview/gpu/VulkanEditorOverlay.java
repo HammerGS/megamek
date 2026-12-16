@@ -1,13 +1,14 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.util.List;
+
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
-import megamek.client.ui.Messages;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.common.board.Coords;
 import org.lwjgl.vulkan.VkCommandBuffer;
@@ -29,7 +30,6 @@ final class VulkanEditorOverlay {
     private int width, height;
     private final GpuEditorBadges badges = new GpuEditorBadges();
     private final GpuTraceOverlay trace = new GpuTraceOverlay(null);
-    private final com.badlogic.gdx.graphics.g2d.BitmapFont font;
     private VulkanScene.Picking picking;
     private VulkanBoardRenderer board;
     GpuEditorRotation handle;
@@ -37,7 +37,6 @@ final class VulkanEditorOverlay {
     VulkanEditorOverlay(VulkanHudRenderer renderer, BoardCamera camera, VulkanInput input, BoardSource source,
           VulkanShapes marks) {
         batch = renderer.batch;
-        font = renderer.theme.skin.getFont("default-font");
         white = renderer.theme.skin.getRegion("white");
         view = camera;
         this.input = input;
@@ -60,11 +59,17 @@ final class VulkanEditorOverlay {
         return handle != null && handle.hit(view.camera, width, height, scale, x, y);
     }
 
+    /** Keep the screen labels and depth-tested selection on the same editor snapshot. */
+    List<BoardScene.Tile> prepare() {
+        var state = source.editorState();
+        if (state == null || picking == null) { return List.of(); }
+        marks.prepare(picking, state, input.stroke());
+        return marks.cells();
+    }
+
     /** The hover, selection and move rings see the same depth buffer. Object boxes remain screen controls. */
     void world(VkCommandBuffer cmd, VulkanTarget target, VulkanShapes stems) {
-        var state = source.editorState();
-        if (state == null || picking == null) { return; }
-        marks.prepare(picking, state, input.stroke());
+        if (source.editorState() == null || picking == null) { return; }
         marks.draw(cmd, target, board.projection(), stems);
     }
 
@@ -84,7 +89,6 @@ final class VulkanEditorOverlay {
         batch.setTransformMatrix(pixels.idt());
         batch.begin();
         badges.render(batch, view.camera, factor, scene, source.editorBadges(), board::roofBounds, hovered);
-        heightBadges();
         batch.setColor(MINT);
         if (objects != null) {
             for (var item : state.selection()) {
@@ -121,23 +125,6 @@ final class VulkanEditorOverlay {
         input.marquee(this);
         batch.setColor(Color.WHITE);
         batch.end();
-    }
-
-    private void heightBadges() {
-        var cells = marks.cells();
-        if (cells.isEmpty()) { return; }
-        var saved = new Color(font.getColor());
-        for (var tile : cells) {
-            float roof = tile.elevation() + tile.cover().height();
-            var point = project(a, BoardGeometry.center(tile.coords(), roof + .25f));
-            if (tile.cover().height() <= 0 || point.z < 0 || point.z > 1) { continue; }
-            var text = Messages.getString("BoardEditor.derivedHeightLabel", tile.cover().height());
-            font.setColor(Color.BLACK);
-            font.draw(batch, text, point.x + scale, point.y - scale, 0, com.badlogic.gdx.utils.Align.center, false);
-            font.setColor(Color.GOLD);
-            font.draw(batch, text, point.x, point.y, 0, com.badlogic.gdx.utils.Align.center, false);
-        }
-        font.setColor(saved);
     }
 
     private void box(VulkanEditorObjects.Item object) {

@@ -10,6 +10,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.BoardHexText;
 import megamek.client.ui.design.HudFonts;
 import megamek.common.board.Coords;
@@ -46,6 +47,34 @@ final class VulkanHexLabels {
     VulkanHexLabels(HudFonts fonts) {
         font = fonts.face(HudFonts.WORLD).deriveFont((float) GpuBoardSkin.FONT_RESOLUTION);
         cap = (float) GlyphAtlas.symbol(font, 'H').getVisualBounds().getHeight();
+    }
+
+    /** Both editor readouts use the board's Noto Sans atlas, with a shadow in output pixels. */
+    void editor(VulkanUi.Layer layer, GlyphAtlas atlas, BoardCamera camera, BoardScene scene, int width, int height,
+          float scale, List<BoardScene.Tile> selected, GpuEditorPreview.Data preview) {
+        for (var tile : selected) {
+            if (tile.cover().height() <= 0) { continue; }
+            float roof = tile.elevation() + tile.cover().height();
+            var point = camera.camera.project(BoardGeometry.center(tile.coords(), roof + .25f), 0, 0, width, height);
+            if (point.z < 0 || point.z > 1) { continue; }
+            var text = Messages.getString("BoardEditor.derivedHeightLabel", tile.cover().height());
+            readout(layer, atlas, text, point.x, height - point.y, scale, 0xFFFFD700, 0xFF000000);
+        }
+        if (preview == null || preview.label().isEmpty() || scene.tile(preview.at()) == null) { return; }
+        var point = camera.camera.project(preview.labelPoint(scene), 0, 0, width, height);
+        if (point.z < 0 || point.z > 1) { return; }
+        readout(layer, atlas, preview.label(), point.x, height - point.y, scale,
+              preview.erase() ? 0xFFFF7F50 : 0xFFFFFFFF, 0xD9000000);
+    }
+
+    private void readout(VulkanUi.Layer layer, GlyphAtlas atlas, String text, float x, float y, float scale,
+          int color, int shadow) {
+        var run = atlas.layout(font, text);
+        float size = GpuEditorPreview.LABEL_HEIGHT * scale / cap;
+        float left = Math.round(x - run.width() * size / 2);
+        float baseline = Math.round(y + cap * size);
+        run.draw(left + scale, baseline + scale, size, shadow, layer);
+        run.draw(left, baseline, size, color, layer);
     }
 
     void clear(VulkanUi.Layer layer) {

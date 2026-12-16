@@ -107,7 +107,18 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         if (marked.equals(white) || !marked.equals(draw().slice(0, bytes))) {
             throw new AssertionError("Unstable editor erase and route outlines");
         }
+        var labelled = new GpuEditorPreview.Data(at, true, List.of(at), Map.of(), List.of(), 0, "Erase ⌃",
+              List.of(adjacent), List.of(deck), Map.of(), true);
+        view.ui().brush(board, at, cells, labelled);
+        view.ui().update(board, false, false, "", 1, RulerModel.Snapshot.NONE);
+        var caption = ByteBuffer.allocate(bytes).put(0, draw(), 0, bytes);
+        if (marked.equals(caption) || !caption.equals(draw().slice(0, bytes))) {
+            throw new AssertionError("Missing or unstable native brush label");
+        }
+        view.ui().update(board, false, false, "", 1.5f, RulerModel.Snapshot.NONE);
+        if (caption.equals(draw().slice(0, bytes))) { throw new AssertionError("Brush label ignored UI scale"); }
         view.ui().brush(board, adjacent, cells, preview);
+        view.ui().update(board, false, false, "", 1, RulerModel.Snapshot.NONE);
         if (!white.equals(draw().slice(0, bytes))) { throw new AssertionError("Stale editor preview"); }
         view.ui().hover(board, pick);
         if (!normal.equals(draw().slice(0, bytes))) { throw new AssertionError("Brush survived tool change"); }

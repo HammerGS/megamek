@@ -2542,15 +2542,12 @@ class GpuBattleView extends ApplicationAdapter {
         annotationBatch.end();
     }
 
-    /** The editor preview label's capital height, in layout units. */
-    private static final float PREVIEW_LABEL_HEIGHT = 11;
-
     private void renderAuthoredHeights() {
         var selected = authoredSelection();
         if (selected.isEmpty()) { return; }
         var font = theme.skin.getFont("default-font");
         float scale = font.getData().scaleX;
-        font.getData().setScale(PREVIEW_LABEL_HEIGHT * layoutScale * scale / font.getCapHeight());
+        font.getData().setScale(GpuEditorPreview.LABEL_HEIGHT * layoutScale * scale / font.getCapHeight());
         try {
             for (var tile : selected) {
                 if (tile.cover().height() <= 0) { continue; }
@@ -2574,7 +2571,7 @@ class GpuBattleView extends ApplicationAdapter {
         if (preview.label().isEmpty() || point.z < 0 || point.z > 1) { return; }
         var font = theme.skin.getFont("default-font");
         float scale = font.getData().scaleX;
-        font.getData().setScale(PREVIEW_LABEL_HEIGHT * layoutScale * scale / font.getCapHeight());
+        font.getData().setScale(GpuEditorPreview.LABEL_HEIGHT * layoutScale * scale / font.getCapHeight());
         try {
             font.setColor(0, 0, 0, .85f);
             font.draw(annotationBatch, preview.label(), point.x + layoutScale, point.y - layoutScale, 0, Align.center, false);
