@@ -74,8 +74,7 @@ vec4 shoreWetting(vec3 position, vec3 normal, vec2 profile, int owner, float rim
     float blur = .075 + .55 * pixel;
     float front = .06 + reach * wash;
     if (profile.y > 0.0 && u_seaWind.z > .21) {
-        float leap = max(coastImpact(normal.xy, waves.power.x) * coastSurge(waves.age - COAST_HIT),
-              coastImpact(normal.xy, waves.power.y) * coastSurge(waves.age + COAST_STEP - COAST_HIT));
+        float leap = coastLeap(normal.xy, waves);
         front += leap * (.89 + .68 * runs + .37 * patchiness);
     }
     float film = 1.0 - smoothstep(front - blur, front + blur, edge);

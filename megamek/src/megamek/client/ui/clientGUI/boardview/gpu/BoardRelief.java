@@ -569,6 +569,11 @@ final class BoardRelief {
         return wetCliff(neighbor(self, e), self) || waterfallFoot(e);
     }
 
+    /** Waves can strike an exposed wall even when the cliff stops at the waterline. */
+    boolean cliffBank(int e) {
+        return cliffBank(neighbor(self, e), self);
+    }
+
     /** The receiving basin owns the submerged rock below a waterfall, as it does below a dry cliff. */
     boolean waterfallFoot(int e) {
         BoardScene.Tile upper = scene.tile(tile.coords().translated(BoardGeometry.edgeDirection(e)));
@@ -3305,10 +3310,13 @@ final class BoardRelief {
     }
 
     private static boolean wetCliff(Site land, Site water) {
+        return cliffBank(land, water) && (land.family() == CONCRETE || tuning().cliffsIntoWater());
+    }
+
+    private static boolean cliffBank(Site land, Site water) {
         if (land == null || water == null || land.liquid() || !water.liquid()) { return false; }
         if (land.family() == CONCRETE) { return land.level() >= water.level() || water.spillsBeside(land); }
-        return tuning().cliffsIntoWater() && land.sculpted() && water.sculpted()
-              && land.level() > water.level() && wall(land, water);
+        return land.sculpted() && water.sculpted() && land.level() > water.level() && wall(land, water);
     }
 
     /**

@@ -45,14 +45,16 @@ float coastSurge(float phase) {
 #ifdef VK_BOARD
 // Sample each packet at one fixed time. Its high-water mark stays on the ground as
 // the front retreats, and the new packet inherits the exact mark of the last one.
-float coastPacket(vec2 p, float cycle) {
-    return coastTimingAt(p, (cycle * COAST_PERIOD + COAST_PEAK) / COAST_RATE).y;
+const float COAST_STEP = .5 * COAST_PERIOD;
+const float COAST_HIT = .35;
+float coastPower(vec2 landfall, float beat) {
+    float peak = (beat * COAST_STEP + COAST_PEAK) / COAST_RATE;
+    // A smaller following crest breaks through the draining sheet of the main one.
+    return coastTimingAt(landfall, peak).y * mix(1.0, .58, mod(beat, 2.0));
 }
 
 // The next crest can overtake the previous backwash. Keep them both alive until
 // the old foam has drained. Change slots while both the new and oldest edges are dry.
-const float COAST_STEP = .5 * COAST_PERIOD;
-const float COAST_HIT = .35;
 struct CoastSet {
     float age;
     vec2 power;
@@ -61,17 +63,23 @@ struct CoastSet {
 CoastSet coastSet(vec2 landfall, float lead) {
     float phase = coastTiming(landfall).x + lead;
     float beat = floor((phase + .70) / COAST_STEP);
-    float cycle = .5 * beat;
-    vec2 power = vec2(coastPacket(landfall, cycle), coastPacket(landfall, cycle - .5));
-    // A smaller following crest breaks through the draining sheet of the main one.
-    power *= mix(vec2(1.0, .58), vec2(.58, 1.0), mod(beat, 2.0));
+    vec2 power = vec2(coastPower(landfall, beat), coastPower(landfall, beat - 1.0));
     return CoastSet(phase - beat * COAST_STEP, power);
 }
 
 float coastImpact(vec2 seaward, float packet) {
-    float incidence = max(0.0, -dot(u_seaWind.xy, seaward));
-    return smoothstep(.21, .82, u_seaWind.z) * (.23 + .77 * incidence)
-          * smoothstep(.58, .96, packet);
+    // The normal component breaks upward. Grazing waves skim along the wall,
+    // while a face turned away from the oncoming sea carries only the wash.
+    float incidence = -dot(u_seaWind.xy, seaward);
+    float pressure = smoothstep(-.14, .25, incidence) * (.16 + .84 * max(0.0, incidence));
+    // There is still a low sheet between the peaks of a strong wave train.
+    float energy = .16 + .84 * smoothstep(.08, .97, packet);
+    return smoothstep(.21, .94, u_seaWind.z) * pressure * energy;
+}
+
+float coastLeap(vec2 seaward, CoastSet waves) {
+    return max(coastImpact(seaward, waves.power.x) * coastSurge(waves.age - COAST_HIT),
+          coastImpact(seaward, waves.power.y) * coastSurge(waves.age + COAST_STEP - COAST_HIT));
 }
 
 // The same two crests climb walls, lift the water mesh and feed the rebounding foam.

@@ -117,6 +117,12 @@ vec4 oceanBand(int band, vec2 position, vec2 dx, vec2 dy) {
     return textureGrad(u_ocean, vec3(position * scale, band), dx * scale, dy * scale);
 }
 
+// Map screen-space distance derivatives back onto the water plane.
+vec2 waterOutward(vec2 slope, vec2 dx, vec2 dy) {
+    vec2 gradient = vec2(dy.y * slope.x - dx.y * slope.y, dx.x * slope.y - dy.x * slope.x);
+    return gradient * sign(dx.x * dy.y - dx.y * dy.x) * inversesqrt(max(1e-18, dot(gradient, gradient)));
+}
+
 void main() {
     bool fall = surface.x > 0.0;
     bool cut = surface.x < 0.0;
@@ -148,6 +154,7 @@ void main() {
     vec2 uv = (world.xy * surface.y - surface.zw) / vec2(textureSize(u_field, 0).xy);
     vec4 field = textureLod(u_field, vec3(uv, 0.0), 0.0);
     float shore = (field.r * 2.0 - 1.0) * SHORE_RANGE;
+    vec2 shoreSlope = vec2(dFdx(shore), dFdy(shore));
     float depth = field.g * 4.0;
     // At a bank the vertical column can be ankle-deep while the eye sees gravel across
     // the river. Keep that bed submerged. Leave the physical depth for current and waves.
@@ -213,7 +220,7 @@ void main() {
     }
     small.rg = small.rg * CROSSING;
     vec2 fieldPerHex = vec2(WATER_WIDTH * surface.y) / vec2(textureSize(u_field, 0).xy);
-    float shorePixel = fwidth(shore);
+    float shorePixel = abs(shoreSlope.x) + abs(shoreSlope.y);
     RiverDetail river = riverDetail(p + bend, current, flow, running, descent, wall, shore, shorePixel,
           agitation, broad, small, uv, fieldPerHex);
 
@@ -369,10 +376,7 @@ void main() {
             if (!fall && tint.x < 3.0) {
                 // The impact lattice stores distance to the closest landing in radii. Recover its
                 // outward direction on the water plane, independent of camera azimuth and zoom.
-                vec2 gradient = vec2(dy.y * gapSlope.x - dx.y * gapSlope.y,
-                      dx.x * gapSlope.y - dy.x * gapSlope.x);
-                vec2 outward = gradient * sign(dx.x * dy.y - dx.y * dy.x)
-                      * inversesqrt(max(1e-18, dot(gradient, gradient)));
+                vec2 outward = waterOutward(gapSlope, dx, dy);
                 float volume = waterBoil(texCoord.x, texCoord.y, tint.y, tint.x);
                 // Move the broad upwelling outwards. Fine bubbles tear away on the local current.
                 vec4 roll = riverSample(impactUv, impactDx, impactDy);
@@ -456,12 +460,17 @@ void main() {
             // A reflected crest leaves short, torn streaks even where the bulk current runs parallel
             // to a quay. Break them into the existing foam, just behind the rising contact line.
             if (!fall && steepBank > .01 && u_waterWind.z > CALM_BREEZE) {
-                CoastSet waves = coastSet(p, coastLead(distance));
+                vec2 seaward = waterOutward(shoreSlope, dx, dy);
+                // Read the impact at the foot of the wall. The rebound travels out
+                // from that line, opposite the incoming crest.
+                CoastSet waves = coastSet(p - seaward * shore, -distance * .76);
                 float run = coastRun(waves, COAST_HIT);
-                float reach = coastReach() * (.45 + run);
+                float leap = coastLeap(seaward, waves);
+                float reach = coastReach() * (.45 + run + 1.24 * leap);
                 float splash = steepBank * smoothstep(.13, .70, u_waterWind.z) * level
                       * (1.0 - smoothstep(.0, reach + .19, distance));
-                surf = max(surf, splash * smoothstep(.15, .53, strands + .32 * run + .17 * river.rapid.g));
+                float lace = smoothstep(.15, .53, strands + .32 * run + .17 * river.rapid.g + .28 * leap);
+                surf = max(surf, splash * lace * (.62 + .38 * leap));
             }
             // The chop envelope survives when individual capillary waves are smaller than a pixel.
             // Let short opposing waves tear the moving crest into flecks of spray.

@@ -17,6 +17,7 @@ import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.utils.MeshBuilder;
 import com.badlogic.gdx.math.Intersector;
+import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.FloatArray;
@@ -60,6 +61,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
 
     // The sheet uses all four interpolated colour channels. Its constant palette travels with the flat mode.
     private static final int STRIDE = 16;
+    private static final float SPRAY_SPACING_METRES = 1.45f;
     private static final int CUT = -1, SURFACE = 0, FALL = 1;
     private final boolean molten;
     private final GpuLavaMotion motion;
@@ -233,7 +235,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
         if (fans.isEmpty()) { return launches.isEmpty() ? null : new Spray(launches.toArray(), sprayBounds); }
         // Keep just the contact points in cached sections. Expand once into the same immutable
         // instance buffer as waterfall spray. A negative palette identifies a wall impact.
-        int count = 21;
+        int count = 4; // Two overlapping sheets and two fast drops per sample.
         var data = new FloatArray(launches.size + fans.size() * count * 13);
         data.addAll(launches);
         float reach = 6 * Math.max(BoardRelief.metres(1), GpuWaterfall.verticalMetre());
@@ -243,28 +245,46 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
             for (int i = 0; i < count; i++) {
                 data.add(p.x, p.y, p.z, -1 - fan.palette);
                 data.add(fan.nx, fan.ny, fan.seed);
-                data.add(BoardRelief.hash(i, 11), BoardRelief.hash(i, 23), BoardRelief.hash(i, 47), i < 8 ? 0 : .5f);
-                data.add(0, 0);
+                data.add(BoardRelief.hash(i, 11), BoardRelief.hash(i, 23), BoardRelief.hash(i, 47), i < 2 ? 0 : .5f);
+                // The leading sheet spans the contact, the other particles can break free.
+                data.add(i == 0 ? SPRAY_SPACING_METRES : 0, 0);
             }
         }
         return new Spray(data.items, sprayBounds);
     }
 
     private void wallSpray(BoardSurface surface, int edge) {
-        if (!surface.relief.wetCliff(edge) || surface.relief.waterfallFoot(edge)) { return; }
+        if (surface.mouth(edge) || !surface.relief.cliffBank(edge)) { return; }
         var bank = surface.waterBoundary(edge);
         var at = surface.tile.coords();
         var outward = BoardFlow.direction(at.translated(BoardGeometry.edgeDirection(edge)), at);
-        // Sample the fitted waterline, including irregular cliff contacts. Stay clear of corners
-        // where a fall or a soft bank may replace the wall.
-        float seed = BoardRelief.hash(at.getX() * 6 + edge, at.getY());
-        float along = (.22f + .56f * seed) * (bank.size() - 1);
-        int index = (int) along;
-        var a = bank.get(index);
-        var b = bank.get(index + 1);
-        if (!surface.bankAlong(edge, a, b)) { return; }
-        Vector3 point = a.cpy().lerp(b, along - index);
-        fans.add(new Fan(point, outward.x, outward.y, palette, seed));
+        // Follow the fitted contact at metre spacing independent of tessellation. Carry the
+        // remaining distance across segment boundaries so tight bends don't gather extra spray.
+        float spacing = BoardRelief.metres(SPRAY_SPACING_METRES);
+        float along = spacing * .5f;
+        for (int i = 1; i < bank.size(); i++) {
+            var a = bank.get(i - 1);
+            var b = bank.get(i);
+            float dx = b.x - a.x, dy = b.y - a.y;
+            float length = Vector2.len(dx, dy);
+            if (along >= length) {
+                along -= length;
+                continue;
+            }
+            if (!surface.bankAlong(edge, a, b)) {
+                along = spacing * .5f;
+                continue;
+            }
+            var normal = new Vector2(dy, -dx).scl(1 / length);
+            if (normal.dot(outward) < 0) { normal.scl(-1); }
+            normal.lerp(outward, .24f).nor();
+            for (; along < length; along += spacing) {
+                var point = a.cpy().lerp(b, along / length);
+                float seed = BoardRelief.hash(Float.floatToIntBits(point.x), Float.floatToIntBits(point.y));
+                fans.add(new Fan(point, normal.x, normal.y, palette, seed));
+            }
+            along -= length;
+        }
     }
 
     private void emit(BoardScene.Tile tile, BoardSurface surface, BoardTacticalGeometry.Surface picking) {
