@@ -52,6 +52,7 @@ final class VulkanEditorCheck {
     static void verify(String device, boolean offsets) throws Exception {
         verifyTops();
         verifyCityImpact();
+        verifyTunnelImpact();
         VulkanFallCheck.verify(device, offsets);
         VulkanEditorObjectCheck.verify(device, offsets);
         VulkanDecalCheck.verify(device, offsets);
@@ -282,6 +283,48 @@ final class VulkanEditorCheck {
                   + cached.picking().buildings().size() + " building parts");
         }
         compareBatch(cached, fresh);
+    }
+
+    /** A wet chunk meets a dry street through two high hexes. The far exit controls both halves of the bore. */
+    private static void verifyTunnelImpact() {
+        var board = Board.createEmptyBoard(5, 13);
+        var pond = new Coords(1, 2);
+        var near = new Coords(2, 8);
+        var far = near.translated(3, 3);
+        board.setHex(pond, new Hex(0, "water:1", ""));
+        board.setHex(near, new Hex(0, "road:1:8", ""));
+        board.setHex(near.translated(3), new Hex(5, "", ""));
+        board.setHex(near.translated(3, 2), new Hex(5, "", ""));
+        board.setHex(far, new Hex(1, "road:1:1", ""));
+        var camera = new BoardCamera();
+        camera.resize(WIDTH, HEIGHT);
+        camera.camera.zoom = BoardGeometry.width() / 54;
+        camera.center(BoardGeometry.center(near, 0));
+        var state = new GpuBoardState();
+        var cache = new VulkanScene.EditCache();
+        var original = GpuEditorTerrainPreviews.scene(board);
+        var before = new VulkanScene.Load(original, camera, BoardAtmosphere.DEFAULTS, state, false).build(cache);
+        for (int stage = 0; stage < 3; stage++) {
+            boolean open = stage != 1;
+            if (stage > 0) { board.setHex(far, new Hex(1, open ? "road:1:1" : "", "")); }
+            var scene = stage == 0 ? original : GpuEditorTerrainPreviews.scene(board);
+            if (BoardTunnel.entrances(scene, scene.tile(near)).getFirst().bore().open() != open) {
+                throw new AssertionError("Expected tunnel open = " + open);
+            }
+            var retained = new VulkanScene.Load(scene, camera, BoardAtmosphere.DEFAULTS, state, false).build(cache);
+            var supports = retained.picking().surfaces();
+            var first = before.picking().surfaces();
+            if (stage == 0 && (supports.get(near) != first.get(near) || supports.get(pond) != first.get(pond)
+                  || supports.get(far) != first.get(far))) {
+                throw new AssertionError("Rebuilt unchanged tunnel supports");
+            }
+            var fresh = new VulkanScene.Load(scene, camera, BoardAtmosphere.DEFAULTS, state, false).build();
+            if (retained.masks() == null || !retained.masks().equals(fresh.masks())
+                  || !retained.water().field().equals(fresh.water().field())) {
+                throw new AssertionError("Cached tunnel approach or nearby water differs at stage " + stage);
+            }
+            compareBatch(retained, fresh);
+        }
     }
 
     private static void compareBatch(VulkanScene.Revision cached, VulkanScene.Revision fresh) {

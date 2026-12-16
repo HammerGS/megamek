@@ -102,31 +102,40 @@ final class VulkanProps {
     }
 
     private record Pending(Coords at, BoardScene.Feature feature) { }
-    private record Modular(Coords at, BoardScene.Feature feature, Matrix4 pose, KitDoors.Layout doors) { }
+    private sealed interface Structure { Coords at(); }
+    private record Entrance(Coords at) implements Structure { }
+    private record Modular(Coords at, BoardScene.Feature feature, Matrix4 pose, KitDoors.Layout doors)
+          implements Structure { }
 
-    /** The small part of a modular building that needs its original support. Rebuild shared models once
-     * per asset and resolve decorations against the new board's final roofs, including adjacent chunks. */
+    /** Replay tunnel approaches and fitted buildings in draw order. Rebuild shared models once per asset
+     * and resolve decorations against the new board's final roofs, including adjacent chunks. */
     static final class Section {
-        private final List<Modular> structures = new ArrayList<>();
+        private final List<Structure> structures = new ArrayList<>();
         private List<Pending> objects;
 
         long bytes() {
             long size = objects == null ? 0 : 40L * objects.size();
-            for (var item : structures) {
-                var doors = item.doors();
-                size += 224L + 64L * doors.doors().size() + 32L * doors.blocks().size();
+            for (var structure : structures) {
+                if (structure instanceof Modular item) {
+                    var doors = item.doors();
+                    size += 224L + 64L * doors.doors().size() + 32L * doors.blocks().size();
+                } else { size += 32L; }
             }
             return size;
         }
     }
 
-    void append(BoardScene scene, Section section) {
-        for (var item : section.structures) {
-            world.set(item.pose());
-            var tile = scene.tile(item.at());
-            sink.feature(tile, item.feature());
-            modular(scene, tile, item.feature(), item.doors(), null);
-            sink.feature(tile, null);
+    void append(BoardScene scene, Section section, GpuAssets assets) {
+        for (var structure : section.structures) {
+            var tile = scene.tile(structure.at());
+            if (structure instanceof Modular item) {
+                world.set(item.pose());
+                sink.feature(tile, item.feature());
+                modular(scene, tile, item.feature(), item.doors(), null);
+                sink.feature(tile, null);
+            } else {
+                tunnels(scene, tile, assets, null);
+            }
         }
         if (section.objects != null) { deferred.add(section.objects); }
     }
@@ -541,6 +550,20 @@ final class VulkanProps {
         return model;
     }
 
+    /** The opposite road can change three hexes away. Refit the bore and its road shading together. */
+    private void tunnels(BoardScene scene, BoardScene.Tile tile, GpuAssets assets, Section section) {
+        var mouths = BoardTunnel.entrances(scene, tile);
+        if (mouths.isEmpty()) { return; }
+        var owner = tile.coords();
+        if (section != null) { section.structures.add(new Entrance(owner)); }
+        entrances.put(owner, mouths);
+        for (var tunnel : mouths) {
+            var key = new Portal(tunnel.asset(), GpuRoads.texture(tunnel.kind()), tunnel.bore());
+            var model = portals.computeIfAbsent(key, k -> portal(k, assets));
+            sink.add(owner, model, tunnel.transform(), false, 0);
+        }
+    }
+
     /** Retain only sections that can be fully replayed. Missing vegetation must retry placement next time. */
     boolean collect(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners, Planting planting,
           GpuAssets assets, Section section) {
@@ -553,16 +576,7 @@ final class VulkanProps {
             var tile = scene.tile(owner);
             // Match the wall cut exactly, including raised bridge decks and widened road/rail corridors.
             if (tile.roadExits() != 0 || tile.deckRoadExits() != 0) {
-                var mouths = BoardTunnel.entrances(scene, tile);
-                if (!mouths.isEmpty()) {
-                    entrances.put(owner, mouths);
-                    complete = false;
-                }
-                for (var tunnel : mouths) {
-                    var key = new Portal(tunnel.asset(), GpuRoads.texture(tunnel.kind()), tunnel.bore());
-                    var model = portals.computeIfAbsent(key, k -> portal(k, assets));
-                    sink.add(owner, model, tunnel.transform(), false, 0);
-                }
+                tunnels(scene, tile, assets, section);
             }
             if (!routes) {
                 GpuGeysers.addLava(geysers, scene, surface);

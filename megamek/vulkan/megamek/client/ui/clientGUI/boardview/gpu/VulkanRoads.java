@@ -103,12 +103,21 @@ final class VulkanRoads {
                   || was.surface() != tile.surface() || !was.appearance().equals(tile.appearance())
                   || BoardRoadGrade.ramps(before, was) != 0 || BoardRoadGrade.ramps(scene, tile) != 0) { return false; }
         }
-        return true;
+        return !tunnelChanged(before, at);
+    }
+
+    private boolean tunnelChanged(BoardScene before, Coords at) {
+        var was = before.tile(at);
+        var tile = scene.tile(at);
+        if ((was.roadExits() | tile.roadExits() | was.deckRoadExits() | tile.deckRoadExits()) == 0) { return false; }
+        return !BoardTunnel.entrances(before, was).equals(BoardTunnel.entrances(scene, tile));
     }
 
     void retain(BoardScene before, Map<Coords, Section> streets, Set<Coords> changed) {
         streets.forEach((at, road) -> {
-            if (!changed.contains(at)) { previous.put(at, road); }
+            // A bore can reach a third hex, beyond an ordinary road edit. Refit its mask and support together.
+            if (!changed.isEmpty() && tunnelChanged(before, at)) { changed.add(at); }
+            else if (!changed.contains(at)) { previous.put(at, road); }
             else if (original != scene && survives(original, at)
                   && (before.ground() == original.ground() || survives(before, at))) {
                 var kept = road.withoutLostRoads(scene);

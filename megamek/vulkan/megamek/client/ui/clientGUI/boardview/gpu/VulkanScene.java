@@ -340,7 +340,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 props.plant(plant.owner(), plant.species(), plant.pose());
             }
             builder.currentFeature = null;
-            props.append(builder.scene, structures);
+            props.append(builder.scene, structures, builder.assets);
         }
     }
 
