@@ -36,6 +36,32 @@ class VulkanLayerUpdateTest {
     }
 
     @Test
+    void aPackedInsertionMovesEveryDisplacedLayerBeforeOverwritingItsSource() {
+        var before = palette(1, 2, 3, 1, 2, 4, 5, 6);
+        for (int first = 0; first <= before.length; first++) {
+            for (int added = 1; added <= 4; added++) {
+                var after = Arrays.copyOf(before, before.length + added);
+                System.arraycopy(before, first, after, first + added, before.length - first);
+                for (int i = 0; i < added; i++) { after[first + i] = new byte[] { (byte) (10 + i) }; }
+                var update = new VulkanLayerUpdate(before, after, first);
+                assertEquals(added, update.packedLayers);
+                assertEquals(List.of(new VulkanLayerUpdate.Range(first, added)), update.uploads);
+                replay(before, after, update);
+            }
+        }
+    }
+
+    @Test
+    void aNewChannelCanCopyFromAnAlreadyShiftedLayer() {
+        var before = palette(1, 2, 3, 4, 5);
+        var after = palette(1, 4, 7, 3, 2, 3, 4, 5);
+        var update = new VulkanLayerUpdate(before, after, 1);
+        assertEquals(1, update.firstLayer);
+        assertEquals(List.of(new VulkanLayerUpdate.Range(2, 1)), update.uploads);
+        replay(before, after, update);
+    }
+
+    @Test
     void cycleUsesARetiredSlotOrAnIncomingLayerWithoutAllocatingScratchStorage() {
         var before = palette(1, 2, 3, 4);
         var smaller = palette(3, 2, 1);
@@ -80,8 +106,9 @@ class VulkanLayerUpdateTest {
             }
             assertFalse(sources.intersects(destinations));
         }
+        var packed = Arrays.copyOfRange(after, update.firstLayer, update.firstLayer + update.packedLayers);
         for (var range : update.uploads) {
-            System.arraycopy(after, range.first(), image, range.first(), range.layers());
+            System.arraycopy(packed, range.first() - update.firstLayer, image, range.first(), range.layers());
         }
         assertArrayEquals(after, Arrays.copyOf(image, after.length));
     }

@@ -274,6 +274,9 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                 var roads = masks == null ? null : masks.pixels();
                 if (pixels.resident()) {
                     assets.textures.reusePalette(gpu, roads, revision.water(), revision.cover());
+                } else if (pixels.insertion >= 0) {
+                    assets.textures.insertPalette(gpu, pixels.layout(), pixels.insertion, pixels.albedo(),
+                          pixels.finish(), roads, revision.water(), revision.cover());
                 } else {
                     assets.textures.prepare(gpu, pixels.layout(), pixels.albedo(), pixels.finish(), pixels.metal(),
                           roads, revision.water(), pixels.atlas(), revision.cover());
@@ -352,7 +355,9 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                     if (ice != null) { assets.iceTextures.commit(); }
                     if (volcanic != null) { assets.lavaTextures.commit(); }
                     assets.geometry.commit();
-                    assets.palette = new VulkanScene.Palettes(revision);
+                    // A live game owns these arrays exclusively. Map views can fork a print during a load.
+                    assets.palette = new VulkanScene.Palettes(revision,
+                          gameplay == null ? 0 : assets.textures.paletteCapacity());
                 }
                 units.outlines = outlines;
                 units.wake = wake;

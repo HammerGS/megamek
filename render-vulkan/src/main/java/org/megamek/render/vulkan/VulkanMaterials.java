@@ -201,6 +201,7 @@ public final class VulkanMaterials implements AutoCloseable {
         private VulkanMaterials borrower;
         private byte[][][] next;
         private boolean uploaded;
+        private int insertion;
 
         /** Snapshot only published images. Each session still prepares and binds its own material set. */
         public TextureCache fork() {
@@ -235,9 +236,36 @@ public final class VulkanMaterials implements AutoCloseable {
             prepare(gpu, null, null, null, null, masks, water, null, cover);
         }
 
+        /** Only unshared arrays can accept a partial update from the scene currently using them. */
+        public int paletteCapacity() {
+            var color = entries[0];
+            var finish = entries[1];
+            if (color == null || finish == null || color.image.shared() || finish.image.shared()) { return 0; }
+            return Math.min(color.image.get().layers(), finish.image.get().layers());
+        }
+
+        /** Extend a verified colour and finish pair with a single range of new, interleaved mip chains. */
+        public void insertPalette(VulkanDevice gpu, Layers layout, int first, ByteBuffer albedo, ByteBuffer finish,
+              ByteBuffer masks, Water water, Cover cover) {
+            if (device != gpu || first < 0 || layout.colors != layout.data || layout.colors > paletteCapacity()) {
+                throw new IllegalStateException("No writable material palette");
+            }
+            int previous = entries[0].plane.layers;
+            if (first > previous || layout.colors <= previous || entries[1].plane.layers != previous
+                  || layout.size != entries[0].plane.width || layout.levels != entries[0].plane.levels) {
+                throw new IllegalArgumentException("Invalid material insertion");
+            }
+            prepare(gpu, layout, albedo, finish, null, masks, water, null, cover, first);
+        }
+
         /** Fingerprint all mip levels in layer order without retaining the source buffers. */
         public void prepare(VulkanDevice gpu, Layers layout, ByteBuffer albedo, ByteBuffer finish, ByteBuffer metal,
               ByteBuffer masks, Water water, Atlas atlas, Cover cover) {
+            prepare(gpu, layout, albedo, finish, metal, masks, water, atlas, cover, -1);
+        }
+
+        private void prepare(VulkanDevice gpu, Layers layout, ByteBuffer albedo, ByteBuffer finish, ByteBuffer metal,
+              ByteBuffer masks, Water water, Atlas atlas, Cover cover, int first) {
             if (borrower != null) { throw new IllegalStateException("Material arrays still in use"); }
             if (device != gpu) { close(); }
             device = gpu;
@@ -256,7 +284,7 @@ public final class VulkanMaterials implements AutoCloseable {
                 pixels[SHAPE] = atlas.shape;
             }
             var hashes = new byte[entries.length][][];
-            if (layout == null) {
+            if (layout == null || first >= 0) {
                 for (int i : SLOTS) {
                     if (entries[i] != null && (i < MATERIAL_PLANES || i == ATLAS || i == SHAPE)) {
                         hashes[i] = entries[i].digest;
@@ -276,8 +304,17 @@ public final class VulkanMaterials implements AutoCloseable {
                     var hash = MessageDigest.getInstance("SHA-256");
                     if (i < MATERIAL_PLANES) {
                         var plane = layout.plane(i);
-                        hashes[i] = VulkanLayerUpdate.fingerprints(hash, pixels[i], plane.width, plane.levels,
-                              plane.layers, plane.stride());
+                        int count = first < 0 ? plane.layers : plane.layers - hashes[i].length;
+                        var packed = VulkanLayerUpdate.fingerprints(hash, pixels[i], plane.width, plane.levels,
+                              count, plane.stride());
+                        if (first < 0) {
+                            hashes[i] = packed;
+                        } else {
+                            var old = hashes[i];
+                            hashes[i] = Arrays.copyOf(old, plane.layers);
+                            System.arraycopy(packed, 0, hashes[i], first, count);
+                            System.arraycopy(old, first, hashes[i], first + count, old.length - first);
+                        }
                     } else {
                         hash.update(pixels[i].duplicate());
                         hashes[i] = new byte[][] { hash.digest() };
@@ -286,6 +323,7 @@ public final class VulkanMaterials implements AutoCloseable {
                     throw new IllegalStateException(missing);
                 }
             });
+            insertion = first;
             next = hashes;
         }
 
@@ -311,7 +349,7 @@ public final class VulkanMaterials implements AutoCloseable {
                       && VulkanLayerUpdate.fits(plane.layers, entry.image.get().layers())) {
                     // Unpublish before recording any writes. A failed install must destroy the partially updated
                     // array, and a concurrent offscreen print must keep its last committed pixels untouched.
-                    materials.updates[i] = new VulkanLayerUpdate(entry.digest, next[i]);
+                    materials.updates[i] = new VulkanLayerUpdate(entry.digest, next[i], i < 2 ? insertion : -1);
                     materials.images[i] = entry.image.take();
                     entries[i] = null;
                 } else {
@@ -1252,18 +1290,20 @@ public final class VulkanMaterials implements AutoCloseable {
                 var p = planes[i];
                 if (p == null || borrowed[i]) { continue; }
                 var data = pixels.apply(i);
-                int expected = p.bytes(false);
+                var update = updates[i];
+                var source = update == null ? p : p.withLayers(update.packedLayers);
+                int expected = source.bytes(false);
                 if (i == MASK && p.format == VK_FORMAT_R8_UNORM) { expected /= 2; }
                 if (data.remaining() != expected) {
                     throw new IllegalArgumentException("Invalid bytes at binding " + i);
                 }
-                if (updates[i] == null) {
-                    copyPlane(uploads, images[i].handle(), p, data, i == MASK, 0, p.layers, stack);
+                if (update == null) {
+                    copyPlane(uploads, images[i].handle(), p, data, i == MASK, 0, 0, p.layers, stack);
                 } else {
-                    for (var range : updates[i].uploads) {
+                    for (var range : update.uploads) {
                         try (var temporary = MemoryStack.stackPush()) {
                             copyPlane(uploads, images[i].handle(), p.withLayers(range.layers()), data, false,
-                                  range.first(), p.layers, temporary);
+                                  range.first(), range.first() - update.firstLayer, source.layers, temporary);
                         }
                     }
                 }
@@ -1317,7 +1357,7 @@ public final class VulkanMaterials implements AutoCloseable {
 
     /** The source buffer interleaves all layers per mip. Copy only the contiguous slice described by p. */
     private static void copyPlane(VulkanUploads uploads, long image, Plane p, ByteBuffer data, boolean mask,
-          int first, int sourceLayers, MemoryStack stack) {
+          int first, int sourceFirst, int sourceLayers, MemoryStack stack) {
         int capacity = uploads.capacity() & -4;
         if (capacity < 4) { throw new IllegalArgumentException("Staging buffer too small for an image"); }
         var regions = VkBufferImageCopy.calloc(p.levels, stack);
@@ -1334,7 +1374,7 @@ public final class VulkanMaterials implements AutoCloseable {
             int width = Math.max(1, p.width >> mip) / block;
             int height = Math.max(1, p.height >> mip) / block;
             int area = width * height;
-            int source = mipStart + first * area * stride;
+            int source = mipStart + sourceFirst * area * stride;
             int units = capacity / stride;
             regions.limit(mip + 1).position(mip);
             var region = regions.get(mip);
@@ -1368,7 +1408,7 @@ public final class VulkanMaterials implements AutoCloseable {
         int offset = 0;
         for (; mip < p.levels; mip++) {
             int bytes = p.bytes(mip);
-            int source = mipStart + first * (bytes / p.layers);
+            int source = mipStart + sourceFirst * (bytes / p.layers);
             range.mapped().put(offset, data, source, bytes);
             var region = regions.get(mip).bufferOffset(range.offset() + offset);
             region.imageExtent().set(Math.max(1, p.width >> mip), Math.max(1, p.height >> mip), 1);

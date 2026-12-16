@@ -158,18 +158,19 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     /** The three installed palettes have independent inputs and can be replaced separately. */
-    record Palettes(VulkanTextures.Palette board, VulkanSurfaceMaps.Palette ice, VulkanSurfaceMaps.Palette lava) {
-        static final Palettes EMPTY = new Palettes(null, null, null);
+    record Palettes(VulkanTextures.Palette board, VulkanSurfaceMaps.Palette ice, VulkanSurfaceMaps.Palette lava,
+          int boardCapacity) {
+        static final Palettes EMPTY = new Palettes(null, null, null, 0);
 
-        Palettes(Revision revision) {
+        Palettes(Revision revision, int capacity) {
             this(revision.textures().palette, revision.ice() == null ? null : revision.ice().maps().palette(),
-                  revision.magma() == null ? null : revision.magma().maps().palette());
+                  revision.magma() == null ? null : revision.magma().maps().palette(), capacity);
         }
 
         boolean supports(Revision revision) {
             var frozen = revision.ice() == null ? null : revision.ice().maps();
             var molten = revision.magma() == null ? null : revision.magma().maps();
-            return (!revision.textures().resident() || revision.textures().palette == board)
+            return revision.textures().supports(board)
                   && (frozen == null || !frozen.resident() || frozen.palette() == ice)
                   && (molten == null || !molten.resident() || molten.palette() == lava);
         }
@@ -825,7 +826,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
               List.copyOf(builder.buildings), floor, settings, VulkanBuildingPick.groups(builder.buildings),
               builder.editor == null ? null : builder.editor.build(), props.missing(), load.classic, load.hasLimbs);
         if (cache != null && cache.last != null) { water.layout = cache.last.water; }
-        var revision = builder.finish(hits, roads, water, magma, load, sky, currents, props, previousGeometry);
+        int writable = cache != null && load.playing && !printable ? load.palette.boardCapacity() : 0;
+        var revision = builder.finish(hits, roads, water, magma, load, sky, currents, props, previousGeometry, writable);
         load.check();
         if (cache != null) {
             // Terrain takes priority. Retain only sky coverage and models used here, within the existing budget.
@@ -2019,7 +2021,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     private Revision finish(Picking picking, VulkanRoads roads, VulkanWater water, VulkanWater magma, Load load,
           BoardSkyVisibility.Field sky, Map<Coords, BoardFlow.Current> currents, VulkanProps scenery,
-          VulkanGeometry previousGeometry) {
+          VulkanGeometry previousGeometry, int writableLayers) {
         load.check();
         // Keep coats in their own draw range, even if the first road shares the last ground hex.
         endHex();
@@ -2151,7 +2153,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             }
         }
         var textures = new VulkanTextures(materials, load.progress.task, () -> load.cancelled,
-              flags == null ? Map.of() : flags.paints, load.palette.board(),
+              flags == null ? Map.of() : flags.paints, load.palette.board(), writableLayers,
               walls.values().stream().map(Surface::material).toList());
         // Model vertices contain offsets into the data following the relief vectors. Keep those offsets stable
         // across small palette changes with at most 31 spare vectors, independent of board size.

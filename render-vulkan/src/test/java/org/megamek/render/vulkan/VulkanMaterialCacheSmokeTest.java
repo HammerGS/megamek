@@ -25,11 +25,24 @@ class VulkanMaterialCacheSmokeTest {
                 var rubble = board.maps(1, 2, 3, 4, 9, 5, 6, 7, 8);
                 assertEquals(16 * LAYER_BYTES, board.install(cache, clear, true));
                 long original = gpu.memoryUsage().imageBytes();
+                var added = board.maps(9);
+                assertEquals(9, cache.paletteCapacity());
+                assertEquals(2 * LAYER_BYTES, board.insert(cache, added));
+                assertEquals(original, gpu.memoryUsage().imageBytes());
+                assertEquals(0, board.install(cache, rubble, true));
+                assertEquals(0, board.install(cache, clear, true));
+                // Reuse the old last layer after it moves, keeping the colour independent of the finish.
+                var alias = board.maps(8);
+                alias.color().put(0, (byte) 71);
+                assertEquals(LAYER_BYTES, board.insert(cache, alias));
+                assertEquals(0, board.install(cache, clear, true));
                 assertEquals(2 * LAYER_BYTES, board.install(cache, rubble, true));
                 assertEquals(original, gpu.memoryUsage().imageBytes());
                 assertEquals(0, board.install(cache, clear, true));
                 try (var print = cache.fork()) {
                     assertTrue(print.sharedBytes() > 0);
+                    assertEquals(0, cache.paletteCapacity());
+                    assertThrows(IllegalStateException.class, () -> board.insert(cache, added));
                     assertEquals(18 * LAYER_BYTES, board.install(cache, rubble, true));
                     assertEquals(0, print.sharedBytes());
                     assertEquals(0, board.install(print, clear, true));
@@ -64,6 +77,17 @@ class VulkanMaterialCacheSmokeTest {
         int install(VulkanMaterials.TextureCache cache, VulkanMaterials.Atlas maps, boolean publish) {
             var layout = VulkanMaterials.Layers.paired(maps.width(), maps.levels(), maps.layers(), 0);
             cache.prepare(gpu, layout, maps.color(), maps.shape(), null, null, null, null, null);
+            return upload(cache, maps, layout, publish);
+        }
+
+        int insert(VulkanMaterials.TextureCache cache, VulkanMaterials.Atlas added) {
+            var layout = VulkanMaterials.Layers.paired(added.width(), added.levels(), 9, 0);
+            cache.insertPalette(gpu, layout, 4, added.color(), added.shape(), null, null, null);
+            return upload(cache, added, layout, true);
+        }
+
+        int upload(VulkanMaterials.TextureCache cache, VulkanMaterials.Atlas maps,
+              VulkanMaterials.Layers layout, boolean publish) {
             try (var materials = new VulkanMaterials(gpu, layout, shadow, sky, 1, cache, null, null,
                   VulkanMaterials.Terrain.NONE);
                   var uploads = new VulkanUploads(gpu, commands, Math.max(4, materials.uploadBytes()))) {

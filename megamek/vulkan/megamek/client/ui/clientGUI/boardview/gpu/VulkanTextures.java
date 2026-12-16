@@ -46,8 +46,22 @@ final class VulkanTextures {
     /** Only the install owner publishes this description. It holds no model, full mip chain or device handle. */
     record Palette(String[] keys, BitSet channels, float[] coordinates, int metals,
           List<GpuTextureCompression.Source> sources, Map<Integer, ByteBuffer> beds) {
-        private boolean current(String[] incoming, BitSet required, int workers, BooleanSupplier cancelled) {
-            if (!channels.equals(required) || !Arrays.equals(keys, incoming)) { return false; }
+        /** The old materials and impostors retain their order. Only the new square layers need CPU pixels. */
+        private int insertion(String[] incoming, BitSet required, int layers) {
+            int added = layers - coordinates.length;
+            if (added <= 0 || incoming.length != keys.length + added) { return -1; }
+            int at = Arrays.mismatch(keys, incoming);
+            if (at > coordinates.length
+                  || !Arrays.equals(keys, at, keys.length, incoming, at + added, incoming.length)) {
+                return -1;
+            }
+            for (int i = 0; i < coordinates.length; i++) {
+                if (required.get(i < at ? i : i + added) != channels.get(i)) { return -1; }
+            }
+            return at;
+        }
+
+        private boolean unchanged(int workers, BooleanSupplier cancelled) {
             // Verify the original bytes, including files with unchanged timestamps. No KTX reads on a hit.
             return IntStream.range(0, workers).parallel().allMatch(worker -> {
                 for (int i = worker; i < sources.size(); i += workers) {
@@ -59,6 +73,8 @@ final class VulkanTextures {
     }
 
     final Palette palette;
+    private final Palette inherited;
+    final int insertion;
     private final AtomicInteger hits = new AtomicInteger();
     private final Map<Maps, Integer> slots = new HashMap<>();
     private final Planes standard, trees;
@@ -81,6 +97,7 @@ final class VulkanTextures {
     int layers() { return standard.layers; }
     VulkanMaterials.Layers layout() { return VulkanMaterials.Layers.paired(size(), levels(), layers(), metalLayers); }
     int layer(VulkanModel.Material material) { return Objects.requireNonNull(slots.get(new Maps(material)), material.id()); }
+    boolean supports(Palette installed) { return inherited == null || installed == inherited; }
     boolean resident() { return standard.color == null; }
     ByteBuffer albedo() { return resident() ? null : standard.color.duplicate(); }
     ByteBuffer finish() { return resident() ? null : standard.finish.duplicate(); }
@@ -156,7 +173,8 @@ final class VulkanTextures {
 
     VulkanMaterials.Atlas atlas() {
         return trees == null ? null : new VulkanMaterials.Atlas(trees.width, trees.height, trees.levels,
-              trees.layers, resident() ? null : trees.color.duplicate(), resident() ? null : trees.finish.duplicate());
+              trees.layers, trees.color == null ? null : trees.color.duplicate(),
+              trees.finish == null ? null : trees.finish.duplicate());
     }
 
     /** Keep the board's height, finish and metal channels. Each fixed material indexes two vec4s in unit.frag. */
@@ -185,6 +203,7 @@ final class VulkanTextures {
 
     private static final class Planes {
         final int width, height, levels, layers;
+        private int start, packed;
         ByteBuffer color, finish;
 
         Planes(int width, int height, int layers) {
@@ -194,15 +213,17 @@ final class VulkanTextures {
             levels = GpuTextureCompression.levelCount(width, height);
         }
 
-        void allocate() {
-            color = ByteBuffer.allocateDirect(offset(width, height, levels, layers, 4));
+        void allocate(int first, int count) {
+            start = first;
+            packed = count;
+            color = ByteBuffer.allocateDirect(offset(width, height, levels, packed, 4));
             finish = ByteBuffer.allocateDirect(color.capacity());
         }
 
         ByteBuffer layer(ByteBuffer plane, int level, int slot) {
             int channels = 4;
             int bytes = Math.max(1, width >> level) * Math.max(1, height >> level) * channels;
-            return plane.slice(offset(width, height, level, layers, channels) + slot * bytes, bytes);
+            return plane.slice(offset(width, height, level, packed, channels) + (slot - start) * bytes, bytes);
         }
 
         void write(ByteBuffer plane, int slot, byte[][] chain) {
@@ -243,11 +264,12 @@ final class VulkanTextures {
     }
 
     VulkanTextures(Collection<VulkanModel.Material> materials, TerrainLoadProgress progress, BooleanSupplier cancelled) {
-        this(materials, progress, cancelled, Map.of(), null, List.of());
+        this(materials, progress, cancelled, Map.of(), null, 0, List.of());
     }
 
     VulkanTextures(Collection<VulkanModel.Material> materials, TerrainLoadProgress progress, BooleanSupplier cancelled,
-          Map<VulkanFlags.Artwork, VulkanModel.Material> paints, Palette previous, List<VulkanModel.Material> walls) {
+          Map<VulkanFlags.Artwork, VulkanModel.Material> paints, Palette previous, int capacity,
+          List<VulkanModel.Material> walls) {
         var artwork = new HashMap<VulkanModel.Material, VulkanFlags.Artwork>();
         paints.forEach((key, value) -> artwork.put(value, key));
         var unique = new ArrayList<VulkanModel.Material>();
@@ -270,10 +292,11 @@ final class VulkanTextures {
         }
         if (slots.isEmpty()) {
             // A sky or space board can have no textured surfaces. Keep the shared sampler bindings valid.
-            palette = null;
+            palette = inherited = null;
+            insertion = -1;
             beds = Map.of();
             standard = new Planes(1, 1, 1);
-            standard.allocate();
+            standard.allocate(0, 1);
             trees = null;
             coordinates = new float[0];
             relief = new float[0];
@@ -289,13 +312,16 @@ final class VulkanTextures {
         int workers = Math.min(unique.size(), Math.min(4, TerrainSettings.DEFAULT_WORKERS));
         progress.begin("textures", unique.size());
         var keys = new String[unique.size()];
-        if (previous != null && previous.keys.length == keys.length
+        int first = -1;
+        if (previous != null && (previous.keys.length == keys.length || capacity >= layers())
               && walls.stream().allMatch(wall -> previous.beds.containsKey(layer(wall)))) {
             for (int i = 0; i < keys.length; i++) {
                 keys[i] = cacheKey(unique.get(i), i < layers() ? standard : trees);
             }
-            if (!cancelled.getAsBoolean() && previous.current(keys, channels, workers, cancelled)) {
-                palette = previous;
+            if (!cancelled.getAsBoolean() && previous.channels.equals(channels) && Arrays.equals(previous.keys, keys)
+                  && previous.unchanged(workers, cancelled)) {
+                inherited = palette = previous;
+                insertion = -1;
                 beds = previous.beds;
                 coordinates = previous.coordinates;
                 metalLayers = previous.metals;
@@ -303,48 +329,80 @@ final class VulkanTextures {
                 hits.set(keys.length);
                 return;
             }
+            // The editor needs wall pixels and can share its images with a concurrent print.
+            if (capacity >= layers() && walls.isEmpty() && !Arrays.asList(keys).contains(null)) {
+                first = previous.insertion(keys, channels, layers());
+                if (first >= 0 && !previous.unchanged(workers, cancelled)) { first = -1; }
+            }
         }
         if (cancelled.getAsBoolean()) { throw new CancellationException(); }
-        standard.allocate();
-        if (trees != null) { trees.allocate(); }
         coordinates = new float[layers()];
         byte[][] metals = new byte[layers()][];
         var sources = ConcurrentHashMap.<GpuTextureCompression.Source>newKeySet();
-        var next = new AtomicInteger();
-        IntStream.range(0, workers).parallel().forEach(worker -> {
-            // Two packed RGBA chains, an optional R8 chain, and space for the KTX header and source fingerprints.
-            var input = new GpuTextureCompression.ReadBuffer(offset(LEVELS, 1, 9) + 64 * 1024);
-            ByteBuffer scratch = null;
-            // Stop between layers. Allow every writer to return before the coordinator drops the planes.
-            for (int i; !cancelled.getAsBoolean() && (i = next.getAndIncrement()) < unique.size(); progress.advance()) {
-                var m = unique.get(i);
-                var target = i < layers() ? standard : trees;
-                int slot = i < layers() ? i : i - layers();
-                boolean channel = target == standard && channels.get(slot);
-                if (keys[i] == null) { keys[i] = cacheKey(m, target); }
-                var key = keys[i];
-                var kept = key == null ? null : GpuTextureCompression.readArray(key, GpuTextureCompression.RGBA8,
-                      target.width, target.height, target.levels, 2, input);
-                if (kept != null && (target == trees || validChannel(input.channel()))) {
-                    hits.incrementAndGet();
-                    for (int level = 0; level < target.levels; level++) {
-                        target.layer(target.color, level, slot).put(kept[0].data()[level]);
-                        target.layer(target.finish, level, slot).put(kept[1].data()[level]);
+        int added = first < 0 ? 0 : layers() - previous.coordinates.length;
+        while (true) {
+            int start = Math.max(0, first);
+            int end = first < 0 ? unique.size() : first + added;
+            if (first >= 0) { progress.begin("textures", added); }
+            standard.allocate(start, first < 0 ? layers() : added);
+            if (first < 0 && trees != null) { trees.allocate(0, trees.layers); }
+            var next = new AtomicInteger(start);
+            IntStream.range(0, Math.min(workers, end - start)).parallel().forEach(worker -> {
+                // Two packed RGBA chains, an optional R8 chain, and space for the KTX header and source fingerprints.
+                var input = new GpuTextureCompression.ReadBuffer(offset(LEVELS, 1, 9) + 64 * 1024);
+                ByteBuffer scratch = null;
+                // Stop between layers. Allow every writer to return before the coordinator drops the planes.
+                for (int i; !cancelled.getAsBoolean() && (i = next.getAndIncrement()) < end; progress.advance()) {
+                    var m = unique.get(i);
+                    var target = i < layers() ? standard : trees;
+                    int slot = i < layers() ? i : i - layers();
+                    boolean channel = target == standard && channels.get(slot);
+                    if (keys[i] == null) { keys[i] = cacheKey(m, target); }
+                    var key = keys[i];
+                    var kept = key == null ? null : GpuTextureCompression.readArray(key, GpuTextureCompression.RGBA8,
+                          target.width, target.height, target.levels, 2, input);
+                    if (kept != null && (target == trees || validChannel(input.channel()))) {
+                        hits.incrementAndGet();
+                        for (int level = 0; level < target.levels; level++) {
+                            target.layer(target.color, level, slot).put(kept[0].data()[level]);
+                            target.layer(target.finish, level, slot).put(kept[1].data()[level]);
+                        }
+                        if (channel) {
+                            metals[slot] = new byte[input.channel().remaining()];
+                            input.channel().get(metals[slot]);
+                        }
+                    } else {
+                        if (scratch == null && target == standard) {
+                            scratch = ByteBuffer.allocateDirect(SIZE * SIZE * 4);
+                        }
+                        input.sources.clear();
+                        var data = prepare(key, target, slot, m, scratch, artwork.get(m), input.sources);
+                        if (channel) { metals[slot] = data; }
                     }
-                    if (channel) {
-                        metals[slot] = new byte[input.channel().remaining()];
-                        input.channel().get(metals[slot]);
-                    }
-                } else {
-                    if (scratch == null && target == standard) { scratch = ByteBuffer.allocateDirect(SIZE * SIZE * 4); }
-                    input.sources.clear();
-                    var data = prepare(key, target, slot, m, scratch, artwork.get(m), input.sources);
-                    if (channel) { metals[slot] = data; }
+                    sources.addAll(input.sources);
                 }
-                sources.addAll(input.sources);
+            });
+            if (cancelled.getAsBoolean()) { throw new CancellationException(); }
+            if (first < 0) { break; }
+            if (Arrays.stream(metals).noneMatch(data -> data != null && data.length > 1)) {
+                hits.addAndGet(previous.keys.length);
+                sources.addAll(previous.sources);
+                for (int i = 0; i < previous.coordinates.length; i++) {
+                    if (!previous.channels.get(i)) { continue; }
+                    int shift = i < first ? 0 : added;
+                    int selector = (int) ((previous.coordinates[i] - i) * CHANNEL_SCALE);
+                    coordinates[i + shift] = coordinate(i + shift, selector);
+                }
+                break;
             }
-        });
-        if (cancelled.getAsBoolean()) { throw new CancellationException(); }
+            // A new nonuniform metal or transmission map also changes the packed R8 array.
+            first = -1;
+            hits.set(0);
+            sources.clear();
+            progress.begin("textures", unique.size());
+        }
+        insertion = first;
+        inherited = first < 0 ? null : previous;
         int count = 0;
         for (int slot = 0; slot < layers(); slot++) {
             if (metals[slot] == null) { continue; }
@@ -355,7 +413,7 @@ final class VulkanTextures {
                 coordinates[slot] = coordinate(slot, 2 + count++);
             }
         }
-        metalLayers = count;
+        metalLayers = first < 0 ? count : previous.metals;
         beds = sectionBeds(walls);
         palette = Arrays.asList(keys).contains(null) ? null
               : new Palette(keys, channels, coordinates, metalLayers, List.copyOf(sources), beds);

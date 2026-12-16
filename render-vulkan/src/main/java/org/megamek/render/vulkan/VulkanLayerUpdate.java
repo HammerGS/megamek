@@ -22,6 +22,7 @@ final class VulkanLayerUpdate {
 
     record Range(int first, int layers) { }
 
+    final int firstLayer, packedLayers;
     final List<Range> uploads = new ArrayList<>();
     final List<List<Move>> passes = new ArrayList<>();
 
@@ -51,16 +52,30 @@ final class VulkanLayerUpdate {
         return result;
     }
 
-    VulkanLayerUpdate(byte[][] before, byte[][] after) {
+    VulkanLayerUpdate(byte[][] before, byte[][] after) { this(before, after, -1); }
+
+    VulkanLayerUpdate(byte[][] before, byte[][] after, int insertion) {
+        // On a compact insertion only those new layers exist on the host. Shift the unchanged suffix
+        // in disjoint groups from the end, then let the usual planner reuse any identical channels.
+        int shift = insertion < 0 ? 0 : after.length - before.length;
+        firstLayer = Math.max(0, insertion);
+        packedLayers = insertion < 0 ? after.length : shift;
+        for (int end = before.length; shift > 0 && end > firstLayer; end -= shift) {
+            var pass = new ArrayList<Move>();
+            for (int i = Math.max(firstLayer, end - shift); i < end; i++) { pass.add(new Move(i, i + shift)); }
+            passes.add(pass);
+        }
         var upload = new BitSet();
         int scratch = after.length < before.length ? after.length : -1;
         var resident = new HashMap<ByteBuffer, Integer>();
-        for (int i = 0; i < before.length; i++) { resident.put(ByteBuffer.wrap(before[i]), i); }
+        for (int i = 0; i < before.length; i++) {
+            resident.put(ByteBuffer.wrap(before[i]), i < firstLayer ? i : i + shift);
+        }
         int[] readers = new int[Math.max(before.length, after.length)];
         int[] source = new int[after.length];
         Arrays.fill(source, -1);
-        for (int i = 0; i < after.length; i++) {
-            if (i < before.length && Arrays.equals(before[i], after[i])) { continue; }
+        for (int i = firstLayer; i < firstLayer + packedLayers; i++) {
+            if (shift == 0 && i < before.length && Arrays.equals(before[i], after[i])) { continue; }
             upload.set(i);
             int from = resident.getOrDefault(ByteBuffer.wrap(after[i]), -1);
             if (from >= 0) {
