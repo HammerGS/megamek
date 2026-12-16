@@ -20,6 +20,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import javax.imageio.ImageIO;
 
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
@@ -40,6 +41,8 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class BoardFoliageTest {
+    private static final float PINE_STEM = .55f; // build_trees.py, conifer U along the crease
+
     /** Loading a glowing fungal material decodes its emission map with libGDX. */
     @BeforeAll
     static void natives() { GdxNativesLoader.load(); }
@@ -56,27 +59,22 @@ class BoardFoliageTest {
         float[] v = mesh.vertices;
         List<Integer> bark = new ArrayList<>();
         var roots = new HashSet<Vector3>();
+        var forks = new HashMap<Vector3, List<Vector3>>();
         for (var part : mesh.parts) {
             if (materials.get(part.id).startsWith("bark")) {
                 for (short index : part.indices) { bark.add(Short.toUnsignedInt(index) * RigidGlb.STRIDE); }
             } else if (materials.get(part.id).endsWith("-cutout")) {
-                for (int i = 0; i < part.indices.length; i += 3) {
-                    for (int edge = 0; edge < 3; edge++) {
-                        int a = corner(part.indices, i + edge), b = corner(part.indices, i + (edge + 1) % 3);
-                        // The branch texture's stem starts midway along its bottom edge, which a folded card splits.
-                        float t = (.5f - v[a + 10]) / (v[b + 10] - v[a + 10]);
-                        if (v[a + 11] > .97f && v[b + 11] > .97f && Math.abs(v[a + 10] - v[b + 10]) > .3f && t >= 0 && t <= 1) {
-                            roots.add(new Vector3(v[a] + t * (v[b] - v[a]), v[a + 1] + t * (v[b + 1] - v[a + 1]),
-                                  v[a + 2] + t * (v[b + 2] - v[a + 2])));
-                        }
-                    }
-                }
+                collectStems(v, part.indices, roots, forks);
             }
         }
+        assertFalse(forks.isEmpty(), "Expected forked boughs on " + name);
+        forks.forEach((joint, ends) -> {
+            var shoots = roots.stream().filter(p -> ends.stream().anyMatch(b -> onStem(p, joint, b))).toList();
+            assertEquals(1, shoots.size(), name + " needs one attached shoot at " + joint);
+            roots.remove(shoots.getFirst());
+        });
         int checked = 0;
         for (Vector3 branch : roots) {
-            // The thin upper crown exposed the mismatch: a straight crown beside a leaning stem.
-            if (branch.z < 20 || branch.z > 26) { continue; }
             var section = new BoundingBox().inf();
             for (int i = 0; i < bark.size(); i += 3) {
                 for (int edge = 0; edge < 3; edge++) {
@@ -92,7 +90,7 @@ class BoardFoliageTest {
             assertTrue(section.isValid(), name + " must have a trunk at the branch root");
             assertTrue(section.getCenter(new Vector3()).dst(branch) < 1.25f,
                   name + " branch must follow the trunk at " + branch);
-            checked++;
+            if (branch.z >= 20 && branch.z <= 26) { checked++; }
         }
         assertTrue(checked > 8, "Check several branches around the upper trunk: " + name);
     }
@@ -351,6 +349,45 @@ class BoardFoliageTest {
             }
         }
         return total;
+    }
+
+    private static void collectStems(float[] v, short[] indices, Set<Vector3> roots,
+          Map<Vector3, List<Vector3>> forks) {
+        for (int i = 0; i < indices.length; i += 3) {
+            // The shoot grows on the first two triangles of a long bough. Follow its textured
+            // stem through the shared diagonal, on the rendered surface even where it twists.
+            Vector3 diagonal = null, end = null;
+            for (int edge = 0; edge < 3; edge++) {
+                int a = corner(indices, i + edge), b = corner(indices, i + (edge + 1) % 3);
+                if (v[a + 10] > v[b + 10]) {
+                    int swap = a;
+                    a = b;
+                    b = swap;
+                }
+                float span = v[b + 10] - v[a + 10];
+                if (span < .3f || v[a + 10] > PINE_STEM || v[b + 10] < PINE_STEM) { continue; }
+                float t = (PINE_STEM - v[a + 10]) / span;
+                var point = new Vector3(v[a], v[a + 1], v[a + 2]).lerp(new Vector3(v[b], v[b + 1], v[b + 2]), t);
+                float low = Math.min(v[a + 11], v[b + 11]);
+                if (low > .97f) { roots.add(point); }
+                // A full-width lower half card belongs to a fork. Folded and unsplit sprays have no joint.
+                if (span < .9f || low < .49f) { continue; }
+                if (Math.abs(v[b + 11] - v[a + 11]) > .4f) {
+                    diagonal = point;
+                } else {
+                    end = point;
+                }
+            }
+            if (diagonal != null && end != null) {
+                forks.computeIfAbsent(diagonal, ignored -> new ArrayList<>()).add(end);
+            }
+        }
+    }
+
+    private static boolean onStem(Vector3 root, Vector3 joint, Vector3 end) {
+        var along = new Vector3(end).sub(joint);
+        float t = new Vector3(root).sub(joint).dot(along) / along.len2();
+        return t >= -.0001f && t < .99f && new Vector3(joint).mulAdd(along, t).epsilonEquals(root, .0001f);
     }
 
     private static int corner(short[] indices, int index) {

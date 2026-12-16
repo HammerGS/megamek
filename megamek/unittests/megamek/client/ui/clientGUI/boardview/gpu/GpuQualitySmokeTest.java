@@ -3,8 +3,11 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Locale;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.SwingUtilities;
 
@@ -15,6 +18,7 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.scenes.scene2d.ui.CheckBox;
 import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
 import com.badlogic.gdx.scenes.scene2d.ui.Slider;
+import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Tag;
@@ -27,6 +31,92 @@ import org.junit.jupiter.api.Test;
  */
 @Tag("on-demand")
 class GpuQualitySmokeTest {
+    @Test
+    void displayCheckboxesEnableDetailAndRestoreCustomOnBothRenderers() throws Exception {
+        GUIPreferences preferences = GUIPreferences.getInstance();
+        String quality = preferences.getBoardQuality(), custom = preferences.getBoardQualitySwitches();
+        float resolution = preferences.getBoardRenderResolution(), scale = BoardCamera.renderScale;
+        boolean grass = preferences.getBoardGrass();
+        try {
+            preferences.setBoardGrass(true);
+            GpuHudTestStage.run(hud -> {
+                checkDisplay(new GpuBoardTuning(hud.theme.skin, null, new BoardCamera(), true), false);
+                var vulkan = new GpuBoardTuning(hud.theme.skin, null, new BoardCamera(), true, "1.1", "GPU", null);
+                checkDisplay(vulkan, true);
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(() -> {
+                preferences.setBoardQuality(quality);
+                preferences.setBoardQualitySwitches(custom);
+                preferences.setBoardRenderResolution(resolution);
+                preferences.setBoardGrass(grass);
+            });
+            BoardCamera.renderScale = scale;
+        }
+    }
+
+    private static void checkDisplay(GpuBoardTuning tuning, boolean vulkan) {
+        Table rows = tuning.displayRows();
+        assertNull(rows.findActor("tuning-detailed-finishes"));
+        assertNull(rows.findActor("tuning-ground-tone-patches"));
+        assertNull(rows.findActor("tuning-ground-two-scale-patches"));
+        SelectBox<BoardSwitches.Preset> quality = rows.findActor("tuning-quality");
+        BoardSwitches high = BoardSwitches.of(BoardSwitches.Preset.HIGH);
+        for (BoardSwitch s : BoardSwitch.values()) {
+            if (!s.toggle() || s == BoardSwitch.RELIEF_PREPASS) { continue; }
+            CheckBox box = rows.findActor("tuning-" + s.name().toLowerCase(Locale.ROOT).replace('_', '-'));
+            if (!s.available(vulkan)) {
+                assertNull(box, s.name());
+                continue;
+            }
+            assertNotNull(box, s.name());
+            quality.setSelected(BoardSwitches.Preset.HIGH);
+            if (s == BoardSwitch.TESSELLATION) { continue; } // Opt-in on every preset.
+            assertTrue(box.isChecked(), s.name());
+            assertFalse(box.isDisabled(), s.name());
+            box.setChecked(false);
+            BoardSwitches changed = high.with(s, false);
+            assertEquals(changed, tuning.displaySettings().switches(), s.name());
+            assertEquals(BoardSwitches.Preset.CUSTOM, quality.getSelected());
+            quality.setSelected(BoardSwitches.Preset.LOW);
+            quality.setSelected(BoardSwitches.Preset.CUSTOM);
+            assertFalse(box.isChecked(), s.name());
+            assertEquals(changed, tuning.switches(), s.name());
+            box.setChecked(true);
+            assertEquals(BoardSwitches.Preset.HIGH, quality.getSelected(), s.name());
+        }
+
+        CheckBox shake = rows.findActor("tuning-impact-shake");
+        assertNotNull(shake);
+        boolean original = shake.isChecked();
+        try {
+            shake.setChecked(!original);
+            assertEquals(!original, tuning.impactShake());
+        } finally {
+            shake.setChecked(original);
+        }
+        assertEquals(original, tuning.impactShake());
+
+        SelectBox<String> depth = rows.findActor("tuning-relief-prepass");
+        if (vulkan) {
+            assertNull(depth);
+            CheckBox second = rows.findActor("tuning-ground-second-layer");
+            CheckBox wear = rows.findActor("tuning-ground-wear-through");
+            second.setChecked(false);
+            assertTrue(wear.isDisabled());
+            second.setChecked(true);
+            assertFalse(wear.isDisabled());
+        } else {
+            assertTrue(depth.isDisabled());
+            quality.setSelected(BoardSwitches.Preset.MEDIUM);
+            assertFalse(depth.isDisabled());
+            assertEquals(1, depth.getSelectedIndex());
+            depth.setSelectedIndex(0);
+            assertFalse(tuning.switches().on(BoardSwitch.RELIEF_PREPASS));
+            assertEquals(BoardSwitches.Preset.CUSTOM, quality.getSelected());
+        }
+    }
+
     @Test
     void presetsSetTheSwitchesAndASwitchMakesItCustom() throws Exception {
         AtomicReference<Throwable> failure = new AtomicReference<>();
@@ -75,18 +165,19 @@ class GpuQualitySmokeTest {
                             assertFalse(GpuBoardTestUi.loading(view), "Low shares Medium's programs");
                         }
                         assertEquals(BoardSwitches.of(BoardSwitches.Preset.LOW), tuning.switches());
+                        assertFalse(occlusion.isChecked(), "Low leaves ambient occlusion off");
                         assertEquals(links, GpuGlsl.compilesAfterLoading() + GpuGlsl.deferredAfterLoading());
                         assertTrue(grass.isChecked() && grass.isDisabled(), "Low draws no meadow, keeping the choice");
 
                         quality.setSelected(BoardSwitches.Preset.HIGH);
                         assertFalse(grass.isDisabled());
-                        assertFalse(occlusion.isChecked(), "High's set has no ambient occlusion");
-                        occlusion.setChecked(true);
+                        assertTrue(occlusion.isChecked(), "High enables ambient occlusion");
+                        occlusion.setChecked(false);
                         resolution.setValue(70);
                         view.render();
                         assertEquals(BoardSwitches.Preset.CUSTOM, quality.getSelected(), "A changed switch is Custom");
                         assertEquals(BoardSwitches.of(BoardSwitches.Preset.HIGH)
-                              .with(BoardSwitch.AMBIENT_OCCLUSION, true), tuning.displaySettings().switches());
+                              .with(BoardSwitch.AMBIENT_OCCLUSION, false), tuning.displaySettings().switches());
 
                         quality.setSelected(BoardSwitches.Preset.MEDIUM);
                         for (int frame = 0; frame < 30; frame++) {
@@ -105,9 +196,9 @@ class GpuQualitySmokeTest {
                             view.render();
                             assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
                         }
-                        assertTrue(occlusion.isChecked(), "Custom brings the last Custom set back");
+                        assertFalse(occlusion.isChecked(), "Custom brings the last Custom set back");
                         assertEquals(BoardSwitches.of(BoardSwitches.Preset.HIGH)
-                              .with(BoardSwitch.AMBIENT_OCCLUSION, true), tuning.switches());
+                              .with(BoardSwitch.AMBIENT_OCCLUSION, false), tuning.switches());
                         assertEquals(70, resolution.getValue());
                     } catch (Throwable error) {
                         failure.set(error);

@@ -6,7 +6,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector3;
+import megamek.client.ui.clientGUI.boardview.BoardTactical;
+import megamek.client.ui.gdx.UiTheme;
 import megamek.common.board.Coords;
 
 /** Presentation geometry only: attack legality and the range edges arrive from the Swing board. */
@@ -17,6 +20,10 @@ final class BoardFiringGeometry {
     static final float RANGE_CLEARANCE = 0.6f;
     /** tan(30 degrees), for joins between inset edges of the hex contour. */
     private static final float MITER = 0.5774f;
+    /** Beam width as a fraction of its offset from the hex edge. */
+    private static final float FRAME_RATIO = 0.6f;
+    /** Scale both the firing line and its arrowhead together. */
+    private static final float TARGET_ARROW_SIZE = 1f;
 
     private BoardFiringGeometry() { }
 
@@ -75,6 +82,87 @@ final class BoardFiringGeometry {
         Vector3 end = new Vector3(inward).scl(offset).mulAdd(along, convexEnd ? -miter : miter);
         return new RangeEdge(wall.bottomA().add(start), wall.bottomB().add(end),
               wall.topA().add(start), wall.topB().add(end));
+    }
+
+    /** The selected actor's order traces already come from the board labels. Color other lines by attacker. */
+    static List<BoardScene.FiringLine> lines(List<BoardScene.FiringLine> lines,
+          GpuBattleStatus.Snapshot status, GpuFireOrders.Snapshot fire) {
+        if (lines.isEmpty()) { return List.of(); }
+        List<BoardScene.FiringLine> shown = new ArrayList<>(lines.size());
+        for (BoardScene.FiringLine line : lines) {
+            if (line.attackerId() == fire.actorId()
+                  && fire.targets().stream().anyMatch(target -> target.key().equals(line.targetKey()))) {
+                continue;
+            }
+            GpuBattleStatus.UnitStatus attacker = GpuHudState.unit(status, line.attackerId());
+            int rgb = attacker == null ? line.rgb()
+                  : Color.rgb888(attacker.side() == GpuBattleStatus.Side.ENEMY ? UiTheme.CORAL : UiTheme.MINT);
+            shown.add(rgb == line.rgb() ? line : new BoardScene.FiringLine(line.source(), line.target(), rgb,
+                  line.indirect(), line.attackerId(), line.targetKey()));
+        }
+        return shown;
+    }
+
+    static void arrow(BoardScene scene, BoardScene.FiringLine line, GpuBoardMarks.Triangle sink) {
+        Color color = new Color((line.rgb() << 8) | 255);
+        List<Vector3> path = trajectory(scene, line);
+        float radius = .725f * BoardGeometry.hexScale() * TARGET_ARROW_SIZE;
+        for (int i = 1; i < path.size(); i++) {
+            tube(sink, path.get(i - 1), path.get(i), radius, color, 1);
+        }
+        Vector3 end = path.getLast();
+        Vector3 direction = new Vector3(end).sub(path.get(path.size() - 2)).nor();
+        float length = Math.min(12 * BoardGeometry.hexScale(), path.getFirst().dst(end) * .2f) * TARGET_ARROW_SIZE;
+        Vector3 base = new Vector3(end).mulAdd(direction, -length);
+        Vector3[] ring = ring(base, end, length * .2f);
+        for (int i = 0; i < ring.length; i++) {
+            sink.triangle(new Vector3(base).add(ring[i]), new Vector3(base).add(ring[(i + 1) % ring.length]),
+                  end, color, 1);
+        }
+    }
+
+    static Vector3 thickness(RangeEdge edge) {
+        Vector3 along = new Vector3(edge.bottomB().x - edge.bottomA().x,
+              edge.bottomB().y - edge.bottomA().y, 0).nor();
+        return new Vector3(Vector3.Z).crs(along)
+              .scl(BoardGeometry.MARKER_INSET * BoardGeometry.width() / 2 * FRAME_RATIO);
+    }
+
+    /** The frame uses a translucent skirt, a brighter cap and a nearly opaque top rail. */
+    static void range(RangeEdge edge, Color color, GpuBoardMarks.Triangle sink) {
+        Vector3 a = edge.bottomA(), b = edge.bottomB(), c = edge.topB(), d = edge.topA();
+        Vector3 shift = thickness(edge);
+        Vector3 innerA = new Vector3(a).add(shift), innerB = new Vector3(b).add(shift);
+        Vector3 innerC = new Vector3(c).add(shift), innerD = new Vector3(d).add(shift);
+        float opacity = 0.18f;
+        if (!BoardTactical.SCROLLING_RANGE_LABELS) {
+            sink.quad(a, b, c, d, color, opacity);
+            sink.quad(innerB, innerA, innerD, innerC, color, opacity);
+        }
+        sink.quad(a, innerA, innerB, b, color, opacity);
+        sink.quad(a, d, innerD, innerA, color, opacity);
+        sink.quad(b, innerB, innerC, c, color, opacity);
+        sink.quad(d, c, innerC, innerD, color, opacity * 1.5f);
+        tube(sink, d, c, .65f * BoardGeometry.hexScale(), color, .85f);
+    }
+
+    private static Vector3[] ring(Vector3 start, Vector3 end, float radius) {
+        Vector3 direction = new Vector3(end).sub(start).nor();
+        Vector3 side = new Vector3(direction).crs(Math.abs(direction.z) > .95f ? Vector3.Y : Vector3.Z)
+              .nor().scl(radius);
+        Vector3 up = new Vector3(direction).crs(side).nor().scl(radius);
+        return new Vector3[] { side, up, new Vector3(side).scl(-1), new Vector3(up).scl(-1) };
+    }
+
+    private static void tube(GpuBoardMarks.Triangle sink, Vector3 start, Vector3 end, float radius,
+          Color color, float opacity) {
+        if (start.dst2(end) < .0001f) { return; }
+        Vector3[] ring = ring(start, end, radius);
+        for (int i = 0; i < ring.length; i++) {
+            Vector3 a = ring[i], b = ring[(i + 1) % ring.length];
+            sink.quad(new Vector3(start).add(a), new Vector3(start).add(b),
+                  new Vector3(end).add(b), new Vector3(end).add(a), color, opacity);
+        }
     }
 
     static List<Vector3> trajectory(BoardScene scene, BoardScene.FiringLine line) {

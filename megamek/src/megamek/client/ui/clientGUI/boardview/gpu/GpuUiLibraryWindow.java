@@ -31,7 +31,6 @@ import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import com.badlogic.gdx.utils.Align;
-import com.badlogic.gdx.utils.ScreenUtils;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.MegaMek;
 import megamek.client.ui.Messages;
@@ -259,7 +258,7 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
         hud = new GpuHudKit(boardSkin.skin);
         kit = hud.ui;
         kit.presentation(Presentation.GAME);
-        stage = new Stage(new ScreenViewport());
+        stage = GpuHost.stage(false);
         kit.cutTips(stage);
         Gdx.input.setInputProcessor(stage);
         sprite = loadSprite();
@@ -376,7 +375,8 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
     public void render() {
         // The HUD's glyphs follow a display scale that has held (UiTheme#settle): the stage lays its text out again.
         if (boardSkin.uiTheme().settle()) { UiKit.relayout(stage.getRoot()); }
-        ScreenUtils.clear(color(tokens.color("surface.base", Mode.DARK)));
+        var surface = color(tokens.color("surface.base", Mode.DARK));
+        GpuHost.clear(surface.r, surface.g, surface.b);
         stage.act(Gdx.graphics.getDeltaTime());
         hud.update(sprite == null ? Set.of() : Set.of(sprite));
         stage.draw();

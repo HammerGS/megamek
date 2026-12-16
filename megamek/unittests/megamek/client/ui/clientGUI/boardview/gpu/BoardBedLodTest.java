@@ -78,6 +78,37 @@ class BoardBedLodTest {
     }
 
     @Test
+    void slopingOpenWaterHasNoCliffRocks() {
+        var center = BoardScenes.CENTER;
+        var scene = BoardScenes.scene(c -> BoardScenes.tile(c, BoardScene.Surface.ROCK,
+              c.getY() > center.getY() ? 3 : 2, 2, 0));
+        var tile = scene.tile(center);
+        assertTrue(BoardSurface.waterSlope(tile, scene.tile(center.translated(3))));
+        var surface = new BoardSurface(scene, tile);
+        assertTrue(surface.faces.stream().noneMatch(face -> face.finish() == BoardSurface.Finish.OUTCROP),
+              "A continuous channel has no cliff to support or shed blocks");
+    }
+
+    @Test
+    void curvedShoresKeepTheChannelFloorClearOnBothSidesOfTheBend() {
+        var scene = BoardWaterfallTest.withWater(BoardScenes.scene(
+              new File("data/boards/Map Pack Volcanic/16x17 Dome Vent 1.board")));
+        // Inside the channel at either end of the point. An asymmetric fan pulls the opposite
+        // shallow corner across these positions and creates a diagonal ridge on the river floor.
+        record Probe(Coords at, float x, float y) { }
+        for (var probe : List.of(new Probe(new Coords(13, 8), .10f, -.225f),
+              new Probe(new Coords(14, 8), -.15f, -.20f))) {
+            var tile = scene.tile(probe.at());
+            var center = BoardGeometry.center(tile.coords(), 0);
+            var faces = bed(new BoardSurface(scene, tile));
+            float height = BoardSurface.sampleHeight(faces, center.x + probe.x() * BoardGeometry.width(),
+                  center.y + probe.y() * BoardGeometry.width(), Float.NaN);
+            assertEquals(BoardGeometry.groundZ(tile), height, .001f, "Clear river floor at " + tile.coords());
+            assertTrue(faces.size() <= 84, "Keep the sparse floor on the bend");
+        }
+    }
+
+    @Test
     void seaportBedsKeepShoreContactsAndDepthWithSparseFloors() {
         var scene = BoardScenes.scene(new File("data/boards/unofficial/Unknown/seaportwithfueltanks.board"));
         int triangles = 0;

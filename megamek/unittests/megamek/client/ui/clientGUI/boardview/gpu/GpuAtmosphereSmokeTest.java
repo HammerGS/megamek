@@ -1288,17 +1288,18 @@ class GpuAtmosphereSmokeTest {
             for (Palette palette : palettes) {
                 float[] sky = { palette.sky().r, palette.sky().g, palette.sky().b };
                 float[] horizon = { palette.horizon().r, palette.horizon().g, palette.horizon().b };
+                // As in the board clear, quantize once before upload. Drivers can round float-to-half
+                // texture conversions differently, leaving a residual sky colour in dark backgrounds.
+                float red = GpuAtmosphere.clearComponent(sky[0]);
+                float green = GpuAtmosphere.clearComponent(sky[1]);
+                float blue = GpuAtmosphere.clearComponent(sky[2]);
                 var clear = BufferUtils.newFloatBuffer(4);
-                clear.put(new float[] { sky[0] * GpuSceneRadiance.SCALE, sky[1] * GpuSceneRadiance.SCALE,
-                      sky[2] * GpuSceneRadiance.SCALE, 0 }).flip();
+                clear.put(red * GpuSceneRadiance.SCALE).put(green * GpuSceneRadiance.SCALE)
+                      .put(blue * GpuSceneRadiance.SCALE).put(0).flip();
                 var scene = GpuColorTexture.linear(clear, 1, 1, false);
                 try {
                     scene.bind(0); depth.bind(1);
-                    for (int channel = 0; channel < 3; channel++) {
-                        float stored = Float.float16ToFloat(Float.floatToFloat16(sky[channel] * GpuSceneRadiance.SCALE));
-                        clear.put(channel, stored / GpuSceneRadiance.SCALE);
-                    }
-                    shader.setUniformf("u_sky", clear.get(0), clear.get(1), clear.get(2));
+                    shader.setUniformf("u_sky", red, green, blue);
                     shader.setUniformf("u_horizon", horizon[0], horizon[1], horizon[2]);
                     shader.setUniformf("u_exposure", palette.exposure());
                     shader.setUniformf("u_backdropExposure", palette.backdropExposure());

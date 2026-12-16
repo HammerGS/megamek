@@ -32,12 +32,26 @@ class BoardSwitchesTest {
     }
 
     @Test
+    void eachRendererOffersOnlyItsSupportedQualityControls() {
+        for (BoardSwitch s : BoardSwitch.values()) {
+            boolean unsupported = switch (s) {
+                case TESSELLATION, TERRAIN_PARALLAX, DETAILED_GROUND, LAYERED_COVER, RELIEF_PREPASS -> true;
+                default -> false;
+            };
+            assertEquals(!unsupported, s.available(true), s.name());
+            assertEquals(s != BoardSwitch.GROUND_SECOND_LAYER && s != BoardSwitch.GROUND_WEAR_THROUGH,
+                  s.available(false), s.name());
+        }
+    }
+
+    @Test
     void theChoiceAndItsCustomSetReadBack() {
-        BoardSwitches custom = BoardSwitches.of(BoardSwitches.Preset.LOW).with(BoardSwitch.DETAIL_SCALE, 1);
-        BoardSwitches.save(preferences, BoardSwitches.of(BoardSwitches.Preset.HIGH), custom);
+        BoardSwitches high = BoardSwitches.of(BoardSwitches.Preset.HIGH);
+        BoardSwitches custom = high.with(BoardSwitch.AMBIENT_OCCLUSION, false);
+        BoardSwitches.save(preferences, high, custom);
         assertEquals("HIGH", preferences.getBoardQuality());
-        assertEquals(BoardSwitches.of(BoardSwitches.Preset.HIGH), BoardSwitches.saved(preferences),
-              "a saved preset is its own values");
+        assertEquals(high, BoardSwitches.saved(preferences), "a saved preset is its own values");
+        assertTrue(high.on(BoardSwitch.AMBIENT_OCCLUSION));
         assertEquals(custom, BoardSwitches.savedCustom(preferences));
         BoardSwitches.save(preferences, custom, custom);
         assertEquals("CUSTOM", preferences.getBoardQuality());
@@ -49,8 +63,8 @@ class BoardSwitchesTest {
         BoardSwitches set = BoardSwitches.of(BoardSwitches.Preset.MEDIUM).with(BoardSwitch.MEADOW_SHARE, .35f)
               .with(BoardSwitch.TERRAIN_ANISOTROPY, 4);
         assertEquals(set, BoardSwitches.parse(set.format()));
-        assertEquals(BoardSwitches.of(BoardSwitches.Preset.HIGH).with(BoardSwitch.AMBIENT_OCCLUSION, true),
-              BoardSwitches.parse("high;AMBIENT_OCCLUSION=1;NO_SUCH_SWITCH=3;HALF_RATE_WAVES=1;DETAIL_SCALE=x"));
+        assertEquals(BoardSwitches.of(BoardSwitches.Preset.HIGH).with(BoardSwitch.AMBIENT_OCCLUSION, false),
+              BoardSwitches.parse("high;AMBIENT_OCCLUSION=0;NO_SUCH_SWITCH=3;HALF_RATE_WAVES=1;DETAIL_SCALE=x"));
         assertEquals(BoardSwitches.of(BoardSwitches.Preset.MEDIUM), BoardSwitches.parse(""), "nothing named is Medium");
         assertEquals(4, BoardSwitches.parse("DETAIL_SCALE=9").get(BoardSwitch.DETAIL_SCALE), "kept within the range");
     }
@@ -72,6 +86,9 @@ class BoardSwitchesTest {
         for (BoardSwitch s : BoardSwitch.values()) {
             if (s.keyed()) {
                 assertTrue(medium.with(s, true).programKey() != medium.with(s, false).programKey(), s + " changes the key");
+            } else {
+                assertEquals(medium.with(s, true).programKey(), medium.with(s, false).programKey(),
+                      s + " leaves OpenGL programs unchanged");
             }
         }
     }

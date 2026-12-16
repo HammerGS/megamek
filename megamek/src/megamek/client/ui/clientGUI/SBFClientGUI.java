@@ -38,6 +38,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import javax.swing.JComponent;
+import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 
 import jakarta.annotation.Nullable;
@@ -139,11 +140,26 @@ public class SBFClientGUI extends AbstractClientGUI {
         // TODO
     }
 
+    /** Only an explicit choice to leave may let the shared exit flow proceed without saving. */
+    @Override
+    protected int askSaveFirst() {
+        String title = Messages.getString("SBFClientGUI.exit.title");
+        String message = Messages.getString("SBFClientGUI.exit.message");
+        var buttons = List.of(Messages.getString("SBFClientGUI.exit.stay"), Messages.getString("SBFClientGUI.exit.leave"));
+        var request = new DialogRequest(0, DialogKind.MESSAGE, title, message, false, buttons, 0, 0,
+              List.of(), List.of(), "", false, null, null, null, List.of());
+        DialogAnswer answer = GpuBoardWindow.route(this, request);
+        int choice = answer == null
+              ? JOptionPane.showOptionDialog(frame, message, title, JOptionPane.DEFAULT_OPTION,
+                    JOptionPane.WARNING_MESSAGE, null, buttons.toArray(), buttons.getFirst())
+              : answer.button();
+        return choice == 1 ? JOptionPane.NO_OPTION : JOptionPane.CANCEL_OPTION;
+    }
+
     @Override
     protected boolean saveGame() {
-        // TODO
-        // client.setAwaitingSave(true) // necessary to avoid exit/save race condition
-        return true;
+        // Strategic BattleForce has no client-side save request.
+        return false;
     }
 
     @Override

@@ -144,8 +144,7 @@ class GpuGameTerrainSmokeTest {
                     boolean checkedField = false;
                     for (var tile : scene.tiles()) {
                         if (!tile.features().isEmpty() || tile.barren()) { continue; }
-                        // The support the terrain itself reads: its build's field (none with the switch off) and scene.
-                        var field = planting.support(tile.coords(), GpuTestSupport.field(terrain, "fieldBoard"), scene);
+                        var field = planting.support(tile.coords());
                         // The field's stones are scatter faces; its shrubs are plants of the chunk's scatter stand.
                         int stones = (int) field.faces.stream().filter(BoardSurface.Face::scatter)
                               .filter(f -> field.relief.shade(f.a()).kind() == BoardRelief.Kind.ROCK).count();

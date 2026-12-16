@@ -42,24 +42,30 @@ import megamek.common.board.Coords;
  * (terrain-biome.glsl).
  */
 final class GpuBiomeVegetation implements Disposable {
-    /**
-     * Sedge, with its finish: its material's (GpuAssets.authoredFinish) as the means of its maps, since its artwork is
-     * composited at run time; the emission is the constant glow plus the map's mean times its tint. The value is the
-     * batch's level of detail.
-     */
+    static final String SEDGE = "vegetation/marsh-sedge";
+    record ReedFinish(float[] surface, float[] glow) { }
+
+    /** Use the map means for the composited sedge cutout. Its glow includes the tinted emission map. */
+    static ReedFinish reedFinish() {
+        var finish = GpuAssets.authoredFinish(GpuMaterialMaps.board(SEDGE));
+        float[] glow = finish.glow().clone();
+        if (finish.emission() != null) {
+            float[] mean = GpuMaterialMaps.meanColor(finish.emission());
+            for (int channel = 0; channel < 3; channel++) { glow[channel] += finish.tint()[channel] * mean[channel]; }
+        }
+        return new ReedFinish(finish.surface(), glow);
+    }
+
+    /** Sedge with its finish. The attribute value is the batch's level of detail. */
     static final class Kind extends FloatAttribute {
         static final long TYPE = GpuAttributeTypes.BOARD_BIOME_VEGETATION;
         final float[] surface, glow;
 
         Kind(int lod) {
             super(TYPE, lod);
-            var finish = GpuAssets.authoredFinish(GpuMaterialMaps.board("vegetation/marsh-sedge"));
-            surface = finish.surface().clone();
-            glow = finish.glow().clone();
-            if (finish.emission() != null) {
-                float[] mean = GpuMaterialMaps.meanColor(finish.emission());
-                for (int channel = 0; channel < 3; channel++) { glow[channel] += finish.tint()[channel] * mean[channel]; }
-            }
+            var finish = reedFinish();
+            surface = finish.surface();
+            glow = finish.glow();
         }
 
         private Kind(float lod, float[] surface, float[] glow) {
@@ -83,11 +89,16 @@ final class GpuBiomeVegetation implements Disposable {
         }
     }
 
-    private static final float[] DENSITY = { 1, .35f, .08f };
+    static final float[] DENSITY = { 1, .35f, .08f };
     // Cumulative reed coverage: fine plants replace medium plants, which replace the distant stems. The same intervals
     // drive conservative CPU submission and the per-root GPU cross-fade.
-    private static final float[] START_PIXELS = { 240, 64, 12 }, FULL_PIXELS = { 480, 128, 36 };
-    private static final int STRIDE = 4;
+    private static final float START0 = 240, START1 = 64, START2 = 12, FULL0 = 480, FULL1 = 128, FULL2 = 36;
+    static final float[] START_PIXELS = { START0, START1, START2 }, FULL_PIXELS = { FULL0, FULL1, FULL2 };
+    // The standalone SPIR-V compiler inlines this string without loading the game or its graphics libraries.
+    static final String REED_DEFINES = "#define REED_START0 " + START0 + "\n#define REED_START1 " + START1
+          + "\n#define REED_START2 " + START2 + "\n#define REED_FULL0 " + FULL0 + "\n#define REED_FULL1 " + FULL1
+          + "\n#define REED_FULL2 " + FULL2 + "\n";
+    static final int STRIDE = 4;
     /** A crop plant's mean height in levels, to its tip, wheat and maize alike. */
     static final float CROP_HEIGHT = .9f;
     // Obstacle clearance in metres: the tallest reed or crop with its sway.
@@ -354,11 +365,6 @@ final class GpuBiomeVegetation implements Disposable {
             if (roots.size > 0) { current.add(roots); sizes.add(roots.size); }
         }
 
-        /** Each root still cross-fades on the GPU; a chunk's projected range only selects contributing templates. */
-        boolean contributes(float nearPixels, float farPixels) {
-            return nearPixels > START_PIXELS[lod] && (lod == 0 || farPixels < FULL_PIXELS[lod - 1]);
-        }
-
         private boolean unchanged() {
             if (current.size() != previous.size() || !sizes.equals(previousSizes)) { return false; }
             boolean same = true;
@@ -466,13 +472,14 @@ final class GpuBiomeVegetation implements Disposable {
           Map<Coords, BoardPlants> sources, List<ModelInstance> instances) { }
     private View view;
 
+    /** Each root cross-fades on the GPU. A chunk's projected range only selects contributing templates. */
+    static boolean contributes(int lod, float nearPixels, float farPixels) {
+        return nearPixels > START_PIXELS[lod] && (lod == 0 || farPixels < FULL_PIXELS[lod - 1]);
+    }
+
     static String vertex(String source) {
         String wind = GpuShaderSource.read("terrain-vegetation-wind.glsl");
-        String plant = GpuShaderSource.read("terrain-biome-vegetation.glsl");
-        for (int lod = 0; lod < DENSITY.length; lod++) {
-            plant = plant.replace("@START" + lod + "@", Float.toString(START_PIXELS[lod]))
-                  .replace("@FULL" + lod + "@", Float.toString(FULL_PIXELS[lod]));
-        }
+        String plant = REED_DEFINES + GpuShaderSource.read("terrain-biome-vegetation.glsl");
         // A plant outside this template's band or the view leaves every vertex of its triangles outside the clip volume.
         return GpuShaderSource.coverVertex(source.replace("void main() {",
               wind + plant + "\nvoid main() {\nvec3 coverPosition, coverNormal; vec4 coverColor;\n"
@@ -549,7 +556,7 @@ final class GpuBiomeVegetation implements Disposable {
             for (Batch batch : chunk.batches) {
                 // An idle template keeps its uploaded roots for a return to its scale or into view.
                 batch.begin();
-                if (chunk.nearPixels == 0 || !batch.contributes(chunk.nearPixels, chunk.farPixels)) { continue; }
+                if (!contributes(batch.lod, chunk.nearPixels, chunk.farPixels)) { continue; }
                 for (FloatArray reeds : chunk.reeds) { batch.add(reeds); }
                 submit(batch, result, chunk.centre);
             }
@@ -579,7 +586,7 @@ final class GpuBiomeVegetation implements Disposable {
     }
 
     private Texture sedge() {
-        if (sedge == null) { sedge = plantTexture("marsh-sedge"); }
+        if (sedge == null) { sedge = plantTexture(); }
         return sedge;
     }
 
@@ -593,8 +600,8 @@ final class GpuBiomeVegetation implements Disposable {
     }
 
     /** One shared 512px reed cutout; keep the full-resolution source as the editable asset. */
-    private static Texture plantTexture(String name) {
-        var source = GpuMaterialMaps.color("vegetation/" + name);
+    private static Texture plantTexture() {
+        var source = GpuMaterialMaps.color(SEDGE);
         try {
             var pixels = new GpuLinearImage(512, 512);
             pixels.drawCutout(new GpuLinearImage(source), 0, 0, source.getWidth(), source.getHeight(), 0, 0, 512, 512);
@@ -604,9 +611,20 @@ final class GpuBiomeVegetation implements Disposable {
 
     /** A reed clump at its tier's detail. */
     private static Mesh template(int lod) {
+        var mesh = reedCards(true);
+        addReedCards(mesh, lod);
+        return mesh.end();
+    }
+
+    /** The OpenGL material reads packed white. Vulkan supplies it in the shader. */
+    static MeshBuilder reedCards(boolean color) {
         var mesh = new MeshBuilder();
-        mesh.begin(VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal | VertexAttributes.Usage.ColorPacked
-              | VertexAttributes.Usage.TextureCoordinates, GL20.GL_TRIANGLES);
+        mesh.begin(VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal | VertexAttributes.Usage.TextureCoordinates
+              | (color ? VertexAttributes.Usage.ColorPacked : 0), GL20.GL_TRIANGLES);
+        return mesh;
+    }
+
+    static void addReedCards(MeshBuilder mesh, int lod) {
         int cards = lod == 2 ? 1 : 2;
         int segments = lod == 0 ? 2 : 1;
         float height = 1.1f, width = .58f;
@@ -616,8 +634,11 @@ final class GpuBiomeVegetation implements Disposable {
             Vector3 outward = new Vector3(-side.y, side.x, 0);
             for (int row = 0; row < segments; row++) {
                 float low = row / (float) segments, high = (row + 1) / (float) segments;
-                Vector3 a = new Vector3(outward).scl((float) Math.sin(low * Math.PI) * .28f).add(0, 0, low * height);
-                Vector3 b = new Vector3(outward).scl((float) Math.sin(high * Math.PI) * .28f).add(0, 0, high * height);
+                // Keep the near clump's spread at the middle tier. A vertical quad vanishes in calm overhead views.
+                float start = segments == 2 && row == 1 ? .28f : 0;
+                float end = lod == 1 || (segments == 2 && row == 0) ? .28f : 0;
+                Vector3 a = new Vector3(outward).scl(start).add(0, 0, low * height);
+                Vector3 b = new Vector3(outward).scl(end).add(0, 0, high * height);
                 Vector3 normal = new Vector3(side).crs(new Vector3(b).sub(a)).nor();
                 float bottom = .98f - low * .98f, top = .98f - high * .98f;
                 mesh.rect(vertex(new Vector3(a).mulAdd(side, -width), normal, Color.WHITE).setUV(0, bottom),
@@ -626,7 +647,6 @@ final class GpuBiomeVegetation implements Disposable {
                       vertex(new Vector3(b).mulAdd(side, -width), normal, Color.WHITE).setUV(0, top));
             }
         }
-        return mesh.end();
     }
 
     private static MeshPartBuilder.VertexInfo vertex(Vector3 point, Vector3 normal, Color color) {

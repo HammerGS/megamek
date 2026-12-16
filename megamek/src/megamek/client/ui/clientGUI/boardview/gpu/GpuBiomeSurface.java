@@ -20,7 +20,11 @@ final class GpuBiomeSurface {
      * In metres, as terrain-biome-mask.glsl: biome weights reach 14 m beyond a hex outline, a palette 5 m beyond it from
      * a position the noise moves up to 3 m along each axis. The margin covers float rounding at quarter edges.
      */
-    private static final float COVER_REACH = 14, LIQUID_REACH = 5, LIQUID_WANDER = 3, MARGIN = .05f;
+    private static final float LIQUID_REACH = 5, LIQUID_WANDER = 3, MARGIN = .05f;
+    private static final int LIQUID = 0x000f0000;
+    private static final int ELEVATION = 0xff;
+    private static final int ICE = 0x300;
+    private static final Reach[][] STENCIL = { stencil(0), stencil(1) };
     private List<BoardScene.Tile> previous;
     private int[] pixels;
     private int width, height;
@@ -75,11 +79,14 @@ final class GpuBiomeSurface {
         return lighting != null && lighting.biomes ? "#define biomeMaskFlag\n" : "";
     }
 
-    void update(BoardScene scene) {
-        if (pixels != null && (scene == null || previous == scene.tiles())) { return; }
+    /** Packed RGBA8, row major, shared by the two renderers. */
+    record Table(int[] pixels, boolean iced) { }
+
+    static Table table(BoardScene scene) {
         int w = scene == null ? 1 : scene.width(), h = scene == null ? 1 : scene.height();
         int[] next = new int[w * h];
-        boolean anyIce = false;
+        boolean anyIce = false, anyBiome = false;
+        int palettes = 0;
         if (scene != null) {
             for (var tile : scene.tiles()) {
                 var kind = BoardBiome.kind(tile);
@@ -87,7 +94,12 @@ final class GpuBiomeSurface {
                 // dry/frozen/molten tiles), B is the ice shown (1 frozen land, 2 frozen water, 3 detected black ice),
                 // A is elevation + 64.
                 int color = kind.ordinal() << 24;
-                if (aqueous(tile)) { color |= (GpuWaterShader.palette(tile.liquid()) + 1) << 16; }
+                anyBiome |= kind != BoardScene.Biome.NONE;
+                if (aqueous(tile)) {
+                    int palette = GpuWaterShader.palette(tile.liquid());
+                    palettes |= 1 << palette;
+                    color |= (palette + 1) << 16;
+                }
                 boolean ice = tile.frozen() || tile.blackIce();
                 color |= (!tile.frozen() ? tile.blackIce() ? 3 : 0 : tile.liquid().present() ? 2 : 1) << 8;
                 // B's bit 2: no cover grows on its ground (the ground map, ground-map.frag), where a building stands or
@@ -96,93 +108,90 @@ final class GpuBiomeSurface {
                 anyIce |= ice;
                 next[tile.coords().getY() * w + tile.coords().getX()] = color | Math.clamp(tile.elevation() + 64, 0, 255);
             }
-            // The nine-hex stencil (terrain-biome-mask.glsl) only changes a fragment that a biome hex, or liquids of two
-            // palettes, can reach: water of a single palette already takes that palette. Only hexes within two rings
-            // of either can be reached; R bits 4..7 of their texels flag the reached quarters of their stencil cells,
-            // and every other fragment skips the stencil after reading its own hex's texel.
-            boolean[] nearBiome = new boolean[w * h];
-            int[] palettesNear = new int[w * h];
-            for (var tile : scene.tiles()) {
-                int color = next[tile.coords().getY() * w + tile.coords().getX()];
-                boolean biome = (color & BIOME) != 0;
-                int liquid = (color >>> 16) & 0xff;
-                if (!biome && liquid == 0) { continue; }
-                for (Coords near : tile.coords().allAtDistanceOrLess(2)) {
-                    if (inside(near, w, h)) {
-                        int index = near.getY() * w + near.getX();
-                        nearBiome[index] |= biome;
-                        if (liquid != 0) { palettesNear[index] |= 1 << liquid; }
-                    }
-                }
-            }
-            for (int index = 0; index < next.length; index++) {
-                if (nearBiome[index] || Integer.bitCount(palettesNear[index]) > 1) {
-                    next[index] |= quarters(next, w, h, new Coords(index % w, index / w)) << 28;
-                }
-            }
-            // Every possible stencil hex in this cell is within two rings. At their shared plateau height the
-            // normalized coverage is exactly one, so the fragment can skip the whole stencil. Board edges and
-            // mixed heights/biomes keep the ordinary path; ice bits are independent of this coverage metadata.
-            for (int index = 0; index < next.length; index++) {
-                if (uniformBiome(next, w, h, new Coords(index % w, index / w))) { next[index] |= UNIFORM_BIOME; }
-            }
-            if (anyIce) {
-                int[] kinds = next.clone();
-                for (int index = 0; index < next.length; index++) {
-                    if (iceInterior(kinds, w, h, new Coords(index % w, index / w))) { next[index] |= ICE_INTERIOR; }
-                }
-            }
+            if (anyBiome || anyIce || Integer.bitCount(palettes) > 1) { markStencil(next, w, h); }
         }
+        return new Table(next, anyIce);
+    }
+
+    void update(BoardScene scene) {
+        if (pixels != null && (scene == null || previous == scene.tiles())) { return; }
+        int w = scene == null ? 1 : scene.width(), h = scene == null ? 1 : scene.height();
+        Table table = table(scene);
+        int[] next = table.pixels();
         previous = scene == null ? null : scene.tiles();
         active = scene != null && active(scene);
-        iced = anyIce;
+        iced = table.iced();
         if (pixels != null && w == width && h == height && Arrays.equals(next, pixels)) { return; }
         lights.setHexes(next, w);
         pixels = next; width = w; height = h;
     }
 
-    private static boolean uniformBiome(int[] colors, int w, int h, Coords hex) {
-        int identityMask = BIOME | 0x000f0000 | 0xff;
-        int identity = colors[hex.getY() * w + hex.getX()] & identityMask;
-        if ((identity & BIOME) == 0 || (identity & 0x000f0000) != 0) { return false; }
-        for (Coords near : hex.allAtDistanceOrLess(2)) {
-            if (!inside(near, w, h) || (colors[near.getY() * w + near.getX()] & identityMask) != identity) {
-                return false;
-            }
-        }
-        return true;
-    }
+    /** Quarter masks reached by a neighbour's biome and liquid, respectively (terrain-biome-mask.glsl). */
+    private record Reach(int dx, int dy, int biome, int liquid) { }
 
     /**
-     * Bits 0..3: the quarters of the hex's stencil cell (left/right half of its column, upper/lower half of its row,
-     * as terrain-biome-mask.glsl divides them) that a biome or two palettes reach. The hexes within two rings include
-     * every hex of the stencil anywhere in the cell.
+     * The search extends two rings. Its shape depends only on column parity: hex dimensions, offsets and
+     * distances in metres all scale together. Compute each quarter's reach once, in local coordinates.
      */
-    private static int quarters(int[] colors, int w, int h, Coords hex) {
+    private static Reach[] stencil(int column) {
+        var neighbours = new Coords(column, 0).allAtDistanceOrLess(2);
+        var reaches = new Reach[neighbours.size()];
         float width = BoardGeometry.width(), height = BoardGeometry.height(), metre = BoardRelief.metres(1);
-        List<Coords> near = hex.allAtDistanceOrLess(2);
-        int bits = 0;
-        for (int quarter = 0; quarter < 4; quarter++) {
-            float left = (hex.getX() + (quarter & 1) * .5f) * width * .75f, right = left + width * .375f;
-            float top = -(hex.getY() + (quarter >> 1) * .5f + (hex.getX() & 1) * .5f) * height, bottom = top - height * .5f;
-            boolean covered = false;
-            int palettes = 0;
-            for (Coords coords : near) {
-                if (!inside(coords, w, h)) { continue; }
-                int color = colors[coords.getY() * w + coords.getX()];
-                float x = BoardGeometry.centerX(coords), y = BoardGeometry.centerY(coords);
-                if ((color & BIOME) != 0 && distance(left, right, bottom, top, x, y, MARGIN * metre)
-                      < (COVER_REACH + MARGIN) * metre) {
-                    covered = true;
-                    break;
+        for (int i = 0; i < reaches.length; i++) {
+            var near = neighbours.get(i);
+            float x = BoardGeometry.centerX(near), y = BoardGeometry.centerY(near);
+            int biome = 0, liquid = 0;
+            for (int quarter = 0; quarter < 4; quarter++) {
+                float left = (column + (quarter & 1) * .5f) * width * .75f, right = left + width * .375f;
+                float top = -((quarter >> 1) + column) * .5f * height, bottom = top - height * .5f;
+                if (distance(left, right, bottom, top, x, y, MARGIN * metre)
+                      < (BoardBiome.WET_EDGE_METRES + MARGIN) * metre) {
+                    biome |= 1 << quarter;
                 }
-                int liquid = (color >>> 16) & 0xff;
-                if (liquid != 0 && distance(left, right, bottom, top, x, y, (LIQUID_WANDER + MARGIN) * metre)
-                      < (LIQUID_REACH + MARGIN) * metre) { palettes |= 1 << liquid; }
+                if (distance(left, right, bottom, top, x, y, (LIQUID_WANDER + MARGIN) * metre)
+                      < (LIQUID_REACH + MARGIN) * metre) {
+                    liquid |= 1 << quarter;
+                }
             }
-            if (covered || Integer.bitCount(palettes) > 1) { bits |= 1 << quarter; }
+            reaches[i] = new Reach(near.getX() - column, near.getY(), biome, liquid);
         }
-        return bits;
+        return reaches;
+    }
+
+    /** Read only the original fields, so quarter, plateau and ice flags can be written in place. */
+    private static void markStencil(int[] colors, int w, int h) {
+        int[] palettes = new int[4];
+        for (int index = 0; index < colors.length; index++) {
+            int x = index % w, y = index / w, own = colors[index];
+            boolean uniform = (own & BIOME) != 0 && (own & LIQUID) == 0;
+            boolean interior = (own & ICE) == 0x100; // Frozen land.
+            int quarters = 0;
+            Arrays.fill(palettes, 0);
+            for (var reach : STENCIL[x & 1]) {
+                int nx = x + reach.dx, ny = y + reach.dy;
+                if (nx < 0 || nx >= w || ny < 0 || ny >= h) {
+                    // Board edges require the regular biome stencil. Ice only compares existing neighbours.
+                    uniform = false;
+                    continue;
+                }
+                int color = colors[ny * w + nx];
+                uniform &= ((own ^ color) & (BIOME | LIQUID | ELEVATION)) == 0;
+                interior &= ((own ^ color) & (ICE | ELEVATION)) == 0;
+                if ((color & BIOME) != 0) { quarters |= reach.biome; }
+                int liquid = (color & LIQUID) >>> 16;
+                if (liquid == 0) { continue; }
+                for (int q = 0; q < 4; q++) {
+                    if ((reach.liquid & (1 << q)) != 0) { palettes[q] |= 1 << liquid; }
+                }
+            }
+            // A single palette needs no mixing. Two must reach the same quarter.
+            for (int q = 0; q < 4; q++) {
+                if (Integer.bitCount(palettes[q]) > 1) { quarters |= 1 << q; }
+            }
+            colors[index] |= quarters << 28;
+            if (uniform) { colors[index] |= UNIFORM_BIOME; }
+            if (interior) { colors[index] |= ICE_INTERIOR; }
+        }
     }
 
     /**
@@ -192,20 +201,5 @@ final class GpuBiomeSurface {
     private static float distance(float left, float right, float bottom, float top, float x, float y, float grow) {
         return BoardBiome.hexDistance(Math.max(0, Math.max(left - grow - x, x - right - grow)),
               Math.max(0, Math.max(bottom - grow - y, y - top - grow)));
-    }
-
-    private static boolean iceInterior(int[] tiles, int w, int h, Coords coords) {
-        int own = tiles[coords.getY() * w + coords.getX()];
-        if (((own >>> 8) & 3) != 1) { return false; }
-        for (Coords near : coords.allAtDistanceOrLess(2)) {
-            if (!inside(near, w, h)) { continue; }
-            int tile = tiles[near.getY() * w + near.getX()];
-            if (((tile >>> 8) & 3) != 1 || (tile & 0xff) != (own & 0xff)) { return false; }
-        }
-        return true;
-    }
-
-    private static boolean inside(Coords coords, int w, int h) {
-        return coords.getX() >= 0 && coords.getY() >= 0 && coords.getX() < w && coords.getY() < h;
     }
 }

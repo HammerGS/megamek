@@ -34,6 +34,7 @@
 package megamek.client.bot.princess;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -41,9 +42,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BiConsumer;
 
 import jakarta.annotation.Nullable;
 import megamek.client.bot.BotClient;
@@ -60,6 +61,7 @@ import megamek.common.moves.MovePath;
 import megamek.common.pathfinder.*;
 import megamek.common.pathfinder.AeroGroundPathFinder.AeroGroundOffBoardFilter;
 import megamek.common.pathfinder.LongestPathFinder.MovePathMinefieldAvoidanceMinMPMaxDistanceComparator;
+import megamek.common.pathfinder.LongestPathFinder.MovePathMinMPMaxDistanceComparator;
 import megamek.common.pathfinder.filters.Filter;
 import megamek.common.units.Aero;
 import megamek.common.units.Entity;
@@ -87,7 +89,7 @@ public class PathEnumerator {
     private final Map<Integer, CoordFacingCombo> lastKnownLocations = new ConcurrentHashMap<>();
     private final Map<Integer, ReentrantLock> pathLocks = new ConcurrentHashMap<>();
 
-    private AtomicBoolean mapHasBridges = null;
+    private Boolean mapHasBridges;
     private final Object BRIDGE_LOCK = new Object();
 
     public PathEnumerator(Princess owningPrincess, Game game) {
@@ -210,24 +212,61 @@ public class PathEnumerator {
     }
 
     /**
-     * calculates all moves for a given unit, keeping the shortest (or longest, depending) path to each facing/pair
+     * Precognition holds its game lock and supplies distinct, deployed ground units in dirty queue order.
+     * Keep bot state and cache updates on this thread. Each worker runs one complete, independent search.
      */
-    private boolean recalculateMovesForWorker(final Entity mover) {
-        return recalculateMovesForWorker(mover, false);
+    synchronized boolean tryRecalculateGroundMoves(List<Entity> movers) {
+        List<Lock> locks = new ArrayList<>(movers.size());
+        try {
+            List<Coords> waypoints = new ArrayList<>(movers.size());
+            for (Entity mover : movers) {
+                Lock lock = getPathLock(mover);
+                if (!lock.tryLock()) {
+                    return false;
+                }
+                locks.add(lock);
+                waypoints.add(owner.getUnitBehaviorTracker().getWaypointForEntity(mover).orElse(null));
+            }
+
+            // Each task writes a distinct slot. No cache changes until all searches have joined successfully.
+            List<List<MovePath>> results = new ArrayList<>(Collections.nCopies(movers.size(), null));
+            if (!PrincessWorkers.calculate(movers.size(), i -> results.set(i,
+                  generateGroundPaths(movers.get(i), waypoints.get(i), false, MovePathFinder::runOrThrow)))) {
+                return false;
+            }
+            for (int i = 0; i < movers.size(); i++) {
+                Entity mover = movers.get(i);
+                resetPaths(mover);
+                pendingLongRangePaths.put(mover.getId(), false);
+                storePaths(mover, results.get(i));
+            }
+            return true;
+        } finally {
+            locks.forEach(Lock::unlock);
+        }
     }
 
+    private void resetPaths(Entity mover) {
+        int id = mover.getId();
+        getLastKnownLocations().put(id, CoordFacingCombo.createCoordFacingCombo(mover));
+        getUnitPaths().remove(id);
+        getLongRangePaths().remove(id);
+        pendingLongRangePaths.remove(id);
+    }
+
+    private void storePaths(Entity mover, List<MovePath> paths) {
+        updateUnitLocations(mover, paths);
+        getUnitPaths().put(mover.getId(), paths);
+        ConvexBoardArea area = new ConvexBoardArea();
+        area.addCoordFacingCombos(getUnitPotentialLocations().get(mover.getId()).iterator(),
+              owner.getGame().getBoard(mover));
+        getUnitMovableAreas().put(mover.getId(), area);
+    }
+
+    /** Keep the shortest or longest path to each position and facing, depending on the movement type. */
     private boolean recalculateMovesForWorker(final Entity mover, final boolean includeDeploymentStep) {
         try {
-            // Record it's current position.
-            getLastKnownLocations().put(
-                  mover.getId(),
-                  CoordFacingCombo.createCoordFacingCombo(
-                        mover.getPosition(), mover.getFacing()));
-
-            // Clear out any already calculated paths.
-            getUnitPaths().remove(mover.getId());
-            getLongRangePaths().remove(mover.getId());
-            pendingLongRangePaths.remove(mover.getId());
+            resetPaths(mover);
 
             // if the entity does not exist in the game for any reason, let's cut out safely
             // otherwise, we'll run into problems calculating paths
@@ -317,107 +356,13 @@ public class PathEnumerator {
             } else if (!mover.isAero() && mover.isAirborne()) {
                 paths.add(new MovePath(game, mover, wayPoint));
             } else { // Non-Aero movement
-                // TODO: Will this cause Princess to never use MASC?
-                int maxMove = Math.min(mover.getRunMPWithoutMASC(), mover.getRunMP(MPCalculationSetting.NO_GRAVITY));
-
-                LongestPathFinder longestPathFinder = LongestPathFinder.newInstanceOfLongestPath(maxMove,
-                      MoveStepType.FORWARDS, getGame());
-                longestPathFinder.setComparator(new MovePathMinefieldAvoidanceMinMPMaxDistanceComparator());
-                longestPathFinder.run(createDeploymentAwarePath(mover, wayPoint, includeDeploymentStep, false));
-                paths.addAll(longestPathFinder.getLongestComputedPaths());
-
-                // add walking moves; capped at the gravity-free walk MP like the running moves above, since low
-                // gravity multiplies MP (6 walk MP is 150 at 0.04 g) and the search never finishes (issue #9265)
-                int maxBackwardsMove = Math.min(mover.getWalkMP(), mover.getWalkMP(MPCalculationSetting.NO_GRAVITY));
-                longestPathFinder = LongestPathFinder.newInstanceOfLongestPath(
-                      maxBackwardsMove, MoveStepType.BACKWARDS, getGame());
-                longestPathFinder.setComparator(new MovePathMinefieldAvoidanceMinMPMaxDistanceComparator());
-                longestPathFinder.run(createDeploymentAwarePath(mover, wayPoint, includeDeploymentStep, false));
-                paths.addAll(longestPathFinder.getLongestComputedPaths());
-
-                // add all moves that involve the entity remaining prone
-                PronePathFinder pronePathFinder = new PronePathFinder();
-                pronePathFinder.run(createDeploymentAwarePath(mover, wayPoint, includeDeploymentStep, false));
-                paths.addAll(pronePathFinder.getPronePaths());
-
-                // Add regular jump jet moves independently from mechanical booster jumps. A Mek may have both,
-                // and each movement type has different legal step generation and its own MP limit.
-                int jumpMP = mover.getJumpMP();
-                if (jumpMP > 0) {
-                    /* If we are using jump and it is deployment, the deployment step takes 1 jump MP,
-                     * so we need to subtract that from the max jump MP for the pathfinder.
-                     * When the movestep is added in createDeploymentAwarePath, it will add the jump step back in,
-                     * so the total jump MP used will be correct.
-                     */
-                    ShortestPathFinder shortestPathFinder = ShortestPathFinder.newInstanceOfOneToAll(jumpMP,
-                          MoveStepType.FORWARDS, getGame());
-                    shortestPathFinder.setComparator(new MovePathMinefieldAvoidanceMinMPMaxDistanceComparator());
-                    shortestPathFinder.run(createDeploymentAwarePath(mover, wayPoint, includeDeploymentStep, true));
-                    paths.addAll(shortestPathFinder.getAllComputedPathsUncategorized());
-                }
-
-                int mechanicalJumpBoosterMP = mover.getMechanicalJumpBoosterMP();
-                if (mechanicalJumpBoosterMP > 0) {
-                    ShortestPathFinder shortestPathFinder = ShortestPathFinder.newInstanceOfOneToAll(
-                            mechanicalJumpBoosterMP,
-                          MoveStepType.FORWARDS, getGame());
-                    shortestPathFinder.setComparator(new MovePathMinefieldAvoidanceMinMPMaxDistanceComparator());
-                    shortestPathFinder.run(createDeploymentAwareMechanicalBoosterJumpPath(mover,
-                                                                                          wayPoint,
-                                                                                          includeDeploymentStep));
-                    paths.addAll(shortestPathFinder.getAllComputedPathsUncategorized());
-                }
-
-                // add moves that take off first: a grounded WiGE has only 1 MP on the ground
-                MovePath takeoffPath = createDeploymentAwarePath(mover, wayPoint, includeDeploymentStep, false);
-                if (PathDecorator.addWiGETakeoff(takeoffPath)) {
-                    longestPathFinder = LongestPathFinder.newInstanceOfLongestPath(maxMove,
-                                                                                   MoveStepType.FORWARDS,
-                                                                                   getGame());
-                    longestPathFinder.setComparator(new MovePathMinefieldAvoidanceMinMPMaxDistanceComparator());
-                    longestPathFinder.run(takeoffPath);
-                    List<MovePath> takeoffPaths = longestPathFinder.getLongestComputedPaths();
-                    logger.debug("{} is a grounded WiGE; added {} takeoff paths", mover.getDisplayName(),
-                          takeoffPaths.size());
-                    paths.addAll(takeoffPaths);
-                }
-
-                // calling .debug is expensive even if we don't actually log anything
-                // so let's not do this unless we're debugging
-                /*
-                 * for (MovePath path : paths) {
-                 * getOwner().getLogger().debug(path.toString());
-                 * }
-                 */
-
-                // Try climbing over obstacles and onto bridges
-                adjustPathsForBridges(paths);
-
-                // filter those paths that end in illegal state
-                Filter<MovePath> filter = new Filter<>() {
-                    @Override
-                    public boolean shouldStay(MovePath movePath) {
-                        return movePath.isMoveLegal()
-                              && (Compute.stackingViolation(getGame(), mover.getId(), movePath.getFinalCoords(),
-                              mover.climbMode()) == null);
-                    }
-                };
-                paths = new ArrayList<>(filter.doFilter(paths));
+                paths = generateGroundPaths(mover, wayPoint, includeDeploymentStep, MovePathFinder::run);
 
                 // long-range paths are built on first use; see getLongRangePathsFor
                 pendingLongRangePaths.put(mover.getId(), includeDeploymentStep);
             }
 
-            // Update our locations and add the computed paths.
-            updateUnitLocations(mover, paths);
-            getUnitPaths().put(mover.getId(), paths);
-
-            // calculate bounding area for move
-            ConvexBoardArea myArea = new ConvexBoardArea();
-            myArea.addCoordFacingCombos(getUnitPotentialLocations().get(
-                  mover.getId()).iterator(), owner.getGame().getBoard(mover));
-            getUnitMovableAreas().put(mover.getId(), myArea);
-
+            storePaths(mover, paths);
             return true;
         } catch (IllegalArgumentException exception) {
             logger.debug(exception, "Lost sight of a unit while plotting predicted paths");
@@ -426,6 +371,94 @@ public class PathEnumerator {
             logger.error(exception, "recalculateMovesForWorker");
             return false;
         }
+    }
+
+    private List<MovePath> generateGroundPaths(Entity mover, @Nullable Coords wayPoint, boolean includeDeploymentStep,
+          BiConsumer<MovePathFinder<?>, MovePath> runSearch) {
+        List<MovePath> paths = new ArrayList<>();
+        // TODO: Will this cause Princess to never use MASC?
+        int maxMove = Math.min(mover.getRunMPWithoutMASC(), mover.getRunMP(MPCalculationSetting.NO_GRAVITY));
+
+        // With no known minefields both hazards are always zero. Use the same tie-breaker directly
+        // instead of inspecting two paths for every comparison in the search queue.
+        MovePathMinMPMaxDistanceComparator comparator = mover.getGame().getMinedCoords().hasMoreElements()
+              ? new MovePathMinefieldAvoidanceMinMPMaxDistanceComparator()
+              : new MovePathMinMPMaxDistanceComparator();
+        LongestPathFinder longestPathFinder = LongestPathFinder.newInstanceOfLongestPath(maxMove,
+              MoveStepType.FORWARDS, getGame());
+        longestPathFinder.setComparator(comparator);
+        runSearch.accept(longestPathFinder, createDeploymentAwarePath(mover, wayPoint, includeDeploymentStep, false));
+        paths.addAll(longestPathFinder.getLongestComputedPaths());
+
+        // add walking moves; capped at the gravity-free walk MP like the running moves above, since low
+        // gravity multiplies MP (6 walk MP is 150 at 0.04 g) and the search never finishes (issue #9265)
+        int maxBackwardsMove = Math.min(mover.getWalkMP(), mover.getWalkMP(MPCalculationSetting.NO_GRAVITY));
+        longestPathFinder = LongestPathFinder.newInstanceOfLongestPath(
+              maxBackwardsMove, MoveStepType.BACKWARDS, getGame());
+        longestPathFinder.setComparator(comparator);
+        runSearch.accept(longestPathFinder, createDeploymentAwarePath(mover, wayPoint, includeDeploymentStep, false));
+        paths.addAll(longestPathFinder.getLongestComputedPaths());
+
+        // add all moves that involve the entity remaining prone
+        PronePathFinder pronePathFinder = new PronePathFinder();
+        pronePathFinder.run(createDeploymentAwarePath(mover, wayPoint, includeDeploymentStep, false));
+        paths.addAll(pronePathFinder.getPronePaths());
+
+        // Add regular jump jet moves independently from mechanical booster jumps. A Mek may have both,
+        // and each movement type has different legal step generation and its own MP limit.
+        int jumpMP = mover.getJumpMP();
+        if (jumpMP > 0) {
+            /* If we are using jump and it is deployment, the deployment step takes 1 jump MP,
+             * so we need to subtract that from the max jump MP for the pathfinder.
+             * When the movestep is added in createDeploymentAwarePath, it will add the jump step back in,
+             * so the total jump MP used will be correct.
+             */
+            ShortestPathFinder shortestPathFinder = ShortestPathFinder.newInstanceOfOneToAll(jumpMP,
+                  MoveStepType.FORWARDS, getGame());
+            shortestPathFinder.setComparator(comparator);
+            runSearch.accept(shortestPathFinder,
+                  createDeploymentAwarePath(mover, wayPoint, includeDeploymentStep, true));
+            paths.addAll(shortestPathFinder.getAllComputedPathsUncategorized());
+        }
+
+        int mechanicalJumpBoosterMP = mover.getMechanicalJumpBoosterMP();
+        if (mechanicalJumpBoosterMP > 0) {
+            ShortestPathFinder shortestPathFinder = ShortestPathFinder.newInstanceOfOneToAll(
+                  mechanicalJumpBoosterMP,
+                  MoveStepType.FORWARDS, getGame());
+            shortestPathFinder.setComparator(comparator);
+            runSearch.accept(shortestPathFinder,
+                  createDeploymentAwareMechanicalBoosterJumpPath(mover, wayPoint, includeDeploymentStep));
+            paths.addAll(shortestPathFinder.getAllComputedPathsUncategorized());
+        }
+
+        // add moves that take off first: a grounded WiGE has only 1 MP on the ground
+        MovePath takeoffPath = createDeploymentAwarePath(mover, wayPoint, includeDeploymentStep, false);
+        if (PathDecorator.addWiGETakeoff(takeoffPath)) {
+            longestPathFinder = LongestPathFinder.newInstanceOfLongestPath(maxMove,
+                                                                           MoveStepType.FORWARDS,
+                                                                           getGame());
+            longestPathFinder.setComparator(comparator);
+            runSearch.accept(longestPathFinder, takeoffPath);
+            List<MovePath> takeoffPaths = longestPathFinder.getLongestComputedPaths();
+            logger.debug("{} is a grounded WiGE; added {} takeoff paths", mover.getDisplayName(),
+                  takeoffPaths.size());
+            paths.addAll(takeoffPaths);
+        }
+
+        // Try climbing over obstacles and onto bridges
+        adjustPathsForBridges(paths);
+
+        // filter those paths that end in illegal state
+        Filter<MovePath> filter = new Filter<>() {
+            @Override
+            public boolean shouldStay(MovePath movePath) {
+                return movePath.isMoveLegal()
+                      && (Compute.stackingViolation(getGame(), mover.getId(), movePath.getFinalCoords(),
+                      mover.climbMode()) == null);
+            }
+        };
+        return new ArrayList<>(filter.doFilter(paths));
     }
 
     private MovePath createDeploymentAwarePath(final Entity mover,
@@ -700,19 +733,12 @@ public class PathEnumerator {
     }
 
     private boolean worryAboutBridges() {
-        if (mapHasBridges != null) {
-            return mapHasBridges.get();
-        }
-
         synchronized (BRIDGE_LOCK) {
-            if (mapHasBridges != null) {
-                return mapHasBridges.get();
+            if (mapHasBridges == null) {
+                mapHasBridges = getGame().hasBridges();
             }
-
-            mapHasBridges = new AtomicBoolean(getGame().hasBridges());
+            return mapHasBridges;
         }
-
-        return mapHasBridges.get();
     }
 
     /**

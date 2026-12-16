@@ -169,8 +169,7 @@ class GpuEditorBrushSmokeTest {
                                     GpuBoardTestUi.capture(new File(output, "editor-brush-spanning-decal.png"));
                                     boardCamera.pan(-20, 30); boardCamera.zoom(.8f);
                                     cameraProjection = boardCamera.camera.combined.val.clone();
-                                    // The move may give chunks another detail (the height field's camera targets),
-                                    // which replaces them: the far chunk is taken once that settles, before the edit.
+                                    // Allow the camera's detail changes to settle before retaining the far chunk.
                                     moved = true; after = frames() + 8; return;
                                 }
                                 distantChunk = ((List<?>) field(terrain, "chunks")).getLast();

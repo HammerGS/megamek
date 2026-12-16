@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -39,6 +40,9 @@ import com.badlogic.gdx.utils.Os;
 import com.badlogic.gdx.utils.SharedLibraryLoader;
 import jakarta.annotation.Nullable;
 import megamek.client.Client;
+import megamek.client.bot.AIType;
+import megamek.client.bot.princess.BehaviorSettings;
+import megamek.client.lobby.BotSetupForm;
 import megamek.client.lobby.HelpDocument;
 import megamek.client.lobby.LobbyError;
 import megamek.client.lobby.LobbyFiles;
@@ -66,8 +70,8 @@ public final class GpuStartWindow {
 
     /** What the start screen asks MegaMek to do; each runs on the Swing thread. */
     public enum Action {
-        QUICK_LOAD, MAP_EDITOR, OPEN_MAP, UNIT_BROWSER,
-        RANDOM_ARMY, SKIN_EDITOR, SETTINGS, HELP_CONTENTS, HELP_SKINNING, REPORT_BUG, COPY_SYSTEM_DATA, RESET_PROMPTS,
+        QUICK_LOAD, MAP_EDITOR, OPEN_MAP,
+        SETTINGS, HELP_CONTENTS, HELP_SKINNING, REPORT_BUG, COPY_SYSTEM_DATA, RESET_PROMPTS,
         ABOUT, QUIT
     }
 
@@ -264,7 +268,9 @@ public final class GpuStartWindow {
 
         @Override
         public void closeRequested() {
-            SwingUtilities.invokeLater(GpuStartWindow.this::closeAsked);
+            if (screen == null || !screen.closeSkinEditor()) {
+                SwingUtilities.invokeLater(GpuStartWindow.this::closeAsked);
+            }
         }
 
         @Override
@@ -628,6 +634,13 @@ public final class GpuStartWindow {
         return true;
     }
 
+    public static void showClientSettings() {
+        GpuStartWindow window = open;
+        if (window != null && window.content.gamePages()) {
+            window.post(() -> window.screen.settings());
+        }
+    }
+
     /** EDT: shows About natively on the start screen; false, showing nothing, when it is not open. */
     public static boolean showAbout() {
         GpuStartWindow window = open;
@@ -870,6 +883,17 @@ public final class GpuStartWindow {
         } else {
             start(connects, request);
         }
+    }
+
+    /** EDT. Open the native bot settings before joining, using the same launch lifecycle as a player. */
+    public static void configureBot(String name, BiConsumer<AIType, BehaviorSettings> join) {
+        GpuStartWindow window = open;
+        if (window == null || window.closeRequested) {
+            return;
+        }
+        BotSetupForm form = BotSetupForm.connecting(name);
+        window.post(() -> window.screen.connectPage.configureBot(form,
+              setup -> start(chosen -> join.accept(chosen.type(), chosen.behavior()), setup)));
     }
 
     /** Any thread: asks MegaMek, on the Swing thread, to host the saved game the Load game page describes. */

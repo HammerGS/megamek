@@ -414,8 +414,8 @@ public class LobbyCommands {
         mapSettings.getBoardsSelectedVector().clear();
         mapSettings.setMapSize(1, 1);
         mapSettings.setBoardSize(size.width(), size.height());
-        client().sendMapDimensions(mapSettings);
         mapSettings.getBoardsSelectedVector().set(0, boardName);
+        // Send the size and sheet together so the server never publishes an intermediate default board.
         sendMapSettings(mapSettings);
         announceMapChange(boardName);
     }

@@ -37,7 +37,7 @@ final class GpuDepthCues implements Disposable {
     /** Whether focusRead holds a focus to ease from; a view without the cues forgets it. */
     private boolean focused;
     private float rangeOrigin;
-    private float viewDepth;
+    private float inverseSpan;
 
     GpuDepthCues(Mesh quad) {
         this.quad = quad;
@@ -61,10 +61,7 @@ final class GpuDepthCues implements Disposable {
         // Distances from the orbit pivot: the view's centre stays near zero as the camera zooms or orbits, so the eased
         // focus does not drift with the camera's own distance.
         rangeOrigin = camera.pivotDepth;
-        // The depth that the view's height spans over level ground, tan(tilt) of that height, and at least MIN_VIEW_DEPTH that
-        // height: from straight above the only depth is the relief's, and a drop of a few levels hazes little.
-        float down = MathUtils.clamp(-camera.direction.z, .05f, 1);
-        viewDepth = camera.viewportHeight * camera.zoom * Math.max(MIN_VIEW_DEPTH, (float) Math.sqrt(1 - down * down) / down);
+        inverseSpan = inverseSpan(camera);
         GpuAtmosphere.screenState();
         focusWrite.begin();
         focus.bind();
@@ -78,7 +75,7 @@ final class GpuDepthCues implements Disposable {
         focus.setUniformf("u_projectionDepth", projection[Matrix4.M22], projection[Matrix4.M23], projection[Matrix4.M32],
               projection[Matrix4.M33]);
         focus.setUniformf("u_rangeOrigin", rangeOrigin);
-        focus.setUniformf("u_blend", focused ? 1 - (float) Math.exp(-Math.max(0, delta) / FOCUS_EASING) : 1);
+        focus.setUniformf("u_blend", focusBlend(focused, delta));
         quad.render(focus, GL20.GL_TRIANGLES);
         focusWrite.end();
         FrameBuffer previous = focusRead;
@@ -88,6 +85,17 @@ final class GpuDepthCues implements Disposable {
         Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0);
     }
 
+    /** Depth across level ground at this tilt, with at least a view height for overhead views. */
+    static float inverseSpan(BoardProjectionCamera camera) {
+        float down = MathUtils.clamp(-camera.direction.z, .05f, 1);
+        float slope = (float) Math.sqrt(1 - down * down) / down;
+        return 1 / (SPAN * camera.viewportHeight * camera.zoom * Math.max(MIN_VIEW_DEPTH, slope));
+    }
+
+    static float focusBlend(boolean focused, float delta) {
+        return focused ? 1 - (float) Math.exp(-Math.max(0, delta) / FOCUS_EASING) : 1;
+    }
+
     /** A frame without the cues: the next one starts from its own focus instead of easing from a stale one. */
     void forget() { focused = false; }
 
@@ -95,7 +103,7 @@ final class GpuDepthCues implements Disposable {
     void bind(ShaderProgram composite, float strength, Color haze, int unit) {
         focusRead.getColorBufferTexture().bind(unit);
         composite.setUniformi("u_depthFocus", unit);
-        composite.setUniformf("u_depthCues", strength, 1 / (SPAN * viewDepth), rangeOrigin);
+        composite.setUniformf("u_depthCues", strength, inverseSpan, rangeOrigin);
         composite.setUniformf("u_depthHaze", haze.r, haze.g, haze.b);
     }
 

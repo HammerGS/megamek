@@ -363,7 +363,7 @@ class BoardRoadSingleLaneTest {
     /** Every road paint of J's tile, as one area. */
     private static java.awt.geom.Area paint(BoardScene scene) {
         var area = new java.awt.geom.Area();
-        GpuRoads.patches(scene.tile(J), of(scene, J)).stream().filter(patch -> patch.texture().equals("concrete-ground"))
+        GpuRoads.patches(scene.tile(J), of(scene, J)).stream().filter(patch -> patch.texture().equals(GpuRoads.MARKINGS))
               .forEach(patch -> area.add(new java.awt.geom.Area(patch.shape())));
         return area;
     }
@@ -573,7 +573,7 @@ class BoardRoadSingleLaneTest {
         float x = frame.x() + frame.nx() * 8 - frame.ny() * lane, y = frame.y() + frame.ny() * 8 + frame.nx() * lane;
         var tile = scene(exitTakenFrom(0, null)).tile(J);
         assertTrue(GpuRoads.patches(tile, north).stream()
-              .anyMatch(patch -> patch.texture().equals("concrete-ground") && patch.shape().contains(x, y)), "They are painted");
+              .anyMatch(patch -> patch.texture().equals(GpuRoads.MARKINGS) && patch.shape().contains(x, y)), "They are painted");
     }
 
     @ParameterizedTest
@@ -807,7 +807,16 @@ class BoardRoadSingleLaneTest {
         var root = Configuration.dataDir().toPath().resolve("models/board");
         var levels = RigidGlb.loadLods(new FileHandle(root.resolve("scenery/road/" + asset + ".glb").toFile()), root)
               .stream().distinct().toList();
-        assertEquals(2, levels.size(), "Near and far meshes, as the STOP sign has");
+        assertTrue(levels.size() >= 2, "Expected distinct near and far meshes for " + asset);
+        int previous = Integer.MAX_VALUE;
+        for (var level : levels) {
+            int triangles = 0;
+            for (var mesh : level.meshes) {
+                for (var part : mesh.parts) { triangles += part.indices.length / 3; }
+            }
+            assertTrue(triangles > 0 && triangles < previous, "Expected a simpler mesh at " + level.id);
+            previous = triangles;
+        }
     }
     /** A single-lane hub at J, its arms single lanes running in across {@code entrances} and out across the rest of {@code exits}. */
     private static Board hub(int exits, int entrances) {

@@ -42,9 +42,9 @@ class GpuLoadingSmokeTest {
         var failure = new AtomicReference<Throwable>();
         var configuration = GpuBoardWindow.configuration(false);
         configuration.setWindowedMode(900, 600);
-        var terrainField = GpuBattleView.class.getDeclaredField("terrain");
+        var terrainMember = GpuBattleView.class.getDeclaredField("terrain");
         var loadingField = GpuBattleView.class.getDeclaredField("loadingStage");
-        terrainField.setAccessible(true);
+        terrainMember.setAccessible(true);
         loadingField.setAccessible(true);
         try (var fixture = wide ? GpuBoardFixture.create(Board.createEmptyBoard(24, 16)) : GpuBoardFixture.create()) {
             javax.swing.SwingUtilities.invokeAndWait(() -> {
@@ -67,7 +67,7 @@ class GpuLoadingSmokeTest {
                         super.render();
                         assertTrue(System.nanoTime() < deadline, "Terrain loading must finish");
                         assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
-                        GpuTerrain terrain = (GpuTerrain) terrainField.get(this);
+                        GpuTerrain terrain = (GpuTerrain) terrainMember.get(this);
                         Stage loading = (Stage) loadingField.get(this);
                         if (loading != null) {
                             var statuses = terrain.buildDetails();

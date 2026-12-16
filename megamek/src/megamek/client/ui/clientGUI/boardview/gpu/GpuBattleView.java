@@ -8,12 +8,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -59,23 +57,20 @@ import com.badlogic.gdx.utils.ScreenUtils;
 import com.badlogic.gdx.utils.SharedLibraryLoader;
 import com.badlogic.gdx.utils.TimeUtils;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
-import megamek.client.lobby.PlanetaryConditionsForm;
 import megamek.client.ui.Messages;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.clientGUI.BoardGraphics;
 import megamek.client.ui.clientGUI.boardview.BoardFocus;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
+import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardClicks.Pick;
 import megamek.client.ui.gdx.DisplayScale;
 import megamek.client.ui.gdx.UiCursorCapture;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.common.Configuration;
-import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
-import megamek.common.game.Game;
-import megamek.common.planetaryConditions.PlanetaryConditions;
 import megamek.common.units.Entity;
 import megamek.common.weapons.handlers.AreaEffectHelper;
 import megamek.logging.MMLogger;
@@ -97,23 +92,14 @@ class GpuBattleView extends ApplicationAdapter {
     static final boolean BULLET_TIME = false;
     /** Slow the lead-in to a ranged death; infantry dies with its last trooper. */
     static final boolean DRAMATIC_DEATH = true;
-    /** unit's screen rectangle is .55 of a hex wide. */
-    private static final float UNIT_RECT_WIDTH = .55f;
     /** Floating units are tied to their hex with this faint solid stem; solid, so it needs no blending state. */
     private static final Color TETHER_COLOR = Color.valueOf("A9B8B8");
     /** How near the board area's edge (unscaled window pixels) a route's drag scrolls the board ({@link #edgePan}). */
     private static final float EDGE_PAN_MARGIN = 48;
-    private static final float FLIGHT_HEXES_PER_SECOND = 1.5f;
-    /** How long (ms) a drag-aimed deployment waits for its placement to show before it gives up turning the unit. */
-    private static final long PLACEMENT_WAIT = 1500;
-    /** The longest time (ms) between the clicks of a board double click, libGDX's tap interval. */
-    private static final long DOUBLE_CLICK_MILLIS = 400;
     /** The zoom factor of one ZOOM_IN or ZOOM_OUT bind; the Menu's View zoom items use it as well. */
     static final float ZOOM_STEP = 1.2f;
     /** Degrees a middle drag orbits the camera per layout unit, on the board and on the minimap (C.4). */
     static final float ORBIT_DEGREES = BoardCameraControls.ORBIT_DEGREES;
-    /** The editor's rotation handle on screen, times the layout scale: its line's length and its circle's radius. */
-    private static final float HANDLE_LENGTH = 28, HANDLE_RADIUS = 7;
     private static final MMLogger LOGGER = MMLogger.create(GpuBattleView.class);
     void zoomEditor(int direction) { boardCamera.zoom(direction < 0 ? 1 / 1.2f : 1.2f); }
 
@@ -125,10 +111,10 @@ class GpuBattleView extends ApplicationAdapter {
     private final GpuDisplayScale displayScale = new GpuDisplayScale();
     final BoardCamera boardCamera = new BoardCamera();
     private final UnitPlayback playback = new UnitPlayback(this::completeMovement);
-    /** A historical review may finish without handing camera control to the live turn's next unit. */
-    private boolean cameraReviewing;
     /** The round's playback history (A.10): it feeds and reviews the playback; the HUD steers it. */
     private final GpuPlaybackHistory history = new GpuPlaybackHistory(playback);
+    private final GpuBattleCues cues = new GpuBattleCues(history);
+    final BoardCameraFocus cameraFocus = new BoardCameraFocus(boardCamera, playback, history);
     private final BoardSurface.Cache groundSurfaces = new BoardSurface.Cache();
     private final Map<Integer, UnitMotion> motions = playback.motions;
     private final GpuAttackEffects attackEffects = new GpuAttackEffects();
@@ -184,8 +170,6 @@ class GpuBattleView extends ApplicationAdapter {
     private int walkOnPlaced = Entity.NONE;
     /** {@link #walkOnPlaced} of the last frame, whose change starts or ends a walk-in. */
     private int walkOnShown = Entity.NONE;
-    /** The least opacity of the shading outside LOS while deployment's LOS overlay is on. */
-    private static final float LOS_EMPHASIS = .8f;
     /** The status of the frame drawn, which tells a deployment preview from a unit on the board. */
     private GpuBattleStatus.Snapshot shownStatus;
     /** Battle seconds over which such a unit fades in and out. */
@@ -202,7 +186,7 @@ class GpuBattleView extends ApplicationAdapter {
     private GpuUnitBases unitBases;
     private final Map<BoardScene.Unit, Vector3> unitAnchors = new HashMap<>();
     private final Map<BoardScene.Unit, UnitFootprint.Pose> unitFootprints = new HashMap<>();
-    /** How far each unit sharing its hex stands off the hex's centre this frame ({@link #stackOffsets}). */
+    /** How far each unit sharing its hex stands off its centre this frame ({@link UnitPlacement#stackOffsets}). */
     private final Map<BoardScene.Unit, Vector2> stackShifts = new HashMap<>();
     private final Map<String, ModelInstance> unitInstances = new HashMap<>();
     /** The instance the view shows for a scene unit: its 3D model or meeple. */
@@ -219,7 +203,7 @@ class GpuBattleView extends ApplicationAdapter {
     private final Map<Coords, List<Polygon>> occupiedGround = new HashMap<>();
     private final HexCrowds crowds = new HexCrowds();
     private final Map<String, BoardScene.LocationDamage> unitDamage = new HashMap<>();
-    private final Map<Integer, KeyCommandBind> cameraKeys = new HashMap<>();
+    final GpuBoardKeys keys = new GpuBoardKeys(boardCamera);
     private final BoardInput boardInput = new BoardInput();
     /** The loading stage's or the HUD's input, which a modal Swing dialog holds back (setInputBlocked). */
     private InputProcessor installedInput;
@@ -282,14 +266,12 @@ class GpuBattleView extends ApplicationAdapter {
     /** Installed object snapshots shared by the outline passes and input until the next board render. */
     private final Map<Coords, List<GpuTerrain.EditorObject>> frameObjects = new HashMap<>();
     private SystemCursor cursor = SystemCursor.Arrow;
-    private boolean fitted;
     private long frames;
     private float hoverClock;
     /** The battle clock's share of real time: 1, or less in slow motion. Presentation only. */
     private float timeScale = 1;
     private final UnitAttachments attachments = new UnitAttachments(groundSurfaces);
     private long boardGeneration;
-    private long centerSequence = -1;
     private boolean entrancePending;
     private boolean entranceStarting;
     /**
@@ -314,8 +296,6 @@ class GpuBattleView extends ApplicationAdapter {
     /** Without the parallel compiler, links what draws into framebuffer objects where nothing draws (GpuGlsl). */
     private GpuGlsl.Preparation offscreenLinks;
     private boolean effectsReady;
-    private int cameraSelection = -1;
-    private boolean cameraFollowingPlayback;
     private int layoutWidth;
     private int layoutHeight;
     private int layoutPixelWidth;
@@ -486,6 +466,7 @@ class GpuBattleView extends ApplicationAdapter {
         tuning = new GpuBoardTuning(theme.skin, source, boardCamera);
         // The switch resizes and redraws the window: after the HUD's event, not inside it.
         tuning.onDisplayMode(fullscreen -> Gdx.app.postRunnable(() -> setFullscreen(fullscreen)));
+        tuning.onVsync(enabled -> pace(false));
         // Before the scene renderers: the atmosphere starts with the board's conditions, as the first frame sets them.
         tuning.useScenario(source.scenarioAtmosphere(), true);
         createSceneRenderers();
@@ -505,8 +486,7 @@ class GpuBattleView extends ApplicationAdapter {
         ui = source instanceof GpuBoardSource game
               ? new GpuHud(game, theme.skin, annotationBatch, boardCamera, tuning, history)
               : new GpuMapHud(source, theme.skin, annotationBatch, boardCamera, tuning, history, () -> terrain);
-        var application = Gdx.app;
-        tuning.conditionsEditor((initial, confirmed, closed) -> editConditions(application, initial, confirmed, closed));
+        tuning.conditionsEditor(this::cards);
         tuning.materialPalette(reload -> {
             LobbyNativeDialogs dialogs = cards();
             if (dialogs != null) {
@@ -839,9 +819,8 @@ class GpuBattleView extends ApplicationAdapter {
             unitPicking.clear();
             hovered = null;
             boardInput.reset();
-            fitted = false;
             probed = false;
-            boardCamera.boardChanged();
+            cameraFocus.boardChanged();
         }
         tuning.useScenario(frame.scenarioAtmosphere(), scene == null || boardGeneration != frame.boardGeneration()
               || scene.boardId() != frame.scene().boardId());
@@ -871,10 +850,12 @@ class GpuBattleView extends ApplicationAdapter {
         }
         scene = history.live(scene);
         comingTiles = scene.tiles();
-        // Apply HUD state independently of camera framing; panels overlay the full board viewport.
-        if (ui instanceof GpuHud hud) { hud.updateState(frame, playbackBusy(), dialog()); }
+        // Apply HUD state independently of camera framing; panels overlay the full board viewport. A mine landing where
+        // the move ended holds the HUD as a playback does: the next unit, its sensor ranges and its plan come after it.
+        holdingForMine = mineLanding(scene);
+        if (ui instanceof GpuHud hud) { hud.updateState(frame, hudBusy(), dialog()); }
         playback.gravityOverride = tuning.gravityOverride();
-        if (!fitted) { updateCameraFocus(scene, frame.centerRequest()); }
+        if (!cameraFocus.fitted()) { updateCameraFocus(scene, frame.centerRequest()); }
         var instantAction = history.speed() == UnitMotion.Speed.INSTANT ? playback.lastAction() : null;
         // Instant has no animation clock: finish existing casualties before their models or markers are drawn again.
         if (history.speed() == UnitMotion.Speed.INSTANT) {
@@ -897,9 +878,11 @@ class GpuBattleView extends ApplicationAdapter {
         // Historical review is presentation only: it must never signal a live movement completion to Swing.
         source.playbackState(frame, history.running());
         scene = playback.present(scene);
+        // The next unit's sensor ranges, plan and firing lines wait as well, like the movement a playback hides.
+        if (holdingForMine) { scene = scene.duringPlayback(scene, true); }
         BoardSource.Frame unitFrame = frame.withScene(scene);
         if (ui instanceof GpuHud hud) {
-            hud.updateState(frame, playbackBusy(), dialog());
+            hud.updateState(frame, hudBusy(), dialog());
             unitFrame = hud.state.presented(unitFrame);
             scene = unitFrame.scene();
         }
@@ -915,8 +898,7 @@ class GpuBattleView extends ApplicationAdapter {
         }
         boardGeneration = frame.boardGeneration();
         var atmosphereSettings = tuning.atmosphere();
-        // The Tactical View has clear air and its one fixed light: no clouds, fog, haze or weather.
-        atmosphere.configure(boardCamera.tactical() ? BoardAtmosphere.DEFAULTS : atmosphereSettings);
+        atmosphere.configure(atmosphereSettings, boardCamera.tactical());
         atmosphere.setOptions(tuning.atmosphereOptions());
         if (!tacticalAirPrepared) {
             atmosphere.prepareTactical();
@@ -1009,9 +991,7 @@ class GpuBattleView extends ApplicationAdapter {
         if (detailChanged) { overlay.terrainChanged(); }
         fieldOfView.update(scene.fieldOfView());
         fieldOfView.configure(tuning.fovStyle(), tuning.fovDarkness(), tuning.sensorStyle(), tuning.sensorDarkness());
-        fieldOfView.emphasize(ui instanceof GpuHud hud
-              && hud.deploymentOverlay() == GpuHudState.DeployOverlay.DAMAGE ? LOS_EMPHASIS : 0);
-        attackEffects.setWind(atmosphereSettings.effects());
+        fieldOfView.emphasize(ui instanceof GpuHud hud ? GpuFieldOfView.emphasis(hud) : 0);
         // The board's pressure already reads as vacuum in space or at zero gravity.
         attackEffects.setFuelAirStrength(AreaEffectHelper.fuelAirStrength(atmosphereSettings.pressure(), false));
         // The Tactical View hides the scatter, by one draw rule and without a rebuild.
@@ -1037,14 +1017,13 @@ class GpuBattleView extends ApplicationAdapter {
         float cameraSpeed = BoardCameraControls.speed(modifiers());
         if (ui.isTextEditing() || ui.isModal()) {
             // Text editing and modal dialogs suspend held camera movement.
-            cameraKeys.clear();
+            keys.held.clear();
         } else if (boardCamera.firstPerson()) {
-            advanceFirstPerson(Gdx.graphics.getDeltaTime(), cameraSpeed);
+            BoardCameraControls.fly(boardCamera, keys.held.values(), Gdx.graphics.getDeltaTime(), cameraSpeed);
         } else {
-            BoardCameraControls.move(boardCamera, cameraKeys.values(), Gdx.graphics.getDeltaTime() * cameraSpeed);
+            BoardCameraControls.move(boardCamera, keys.held.values(), Gdx.graphics.getDeltaTime() * cameraSpeed);
             boardInput.autoPan(Gdx.graphics.getDeltaTime());
         }
-        boardInput.settlePlacement();
         if (changedTiles || hoverCameraRevision != boardCamera.revision()) {
             source.setVisibleArea(boardCamera.visibleArea(scene));
         }
@@ -1206,7 +1185,8 @@ class GpuBattleView extends ApplicationAdapter {
         }
         // A building stays solid over a unit inside, which shows by its outline. In the Tactical View, whose ground
         // layer marks its roof, an occupied building goes altogether, so no token is covered.
-        terrain.animate(Gdx.graphics.getDeltaTime(), occupants, boardCamera.tactical());
+        // Keep the gust phase in step with GpuAtmosphere after a hitch or a long window drag.
+        terrain.animate(Math.min(Gdx.graphics.getDeltaTime(), .1f), occupants, boardCamera.tactical());
         editorPreview.prepare(scene, terrain, ghosts());
         renderStage("geometry shadows");
         // The Tactical View's icons cast nothing.
@@ -1249,7 +1229,9 @@ class GpuBattleView extends ApplicationAdapter {
         // The Tactical View's icons write no depth, so they follow the water; the effects draw over them.
         if (boardCamera.tactical()) { renderUnits(wireframeView); }
         Color smokeLight = atmosphere.sceneParticleLight();
-        terrainEffects.update(scene, groundSurfaces, atmosphereSettings.effects(), animationSeconds());
+        float windSeconds = terrain.windSeconds();
+        terrainEffects.update(scene, groundSurfaces, atmosphereSettings.effects(), animationSeconds(), windSeconds);
+        attackEffects.setWind(atmosphereSettings.effects(), windSeconds);
         effectDepth.begin();
         // Illumination rounds light the opaque scene before smoke and fire are drawn over it.
         starShells.update(scene, attackEffects.starShellOpenings(), Gdx.graphics.getDeltaTime());
@@ -1261,10 +1243,6 @@ class GpuBattleView extends ApplicationAdapter {
         jumpJets.setSmokeLight(smokeLight);
         attackEffects.setSmokeLight(smokeLight);
         attackEffects.setLightDirection(atmosphere.lighting().direction());
-        // Mines lie on the terrain, so not on the Classic columns, which draw no craters.
-        boolean terrainMarks = !terrain.columns();
-        attackEffects.setMinefields(terrainMarks ? GpuArtilleryBlast.minefields(scene.markers()) : Map.of(),
-              ray -> terrain.hit(scene, ray));
         jumpJets.render(boardCamera.camera);
         pilotFlames.render(boardCamera.camera);
         attackEffects.render(boardCamera.camera, effectDepth, casualties.casualties(), terrain.dust());
@@ -1276,7 +1254,7 @@ class GpuBattleView extends ApplicationAdapter {
         }
         if (boardCamera.tactical()) { unitBases.renderBadges(boardCamera.camera); }
         renderStage("weather particles");
-        atmosphere.renderWeather(boardCamera.camera, scene);
+        atmosphere.renderWeather(boardCamera.camera, scene, wireframeView ? null : terrain.waterDepth());
         renderStage("atmosphere composite");
         atmosphere.setFlash(attackEffects.nuclearFlash());
         atmosphere.end(boardCamera.camera, terrain, scene, 0, fieldOfView, !wireframeView);
@@ -1294,7 +1272,8 @@ class GpuBattleView extends ApplicationAdapter {
         overlay.setIncomingTargets(playback.attacks(), Gdx.graphics.getDeltaTime());
         // Movement annotations show through scenery; draw the destination ghost after the route and the units.
         overlay.renderMarks(boardCamera.camera, hexCentred()::get);
-        overlay.renderArrivals(boardCamera.camera, arrivalNotices, scene.boardId(), TimeUtils.millis());
+        overlay.renderStamps(boardCamera.camera, playback.minefields);
+        overlay.renderArrivals(boardCamera.camera, cues.notices(), scene.boardId(), TimeUtils.millis());
         overlay.render(boardCamera.camera);
         renderHoverRings();
         var ghosts = ghosts();
@@ -1317,7 +1296,7 @@ class GpuBattleView extends ApplicationAdapter {
         // A walk-on unit turned on its entry hex: the route's ghost alone shows it, in its final facing.
         ModelInstance placing = placingHex != null && placingHex.equals(overlay.ghostHex()) ? null : placingGhost;
         overlay.renderGhosts(boardCamera.camera, arriving, placing,
-              placingHex != null && GpuHexTip.hazard(scene.tile(placingHex)) != null);
+              placingHex != null && UnitPlacement.hazard(scene.tile(placingHex)) != null);
         fireControl.renderLabels(boardCamera.camera, boardCamera.tactical());
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
         tactical.renderLabels(boardCamera.camera);
@@ -1500,28 +1479,27 @@ class GpuBattleView extends ApplicationAdapter {
         if (!pointerOverHud) {
             cursor(boardCursor(view.hoveredUnit(), Gdx.input.getX(), Gdx.input.getY()));
         }
+        if (ui instanceof GpuHud hud) {
+            cues.project(hud, frame.scene() == null ? null : scene, shownStatus, boardCamera);
+        }
         // The HUD shows the tuning controls' own values, not the settings of the terrain on display.
         try (TerrainSettings.Scope ignored = TerrainSettings.use(null)) {
-            ui.cameraGesture(boardInput.panning && boardInput.dragged || !cameraKeys.isEmpty());
+            ui.cameraGesture(boardInput.panning && boardInput.dragged || !keys.held.isEmpty());
             if (ui instanceof GpuHud hud) {
-                hud.arrivals(arrivalCues(frame.scene() != null));
-                hud.incoming(incomingCues(frame.scene() != null));
-                hud.boardTags(boardTags(frame.scene() != null));
-                hud.routeRolls(routeRolls(frame.scene() != null));
+                hud.boardTags(frame.scene() == null ? null : scene, boardCamera, overlay.damageNumbers(), overlay.botTags());
+                hud.routeRolls(GpuBoardTagProjection.routeRolls(scene, frame, hud.state, boardCamera,
+                      ui.stage(), layoutScale));
             }
             ui.update(frame, view, dialog(), source.uiPreferences());
         }
         if (ui.isModal()) {
-            cameraKeys.clear();
-            if (!boardInput.pressedKeys.isEmpty()) {
-                boardInput.pressedKeys.clear();
-                source.stopKeys();
-            }
+            keys.cancel(source);
             if (boardInput.boardGesture) { boardInput.interrupt(); }
         }
         if (ui instanceof GpuHud hud && frame.scene() != null) {
             overlay.columns(terrain.columns());
             overlay.update(frame.withScene(scene), view, source.uiPreferences(), hud.state);
+            overlay.updateMinefields(playback.minefields, playback.busy());
         }
     }
 
@@ -1742,179 +1720,6 @@ class GpuBattleView extends ApplicationAdapter {
         lines.identity();
     }
 
-    /** The fewest stage units between hex centres for the Damage overlay's numbers to stay readable. */
-    private static final float DAMAGE_NUMBER_SPACING = 30;
-    /** The fewest stage units between hex centres for the bot role marks' names. */
-    private static final float BOT_TAG_SPACING = 14;
-
-    /**
-     * The board's tags on each hex the camera shows, where its centre lies in stage units (y up): the Damage overlay's
-     * expected damage on each hex, none while the hexes are too small on the screen for a number each, and the names
-     * of the selected bot lances' role marks beside their hexes.
-     */
-    private List<GpuBoardTags.Tag> boardTags(boolean drawn) {
-        Map<Coords, Integer> numbers = overlay.damageNumbers();
-        List<GpuBoardOverlay.HexTag> botTags = overlay.botTags();
-        if (!drawn || scene == null || numbers.isEmpty() && botTags.isEmpty()) {
-            return List.of();
-        }
-        com.badlogic.gdx.graphics.Camera camera = boardCamera.camera;
-        float stage = ui.stage().getWidth() / camera.viewportWidth;
-        float hexPixels = UnitScreenScale.hexPixels(boardCamera.camera.zoom, layoutScale) * stage;
-        List<GpuBoardTags.Tag> shown = new ArrayList<>();
-        if (hexPixels >= DAMAGE_NUMBER_SPACING) {
-            for (Map.Entry<Coords, Integer> number : numbers.entrySet()) {
-                Vector2 at = onStage(camera, stage, number.getKey(), 0);
-                if (at != null) {
-                    shown.add(new GpuBoardTags.Tag(at, Integer.toString(number.getValue()), false));
-                }
-            }
-        }
-        if (hexPixels >= BOT_TAG_SPACING) {
-            for (GpuBoardOverlay.HexTag tag : botTags) {
-                // beside the hex, clear of its ring
-                Vector2 at = onStage(camera, stage, tag.hex(), BoardGeometry.WIDTH / 2);
-                if (at != null) {
-                    shown.add(new GpuBoardTags.Tag(at, tag.text(), true, tag.number(), tag.rgb()));
-                }
-            }
-        }
-        return shown;
-    }
-
-    /**
-     * The rolls the planned route needs, in amber, each plate just beside its hex's centre on the route's line: to the
-     * line's upper side (its right where the line runs up the screen), or right of the hex where no line passes.
-     */
-    private List<GpuBoardTags.Tag> routeRolls(boolean drawn) {
-        List<GpuMovePlan.Roll> rolls = overlay.routeRolls();
-        if (!drawn || scene == null || rolls.isEmpty()) {
-            return List.of();
-        }
-        com.badlogic.gdx.graphics.Camera camera = boardCamera.camera;
-        float stage = ui.stage().getWidth() / camera.viewportWidth;
-        if (UnitScreenScale.hexPixels(boardCamera.camera.zoom, layoutScale) * stage < BOT_TAG_SPACING) {
-            return List.of();
-        }
-        List<Coords> line = overlay.routeLine();
-        List<GpuBoardTags.Tag> shown = new ArrayList<>();
-        for (GpuMovePlan.Roll roll : rolls) {
-            Vector2 at = onStage(camera, stage, roll.coords(), 0);
-            if (at != null) {
-                shown.add(new GpuBoardTags.Tag(at, roll.text(), false, 0, 0, UiTheme.AMBER,
-                      awayFromLine(line, roll.coords(), at), roll));
-            }
-        }
-        return shown;
-    }
-
-    /**
-     * The stage direction from the route's line at {@code hex} (on the stage at {@code at}) toward the side its plate
-     * stands on: across the line between the hex's neighbours on it, upward, or right where the line runs up the
-     * screen; right where the hex has no neighbour on the line.
-     */
-    private Vector2 awayFromLine(List<Coords> line, Coords hex, Vector2 at) {
-        int index = line.indexOf(hex);
-        Vector2 before = index > 0 ? stagePoint(line.get(index - 1)) : null;
-        Vector2 after = index >= 0 && index < line.size() - 1 ? stagePoint(line.get(index + 1)) : null;
-        Vector2 along = new Vector2(after == null ? at : after).sub(before == null ? at : before);
-        if (along.isZero(1)) {
-            return new Vector2(1, 0);
-        }
-        Vector2 away = new Vector2(-along.y, along.x).nor();
-        if (away.y < -ROLL_SIDEWAYS || (Math.abs(away.y) <= ROLL_SIDEWAYS && away.x < 0)) {
-            away.scl(-1);
-        }
-        return away;
-    }
-
-    /** How flat the route's line may run up the screen for its roll plates to stand right of it rather than above. */
-    private static final float ROLL_SIDEWAYS = .2f;
-
-    /**
-     * Where {@code coords}' centre, {@code east} world units east of it, lies on the stage (y up); null off the board
-     * or off the stage.
-     */
-    private Vector2 onStage(com.badlogic.gdx.graphics.Camera camera, float stage, Coords coords, float east) {
-        if (scene.tile(coords) == null) {
-            return null;
-        }
-        Vector3 hex = new Vector3(BoardGeometry.centerX(coords) + east, BoardGeometry.centerY(coords),
-              BoardTacticalGeometry.floatingZ(scene, coords));
-        Vector2 at = GpuNameplates.project(camera, hex);
-        if (at == null) {
-            return null;
-        }
-        at.scl(stage);
-        float width = ui.stage().getWidth();
-        float height = ui.stage().getHeight();
-        return at.x >= 0 && at.y >= 0 && at.x <= width && at.y <= height ? at : null;
-    }
-
-    /**
-     * Other players' arrivals still marked, each with where its hex lies in stage units (y up), off the stage where
-     * the camera does not show it; a hex behind the camera lies far out in its direction.
-     */
-    private List<GpuArrivalCues.Cue> arrivalCues(boolean drawn) {
-        if (!drawn || scene == null || arrivalNotices.isEmpty()) {
-            return List.of();
-        }
-        List<GpuArrivalCues.Cue> cues = new ArrayList<>(arrivalNotices.size());
-        for (GpuArrivalCues.Arrival arrival : arrivalNotices) {
-            if (arrival.boardId() != scene.boardId() || scene.tile(arrival.hex()) == null) {
-                continue;
-            }
-            cues.add(new GpuArrivalCues.Cue(arrival, stagePoint(arrival.hex())));
-        }
-        return cues;
-    }
-
-    /** The edges the player's units still walk on from, each with where it lies in stage units (y up). */
-    private List<GpuIncomingCues.Cue> incomingCues(boolean drawn) {
-        GpuBattleStatus.Snapshot status = shownStatus;
-        if (!drawn || scene == null || status == null || status.phase().isLounge()) {
-            return List.of();
-        }
-        List<GpuIncomingCues.Cue> cues = new ArrayList<>();
-        Coords middle = new Coords(scene.width() / 2, scene.height() / 2);
-        Vector3 centre = new Vector3(BoardGeometry.centerX(middle), BoardGeometry.centerY(middle), 0);
-        float step = Math.abs(BoardGeometry.centerX(new Coords(1, 0)) - BoardGeometry.centerX(new Coords(0, 0)));
-        for (GpuIncomingCues.Edge edge : GpuIncomingCues.edges(status, scene.width(), scene.height())) {
-            if (scene.tile(edge.hex()) != null) {
-                // Just outside the board beyond the edge hex, so the plate does not cover the strip it marks.
-                Vector3 hex = hexPoint(edge.hex());
-                Vector3 out = new Vector3(hex.x - centre.x, hex.y - centre.y, 0).nor().scl(step * 1.4f);
-                cues.add(new GpuIncomingCues.Cue(edge, stagePoint(hex.add(out))));
-            }
-        }
-        return cues;
-    }
-
-    /** Where a hex lies in stage units (y up); a hex behind the camera lies far out in its direction. */
-    private Vector2 stagePoint(Coords coords) {
-        return stagePoint(hexPoint(coords));
-    }
-
-    /** The hex's centre on the plane of the hex annotations, in world units. */
-    private Vector3 hexPoint(Coords coords) {
-        return new Vector3(BoardGeometry.centerX(coords), BoardGeometry.centerY(coords),
-              BoardTacticalGeometry.floatingZ(scene, coords));
-    }
-
-    /** Where a world point lies in stage units (y up); a point behind the camera lies far out in its direction. */
-    private Vector2 stagePoint(Vector3 hex) {
-        com.badlogic.gdx.graphics.Camera camera = boardCamera.camera;
-        float stage = ui.stage().getWidth() / camera.viewportWidth;
-        Vector2 at = GpuNameplates.project(camera, hex);
-        if (at == null) {
-            Vector3 toward = hex.sub(camera.position);
-            Vector3 right = new Vector3(camera.direction).crs(camera.up).nor();
-            at = new Vector2(toward.dot(right), toward.dot(camera.up)).nor().scl(1e5f)
-                  .add(camera.viewportWidth / 2, camera.viewportHeight / 2);
-        }
-        return at.scl(stage);
-    }
-
     /**
      * The board view's facts for the HUD: the view mode, the hovered hex and unit, a hex's width on the screen and,
      * while a board is drawn, each drawn unit's head (its label anchor) and screen rectangle in stage units, y up, and
@@ -1924,55 +1729,19 @@ class GpuBattleView extends ApplicationAdapter {
      * that is no unit is anchored on its hex's centre, on the plane of the hex annotations.
      */
     private GpuHud.HudView hudView(boolean drawn, GpuFireOrders.Snapshot fire) {
-        Map<Integer, Rectangle> rects = new HashMap<>();
-        Map<Integer, Vector2> heads = new HashMap<>();
-        Map<Integer, Vector2> positions = new HashMap<>();
-        float hexPixels = UnitScreenScale.hexPixels(boardCamera.camera.zoom, layoutScale);
-        boolean based = boardCamera.tactical();
-        float width = hexPixels * UNIT_RECT_WIDTH;
-        // Stage units per viewport pixel: the HUD's stage spans the board camera's viewport.
-        float stage = ui.stage().getWidth() / boardCamera.camera.viewportWidth;
-        for (Map.Entry<BoardScene.Unit, Vector3> entry : unitAnchors.entrySet()) {
-            UnitFootprint.Pose pose = unitFootprints.get(entry.getKey());
-            if (!drawn || entry.getKey().part() > 0 || pose == null
-                  || unitGhosts.containsKey(unitInstances.get(entry.getKey().id() + ":" + entry.getKey().part()))) {
-                continue;
-            }
-            int id = entry.getKey().id();
-            positions.put(id, new Vector2(pose.position().x, pose.position().y));
-            Vector2 head = GpuNameplates.project(boardCamera.camera, entry.getValue());
-            Vector2 ground = GpuNameplates.project(boardCamera.camera, pose.position());
-            if (head == null || ground == null) {
-                continue;
-            }
-            heads.put(id, head.scl(stage));
-            ground.scl(stage);
-            if (based) {
-                // The square around the base's oval, whose centre lies off a unit's position when its hexes do.
-                var oval = GpuUnitBases.oval(scene, entry.getKey());
-                Vector2 center = GpuNameplates.project(boardCamera.camera, pose.position().cpy().add(oval.x(), oval.y(), 0));
-                if (center == null) { continue; }
-                float pixels = hexPixels / BoardGeometry.width();
-                float across = 2 * oval.halfWidth() * pixels;
-                float up = 2 * oval.halfHeight() * pixels;
-                center.scl(stage);
-                rects.put(id, new Rectangle(center.x - across / 2, center.y - up / 2, across, up));
-            } else {
-                rects.put(id, new Rectangle(Math.min(ground.x, head.x) - width / 2, Math.min(ground.y, head.y),
-                      Math.abs(head.x - ground.x) + width, Math.abs(head.y - ground.y)));
+        var projection = new GpuHudProjection(drawn ? scene : null, boardCamera, ui.stage().getWidth(), layoutScale);
+        if (drawn) {
+            for (var entry : unitAnchors.entrySet()) {
+                var unit = entry.getKey();
+                var pose = unitFootprints.get(unit);
+                if (unit.part() > 0 || pose == null
+                      || unitGhosts.containsKey(unitInstances.get(unit.id() + ":" + unit.part()))) {
+                    continue;
+                }
+                projection.unit(unit, pose.position(), entry.getValue());
             }
         }
-        Map<TargetKey, Vector2> targets = new HashMap<>();
-        fire.hexes().forEach((target, hex) -> {
-            Vector2 head = drawn && scene != null && scene.tile(hex) != null ? GpuNameplates.project(boardCamera.camera,
-                  new Vector3(BoardGeometry.centerX(hex), BoardGeometry.centerY(hex),
-                        BoardTacticalGeometry.floatingZ(scene, hex))) : null;
-            if (head != null) {
-                targets.put(target, head.scl(stage));
-            }
-        });
-        return new GpuHud.HudView(boardCamera.tactical(), playbackBusy(), rects, heads, positions, hovered,
-              pointedUnit(), targets);
+        return projection.view(hudBusy(), hovered, pointedUnit(), fire);
     }
 
     /**
@@ -1998,6 +1767,14 @@ class GpuBattleView extends ApplicationAdapter {
     }
 
     private boolean loggedPlaybackBusy;
+
+    /** A minefield the move just laid is landing ({@link BoardMinefields#landing}); the HUD holds as for a playback. */
+    private boolean holdingForMine;
+
+    /** The HUD waits for a playback and for a mine landing: the next unit is selected and shown only after them. */
+    private boolean hudBusy() {
+        return playbackBusy() || holdingForMine;
+    }
 
     /** Benchmark boundary only. Normal gameplay does not allocate queries, read clocks or wait for the GPU. */
     void renderStage(String stage) { }
@@ -2091,6 +1868,25 @@ class GpuBattleView extends ApplicationAdapter {
     }
 
 
+    /** The unit's way into or out of a carrier's bay while it plays; null for none, and at Instant speed. */
+    private UnitAttachmentMotion bayMotion(BoardScene.Unit unit) {
+        var motion = playback.attachment();
+        return motion != null && motion.bay() && motion.progress() < 1 && motion.event.entityId() == unit.id()
+              && history.speed() != UnitMotion.Speed.INSTANT ? motion : null;
+    }
+
+    /**
+     * The door a unit goes into or comes out of its carrier by: the middle of the rear of the carrier's drawn hull
+     * (models face +y), at its base; null without a drawn carrier.
+     */
+    private Vector3 bayDoor(UnitAttachmentMotion motion) {
+        var carrier = motion == null ? null : motion.event.carrier();
+        var host = carrier == null ? null : unitInstances.get(carrier.id() + ":" + carrier.part());
+        if (host == null) { return null; }
+        var box = UnitBounds.local(host);
+        return new Vector3(box.getCenterX(), box.min.y, box.min.z).mul(host.transform);
+    }
+
     private void prepareUnits() {
         hover.clear();
         trackArrivals();
@@ -2101,9 +1897,7 @@ class GpuBattleView extends ApplicationAdapter {
         unitGhosts.clear();
         placingGhost = null;
         placingHex = null;
-        // Zoomed out, the 3D view's units grow to stay visible; the Tactical View's icons keep their size in the hex.
-        float growth = boardCamera.tactical() ? 1
-              : UnitScreenScale.factor(UnitScreenScale.hexPixels(boardCamera.camera.zoom, layoutScale));
+        float growth = boardCamera.unitGrowth();
         Set<String> keys = scene.units().stream().map(unit -> unit.id() + ":" + unit.part()).collect(Collectors.toSet());
         unitInstances.keySet().retainAll(keys);
         deadUnits.retainAll(keys);
@@ -2122,29 +1916,20 @@ class GpuBattleView extends ApplicationAdapter {
         }
         hits.keySet().retainAll(scene.units().stream().map(BoardScene.Unit::id).collect(Collectors.toSet()));
         hits.values().removeIf(hit -> hoverClock - hit.clock() > HIT_MEMORY_SECONDS);
-        Map<Integer, Vector2> stackOffsets = stackOffsets();
+        Map<Integer, Vector2> stackOffsets = UnitPlacement.stackOffsets(scene,
+              unit -> UnitPlacement.placingPreview(unit, shownStatus));
         for (BoardScene.Unit unit : scene.units()) {
             var hit = hit(unit);
             if (hit != null) { hits.put(unit.id(), hit); }
             var recent = recentHit(unit);
-            Vector3 position = BoardGeometry.center(unit.location().coords(), unit.location().elevation());
-            playback.placeDisplacement(unit, position);
             Vector2 stacked = stackOffsets.get(unit.id());
-            if (stacked != null) { position.add(stacked.x, stacked.y, 0); }
-            float facing = unit.location().facing() * 60;
-            UnitMotion motion = unit.sensorContact() ? null : motions.get(unit.id());
-            UnitMotion.Sample sample = motion == null ? UnitMotion.Sample.STILL : motion.sample();
-            BoardScene.Unit placement = sample.placement(unit);
+            var travel = UnitPlacement.travel(scene, unit, playback, stacked);
+            Vector3 position = travel.position();
+            float facing = travel.facing();
+            UnitMotion motion = travel.motion();
+            UnitMotion.Sample sample = travel.sample();
+            BoardScene.Unit placement = travel.placement();
             boolean airborne = sample.airborne(unit);
-            if (motion != null && motion.isMoving()) {
-                position.sub(motion.destination()).add(airborne ? motion.position() : motion.surfacePosition(scene));
-                if (placement.footprint().size() > 1) {
-                    // The path already carries its own absolute elevation; destination support is not a constant lift.
-                    position.set(airborne ? motion.position() : motion.surfacePosition(scene));
-                }
-                facing = motion.facing();
-                UnitFootprint.clearTerrain(scene, placement, position, facing, airborne);
-            }
             float driveIn = (motion != null && motion.isMoving()) ? 0 : driveInRemaining(unit.id());
             Coords beyond = driveIn > 0 ? GpuBoardSource.offBoardBehind(unit.location().coords(),
                   Math.round(unit.location().facing()), coords -> scene.tile(coords) != null) : null;
@@ -2160,17 +1945,16 @@ class GpuBattleView extends ApplicationAdapter {
             BoardScene.Tile tile = scene.tile(unit.location().coords());
             // Follow the hex under the unit throughout travel, including the bank side of a bridge ramp.
             BoardScene.Tile underfoot = BoardGeometry.tile(scene, position.x, position.y);
-            float deckLift = airborne ? 0 : BoardBridge.unitLift(scene, underfoot, position, terrain::tacticalBridge);
-            if (deckLift == 0 && tile != null && tile.waterDepth() == 0 && !tile.frozen() && !airborne
-                  && MathUtils.isEqual(position.z, tile.elevation() * BoardGeometry.level())) {
-                position.z = BoardGeometry.groundZ(tile);
-            }
+            float deckLift = UnitPlacement.ground(scene, tile, underfoot, position, airborne, terrain::tacticalBridge);
             // A unit on an elevator the server moved rides its platform (GpuTerrain#present).
             position.z += terrain.liftOffset(unit.location().coords());
             // On a kit building's roof it stands on the roof as drawn (GpuTerrain#roofLift): looks only.
             if (!airborne) { position.z += terrain.roofLift(scene, position); }
             // A unit on the bridge stays on the deck while the water moves underneath.
-            if (!airborne) { position.z += deckLift > 0 ? deckLift : terrain.bob(scene, position); }
+            if (deckLift > 0) { position.z += deckLift; }
+            else if (!boardCamera.tactical() && !tuning.wireframe() && BoardSwell.canFloat(unit, sample)) {
+                position.z += terrain.bob(scene, position);
+            }
             float footprintFacing = facing;
             GpuUnitModel visual = unit.sensorContact() ? markers.model(BoardMarker.Kind.SENSOR_CONTACT)
                   : unitModels == null ? null : unitModels.get(unit.model(), unit.id(), unit.part());
@@ -2220,7 +2004,7 @@ class GpuBattleView extends ApplicationAdapter {
             float ghost = destroyed ? ghost(unit, death, rebuilt) : 0;
             // The unit being deployed under the pointer (GpuBoardSource#deploymentPreview): drawn as the plan's
             // ghost, never picked, marked or shadowed.
-            boolean placing = !destroyed && placingPreview(unit);
+            boolean placing = !destroyed && UnitPlacement.placingPreview(unit, shownStatus);
             if (destroyed) {
                 // The casualty owns the last drawn pose until it fades. A later simultaneous attack can still draw
                 // a temporary ghost, but neither view keeps a permanent wreck.
@@ -2306,15 +2090,22 @@ class GpuBattleView extends ApplicationAdapter {
                 boolean isMoving = (motion != null) && motion.isMoving();
                 facing -= turnUpperBody(visual, instance, key, unit, isMoving ? 0 : unit.model().twist());
             }
+            var bayMotion = bayMotion(unit);
+            var door = bayDoor(bayMotion);
+            boolean walkedBay = false;
             if (authored && unit.model().state() != null && !visual.rigs().isEmpty()) {
                 if (visual.rigs().stream().allMatch(rig -> rig.trooper() || "infantry-transport".equals(rig.family()))) {
                     facing = 0; // Troops and their transports have cosmetic member headings, no gameplay facing.
                 }
                 var turn = upperBodyTurns.get(key);
-                animators.computeIfAbsent(key, ignored -> newAnimator()).apply(visual, instance, unit,
+                var posed = animators.computeIfAbsent(key, ignored -> newAnimator());
+                posed.bay(door, bayMotion == null ? 0 : bayMotion.progress(),
+                      bayMotion != null && bayMotion.embarking());
+                posed.apply(visual, instance, unit,
                       sample, hoverClock, animationSeconds(),
                       history.speed() == UnitMotion.Speed.INSTANT, turn == null ? 0 : turn.degrees(),
                       UnitScreenScale.growth(placement, growth));
+                walkedBay = posed.walkedBay();
                 animators.get(key).attacks(visual, unit, playback.attacks());
                 animators.get(key).conversion(playback.conversion(), unit);
                 if (visual.infantry()) { animators.get(key).previewCasualties(tuning.damageOverride()); }
@@ -2331,6 +2122,7 @@ class GpuBattleView extends ApplicationAdapter {
                         playback.conversion(), boardCamera.isTopDown())
                   : visual.place(instance, boardCamera.camera, position, facing, placement);
             anchor = UnitScreenScale.grow(placement, instance, anchor, growth);
+            if (door != null && !walkedBay) { anchor.add(bayMotion.slide(instance.transform, door)); }
             if (waiting) {
                 // A tank that could go hull down here but has not waits in its strongpoint's hide, at ground level.
                 var box = UnitBounds.local(instance);
@@ -2357,7 +2149,7 @@ class GpuBattleView extends ApplicationAdapter {
                 anchor = visual.anchor(instance, boardCamera.camera);
             }
             float hoverLift = 0;
-            long arrivalStart = placing ? 0 : arrivalStarts.getOrDefault(unit.id(), 0L);
+            long arrivalStart = placing ? 0 : cues.materializeStart(unit.id());
             shown.built = rebuilt && ghost > 0 ? playback.built() : 1;
             float arrival = Math.min(GpuUnitShader.Shown.materialized(arrivalStart), shown.built);
             // A flier holds still while it materializes, and bobs once it is whole.
@@ -2424,151 +2216,13 @@ class GpuBattleView extends ApplicationAdapter {
     }
 
 
-    /**
-     * Deployment's materialize: since when each unit has been seen waiting off the board this phase, and when each
-     * placed unit began to build up (by anyone). A unit builds up as it appears on a hex after it waited off the board
-     * for a moment; units standing when the phase began never do, nor does one whose snapshot listed it without its
-     * hex only briefly, and an arrival in progress never starts over. One cleared and placed again builds up again.
-     */
-    private static final long ARRIVAL_SETTLE_MILLIS = 300;
     /** How long another player's arrival or move stays marked on the board and at the window's edge. */
     static final long ARRIVAL_NOTICE_MILLIS = 4500;
-    private final Map<Integer, Long> offBoardSince = new HashMap<>();
-    private final Map<Integer, Long> arrivalStarts = new HashMap<>();
-    private final List<GpuArrivalCues.Arrival> arrivalNotices = new ArrayList<>();
-    /** Every unit the status has listed this deployment phase. */
-    private final Set<Integer> knownUnits = new HashSet<>();
 
     private void trackArrivals() {
-        GpuBattleStatus.Snapshot status = shownStatus;
-        if (status == null) {
-            return;
-        }
-        trackDriveIns(status);
-        long now = TimeUtils.millis();
-        arrivalNotices.removeIf(notice -> now - notice.start() > ARRIVAL_NOTICE_MILLIS);
-        trackMoves(status, now);
-        if (!status.phase().isDeployment()) {
-            offBoardSince.clear();
-            arrivalStarts.clear();
-            if (!status.phase().isMovement()) {
-                arrivalNotices.clear();
-            }
-            knownUnits.clear();
-            return;
-        }
-        arrivalStarts.values().removeIf(start -> now - start > GpuUnitShader.Shown.MATERIALIZE_MILLIS);
-        boolean primed = !knownUnits.isEmpty();
-        for (GpuBattleStatus.UnitStatus listed : status.units()) {
-            int id = listed.id();
-            // Other players' units are listed only once they stand on the board, so one first listed during the
-            // phase has just deployed.
-            boolean appeared = knownUnits.add(id) && primed && listed.side() != GpuBattleStatus.Side.OWN;
-            if (listed.position() == null) {
-                offBoardSince.putIfAbsent(id, now);
-                continue;
-            }
-            Long since = appeared ? Long.valueOf(0) : offBoardSince.remove(id);
-            if (since == null || now - since < ARRIVAL_SETTLE_MILLIS || arrivalStarts.containsKey(id)) {
-                continue;
-            }
-            arrivalStarts.put(id, now);
-            LOGGER.debug("[GpuDeploy] {} ({}) materializes at {}", listed.name(), id, listed.position());
-            if (listed.side() != GpuBattleStatus.Side.OWN && !listed.sensorContact()) {
-                arrivalNotices.removeIf(notice -> notice.id() == id);
-                arrivalNotices.add(new GpuArrivalCues.Arrival(id, listed.side(),
-                      listed.label().isEmpty() ? listed.name() : listed.label(), listed.position(), listed.boardId(),
-                      now));
-            }
-        }
-    }
-
-    /** A unit as the status first listed it this movement phase, and whether it is done now. */
-    private record MovementStart(Coords position, int facing, boolean done) { }
-
-    /** Every unit the status has listed this movement phase. */
-    private final Map<Integer, MovementStart> movementUnits = new HashMap<>();
-    /**
-     * Other players' units that moved, held or walked on this movement phase and are not marked yet, each with what it
-     * did; {@link #moveIdleSince} holds since when the board has been idle for each (0 while it plays), and
-     * {@link #moveReplayed} those whose replay has started.
-     */
-    private final Map<Integer, GpuArrivalCues.Kind> unmarkedMoves = new HashMap<>();
-    private final Map<Integer, Long> moveIdleSince = new HashMap<>();
-    private final Set<Integer> moveReplayed = new HashSet<>();
-    /** How long an idle board waits for a move's replay before marking the unit where it stands anyway. */
-    private static final long MOVE_REPLAY_WAIT = 1000;
-
-    /**
-     * Another player's unit ends its movement: it gets the deployment's arrival notice on the hex its move ended, so a
-     * bot's quick moves are not missed. A unit that moved is marked once its replay has walked it there; one that held
-     * (neither left its hex nor turned) is marked at once. Under walk-on deployment, one entering the board is marked
-     * as deployed (its entry hex, where MegaMek may list it first, is only a step of that move): other players' units
-     * are listed only once they stand on the board, so one first listed during the phase has just walked on.
-     */
-    private void trackMoves(GpuBattleStatus.Snapshot status, long now) {
-        if (!status.phase().isMovement()) {
-            movementUnits.clear();
-            unmarkedMoves.clear();
-            moveIdleSince.clear();
-            moveReplayed.clear();
-            return;
-        }
-        boolean primed = !movementUnits.isEmpty();
-        boolean walkOn = Game.rulesManager.getRulesGame().isWalkOnDeployment();
-        for (GpuBattleStatus.UnitStatus listed : status.units()) {
-            int id = listed.id();
-            MovementStart start = movementUnits.get(id);
-            movementUnits.put(id, start == null ? new MovementStart(listed.position(), listed.facing(), listed.done())
-                  : new MovementStart(start.position(), start.facing(), listed.done()));
-            if (listed.side() == GpuBattleStatus.Side.OWN || listed.sensorContact() || listed.position() == null) {
-                continue;
-            }
-            if (start == null) {
-                if (primed && walkOn) {
-                    unmarkedMoves.put(id, GpuArrivalCues.Kind.DEPLOYED);
-                }
-            } else if (!start.done() && listed.done()) {
-                boolean held = listed.position().equals(start.position()) && listed.facing() == start.facing();
-                unmarkedMoves.putIfAbsent(id, held ? GpuArrivalCues.Kind.HELD : GpuArrivalCues.Kind.MOVED);
-            }
-        }
-        if (unmarkedMoves.isEmpty()) {
-            return;
-        }
-        boolean busy = playbackBusy();
-        for (Iterator<Map.Entry<Integer, GpuArrivalCues.Kind>> iterator = unmarkedMoves.entrySet().iterator();
-              iterator.hasNext(); ) {
-            Map.Entry<Integer, GpuArrivalCues.Kind> pending = iterator.next();
-            int id = pending.getKey();
-            UnitMotion motion = motions.get(id);
-            if (motion != null && motion.isMoving()) {
-                moveReplayed.add(id);
-                continue;
-            }
-            // Its own replay has ended: marked at once, though other units' moves may still play.
-            if (pending.getValue() != GpuArrivalCues.Kind.HELD && !moveReplayed.contains(id)) {
-                if (busy) {
-                    moveIdleSince.put(id, 0L);
-                    continue;
-                }
-                long since = moveIdleSince.merge(id, now, (was, idle) -> was == 0 ? idle : was);
-                if (now - since < MOVE_REPLAY_WAIT) {
-                    continue;
-                }
-            }
-            iterator.remove();
-            moveIdleSince.remove(id);
-            moveReplayed.remove(id);
-            GpuBattleStatus.UnitStatus shown = GpuHudState.unit(status, id);
-            if (shown == null || shown.position() == null) {
-                continue;
-            }
-            arrivalNotices.removeIf(notice -> notice.id() == id);
-            arrivalNotices.add(new GpuArrivalCues.Arrival(id, shown.side(),
-                  shown.label().isEmpty() ? shown.name() : shown.label(), shown.position(), shown.boardId(), now,
-                  pending.getValue()));
-        }
+        if (shownStatus == null) { return; }
+        trackDriveIns(shownStatus);
+        cues.track(boardGeneration, shownStatus, playbackBusy());
     }
 
     /**
@@ -2607,10 +2261,6 @@ class GpuBattleView extends ApplicationAdapter {
         return 1 - Interpolation.pow2Out.apply(progress);
     }
 
-
-    /** The share of a hex's width between a hex's centre and each unit sharing it ({@link #stackOffsets}). */
-    private static final float STACK_SPREAD = 0.22f;
-
     /**
      * The units' poses with stacked units back on their hex's centre: a hex-sized base or ring belongs to the hex,
      * where it would otherwise spill into the neighbours.
@@ -2628,54 +2278,6 @@ class GpuBattleView extends ApplicationAdapter {
             }
         }
         return centred;
-    }
-
-    /**
-     * Where units that stand together in one hex move off its centre, so none hides inside another (protomeks of a
-     * point, a mek over a vehicle): ground units of one hex only, around its centre in the order of their ids, from
-     * the hex's north. Troops already make room around those (crowds), and airborne units, carried units, sensor
-     * contacts, multi-hex units and the deployment's preview keep the hex's centre.
-     */
-    private Map<Integer, Vector2> stackOffsets() {
-        Map<Coords, List<Integer>> stacks = new HashMap<>();
-        for (BoardScene.Unit unit : scene.units()) {
-            if (unit.part() >= 0 || unit.airborne() || unit.attachment() != null || unit.sensorContact()
-                  || unit.footprint().size() > 1 || UnitAnimator.troops(unit) || unit.dead() || placingPreview(unit)) {
-                continue;
-            }
-            stacks.computeIfAbsent(unit.location().coords(), ignored -> new ArrayList<>()).add(unit.id());
-        }
-        Map<Integer, Vector2> offsets = new HashMap<>();
-        float radius = STACK_SPREAD * BoardGeometry.width();
-        for (List<Integer> stack : stacks.values()) {
-            if (stack.size() < 2) { continue; }
-            java.util.Collections.sort(stack);
-            for (int index = 0; index < stack.size(); index++) {
-                float angle = MathUtils.PI2 * index / stack.size();
-                offsets.put(stack.get(index), new Vector2(MathUtils.sin(angle) * radius, MathUtils.cos(angle) * radius));
-            }
-        }
-        return offsets;
-    }
-
-    /**
-     * Whether a scene unit is a placement not yet made, drawn as the plan's hologram: in the deployment phase, a unit
-     * the status lists without a hex (the preview under the pointer; every unit on the board has one); in the movement
-     * phase, likewise a walk-on unit's preview on its edge. Once placed on its entry hex it is that turn's moving unit
-     * and solid ({@link #walkOnPlaced}).
-     */
-    private boolean placingPreview(BoardScene.Unit unit) {
-        GpuBattleStatus.Snapshot status = shownStatus;
-        if (status == null || unit.sensorContact() || unit.attachment() != null
-              || !status.phase().isDeployment() && !status.phase().isMovement()) {
-            return false;
-        }
-        for (GpuBattleStatus.UnitStatus listed : status.units()) {
-            if (listed.id() == unit.id()) {
-                return listed.position() == null;
-            }
-        }
-        return false;
     }
 
     /**
@@ -2791,45 +2393,12 @@ class GpuBattleView extends ApplicationAdapter {
      * change waits for the terrain to build the ground its moving parts start from (GpuTerrain#ready).
      */
     boolean preparePlaybackCamera(UnitPlayback state, BoardScene scene) {
-        if (!state.reviewing() && (state.movement() != null || state.attack() != null)) { boardCamera.beginPlayback(); }
-        if (state.movement() != null) {
-            boardCamera.frameMovement(state.movement(), motions.get(state.activeEntityId()), state.present(scene), playbackCameraWidth());
-        } else if (state.attack() != null && state.attack().shot()) {
-            boardCamera.frameAttacks(state.attacks(), playbackCameraWidth());
-        } else if (state.transition() != null) {
-            // A structure comes down, or an elevator moves, where it is: the camera stays where the player has it. The
-            // clock waits for an elevator's platform and for the reads of stored cuts (GpuTerrain#ready), never for a cut.
-            return terrain.ready(state.transition());
-        } else {
-            // A strike, a bombardment or an explosion goes off where it is: the camera is the player's throughout. Its
-            // clock never waits: the timeline names its falls ahead, so their stored cuts are read by its flash.
-            return true;
-        }
-        return !boardCamera.isFraming();
+        if (state.transition() != null) { return terrain.ready(state.transition()); }
+        return cameraFocus.prepare(state, scene, ui);
     }
 
-    private float cameraWidth() { return boardCamera.camera.viewportWidth; }
-
-    /**
-     * Whether the unit stands on the map. Off-board artillery is placed past the map's edge, as far out as its
-     * off-board distance, and framing it would fly the camera away from the board the player is aiming at.
-     */
-    private static boolean onMap(BoardScene scene, BoardScene.Unit unit) {
-        return scene.tile(unit.location().coords()) != null;
-    }
-
-    /** Only replay framing consumes HUD clearance; all ordinary navigation uses the full viewport. */
-    private float playbackCameraWidth() {
-        if (boardCamera.firstPerson()) { return cameraWidth(); }
-        float left = ui == null ? 0 : ui.framingLeft();
-        float width = ui == null ? cameraWidth() : ui.framingWidth();
-        boardCamera.viewableArea(left, width);
-        return width;
-    }
-
-    private void fitBoard() {
-        if (ui == null) { boardCamera.fit(scene); }
-        else { boardCamera.fit(scene, ui.framingLeft(), ui.framingWidth(), ui.framingBottom(), ui.framingTop()); }
+    private boolean mineLanding(BoardScene scene) {
+        return playback.minefields.landing(scene, source == null ? null : source.expectedMinefield());
     }
 
     /** Frame the presented action; selection changes during playback take effect after its final hold. */
@@ -2838,152 +2407,8 @@ class GpuBattleView extends ApplicationAdapter {
     }
 
     void updateCameraFocus(BoardScene scene, BoardFocus request, BoardScene.Animation instantAction) {
-        if (!fitted) {
-            boardCamera.viewableArea(0, cameraWidth());
-            boardCamera.fit(scene);
-            fitted = true;
-            cameraSelection = scene.selectedId();
-            cameraFollowingPlayback = false;
-            // Start with the whole map, ignoring any earlier centering request. Later board switches
-            // can follow a unit-list click, whose pending focus request must still be applied.
-            centerSequence = centerSequence < 0 ? request.sequence() : 0;
-        }
-        if (boardCamera.firstPerson()) {
-            // Consume automatic requests during free flight so leaving it restores the user's tactical view.
-            centerSequence = request.sequence();
-            cameraSelection = scene.selectedId();
-            cameraFollowingPlayback = false;
-            cameraReviewing = false;
-            return;
-        }
-        GpuBattleStatus.Snapshot status = shownStatus;
-        if (status != null && status.phase().isDeployment()) {
-            // Deployment leaves the camera where the player puts it: units appearing, turns passing and selections
-            // the phase display makes never move it, only the player's own locate, select and Center Here requests.
-            boolean asked = centerSequence != request.sequence() && request.sequence() == source.userCenterSequence();
-            centerSequence = request.sequence();
-            cameraSelection = scene.selectedId();
-            cameraFollowingPlayback = false;
-            cameraReviewing = false;
-            boardCamera.clearPlaybackFrame();
-            if (asked) {
-                var unit = request.entityId() == Entity.NONE ? null : scene.units().stream()
-                      .filter(listed -> listed.id() == request.entityId()).findFirst().orElse(null);
-                boardCamera.viewableArea(0, cameraWidth());
-                if (unit != null && onMap(scene, unit)) {
-                    boardCamera.frameSelection(unit, cameraWidth());
-                } else if (request.coords() != null && scene.tile(request.coords()) != null) {
-                    boardCamera.frameLocation(BoardGeometry.center(request.coords(),
-                          scene.tile(request.coords()).elevation()), cameraWidth());
-                }
-            }
-            return;
-        }
-        boolean instant = instantAction != null || history.speed() == UnitMotion.Speed.INSTANT;
-        if (!history.running() && !playback.reviewing()) {
-            if (centerSequence != request.sequence() && request.entityId() != Entity.NONE) {
-                // A deliberate locate request takes precedence over returning to the earlier view.
-                boardCamera.discardPlaybackReturn();
-            } else if (boardCamera.endPlayback(!instant)
-                  || instantAction != null && boardCamera.returnAfterPlayback()) {
-                cameraReviewing = false;
-                cameraSelection = scene.selectedId();
-                centerSequence = request.sequence();
-                cameraFollowingPlayback = false;
-                return;
-            }
-        }
-        if (cameraReviewing && !playback.reviewing()) {
-            // Keep the event's framing when a report replay finishes. Later explicit requests still work.
-            cameraReviewing = false;
-            cameraSelection = scene.selectedId();
-            centerSequence = request.sequence();
-            cameraFollowingPlayback = false;
-            boardCamera.clearPlaybackFrame();
-            if (!playback.busy()) { return; }
-        }
-        cameraReviewing = playback.reviewing();
-        boolean firing = playback.attack() != null && playback.attack().shot();
-        if (!instant && !firing && playback.movement() == null) { boardCamera.clearPlaybackFrame(); }
-        // Keep the last idle selection until the entire playback, including its completion hold, ends; a reviewed
-        // attack is framed as a live one.
-        if (playback.busy() || playback.reviewing()) {
-            // A structure coming down, an elevator moving, a strike, a bombardment or an explosion leaves the camera
-            // where the player has it: no framing, and nothing to fly back to.
-            if (playback.transition() != null || playback.detonation() != null) {
-                cameraFollowingPlayback = false;
-                return;
-            }
-            if (!playback.reviewing()) { boardCamera.beginPlayback(); }
-            if (playback.movement() != null) {
-                // The complete route is already framed. Do not chase the unit or recenter it on arrival.
-                cameraFollowingPlayback = false;
-                // The client asks to centre each move's start; do not replay that request after arrival.
-                if (request.entityId() == Entity.NONE
-                      && playback.movement().path().getFirst().coords().equals(request.coords())) {
-                    centerSequence = request.sequence();
-                }
-                boardCamera.frameMovement(playback.movement(), motions.get(playback.activeEntityId()), scene, playbackCameraWidth());
-                return;
-            }
-            cameraFollowingPlayback = true;
-            if (firing) {
-                boardCamera.frameAttacks(playback.attacks(), playbackCameraWidth());
-                return;
-            }
-            var active = scene.units().stream().filter(unit -> unit.id() == playback.activeEntityId())
-                  .findFirst().orElse(null);
-            if (active != null && onMap(scene, active)) {
-                playbackCameraWidth();
-                var motion = motions.get(active.id());
-                Vector3 position = motion != null && motion.isMoving() ? motion.surfacePosition(scene).cpy()
-                      : BoardGeometry.center(active.location().coords(), active.location().elevation());
-                playback.placeDisplacement(active, position);
-                if (!boardCamera.focus.epsilonEquals(position, .001f)) {
-                    boardCamera.center(position);
-                }
-            }
-            return;
-        }
-        boolean requested = centerSequence != request.sequence();
-        boolean changedSelection = cameraSelection != scene.selectedId()
-              || cameraFollowingPlayback && instantAction == null;
-        var selection = changedSelection && scene.selectedId() != Entity.NONE
-              ? scene.units().stream().filter(unit -> unit.id() == scene.selectedId()).findFirst().orElse(null) : null;
-        if (selection == null && requested && request.entityId() != Entity.NONE) {
-            selection = scene.units().stream().filter(unit -> unit.id() == request.entityId()).findFirst().orElse(null);
-        }
-        Coords center = selection == null && requested && request.entityId() == Entity.NONE ? request.coords() : null;
-        centerSequence = request.sequence();
-        cameraSelection = scene.selectedId();
-        cameraFollowingPlayback = false;
-        if (selection != null && !onMap(scene, selection)) {
-            // Off-board artillery taking its turn: the player aims at the map, so the camera stays on it.
-            LOGGER.debug("[SelectionCamera] {} is off the map, the camera stays", selection.name());
-        } else if (selection != null) {
-            boardCamera.viewableArea(0, cameraWidth());
-            boardCamera.frameSelection(selection, cameraWidth());
-        } else if (instantAction instanceof BoardScene.Combat combat && combat.result().kind() == ResolvedAttack.Kind.SHOT) {
-            boardCamera.frameAttacks(List.of(new UnitAttack(combat)), playbackCameraWidth());
-        } else if (instantAction instanceof BoardScene.Detonation) {
-            // As when it plays: the camera stays.
-            boardCamera.viewableArea(0, cameraWidth());
-        } else if (instantAction != null) {
-            scene.units().stream().filter(unit -> unit.id() == instantAction.entityId()).findFirst()
-                  .filter(unit -> onMap(scene, unit))
-                  .ifPresent(unit -> boardCamera.frameSelection(unit, playbackCameraWidth()));
-        } else if (center != null && scene.tile(center) != null) {
-            boardCamera.viewableArea(0, cameraWidth());
-            boardCamera.frameLocation(BoardGeometry.center(center, scene.tile(center).elevation()), cameraWidth());
-        } else {
-            // Rebase the orbit pivot without moving the displayed board when replay control ends.
-            boardCamera.viewableArea(0, cameraWidth());
-        }
-        if (instant) {
-            // Replace any old transition with the final requested view before snapping it, never visiting each event.
-            if (boardCamera.isFraming()) { boardCamera.advance(BoardCamera.CAMERA_FRAMING_SECONDS); }
-            boardCamera.clearPlaybackFrame();
-        }
+        cameraFocus.update(scene, request, instantAction, shownStatus,
+              source == null ? -1 : source.userCenterSequence(), mineLanding(scene), ui);
     }
 
     private void aimAttack() {
@@ -2998,15 +2423,7 @@ class GpuBattleView extends ApplicationAdapter {
             if (animator == null || !unitInstances.containsKey(key) || unit.model() == null) { continue; }
             var model = unitModels.loaded(unit.model(), unit.id(), unit.part());
             if (model == null) { continue; }
-            var target = attack.event.target();
-            var targetInstance = target == null ? null : unitInstances.get(target.id() + ":" + target.part());
-            var origin = UnitAttack.center(unitInstances.get(key), unit.location(), new Vector3());
-            var endpoint = attack.shot() ? attack.endpoint(targetInstance, origin, new Vector3())
-                  : attack.contact(targetInstance, origin, unitPicking, new Vector3());
-            if (attack.shot()) {
-                animator.aimShots(model, unit, playback.attacks(), shot -> shot.event.target() == null ? null
-                      : unitInstances.get(shot.event.target().id() + ":" + shot.event.target().part()));
-            } else { animator.aim(model, unit, attack, endpoint, targetInstance); }
+            animator.aimAttack(model, attack, playback.attacks(), unitInstances, unitPicking);
             for (var displayed : scene.units()) {
                 if (displayed.id() == unit.id()) {
                     unitAnchors.put(displayed, model.anchor(unitInstances.get(key), boardCamera.camera));
@@ -3148,62 +2565,9 @@ class GpuBattleView extends ApplicationAdapter {
         return frameObjects.computeIfAbsent(coords, terrain::editorObjects);
     }
 
-    /**
-     * The handle that turns the Select tool's selection about the vertical axis through its {@code pivot}: one object or
-     * decal, or one whole group about its members' centre. One object's handle attaches to its local +X bottom edge and turns
-     * with its box. A group's handle uses the collective world envelope. The circle stays a readable size on screen.
-     * {@code from} is what a drag's turn adds to: the object's rotation, or 0 for a group, whose value is its turn.
-     */
-    private record RotationHandle(Vector3 pivot, Vector3 base, Vector3 tip, float radius, boolean group, double from) { }
-
-    /** The selection's rotation handle; null for hexes, routes, other multiple selections and objects not drawn yet. */
-    private RotationHandle rotationHandle() {
+    private GpuEditorRotation rotationHandle() {
         var state = source.isEditor() && scene != null && terrain != null ? source.editorState() : null;
-        if (state == null || state.tool() != megamek.client.ui.boardeditor.BoardEditorSession.Tool.SELECT
-              || state.selection().isEmpty() || state.selection().size() > 1 && state.group().isEmpty()) { return null; }
-        var box = new com.badlogic.gdx.math.collision.BoundingBox().inf();
-        OrientedBoundingBox outline = null;
-        Vector3 pivot = new Vector3();
-        double from = 0;
-        for (var item : state.selection()) {
-            var tile = scene.tile(item.coords());
-            var object = item.object().isEmpty() || tile == null ? null : tile.features().stream().map(BoardScene.Feature::decoration)
-                  .filter(decoration -> decoration != null && decoration.id().equals(item.object())).findFirst().orElse(null);
-            var drawn = object == null ? null
-                  : frameObjects(item.coords()).stream().filter(value -> value.id().equals(item.object())).findFirst().orElse(null);
-            // A route is laid by painting its hexes; it does not turn.
-            if (drawn == null || megamek.common.board.RailRoute.isRoute(object)) { return null; }
-            box.ext(drawn.bounds());
-            outline = drawn.outline();
-            pivot.add(drawn.anchor().x, drawn.anchor().y, 0);
-            from = object.rotation();
-        }
-        var camera = boardCamera.camera;
-        boolean group = state.selection().size() > 1;
-        Vector3 base, outward;
-        if (group) {
-            outward = new Vector3(camera.direction).crs(camera.up); outward.z = 0; outward.nor();
-            Vector3 centre = box.getCenter(new Vector3());
-            float reach = Math.abs(outward.x) * box.getWidth() / 2 + Math.abs(outward.y) * box.getHeight() / 2;
-            base = new Vector3(centre.x, centre.y, box.min.z).mulAdd(outward, reach);
-        } else {
-            var local = outline.getBounds();
-            base = local.getCenter(new Vector3()); base.x = local.max.x; base.z = local.min.z;
-            base.mul(outline.getTransform());
-            outward = new Vector3(Vector3.X).rot(outline.getTransform()).nor();
-        }
-        pivot.scl(1f / state.selection().size());
-        pivot.z = base.z;
-        // The pivot's depth stays fixed through a Z turn; sizing at the moving side made a perspective grip drift
-        // off the pointer's arc. Use the shared camera scale instead of subtracting nearly identical projections.
-        float unit = layoutScale * BoardCamera.worldUnitsPerPixel(camera, pivot);
-        Vector3 tip = new Vector3(base).mulAdd(outward, HANDLE_LENGTH * unit);
-        Vector3 screen = camera.project(new Vector3(tip), 0, 0, camera.viewportWidth, camera.viewportHeight);
-        if (!(unit > 0) || !Float.isFinite(unit) || screen.z < 0 || screen.z > 1) { return null; }
-        float radius = HANDLE_RADIUS * layoutScale * BoardCamera.worldUnitsPerPixel(camera, tip);
-        pivot.z = tip.z;
-        return new RotationHandle(pivot, base, tip, radius,
-              group, group ? 0 : from);
+        return GpuEditorRotation.of(state, scene, boardCamera.camera, layoutScale, this::frameObjects);
     }
 
     /** Selection boxes and handles are editor controls: terrain, water and later scene overlays must not hide them. */
@@ -3250,13 +2614,10 @@ class GpuBattleView extends ApplicationAdapter {
      * about its pivot with the selection, so it stays under the pointer.
      */
     private void drawRotationHandle(float alpha) {
-        RotationHandle held = boardInput.rotationGrab, handle = rotationHandle();
+        GpuEditorRotation held = boardInput.rotationGrab, handle = rotationHandle();
         if (handle == null) { return; }
         if (held != null && held.group()) {
-            float turn = (float) (boardInput.rotationSent - held.from());
-            Vector3 base = new Vector3(held.base()).sub(held.pivot()).rotate(Vector3.Z, turn).add(held.pivot());
-            Vector3 tip = new Vector3(held.tip()).sub(held.pivot()).rotate(Vector3.Z, turn).add(held.pivot());
-            handle = new RotationHandle(held.pivot(), base, tip, held.radius(), held.group(), held.from());
+            handle = held.rotated(boardInput.rotationSent);
         }
         boolean lit = held != null || boardInput.onHandle(handle, Gdx.input.getX(), Gdx.input.getY());
         lines.setColor(lit ? 1 : .45f, 1, lit ? 1 : .8f, alpha);
@@ -3449,8 +2810,12 @@ class GpuBattleView extends ApplicationAdapter {
         annotationBatch.setProjectionMatrix(new Matrix4().setToOrtho2D(0, 0,
               boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight));
         annotationBatch.begin();
-        markers.renderLabels(annotationBatch, boardCamera.camera, layoutScale,
-              markers.labelObstacles(boardCamera.camera));
+        if (markers.hasLabels()) {
+            var occupied = markers.labelObstacles(boardCamera.camera);
+            if (ui instanceof GpuHud hud) { hud.addNameplateBounds(occupied); }
+            markers.renderLabels(annotationBatch, boardCamera.camera, layoutScale, occupied,
+                  playback.minefields::tagOpacity);
+        }
         if (editorBadges != null) {
             editorBadges.render(annotationBatch, boardCamera.camera, layoutScale, scene,
                   source.editorBadges(), terrain::roofBounds, hovered);
@@ -3510,6 +2875,16 @@ class GpuBattleView extends ApplicationAdapter {
         float maxY = Math.max(0, viewportHeight - preferred.height);
         Rectangle origin = new Rectangle(MathUtils.clamp(preferred.x, 0, maxX),
               MathUtils.clamp(preferred.y, 0, maxY), preferred.width, preferred.height);
+        // Most labels already fit. Only search the other columns if the preferred position is occupied.
+        boolean free = true;
+        for (Rectangle bounds : occupied) {
+            if (origin.x + origin.width + gap > bounds.x && origin.x < bounds.x + bounds.width + gap
+                  && origin.y + origin.height + gap > bounds.y && origin.y < bounds.y + bounds.height + gap) {
+                free = false;
+                break;
+            }
+        }
+        if (free) { return origin; }
         Rectangle result = new Rectangle(origin);
         float nearest = Float.POSITIVE_INFINITY;
         List<Float> columns = new ArrayList<>(List.of(origin.x, 0f, maxX));
@@ -3519,6 +2894,8 @@ class GpuBattleView extends ApplicationAdapter {
         }
         var sorted = occupied.stream().sorted(Comparator.comparingDouble(bounds -> bounds.y)).toList();
         for (float left : columns) {
+            float dx = left - origin.x;
+            if (dx * dx >= nearest) { continue; }
             float bottom = 0;
             for (int index = 0; index <= sorted.size(); index++) {
                 Rectangle obstacle = index < sorted.size() ? sorted.get(index) : null;
@@ -3529,8 +2906,7 @@ class GpuBattleView extends ApplicationAdapter {
                 float top = obstacle == null ? maxY : Math.min(maxY, obstacle.y - gap - origin.height);
                 if (bottom <= top) {
                     float candidateY = MathUtils.clamp(origin.y, bottom, top);
-                    float distance = (left - origin.x) * (left - origin.x)
-                          + (candidateY - origin.y) * (candidateY - origin.y);
+                    float distance = dx * dx + (candidateY - origin.y) * (candidateY - origin.y);
                     if (distance < nearest) {
                         nearest = distance;
                         result.setPosition(left, candidateY);
@@ -3570,27 +2946,6 @@ class GpuBattleView extends ApplicationAdapter {
         return hovered != null && unit.footprint().contains(hovered);
     }
 
-    /** Held camera binds share the existing focus and release routing; free flight uses wall-clock movement. */
-    private void advanceFirstPerson(float seconds, float speed) {
-        float forward = 0, sideways = 0, vertical = 0, pitch = 0;
-        for (KeyCommandBind command : cameraKeys.values()) {
-            switch (command) {
-                case SCROLL_NORTH -> forward += 1;
-                case SCROLL_SOUTH -> forward -= 1;
-                case SCROLL_EAST -> sideways += 1;
-                case SCROLL_WEST -> sideways -= 1;
-                case CAMERA_ROTATE_LEFT -> vertical -= 1;
-                case CAMERA_ROTATE_RIGHT -> vertical += 1;
-                case CAMERA_TILT_UP -> pitch += 1;
-                case CAMERA_TILT_DOWN -> pitch -= 1;
-                default -> { }
-            }
-        }
-        float elapsed = MathUtils.clamp(seconds, 0, .1f) * speed;
-        if (pitch != 0) { boardCamera.look(0, pitch * BoardCameraControls.TILT_DEGREES_PER_SECOND * elapsed); }
-        boardCamera.fly(forward, sideways, vertical, BoardGeometry.height() * FLIGHT_HEXES_PER_SECOND * elapsed);
-    }
-
     Vector3 screenPosition(Coords coords) {
         Vector3 point = boardCamera.camera.project(BoardGeometry.center(coords, scene.tile(coords).elevation()),
               0, 0, boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
@@ -3613,35 +2968,12 @@ class GpuBattleView extends ApplicationAdapter {
         /** B+click samples a whole hex; releasing B before the mouse must not invoke the active tool. */
         private boolean brushPickerGesture;
         /**
-         * Deployment's turning drag: a left press on the hex of the unit just placed; its drag turns the unit toward
-         * each hex it crosses ({@code facingFrom} is that unit's hex, {@code facedHex} the last one it faced).
-         */
-        private Coords facingFrom;
-        private Coords facedHex;
-        /**
-         * A left press on the hex where the deployment ghost stands: a release there places the unit as a click does,
-         * while a drag holds the ghost there and turns its silhouette toward the pointer ({@code placingAim}, the hex
-         * last aimed at); the release places it and then turns it that way.
-         */
-        private Coords placingFrom;
-        private Coords placingAim;
-        /**
          * A left press on an allied bot's waypoint flag the Bot orders overlay shows: its drag carries the waypoint to
          * the hex under the pointer ({@code waypointTo}), where the release moves it; a release without a drag is a
          * click, which opens the flag's popover.
          */
         private GpuBots.Waypoint waypointGrab;
         private Coords waypointTo;
-        /**
-         * A placement a drag aimed: once the unit stands on {@code pendingHex} it turns toward {@code pendingAim}.
-         * Dropped by the next press, or {@link #PLACEMENT_WAIT} after the release while no dialog asks anything.
-         */
-        private Coords pendingHex;
-        private Coords pendingAim;
-        private long pendingSince;
-        /** The hex and time of the last plain left click, which a second one there makes a double click. */
-        private Coords clickedHex;
-        private long clickedAt;
         /**
          * A Select press that grabbed no selected item: its drag draws a selection box (Shift adds, Ctrl removes) and a
          * release without a drag is a click. Only a press on the selection, or inside a selected object's outline,
@@ -3652,7 +2984,7 @@ class GpuBattleView extends ApplicationAdapter {
         private GpuTerrain.DecorationHit editorGrab;
         private boolean editorAuthoredGrab;
         /** A press on the selection's rotation handle: its drag turns the selection, one undo step. */
-        private RotationHandle rotationGrab;
+        private GpuEditorRotation rotationGrab;
         /** The pointer's angle about the grabbed handle's pivot at the press, and the rotation last sent. */
         private double rotationPress, rotationSent;
         private Coords editorHexGrab;
@@ -3663,19 +2995,6 @@ class GpuBattleView extends ApplicationAdapter {
         private int startY;
         private Coords elevationScrollHex;
         private float elevationScroll;
-        private record KeyPress(int code, int modifiers) { }
-        private final Map<Integer, KeyPress> pressedKeys = new HashMap<>();
-
-        /**
-         * {@code floorZ}: the height of the walkable surface under the pointer in the picked hex ({@link
-         * GpuTerrain#walkableHit}), which the hover ring marks; NaN without one. {@code onTerrain}: no unit or marker
-         * takes priority over the terrain hit.
-         */
-        private record Pick(Coords coords, int entityId, float floorZ, boolean onTerrain) {
-            /** The height a click measures to: the ring's, or NaN (the unit's own) when a unit or marker takes it. */
-            float pointedZ() { return onTerrain ? floorZ : Float.NaN; }
-        }
-
         private void editorPointer(int x, int y, boolean drag) {
             if (scene == null || terrain == null) { return; }
             var ray = boardCamera.camera.getPickRay(x, y, 0, 0,
@@ -3804,19 +3123,15 @@ class GpuBattleView extends ApplicationAdapter {
         }
 
         /** Whether the pointer x, y (input coordinates) lies on the handle's circle. */
-        private boolean onHandle(RotationHandle handle, int x, int y) {
+        private boolean onHandle(GpuEditorRotation handle, int x, int y) {
             var camera = boardCamera.camera;
-            Vector3 tip = camera.project(new Vector3(handle.tip()), 0, 0, camera.viewportWidth, camera.viewportHeight);
-            return Vector2.dst(tip.x, Gdx.graphics.getHeight() - tip.y, x, y) <= (HANDLE_RADIUS + 4) * layoutScale;
+            return handle.hit(camera, Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), layoutScale, x, y);
         }
 
         /** The pointer's angle (radians) about the handle's pivot, on the horizontal plane of the handle; NaN off it. */
-        private double handleAngle(RotationHandle handle, int x, int y) {
+        private double handleAngle(GpuEditorRotation handle, int x, int y) {
             var ray = boardCamera.camera.getPickRay(x, y, 0, 0, boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
-            float distance = Math.abs(ray.direction.z) < .00001f ? -1 : (handle.tip().z - ray.origin.z) / ray.direction.z;
-            if (distance <= 0) { return Double.NaN; }
-            Vector3 point = ray.getEndPoint(new Vector3(), distance);
-            return Math.atan2(point.y - handle.pivot().y, point.x - handle.pivot().x);
+            return handle.angle(ray);
         }
 
         /**
@@ -3829,10 +3144,7 @@ class GpuBattleView extends ApplicationAdapter {
             double degrees = Math.round(Math.IEEEremainder(rotationGrab.from() + Math.toDegrees(angle - rotationPress), 360));
             if (degrees == rotationSent) { return; }
             rotationSent = degrees;
-            source.editorValue(new megamek.client.ui.boardeditor.BoardEditorSession.Command(rotationGrab.group()
-                        ? megamek.client.ui.boardeditor.BoardEditorSession.Action.GROUP_VALUE
-                        : megamek.client.ui.boardeditor.BoardEditorSession.Action.OBJECT_VALUE, "rotation", Long.toString((long) degrees)),
-                  false, gestureBoardGeneration);
+            rotationGrab.turn(source, gestureBoardGeneration, degrees);
         }
 
         /** The item a Select press at x, y picks: the object {@link #objectPress} picks, else the ground's hex, else null. */
@@ -3877,9 +3189,42 @@ class GpuBattleView extends ApplicationAdapter {
             return picked;
         }
 
+        /** The hex of the route's ghost when the pointer is on it, else null. */
+        private Coords ghostPressed(int x, int y) {
+            ModelInstance ghost = scene == null ? null : overlay.ghostInstance();
+            if (ghost == null) {
+                return null;
+            }
+            var ray = boardCamera.camera.getPickRay(x, y, 0, 0,
+                  boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
+            return unitPicking.distance(ghost, ray) < Float.POSITIVE_INFINITY ? overlay.ghostHex() : null;
+        }
+
+        private void aim(GpuBoardFacing facing, int x, int y) {
+            if (ui.hit(x, y)) { return; }
+            facing.drag(boardCamera.camera.getPickRay(x, y, 0, 0,
+                  boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight), this::turnPivot, () -> pick(x, y));
+        }
+
+        /** Where the model a drag on {@code from} turns stands: the route's ghost there, else the selected unit. */
+        private Vector3 turnPivot(Coords from) {
+            ModelInstance ghost = overlay.ghostInstance();
+            if (ghost != null && from.equals(overlay.ghostHex())) {
+                return ghost.transform.getTranslation(new Vector3());
+            }
+            for (BoardScene.Unit unit : scene == null ? List.<BoardScene.Unit>of() : scene.units()) {
+                ModelInstance instance = unit.id() == scene.selectedId() && from.equals(unit.location().coords())
+                      ? unitInstances.get(unit.id() + ":" + unit.part()) : null;
+                if (instance != null) {
+                    return instance.transform.getTranslation(new Vector3());
+                }
+            }
+            return null;
+        }
+
         private Pick pickSelection(int x, int y) {
             if (scene == null || reloadingAssets || assetReloadFailed) {
-                return new Pick(null, Entity.NONE, Float.NaN, false);
+                return Pick.NONE;
             }
             var pickedUnit = pickUnit(x, y);
             if (pickedUnit == null) {
@@ -3916,19 +3261,7 @@ class GpuBattleView extends ApplicationAdapter {
                 }
             }
             var floor = coords == null ? null : terrain.walkableHit(scene, ray);
-            float floorZ = floor != null && floor.coords().equals(coords)
-                  ? ray.getEndPoint(new Vector3(), (float) Math.sqrt(floor.distance())).z : Float.NaN;
-            if (entityId == Entity.NONE && coords != null) {
-                for (BoardScene.Unit unit : scene.units()) {
-                    // A unit's hex footprint must not intercept a click on another floor of its building.
-                    if (unit.footprint().contains(coords) && (!scene.tile(coords).building() || Float.isNaN(floorZ)
-                          || GpuLosResult.pointedLevel(floorZ) == Math.round(unit.location().elevation()))) {
-                        entityId = unit.id();
-                        break;
-                    }
-                }
-            }
-            return new Pick(coords, entityId, floorZ, onTerrain);
+            return Pick.resolve(scene, ray, coords, entityId, onTerrain, floor, shownStatus);
         }
 
         @Override
@@ -3938,7 +3271,7 @@ class GpuBattleView extends ApplicationAdapter {
                 cancelRoute();
                 return true;
             }
-            if (button == Input.Buttons.RIGHT && boardGesture && placingFrom != null) {
+            if (button == Input.Buttons.RIGHT && boardGesture && ui instanceof GpuHud hud && hud.facing.placing()) {
                 // A right click while the ghost is aimed drops the placement.
                 reset();
                 return true;
@@ -3946,7 +3279,6 @@ class GpuBattleView extends ApplicationAdapter {
             if (boardGesture || ui.hit(x, y)) {
                 return false;
             }
-            dropPendingPlacement();
             dragX = x;
             dragY = y;
             startX = x;
@@ -3967,11 +3299,8 @@ class GpuBattleView extends ApplicationAdapter {
                   && !hud.picking()) {
                 Pick press = pickSelection(x, y);
                 Coords pressed = press.coords();
-                facingFrom = hud.facesFrom(pressed) ? pressed : null;
-                facedHex = null;
-                placingFrom = facingFrom == null && placingGhost != null && pressed != null
-                      && pressed.equals(placingHex) && hud.deployTurns() ? pressed : null;
-                waypointGrab = facingFrom == null && placingFrom == null && press.entityId() == Entity.NONE
+                boolean turning = hud.facing.begin(pressed, ghostPressed(x, y), placingHex, gestureModifiers);
+                waypointGrab = !turning && press.entityId() == Entity.NONE
                       ? hud.waypointFlag(pressed) : null;
                 waypointTo = null;
             }
@@ -4017,14 +3346,9 @@ class GpuBattleView extends ApplicationAdapter {
             if (!dragged && Math.abs(x - startX) + Math.abs(y - startY) < BoardCameraControls.DRAG_THRESHOLD * layoutScale) {
                 return true;
             }
-            if (placingFrom != null && ui instanceof GpuHud hud) {
-                // Press-and-drag on the ghost: it stays on its hex and its silhouette faces the hex under the pointer.
+            if (ui instanceof GpuHud hud && hud.facing.active()) {
                 dragged = true;
-                Coords at = ui.hit(x, y) ? null : pick(x, y);
-                if (at != null && !at.equals(placingFrom) && !at.equals(placingAim)) {
-                    placingAim = at;
-                    hud.pinPlacement(placingFrom, placingFrom.direction(at));
-                }
+                aim(hud.facing, x, y);
                 return true;
             }
             if (waypointGrab != null) {
@@ -4041,31 +3365,22 @@ class GpuBattleView extends ApplicationAdapter {
                 cursor(SystemCursor.Hand);
                 return true;
             }
-            if (facingFrom != null && ui instanceof GpuHud hud) {
-                // Deployment's turning drag: the placed unit faces the hex under the pointer; the release clicks nothing.
-                dragged = true;
-                Coords at = ui.hit(x, y) ? null : pick(x, y);
-                if (at != null && !at.equals(facingFrom) && !at.equals(facedHex)
-                      && hud.facesFrom(facingFrom, facedHex != null)) {
-                    facedHex = at;
-                    hud.faceToward(facingFrom, at);
-                }
-                return true;
-            }
-            // Past the threshold a gesture is a drag: a left one does nothing more and cancels its click (C.4). An orbit
-            // wraps the hidden cursor, so it never stops at the screen's edge; a pan keeps the board under the pointer.
+            // Only an orbit captures the pointer. A pan keeps the board under the visible pointer.
             if (!dragged && orbiting) {
                 cursorCapture.capture(x, y, 1, 1);
-                cursorCapture.beganAt(startX, startY);
+                cursorCapture.beginOrbitAt(startX, startY);
             }
-            dragged = true;
+            float fraction = 1;
             if (orbiting) {
                 Vector2 at = cursorCapture.trusted(x, y);
                 x = (int) at.x;
                 y = (int) at.y;
+                if (!dragged) { fraction = BoardCameraControls.orbitFraction(x - dragX, y - dragY, layoutScale); }
             }
+            dragged = true;
             if (panning) {
-                BoardCameraControls.drag(boardCamera, orbiting, x - dragX, y - dragY, layoutScale);
+                BoardCameraControls.drag(boardCamera, orbiting, (x - dragX) * fraction, (y - dragY) * fraction,
+                      layoutScale);
             }
             dragX = x;
             dragY = y;
@@ -4111,14 +3426,8 @@ class GpuBattleView extends ApplicationAdapter {
                 reset();
                 return true;
             }
-            // The release of an aimed ghost places the unit; it turns as aimed once the placement shows.
-            if (placingFrom != null && dragged && ui instanceof GpuHud hud) {
-                hud.boardClick(placingFrom, Entity.NONE, Input.Buttons.LEFT, gestureModifiers, startX, startY, Float.NaN);
-                if (placingAim != null) {
-                    pendingHex = placingFrom;
-                    pendingAim = placingAim;
-                    pendingSince = TimeUtils.millis();
-                }
+            if (dragged && ui instanceof GpuHud hud && hud.facing.placing()) {
+                hud.facing.place(gestureModifiers, startX, startY);
                 reset();
                 return true;
             }
@@ -4137,7 +3446,8 @@ class GpuBattleView extends ApplicationAdapter {
                 if (ui instanceof GpuHud hud) {
                     // The shared phase tool handles a press; releasing Shift first must not turn it into placement.
                     hud.boardClick(picked.coords(), picked.entityId(), button, gestureModifiers, x, y, pointedZ,
-                          doubleClick(button, picked.coords()));
+                          hud.clicks.doubleClick(picked.coords(), button == Input.Buttons.LEFT && gestureModifiers == 0,
+                                boardGeneration));
                 } else if (button == Input.Buttons.RIGHT) {
                     ((GpuMapHud) ui).boardMenu(picked.coords(), pointedZ, x, y);
                 } else if (measurementGesture) {
@@ -4157,19 +3467,6 @@ class GpuBattleView extends ApplicationAdapter {
             return true;
         }
 
-        /**
-         * Whether this short click is the second of a double click: two plain left clicks on one hex, the second within
-         * {@link #DOUBLE_CLICK_MILLIS} of the first. A third click starts a new pair.
-         */
-        private boolean doubleClick(int button, Coords coords) {
-            boolean plain = button == Input.Buttons.LEFT && gestureModifiers == 0 && coords != null;
-            long now = TimeUtils.millis();
-            boolean second = plain && coords.equals(clickedHex) && now - clickedAt <= DOUBLE_CLICK_MILLIS;
-            clickedHex = plain && !second ? coords : null;
-            clickedAt = now;
-            return second;
-        }
-
         void reset() {
             cursorCapture.release();
             panning = false;
@@ -4178,13 +3475,7 @@ class GpuBattleView extends ApplicationAdapter {
             boardGesture = false;
             measurementGesture = false;
             brushPickerGesture = false;
-            facingFrom = null;
-            facedHex = null;
-            if (placingAim != null && pendingHex == null && ui instanceof GpuHud hud) {
-                hud.unpinPlacement();
-            }
-            placingFrom = null;
-            placingAim = null;
+            if (ui instanceof GpuHud hud) { hud.facing.interrupt(); }
             waypointGrab = null;
             waypointTo = null;
             // The window can lose focus while it still shows the loading screen, before the markers exist.
@@ -4221,32 +3512,6 @@ class GpuBattleView extends ApplicationAdapter {
         void interrupt() {
             if (drawingRoute()) { cancelRoute(); }
             else { reset(); }
-        }
-
-        /**
-         * Each frame: an aimed placement turns its unit once the unit stands on its hex; it is dropped after
-         * {@link #PLACEMENT_WAIT} without that, the wait held while a dialog (an elevation choice) asks the player.
-         */
-        void settlePlacement() {
-            if (pendingHex == null || !(ui instanceof GpuHud hud)) {
-                return;
-            }
-            if (hud.facesFrom(pendingHex)) {
-                hud.faceToward(pendingAim);
-                dropPendingPlacement();
-            } else if (hud.isModal()) {
-                pendingSince = TimeUtils.millis();
-            } else if (TimeUtils.timeSinceMillis(pendingSince) > PLACEMENT_WAIT) {
-                dropPendingPlacement();
-            }
-        }
-
-        private void dropPendingPlacement() {
-            if (pendingHex != null && ui instanceof GpuHud hud) {
-                hud.unpinPlacement();
-            }
-            pendingHex = null;
-            pendingAim = null;
         }
 
         /**
@@ -4324,7 +3589,7 @@ class GpuBattleView extends ApplicationAdapter {
             if (source.isEditor() && boardGesture && gestureButton == Input.Buttons.LEFT && !measurementGesture
                   && (editorGrab != null || editorHexGrab != null || rotationGrab != null || drawingRoute())) { return true; }
             boolean overHud = ui.hit(x, y);
-            Pick picked = overHud ? new Pick(null, Entity.NONE, Float.NaN, false) : pickSelection(x, y);
+            Pick picked = overHud ? Pick.NONE : pickSelection(x, y);
             hovered = picked.coords();
             hoveredUnit = picked.entityId();
             pointerOverHud = overHud;
@@ -4354,6 +3619,10 @@ class GpuBattleView extends ApplicationAdapter {
         @Override
         public boolean scrolled(float amountX, float amountY) {
             if (reloadingAssets || assetReloadFailed) { return true; }
+            if (dragged && orbiting) {
+                boardCamera.zoom(wheelZoom(amountY));
+                return true;
+            }
             if (!hudUnderPointer()) {
                 if (source.isEditor() && modifiers() == InputEvent.CTRL_DOWN_MASK) {
                     if (!boardGesture && !ui.isTextEditing()) {
@@ -4385,9 +3654,6 @@ class GpuBattleView extends ApplicationAdapter {
 
         @Override
         public boolean keyDown(int key) {
-            if (pressedKeys.containsKey(key) || cameraKeys.containsKey(key)) {
-                return true;
-            }
             // Esc takes the editor's left-button gesture before the HUD's Esc chain: a route drawn by hand is dropped
             // unbuilt, and a box, click, pick or measurement is dropped before its release acts. A stroke, move or
             // turn changes the board as it goes, so Esc leaves it to its release.
@@ -4397,80 +3663,12 @@ class GpuBattleView extends ApplicationAdapter {
                 return true;
             }
             // Esc while the deployment ghost is aimed drops the placement before its release places it.
-            if (key == Input.Keys.ESCAPE && boardGesture && placingFrom != null) {
+            if (key == Input.Keys.ESCAPE && boardGesture && ui instanceof GpuHud hud && hud.facing.placing()) {
                 reset();
                 return true;
             }
-            int awt = awtKey(key);
-            int modifiers = modifiers();
-            // Resolve Shift as camera acceleration before HUD hotkeys can turn or twist a unit with Shift+A/D.
-            List<GpuBoardSource.Bind> captured = source.uiPreferences().binds();
-            int bindModifiers = modifiers;
-            if (modifiers == InputEvent.SHIFT_DOWN_MASK
-                  && GpuHud.binds(captured, awt, 0).stream().anyMatch(BoardCameraControls::held)) {
-                bindModifiers = 0;
-            }
-            // While a route is drawn by hand only the camera takes keys: a hotkey or an editor command (Undo, a tool
-            // key) would end the stroke and so build the route before its release.
-            boolean drawing = drawingRoute();
-            // The HUD first (C.4): a pending dialog, the Esc chain, a focused field or list, the hotkeys.
-            if (!drawing && ui.keyDown(key, awt, bindModifiers)) {
-                return true;
-            }
-            if (reloadingAssets || assetReloadFailed) { return true; }
-            // The binds the client captured on the Swing thread; the bind fields are Swing's (rebuild plan D).
-            Set<KeyCommandBind> binds = GpuHud.binds(captured, awt, bindModifiers);
-            // Swing's GUI scale is Swing's alone: its keys do nothing here, and never reach the Swing client.
-            if (binds.contains(KeyCommandBind.INC_GUI_SCALE) || binds.contains(KeyCommandBind.DEC_GUI_SCALE)) {
-                return true;
-            }
-            for (KeyCommandBind command : binds) {
-                if (cameraCommand(key, command)) {
-                    return true;
-                }
-            }
-            if (drawing) { return true; }
-            if (awt != KeyEvent.VK_UNDEFINED) {
-                pressedKeys.put(key, new KeyPress(awt, modifiers));
-                source.key(awt, true, modifiers);
-            }
-            return awt != KeyEvent.VK_UNDEFINED;
-        }
-
-        /**
-         * Applies a bind that moves the camera. Held binds are only noted here and applied every frame while the key
-         * stays down.
-         *
-         * @return {@code false} for a bind that is not a camera command, which is then left to the Swing key dispatcher
-         */
-        private boolean cameraCommand(int key, KeyCommandBind command) {
-            switch (command) {
-                case SCROLL_NORTH, SCROLL_SOUTH, SCROLL_EAST, SCROLL_WEST, CAMERA_TILT_UP, CAMERA_TILT_DOWN,
-                     CAMERA_ROTATE_LEFT, CAMERA_ROTATE_RIGHT -> cameraKeys.put(key, command);
-                case TOGGLE_ISO -> setTacticalView(!boardCamera.tactical());
-                case ZOOM_IN -> boardCamera.zoom(1 / ZOOM_STEP);
-                case ZOOM_OUT -> boardCamera.zoom(ZOOM_STEP);
-                case CAMERA_RESET, CAMERA_FIT_BOARD, ZOOM_OVERVIEW_TOGGLE -> frameBoard(command);
-                default -> {
-                    return false;
-                }
-            }
-            LOGGER.debug("[GpuCamera] {} handled by the GPU camera", command);
-            return true;
-        }
-
-        /** These camera moves measure the board, so they wait until the first frame has delivered one. */
-        private void frameBoard(KeyCommandBind command) {
-            if (scene == null) {
-                LOGGER.debug("[GpuCamera] {} ignored: no board has been drawn yet", command);
-                return;
-            }
-            switch (command) {
-                case CAMERA_RESET -> boardCamera.reset(scene);
-                case CAMERA_FIT_BOARD -> fitBoard();
-                case ZOOM_OVERVIEW_TOGGLE -> boardCamera.toggleOverview(scene);
-                default -> { }
-            }
+            // While drawing a route by hand, a tool command could commit the stroke before its release.
+            return keys.down(key, modifiers(), source, scene, ui, drawingRoute(), reloadingAssets || assetReloadFailed);
         }
 
         @Override
@@ -4478,18 +3676,7 @@ class GpuBattleView extends ApplicationAdapter {
             if (key == Input.Keys.CONTROL_LEFT || key == Input.Keys.CONTROL_RIGHT) {
                 finishElevationScroll();
             }
-            // Every release reaches the HUD; one whose press it consumed ends there.
-            if (ui.keyUp(key, awtKey(key))) {
-                return true;
-            }
-            if (cameraKeys.remove(key) != null) {
-                return true;
-            }
-            KeyPress pressed = pressedKeys.remove(key);
-            if (pressed != null) {
-                source.key(pressed.code(), false, pressed.modifiers());
-            }
-            return pressed != null;
+            return keys.up(key, source, ui);
         }
 
         @Override
@@ -4706,8 +3893,7 @@ class GpuBattleView extends ApplicationAdapter {
 
     @Override
     public void pause() {
-        cameraKeys.clear();
-        boardInput.pressedKeys.clear();
+        keys.clear();
         boardInput.interrupt();
         if (ui != null) {
             ui.focusLost();
@@ -4746,37 +3932,6 @@ class GpuBattleView extends ApplicationAdapter {
      * GPU thread: the battle's own cards over its HUD, such as the Game Master's damage card; null before the HUD
      * stands or once the view is gone.
      */
-    /** Swing thread: opens the Tuning's planetary conditions as the window's native card (U2). */
-    private void editConditions(Application application, PlanetaryConditions initial,
-          Consumer<PlanetaryConditions> confirmed, Runnable closed) {
-        PlanetaryConditionsForm form = new PlanetaryConditionsForm(initial);
-        LobbyConditionsView.Host host = new LobbyConditionsView.Host() {
-            @Override
-            public void send(PlanetaryConditions conditions) {
-                confirmed.accept(conditions);
-            }
-
-            @Override
-            public void edt(Runnable work, Runnable then) {
-                SwingUtilities.invokeLater(() -> {
-                    try {
-                        work.run();
-                    } finally {
-                        application.postRunnable(then);
-                    }
-                });
-            }
-        };
-        application.postRunnable(() -> {
-            LobbyNativeDialogs cards = cards();
-            if (cards == null) {
-                closed.run();
-            } else {
-                cards.conditions(form, host, closed);
-            }
-        });
-    }
-
     LobbyNativeDialogs cards() {
         if (ui == null || disposed) {
             return null;
@@ -4888,6 +4043,6 @@ class GpuBattleView extends ApplicationAdapter {
         arriving.clear();
         unitPicking.clear();
     }
-    void cameraCommand(KeyCommandBind command) { boardInput.cameraCommand(-1, command); }
+    void cameraCommand(KeyCommandBind command) { keys.cameraCommand(-1, command, scene, ui); }
 
 }

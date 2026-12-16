@@ -39,32 +39,22 @@ vec3 unitMaterialize(vec3 colour) {
     return mix(colour, vec3(0.45, 1.6, 1.9), edge);
 }
 
-// Smooth, non-periodic coordinate warping breaks the mirrored grid with one texture lookup.
-vec2 damageHash(vec2 cell) {
-    vec2 p = fract(cell * vec2(0.3183099, 0.3678794));
-    p += dot(p, p.yx + vec2(17.17, 37.73));
-    return fract(vec2(p.x * p.y, (p.x + p.y) * (p.y + 0.19)));
-}
-
-vec2 damageUV(vec2 uv) {
-    vec2 cell = floor(uv * 0.5);
-    vec2 f = fract(uv * 0.5);
-    f = f * f * (3.0 - 2.0 * f);
-    vec2 warp = mix(mix(damageHash(cell), damageHash(cell + vec2(1, 0)), f.x),
-                    mix(damageHash(cell + vec2(0, 1)), damageHash(cell + vec2(1, 1)), f.x), f.y);
-    return uv + (warp - 0.5) * 1.5;
-}
-
 vec3 unitOverlays(vec3 diffuse) {
 #ifdef modelSurfaceFlag
     if (u_paintPlateEnabled > 0.5) {
-        // Paint on a plate (GpuUnitCamouflage): the camouflage, shaded by the plate's light and dark against its mean
-        // (its last mip level), covers the plate only partly, so its steel shows through the paint.
-        const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
-        const float paintCover = 0.6;
         vec3 plate = texture(u_paintPlate, v_modelUV + modelShift).rgb;
-        float tone = dot(plate, luma) / max(dot(textureLod(u_paintPlate, vec2(0.5), 16.0).rgb, luma), 1e-4);
-        diffuse = mix(plate, diffuse * tone, paintCover);
+        vec3 mean = textureLod(u_paintPlate, vec2(0.5), 16.0).rgb;
+        float exposedMetal = 0.0;
+        #ifdef lightingFlag
+            if (u_modelSurface.w > .5) {
+                exposedMetal = texture(u_modelSurfaceMap, v_modelUV + modelShift).b * u_modelSurface.y;
+            }
+        #endif
+        vec3 vertex = vec3(1.0);
+        #ifdef colorFlag
+            vertex = v_color.rgb;
+        #endif
+        diffuse = paintedPlate(diffuse, plate, mean, vertex, exposedMetal);
     }
 #endif
     if (u_markerEnabled > 0.5) {

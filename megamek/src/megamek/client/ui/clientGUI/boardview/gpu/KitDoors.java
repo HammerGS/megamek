@@ -14,11 +14,13 @@ import java.util.function.ToDoubleFunction;
 
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 
 /**
- * A generated kit's large doors, as a hangar has them ({@link HexAppearance#doors}, models/buildings/README.md): each
+ * A generated kit's openings. Bays obstructed by the surrounding terrain become solid wall panels on the affected storeys.
+ * Large doors, as a hangar has them ({@link HexAppearance#doors}, models/buildings/README.md): each
  * stands in the wall of its hex's footprint towards its hexside, as high as its levels less a lintel. Where a hex has
  * doors its kit pieces are merged into a mesh of its own, cut open over each door ({@link #model}), and the door is
  * generated there from the kit variant's {@link Style}: a frame (jambs where the door ends, a header across), a leaf of
@@ -93,7 +95,9 @@ final class KitDoors {
      * corners, its variant's door style and its pieces GLB's levels.
      */
     record Frame(boolean square, double bandEnd, float scale, double cornerRadius, int cornerSegments, Style style,
-          List<ModelData> modelled) { }
+          List<ModelData> modelled, Map<String, BayKit.Storey> storeys) {
+        Frame { style = style == null ? Style.DEFAULT : style.resolved(); }
+    }
 
     /**
      * A door's part of a hex's wall, from p to q with the building on its left; its link {@code group} (0: none);
@@ -110,6 +114,92 @@ final class KitDoors {
      */
     record Cut(float px, float py, float qx, float qy, int levels, boolean before, boolean after, boolean cornerStart,
           boolean cornerEnd) { }
+
+    /** A point on the wall in kit coordinates and the storeys reached by the bank outside it. */
+    record Block(float x, float y, int levels) { }
+
+    /** Only the openings and blocked wall spans affect the shared assembly, never the hex or its terrain mesh. */
+    record Layout(List<Cut> doors, List<Block> blocks) {
+        static final Layout NONE = new Layout(List.of(), List.of());
+
+        boolean isEmpty() { return doors.isEmpty() && blocks.isEmpty(); }
+    }
+
+    static Layout layout(BoardScene scene, BoardScene.Tile tile, BoardScene.Feature feature, Map<Coords, BoardSurface> surfaces) {
+        List<Cut> doors = cuts(scene, tile, feature);
+        var blocks = blocks(scene, tile, feature, surfaces);
+        if (blocks.isEmpty()) { return doors.isEmpty() ? Layout.NONE : new Layout(doors, blocks); }
+        // A large door is cut after the bays are laid. Don't cut it back through a closed bay.
+        if (!doors.isEmpty()) {
+            doors = doors.stream().filter(door -> blocks.stream().noneMatch(b ->
+                  BoardRelief.distance(b.x(), b.y(), door.px(), door.py(), door.qx(), door.qy()) < .01f)).toList();
+        }
+        return new Layout(doors, blocks);
+    }
+
+    /** Probe the finished slope across the entrance apron, including ground owned by the hex uphill. */
+    private static List<Block> blocks(BoardScene scene, BoardScene.Tile tile, BoardScene.Feature feature,
+          Map<Coords, BoardSurface> surfaces) {
+        var own = surfaces.get(tile.coords());
+        if (own == null || own.columns() || own.farHex() || feature.decoration() != null) { return List.of(); }
+        boolean uphill = false;
+        for (int d = 0; d < 6; d++) {
+            var next = scene.neighbor(tile, d);
+            if (next != null && next.elevation() > tile.elevation()) { uphill = true; break; }
+        }
+        if (!uphill) { return List.of(); }
+        Frame frame = frame(feature);
+        if (frame == null || frame.storeys().isEmpty()) { return List.of(); }
+
+        float scale = BoardGeometry.hexScale();
+        float x = BoardGeometry.centerX(tile.coords()) + feature.x() * scale;
+        float y = BoardGeometry.centerY(tile.coords()) + feature.y() * scale;
+        Matrix4 world = new Matrix4();
+        GpuTerrain.placeProp(world, feature, x, y, own.height(x, y), 0, 0, 0, true);
+        // Ignore curb-height changes. Keep just the terrain that could rise into the building.
+        float base = world.val[Matrix4.M23] + .05f * BoardGeometry.level();
+        List<BoardSurface.Face> high = new ArrayList<>();
+        for (Coords at : tile.coords().allAtDistanceOrLess(1)) {
+            var other = scene.tile(at);
+            if (other == null) { continue; }
+            var surface = surfaces.get(at);
+            if (surface == null) { surface = new BoardSurface(scene, other, own.lod()); }
+            // Building the walls can split the top's boundary. Take its live face list afterwards.
+            for (var faces : List.of(surface.finishedWalls(), surface.groundFaces())) {
+                for (var face : faces) {
+                    if (face.finish() != BoardSurface.Finish.OUTCROP
+                          && Math.max(face.a().z, Math.max(face.b().z, face.c().z)) > base) { high.add(face); }
+                }
+            }
+        }
+        if (high.isEmpty()) { return List.of(); }
+        var bank = new BoardTacticalGeometry.Faces(high);
+        int levels = Math.max(1, Math.round(feature.height()));
+        double apron = GpuBuilding.walkway(feature.asset());
+        List<Block> result = new ArrayList<>();
+        var probe = new Vector3();
+        for (var run : runs(frame, mask(scene, tile, levels))) {
+            var p = run[0];
+            var q = run[1];
+            var n = KitOutline.normal(p, q);
+            // Sample inside each span, so the same high point at a mitre doesn't close both adjoining walls.
+            int count = (int) Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 2);
+            for (int i = 0; i < count; i++) {
+                var at = KitOutline.lerp(p, q, (i + .5) / count);
+                float top = base;
+                for (int j = 0; j <= (apron > 0 ? 2 : 0); j++) {
+                    double out = j * apron / 2;
+                    probe.set((float) (at[0] + n[0] * out), (float) (at[1] + n[1] * out), 0).mul(world);
+                    top = Math.max(top, BoardSurface.sampleHeight(bank.under(probe.x, probe.y), probe.x, probe.y, base));
+                }
+                if (top > base) {
+                    int reached = (int) Math.ceil((top - base) / (world.val[Matrix4.M22] * LEVEL));
+                    result.add(new Block((float) at[0], (float) at[1], Math.min(levels, reached)));
+                }
+            }
+        }
+        return List.copyOf(result);
+    }
 
     /**
      * The doors of {@code tile}'s building {@code feature}: none unless its appearance stores some and its kit is a
@@ -179,11 +269,16 @@ final class KitDoors {
             int[] heights = HexAppearance.doors(tile.appearance());
             Frame frame = any(heights) ? frame(feature) : null;
             if (frame == null) { return List.of(); }
-            int storeys = Math.max(1, Math.round(feature.height())), mask = 0;
-            int[] reach = ConnectedKit.reach(scene, tile, storeys);
-            for (int side = 0; side < 6; side++) { if (reach[side] > 0) { mask |= 1 << side; } }
-            return slices(frame, mask, heights, HexAppearance.doorLinks(tile.appearance()), storeys);
+            int storeys = Math.max(1, Math.round(feature.height()));
+            return slices(frame, mask(scene, tile, storeys), heights, HexAppearance.doorLinks(tile.appearance()), storeys);
         });
+    }
+
+    private static int mask(BoardScene scene, BoardScene.Tile tile, int storeys) {
+        int mask = 0;
+        int[] reach = ConnectedKit.reach(scene, tile, storeys);
+        for (int side = 0; side < 6; side++) { if (reach[side] > 0) { mask |= 1 << side; } }
+        return mask;
     }
 
     /** The doors' frame of a building feature's kit; null for one that is not generated, or cannot be read. */
@@ -322,17 +417,22 @@ final class KitDoors {
      * A hex's kit pieces as {@code placements} stands them at level of detail {@code lod}, cut open over its doors,
      * with the doors: a model of its own in the kit's materials, a node per storey (a fall's pieces) and one of doors.
      */
-    static RigidGlb.Data model(ConnectedKit.Kit kit, int lod, List<ConnectedKit.Placement> placements, List<Cut> cuts, String id) {
+    static RigidGlb.Data model(ConnectedKit.Kit kit, int lod, List<ConnectedKit.Placement> placements, Layout layout, String id) {
         Frame frame = kit.doors();
         var source = kit.lods().get(lod);
         Map<String, GeneratedMesh> nodes = new LinkedHashMap<>();
         for (var placement : placements) {
-            nodes.computeIfAbsent(id + "-storey" + placement.level(), ignored -> new GeneratedMesh())
-                  .placed(source, ConnectedKit.node(source, placement.node()), placement.matrix());
+            var mesh = nodes.computeIfAbsent(id + "-storey" + placement.level(), ignored -> new GeneratedMesh());
+            var storey = frame.storeys().get(placement.node());
+            if (storey != null && layout.blocks().stream().anyMatch(block -> block.levels() > placement.level())) {
+                mesh.placed(storey.fitted(frame, placement, lod, layout.blocks()), placement.matrix());
+            } else {
+                mesh.placed(source, ConnectedKit.node(source, placement.node()), placement.matrix());
+            }
         }
         var doors = new GeneratedMesh();
         Map<String, Part> parts = new HashMap<>();
-        for (Cut cut : cuts) {
+        for (Cut cut : layout.doors()) {
             Opening opening = opening(frame.style(), cut);
             if (opening.to() - opening.from() < 2 * frame.style().jamb() + 1 || opening.top() < frame.style().header() + 1) { continue; }
             nodes.replaceAll((name, mesh) -> without(mesh, opening, frame.style().depth()));

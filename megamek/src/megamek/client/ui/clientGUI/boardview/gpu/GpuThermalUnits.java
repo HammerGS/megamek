@@ -25,13 +25,16 @@ final class GpuThermalUnits implements Disposable {
     private final List<Draw> draws = new ArrayList<>();
     private ModelBatch batch;
 
+    /** Display intensity for captured heat. Units without a heat scale have a steady warm signature. */
+    static float intensity(int heat) {
+        return heat < 0 ? .58f : .12f + .88f * Math.clamp(heat / 30f, 0, 1);
+    }
+
     void add(ModelInstance instance, BoardScene.Unit unit, BoundingBox bounds) {
-        // The heat scale is a display range, not a second heat rule. Non-tracking units have a steady warm signature.
-        int heat = unit.heat();
-        float intensity = heat < 0 ? .58f : .12f + .88f * Math.clamp(heat / 30f, 0, 1);
         // A formation's horizontal bounds span multiple bodies: never heat only the figures near its center.
         float horizontal = unit.model() != null && unit.model().figures() > 1 ? 0 : 2;
-        var sample = new Sample(intensity, bounds.min.z, bounds.getDepth() > .001f ? 1 / bounds.getDepth() : 0,
+        var sample = new Sample(intensity(unit.heat()),
+              bounds.min.z, bounds.getDepth() > .001f ? 1 / bounds.getDepth() : 0,
               bounds.getCenterX(), bounds.getCenterY(), horizontal / Math.max(.001f, bounds.getWidth()),
               horizontal / Math.max(.001f, bounds.getHeight()));
         draws.add(new Draw(instance, sample));

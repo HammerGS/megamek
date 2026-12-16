@@ -76,6 +76,14 @@ class BoardBridgeCurveTest {
     }
 
     @Test
+    void gradingTheCityHillsTowerBankLeavesTheBridgeClear() throws Exception {
+        var scene = BoardScenes.capturedScene("unofficial/Jayof9s/16x17 City Hills Residential 2 - Buildings.board");
+        for (var lod : List.of(TerrainLod.FULL, TerrainLod.DISTANT)) {
+            assertClear(scene, List.of(new Coords(9, 6)), lod, 1);
+        }
+    }
+
+    @Test
     void widenedCurvedBridgeBanksRecedeBeyondTheWholeRoadAndRailSlab() {
         for (var panel : List.of(RoadGradeFixture.Panel.CENTERED, RoadGradeFixture.Panel.BESIDE)) {
             for (int parity = 0; parity < 2; parity++) {

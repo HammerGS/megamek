@@ -1,10 +1,26 @@
 #version 330 core
 layout(location = 0) out vec4 fragColor;
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
+// LIGHT_MODEL
+#ifdef VK_BOARD
+layout(location=0) flat in vec4 volume[8];
+layout(input_attachment_index=0, set=0, binding=0) uniform subpassInput u_depth;
+layout(set=0, binding=1) uniform sampler2D u_noise;
+layout(push_constant) uniform Ray { layout(offset=64) mat4 u_pixelToWorld; };
+#define u_centerRadius volume[0]
+#define u_effect volume[1]
+#define u_axis volume[2]
+#define u_look volume[3]
+#define u_cloud volume[4]
+#define u_wind volume[5].xyz
+#define u_stretch volume[5].w
+#define u_light volume[6].xyz
+#define u_grain volume[6].w
+#define u_sun volume[7].xyz
+#else
 uniform vec4 u_centerRadius;
 // Normalized attack age, fire amount, optical density and stable event/packet seed.
 uniform vec4 u_effect;
-// LIGHT_MODEL
 uniform vec3 u_light;
 uniform vec3 u_sun;
 // Unit travel direction in XY and the board's normalized strength in Z.
@@ -23,6 +39,7 @@ uniform vec4 u_viewport;
 uniform mat4 u_inverseProjView;
 uniform sampler2D u_depth;
 uniform sampler2D u_noise;
+#endif
 
 // The periodic, two-channel 3D lookup the board's clouds and hex fires use: one filtered fetch per octave.
 float noise(vec3 p) {
@@ -117,10 +134,16 @@ vec3 volumeVector(vec3 v) {
 }
 
 void main() {
+#ifdef VK_BOARD
+    float depth = subpassLoad(u_depth).r;
+    vec4 nearPoint = u_pixelToWorld * vec4(gl_FragCoord.xy, 1.0, 1.0);
+    vec4 surface = u_pixelToWorld * vec4(gl_FragCoord.xy, depth, 1.0);
+#else
     vec2 uv = (gl_FragCoord.xy - u_viewport.xy) / u_viewport.zw;
     float depth = texture(u_depth, uv).r;
     vec4 nearPoint = u_inverseProjView * vec4(uv * 2.0 - 1.0, -1.0, 1.0);
     vec4 surface = u_inverseProjView * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+#endif
     vec3 nearWorld = nearPoint.xyz / nearPoint.w;
     vec3 worldRay = surface.xyz / surface.w - nearWorld;
     vec3 ray = volumeVector(worldRay);

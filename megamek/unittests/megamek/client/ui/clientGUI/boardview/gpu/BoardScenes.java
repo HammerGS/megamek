@@ -187,6 +187,8 @@ final class BoardScenes {
             Vector3[] vertices = { face.a(), face.b(), face.c() };
             for (int i = 0; i < 3; i++) {
                 Point a = Point.of(vertices[i]), b = Point.of(vertices[(i + 1) % 3]);
+                // A sliver's side that rounds to one point has no length and so no gap to join.
+                if (a.equals(b)) { continue; }
                 edges.merge(a.compareTo(b) < 0 ? new Segment(a, b) : new Segment(b, a), 1, Integer::sum);
             }
         }

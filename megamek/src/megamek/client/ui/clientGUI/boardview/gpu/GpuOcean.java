@@ -40,7 +40,8 @@ final class GpuOcean implements Disposable {
     /** Texels along each side of one cascade. */
     static final int SIZE = 128;
     /** Metres over which each water cascade repeats, longest first. Their ratios are deliberately not integers. */
-    static final float[] PATCHES = { 250, 55, 12.5f };
+    static final float SWELL_PATCH = 250, CHOP_PATCH = 55, RIPPLE_PATCH = 12.5f;
+    static final float[] PATCHES = { SWELL_PATCH, CHOP_PATCH, RIPPLE_PATCH };
     /** Lava's single patch. */
     static final float LAVA_PATCH = 64;
     /**
@@ -67,7 +68,8 @@ final class GpuOcean implements Disposable {
     static final float TRANSITION_SECONDS = 8;
     private static final int BITS = Integer.numberOfTrailingZeros(SIZE);
     /** Every frequency is a multiple of 2π over this many seconds, so the clock can wrap without a jump. */
-    private static final float LOOP_SECONDS = 1000;
+    static final float LOOP_SECONDS = 1000;
+    static final float LAVA_SPEED = .30f;
     /** The finish pass's previous result of the swell and chop, for foam that outlives its crest. */
     private static final String[] PREVIOUS = { "u_previous0", "u_previous1" };
     /** Effective open-sea fetch. Enclosed water carries less of it through the exposure map, never more. */
@@ -77,7 +79,7 @@ final class GpuOcean implements Disposable {
     /** How much higher than its fetch would raise it a full gale at 1 g is drawn; see {@link #storm}. */
     private static final double GALE_GAIN = MAX_WAVE_HEIGHT / 1.6 / significantHeight(1, BoardAtmosphere.STANDARD_GRAVITY);
     /** Smaller changes of wind leave the spectrum alone. */
-    private static final float WIND_EPSILON = .001f;
+    static final float WIND_EPSILON = .001f;
     /** The same FFT with a slowly evolving, short-wave-damped spectrum and displacement output for lava. */
     private final boolean lava;
     private final int cascades;
@@ -89,6 +91,7 @@ final class GpuOcean implements Disposable {
     private ShaderProgram cover;
     /** Water only: generates a spectrum for a wind, or freezes a transition by mixing two. */
     private ShaderProgram seed;
+    private final float[] parameters = new float[8];
     private Mesh quad;
     /** Water only: two independent standard normal deviates per texel, fixed for the life of the simulation. */
     private int gauss;
@@ -108,8 +111,7 @@ final class GpuOcean implements Disposable {
     private boolean failed;
     /** Winds as direction XY and strength Z: where the sea comes from, where it is heading, and between them now. */
     private final Vector3 fromWind = new Vector3(), toWind = new Vector3(), target = new Vector3(), eased = new Vector3();
-    /** Downwind travel of the eased wind, seconds times its direction, wrapped every {@link #LOOP_SECONDS}. */
-    private final Vector2 drift = new Vector2();
+    private final Gust gust = new Gust();
     private float previousTime = Float.NaN;
     /** Acceleration used to seed and evolve this simulation, in metres per second squared. */
     private float gravity = BoardAtmosphere.STANDARD_GRAVITY;
@@ -153,8 +155,27 @@ final class GpuOcean implements Disposable {
      */
     Vector3 wind() { return seeded ? eased : null; }
 
-    /** How far the eased wind has carried the surface: seconds along its direction, continuous as the wind turns. */
-    Vector2 drift() { return drift; }
+    Vector2 gust() { return gust.slope; }
+
+    /** Short waves answer gusts immediately. Sample about the sea's eased bearing so retargeting cannot snap them. */
+    static final class Gust {
+        private final Vector3 air = new Vector3();
+        final Vector2 slope = new Vector2(1, 0);
+
+        void update(Vector3 sea, float seconds) {
+            if (sea.z <= CALM_BREEZE + MathUtils.FLOAT_ROUNDING_ERROR) {
+                slope.set(1, 0);
+                return;
+            }
+            BoardWind.sample(sea, seconds, air);
+            // Fade in above the residual calm ripples. The dot and cross with the direction change give
+            // cos(turn) - 1 and sin(turn), both exactly zero in steady air even with a rounded bearing.
+            float amount = Math.min(1, (sea.z - CALM_BREEZE) / CALM_BREEZE);
+            float dx = (air.x - sea.x) * amount, dy = (air.y - sea.y) * amount;
+            float gain = 1 + (air.z - sea.z) * amount;
+            slope.set(1 + sea.x * dx + sea.y * dy, sea.x * dy - sea.y * dx).scl(gain);
+        }
+    }
 
     /** The art-directed gain ({@link #storm}) the sea is drawn with at the eased wind; 1 until the first update. */
     float gain() { return seeded ? storm(eased.z) : 1; }
@@ -188,15 +209,11 @@ final class GpuOcean implements Disposable {
         float length = (float) Math.hypot(x, y);
         if (length < .01f) { x = .8f; y = .6f; } else { x /= length; y /= length; }
         target.set(x, y, lava ? .35f : MathUtils.clamp(wind.z, CALM_BREEZE, 1));
-        if (failed) {
-            // The static ripple fallback still rolls its gusts downwind.
-            drift.set((drift.x + x * delta) % LOOP_SECONDS, (drift.y + y * delta) % LOOP_SECONDS);
-            return;
-        }
+        if (failed) { return; }
         retarget = seeded && !target.epsilonEquals(toWind, WIND_EPSILON);
         try {
             if (quad == null) { create(); }
-            simulate(lava ? time * .30f : time, delta);
+            simulate(lava ? time * LAVA_SPEED : time, delta);
         } catch (GdxRuntimeException error) {
             // A driver that cannot compile or attach these leaves the water on its static ripples.
             failed = true;
@@ -342,6 +359,12 @@ final class GpuOcean implements Disposable {
      * (Beaufort 8) raises a steep, breaking sea with ~70 m peak waves at 1 g.
      */
     static float[] sea(float strength, float gravity) {
+        float[] values = new float[3];
+        sea(strength, gravity, values);
+        return values;
+    }
+
+    private static void sea(float strength, float gravity, float[] values) {
         float speed = 1.5f + 18.5f * strength;
         double peak = Math.max(22 * Math.cbrt(gravity * gravity / (speed * FETCH_METRES)), .855 * gravity / speed);
         double alpha = Math.max(.076 * Math.pow(speed * speed / (FETCH_METRES * gravity), .22), .0081);
@@ -350,7 +373,20 @@ final class GpuOcean implements Disposable {
         float breeze = Math.clamp(strength / .15f, 0, 1);
         alpha *= breeze * breeze * (3 - 2 * breeze);
         // The swell is 0.3 m high in calm and 0.45 m in a gale.
-        return new float[] { (float) peak, (float) alpha, 5.6e-5f + 7e-5f * strength };
+        values[0] = (float) peak;
+        values[1] = (float) alpha;
+        values[2] = 5.6e-5f + 7e-5f * strength;
+    }
+
+    /** Uniforms shared with the Vulkan seed pass: two peak/alpha pairs, directions, gravity and storm gain. */
+    static void seedParameters(Vector3 wind, float gravity, float[] values) {
+        sea(wind.z, gravity, values);
+        values[3] = values[2];
+        values[2] = (float) Math.sqrt(gravity * MathUtils.PI2 / SWELL_METRES);
+        values[4] = MathUtils.atan2(wind.y, wind.x);
+        values[5] = values[4] + SWELL_TURN;
+        values[6] = gravity;
+        values[7] = storm(wind.z);
     }
 
     /** Lava's single viscous cascade, independent of wind: broad folds, short waves suppressed. */
@@ -454,8 +490,7 @@ final class GpuOcean implements Disposable {
 
     /** Renders the spectrum of {@link #target}'s wind into one of the spectra. */
     private void generate(int into) {
-        float[] sea = sea(target.z, gravity);
-        float wind = MathUtils.atan2(target.y, target.x);
+        seedParameters(target, gravity, parameters);
         seed.bind();
         Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0);
         Gdx.gl.glBindTexture(GL20.GL_TEXTURE_2D, gauss);
@@ -463,10 +498,10 @@ final class GpuOcean implements Disposable {
         seed.setUniformf("u_blend", -1);
         seed.setUniformi("u_size", SIZE);
         seed.setUniformf("u_patches", PATCHES[0], PATCHES[1], PATCHES[2]);
-        seed.setUniformf("u_directions", wind, wind + SWELL_TURN);
-        seed.setUniformf("u_gravity", gravity);
-        seed.setUniformf("u_sea", sea[0], sea[1], (float) Math.sqrt(gravity * MathUtils.PI2 / SWELL_METRES), sea[2]);
-        seed.setUniformf("u_storm", storm(target.z));
+        seed.setUniformf("u_sea", parameters[0], parameters[1], parameters[2], parameters[3]);
+        seed.setUniformf("u_directions", parameters[4], parameters[5]);
+        seed.setUniformf("u_gravity", parameters[6]);
+        seed.setUniformf("u_storm", parameters[7]);
         pass(seed, spectra[into]);
     }
 
@@ -480,17 +515,14 @@ final class GpuOcean implements Disposable {
      * slider) keeps the sea moving instead of restarting each step from rest. Every stage uses this one curve, so a
      * frozen transition matches what was on screen.
      */
-    private static float ease(float t) { return t * (2 - t); }
+    static float ease(float t) { return t * (2 - t); }
 
     /** The wind between where the sea came from and where it is heading, turning the short way round. */
-    private void easeWind(float delta) {
-        blend = Math.min(1, blend + delta / TRANSITION_SECONDS);
-        float t = ease(blend);
+    static void easeWind(Vector3 fromWind, Vector3 toWind, float t, Vector3 eased) {
         float start = MathUtils.atan2(fromWind.y, fromWind.x), turn = MathUtils.atan2(toWind.y, toWind.x) - start;
         turn = (float) Math.IEEEremainder(turn, MathUtils.PI2);
         float angle = start + turn * t;
         eased.set(MathUtils.cos(angle), MathUtils.sin(angle), MathUtils.lerp(fromWind.z, toWind.z, t));
-        drift.set((drift.x + eased.x * delta) % LOOP_SECONDS, (drift.y + eased.y * delta) % LOOP_SECONDS);
     }
 
     private void simulate(float time, float delta) {
@@ -505,7 +537,9 @@ final class GpuOcean implements Disposable {
             seeded = true;
         } else {
             if (!seeded || retarget) { steer(); }
-            easeWind(delta);
+            blend = Math.min(1, blend + delta / TRANSITION_SECONDS);
+            easeWind(fromWind, toWind, ease(blend), eased);
+            gust.update(eased, time);
         }
         // The wave spectrum of every cascade at this instant, part-way between two winds while the sea changes.
         ShaderProgram spectrum = this.spectrum.program(), butterfly = this.butterfly.program();
@@ -648,7 +682,7 @@ final class GpuOcean implements Disposable {
         seeded = false;
         from = to = 0;
         blend = 1;
-        drift.setZero();
+        gust.slope.set(1, 0);
         previousTime = Float.NaN;
     }
 }

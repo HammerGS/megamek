@@ -74,7 +74,9 @@ vec3 groundToneOf(bvec4 tests, vec3 albedo, vec3 world, float broad, float fine,
     return albedo * authoredPigmentGain(gain);
 }
 
+#ifndef VK_BOARD
 vec3 groundToneFor(float f, vec3 albedo, vec3 world, float broad, float fine, float region, float rim, float foot) {
     bvec4 tests = lessThan(abs(vec4(f) - vec4(2.0, DESERT_FAMILY, MARS_FAMILY, 0.0)), vec4(.5));
     return groundToneOf(tests, albedo, world, broad, fine, region, rim, foot);
 }
+#endif

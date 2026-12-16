@@ -1,12 +1,14 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 // One texel per board hex (GpuBiomeSurface) and the world fields every lit surface can share with it.
 // R biome/stencil quarters, low G aqueous palette + 1 (bit 4 uniform biome), B ice (bit 2: no cover grows), A elevation + 64.
+#ifndef VK_BOARD
 // BOARD_HEX
 // LAVA_LIGHTS
 uniform vec2 u_biomeBoard;
 // The table's first row in the local lights' texture, and the board's width.
 uniform ivec2 u_hexTable;
 vec4 boardHex(ivec2 hex) { return texelFetch(u_lavaLights, lavaTexel(hex.y * u_hexTable.y + hex.x) + ivec2(0, u_hexTable.x), 0); }
+#endif
 
 // BoardRelief.hash/noise in GLSL: roots and wetland material evaluate the same world field.
 float biomeHash(ivec2 p) {
@@ -43,6 +45,7 @@ float sandExposure(vec2 metres) {
     return smoothstep(.60, .74, field);
 }
 
+#if !defined(VK_BOARD) || defined(MAP_PASS)
 // Signed distance in metres from a hex's centre offset to its outline; negative inside.
 float biomeHexDistance(vec2 p) {
     p = abs(p);
@@ -56,3 +59,4 @@ vec2 boardHexCenter(int x, int y) {
     float parity = mod(float(x), 2.0);
     return vec2((3.0 * float(x) + 2.0) * width * .25, -(2.0 * float(y) + parity + 1.0) * height * .5);
 }
+#endif

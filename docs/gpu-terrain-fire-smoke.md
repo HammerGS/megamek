@@ -7,10 +7,11 @@
 | Owner | Responsibility |
 | --- | --- |
 | `BoardFireSmoke / GpuBoardSource / GpuMapSource` | Capture existing fire terrain and smoke facts into immutable scene data. |
-| `GpuTerrainEffects` | Maintain emitters, detail selection and the terrain fire/smoke render pass. |
-| `GpuEffectDepth` | Provide the frame's opaque scene depth for volume intersection handling, shared with combat effects. |
+| `BoardPlumes` | Maintain emitters, wind response, culling, sorting and projected detail for both renderers. |
+| `GpuTerrainEffects / GpuEffectDepth` | Draw the OpenGL layer against a depth copy shared with combat effects. |
+| `VulkanPlumes / VulkanCombat` | Pack the same volumes into the Vulkan effects stream and read depth from the scene subpass. |
 | `terrain-effects.vert / terrain-effects.frag` | Bound and integrate persistent terrain volumes, including density, flame and smoke light. |
-| `terrain-effects-composite.frag` | Upsample and composite the half-resolution result against scene depth. |
+| `terrain-effects-composite.frag` | Upsample and composite the half-resolution OpenGL result against scene depth. |
 
 Persistent fire and smoke use a volumetric shader in the GPU board view. They retain the original ground below them.
 
@@ -33,32 +34,25 @@ density, with separate palettes for laser-inhibiting, green and chaff smoke. The
 
 ## Rendering
 
-`GpuTerrainEffects` owns a cached noise texture, reusable streaming mesh, shaders and a half-resolution RGBA target.
-Each affected hex contributes one analytic volume. Its base comes from the existing `BoardSurface` triangle sampler
-(or the water surface), and its height includes burning tree/building height. A widening frustum is only rasterization coverage;
-the shader determines the visible flames and billows. On a bare hex the flame height limit is three terrain levels
-(3.75 for inferno); the smoke limit is eight. Both add the captured height of burning trees/buildings. Flames vary below
-their limit with turbulence, independently of the smoke column. Smoke-only hexes use the eight-level column too.
+Each affected hex contributes one volume rooted on the `BoardSurface` triangle sampler or water surface. Burning
+trees and buildings add their height to the flame and smoke limits. In calm air flames can extend three levels
+above the fuel (3.75 for inferno). Smoke can rise eight levels. The next board snapshot removes extinguished sources.
 
-- Each source has a compact density kernel, and overlapping smoke accumulates optical depth. Shared world-space
-  turbulence continues across hex boundaries, including three-hex corners and different LODs.
-  The kernel has no positive density floor or separate neighbor search.
-- Every source retains its ground height, plume height, fire intensity, smoke density and palette. The next board
-  snapshot removes extinguished sources. A clear hex never acquires a ground source through a join, although rising
-  or wind-blown smoke can pass over it. Expanded plumes can also meet beyond their immediate board neighbors.
-- Smoke's support radius grows from 0.6 hex widths at the base to 2.4 times that radius at its eight-level height limit.
-  Density falls as `(1 - z)^2 / (1 + 1.4z)^2`, with normalized height `z`, and turbulent erosion opens gaps between
-  billows. There is no positive density floor. The visible plume therefore gets wider and thinner well before the cap.
-- Fire has its own narrower, tapered field with upward advection, warped noise, smaller turbulent detail and a varying
-  hot core. Smoke height and flame shape are evaluated independently.
-- Soot from burning tiles uses 35% of the corresponding smoke-only density. This is a presentation choice, independent
-  of camera angle, so the flames remain readable from above without changing game smoke/LOS rules. Standalone smoke
-  retains the light/heavy density distinction. Both kinds spread and dissipate with height.
-- Short light samples shade the smoke locally; scene atmospheric lighting also affects it.
-- Wind uses the same travel bearing and normalized strength as board weather. The plume starts more upright and bends
-  farther downwind with height. Its frustum includes the curved trajectory; wind also advects the turbulent detail.
-- Advection is integrated and periodic; changing wind does not teleport the noise field. Plume bending turns smoothly.
-- The existing playback pause/speed supplies animation time. Camera changes do not reset it.
+- Patches of fuel feed rising tongues that curl and break apart. Hot cores emit pale yellow light and cooler
+  edges glow orange. The shader adds a flickering warm reflection at the first opaque surface inside the fire.
+  Smoke between that surface and the camera attenuates the reflection.
+- Soot develops as the flame cools, leaving the base visible from overhead. Standalone smoke fills the space
+  between neighboring sources near the ground. Both spread from a radius of 0.6 hex widths to 2.4 times that
+  radius. Density falls off quadratically with height. Turbulence opens gaps between the billows, and short
+  samples toward the sun shade their folds. Overlapping volumes accumulate optical depth.
+- `BoardPlumes.Motion` samples the same gust and travel bearing as vegetation. Flames turn quickly and lose
+  vertical reach as the wind strengthens. Older smoke travels farther and changes direction more slowly.
+  The offsets for the moving noise accumulate on the playback clock, so changing the wind preserves motion
+  and pausing freezes both the shape and the detail.
+- At height `h` and normalized height `z`, the horizontal displacement is `h * mix(wind, drift, z)`. The
+  fuel stays in place. The widening proxy follows the upper drift, with a margin of one quarter of the
+  height times the difference between the two slopes on each axis. This covers the largest bend at mid-height
+  even when the wind reverses. Smoke can blow over a clear hex without creating a source there.
 - Both orthographic and perspective cameras reconstruct rays from the actual inverse projection, clipped at the near
   plane, far plane and opaque scene depth. This also supports a camera inside the volume.
 - Premultiplied alpha lets smoke darken the background and fire emit light. Depth-aware upsampling preserves foreground
@@ -84,14 +78,14 @@ at a distance.
 
 | Level | Nominal projected diameter | Maximum ray samples | Detail |
 |---|---:|---:|---|
-| `lod0` | 80 px and above | 24 | Detailed integration and local smoke shading |
-| `lod1` | 24–80 px | 12 | Coarser integration and local smoke shading |
-| `lod2` | Below 24 px | 6 | Coarse integration and inexpensive smoke lighting |
+| `lod0` | 80 px and above | 80 | Variable spacing and two sun samples |
+| `lod1` | 24–80 px | 18 | Coarser integration and one sun sample |
+| `lod2` | Below 24 px | 9 | Coarse integration and local density shading |
 
-All levels evaluate the same density and flame fields; only integration and lighting cost
-change. LOD uses the core diameter, excluding the soft joining margin, so adding a neighbor does not change the LOD.
-Rays crossing both the lower and upper plume divide their existing sample budget between the two. This preserves
-flames under a taller smoke column even in distant top-down views; the maximum budgets remain 24/12/6.
+All levels evaluate the same density and flame fields. The projected core diameter excludes the soft joining
+margin. Sampling planes stay aligned to the source so a sloping floor or an oblique view doesn't introduce
+bands across the fire. Smaller projections and smoke-only sources use wider spacing. Rays that cut through
+windblown flames at a steep angle take shorter steps to resolve the thin tongues.
 
 Volumes outside the frustum are skipped before GL resource preparation. Visible volumes are sorted back to front and
 uploaded in batches of up to 256, with one final composite draw. There is no hard source limit that would silently hide
@@ -100,9 +94,7 @@ terminate a ray early. There is no per-particle simulation or per-frame mesh con
 
 ## Limits
 
-This is procedural volume rendering, not a fluid or combustion simulation. Wind changes appearance while the game alone
-moves or spreads terrain hazards. The source height is sampled at the hex centre; depth clipping handles terrain and
-opaque objects within the volume. It does not simulate surface-specific fuel chemistry, melting snow, or persistent
-scorch damage. Smoke has local shading from its own field, but does not cast scene shadows;
-fire does not add dynamic lights to terrain or units. Intersecting transparent volumes use centre-depth sorting,
-and other transparent effect systems retain their existing draw order. Fine detail is intentionally reduced at distance.
+The game alone moves or spreads terrain hazards. The renderer samples source height at the hex centre and clips
+the volume against opaque geometry. The wind model approximates rising flow without simulating fluid dynamics
+or collisions with terrain. Firelight is local to the volume and smoke casts no scene shadows. Intersecting
+transparent volumes use centre-depth sorting. Fine detail is reduced at distance.

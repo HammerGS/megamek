@@ -1,0 +1,582 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import static org.lwjgl.vulkan.VK11.VK_ACCESS_TRANSFER_WRITE_BIT;
+import static org.lwjgl.vulkan.VK11.VK_PIPELINE_STAGE_TRANSFER_BIT;
+
+import java.awt.event.InputEvent;
+import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
+import java.nio.ByteBuffer;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import javax.swing.SwingUtilities;
+
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.math.Vector3;
+import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
+import megamek.client.ui.clientGUI.boardview.BoardMarker;
+import megamek.client.ui.clientGUI.boardview.RulerModel;
+import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
+import megamek.client.ui.gdx.UiTheme;
+import megamek.common.board.Coords;
+import megamek.common.units.Entity;
+import org.megamek.render.vulkan.VulkanBuffer;
+import org.megamek.render.vulkan.VulkanCommands;
+
+/** Compare the live corner card against the identical board at a fixed clock, including both picking planes. */
+record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer clean) {
+    static void verify(VulkanBoardSession view, VulkanBuffer readback, Path output, String card) throws IOException {
+        int width = view.target().width(), height = view.target().height();
+        int bytes = width * height * 4;
+        var pixels = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), readback, 0);
+        // Every submission reuses the mapped buffer.
+        var clean = ByteBuffer.allocate(3 * bytes).order(pixels.order()).put(0, pixels, 0, 3 * bytes);
+        var check = new VulkanUiCheck(view, readback, clean);
+        check.loading();
+        check.hover(output);
+        check.pulse();
+        view.ui().update(view.board(), false, false, card, 1, RulerModel.Snapshot.NONE);
+        var first = check.draw();
+        VulkanBoardPreview.save(first, output);
+        int normal = check.coverage(first, 1);
+        var colors = ByteBuffer.allocate(bytes).put(0, first, 0, bytes);
+        if (!colors.equals(check.draw().slice(0, bytes))) {
+            throw new AssertionError("Unchanged card flickered on redraw");
+        }
+        view.ui().update(view.board(), false, false, card, 1.5f, RulerModel.Snapshot.NONE);
+        int large = check.coverage(check.draw(), 1.5f);
+        if (large <= normal) { throw new AssertionError("Increasing UI scale did not enlarge the card"); }
+        view.ui().update(view.board(), false, false, "", 1, RulerModel.Snapshot.NONE);
+        if (!clean.equals(check.draw())) { throw new AssertionError("Dismissing the card changed the board"); }
+        check.blend();
+        System.out.printf("Verified hex card at 1x and 1.5x (%d and %d pixels), stable picks and sRGB blending%n",
+              normal, large);
+    }
+
+    private void hover(Path output) throws IOException {
+        int w = view.target().width(), h = view.target().height();
+        var board = view.board();
+        var pick = board.selection(w / 2, h / 2, w, h);
+        if (pick.coords() == null) { throw new AssertionError("Missing center hex for hover"); }
+        view.ui().prepareOutline();
+        view.ui().hover(board, pick);
+        var pixels = draw();
+        VulkanBoardPreview.save(pixels, output.resolveSibling(output.getFileName().toString()
+              .replace("-card.png", "-hover.png")));
+        int bytes = w * h * Integer.BYTES;
+        var normal = ByteBuffer.allocate(bytes).order(clean.order()).put(0, pixels, 0, bytes);
+        if (!normal.equals(draw().slice(0, bytes))) { throw new AssertionError("Hover flickered on redraw"); }
+
+        float above = BoardTacticalGeometry.floatingZ(board.scene(), pick.coords()) + 3 * BoardGeometry.level();
+        view.ui().hover(board, new GpuBoardClicks.Pick(pick.coords(), pick.entityId(), above, true));
+        var raised = draw();
+        int changed = 0, shifted = 0;
+        for (int p = 0; p < bytes; p += 4) {
+            if (normal.getInt(p) != clean.getInt(p)) { changed++; }
+            if (normal.getInt(p) != raised.getInt(p)) { shifted++; }
+        }
+        if (changed < 6 || shifted < 6 || changed > w * h / 8) {
+            throw new AssertionError("Unexpected hover coverage " + changed + ", changed floor " + shifted);
+        }
+        var at = pick.coords();
+        var adjacent = at.allAdjacent().stream().filter(c -> board.scene().tile(c) != null).findFirst().orElseThrow();
+        var cells = List.of(at, adjacent);
+        view.ui().brush(board, at, cells, GpuEditorPreview.Data.NONE);
+        var white = ByteBuffer.allocate(bytes).put(0, draw(), 0, bytes);
+        if (white.equals(normal)) { throw new AssertionError("Brush lost its second hex"); }
+        var deck = new GpuEditorPreview.DeckOutline(adjacent, board.scene().tile(adjacent).elevation() + 1, false);
+        var preview = new GpuEditorPreview.Data(at, true, List.of(at), Map.of(), List.of(), 0, "",
+              List.of(adjacent), List.of(deck), Map.of(), true);
+        view.ui().brush(board, at, cells, preview);
+        var marked = ByteBuffer.allocate(bytes).put(0, draw(), 0, bytes);
+        if (marked.equals(white) || !marked.equals(draw().slice(0, bytes))) {
+            throw new AssertionError("Unstable editor erase and route outlines");
+        }
+        view.ui().brush(board, adjacent, cells, preview);
+        if (!white.equals(draw().slice(0, bytes))) { throw new AssertionError("Stale editor preview"); }
+        view.ui().hover(board, pick);
+        if (!normal.equals(draw().slice(0, bytes))) { throw new AssertionError("Brush survived tool change"); }
+        view.ui().hover(board, GpuBoardClicks.Pick.NONE);
+        if (!clean.equals(draw())) { throw new AssertionError("Hover survived pointer exit"); }
+        System.out.printf("Verified hover (%d pixels), raised floor (%d changed pixels) and brush outlines%n",
+              changed, shifted);
+    }
+
+    private void loading() throws IOException {
+        int w = view.target().width(), h = view.target().height();
+        int bytes = w * h * Integer.BYTES;
+        var progress = new VulkanLoadProgress(4 * GpuTerrain.CHUNK_SIZE, 3 * GpuTerrain.CHUNK_SIZE);
+        progress.task.begin("sections", progress.count());
+        progress.start().begin("models", 64);
+        var nextJob = progress.start();
+        nextJob.begin("masks", 3);
+        nextJob.advance();
+        view.ui().loading(progress, null, 1);
+        var first = ByteBuffer.allocate(bytes).order(clean.order()).put(0, draw(), 0, bytes);
+        progress.finish();
+        var state = progress.snapshot();
+        var status = state.details().getFirst();
+        if (state.percent() != 8 || state.sections().states().getFirst() != TerrainLoadProgress.SectionState.READY
+              || state.sections().states().get(1) != TerrainLoadProgress.SectionState.LOADING
+              || status.section() != 2 || state.sections().number(1) != status.section()
+              || status.step().completed() != 1 || !status.step().task().equals("masks")) {
+            throw new AssertionError("Section tasks disagree with the grid " + state);
+        }
+        view.ui().loading(progress, null, 1);
+        var next = draw();
+        int ready = tinted(next, GpuLoadingGrid.READY, 4);
+        // The 1/12 meter fill adds only 140 pixels. Require a filled hexagon as well.
+        if (ready - tinted(first, GpuLoadingGrid.READY, 4) < Math.min(w, 520)) {
+            throw new AssertionError("Finished map section did not turn mint");
+        }
+        int changed = 0;
+        for (int p = 0; p < bytes; p += 4) {
+            if (first.getInt(p) != next.getInt(p)) { changed++; }
+        }
+        if (changed < Math.min(w, 520) || changed > w * h / 3) {
+            throw new AssertionError("Unexpected loading region " + changed + " pixels");
+        }
+        // The last cell in column one and the first in column two must have consecutive task numbers.
+        progress.start();
+        progress.finish();
+        progress.start();
+        var boundary = progress.snapshot();
+        if (boundary.details().getFirst().section() != 3 || boundary.details().getLast().section() != 4
+              || boundary.sections().number(boundary.sections().rows()) != 4) {
+            throw new AssertionError("Section numbers skipped at the column boundary " + boundary);
+        }
+        var replacement = new VulkanLoadProgress(1, 1);
+        view.ui().loading(replacement, null, 1);
+        // The ready legend stays mint even when there are no finished cells.
+        if (tinted(draw(), GpuLoadingGrid.READY, 4) >= ready) {
+            throw new AssertionError("Stale ready section on reload");
+        }
+        view.ui().clear();
+        if (!clean.equals(draw())) { throw new AssertionError("Loading overlay survived the first board frame"); }
+        System.out.printf("Verified loading progress (%d changed pixels) and a clean first board frame%n", changed);
+    }
+
+    /** Drive two real source publications and read the overlay at both endpoints and along the segment. */
+    static void ruler(VulkanBoardSession view, BoardCamera camera, GpuMapSource source, VulkanBuffer readback, Path output)
+          throws IOException {
+        var board = view.board();
+        int w = view.target().width(), h = view.target().height();
+        int bytes = 12 * w * h;
+        var pixels = VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 0);
+        var clean = ByteBuffer.allocate(bytes).order(pixels.order()).put(0, pixels, 0, bytes);
+        var check = new VulkanUiCheck(view, readback, clean);
+        int x = w * 3 / 8, y = h * 2 / 5;
+        var a = board.pick(x, y, w, h);
+        var b = board.pick(w - x, h - y, w, h);
+        if (a == null || b == null || a.coords().equals(b.coords())) { throw new AssertionError("Need two ruler picks"); }
+        var initial = source.takeFrame();
+        var ray = VulkanCamera.ray(camera, x, y, w, h);
+        if (VulkanInput.measure(source, initial, board, null, 0, ray)) {
+            throw new AssertionError("Stole plain click");
+        }
+        VulkanInput.measure(source, initial, board, null, InputEvent.ALT_DOWN_MASK, ray);
+        var pending = published(source);
+        var first = pending.panels().los();
+        if (!first.open() || first.pending() == 0 || !a.coords().equals(first.start().coords())) {
+            throw new AssertionError("First ruler pick did not start a measurement");
+        }
+        view.ui().update(board, false, false, "", 1, first);
+        check.draw();
+        VulkanInput.measure(source, pending, board, null, 0, VulkanCamera.ray(camera, w - x, h - y, w, h));
+        var frame = published(source);
+        var los = frame.panels().los();
+        if (los.pending() != 0 || !b.coords().equals(los.end().coords())
+              || los.distance() != a.coords().distance(b.coords()) || frame.scene().tiles() != initial.scene().tiles()) {
+            throw new AssertionError("Ruler lost the range or replaced the terrain");
+        }
+        view.ui().update(board, false, false, "", 1, los);
+        var measured = check.draw();
+        VulkanBoardPreview.save(measured, output);
+        var from = BoardGeometry.center(a.coords(), los.start().absoluteHeight());
+        var to = BoardGeometry.center(b.coords(), los.end().absoluteHeight());
+        // Project before sampling. An elevated ruler's screen-space midpoint can differ from its world midpoint.
+        var start = BoardCamera.project(camera.camera, from);
+        var end = BoardCamera.project(camera.camera, to);
+        float length = start.dst(end);
+        float yellow = start.dst(BoardCamera.project(camera.camera,
+              from.cpy().lerp(to, BoardRulerGeometry.modifierFrom(los.ruler()))));
+        float red = start.dst(BoardCamera.project(camera.camera,
+              from.cpy().lerp(to, BoardRulerGeometry.blockedFrom(los.ruler()))));
+        for (var p : List.of(start, end)) {
+            int at = 4 * ((int) (h - p.y) * w + (int) p.x);
+            if (measured.getInt(at) == clean.getInt(at)) { throw new AssertionError("Missing ruler endpoint"); }
+        }
+        if (yellow > 30) {
+            check.rulerPixel(measured, start.cpy().lerp(end, yellow * .5f / length), BoardRulerGeometry.CLEAR);
+        }
+        if (red - yellow > 30) {
+            var middle = start.cpy().lerp(end, (yellow + red) * .5f / length);
+            check.rulerPixel(measured, middle, BoardRulerGeometry.MODIFIED);
+        }
+        for (float d = red + 5; d + 23 < length; d += 16) {
+            if (d < 15) { continue; }
+            check.rulerPixel(measured, start.cpy().lerp(end, d / length), BoardRulerGeometry.BLOCKED);
+            check.rulerPixel(measured, start.cpy().lerp(end, (d + 8) / length), 0);
+        }
+        var frozen = ByteBuffer.allocate(bytes / 3).put(0, measured, 0, bytes / 3);
+        view.ui().update(board, false, false, "unrelated hover", 1, los);
+        if (!frozen.equals(check.draw().slice(0, bytes / 3))) { throw new AssertionError("Unstable ruler"); }
+        // Pan the endpoint under the default panel. The panel moves while the measured hex stays visible.
+        var focus = camera.focus.cpy();
+        var corner = VulkanCamera.ray(camera, w - 80, h - 74, w, h);
+        var under = corner.getEndPoint(new Vector3(), (to.z - corner.origin.z) / corner.direction.z);
+        camera.center(focus.cpy().add(to).sub(under));
+        view.ui().update(board, false, false, "", 1, los);
+        var moved = VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 0);
+        var plain = ByteBuffer.allocate(bytes).order(moved.order()).put(0, moved, 0, bytes);
+        var shifted = new VulkanUiCheck(view, readback, plain).draw();
+        int left = 4 * ((h - 40) * w + 20), right = 4 * ((h - 40) * w + w - 20);
+        if (shifted.getInt(left) == plain.getInt(left) || shifted.getInt(right) != plain.getInt(right)) {
+            throw new AssertionError("Ruler panel obscured its endpoint");
+        }
+        camera.center(focus);
+        view.ui().update(board, false, false, "", 1, los);
+        if (!frozen.equals(check.draw().slice(0, bytes / 3))) { throw new AssertionError("Ruler did not follow camera"); }
+        source.changeRuler(frame.boardGeneration(), RulerModel::clear);
+        var cleared = published(source).panels().los();
+        view.ui().update(board, false, false, "", 1, cleared);
+        if (cleared.open() || !check.draw().equals(clean)) { throw new AssertionError("Ruler lingered after closing"); }
+        System.out.printf("Verified %s from %s to %s, stable ruler and dismissal%n", GpuLosResult.range(los),
+              a.coords().getBoardNum(), b.coords().getBoardNum());
+    }
+
+    /** Sample the center of a stroke or the undisturbed board between two dashes. */
+    private void rulerPixel(ByteBuffer pixels, Vector2 p, int rgba) {
+        int at = 4 * ((int) (view.target().height() - p.y) * view.target().width() + (int) p.x);
+        if (rgba == 0) {
+            if (pixels.getInt(at) != clean.getInt(at)) { throw new AssertionError("Solid blocked line"); }
+            return;
+        }
+        for (int c = 0; c < 3; c++) {
+            if (Math.abs((pixels.get(at + c) & 255) - (rgba >>> (24 - c * 8) & 255)) > 2) {
+                throw new AssertionError("Wrong ruler color at " + p);
+            }
+        }
+    }
+
+    private static BoardSource.Frame published(GpuMapSource source) throws IOException {
+        onSwing(() -> { });
+        return source.takeFrame();
+    }
+
+    static void onSwing(Runnable task) throws IOException {
+        try {
+            SwingUtilities.invokeAndWait(task);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IOException(interrupted);
+        } catch (InvocationTargetException error) {
+            throw new IOException(error.getCause());
+        }
+    }
+
+    static void tactical(VulkanBoardSession view, VulkanBuffer readback, BoardCamera camera, Path output)
+          throws IOException {
+        var board = view.board();
+        var scene = board.scene();
+        for (int turn = 0; turn < 2; turn++) {
+            if (turn == 1) { camera.orbit(60, 0); }
+            var plain = VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 0);
+            int bytes = plain.remaining();
+            var original = ByteBuffer.allocate(bytes).order(plain.order()).put(0, plain, 0, bytes);
+            var check = new VulkanUiCheck(view, readback, original);
+            view.ui().update(board, false, true, "", 1, RulerModel.Snapshot.NONE);
+            var pixels = check.draw();
+            if (turn == 0) { VulkanBoardPreview.save(pixels, output); }
+            int chips = check.depthChips(camera, pixels);
+            var outlined = ByteBuffer.allocate(bytes / 3).put(0, pixels, 0, bytes / 3);
+            view.ui().update(board, false, false, "", 1, RulerModel.Snapshot.NONE);
+            if (chips > 0 && outlined.equals(check.draw().slice(0, bytes / 3))) {
+                throw new AssertionError("Disabling label outlines left identical pixels");
+            }
+            view.ui().update(board, false, true, "", 1, RulerModel.Snapshot.NONE);
+            if (!outlined.equals(check.draw().slice(0, bytes / 3))) {
+                throw new AssertionError("Tactical label redraw was not stable");
+            }
+            System.out.printf("Verified tactical text at %d degrees with %d water labels%n", turn * 60, chips);
+        }
+        camera.orbit(-60, 0);
+        camera.fit(scene);
+        view.ui().clear();
+    }
+
+    /** A water chip must be centered on the projected hex even when rotated. */
+    private int depthChips(BoardCamera camera, ByteBuffer pixels) {
+        int width = view.target().width(), height = view.target().height(), count = 0;
+        for (var tile : view.board().scene().tiles()) {
+            if (!tile.liquid().present() || tile.waterDepth() <= 0 || tile.frozen()) { continue; }
+            var center = new Vector3(BoardGeometry.centerX(tile.coords()), BoardGeometry.centerY(tile.coords()),
+                  tile.elevation() * BoardGeometry.level()).prj(camera.camera.combined);
+            int cx = Math.round((1 + center.x) * width * .5f), cy = Math.round((1 - center.y) * height * .5f);
+            int half = Math.round(12 / camera.camera.zoom);
+            if (half < 3 || cx < half || cy < half || cx + half >= width || cy + half >= height) { continue; }
+            int changed = 0;
+            for (int y = cy - half; y <= cy + half; y++) {
+                for (int x = cx - half; x <= cx + half; x++) {
+                    int p = 4 * (y * width + x);
+                    if (pixels.getInt(p) != clean.getInt(p)) { changed++; }
+                }
+            }
+            if (changed < 3) { throw new AssertionError("Missing tactical depth at " + tile.coords()); }
+            count++;
+        }
+        return count;
+    }
+
+    /** Vary only the board drawing commands over the same settled actors, lighting, camera and clock. */
+    void firing(BoardSource.Frame frame, VulkanPlayback timeline, BoardScene.Combat shot) throws IOException {
+        var units = view.units();
+        int uploads = units.uploadedRuns(), shadows = units.shadowPasses();
+        var bands = view.ui().bands();
+        var state = new GpuHudState(timeline.history);
+        var from = shot.attacker().location();
+        var to = shot.target().location();
+        var border = new BoardScene.RangeBorder(from.coords(), 63, Color.rgb888(Color.MAGENTA), "S");
+        var line = new BoardScene.FiringLine(new BoardScene.Waypoint(from.coords(), from.elevation() + 1, 0),
+              new BoardScene.Waypoint(to.coords(), to.elevation() + 1, 0), Color.rgb888(Color.YELLOW),
+              false, shot.attacker().id(), TargetKey.unit(shot.target().id()));
+        var declared = fireCommands(frame, List.of(line), List.of());
+        var clear = fireCommands(frame, List.of(), List.of());
+        try {
+            units.marks(bands, fireCommands(frame, List.of(), List.of(border)), state, Entity.NONE, null);
+            // At 85% opacity the top rail can retain up to 108 sRGB levels from a white background.
+            int walls = tinted(draw(), Color.MAGENTA, 112);
+            units.marks(bands, clear, state, Entity.NONE, null);
+            if (walls < 64 || !clean.equals(draw())) { throw new AssertionError("Range wall pixels " + walls); }
+            botOrders(clear, state, shot);
+            minefield(clear, state, timeline.playback.minefields, to.coords());
+
+            units.marks(bands, declared, state, Entity.NONE, null);
+            int arrows = tinted(draw(), UiTheme.MINT, 3);
+            if (arrows < 32) { throw new AssertionError("Firing arrow pixels " + arrows); }
+            timeline.playback.review(shot);
+            units.marks(bands, declared, state, Entity.NONE, null);
+            if (!clean.equals(draw())) { throw new AssertionError("Declared arrow remained during combat"); }
+            timeline.playback.review(null);
+            units.marks(bands, declared, state, Entity.NONE, null);
+            if (arrows != tinted(draw(), UiTheme.MINT, 3)) { throw new AssertionError("Arrow did not return"); }
+            units.marks(bands, clear, state, Entity.NONE, null);
+            if (!clean.equals(draw()) || uploads != units.uploadedRuns() || shadows != units.shadowPasses()) {
+                throw new AssertionError("Firing overlays changed the board, unit uploads or shadows");
+            }
+            System.out.printf("Verified %d range wall and %d firing arrow pixels, including combat suppression%n",
+                  walls, arrows);
+        } finally {
+            timeline.playback.review(null);
+            units.clearMarks();
+        }
+    }
+
+    /** A route and a planned mission are independent overlays. Both must disappear on the next clear snapshot. */
+    private void botOrders(BoardSource.Frame frame, GpuHudState state, BoardScene.Combat shot) throws IOException {
+        var units = view.units();
+        var bands = view.ui().bands();
+        var from = shot.attacker().location().coords();
+        var to = shot.target().location().coords();
+        var ids = List.of(shot.attacker().id());
+        var route = new BotRouteSpriteHandler.RouteLine(frame.scene().boardId(), 0, ids, List.of(from, to), true,
+              List.of(to));
+        var p = frame.panels();
+        var routed = new GpuHudData(p.phase(), p.move(), p.fire(), p.physical(), p.record(), p.preview(), p.chat(),
+              p.toasts(), p.los(), p.players(), p.ownRecord(), p.bots(), List.of(route));
+        var ordered = new BoardSource.Frame(frame.scene(), frame.timeline(), frame.context(), frame.globalCommands(),
+              frame.tooltip(), frame.centerRequest(), frame.boardGeneration(), frame.actorName(),
+              frame.scenarioAtmosphere(), frame.reports(), frame.status(), routed);
+        units.marks(bands, ordered, state, Entity.NONE, null);
+        if (clean.equals(draw())) { throw new AssertionError("Bot route missing"); }
+        state.plannedFire = new GpuBotOrderMarks.Aim(0xFF4060, ids, ArtilleryOrder.BARRAGE, List.of(to), List.of(3),
+              true);
+        units.marks(bands, frame, state, Entity.NONE, null);
+        if (clean.equals(draw()) || units.botTags().size() != 1 || units.botTags().getFirst().number() != 3) {
+            throw new AssertionError("Planned bot mission missing");
+        }
+        state.plannedFire = null;
+        units.marks(bands, frame, state, Entity.NONE, null);
+        if (!clean.equals(draw()) || !units.botTags().isEmpty()) { throw new AssertionError("Stale bot orders"); }
+    }
+
+    /** A minefield that appears in play stamps onto its hex, then lies there until it is gone. */
+    private void minefield(BoardSource.Frame frame, GpuHudState state, BoardMinefields minefields, Coords hex)
+          throws IOException {
+        var units = view.units();
+        var bands = view.ui().bands();
+        var s = frame.scene();
+        var kind = BoardMarker.Kind.MINEFIELD;
+        var mined = frame.withScene(new BoardScene(s.boardId(), s.width(), s.height(), s.tiles(), s.units(),
+              s.plannedPath(), s.selectedId(), s.phase(), s.commands(), s.light(), s.firingLines(), s.rangeBorders(),
+              List.of(new BoardMarker(kind, hex, s.tile(hex).elevation(), kind.rgb(), "Conv (10)", 10)), s.tactical(),
+              s.rangeLabels(), s.fieldOfView()));
+        var amber = new Color(240 / 255f, 180 / 255f, 60 / 255f, 1);
+        var live = minefields.clock;
+        long[] now = { 1 };
+        minefields.clock = () -> now[0];
+        try {
+            units.marks(bands, mined, state, Entity.NONE, null);
+            if (!clean.equals(draw()) || !minefields.landing(mined.scene(), null)) {
+                throw new AssertionError("A new minefield showed before its stamp");
+            }
+            now[0] += BoardMinefields.STAMP_MILLIS / 2;
+            int stamping = tinted(draw(), amber, 40);
+            now[0] += BoardMinefields.STAMP_MILLIS;
+            units.marks(bands, mined, state, Entity.NONE, null);
+            int resting = tinted(draw(), amber, 40);
+            if (stamping < 64 || resting < stamping || minefields.landing(mined.scene(), null)) {
+                throw new AssertionError("Minefield pixels " + stamping + " stamping, " + resting + " at rest");
+            }
+            units.marks(bands, frame, state, Entity.NONE, null);
+            if (!clean.equals(draw())) { throw new AssertionError("Stale minefield"); }
+            System.out.printf("Verified a minefield's stamp and decal, %d and %d amber pixels%n", stamping, resting);
+        } finally {
+            minefields.clock = live;
+        }
+    }
+
+    private static BoardSource.Frame fireCommands(BoardSource.Frame frame, List<BoardScene.FiringLine> lines,
+          List<BoardScene.RangeBorder> borders) {
+        var scene = frame.scene();
+        return frame.withScene(new BoardScene(scene.boardId(), scene.width(), scene.height(), scene.tiles(),
+              scene.units(), scene.plannedPath(), scene.selectedId(), scene.phase(), scene.commands(), scene.light(),
+              lines, borders));
+    }
+
+    private int tinted(ByteBuffer image, Color tint, int tolerance) {
+        int pixels = 0;
+        int bytes = view.target().width() * view.target().height() * 4;
+        for (int i = 0; i < bytes; i += 4) {
+            if (image.getInt(i) != clean.getInt(i) && Math.abs((image.get(i) & 255) - tint.r * 255) < tolerance
+                  && Math.abs((image.get(i + 1) & 255) - tint.g * 255) < tolerance
+                  && Math.abs((image.get(i + 2) & 255) - tint.b * 255) < tolerance) { pixels++; }
+        }
+        return pixels;
+    }
+
+    /** The strongest band is fully opaque. A normal side ring cannot produce its full mint or coral. */
+    void glow(BoardSource.Frame frame, GpuHudState state, boolean acting, Path path) throws IOException {
+        var units = view.units();
+        int uploads = units.uploadedRuns(), shadows = units.shadowPasses();
+        frame = state.presented(frame.withScene(view.board().scene()));
+        units.marks(view.ui().bands(), frame, state, Entity.NONE, null);
+        var image = draw();
+        VulkanBoardPreview.save(image, path);
+        var tint = acting ? GpuBoardMarks.MINT : GpuBoardMarks.CORAL;
+        int pixels = tinted(image, tint, 3);
+        int bytes = view.target().width() * view.target().height() * 4;
+        var saved = ByteBuffer.allocate(bytes).put(0, image, 0, bytes);
+        units.marks(view.ui().bands(), frame, state, Entity.NONE, null);
+        if (pixels < 64 || !saved.equals(draw().slice(0, bytes))) {
+            throw new AssertionError("Missing or unstable " + (acting ? "actor" : "focus") + " glow, pixels " + pixels);
+        }
+        units.clearMarks();
+        if (!clean.equals(draw()) || units.uploadedRuns() != uploads || units.shadowPasses() != shadows) {
+            throw new AssertionError("Selection changed the underlying board, instances or shadows");
+        }
+        System.out.printf("Verified %d %s pixels, stable depth, IDs and unit uploads%n", pixels, acting ? "mint" : "coral");
+    }
+
+    /** A stale inspection must have no visible effect on a hidden unit or on an anonymous contact. */
+    void noFocus(BoardSource.Frame frame, GpuHudState state, int enemy) throws IOException {
+        var units = view.units();
+        state.inspected = enemy;
+        frame = frame.withScene(view.board().scene());
+        units.marks(view.ui().bands(), state.presented(frame), state, Entity.NONE, null);
+        int bytes = view.target().width() * view.target().height() * 4;
+        var inspected = ByteBuffer.allocate(bytes).put(0, draw(), 0, bytes);
+        state.inspected = Entity.NONE;
+        units.marks(view.ui().bands(), state.presented(frame), state, Entity.NONE, null);
+        if (!inspected.equals(draw().slice(0, bytes))) { throw new AssertionError("Concealed target retained focus"); }
+        units.clearMarks();
+    }
+
+    /** Exercise the real selected route over the scene at two phases without moving the camera. */
+    private void pulse() {
+        int w = view.target().width(), h = view.target().height();
+        var scene = view.board().scene();
+        var from = view.board().selection(w / 2, h / 2, w, h).coords();
+        var to = from.translated(from.getX() < scene.width() / 2 ? 2 : 5);
+        if (scene.tile(to) == null) { return; }
+        var surfaces = new BoardSurface.Cache();
+        var orders = new BoardOrderGeometry(surfaces, new GpuBoardReach(surfaces));
+        var line = new BotRouteSpriteHandler.RouteLine(scene.boardId(), 0, List.of(1), List.of(from, to), true,
+              List.of(to));
+        orders.update(scene, false, List.of(line), GpuBotOrderMarks.Ground.EMPTY, Set.of(1));
+        orders.draw((a, b, c, tint, strength) -> { });
+        orders.advance(.1f);
+        var start = draw(orders.pulse);
+        if (clean.equals(start)) { throw new AssertionError("Missing selected route pulse"); }
+        int bytes = w * h * Integer.BYTES;
+        var frozen = ByteBuffer.allocate(bytes).put(0, start, 0, bytes);
+        orders.advance(.2f);
+        if (frozen.equals(draw(orders.pulse).slice(0, bytes))) { throw new AssertionError("Stationary route pulse"); }
+        if (!clean.equals(draw())) { throw new AssertionError("Route pulse remained after deselection"); }
+        System.out.println("Verified selected route pulse, animation and clear with stable picks");
+    }
+
+    ByteBuffer draw() { return draw(null); }
+
+    private ByteBuffer draw(GpuRoutePulse pulse) {
+        var commands = view.commands();
+        var target = view.target();
+        var cmd = commands.begin();
+        view.board().render(cmd, target, 0, null);
+        view.ui().draw(cmd, pulse);
+        target.copyTo(cmd, readback.handle(), 0);
+        VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+        commands.submit();
+        commands.await();
+        var pixels = readback.mapped();
+        int bytes = target.width() * target.height() * 4;
+        if (!clean.slice(bytes, bytes * 2).equals(pixels.slice(bytes, bytes * 2))) {
+            throw new AssertionError("UI changed object IDs or depth");
+        }
+        return pixels;
+    }
+
+    private int coverage(ByteBuffer pixels, float scale) {
+        int width = view.target().width(), height = view.target().height();
+        int bytes = width * height * 4;
+        int gap = Math.round(GpuBoardHud.GAP * scale);
+        int right = width - gap, left = right - Math.round(GpuMapHexCard.WIDTH * scale);
+        int changed = 0, text = 0;
+        for (int i = 0; i < bytes; i += 4) {
+            if (pixels.getInt(i) == clean.getInt(i)) { continue; }
+            int x = i / 4 % width, y = i / 4 / width;
+            if (x < left || x >= right || y >= height - gap) {
+                throw new AssertionError("Card changed board outside its bounds at " + x + "," + y);
+            }
+            changed++;
+            // The panel and rule are dark. Require actual bright glyphs clear of its edges.
+            if (x > left + gap && x < right - gap && (pixels.get(i + 1) & 255) > 180) { text++; }
+        }
+        if (changed < 1000 || text < 16) {
+            throw new AssertionError("Missing card or text at scale " + scale + " (" + changed
+                  + " pixels, " + text + " bright)");
+        }
+        return changed;
+    }
+
+    private void blend() throws IOException {
+        var batch = view.ui().panel();
+        try {
+            batch.rectangle(0, 0, 4, 4, 0xff000000);
+            batch.rectangle(0, 0, 4, 4, 0x80ffffff);
+            var pixels = draw();
+            for (int i = 0; i < 3; i++) {
+                int value = pixels.get(i) & 255;
+                if (Math.abs(value - 188) > 2) {
+                    throw new AssertionError("Expected half-white over black near sRGB 188, got " + value);
+                }
+            }
+        } finally {
+            batch.clear();
+        }
+    }
+}

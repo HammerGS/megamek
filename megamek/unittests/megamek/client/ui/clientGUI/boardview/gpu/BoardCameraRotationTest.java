@@ -40,7 +40,7 @@ import com.badlogic.gdx.utils.GdxNativesLoader;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-/** The keyboard turn: an eased step of one hex side that queues, reverses and leaves the presets reachable. */
+/** Continuous orbit and eased keyboard turns. */
 class BoardCameraRotationTest {
     private static final float TOLERANCE = 0.001f;
 
@@ -58,6 +58,16 @@ class BoardCameraRotationTest {
 
     private static void finishTurn(BoardCamera view) {
         view.advance(BoardCamera.ROTATION_SECONDS);
+    }
+
+    @Test
+    void fineOrbitStepsChangeTheViewEvenAtTheOverheadPole() {
+        BoardCamera view = camera(false);
+        for (int step = 0; step < 100; step++) {
+            float previous = view.camera.up.x;
+            view.orbit(.005f, 0);
+            assertEquals(Math.toRadians(.005), previous - view.camera.up.x, 1e-7);
+        }
     }
 
     @Test

@@ -201,7 +201,7 @@ final class GpuUnitShader extends DefaultShader {
     }
 
     static String fragmentSource(String source) {
-        String declarations = GpuShaderSource.read("unit-material.frag");
+        String declarations = GpuShaderSource.read("unit-surface.glsl") + "\n" + GpuShaderSource.read("unit-material.frag");
         source = replaceOnce(source, MAIN, declarations + "\n" + MAIN, "fragment");
         source = replaceOnce(source, "// unit-overlays", "diffuse.rgb = unitOverlays(diffuse.rgb);", "fragment");
         // One uniform rather than a blended program variant: a unit fades without a program compiled after loading.
@@ -360,7 +360,8 @@ final class GpuUnitShader extends DefaultShader {
         if (damage != null) {
             set(damageOpacity, damage.opacity);
             set(damageTexture, context.textureBinder.bind(damage.texture));
-            set(damageTransform, damage.cos, damage.sin, damage.offsetU, damage.offsetV);
+            var t = damage.transform;
+            set(damageTransform, t.cos(), t.sin(), t.offsetU(), t.offsetV());
         } else {
             set(damageTexture, spareUnit);
         }

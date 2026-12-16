@@ -23,21 +23,15 @@ import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
-/**
- * The ground pick (GpuTerrain#selectionHit, the hover's and the click's) lands on the hex under the pointer, where the
- * pointer meets the board, on real boards' cliffs, with the height field on or off (megamek.gpu.terrainField is read
- * once a JVM: run the class both ways). The height field's walls hold zero-area triangles, which libGDX takes as hit at
- * the ray's own origin (BoardGeometry#crosses).
- */
+/** Ground picking for hover and clicks must hit the visible cliff under the pointer on real boards. */
 @Tag("on-demand")
 class GpuGroundPickSmokeTest {
     /** The iso view's rays, all parallel: the direction of the 4K closer view of Park District's portal below. */
     private static final Vector3 ISO = new Vector3(-5797.3f, 5795.0f, -5794.2f).nor();
 
     /**
-     * Ten pixels of that view (Park District, 4K, the portal at 1311 in the middle): each ray's origin, then where the
-     * pointer meets the board with the height field off (none: on the portal's wing, a model of the road hex). The
-     * height field meets it within a few metres of there.
+     * Ten rays from a 4K view of Park District centred on the portal at 1311. Each row gives the ray origin and
+     * the expected ground hit when the pointer lands on the cliff. The last two rays hit the portal's wing.
      */
     private static final float[][] PARK = {
           { 6553.9f, -6606.1f, 5808.7f, 756.6f, -811.1f, 14.5f }, { 6559.7f, -6599.5f, 5809.4f, 761.4f, -803.5f, 14.2f },
@@ -46,12 +40,9 @@ class GpuGroundPickSmokeTest {
           { 6559.6f, -6592.9f, 5816.2f, 761.7f, -797.2f, 21.4f }, { 6564.8f, -6591.5f, 5812.4f, 765.4f, -794.4f, 16.2f },
           { 6570.8f, -6593.0f, 5804.9f }, { 6574.0f, -6593.6f, 5801.1f } };
 
-    /**
-     * The hex under each of those pixels: 1211's cliff (its wall; 1311 the portal's wing). The height field keeps no
-     * talus apron round the portal either; its ninth pixel sees 1312's ground at the corner beside the wing.
-     */
-    private static final String[] PARK_TODAY = { "1211", "1211", "1211", "1211", "1211", "1211", "1211", "1211", "1311", "1311" };
-    private static final String[] PARK_FIELD = { "1211", "1211", "1211", "1211", "1211", "1211", "1211", "1211", "1312", "1311" };
+    /** The first eight rays hit the wall of 1211 and the last two hit the portal on 1311. */
+    private static final String[] PARK_HEXES = { "1211", "1211", "1211", "1211", "1211", "1211", "1211", "1211",
+          "1311", "1311" };
 
     @Test
     void parkDistrictPortalPixelsPickTheHexUnderThePointer() throws Exception {
@@ -61,7 +52,7 @@ class GpuGroundPickSmokeTest {
                 float[] pixel = PARK[i];
                 Ray ray = new Ray(new Vector3(pixel[0], pixel[1], pixel[2]), ISO);
                 Vector3 board = pixel.length > 3 ? new Vector3(pixel[3], pixel[4], pixel[5]) : null;
-                String hex = (TerrainField.ON ? PARK_FIELD : PARK_TODAY)[i];
+                String hex = PARK_HEXES[i];
                 check(scene, terrain, ray, new Coords(Integer.parseInt(hex.substring(0, 2)) - 1, Integer.parseInt(hex.substring(2)) - 1), board);
             }
         });
@@ -105,14 +96,14 @@ class GpuGroundPickSmokeTest {
 
     /**
      * The pick of {@code ray} is {@code expected}'s hex and, given where the pointer meets the board ({@code board}),
-     * lies within a quarter of a hex of it along the ray (the field's and today's walls differ by their relief).
+     * lies within a quarter of a hex of it along the ray.
      */
     private static void check(BoardScene scene, GpuTerrain terrain, Ray ray, Coords expected, Vector3 board) {
         BoardGeometry.Hit hit = terrain.selectionHit(scene, ray);
         assertNotNull(hit, "The pointer must meet the board at " + ray);
         float distance = (float) Math.sqrt(hit.distance());
         String where = expected.getBoardNum() + " along " + ray + ": picked " + hit.coords().getBoardNum() + " at "
-              + ray.getEndPoint(new Vector3(), distance) + (TerrainField.ON ? " (height field)" : " (today's terrain)");
+              + ray.getEndPoint(new Vector3(), distance);
         assertEquals(expected, hit.coords(), "The hex under the pointer, " + where);
         if (board != null) {
             assertEquals(ray.origin.dst(board), distance, BoardGeometry.width() / 4, "Where the pointer meets the board, " + where);

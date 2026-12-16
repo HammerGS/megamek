@@ -5,6 +5,7 @@ import java.io.File;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -251,7 +252,7 @@ final class ConnectedKit {
             var lod = data.get(level);
             Map<String, ModelNode> nodes = new HashMap<>();
             for (int index = 0; index < lod.nodes.size; index++) { nodes.putIfAbsent(lod.nodes.get(index).id, lod.nodes.get(index)); }
-            var meshParts = meshParts(lod);
+            var meshParts = lod.meshParts();
             Map<String, BoundingBox> bounds = new HashMap<>();
             for (var piece : parts.get(level)) {
                 var node = nodes.get(piece.node());
@@ -277,7 +278,7 @@ final class ConnectedKit {
     }
 
     /** A link arm runs out to its edge: its far end lies on the edge line through the midpoint. */
-    private static void reach(Map<String, List<MeshPart>> meshParts, ModelNode node, Piece piece) {
+    private static void reach(Map<String, List<RigidGlb.MeshPart>> meshParts, ModelNode node, Piece piece) {
         int direction = Integer.numberOfTrailingZeros(piece.links());
         float angle = (float) Math.toRadians(90 - 60 * direction);
         float turn = (float) Math.PI / 2 - angle;
@@ -289,21 +290,8 @@ final class ConnectedKit {
               piece.node() + " must end on its edge, " + HexTile.HEIGHT / 2 + " units from the centre (ends at " + far + ")");
     }
 
-    /** A mesh part's indices into the vertices of the mesh holding it. */
-    private record MeshPart(float[] vertices, short[] indices) { }
-
-    /** {@code data}'s mesh parts by id, so a node's own are found without a walk over every mesh. */
-    private static Map<String, List<MeshPart>> meshParts(RigidGlb.Data data) {
-        Map<String, List<MeshPart>> result = new HashMap<>();
-        for (int index = 0; index < data.meshes.size; index++) {
-            var mesh = data.meshes.get(index);
-            for (var part : mesh.parts) { result.computeIfAbsent(part.id, ignored -> new ArrayList<>()).add(new MeshPart(mesh.vertices, part.indices)); }
-        }
-        return result;
-    }
-
     /** The box of {@code node}'s triangles as {@code view} places them ({@link #triangles(RigidGlb.Data, ModelNode, Matrix4)}). */
-    private static BoundingBox bounds(Map<String, List<MeshPart>> meshParts, ModelNode node, Matrix4 view) {
+    private static BoundingBox bounds(Map<String, List<RigidGlb.MeshPart>> meshParts, ModelNode node, Matrix4 view) {
         Matrix4 placement = new Matrix4(view).mul(new Matrix4(node.translation, node.rotation, node.scale));
         var result = new BoundingBox().inf();
         var point = new Vector3();
@@ -327,18 +315,21 @@ final class ConnectedKit {
 
     static List<Vector3> triangles(RigidGlb.Data data, ModelNode node, Matrix4 view) {
         Matrix4 placement = new Matrix4(view).mul(new Matrix4(node.translation, node.rotation, node.scale));
-        Set<String> parts = new HashSet<>();
-        for (var part : node.parts) { parts.add(part.meshPartId); }
+        // Clearance visits each source part once in file order, even when the node repeats or reorders IDs.
+        var index = data.meshParts();
+        var parts = new ArrayList<RigidGlb.MeshPart>(node.parts.length);
+        for (var part : node.parts) { parts.addAll(index.getOrDefault(part.meshPartId, List.of())); }
+        parts.sort(Comparator.comparingInt(RigidGlb.MeshPart::order));
         List<Vector3> result = new ArrayList<>();
-        for (int meshIndex = 0; meshIndex < data.meshes.size; meshIndex++) {
-            var mesh = data.meshes.get(meshIndex);
-        for (var part : mesh.parts) {
-            if (!parts.contains(part.id)) { continue; }
-            for (short index : part.indices) {
-                int at = Short.toUnsignedInt(index) * RigidGlb.STRIDE;
-                result.add(new Vector3(mesh.vertices[at], mesh.vertices[at + 1], mesh.vertices[at + 2]).mul(placement));
+        int previous = -1;
+        for (var part : parts) {
+            if (part.order() == previous) { continue; }
+            previous = part.order();
+            var vertices = part.vertices();
+            for (short vertex : part.indices()) {
+                int at = Short.toUnsignedInt(vertex) * RigidGlb.STRIDE;
+                result.add(new Vector3(vertices[at], vertices[at + 1], vertices[at + 2]).mul(placement));
             }
-        }
         }
         return result;
     }

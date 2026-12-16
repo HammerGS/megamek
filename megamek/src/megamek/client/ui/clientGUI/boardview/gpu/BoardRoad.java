@@ -96,8 +96,10 @@ final class BoardRoad {
     private record Circle(float x, float y, float radius, int lanes, Coords owner) { }
     private final Circle circle;
     private final Map<Float, Area> outlines = new HashMap<>();
-    /** The courses' sections, derived once and shared by every worker that grades or paints them; see {@link #sections()}. */
-    private volatile float[][] sections;
+    /** Per vertex, the section normal, the incoming segment's length and the distance from the start of the course. */
+    private record Sections(float[] normals, float[] spans, float[] stations) { }
+    /** Derived once and shared by every worker that grades or paints these paths. */
+    private volatile Sections[] sections;
     private RailRoute.Corridor corridor = RailRoute.Corridor.NONE;
     private Area median;
     /** Connected bends requiring a solid divider on this road's immediate approaches. */
@@ -1103,6 +1105,12 @@ final class BoardRoad {
                   BoardGeometry.centerY(after) - BoardGeometry.centerY(coords)).scl(1 / BoardGeometry.hexScale());
             Vector2 before = border(mine), beyond = border(theirs);
             boolean held = !bent(coords, mine, nodes), holds = !bent(after, theirs, nodes);
+            // Two opposite bends between parallel straights form an S. Crossing squarely gives each
+            // bend a full arc. The diagonal chord would force both turns into the ends of the straights.
+            if (!held && !holds && mine == (theirs + 3) % 6
+                  && nodes.apply(coords.translated(mine)).straight() && nodes.apply(after.translated(theirs)).straight()) {
+                return normal.nor();
+            }
             Vector2 tangent = held || holds ? new Vector2() : new Vector2(beyond).add(offset).sub(before);
             if (held) { tangent.sub(arc(Vector2.Zero, before, normal)); }
             if (holds) { tangent.add(arc(offset, beyond, normal)); }
@@ -2361,8 +2369,12 @@ final class BoardRoad {
         return t * t * (3 - 2 * t);
     }
 
-    float distance(float x, float y) {
-        return Math.max(Math.max(pathSample(x, y, paths).edge(), endDistance(x, y)), squareEdge(x, y));
+    float distance(float x, float y) { return distance(x, y, new PathSample()); }
+
+    private float distance(float x, float y, PathSample sample) {
+        sample.reset(x, y, true);
+        sampleInterior(sample, paths, null, 0, -1, sampleBounds());
+        return Math.max(Math.max(sample.edge(), endDistance(x, y)), squareEdge(x, y));
     }
 
     /** The same nearest path supplies the wheel mask and the direction of shallow, elongated scuffs. */
@@ -2371,34 +2383,45 @@ final class BoardRoad {
         return new Vector2(sample.dx(), sample.dy()).nor();
     }
 
-    /** Wheel heading and lane position share their finite curve search, differing only at the open end segments. */
-    Track pavedWear(float x, float y) {
-        var paths = paintPaths();
-        byte[] ends = pathEnds();
-        PathSample closed = new PathSample(x, y, false);
-        sampleInterior(closed, paths, ends, ALL_ENDS, -1, sampleBounds());
-        PathSample open = new PathSample(closed);
-        sampleEnds(open, paths, ends, ALL_ENDS, -1, closed);
-        return new Track(new Vector2(closed.dx(), closed.dy()).nor(), wearLane(open, merged(x, y)));
+    /** One mask worker owns these queries. No projected segment or heading escapes to another worker. */
+    final class MaskSampler {
+        private final PathSample closed = new PathSample(), open = new PathSample();
+        final Vector2 heading = new Vector2();
+
+        float distance(float x, float y) { return BoardRoad.this.distance(x, y, closed); }
+
+        /** Heading and lane position share a finite curve search and differ only at the open ends. */
+        float pavedWear(float x, float y) {
+            var paths = paintPaths();
+            byte[] ends = pathEnds();
+            closed.reset(x, y, false);
+            sampleInterior(closed, paths, ends, ALL_ENDS, -1, sampleBounds());
+            open.copyFrom(closed);
+            sampleEnds(open, paths, ends, ALL_ENDS, -1, closed);
+            heading.set(closed.dx(), closed.dy()).nor();
+            return wearLane(open, merged(x, y));
+        }
     }
 
     /** One query's scratch/result; nearer branches may be visited first, but equal distances retain source order. */
     private static final class PathSample {
-        private final float x, y, margin;
-        private final boolean edgeNeeded;
-        private float distance = Float.POSITIVE_INFINITY, edge = Float.POSITIVE_INFINITY, dx, dy = 1, width;
-        private int nearestPath = Integer.MAX_VALUE, nearestSegment = Integer.MAX_VALUE;
+        private float x, y, margin;
+        private boolean edgeNeeded;
+        private float distance, edge, dx, dy, width;
+        private int nearestPath, nearestSegment;
 
-        PathSample(float x, float y) { this(x, y, true); }
-
-        PathSample(float x, float y, boolean edgeNeeded) {
+        void reset(float x, float y, boolean edgeNeeded) {
             this.x = x; this.y = y;
             this.edgeNeeded = edgeNeeded;
+            distance = edge = Float.POSITIVE_INFINITY;
+            dx = width = 0;
+            dy = 1;
+            nearestPath = nearestSegment = Integer.MAX_VALUE;
             // Conservative slack for the rounding of bounds versus the original projection arithmetic.
             margin = .0001f * (1 + Math.abs(x) + Math.abs(y));
         }
 
-        PathSample(PathSample source) {
+        void copyFrom(PathSample source) {
             x = source.x; y = source.y; margin = source.margin;
             edgeNeeded = source.edgeNeeded;
             distance = source.distance; edge = source.edge; dx = source.dx; dy = source.dy; width = source.width;
@@ -2571,7 +2594,8 @@ final class BoardRoad {
 
     private static PathSample pathSample(float x, float y, List<List<Point>> sampledPaths, byte[] ends, int open,
           int only, SampleBounds[] bounds) {
-        PathSample sample = new PathSample(x, y);
+        PathSample sample = new PathSample();
+        sample.reset(x, y, true);
         // Unbounded rays have no finite AABB. Their distance can prune the finite interior, without forcing every
         // ancestor of an open end to be traversed for every texel.
         sampleEnds(sample, sampledPaths, ends, open, only, null);
@@ -2616,29 +2640,27 @@ final class BoardRoad {
      */
     float throughStation(float x, float y) {
         if (borders.size() != 2 || paths.size() != 1) { return Float.NaN; }
-        return station(0, x, y);
+        return station(paths.getFirst(), sections()[0], x, y);
     }
 
-    /** Distance along path {@code index} from its first point, as {@link #throughStation} measures it. */
-    private float station(int index, float x, float y) {
-        float station = 0, nearest = Float.POSITIVE_INFINITY, length = 0;
+    /** Distance along the path from its first point, as {@link #throughStation} measures it. */
+    private static float station(List<Point> path, Sections section, float x, float y) {
+        float station = 0, nearest = Float.POSITIVE_INFINITY;
         boolean bounded = false;
-        var path = paths.get(index);
-        float[] sections = sections()[index];
+        float[] normals = section.normals();
         for (int i = 1; i < path.size(); i++) {
             Point a = path.get(i - 1), b = path.get(i);
-            float dx = b.x - a.x, dy = b.y - a.y, span = (float) Math.hypot(dx, dy);
+            float dx = b.x - a.x, dy = b.y - a.y, span = section.spans()[i];
             if (span == 0) { continue; }
-            float from = (x - a.x) * sections[2 * i - 2] + (y - a.y) * sections[2 * i - 1];
-            float to = (x - b.x) * sections[2 * i] + (y - b.y) * sections[2 * i + 1];
+            float from = (x - a.x) * normals[2 * i - 2] + (y - a.y) * normals[2 * i - 1];
+            float to = (x - b.x) * normals[2 * i] + (y - b.y) * normals[2 * i + 1];
             boolean inside = from >= 0 && to <= 0;
             float t = inside ? from / (from - to)
                   : Math.clamp(((x - a.x) * dx + (y - a.y) * dy) / (span * span), 0, 1);
             float ox = x - a.x - t * dx, oy = y - a.y - t * dy, distance = ox * ox + oy * oy;
             if (inside && !bounded || inside == bounded && distance < nearest) {
-                bounded = inside; nearest = distance; station = length + t * span;
+                bounded = inside; nearest = distance; station = section.stations()[i - 1] + t * span;
             }
-            length += span;
         }
         return station;
     }
@@ -2649,24 +2671,32 @@ final class BoardRoad {
      * measure one station all along their shared edge: the lattice is regular only to a 32nd, and a square crossing is
      * not exactly square to it.
      */
-    private float[][] sections() {
-        float[][] result = sections;
+    private Sections[] sections() {
+        Sections[] result = sections;
         if (result != null) { return result; }
-        result = new float[paths.size()][];
+        result = new Sections[paths.size()];
         for (int index = 0; index < paths.size(); index++) {
             var path = paths.get(index);
             float[] normals = new float[2 * path.size()];
+            // Subtracting cumulative stations loses precision on short segments. Keep the rounded
+            // span itself for the grade and normals, summing in path order for the slab UVs.
+            float[] spans = new float[path.size()], stations = new float[path.size()];
+            for (int i = 1; i < path.size(); i++) {
+                Point a = path.get(i - 1), b = path.get(i);
+                spans[i] = (float) Math.hypot(b.x - a.x, b.y - a.y);
+                stations[i] = stations[i - 1] + spans[i];
+            }
             for (int i = 0; i < path.size(); i++) {
                 Point p = path.get(i);
                 float sx = 0, sy = 0;
                 if (i > 0) {
                     Point before = path.get(i - 1);
-                    float run = (float) Math.hypot(p.x - before.x, p.y - before.y);
+                    float run = spans[i];
                     if (run > 0) { sx += (p.x - before.x) / run; sy += (p.y - before.y) / run; }
                 }
                 if (i + 1 < path.size()) {
                     Point after = path.get(i + 1);
-                    float run = (float) Math.hypot(after.x - p.x, after.y - p.y);
+                    float run = spans[i + 1];
                     if (run > 0) { sx += (after.x - p.x) / run; sy += (after.y - p.y) / run; }
                 }
                 float[] border = borderNormal(p, sx, sy);
@@ -2674,7 +2704,7 @@ final class BoardRoad {
                 float length = (float) Math.hypot(sx, sy);
                 if (length > 0) { normals[2 * i] = sx / length; normals[2 * i + 1] = sy / length; }
             }
-            result[index] = normals;
+            result[index] = new Sections(normals, spans, stations);
         }
         sections = result;
         return result;
@@ -2717,27 +2747,24 @@ final class BoardRoad {
         // Periods count from where the course crosses its first border to where it crosses its last: an end past the
         // border runs on from its border's middle, the path's next point (#approach).
         var path = sampled.get(nearest);
-        float[] stations = new float[path.size()];
-        for (int i = 1; i < path.size(); i++) {
-            stations[i] = stations[i - 1]
-                  + (float) Math.hypot(path.get(i).x - path.get(i - 1).x, path.get(i).y - path.get(i - 1).y);
-        }
+        var section = sections()[nearest];
+        float[] stations = section.stations();
         int last = path.size() - 1;
         boolean first = (ends[nearest] & BORDER_ENDS) != 0, end = (ends[nearest] & BORDER_ENDS << 1) != 0;
         float from = first ? stations[1] : 0, to = end ? stations[last - 1] : stations[last];
         if (to <= from) { from = 0; to = stations[last]; }
         // The coat runs on past its borders, under or over its neighbour's: there its station runs on from the
         // border's section too, so both coats lay the same slabs.
-        float station = station(nearest, x, y);
-        float[] sections = sections()[nearest];
+        float station = station(path, section, x, y);
+        float[] normals = section.normals();
         if (first) {
             Point border = path.get(1);
-            float past = (x - border.x) * sections[2] + (y - border.y) * sections[3];
+            float past = (x - border.x) * normals[2] + (y - border.y) * normals[3];
             if (past < 0) { station = stations[1] + past; }
         }
         if (end) {
             Point border = path.get(last - 1);
-            float past = (x - border.x) * sections[2 * last - 2] + (y - border.y) * sections[2 * last - 1];
+            float past = (x - border.x) * normals[2 * last - 2] + (y - border.y) * normals[2 * last - 1];
             if (past > 0) { station = stations[last - 1] + past; }
         }
         return new float[] { (station - from) / fit(to - from, SLAB_PERIOD), side * Math.min(1, distance / width) };
@@ -2766,26 +2793,26 @@ final class BoardRoad {
         if (borders.size() != 2 || paths.size() != 1) { return List.of(); }
         List<float[]> result = new ArrayList<>();
         var path = paths.getFirst();
-        float length = 0;
+        var section = sections()[0];
         for (int i = 1; i < path.size(); i++) {
             Point a = path.get(i - 1), b = path.get(i);
-            float span = (float) Math.hypot(b.x - a.x, b.y - a.y);
+            float span = section.spans()[i];
             if (span == 0) { continue; }
+            float length = section.stations()[i - 1];
             float nx = -(b.y - a.y) / span, ny = (b.x - a.x) / span;
             for (float station : stations) {
                 // A station at a vertex takes the vertex's own section below, not a second one beside it.
-                if (station >= length + .05f && station < length + span - .05f) {
+                if (station >= length + .05f && station < section.stations()[i] - .05f) {
                     float t = (station - length) / span;
                     result.add(new float[] { station, a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), nx, ny });
                 }
             }
-            length += span;
             if (i + 1 < path.size()) {
                 Point c = path.get(i + 1);
-                float next = (float) Math.hypot(c.x - b.x, c.y - b.y);
+                float next = section.spans()[i + 1];
                 if (next == 0) { continue; }
                 float mx = nx - (c.y - b.y) / next, my = ny + (c.x - b.x) / next, m = (float) Math.hypot(mx, my);
-                if (m > 0) { result.add(new float[] { length, b.x, b.y, mx / m, my / m }); }
+                if (m > 0) { result.add(new float[] { section.stations()[i], b.x, b.y, mx / m, my / m }); }
             }
         }
         return result;

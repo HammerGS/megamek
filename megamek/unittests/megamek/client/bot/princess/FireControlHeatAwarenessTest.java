@@ -172,6 +172,21 @@ class FireControlHeatAwarenessTest {
     }
 
     @Test
+    void rankingKeepsMovementHeatSeparateAndRefreshesHeatAfterEachMove() {
+        BipedMek mek = newHeatTrackingMek();
+        fireControl.beginPathRanking();
+        assertEquals(15, fireControl.calcHeatTolerance(mek, null));
+        assertEquals(12, fireControl.calcHeatTolerance(mek, false, 3));
+        assertEquals(15, fireControl.calcHeatTolerance(mek, null));
+        fireControl.endPathRanking();
+
+        mek.heatBuildup = 2;
+        fireControl.beginPathRanking();
+        assertEquals(13, fireControl.calcHeatTolerance(mek, null));
+        fireControl.endPathRanking();
+    }
+
+    @Test
     void predictedMovementHeatLowersHeatTolerance() {
         // capacity 10 - (heat 0 + predicted move 3) + 5 = 12
         assertEquals(12, fireControl.calcHeatTolerance(newHeatTrackingMek(), false, 3));

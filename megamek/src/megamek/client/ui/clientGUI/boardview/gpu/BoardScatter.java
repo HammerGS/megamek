@@ -44,7 +44,8 @@ final class BoardScatter {
             if (mesh.size() != 1 || !mesh.containsKey(node)) {
                 throw new IllegalArgumentException("Scatter " + name + " must contain only " + node);
             }
-            shapes.put(name, mesh.get(node));
+            var shape = mesh.get(node);
+            shapes.put(name, name.startsWith("stone-") ? shape.indexedStone() : shape);
         }
         return Map.copyOf(shapes);
     }
@@ -56,9 +57,14 @@ final class BoardScatter {
     /** Replace the complete immutable LOD0 kit. */
     static void reload() { KIT.reload(); }
 
-    /** Cosmetic stones always use the dedicated eight-triangle open-base meshes. */
+    /** Slabs split along bedding planes even among worn boulders. Both scatter kits use the same variant. */
+    static String stoneName(BoardScene.Surface surface, int variant, boolean slab) {
+        return BoardRocks.name(slab || BoardRocks.blocks(surface), variant);
+    }
+
+    /** Low-poly support and picking mesh, also used by the scatter atlas. */
     static BoardShape rock(BoardScene.Surface surface, int variant, boolean slab) {
-        return shape("stone-" + BoardRocks.name(slab || BoardRocks.blocks(surface), variant));
+        return shape("stone-" + stoneName(surface, variant, slab));
     }
 
     /** Captured scatter that is loose stone rather than grass, plants or fungi. */

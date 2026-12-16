@@ -256,6 +256,100 @@ class GpuAttachmentSourceTest {
         }
     }
 
+    @Test
+    void aUnitLoadedIntoABayAfterTheCarrierRouteWalksInAfterItAndStaysUntilThen() throws Exception {
+        try (var fixture = GpuBoardFixture.create()) {
+            var armor = armor(fixture);
+            var start = fixture.entity.getPosition();
+            var spot = armor.getPosition();
+            var arrival = start.translated(0);
+            SwingUtilities.invokeAndWait(() -> {
+                fixture.entity.setPosition(arrival);
+                fixture.entity.moved = EntityMovementType.MOVE_WALK;
+                fixture.game.fireGameEvent(new GameEntityChangeEvent(fixture.game, fixture.entity, new Vector<>(List.of(
+                      new UnitLocation(1, start, 0, 0, 0), new UnitLocation(1, arrival, 0, 0, 0)))));
+                armor.setTransportId(fixture.entity.getId());
+                armor.setPosition(null);
+                fixture.source.refresh();
+            });
+            var loaded = fixture.source.takeFrame();
+            assertTrue(loaded.timeline().stream().noneMatch(BoardScene.Concealed.class::isInstance));
+            var actions = loaded.animations();
+            assertEquals(2, actions.size());
+            assertTrue(actions.getFirst() instanceof BoardScene.Movement move
+                  && move.entityId() == fixture.entity.getId());
+            var embark = (BoardScene.AttachmentChange) actions.getLast();
+            assertEquals(BoardScene.Release.EMBARK, embark.release());
+            assertNull(embark.after());
+            assertEquals(spot, embark.destination().coords());
+            assertEquals(arrival, embark.carrier().location().coords());
+            var playback = new UnitPlayback();
+            playback.accept(loaded.timeline(), loaded.scene(), ignored -> false);
+            playback.advance(0, UnitMotion.Speed.NORMAL);
+            var motion = playback.motions.get(fixture.entity.getId());
+            playback.advance(motion.remainingSeconds() / UnitMotion.Speed.NORMAL.rate, UnitMotion.Speed.NORMAL);
+            assertTrue(playback.attachment().embarking());
+            playback.advance(UnitAttachmentMotion.DURATION / UnitMotion.Speed.NORMAL.rate, UnitMotion.Speed.NORMAL);
+            assertTrue(playback.attachment().progress() < 1, "A squad takes longer through a door than off a hull");
+            assertEquals(spot, playback.present(loaded.scene()).units().stream()
+                  .filter(unit -> unit.id() == armor.getId()).findFirst().orElseThrow().location().coords());
+            playback.advance(20, UnitMotion.Speed.NORMAL);
+            assertFalse(playback.busy());
+            assertTrue(playback.present(loaded.scene()).units().stream().noneMatch(unit -> unit.id() == armor.getId()));
+        }
+    }
+
+    @Test
+    void aUnitUnloadedFromABayComesOutOnlyOnceTheCarrierHasArrived() throws Exception {
+        try (var fixture = GpuBoardFixture.create()) {
+            var armor = armor(fixture);
+            SwingUtilities.invokeAndWait(() -> {
+                armor.setTransportId(fixture.entity.getId());
+                armor.setPosition(null);
+                fixture.source.refresh();
+            });
+            var carried = fixture.source.takeFrame();
+            var playback = new UnitPlayback();
+            playback.accept(carried.timeline(), carried.scene(), ignored -> false);
+            playback.advance(0, UnitMotion.Speed.INSTANT);
+            var start = fixture.entity.getPosition();
+            var arrival = start.translated(0);
+            var destination = arrival.translated(1);
+            SwingUtilities.invokeAndWait(() -> {
+                fixture.entity.setPosition(arrival);
+                fixture.entity.moved = EntityMovementType.MOVE_WALK;
+                fixture.game.fireGameEvent(new GameEntityChangeEvent(fixture.game, fixture.entity, new Vector<>(List.of(
+                      new UnitLocation(1, start, 0, 0, 0), new UnitLocation(1, arrival, 0, 0, 0)))));
+                armor.setTransportId(Entity.NONE);
+                armor.setPosition(destination);
+                fixture.source.refresh();
+            });
+            var unloaded = fixture.source.takeFrame();
+            var actions = unloaded.animations();
+            assertEquals(2, actions.size());
+            assertTrue(actions.getFirst() instanceof BoardScene.Movement move
+                  && move.entityId() == fixture.entity.getId());
+            var disembark = (BoardScene.AttachmentChange) actions.getLast();
+            assertEquals(BoardScene.Release.DISEMBARK, disembark.release());
+            assertEquals(destination, disembark.destination().coords());
+            playback.accept(unloaded.timeline(), unloaded.scene(), ignored -> false);
+            playback.advance(0, UnitMotion.Speed.NORMAL);
+            var motion = playback.motions.get(fixture.entity.getId());
+            playback.advance(motion.remainingSeconds() / (2 * UnitMotion.Speed.NORMAL.rate), UnitMotion.Speed.NORMAL);
+            assertTrue(motion.isMoving());
+            assertTrue(playback.present(unloaded.scene()).units().stream()
+                        .noneMatch(unit -> unit.id() == armor.getId()),
+                  "The unit stays aboard until its carrier arrives");
+            playback.advance(motion.remainingSeconds() / UnitMotion.Speed.NORMAL.rate, UnitMotion.Speed.NORMAL);
+            assertEquals(BoardScene.Release.DISEMBARK, playback.attachment().event.release());
+            playback.advance(.5f, UnitMotion.Speed.NORMAL);
+            assertEquals(destination, playback.present(unloaded.scene()).units().stream()
+                  .filter(unit -> unit.id() == armor.getId()).findFirst().orElseThrow().location().coords());
+            playback.advance(20, UnitMotion.Speed.NORMAL);
+            assertFalse(playback.busy());
+        }
+    }
+
     private static BattleArmor armor(GpuBoardFixture fixture) throws Exception {
         var armor = new BattleArmor();
         SwingUtilities.invokeAndWait(() -> {

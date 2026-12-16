@@ -88,6 +88,17 @@ final class GpuLightingEnvironment {
 
     Color upwardIrradiance() { return upward; }
 
+    /** The unblurred RGBA tile, including the seam and pole gutters, for the Vulkan sky pass. */
+    int[] panorama() {
+        int row = (WIDTH + 2) * 4;
+        int[] rgba = new int[row * (HEIGHT + 2)];
+        for (int y = 0; y < HEIGHT + 2; y++) {
+            int from = (TOP + y) * ATLAS_SIZE * 4;
+            for (int x = 0; x < row; x++) { rgba[y * row + x] = Float.floatToRawIntBits(pixels[from + x]); }
+        }
+        return rgba;
+    }
+
     /** Leave the BRDF table in rows 0–128 intact. Each roughness tile has its own seam/pole gutters. */
     void write(FloatBuffer destination, int stride) {
         for (int y = TOP; y < TOP + 2 * (HEIGHT + 2); y++) {

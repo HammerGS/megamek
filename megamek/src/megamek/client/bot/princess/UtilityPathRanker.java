@@ -91,14 +91,14 @@ public class UtilityPathRanker extends BasicPathRanker {
           Coords friendsCoords) {
         Entity movingUnit = path.getEntity();
         checkBlackIcePresence(game);
-        MovePath pathCopy = path.clone();
 
         // Worry about failed piloting rolls (weighted by Fall Shame).
-        double successProbability = getMovePathSuccessProbability(pathCopy);
-
+        double successProbability = getMovePathSuccessProbability(path);
 
         // Worry about how badly we can damage ourselves on this path!
-        double expectedDamageTaken = calculateMovePathPSRDamage(movingUnit, pathCopy);
+        PilotingChecks checks = getPilotingChecks(path);
+        MovePath pathCopy = checks.path();
+        double expectedDamageTaken = calculateMovePathPSRDamage(pathCopy, checks.rolls());
         expectedDamageTaken += checkPathForHazards(pathCopy, movingUnit, game);
         expectedDamageTaken += MinefieldUtil.checkPathForMinefieldHazards(pathCopy);
 

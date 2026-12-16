@@ -7,12 +7,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 import org.junit.jupiter.api.Test;
@@ -41,6 +43,24 @@ class BoardFlowTest {
         for (int y = 1; y < 11; y++) {
             assertDownstream(north.get(new Coords(2, y)), new Coords(2, y), new Coords(2, y - 1));
         }
+    }
+
+    @Test
+    void aDryEditTwoHexesFromTheMouthInvalidatesTheWholeRiversCurrent() {
+        Map<Coords, Integer> water = new HashMap<>();
+        for (int y = 0; y < 12; y++) { water.put(new Coords(2, y), 0); }
+        var before = scene(12, 12, water, Map.of(), Set.of());
+        Coords bank = new Coords(4, 11), beyond = new Coords(5, 11), inland = new Coords(3, 6);
+        var raised = scene(12, 12, water, Map.of(), Set.of(), Map.of(bank, 2));
+        Coords middle = new Coords(2, 5);
+        assertDownstream(BoardFlow.calculate(before).get(middle), middle, new Coords(2, 6));
+        assertDownstream(BoardFlow.calculate(raised).get(middle), middle, new Coords(2, 4));
+        assertTrue(GpuTerrain.changesFlow(raised, before.tile(bank), raised.tile(bank)));
+        assertTrue(GpuTerrain.changesFlow(before, raised.tile(bank), before.tile(bank)));
+
+        var other = scene(12, 12, water, Map.of(), Set.of(), Map.of(beyond, 2, inland, 2));
+        assertFalse(GpuTerrain.changesFlow(other, before.tile(beyond), other.tile(beyond)));
+        assertFalse(GpuTerrain.changesFlow(other, before.tile(inland), other.tile(inland)));
     }
 
     @Test
@@ -154,6 +174,339 @@ class BoardFlowTest {
                   new Coords[] { new Coords(14, 12), new Coords(14, 11) })) {
                 assertTrue(scene.tile(reach[0]).elevation() > scene.tile(reach[1]).elevation());
                 assertDownstream(currents.get(reach[0]), reach[0], reach[1]);
+            }
+        }
+    }
+
+    @Test
+    void bothLiquidsCrossTheWideDomeVentJunctionAndFeedBothArms() {
+        BoardScene scene = BoardScenes.scene(new File("data/boards/Map Pack Volcanic/16x17 Dome Vent 1.board"));
+        assertJunctionFlow(scene, true, .025f);
+        assertJunctionFlow(BoardWaterfallTest.withWater(scene), false, .1f);
+    }
+
+    private static void assertJunctionFlow(BoardScene scene, boolean molten, float speed) {
+        var currents = BoardFlow.calculate(scene);
+        var field = new GpuWaterShader.Pools(scene, currents, Map.of(), molten);
+        // Both sides of the fork used to stop completely in the level-3 basin.
+        for (List<Coords> path : List.of(
+              List.of(new Coords(12, 10), new Coords(12, 9), new Coords(11, 9), new Coords(10, 9)),
+              List.of(new Coords(13, 9), new Coords(13, 8), new Coords(14, 8), new Coords(15, 7)))) {
+            for (int i = 1; i < path.size(); i++) {
+                Coords from = path.get(i - 1), to = path.get(i);
+                Vector2 heading = direction(from, to);
+                var a = BoardGeometry.center(from, scene.tile(from).elevation());
+                var b = BoardGeometry.center(to, scene.tile(to).elevation());
+                var values = new float[4];
+                var previous = new Vector2();
+                // A shallow feeder tapers across one metre at the foot of its drop. Sample every 5 cm
+                // to distinguish that smooth deceleration from a step at a section boundary.
+                int intervals = molten ? 32 : 512;
+                for (int step = 0; step <= intervals; step++) {
+                    var at = a.cpy().lerp(b, step / (float) intervals);
+                    field.sample(at.x, at.y, values);
+                    var current = new Vector2(values[1], values[2]);
+                    assertTrue(current.dot(heading) > .2f * speed, "Stalled branch at " + from + " toward " + to);
+                    if (step > 0) {
+                        assertTrue(previous.dst(current) < .16f * speed,
+                              "Abrupt current change at " + from + " toward " + to);
+                    }
+                    previous = current;
+                }
+            }
+        }
+    }
+
+    @Test
+    void aLavaParcelCanTraceAcrossTheJunctionFromEitherChunk() {
+        BoardScene scene = BoardScenes.scene(new File("data/boards/Map Pack Volcanic/16x17 Dome Vent 1.board"));
+        var currents = BoardFlow.calculate(scene);
+        Coords upper = new Coords(12, 9), lower = new Coords(12, 10);
+        var a = GpuWaterShader.Field.prepare(scene, currents,
+              Map.of(upper, new BoardSurface(scene, scene.tile(upper))), true);
+        var b = GpuWaterShader.Field.prepare(scene, currents,
+              Map.of(lower, new BoardSurface(scene, scene.tile(lower))), true);
+        // Trace at the common edge, including the far taps needed by bilinear interpolation.
+        float x = BoardGeometry.centerX(upper), y = (BoardGeometry.centerY(upper) + BoardGeometry.centerY(lower)) / 2;
+        float reach = BoardRelief.metres(16.2f);
+        for (int row = (int) Math.floor((y - reach) / a.spacing() - .5f);
+              row <= Math.ceil((y + reach) / a.spacing() - .5f); row++) {
+            for (int col = (int) Math.floor(x / a.spacing()) - 4; col <= Math.floor(x / a.spacing()) + 4; col++) {
+                int first = fieldIndex(a, col, row), second = fieldIndex(b, col, row);
+                assertTrue(Arrays.equals(a.pixels(), first, first + 4, b.pixels(), second, second + 4),
+                      "The sampled river must continue identically on either side of the edge");
+            }
+        }
+    }
+
+    private static int fieldIndex(GpuWaterShader.Field.Prepared field, int col, int row) {
+        int x = col - field.firstX(), y = row - field.firstY();
+        assertTrue(x >= 0 && x < field.width() && y >= 0 && y < field.height(), "Trace left the current field");
+        return 4 * (y * field.width() + x);
+    }
+
+    @Test
+    void theWaterfallRiverRunsFromTheNorthEdgePastTheBridgeToTheSouthEdge() throws Exception {
+        var scene = BoardScenes.capturedScene("unofficial/Lanceman/16x17 Waterfall.board");
+        var currents = BoardFlow.calculate(scene);
+        var surfaces = new HashMap<Coords, BoardSurface>();
+        for (var tile : scene.tiles()) {
+            if (!tile.liquid().present()) { continue; }
+            var at = tile.coords();
+            var flow = currents.get(at);
+            assertTrue(flow != null && flow.v() < 0, "Missing southward current at " + at);
+            surfaces.put(at, new BoardSurface(scene, tile));
+        }
+        // Check the rendered field too, including the wide pools beyond the local pull of the falls.
+        var field = GpuWaterShader.Field.prepare(scene, GpuWaterShader.surfaceCurrents(scene, currents), surfaces);
+        for (int row : new int[] { 1, 2, 3, 7, 9, 12, 14, 16, 17 }) {
+            var at = new Coords(7, row - 1);
+            var flow = sampledCurrent(field, BoardGeometry.center(at, 0));
+            assertTrue(flow.y < -6 && -flow.y > Math.abs(flow.x), "Lost the channel at " + at + ": " + flow);
+        }
+        var exit = velocity(currents.get(new Coords(7, 16)));
+        assertTrue(Math.abs(exit.x) < .2f, "The last row must not turn toward a missing diagonal: " + exit);
+    }
+
+    @Test
+    void anInletAtTheMapEdgeCannotDoubleAsTheLakesOutlet() {
+        Map<Coords, Integer> water = new HashMap<>();
+        var center = new Coords(6, 2);
+        for (Coords at : center.allAtDistanceOrLess(2)) {
+            if (at.getY() > 0 || at.getX() == center.getX()) { water.put(at, 0); }
+        }
+        var upstream = new Coords(5, 0);
+        water.put(upstream, 1);
+        assertEquals(Set.of(upstream), BoardFlow.calculate(scene(12, 12, water, Map.of(), Set.of())).keySet());
+    }
+
+    @Test
+    void aThreeWayFallSplitsWithoutSwingingTheApproachTowardsOneLip() throws Exception {
+        var scene = BoardScenes.capturedScene("unofficial/Lanceman/16x17 Waterfall.board");
+        var at = new Coords(6, 4);
+        var surface = new BoardSurface(scene, scene.tile(at));
+        assertEquals(3, surface.waterfalls.size());
+        var field = GpuWaterShader.Field.prepare(scene, GpuWaterShader.surfaceCurrents(scene, BoardFlow.calculate(scene)),
+              Map.of(at, surface));
+        var center = BoardGeometry.center(at, 5);
+        float step = field.spacing();
+        // 0705 is fed from the north. Its left and right arms must separate gradually on the way south.
+        for (int row = 0; row <= 5; row++) {
+            var approach = sampledCurrent(field, center.cpy().add(0, row * step, 0));
+            assertTrue(-approach.y > 2 * Math.abs(approach.x), "Sideways approach at row " + row + ": " + approach);
+        }
+        for (int side : new int[] { -1, 1 }) {
+            var shoulder = center.cpy().add(side * 3 * step, 0, 0);
+            var flow = sampledCurrent(field, shoulder);
+            assertTrue(flow.x * side > 3 && flow.y < -8, "The near branch draws its own shoulder: " + flow);
+            for (int row = 1; row <= 6; row++) {
+                var upstream = sampledCurrent(field, shoulder.add(0, step, 0));
+                assertTrue(upstream.dst(flow) < 10, "Sharp turn between " + upstream + " and " + flow);
+                flow = upstream;
+            }
+        }
+    }
+
+    @Test
+    void lagomortisDrawsWaterTowardsEveryNearbyDropEvenWithinOneHex() throws Exception {
+        var scene = BoardScenes.capturedScene("buildingsnobasement/lagomortis.board");
+        var currents = GpuWaterShader.surfaceCurrents(scene, BoardFlow.calculate(scene));
+        // 4037 spills on five sides. 4336 also feeds the steep chute to 4235 between two falls.
+        // 4243 and 4344 put grades and free falls in competition around a single source.
+        for (var at : List.of(new Coords(39, 36), new Coords(42, 35), new Coords(41, 42), new Coords(42, 43))) {
+            var source = new BoardSurface(scene, scene.tile(at));
+            var field = GpuWaterShader.Field.prepare(scene, currents, Map.of(at, source));
+            var center = BoardGeometry.center(at, 0);
+            int outlets = 0;
+            for (int edge = 0; edge < 6; edge++) {
+                var to = at.translated(BoardGeometry.edgeDirection(edge));
+                if (!source.mouth(edge) || scene.tile(to).elevation() >= source.tile.elevation()) { continue; }
+                outlets++;
+                var rim = source.waterBoundary(edge);
+                var downhill = BoardGeometry.center(to, 0).sub(center).nor();
+                BoardSurface.Crest lip = null;
+                for (var side : source.waterfalls) {
+                    if (side.edge() == edge) { lip = source.crest(side); }
+                }
+                for (float s : new float[] { .12f, .25f, .5f, .75f, .88f }) {
+                    var target = lip == null ? new Vector3(rim.getFirst()).lerp(rim.getLast(), s) : lip.point(s);
+                    var normal = lip == null ? downhill : lip.normal(s);
+                    for (float t : new float[] { .5f, .6875f, .875f, 1 }) {
+                        var p = new Vector3(center).lerp(target, t);
+                        var flow = sampledCurrent(field, p);
+                        assertTrue(flow.dot(normal.x, normal.y) > 0,
+                              "Reversed current from " + at + " to " + to + " at " + p + " along " + flow);
+                    }
+                }
+            }
+            assertTrue(outlets >= 5);
+            if (at.equals(new Coords(42, 35))) {
+                // Both shoulders bend away from the centreline. Project onto the actual local
+                // descent, since an apparently downstream arrow can still climb one of these faces.
+                var step = BoardGeometry.center(new Coords(41, 34), 0).sub(center).scl(.25f);
+                for (int sign : new int[] { -1, 1 }) {
+                    var p = new Vector3(center).add(step).add(sign * step.y, -sign * step.x, 0);
+                    float d = field.spacing();
+                    float dx = source.waterHeight(p.x - d, p.y) - source.waterHeight(p.x + d, p.y);
+                    float dy = source.waterHeight(p.x, p.y - d) - source.waterHeight(p.x, p.y + d);
+                    assertTrue(sampledCurrent(field, p).dot(dx, dy) > 0, "Uphill on the shoulder at " + p);
+                }
+            }
+        }
+    }
+
+    /** Bilinear filtering of the two signed bytes, including slope steering and bank drag. */
+    static Vector2 sampledCurrent(GpuWaterShader.Field.Prepared field, Vector3 p) {
+        float x = p.x / field.spacing() - .5f, y = p.y / field.spacing() - .5f;
+        int col = (int) Math.floor(x), row = (int) Math.floor(y);
+        Vector2 velocity = new Vector2();
+        for (int r = row; r <= row + 1; r++) {
+            for (int c = col; c <= col + 1; c++) {
+                int i = fieldIndex(field, c, r);
+                float weight = (1 - Math.abs(c - x)) * (1 - Math.abs(r - y));
+                velocity.x += weight * (Byte.toUnsignedInt(field.pixels()[i + 2]) - 128);
+                velocity.y += weight * (Byte.toUnsignedInt(field.pixels()[i + 3]) - 128);
+            }
+        }
+        return velocity;
+    }
+
+    @Test
+    void waterSlidesAlongTheDamEvenWhereTheChannelDescends() throws Exception {
+        var scene = BoardScenes.capturedScene("unofficial/Cakefish/General/50x50  A Dam'd Shame.board");
+        Coords high = new Coords(26, 20), low = new Coords(25, 19);
+        var upper = new BoardSurface(scene, scene.tile(high));
+        var lower = new BoardSurface(scene, scene.tile(low));
+        var field = GpuWaterShader.Field.prepare(scene, GpuWaterShader.surfaceCurrents(scene, BoardFlow.calculate(scene)),
+              Map.of(high, upper, low, lower));
+        // Follow the fitted wall across the one-level drop from 2721 to 2620, including
+        // texels just inside the concrete. They contribute to filtering at the waterline.
+        var a = upper.waterBoundary(4).getLast();
+        var b = lower.waterBoundary(3).getFirst();
+        var along = new Vector2(b.x - a.x, b.y - a.y);
+        float length = along.len();
+        along.nor();
+        for (float step = 0; step < length; step += field.spacing() * .5f) {
+            int x = (int) Math.floor((a.x + step * along.x) / field.spacing());
+            int y = (int) Math.floor((a.y + step * along.y) / field.spacing());
+            int at = fieldIndex(field, x, y);
+            float distance = along.y * ((x + .5f) * field.spacing() - a.x)
+                  - along.x * ((y + .5f) * field.spacing() - a.y);
+            int shore = Byte.toUnsignedInt(field.pixels()[at]);
+            assertEquals(distance / BoardGeometry.width(), (shore / 255f - .5f) * .8f, .002,
+                  "The wall separates wet and dry even beside the slope");
+            var current = new Vector2(Byte.toUnsignedInt(field.pixels()[at + 2]) - 128,
+                  Byte.toUnsignedInt(field.pixels()[at + 3]) - 128);
+            assertTrue(along.dot(current) > 8, "The current must keep moving downstream");
+            assertEquals(0, along.crs(current), 1.1, "Wall-normal flow stays within one quantisation step");
+        }
+    }
+
+    @Test
+    void lavaFlowsFromTheOpenChannelToBothCoolingFronts() {
+        int contacts = 0;
+        for (int map : new int[] { 1, 2 }) {
+            var scene = BoardScenes.scene("Map Pack Volcanic/16x17 Laze Plumes " + map + ".board");
+            var surfaces = new HashMap<Coords, BoardSurface>();
+            for (var tile : scene.tiles()) {
+                if (tile.liquid().molten()) { surfaces.put(tile.coords(), new BoardSurface(scene, tile)); }
+            }
+            var currents = BoardFlow.calculate(scene);
+            var field = GpuWaterShader.Field.prepare(scene, currents, surfaces, true);
+            for (var surface : surfaces.values()) {
+                var at = surface.tile.coords();
+                var center = BoardGeometry.center(at, 0);
+                for (int e = 0; e < 6; e++) {
+                    if (!surface.quenches(e)) { continue; }
+                    var other = at.translated(BoardGeometry.edgeDirection(e));
+                    var normal = direction(at, other);
+                    var rim = surface.waterBoundary(e);
+                    var middle = rim.get(rim.size() / 2);
+                    for (float fraction : new float[] { 0, .5f, .85f, .95f }) {
+                        var p = center.cpy().lerp(middle, fraction);
+                        assertTrue(sampledCurrent(field, p).dot(normal) > 0, "Reversed lava at " + at + " toward " + other);
+                    }
+                    contacts++;
+                }
+            }
+            if (map == 2) {
+                // The north opening supplies two unequal arms. Check their bends well beyond the local rim pull.
+                for (int[] step : new int[][] { { 7, 1, 7, 2 }, { 6, 3, 6, 4 }, { 5, 6, 4, 5 }, { 3, 5, 2, 4 },
+                      { 8, 2, 9, 3 }, { 9, 5, 8, 5 }, { 9, 7, 10, 7 }, { 12, 9, 12, 10 }, { 14, 13, 15, 14 } }) {
+                    var from = new Coords(step[0] - 1, step[1] - 1);
+                    var to = new Coords(step[2] - 1, step[3] - 1);
+                    var v = sampledCurrent(field, BoardGeometry.center(from, 0));
+                    assertTrue(v.dot(direction(from, to)) > 5, "Missing feed at " + from + " to " + to);
+                }
+            }
+        }
+        assertEquals(12, contacts);
+    }
+
+    @Test
+    void quenchingDoesNotPullWaterThroughTheBankOrAttractLavaThroughIceOrWalls() {
+        var lava = new BoardLiquid(BoardLiquid.Kind.MAGMA, "", 0);
+        var a = new Coords(3, 2);
+        var b = a.translated(3);
+        var water = b.translated(3);
+        var levels = Map.of(a, 1, b, 1, water, 1);
+        var liquids = new HashMap<>(Map.of(a, lava, b, lava));
+        var currents = BoardFlow.calculate(scene(8, 8, levels, liquids, Set.of()));
+        assertEquals(Set.of(a, b), currents.keySet());
+        assertDownstream(currents.get(a), a, b);
+        assertDownstream(currents.get(b), b, water);
+        assertTrue(BoardFlow.calculate(scene(8, 8, levels, liquids, Set.of(water))).isEmpty());
+        liquids.put(water, new BoardLiquid(BoardLiquid.Kind.WATER, "", 0, 1));
+        assertTrue(BoardFlow.calculate(scene(8, 8, levels, liquids, Set.of())).isEmpty());
+    }
+
+    @Test
+    void fastBendAboveDomeVentFallsKeepsNeighbouringLavaMovingTogether() {
+        var scene = BoardScenes.scene(new File("data/boards/Map Pack Volcanic/16x17 Dome Vent 2.board"));
+        var bend = new Coords(9, 1);
+        var field = GpuWaterShader.Field.prepare(scene, BoardFlow.calculate(scene),
+              Map.of(bend, new BoardSurface(scene, scene.tile(bend))), true);
+        var center = BoardGeometry.center(bend, scene.tile(bend).elevation());
+        int x = (int) Math.floor(center.x / field.spacing()), y = (int) Math.floor(center.y / field.spacing());
+        byte[] pixels = field.pixels();
+        // Decode the two signed current channels just as magmaCurrent and magmaDrift do.
+        float metresPerSecond = 30 * 3.2f / (127 * 16);
+        double fastest = 0;
+        for (int row = y - 6; row <= y + 6; row++) {
+            for (int col = x - 6; col <= x + 6; col++) {
+                int at = fieldIndex(field, col, row);
+                if (Byte.toUnsignedInt(pixels[at]) < 128) { continue; }
+                int u = Byte.toUnsignedInt(pixels[at + 2]), v = Byte.toUnsignedInt(pixels[at + 3]);
+                fastest = Math.max(fastest, Math.hypot(u - 128, v - 128) * metresPerSecond);
+                for (int next : new int[] { at + 4, at + field.width() * 4 }) {
+                    int dx = Byte.toUnsignedInt(pixels[next + 2]) - u;
+                    int dy = Byte.toUnsignedInt(pixels[next + 3]) - v;
+                    // Even in a three-second half step neighbours must not cross over each other.
+                    float slip = (float) Math.hypot(dx, dy) * metresPerSecond * 3;
+                    assertTrue(BoardRelief.metres(slip) < field.spacing(), "Folded crust at " + col + "," + row);
+                }
+            }
+        }
+        assertTrue(fastest > 3, "Smooth the shear while keeping the fast approach to the drop");
+    }
+
+    @Test
+    void bothLiquidsSlowAsTheChannelWidensAndGatherSpeedWhenItNarrows() {
+        Map<Coords, Integer> levels = new HashMap<>();
+        for (int y = 1; y <= 13; y++) { levels.put(new Coords(5, y), y == 1 ? 2 : y == 13 ? 0 : 1); }
+        for (int x : List.of(4, 6)) {
+            for (int y = 5; y <= 10; y++) { levels.put(new Coords(x, y), 1); }
+        }
+        Map<Coords, BoardLiquid> lava = new HashMap<>();
+        levels.keySet().forEach(at -> lava.put(at, new BoardLiquid(BoardLiquid.Kind.MAGMA, "", 0)));
+        var molten = scene(11, 15, levels, lava, Set.of());
+        for (var reach : List.of(molten, BoardWaterfallTest.withWater(molten))) {
+            var currents = BoardFlow.calculate(reach);
+            float middle = speed(currents.get(new Coords(5, 7)));
+            assertTrue(middle > .005f);
+            for (int y : List.of(3, 12)) {
+                assertTrue(speed(currents.get(new Coords(5, y))) > 1.15f * middle,
+                      "The same flow should travel faster in the narrow channel");
             }
         }
     }

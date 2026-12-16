@@ -46,12 +46,14 @@ final class GpuCloudShadow {
               + GpuAmbientOcclusion.prefix(renderable) + GpuSkyVisibility.prefix(renderable);
     }
 
-    /** The defines of the lighting's switches that are on, in the switches' order (BoardSwitch). */
+    /** Translate quality settings to the OpenGL shader flags in registry order. */
     private static String switchDefines(GpuEnvironmentLighting lighting) {
         if (lighting == null) { return ""; }
         StringBuilder defines = new StringBuilder();
         for (BoardSwitch s : BoardSwitch.values()) {
-            if (s.define != null && lighting.has(s)) { defines.append("#define ").append(s.define).append('\n'); }
+            if (s.define != null && lighting.has(s) != (s.applies == BoardSwitch.Applies.DEFINE_WHEN_OFF)) {
+                defines.append("#define ").append(s.define).append('\n');
+            }
         }
         return defines.toString();
     }

@@ -25,16 +25,28 @@ import megamek.common.weapons.infantry.InfantryWeapon;
  */
 public record ResolvedAttack(UUID id, Kind kind, UnitLocation attacker, UnitLocation target, int targetType,
       int equipmentIndex, String equipmentName, int limb, boolean hit, List<Mount> mounts, Shot shot,
-      List<Impact> impacts, boolean crewLoss, List<BoardLocation> collapses, List<BoardLocation> cleared)
-      implements Serializable {
+      List<Impact> impacts, boolean crewLoss, List<BoardLocation> collapses, List<BoardLocation> cleared,
+      InternalBlast internalBlast) implements Serializable {
     @Serial
     private static final long serialVersionUID = 1L;
+
+    /** An engine or center torso loss, or the strongest ammo detonation triggered by this hit. Visual only. */
+    public record InternalBlast(boolean coreDestroyed, int ammoDamage) implements Serializable {
+        public static final InternalBlast CORE = new InternalBlast(true, 0);
+    }
 
     public ResolvedAttack {
         mounts = mounts == null ? singleMount(attacker, equipmentIndex) : List.copyOf(mounts);
         impacts = impacts == null ? List.of() : List.copyOf(impacts);
         collapses = collapses == null ? List.of() : List.copyOf(collapses);
         cleared = cleared == null ? List.of() : List.copyOf(cleared);
+    }
+
+    public ResolvedAttack(UUID id, Kind kind, UnitLocation attacker, UnitLocation target, int targetType,
+          int equipmentIndex, String equipmentName, int limb, boolean hit, List<Mount> mounts, Shot shot,
+          List<Impact> impacts, boolean crewLoss, List<BoardLocation> collapses, List<BoardLocation> cleared) {
+        this(id, kind, attacker, target, targetType, equipmentIndex, equipmentName, limb, hit, mounts, shot, impacts,
+              crewLoss, collapses, cleared, null);
     }
 
     public ResolvedAttack(UUID id, Kind kind, UnitLocation attacker, UnitLocation target, int targetType,
@@ -65,27 +77,32 @@ public record ResolvedAttack(UUID id, Kind kind, UnitLocation attacker, UnitLoca
     /** Observed incoming locations; damage weights distribute visuals, never recalculate hits or damage. */
     public record Impact(String location, boolean rear, int weight) implements Serializable { }
 
+    public ResolvedAttack withInternalBlast(InternalBlast blast) {
+        return new ResolvedAttack(id, kind, attacker, target, targetType, equipmentIndex, equipmentName, limb, hit,
+              mounts, shot, impacts, crewLoss, collapses, cleared, blast);
+    }
+
     public ResolvedAttack withImpacts(List<Impact> locations) {
         return new ResolvedAttack(id, kind, attacker, target, targetType, equipmentIndex, equipmentName, limb, hit,
-              mounts, shot, locations, crewLoss, collapses, cleared);
+              mounts, shot, locations, crewLoss, collapses, cleared, internalBlast);
     }
 
     /** The server destroyed this unit because its crew died or left, rather than because its body was destroyed. */
     public ResolvedAttack withCrewLoss(boolean lost) {
         return new ResolvedAttack(id, kind, attacker, target, targetType, equipmentIndex, equipmentName, limb, hit,
-              mounts, shot, impacts, lost, collapses, cleared);
+              mounts, shot, impacts, lost, collapses, cleared, internalBlast);
     }
 
     /** The structure hexes this attack brought down ({@link #collapses}). */
     public ResolvedAttack withCollapses(List<BoardLocation> hexes) {
         return new ResolvedAttack(id, kind, attacker, target, targetType, equipmentIndex, equipmentName, limb, hit,
-              mounts, shot, impacts, crewLoss, hexes, cleared);
+              mounts, shot, impacts, crewLoss, hexes, cleared, internalBlast);
     }
 
     /** The hexes whose woods or jungle this attack thinned or cleared ({@link #cleared}). */
     public ResolvedAttack withCleared(List<BoardLocation> hexes) {
         return new ResolvedAttack(id, kind, attacker, target, targetType, equipmentIndex, equipmentName, limb, hit,
-              mounts, shot, impacts, crewLoss, collapses, hexes);
+              mounts, shot, impacts, crewLoss, collapses, hexes, internalBlast);
     }
 
     public ResolvedAttack(UUID id, Kind kind, UnitLocation attacker, UnitLocation target, int targetType,
@@ -266,5 +283,5 @@ public record ResolvedAttack(UUID id, Kind kind, UnitLocation attacker, UnitLoca
         return Stream.of(mount);
     }
 
-    public enum Kind { SHOT, PUNCH, KICK, PUSH, CLUB, DEATH, BRUSH_OFF, SHAKE_OFF, STOP_SWARM, CHARGE, DFA, RAM }
+    public enum Kind { SHOT, PUNCH, KICK, PUSH, CLUB, DEATH, BRUSH_OFF, SHAKE_OFF, STOP_SWARM, CHARGE, DFA, RAM, AMMO_EXPLOSION }
 }

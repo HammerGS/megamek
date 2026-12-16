@@ -52,9 +52,7 @@ class GpuConcreteProjectionSmokeTest {
         pixels.dispose();
         // Optional historical source proves that the regression check detects the old axis projection.
         String source = System.getProperty("megamek.gpu.concreteProjectionSource", "");
-        // The flat noise of a texture this harness binds, in the shipped concrete's one read of the surface noise.
-        String concrete = source.isBlank() ? GpuShaderSource.read("terrain-concrete.glsl")
-              .replace("texture(u_surfaceNoise, rainNoiseAt(vec2(u / 3.1 + window.x * 7.0, z / 45.0))).r", ".5") : Files.readString(Path.of(source))
+        String concrete = source.isBlank() ? GpuShaderSource.read("terrain-concrete.glsl") : Files.readString(Path.of(source))
               .replace("mapTexel(u_sculptLayers.w + 1.0,", "normalTexel(u_sculptLayers.w + 1.0,");
         String roughness = source.isBlank() ? "#define FINISH_COUNT 1\n#define ROAD_FINISH 1\n"
               + GpuShaderSource.read("material-finish.glsl") + GpuShaderSource.read("finish-arrays.glsl") : "";
@@ -70,6 +68,7 @@ class GpuConcreteProjectionSmokeTest {
               out vec4 fragColor;
               uniform sampler2DArray u_terrainLayers, u_terrainData;
               uniform sampler2D u_rainNoise;
+              float puddleNoise(vec2 uv) { return .5; }
               uniform vec2 u_direction;
               uniform float u_slope;
               uniform int u_mode;

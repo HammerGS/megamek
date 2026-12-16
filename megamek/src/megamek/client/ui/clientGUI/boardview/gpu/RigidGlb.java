@@ -154,6 +154,9 @@ final class RigidGlb {
         }
     }
 
+    /** Original mesh order and buffers, including parts sharing an ID across meshes. */
+    record MeshPart(int order, float[] vertices, short[] indices) { }
+
     static final class Data extends ModelData {
         final Map<String, Image> images = new HashMap<>();
         final Map<String, Float> alphaTests = new HashMap<>();
@@ -188,6 +191,56 @@ final class RigidGlb {
         /** Each vertex's colour slot (0 none, n the n-th of {@link #colourSlots}), in the geometry's vertex order. */
         byte[] slots = new byte[0];
         List<ColourSlot> colourSlots = List.of();
+
+        // Connected kits are immutable after loading. Share their validation index with node views.
+        private volatile Map<String, List<MeshPart>> meshParts;
+
+        Map<String, List<MeshPart>> indexedParts() { return meshParts; }
+
+        Map<String, List<MeshPart>> meshParts() {
+            var index = meshParts;
+            return index == null ? indexMeshes() : index;
+        }
+
+        private synchronized Map<String, List<MeshPart>> indexMeshes() {
+            if (meshParts == null) {
+                Map<String, List<MeshPart>> index = new HashMap<>();
+                int order = 0;
+                for (int i = 0; i < meshes.size; i++) {
+                    var mesh = meshes.get(i);
+                    for (var part : mesh.parts) {
+                        index.computeIfAbsent(part.id, ignored -> new ArrayList<>(1))
+                              .add(new MeshPart(order++, mesh.vertices, part.indices));
+                    }
+                }
+                meshParts = java.util.Collections.unmodifiableMap(index);
+            }
+            return meshParts;
+        }
+
+        void borrowMeshes(Data source) {
+            meshes.addAll(source.meshes);
+            meshParts = source.meshParts();
+        }
+
+        // Piece GLBs are immutable after loading. A kit reload publishes a new Data for each level.
+        private volatile Map<String, ModelMeshPart> pieceParts;
+
+        /** Only piece placement needs this index. The last matching ID in the first mesh wins. */
+        Map<String, ModelMeshPart> pieceParts() {
+            var index = pieceParts;
+            return index == null ? indexPieceParts() : index;
+        }
+
+        private synchronized Map<String, ModelMeshPart> indexPieceParts() {
+            if (pieceParts == null) {
+                var parts = meshes.first().parts;
+                Map<String, ModelMeshPart> index = HashMap.newHashMap(parts.length);
+                for (var part : parts) { index.put(part.id, part); }
+                pieceParts = java.util.Collections.unmodifiableMap(index);
+            }
+            return pieceParts;
+        }
 
         /** Shared material metadata survives geometry assembly, clipping and colour-slot copies. */
         void inheritMaterials(Data source) {
@@ -651,17 +704,24 @@ final class RigidGlb {
             require(document.getSkins() == null && document.getAnimations() == null,
                   "Rigid kits use runtime animation");
             require(document.getScene() != null, "GLB needs a default scene");
-            // Resolve local images explicitly; the glTF reader never fetches a URI from the network.
+            // jgltf detects the PNG or JPEG format by signature. The texture loader uses the validated
+            // local path, so the model never needs a second copy of an external image's compressed data.
+            Map<String, String> paths = new HashMap<>();
             for (var reference : binary.getImageReferences()) {
                 var path = imagePath(file, textureRoot, reference.getUri());
-                reference.getTarget().accept(ByteBuffer.wrap(Files.readAllBytes(path)));
+                paths.put(reference.getUri(), path.toString());
+                try (var stream = Files.newInputStream(path)) {
+                    reference.getTarget().accept(ByteBuffer.wrap(stream.readNBytes(16)));
+                }
             }
             var model = GltfModelCreatorV2.create(binary);
             Map<TextureModel, Image> images = new IdentityHashMap<>();
             for (var texture : model.getTextureModels()) {
                 var image = texture.getImageModel();
-                require(Set.of("image/png", "image/jpeg").contains(image.getMimeType()), "Expected a PNG or JPEG image");
-                String path = image.getUri() == null ? null : imagePath(file, textureRoot, image.getUri()).toString();
+                require("image/png".equals(image.getMimeType()) || "image/jpeg".equals(image.getMimeType()),
+                      "Expected a PNG or JPEG image");
+                String path = image.getUri() == null ? null : paths.get(image.getUri());
+                require(image.getUri() == null || path != null, "Missing external image reference");
                 byte[] encoded = null;
                 String key = path;
                 if (path == null) {
@@ -754,24 +814,24 @@ final class RigidGlb {
         glow(result, id, colour);
     }
 
-    /**
-     * Adds generated geometry's material {@code id} as an opaque, clamped picture of {@code file}, its image the colour and
-     * emission maps ({@link #nightEmission} sets how it lights up) over the normal and occlusion maps of the board material
-     * {@code finish}. It has the layout of a building's lit windows and draws with their existing programs. It is matte
-     * as printed vinyl, past the roughness where a local light leaves a highlight (lavaLighting's glossy test).
-     */
-    static void pictureMaterial(Data result, String id, File file, String finish) {
-        boardMaterial(result, id, finish);
+    /** A generated, opaque non-metal with a uniform finish. */
+    static ModelMaterial plainMaterial(Data result, String id, Color colour, float roughness) {
+        var target = new ModelMaterial();
+        target.id = id;
+        target.diffuse = colour;
+        result.materials.add(target);
+        result.surfaces.put(id, new Surface(roughness, 0, null));
+        return target;
+    }
+
+    /** Matte printed vinyl. The same clamped picture supplies both the daytime colour and the night light. */
+    static void pictureMaterial(Data result, String id, File file) {
+        var target = plainMaterial(result, id, new Color(Color.WHITE), .85f);
         String path = file.toPath().toAbsolutePath().normalize().toString();
         var image = new Image(path, null, path, GL20.GL_LINEAR_MIPMAP_LINEAR, GL20.GL_LINEAR, GL20.GL_CLAMP_TO_EDGE, GL20.GL_CLAMP_TO_EDGE);
         result.images.put(image.key(), image);
-        var target = result.materials.peek();
-        for (var texture : target.textures) {
-            if (texture.usage == ModelTexture.USAGE_DIFFUSE) { texture.fileName = image.key(); }
-        }
+        texture(target, ModelTexture.USAGE_DIFFUSE, image.key());
         texture(target, ModelTexture.USAGE_EMISSIVE, image.key());
-        var surface = result.surfaces.get(id);
-        result.surfaces.put(id, new Surface(.85f, 0, 0, null, surface.tint(), surface.glow(), null, surface.board()));
     }
 
     /**

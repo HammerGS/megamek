@@ -24,8 +24,13 @@
 // clamped texel fetches, which GLSL 3.30 has. The input is the display-encoded composite at the render resolution; this
 // pass writes the window's pixels.
 layout(location = 0) out vec4 fragColor;
+#ifdef VK_BOARD
+layout(set=0, binding=0) uniform sampler2D u_color;
+layout(push_constant) uniform Metrics { vec4 u_metrics; };
+#else
 in vec2 v_uv;
 uniform sampler2D u_color;
+#endif
 
 float luma(vec3 c) { return c.b * .5 + (c.r * .5 + c.g); }
 
@@ -57,6 +62,9 @@ void tap(inout vec3 color, inout float weight, vec2 offset, vec2 dir, vec2 len, 
 
 void main() {
     ivec2 last = textureSize(u_color, 0) - 1;
+#ifdef VK_BOARD
+    vec2 v_uv = gl_FragCoord.xy * u_metrics.xy;
+#endif
     vec2 pp = v_uv * vec2(last + 1) - .5;
     vec2 fp = floor(pp);
     pp -= fp;

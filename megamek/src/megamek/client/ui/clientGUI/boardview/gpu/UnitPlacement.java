@@ -1,0 +1,117 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.function.Predicate;
+
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.math.Vector3;
+import megamek.common.board.Coords;
+
+/** One frame's pose before visual effects. The caller owns the position and borrows the playback's motion. */
+record UnitPlacement(Vector3 position, float facing, UnitMotion.Sample sample, UnitMotion motion,
+      BoardScene.Unit placement) {
+    /** Linear lighting uses these shared display colors for the preview and its warning tint. */
+    static final Color GHOST = new Color(.25f, .72f, .95f, 1);
+    static final Color GHOST_GLOW = new Color(.15f, .43f, .57f, 1);
+    static final Color HAZARD = Color.valueOf("FF554C");
+    static final Color HAZARD_GLOW = new Color(HAZARD.r * .5f, HAZARD.g * .3f, HAZARD.b * .3f, 1);
+    static final float GHOST_OPACITY = .75f;
+
+    /** The share of a hex's width between a hex's centre and each unit sharing it ({@link #stackOffsets}). */
+    private static final float STACK_SPREAD = 0.22f;
+
+    static UnitPlacement travel(BoardScene scene, BoardScene.Unit unit, UnitPlayback playback, Vector2 stackOffset) {
+        Vector3 position = BoardGeometry.center(unit.location().coords(), unit.location().elevation());
+        playback.placeDisplacement(unit, position);
+        if (stackOffset != null) { position.add(stackOffset.x, stackOffset.y, 0); }
+        float facing = unit.location().facing() * 60;
+        UnitMotion motion = unit.sensorContact() ? null : playback.motions.get(unit.id());
+        UnitMotion.Sample sample = motion == null ? UnitMotion.Sample.STILL : motion.sample();
+        BoardScene.Unit placement = sample.placement(unit);
+        if (motion != null && motion.isMoving()) {
+            boolean airborne = sample.airborne(unit);
+            Vector3 point = airborne ? motion.position() : motion.surfacePosition(scene);
+            if (placement.footprint().size() > 1) {
+                // A multi-hex path carries its own absolute elevation. Destination support varies along the way.
+                position.set(point);
+            } else {
+                position.sub(motion.destination()).add(point);
+            }
+            facing = motion.facing();
+            UnitFootprint.clearTerrain(scene, placement, position, facing, airborne);
+        }
+        return new UnitPlacement(position, facing, sample, motion, placement);
+    }
+
+    /** Snap dry ground in place. Return the bridge lift to add after any elevator and roof offsets. */
+    static float ground(BoardScene scene, BoardScene.Tile tile, BoardScene.Tile underfoot, Vector3 position,
+          boolean airborne, Function<Coords, BoardBridge.Shape> bridges) {
+        float deckLift = airborne ? 0 : BoardBridge.unitLift(scene, underfoot, position, bridges);
+        if (deckLift == 0 && tile != null && tile.waterDepth() == 0 && !tile.frozen() && !airborne
+              && MathUtils.isEqual(position.z, tile.elevation() * BoardGeometry.level())) {
+            position.z = BoardGeometry.groundZ(tile);
+        }
+        return deckLift;
+    }
+
+    /**
+     * An unplaced unit under the pointer has a pose in the scene while the battle status still lists it without a hex.
+     * This also covers walk-on previews during movement. A unit placed on its entry hex is already solid.
+     */
+    static boolean placingPreview(BoardScene.Unit unit, GpuBattleStatus.Snapshot status) {
+        if (status == null || unit.sensorContact() || unit.attachment() != null
+              || !status.phase().isDeployment() && !status.phase().isMovement()) {
+            return false;
+        }
+        for (GpuBattleStatus.UnitStatus listed : status.units()) {
+            if (listed.id() == unit.id()) {
+                return listed.position() == null;
+            }
+        }
+        return false;
+    }
+
+    /** Deployment warning key for the tile, or null when it poses no hazard. */
+    static String hazard(BoardScene.Tile tile) {
+        if (tile == null) {
+            return null;
+        }
+        BoardLiquid.Kind liquid = tile.liquid() == null ? BoardLiquid.Kind.NONE : tile.liquid().kind();
+        return tile.fireSmoke() != null && tile.fireSmoke().fire() > 0 ? "fire"
+              : liquid == BoardLiquid.Kind.MAGMA || liquid == BoardLiquid.Kind.MAGMA_CRUST ? "magma"
+              : liquid == BoardLiquid.Kind.HAZARDOUS ? "liquid"
+              : tile.frozen() && tile.waterDepth() > 0 ? "ice"
+              : tile.blackIce() ? "blackIce" : null;
+    }
+
+    /** Spread ground units sharing one hex in ID order, starting at north. Troops handle their own spacing. */
+    static Map<Integer, Vector2> stackOffsets(BoardScene scene, Predicate<BoardScene.Unit> preview) {
+        Map<Coords, List<Integer>> stacks = new HashMap<>();
+        for (BoardScene.Unit unit : scene.units()) {
+            if (unit.part() >= 0 || unit.airborne() || unit.attachment() != null || unit.sensorContact()
+                  || unit.footprint().size() > 1 || UnitAnimator.troops(unit) || unit.dead() || preview.test(unit)) {
+                continue;
+            }
+            stacks.computeIfAbsent(unit.location().coords(), ignored -> new ArrayList<>()).add(unit.id());
+        }
+        Map<Integer, Vector2> offsets = new HashMap<>();
+        float radius = STACK_SPREAD * BoardGeometry.width();
+        for (List<Integer> stack : stacks.values()) {
+            if (stack.size() < 2) { continue; }
+            java.util.Collections.sort(stack);
+            for (int index = 0; index < stack.size(); index++) {
+                float angle = MathUtils.PI2 * index / stack.size();
+                offsets.put(stack.get(index),
+                      new Vector2(MathUtils.sin(angle) * radius, MathUtils.cos(angle) * radius));
+            }
+        }
+        return offsets;
+    }
+}

@@ -49,6 +49,7 @@ uniform vec3 u_depthHaze; // the haze's linear radiance
 // ATMOSPHERE_FOV
 
 // ATMOSPHERE_GRADE
+// LENS_VIGNETTE
 
 // HEAT_RADIANCE
 
@@ -63,7 +64,7 @@ float depthAt(vec2 uv) {
     return texture(u_depth, uv).r;
 }
 
-// Fog ends at the first visible surface, including water. The opaque bed depth remains available for tactical depth.
+// Both fog and sand end at the first visible surface, including water. Tactical depth keeps the opaque bed.
 float atmosphereDepthAt(vec2 uv) {
     return min(depthAt(uv), texture(u_waterDepth, uv).r);
 }
@@ -100,7 +101,7 @@ void main() {
     }
     vec4 atmosphere = vec4(0, 0, 0, 1);
     bool solidBase = false;
-    if (u_fogEnabled > 0.5) solidBase = groundBaseSide(world(surfaceDepth), surfaceDepth, u_sand.z);
+    if (u_fogEnabled > 0.5) solidBase = groundBaseSide(world(surfaceDepth), surfaceDepth, u_boundsMin.z);
     if (u_fogEnabled > 0.5 && !solidBase && v_uv.x >= u_scatteringBounds.x && v_uv.y >= u_scatteringBounds.y
           && v_uv.x <= u_scatteringBounds.z && v_uv.y <= u_scatteringBounds.w) {
         // Bilateral upsampling keeps low-resolution fog from bleeding across roofs and unit silhouettes.
@@ -146,7 +147,8 @@ void main() {
         // The illustration uses the reference UI's screen-space gradient in every camera mode.
         sky = backdrop();
     }
-    if (u_spaceBackdrop.x > .5 && u_transparentBackground < .5 && coverage < 1.0) {
+    // Star footprints and the solar disk use derivatives. Evaluate them in uniform control flow.
+    if (u_spaceBackdrop.x > .5 && u_transparentBackground < .5) {
         vec3 direction = normalize(world(1.0) - world(0.0));
         if (u_projectionDepth.w > .5) {
             // Parallel cameras need a distant angular field rather than one repeated ray. This is camera-oriented,
@@ -158,10 +160,8 @@ void main() {
         }
         vec3 source = spaceLight(direction);
         if (u_spaceBackdrop.z > .5) direction = mat3(u_spaceView) * direction;
-        float rotation = u_spaceTime * SPACE_DRIFT_SPEED;
-        float c = cos(rotation), s = sin(rotation);
-        direction.xy = mat2(c, s, -s, c) * direction.xy;
-        sky = backdropRadiance(spaceSky(direction) + source, 1.0) / max(u_exposure * (1.0 + u_lightning), 1e-8);
+        sky = backdropRadiance(spaceSky(spaceTurn(direction, u_spaceTime), coverage < 1.0) + source, 1.0)
+              / max(u_exposure * (1.0 + u_lightning), 1e-8);
     }
     vec3 color = scene.rgb + (sky - u_sky) * (1.0 - coverage);
     // Cutouts start at transparent black and keep foreground RGB associated until the print lays them on paper.
@@ -219,8 +219,7 @@ void main() {
 #endif
     color = displayScene(linear);
     // Board camera presentation; isolated material previews share only the color conversion.
-    vec2 edge = (v_uv - 0.5) * 2.0;
-    color *= 1.0 - 0.09 * dot(edge, edge) * 0.5 * u_vignette;
+    color *= vignetteGain((v_uv - 0.5) * 2.0, u_vignette);
 #ifndef plainFrameFlag
     if (u_fovEnabled > 0.5) color = fieldOfView(color, depth);
     // Display contrast may lift black, but an empty print pixel must remain empty.

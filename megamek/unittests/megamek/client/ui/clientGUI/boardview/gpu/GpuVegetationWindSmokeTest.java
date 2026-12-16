@@ -111,6 +111,11 @@ class GpuVegetationWindSmokeTest {
                             tip.sub(root);
                             assertTrue(tip.z > 0, "The centreline must stay above its support");
                             if (lod != 0) { continue; }
+                            if (reeds) {
+                                var middle = sample(shader, strength, gustPhase, new Vector3(0, 0, .55f));
+                                assertTrue(middle.z > root.z && tip.z > middle.z - root.z,
+                                      "Strong gusts must not fold sedge tips back under the leaves");
+                            }
                             if (strength == 0) {
                                 if (calm == null) { calm = tip; }
                                 assertEquals(calm, tip, "Calm plants must stay still as time advances");
@@ -122,6 +127,9 @@ class GpuVegetationWindSmokeTest {
                     float span = high - low;
                     assertTrue(span > previousSpan + .005f, "Angular sway must grow throughout the slider for kind " + kind);
                     previousSpan = span;
+                    if (kind == 1 && strength == 1) {
+                        assertTrue(span > .23f && high < 1, "A passing gust bends the ears without flattening wheat");
+                    }
                     if (kind == 0 && strength == 1) {
                         assertTrue(high > 1.47f && high < 1.57f, "Maximum grass retains its nearly horizontal bend");
                     }
@@ -215,6 +223,7 @@ class GpuVegetationWindSmokeTest {
     /** Where the vertex stage puts {@code point} in this wind; null where the plant does not grow. */
     private static Vector3 sample(int program, float strength, float phase, Vector3 point) {
         GL20.glUniform3f(GL20.glGetUniformLocation(program, "u_wind"), .8f, .6f, strength);
+        GL20.glUniform2f(GL20.glGetUniformLocation(program, "u_prevailingDirection"), .8f, .6f);
         GL20.glUniform1f(GL20.glGetUniformLocation(program, "u_vegetationPhase"), phase);
         GL20.glVertexAttrib4f(14, REED_ROOT.x, REED_ROOT.y, REED_ROOT.z, .33f);
         GL20.glVertexAttrib3f(0, point.x, point.y, point.z);

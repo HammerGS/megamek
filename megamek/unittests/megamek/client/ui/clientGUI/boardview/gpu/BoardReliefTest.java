@@ -50,6 +50,48 @@ class BoardReliefTest {
     }
 
     @Test
+    void parkDistrictBankRecedesAboveTheEndOfTheSidewalk() throws Exception {
+        var scene = BoardScenes.installedScene("Map Pack City/City Districts/16x17 Park District.board");
+        var hill = new Coords(2, 2);
+        var building = new Coords(2, 3);
+        var verge = new Coords(3, 2);
+        // The bank of 0303 turns from the sidewalk of 0304 to the road verge of 0403.
+        Vector3 corner = BoardConcrete.of(scene).corner(building, 1);
+        var road = new BoardSurface(scene, scene.tile(verge));
+        assertTrue(corner.epsilonEquals(road.relief.seam(3, 3, 0), .001f), "The foot meets the fitted sidewalk");
+        var surface = new BoardSurface(scene, scene.tile(hill));
+        Vector3 rim = surface.relief.seam(4, 5, 0);
+        assertTrue(rim.epsilonEquals(surface.relief.seam(5, 5, 0), .001f), "Both banks share the rim");
+        assertTrue(rim.y > corner.y + BoardRelief.stepRoom() / 2, "The slope continues around the corner");
+    }
+
+    @Test
+    void plateauMeasuresFromTheSculptedRimAtEveryDetail() {
+        BoardScene scene = BoardScenes.reliefScene(4, BoardScene.Surface.DESERT);
+        for (var detail : TerrainLod.values()) {
+            if (detail == TerrainLod.FAR) { continue; } // Flat hex fans have no profiled crest.
+            var surface = new BoardSurface(scene, scene.tile(BoardScenes.RELIEF_CENTER), detail);
+            int checked = 0;
+            for (var face : surface.faces) {
+                if (face.finish() != BoardSurface.Finish.TOP) { continue; }
+                var triangle = List.of(face.a(), face.b(), face.c());
+                for (var rim : triangle) {
+                    if (surface.relief.shade(rim).rim() > 0) { continue; }
+                    for (var point : triangle) {
+                        float distance = BoardRelief.metres(surface.relief.shade(point).rim());
+                        if (distance <= 0) { continue; }
+                        // This crest point alone bounds the distance to the closest part of the rim.
+                        assertTrue(distance <= Math.hypot(point.x - rim.x, point.y - rim.y) + .001,
+                              () -> detail + " rim distance jumps from " + rim + " to " + point);
+                        checked++;
+                    }
+                }
+            }
+            assertTrue(checked > 0, () -> "No interior neighbours of the rim at " + detail);
+        }
+    }
+
+    @Test
     void joinedLandformsShareHeightsAcrossFamiliesAndKeepAnchorsLevel() {
         List<BoardScene.Tile> tiles = new ArrayList<>();
         for (int x = 0; x < 5; x++) {

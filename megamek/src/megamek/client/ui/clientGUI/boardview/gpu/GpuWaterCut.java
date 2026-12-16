@@ -21,10 +21,10 @@ import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.IntArray;
 
 /**
- * Every unit in the water cut at the water's surface: its true cross-section there (the two legs of a mech, a hull, a
- * token's base), drawn each frame from above into one small atlas, a tile a unit, with its mips. The water draws the
- * unit's waterline and the foam it piles and sheds round that shape (water-pool.glsl), where the wake map's alpha says
- * a unit's tile lies (GpuWaterWake); what it leaves behind drifts in the wake map as before.
+ * Each tile in the atlas holds one unit's cross-section at the water surface, such as a Mek's legs, a hull or a
+ * token base. Each frame draws the tiles from above and generates their mipmaps. The wake map's alpha channel
+ * identifies the tile (GpuWaterWake). The water shader uses that shape for the waterline and the foam that forms
+ * around it (water-pool.glsl). The trail drifts in the wake map.
  * <p>
  * A tile's camera looks straight down with its near plane on the water: a point of the plane lies inside the unit
  * where the faces below it count more exits than entries. The units' outline programs draw it in the stencil and
@@ -32,13 +32,9 @@ import com.badlogic.gdx.utils.IntArray;
  */
 final class GpuWaterCut implements Disposable {
     /** Tiles along the atlas's side (16, at least GpuWaders.MAX), and texels along a tile's side. */
-    static final int TILES = 4, TILE = 128;
+    static final int TILES = GpuWaders.TILES, TILE = GpuWaders.TILE;
     /** A tile's half side, in the unit's larger footprint half-axis (GpuWaders: BODY of its extent). */
-    static final float HALF = 2.25f;
-    /** The waterline's width and the reach of the foam near the unit, in its mean footprint radius... */
-    private static final float BAND = .1f, NEAR = .5f;
-    /** ...and at least these metres. */
-    private static final float BAND_METRES = .35f, NEAR_METRES = 1.2f;
+    static final float HALF = GpuWaders.CUT_HALF;
     /** How far below the water a tile's camera sees, in levels: the deepest a unit stands. */
     private static final float DEPTH_LEVELS = 4;
 
@@ -76,11 +72,6 @@ final class GpuWaterCut implements Disposable {
         return empty;
     }
 
-    /** A tile's half side in world units for wader {@code i}. */
-    static float half(GpuWaders waders, int i) {
-        return HALF * Math.max(waders.shapes[i * 4], waders.shapes[i * 4 + 1]);
-    }
-
     /**
      * Cuts every wader into its tile. {@code draw} draws the given units for a camera into the bound target
      * (GpuUnitVisibility#renderCut). The atlas is drawn again only when a wader moved, posed or changed.
@@ -90,15 +81,7 @@ final class GpuWaterCut implements Disposable {
         count = 0;
         if (waders.count == 0) { return; }
         for (int i = 0; i < waders.count; i++) {
-            float radius = waders.bodies[i * 4 + 2], half = half(waders, i), texel = 2 * half / TILE;
-            tiles[i * 4] = waders.bodies[i * 4] - half;
-            tiles[i * 4 + 1] = waders.bodies[i * 4 + 1] - half;
-            tiles[i * 4 + 2] = 1 / (2 * half);
-            tiles[i * 4 + 3] = lod(2 * Math.max(BAND * radius, BoardRelief.metres(BAND_METRES)) / texel);
-            winds[i * 4] = windX;
-            winds[i * 4 + 1] = windY;
-            winds[i * 4 + 2] = GpuWaterWake.surf(wind, clock, i);
-            winds[i * 4 + 3] = lod(Math.max(NEAR * radius, BoardRelief.metres(NEAR_METRES)) / texel);
+            waders.cutParameters(i, wind, windX, windY, clock, tiles, i * 4, winds, i * 4);
         }
         count = waders.count;
         // Nothing the cut is drawn from has moved: the atlas holds this frame's cut.
@@ -126,7 +109,7 @@ final class GpuWaterCut implements Disposable {
             Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST);
             for (int i = 0; i < waders.count; i++) {
                 float cx = waders.bodies[i * 4], cy = waders.bodies[i * 4 + 1];
-                float level = waders.bodies[i * 4 + 3], half = half(waders, i);
+                float level = waders.bodies[i * 4 + 3], half = waders.cutHalf(i);
                 Gdx.gl.glViewport(i % TILES * TILE, i / TILES * TILE, TILE, TILE);
                 Gdx.gl.glScissor(i % TILES * TILE, i / TILES * TILE, TILE, TILE);
                 camera.viewportWidth = 2 * half;
@@ -139,7 +122,7 @@ final class GpuWaterCut implements Disposable {
                 camera.update();
                 drawn.clear();
                 for (int j = 0; j < waders.count; j++) {
-                    float reach = half + half(waders, j);
+                    float reach = half + waders.cutHalf(j);
                     float dx = waders.bodies[j * 4] - cx, dy = waders.bodies[j * 4 + 1] - cy;
                     if (Math.abs(dx) < reach && Math.abs(dy) < reach) {
                         drawn.add(waders.instances[j]);
@@ -193,11 +176,6 @@ final class GpuWaterCut implements Disposable {
         key.addAll(node.globalTransform.val);
         for (NodePart part : node.parts) { ints.add(part.enabled ? 1 : 0, part.material.attributesHash()); }
         for (Node child : node.getChildren()) { pose(child); }
-    }
-
-    /** The mip level whose texel spans {@code texels} of the finest. */
-    private static float lod(float texels) {
-        return (float) (Math.log(Math.max(texels, 1)) / Math.log(2));
     }
 
     @Override

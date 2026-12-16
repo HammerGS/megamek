@@ -1,10 +1,8 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 // Shared volcanic material evaluation for liquid sheets and terrain-boundary palettes.
+#ifndef VK_BOARD
 // FULL_SIZE_MAPS
 uniform vec4 u_magmaLayers; // this set's layers (GpuAssets.magmaLayers): colour, then normal, surface and heat
-#define MAGMA_NORMAL u_magmaLayers.y
-#define MAGMA_SURFACE u_magmaLayers.z // height, roughness, AO, relief UV / .1
-#define MAGMA_HEAT u_magmaLayers.w // molten: linear emission RGB, original heat A; crust: heat R, crack glow A
 #ifdef magmaEmissionMapFlag
 uniform float u_magmaEmissionScale;
 #endif
@@ -13,6 +11,10 @@ uniform float u_magmaEmissionScale;
 uniform float u_magmaCoverage;
 uniform sampler2D u_magmaField; // the lava's liquid field: R signed bank distance, BA world XY current
 uniform vec4 u_magmaFieldMap;   // world XY to field UV; zero without a field
+#endif
+#define MAGMA_NORMAL u_magmaLayers.y
+#define MAGMA_SURFACE u_magmaLayers.z // height, roughness, AO, relief UV / .1
+#define MAGMA_HEAT u_magmaLayers.w // molten: linear emission RGB, original heat A; crust: heat R, crack glow A
 // Hex widths either side of a lava bank over which the melt chills into a skin and the cooled bank still glows.
 const float MAGMA_MARGIN = .08;
 struct Volcanic {
@@ -34,7 +36,12 @@ float magmaTileMetres() { return magmaRepeatMetres() * u_magmaCoverage; }
 vec4 magmaTexel(float layer, vec2 uv, vec2 dx, vec2 dy) { return textureGrad(u_fullSizeData, vec3(uv, layer), dx, dy); }
 
 vec4 magmaField(vec2 world) {
-    return texture(u_magmaField, world * u_magmaFieldMap.xy + u_magmaFieldMap.zw);
+    vec2 uv = world * u_magmaFieldMap.xy + u_magmaFieldMap.zw;
+#ifdef VK_BOARD
+    return textureLod(u_magmaField, vec3(uv, 0.0), 0.0);
+#else
+    return textureLod(u_magmaField, uv, 0.0);
+#endif
 }
 
 // Signed distance to the lava's nearest bank in hex widths, positive over the melt, clamped to +-0.4.
@@ -79,6 +86,15 @@ Volcanic magmaMix(Volcanic a, Volcanic b, float weight) {
           mix(a.surface, b.surface, weight), mix(a.heat, b.heat, weight), mix(a.emission, b.emission, weight));
 }
 
+// Capture the world-space footprint before any per-pixel palette or current decision.
+struct MagmaProjection {
+    vec3 position, dx, dy;
+};
+
+MagmaProjection magmaProjectionFor(vec3 world) {
+    return MagmaProjection(world, dFdx(world), dFdy(world));
+}
+
 // MAGMA_CONDITION
 
 vec3 magmaHash(vec2 cell) {
@@ -87,8 +103,8 @@ vec3 magmaHash(vec2 cell) {
     return fract((p.xxy + p.yzz) * p.zyx);
 }
 
-Volcanic magmaPatch(vec2 uv, vec2 dx, vec2 dy, vec2 cell, vec3 eye, vec2 downhill) {
-    vec3 random = magmaHash(cell + vec2(17.0, 83.0));
+Volcanic magmaPatch(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec3 skin) {
+    vec3 random = magmaHash(vec2(17.0, 83.0));
     float angle = random.x * 6.2831853;
     mat2 rotation = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
     float scale = mix(.8, 1.2, random.z);
@@ -96,7 +112,8 @@ Volcanic magmaPatch(vec2 uv, vec2 dx, vec2 dy, vec2 cell, vec3 eye, vec2 downhil
     dx = rotation * dx * scale;
     dy = rotation * dy * scale;
     eye.xy = rotation * eye.xy * scale;
-    Volcanic material = magmaPhaseSample(uv, dx, dy, eye, rotation * downhill * scale, random);
+    skin.xy = rotation * skin.xy * scale;
+    Volcanic material = magmaLayer(uv, dx, dy, eye, skin);
     // Rotate the height gradient back with the texture. Rotating colour alone mislights the fissures.
     material.normal.xy = transpose(rotation) * material.normal.xy * (scale * 12.0 / magmaRepeatMetres())
           / max(material.normal.z, .15);
@@ -104,30 +121,18 @@ Volcanic magmaPatch(vec2 uv, vec2 dx, vec2 dy, vec2 cell, vec3 eye, vec2 downhil
     return material;
 }
 
-Volcanic magmaProjection(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec2 downhill) {
-    // One coherent textured surface, with the existing normal, relief, heat and two-phase flow.
-    return magmaPatch(uv, dx, dy, vec2(0.0), eye, downhill);
-}
-// Capture the warped finite derivatives before any per-pixel palette coverage decision.
-struct MagmaProjection {
-    vec3 position, dx, dy;
-    mat3 domain;
-};
-
-MagmaProjection magmaProjectionFor(vec3 world) {
-    vec3 position = world / magmaTileMetres();
+Volcanic magmaSurface(MagmaProjection projection, vec3 face, vec3 eye, vec3 origin, float mobility, vec4 waves) {
+    // Warp the source point after transport. A tangent at the destination is only accurate for short trips.
+    vec3 position = projection.position / magmaTileMetres();
     mat3 domain = magmaDomain(position);
-    return MagmaProjection(position, dFdx(position), dFdy(position), domain);
-}
-
-Volcanic magmaSurface(MagmaProjection projection, vec3 face, vec3 eye, vec3 uphill, float bank, vec4 waves) {
-    vec3 position = projection.position, dx = projection.dx, dy = projection.dy;
-    // Every projection shares one continuous domain. Transform directions and height gradients
-    // with its Jacobian too, so texture bending cannot detach the relief or current from the colour.
-    mat3 domain = projection.domain;
-    vec3 textureEye = domain * eye, textureUphill = domain * uphill;
+    position += origin;
+    vec3 dx = domain * projection.dx / magmaTileMetres();
+    vec3 dy = domain * projection.dy / magmaTileMetres();
+    vec3 textureEye = domain * eye;
     // Smooth triplanar projection covers every slope orientation, including curved lava lips and vertical cuts.
     // Prepared derivatives retain stable mip levels through projection and palette coverage branches.
+    vec3 slip = domain * vec3(waves.zw, 0.0) / magmaTileMetres();
+    float chill = 1.0 - mobility;
     vec3 weights = pow(abs(face), vec3(4.0));
     weights /= dot(weights, vec3(1.0));
     vec3 pigment = vec3(0.0), gradient = vec3(0.0);
@@ -142,8 +147,8 @@ Volcanic magmaSurface(MagmaProjection projection, vec3 face, vec3 eye, vec3 uphi
         vec2 du = vec2(dot(dx, tangent), dot(dx, bitangent));
         vec2 dv = vec2(dot(dy, tangent), dot(dy, bitangent));
         vec3 localEye = vec3(dot(textureEye, tangent), dot(textureEye, bitangent), dot(eye, face));
-        vec2 downhill = vec2(dot(textureUphill, tangent), dot(textureUphill, bitangent));
-        Volcanic material = magmaProjection(uv, du, dv, localEye, downhill);
+        vec3 skin = vec3(dot(slip, tangent), dot(slip, bitangent), chill);
+        Volcanic material = magmaPatch(uv, du, dv, localEye, skin);
         pigment += material.albedo * weights[axis];
         surface += material.surface * weights[axis];
         heat += material.heat * weights[axis];
@@ -153,15 +158,15 @@ Volcanic magmaSurface(MagmaProjection projection, vec3 face, vec3 eye, vec3 uphi
     // Chain rule: bring the warped texture's height gradient back into world coordinates.
     gradient = transpose(domain) * gradient;
     gradient -= face * dot(face, gradient);
-    vec3 swell = vec3(-waves.xy, 0.0) * .30 * bank;
+    vec3 swell = vec3(-waves.xy, 0.0) * .30 * mobility;
     gradient += swell - face * dot(swell, face);
     vec3 normal = normalize(face + gradient * u_normalMaps);
     return Volcanic(pigment, normal, surface, heat, emission);
 }
 
 // Dedicated magma draws keep the same entry point; palette callers can share its prepared projection.
-Volcanic magmaSurface(vec3 world, vec3 face, vec3 eye, vec3 uphill, float bank, vec4 waves) {
-    return magmaSurface(magmaProjectionFor(world), face, eye, uphill, bank, waves);
+Volcanic magmaSurface(vec3 world, vec3 face, vec3 eye, vec3 origin, float mobility, vec4 waves) {
+    return magmaSurface(magmaProjectionFor(world), face, eye, origin, mobility, waves);
 }
 
 #ifndef magmaEmissionMapFlag

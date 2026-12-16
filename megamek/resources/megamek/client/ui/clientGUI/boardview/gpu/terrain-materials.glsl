@@ -1,7 +1,5 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
-// Natural surfaces: what every sculpt program holds before its ground path's own file (ground-material.glsl, or
-// old-ground-material.glsl for an A/B): the material's type, the projections, wear and weathering, the translated and
-// packed reads, the cover weights and lava beside ground. Inserted after the lighting helpers.
+// Shared projections, surface sampling, cover weights and lava transitions for ground-material.glsl.
 
 // A full biome deposit replaces substrate colour, finish and normal direction. Its height still contributes
 // weathering and shadow lift, and its filtered normal length still contributes distant lighting.
@@ -19,117 +17,40 @@ struct TerrainMaterial {
     float relief; // how well its normals under the pixel agree, their mean's length: 1 for one (sunOnRelief)
 };
 
-float materialBlendWidth() { return .13 + min(.2, pixelMetres * .16); }
-
-// Natural wear follows the existing relief, modulated by continuous world fields instead of repeated stamps.
-// Channels are recesses, low grains, chipped edges and high grains. Loose/organic covers favour the height
-// channels; stone favours cavities and normal-map edges.
-vec4 terrainWear(vec3 fields, float height, float cavity, vec3 face, vec3 normal) {
-    float exposure = smoothstep(.30, .67, fields.x * .65 + fields.z * .35);
-    float abrasion = smoothstep(.32, .73, fields.y * .7 + fields.z * .3);
-    float low = (1.0 - smoothstep(.24, .53, height)) * .75;
-    float recess = max(low, clamp((1.0 - cavity) * 2.2, 0.0, 1.0));
-    float high = smoothstep(.40, .65, height);
-    float edge = clamp((1.0 - dot(face, normal)) * 5.0, 0.0, 1.0) * high;
-    return vec4(recess * exposure, low * exposure, edge * abrasion, high * abrasion);
-}
-
-// Authored pigment-control deltas, calibrated once at the final albedo multiplication. Roughness keeps
-// these original control strengths; changing pigment contrast must not change the physical surface response.
-// Keep the softened desert baseline: the previous .30 darkening was too strong. These are visual material
-// estimates, not simulated erosion or a second terrain layer. No new maps, geometry or sampling are needed.
-vec3 materialWeathering(float familyId, vec4 wear, vec3 fields, float cavity) {
-    vec3 recess, crest;
-    vec2 grain;
-    if (abs(familyId) < .5) { // Grass: soil in worn turf, straw-coloured tips.
-        recess = vec3(.12, .24, .18); crest = vec3(.24, .11, .025); grain = vec2(.25, .70);
-    } else if (abs(familyId - 1.0) < .5) { // Dirt: compacted pockets and dry, crumbling grains.
-        recess = vec3(.21, .24, .27); crest = vec3(.18, .15, .09); grain = vec2(.15, .35);
-    } else if (abs(familyId - 2.0) < .5) {
-        return vec3(0.0); // SAND is a tile cover, not a theme. Only exposed substrate weathers.
-    } else if (abs(familyId - 3.0) < .5) { // Rock: fissures and pale mineral edges.
-        recess = vec3(.27, .28, .28); crest = vec3(.22, .21, .18); grain = vec2(0.0, .04);
-    } else if (abs(familyId - 4.0) < .5) {
-        // Ground concrete collects a light, uneven film of grime, strongest in pores. Its height is a float finish,
-        // not rocky relief: brightening its crests made false raised outlines across the pavement.
-        float grime = smoothstep(.32, .70, fields.x * .5 + fields.y * .2 + fields.z * .3);
-        float pores = smoothstep(.005, .08, 1.0 - cavity);
-        return -vec3(.15, .135, .115) * grime * (.4 + .6 * pores);
-    } else if (abs(familyId - 5.0) < .5) { // Snow: irregular grey-blue refrozen crust, without drawn wave motifs.
-        recess = vec3(.16, .12, .075); crest = vec3(.025, .03, .035); grain = vec2(.30, .65);
-    } else if (abs(familyId - LUNAR_FAMILY) < .5) { // Lunar: neutral dust pockets and pitted mineral rims.
-        recess = vec3(.15); crest = vec3(.10); grain = vec2(.15, .20);
-    } else if (abs(familyId - FUNGUS_FAMILY) < .5) { // Fungus: mottled ageing tissue and pale raised skin.
-        recess = vec3(.15, .24, .17); crest = vec3(.18, .13, .17); grain = vec2(.15, .65);
-    } else if (abs(familyId - DESERT_FAMILY) < .5) { // Desert: soft sandstone varnish and abraded plates.
-        recess = vec3(.20); crest = vec3(.085, .08, .07); grain = vec2(0.0);
-    } else if (abs(familyId - MARS_FAMILY) < .5) { // Mars: rusty dust hollows and lighter mineral ridges.
-        recess = vec3(.14, .17, .18); crest = vec3(.095, .075, .06); grain = vec2(.25, .35);
-    } else if (abs(familyId - VOLCANO_FAMILY) < .5) { // Cold basalt: ash in pores, cooler exposed edges.
-        recess = vec3(.17, .17, .16); crest = vec3(.11, .115, .12); grain = vec2(0.0, .05);
-    } else if (abs(familyId - TROPICAL_FAMILY) < .5) { // Tropical: organic hollows and restrained dry litter.
-        recess = vec3(.12, .23, .18); crest = vec3(.22, .12, .035); grain = vec2(.30, .65);
-    } else {
-        return vec3(0.0); // Active magma and cooling crust have their own surface treatment.
-    }
-    return crest * mix(wear.z, wear.w, grain.y) - recess * mix(wear.x, wear.y, grain.x);
-}
-
-// Competing covers retain their texture rather than becoming a muddy colour crossfade. All channels use the same
-// weights; filtering broadens the contact only when its detail becomes subpixel.
-vec4 materialWeights(vec4 coverage, vec4 height) {
-    vec4 present = step(vec4(.0001), coverage);
-    vec4 score = coverage + height * .38 * (4.0 * coverage * (1.0 - coverage)) - (1.0 - present) * 2.0;
-    float highest = max(max(score.x, score.y), max(score.z, score.w));
-    float width = materialBlendWidth();
-    vec4 weights = max(score - highest + width, vec4(0.0)) * present;
-    return weights / max(dot(weights, vec4(1.0)), .00001);
-}
-
 // Calculate derivatives before branching on material weights. Implicit mip derivatives inside those branches
 // are undefined when neighbouring fragments choose different layers, producing speckles at their boundaries.
 struct MaterialProjection {
     vec2 top, x, y;
+    // Two offsets of the same exposed stone, shared by every material channel.
+    vec2 first, second;
+    float blend;
     mat2 topGradient, xGradient, yGradient;
     float side, lying;
     vec2 facing; // the side projections' signs along X and Y
-    // The sides' horizontal normals, x's then y's: (facing.x, 0) and (0, facing.y), or a step face's own two
-    // (terrainFaceFrames). A side's U axis is its normal turned a quarter left.
-    vec4 frames;
     float topTexels; // the top projection's texels a pixel at a one-unit repeat (enlargedShare)
 };
 
 // Cut walls keep one texture frame across their facets; zero leaves natural landforms unchanged.
 vec3 terrainWallProjection = vec3(0.0);
-// A step face without a frame of its own (a field bank's), set by the includer: its two side planes are the directions
-// a twelfth of a turn apart that its horizontal normal lies between, so a straight face reads along its own strike and
-// the material's grain runs straight down it. False: the two fixed planes.
-bool terrainFaceFrames = false;
 
 MaterialProjection materialProjection(vec3 world, vec3 face) {
     vec3 basis = dot(terrainWallProjection, terrainWallProjection) > .5 ? terrainWallProjection : face;
     MaterialProjection p;
+    p.first = p.second = vec2(0.0);
+    p.blend = 0.0;
     p.top = vec2(world.x, -world.y);
     vec2 frameX = vec2(sign(basis.x), 0.0), frameY = vec2(0.0, sign(basis.y));
-    float turned = -1.0;
-    if (terrainFaceFrames && dot(face.xy, face.xy) > 1e-6) {
-        float turn = atan(face.y, face.x) / .5235988, first = floor(turn);
-        frameX = vec2(cos(first * .5235988), sin(first * .5235988));
-        frameY = vec2(cos((first + 1.0) * .5235988), sin((first + 1.0) * .5235988));
-        turned = turn - first;
-    }
-    p.frames = vec4(frameX, frameY);
     vec2 strikeX = vec2(-frameX.y, frameX.x), strikeY = vec2(-frameY.y, frameY.x);
     p.x = vec2(dot(world.xy, strikeX), -world.z);
     p.y = vec2(dot(world.xy, strikeY), -world.z);
     p.topGradient = mat2(dFdx(p.top), dFdy(p.top));
     p.topTexels = max(length(p.topGradient[0]), length(p.topGradient[1])) * float(textureSize(u_terrainLayers, 0).x);
-    // From the position's own derivatives: a face's frames turn with it, which a derivative of p.x would take in.
+    // Differentiate the world position before applying the wall's orientation.
     vec3 worldDx = dFdx(world), worldDy = dFdy(world);
     p.xGradient = mat2(vec2(dot(worldDx.xy, strikeX), -worldDx.z), vec2(dot(worldDy.xy, strikeX), -worldDy.z));
     p.yGradient = mat2(vec2(dot(worldDx.xy, strikeY), -worldDx.z), vec2(dot(worldDy.xy, strikeY), -worldDy.z));
     vec2 axes = pow(abs(basis.xy), vec2(4.0));
-    p.side = turned >= 0.0 ? 1.0 - turned : axes.x / max(axes.x + axes.y, .00001);
+    p.side = axes.x / max(axes.x + axes.y, .00001);
     p.lying = smoothstep(.25, .87, basis.z);
     p.facing = sign(basis.xy);
     return p;
@@ -201,19 +122,14 @@ float enlargedShare(float variation, MaterialProjection p, float tile) {
     return variation * smoothstep(1.0, 2.37, p.topTexels / max(tile, 1e-4));
 }
 
-// Overlapping translated samples break the fungal source's recognisable repeats. Use identical offsets for
-// colour/height and normal/AO; translations keep tangent normals aligned and leave vertical cliff grain upright.
-vec2 materialOffset(vec2 cell) {
-    return fract(sin(vec2(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3)))) * 43758.5453) * 8.0;
-}
-
 // Select neighbouring source offsets from a continuous world field, not the UV tile or hex ID. Two reads keep the
 // original feature size and wind/bedding direction without the recognisable motif repeating on a square grid.
 // Color/height and normal/AO must use the same selector; a translation does not rotate or resize their normals.
 vec4 translatedTexel(sampler2DArray maps, float layer, vec2 uv, mat2 gradient, float variation, out float spread) {
-    float choice = variation * 8.0, index = floor(choice);
-    return mixedTexel(maps, layer, uv + materialOffset(vec2(index, 0.0)), gradient,
-          uv + materialOffset(vec2(index + 1.0, 0.0)), gradient, smoothstep(.2, .8, fract(choice)), spread);
+    vec2 a, b;
+    float blend;
+    translatedTop(uv, variation, a, b, blend);
+    return mixedTexel(maps, layer, a, gradient, b, gradient, blend, spread);
 }
 
 vec4 translatedTexel(sampler2DArray maps, float layer, vec2 uv, mat2 gradient, float variation) {
@@ -223,9 +139,10 @@ vec4 translatedTexel(sampler2DArray maps, float layer, vec2 uv, mat2 gradient, f
 
 // translatedTexel's height, for the parallax.
 float translatedHeight(float layer, vec2 uv, mat2 gradient, float variation) {
-    float choice = variation * 8.0, index = floor(choice);
-    return mixedHeight(layer, uv + materialOffset(vec2(index, 0.0)), gradient,
-          uv + materialOffset(vec2(index + 1.0, 0.0)), gradient, smoothstep(.2, .8, fract(choice)));
+    vec2 a, b;
+    float blend;
+    translatedTop(uv, variation, a, b, blend);
+    return mixedHeight(layer, a, gradient, b, gradient, blend);
 }
 
 vec4 materialTexel(float layer, vec2 uv, mat2 gradient) {
@@ -321,11 +238,8 @@ void topCoordinates(MaterialProjection p, float tile, float variation, bool tran
       out vec2 a, out vec2 b, out mat2 gradientB, out float t) {
     vec2 uv = p.top / tile;
     if (translated) {
-        float choice = variation * 8.0, index = floor(choice);
-        a = uv + materialOffset(vec2(index, 0.0));
-        b = uv + materialOffset(vec2(index + 1.0, 0.0));
+        translatedTop(uv, variation, a, b, t);
         gradientB = p.topGradient / tile;
-        t = smoothstep(.2, .8, fract(choice));
     } else {
         a = uv;
         b = TURN * uv / 2.37 + .31;

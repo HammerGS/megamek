@@ -1,0 +1,94 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import static org.megamek.render.InstancePass.INSTANCE_FLOATS;
+
+import java.util.Arrays;
+import java.util.List;
+
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
+import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.vulkan.VulkanIndexedBatch;
+
+/** One indexed indirect command. Only changed prefixes of its instance records cross the device boundary. */
+final class VulkanUnitRun {
+    final int draw, first, vertex, start, length, capacity;
+    final float radius;
+    final float[] records;
+    private final float[] uploaded;
+    int used;
+    private int submitted;
+
+    VulkanUnitRun(List<VulkanUnitRun> runs, int count, int vertex, int start, int length, float radius) {
+        this.vertex = vertex;
+        this.start = start;
+        this.length = length;
+        this.radius = radius;
+        draw = runs.size();
+        first = runs.isEmpty() ? 0 : runs.getLast().end();
+        capacity = count;
+        records = new float[count * INSTANCE_FLOATS];
+        uploaded = new float[records.length];
+        runs.add(this);
+    }
+
+    int end() { return first + capacity; }
+
+    void transform(int slot, Matrix4 world, int mode, float tintOrHeat) {
+        int at = slot * INSTANCE_FLOATS;
+        var v = world.val;
+        System.arraycopy(v, Matrix4.M03, records, at, 3);
+        // The columns are the rotated axes of a non-uniformly scaled token. Row lengths can under-bound it.
+        float max = Math.max(Vector3.len2(v[0], v[1], v[2]), Vector3.len2(v[4], v[5], v[6]));
+        records[at + 3] = (float) Math.sqrt(Math.max(max, Vector3.len2(v[8], v[9], v[10])));
+        // Stop before the object ID. A marker can rotate without a new presentation.
+        System.arraycopy(v, 0, records, at + 4, 11);
+        records[at + 7] = mode;
+        records[at + 11] = tintOrHeat;
+    }
+
+    boolean changed() {
+        int floats = used * INSTANCE_FLOATS;
+        return used != submitted || !Arrays.equals(records, 0, floats, uploaded, 0, floats);
+    }
+
+    /** Only pose and participation affect a caster. Color, heat and picking IDs never reach the shadow shader. */
+    boolean shadowChanged() {
+        if (used != submitted) { return true; }
+        for (int i = 0; i < used * INSTANCE_FLOATS; i += INSTANCE_FLOATS) {
+            if (poseChanged(i)) { return true; }
+        }
+        return false;
+    }
+
+    private boolean poseChanged(int at) {
+        // Negative modes select pattern layers on the same solid caster as mode zero.
+        return !Arrays.equals(records, at, at + 7, uploaded, at, at + 7)
+              || Math.max(0, records[at + 7]) != Math.max(0, uploaded[at + 7])
+              || !Arrays.equals(records, at + 8, at + 11, uploaded, at + 8, at + 11)
+              || !Arrays.equals(records, at + 12, at + 15, uploaded, at + 12, at + 15);
+    }
+
+    /** Ignore motion on land. A part can enter or leave the run when the camera changes detail levels. */
+    boolean sliceChanged(int[] owners, int count) {
+        for (int slot = 0; slot < Math.max(used, submitted); slot++) {
+            int at = slot * INSTANCE_FLOATS;
+            if (slot < used && slot < submitted && records[at + 15] == uploaded[at + 15] && !poseChanged(at)) {
+                continue;
+            }
+            if ((slot < used && Arrays.binarySearch(owners, 0, count, (int) records[at + 15]) >= 0)
+                  || (slot < submitted && Arrays.binarySearch(owners, 0, count, (int) uploaded[at + 15]) >= 0)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void write(VkCommandBuffer cmd, VulkanIndexedBatch batch) {
+        int floats = used * INSTANCE_FLOATS;
+        batch.patchRun(cmd, draw, 0, used, records, floats);
+        System.arraycopy(records, 0, uploaded, 0, floats);
+        submitted = used;
+    }
+}

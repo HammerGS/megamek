@@ -31,10 +31,8 @@ void main() {
         // and thins out over the fringe beyond, as the coat's own edge does (terrain-road.frag looseTrack, dirtTrack),
         // without their grain: the edge unbroken, the end at its mean. Gravel: its graded edge. Dirt: its two ruts and
         // the loose soil beside them; grass grows on its crown.
-        float across = texture(u_roadMasks, vec3(v_maskUV + v_trackCell, v_maskLayer)).r, ends = 2.0 * mask - .5;
-        float rut = across * RUT_RANGE - RUT_OFFSET;
-        mask = v_track > 1.5 ? trackFringe(GRAVEL_EDGE - across * TRACK_HALF, ends)
-              : max(rutPressed(abs(rut)) * step(1.0, ends), trackFringe(dirtSoil(rut, vec2(.5), vec2(.5), .5), ends));
+        float across = texture(u_roadMasks, vec3(v_maskUV + v_trackCell, v_maskLayer)).r;
+        mask = trackClearing(across, mask, v_track > 1.5);
     }
     fragColor = vec4(0.0, 0.0, 0.0, u_opacity * mask);
 }

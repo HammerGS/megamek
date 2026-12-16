@@ -170,18 +170,19 @@ class GpuBuildingHoverSmokeTest {
 
     private static void checkHiddenRing(GpuBattleView view, Supplier<Pixmap> shot) throws Exception {
         var overlay = (GpuBoardOverlay) field(view, "overlay");
-        var hidden = GpuBoardOverlay.class.getDeclaredField("hiddenUnitMarks");
+        var marks = field(overlay, "marks");
+        var hidden = GpuBoardMarks.class.getDeclaredField("hiddenUnitMarks");
         hidden.setAccessible(true);
-        Object rings = hidden.get(overlay);
+        Object rings = hidden.get(marks);
         assertFalse(((Map<?, ?>) rings).isEmpty(),
               "The acting unit's ring is drawn once more where the board hides it");
         Pixmap with = shot.get();
-        hidden.set(overlay, Map.of());
+        hidden.set(marks, Map.of());
         Pixmap without;
         try {
             without = shot.get();
         } finally {
-            hidden.set(overlay, rings);
+            hidden.set(marks, rings);
         }
         try {
             int changed = 0, mint = 0;

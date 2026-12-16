@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+import jakarta.annotation.Nullable;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow;
 import megamek.common.Configuration;
@@ -27,35 +28,36 @@ import megamek.server.ServerBoardHelper;
 public final class LobbyBoardPreviews {
 
     private static final MMLogger LOGGER = MMLogger.create(LobbyBoardPreviews.class);
-    /** The board each client's 3D preview got from the lobby. */
-    private static final Map<ClientGUI, Board> PREVIEWED = new HashMap<>();
+    /** Only a locally assembled board has settings. A server board is identified by the board itself. */
+    private record Preview(Board board, @Nullable MapSettings settings) { }
+    private static final Map<ClientGUI, Preview> PREVIEWED = new HashMap<>();
 
     private LobbyBoardPreviews() {
     }
 
     /** EDT: the lobby's 3D preview: the battlefield the server built, else a new roll of the map settings. */
     public static void preview3D(ClientGUI clientGUI) {
-        Board board = lobbyBoard(clientGUI);
-        PREVIEWED.put(clientGUI, board);
-        GpuBoardWindow.openPreview(clientGUI.getFrame(), board,
+        Preview preview = lobbyBoard(clientGUI, null);
+        PREVIEWED.put(clientGUI, preview);
+        GpuBoardWindow.openPreview(clientGUI.getFrame(), preview.board(),
               clientGUI.getClient().getGame().getPlanetaryConditions());
     }
 
     /** EDT: a new server board or changed map settings; the open 3D preview shows the new board and conditions. */
     public static void refreshPreview(ClientGUI clientGUI) {
         GpuBoardWindow.updatePreviewConditions(clientGUI.getFrame(), clientGUI.getClient().getGame().getPlanetaryConditions());
-        Board shown = PREVIEWED.get(clientGUI);
+        Preview shown = PREVIEWED.get(clientGUI);
         if (shown == null) {
             return;
         }
-        if (!GpuBoardWindow.showsPreview(clientGUI.getFrame(), shown)) {
+        if (!GpuBoardWindow.showsPreview(clientGUI.getFrame(), shown.board())) {
             PREVIEWED.remove(clientGUI);
             return;
         }
-        Board board = lobbyBoard(clientGUI);
-        PREVIEWED.put(clientGUI, board);
-        if (board != shown) {
-            GpuBoardWindow.updatePreview(clientGUI.getFrame(), board);
+        Preview next = lobbyBoard(clientGUI, shown);
+        if (next.board() != shown.board()) {
+            PREVIEWED.put(clientGUI, next);
+            GpuBoardWindow.updatePreview(clientGUI.getFrame(), next.board());
         }
     }
 
@@ -82,13 +84,19 @@ public final class LobbyBoardPreviews {
         }
     }
 
-    /** The server-built battlefield, or else a roll of the map settings. */
-    private static Board lobbyBoard(ClientGUI clientGUI) {
-        Board board = clientGUI.getClient().getGame().getBoard();
-        if ((board == null) || (board.getWidth() <= 0) || (board.getHeight() <= 0)) {
-            board = ServerBoardHelper.getPossibleGameBoard(clientGUI.getClient().getMapSettings(), false);
+    /** Settings echoes and conditions updates can arrive during a build. Keep the same local roll until its inputs change. */
+    private static Preview lobbyBoard(ClientGUI clientGUI, @Nullable Preview shown) {
+        var client = clientGUI.getClient();
+        Board board = client.getGame().getBoard();
+        if (board != null && board.getWidth() > 0 && board.getHeight() > 0) {
+            return new Preview(board, null);
         }
-        return board;
+        MapSettings settings = client.getMapSettings();
+        if (shown != null && shown.settings() != null && shown.settings().equalBoardConfiguration(settings)) {
+            return shown;
+        }
+        // Assembly can resolve surprise slots in place. Leave the lobby's selection intact.
+        return new Preview(ServerBoardHelper.getPossibleGameBoard(MapSettings.getInstance(settings), false), settings);
     }
 
     /** Only a saved source sheet keeps its placement; an assembled preview already includes its adjustments. */

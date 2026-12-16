@@ -358,6 +358,12 @@ final class GpuPlaybackHistory {
         return playback.busy() || !held.isEmpty();
     }
 
+    /** Whether this unit is still moving, including a displacement during another unit's action. */
+    boolean isMoving(int id) {
+        var motion = playback.motions.get(id);
+        return motion != null && motion.isMoving();
+    }
+
     /** The unit whose live movement plays now, or {@code Entity.NONE}; the dock names it. */
     int moverId() {
         BoardScene.Movement movement = playback.movement();

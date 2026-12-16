@@ -14,6 +14,7 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Configuration;
+import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -172,6 +173,64 @@ class BoardTunnelTest {
               t.text(), t.liquid(), t.tileset(), t.road()), BoardRoad.Kind.GRAVEL, exits);
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = { 0, 1, 2, 3, 4, 5 })
+    void facingPortalsMeetUnderOneOrTwoHexesWithoutChangingRoadExits(int direction) {
+        var near = BoardScenes.CENTER;
+        int reverse = (direction + 3) % 6;
+        for (int distance : new int[] { 2, 3 }) {
+            var far = near.translated(direction, distance);
+            var scene = BoardScenes.scene(c -> {
+                int exit = c.equals(near) ? 1 << direction : c.equals(far) ? 1 << reverse : 0;
+                return BoardScenes.tile(c, exit == 0 ? BoardRoad.Kind.NONE : BoardRoad.Kind.PAVED, exit,
+                      exit == 0 ? 5 : c.equals(near) ? 0 : 1, BoardScene.Surface.ROCK);
+            });
+            var a = BoardTunnel.entrances(scene, scene.tile(near)).getFirst();
+            var b = BoardTunnel.entrances(scene, scene.tile(far)).getFirst();
+            assertTrue(a.bore().open() && b.bore().open());
+            for (float x : new float[] { -BoardTunnel.HALF_WIDTH, 0, BoardTunnel.HALF_WIDTH }) {
+                var left = new Vector3(x * a.bore().endWidth(), a.bore().depth(), a.bore().rise()).mul(a.transform());
+                var right = new Vector3(-x * b.bore().endWidth(), b.bore().depth(), b.bore().rise()).mul(b.transform());
+                assertTrue(left.epsilonEquals(right, .002f), "A seam would show daylight between the halves");
+            }
+            assertEquals(0, scene.tile(near.translated(direction)).roadExits());
+            assertEquals(1 << direction, scene.tile(near).roadExits());
+        }
+    }
+
+    @Test
+    void anUnrelatedExitOrThreeInterveningHexesLeaveTheBackWallInPlace() {
+        var near = BoardScenes.CENTER;
+        for (int distance : new int[] { 2, 4 }) {
+            var far = near.translated(0, distance);
+            var scene = BoardScenes.scene(c -> {
+                int exit = c.equals(near) ? 1 : c.equals(far) ? distance == 2 ? 4 : 8 : 0;
+                return BoardScenes.tile(c, exit == 0 ? BoardRoad.Kind.NONE : BoardRoad.Kind.PAVED, exit,
+                      exit == 0 ? 5 : 0, BoardScene.Surface.ROCK);
+            });
+            var entrance = BoardTunnel.entrances(scene, scene.tile(near)).getFirst();
+            assertFalse(entrance.bore().open());
+            assertEquals(0, entrance.bore().light(BoardTunnel.DEPTH));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { BoardTunnel.ASSET, BoardTunnel.BRIDGE_ASSET })
+    void onlyPairedMeshesHaveAClearSightlinePastTheOriginalBackWall(String asset) {
+        File root = new File(Configuration.dataDir(), "models/board");
+        for (var bore : List.of(BoardTunnel.Bore.CLOSED, new BoardTunnel.Bore(75, 0, 1, false))) {
+            var model = bore.model(root, asset);
+            var sight = new Ray(new Vector3(2, -1, 5), Vector3.Y);
+            boolean blocked = false;
+            for (var mesh : model.meshes) {
+                for (var part : mesh.parts) {
+                    blocked |= Intersector.intersectRayTriangles(sight, mesh.vertices, part.indices, RigidGlb.STRIDE, null);
+                }
+            }
+            assertEquals(!bore.open(), blocked);
+        }
+    }
+
     @Test
     void minesBouldersLeaveBothTunnelMouthsAndTheirApproachesClear() throws Exception {
         var scene = BoardScenes.minesScene();
@@ -221,6 +280,35 @@ class BoardTunnelTest {
         assertEquals(1 << direction, scene.tile(at).roadExits(), "Portals never invent another road exit");
         Vector3 forward = new Vector3(0, 1, 0).rot(tunnel.transform()).nor();
         assertTrue(forward.epsilonEquals(tunnel.along(), .0001f));
+    }
+
+    @Test
+    void parkDistrictCliffStaysClosedAboveTheTunnel() throws Exception {
+        var scene = BoardScenes.installedScene("Map Pack City/City Districts/16x17 Park District.board");
+        var tunnel = BoardTunnel.entrances(scene, scene.tile(new Coords(12, 10))).getFirst();
+        var upper = scene.tile(tunnel.road().translated(tunnel.direction()));
+        var transform = tunnel.transform();
+        float scale = BoardGeometry.hexScale(), top = upper.elevation() * BoardGeometry.level();
+        for (var detail : List.of(TerrainLod.FULL, TerrainLod.DISTANT)) {
+            var walls = new BoardSurface(scene, upper, detail).walls(scene, BoardGeometry.floor(scene));
+            // The left shoulder folded across the adjacent wall, exposing three layers of rock.
+            Vector3 left = new Vector3(-18.25f, -5, 0).mul(transform);
+            left.z = top - 20 * scale;
+            Ray ray = new Ray(left, tunnel.along());
+            Vector3 point = new Vector3();
+            assertEquals(1, walls.stream().filter(face ->
+                  Intersector.intersectRayTriangle(ray, face.a(), face.b(), face.c(), point)
+                        && point.dst(left) < 32 * scale).count(), detail + " folded cliff at the left wing");
+            // The right lip projects out over the road. Rays here used to pass right through it.
+            for (float x = 9.25f; x < BoardTunnel.HALF_WIDTH; x += .5f) {
+                Vector3 start = new Vector3(x, -5, 0).mul(transform);
+                for (float below : new float[] { 2, 8, 24 }) {
+                    start.z = top - below * scale;
+                    assertTrue(hit(walls, new Ray(start, tunnel.along()), 32 * scale),
+                          detail + " missing cliff above the arch at " + start);
+                }
+            }
+        }
     }
 
     private static boolean hit(List<BoardSurface.Face> faces, Ray ray, float reach) {

@@ -160,9 +160,12 @@ class GpuMarshSlopeSmokeTest {
         String sculpt = GpuShaderSource.readDisk("terrain-sculpt.frag");
         String result = "vec3 result = shadeSurface(surface, caustic, submerged);";
         assertTrue(sculpt.contains(result), "The diagnostic must read the completed material");
-        String probe = sculpt.replace(result,
-              "vec3 result = vec3(dielectricRoughness(film, finish.roughness), biomePool, biomeDamp > .27 ? 4.0 : 0.0);");
-        assertTrue(manager.apply(Map.of("terrain-sculpt.frag", probe)).success());
+        // Keep the shadeSurface call so terrainLighting includes the shared light and cloud functions.
+        // Measure the material itself before the screen-space filter widens highlights at normal discontinuities.
+        String probe = sculpt.replace(result, result + "\nsurfaceVariance = 0.0;"
+              + "\nresult = vec3(dielectricRoughness(film, finish.roughness), biomePool, biomeDamp > .27 ? 4.0 : 0.0);");
+        var changed = manager.apply(Map.of("terrain-sculpt.frag", probe));
+        assertTrue(changed.success(), changed.message());
         try (var surface = new GpuSceneTestOutput()) {
             surface.draw(terrain, camera.camera, false);
             var target = surface.scene();
@@ -184,7 +187,10 @@ class GpuMarshSlopeSmokeTest {
             assertTrue(peat > 100 && pools > 100, "The probe must see both porous peat and open water: " + peat + "/" + pools);
             assertTrue(minimumPeat > .65f, "Damp/rained peat must remain rough: " + minimumPeat);
             assertTrue(maximumPool < .09f, "Exposed pools must retain a smooth water surface: " + maximumPool);
-        } finally { assertTrue(manager.apply(Map.of()).success()); }
+        } finally {
+            var restored = manager.apply(Map.of());
+            assertTrue(restored.success(), restored.message());
+        }
     }
 
     @Test

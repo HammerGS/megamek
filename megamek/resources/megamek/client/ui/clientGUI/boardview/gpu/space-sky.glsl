@@ -4,26 +4,42 @@
 const float SPACE_DRIFT_SPEED = .004;
 const float SPACE_DENSITY = 1.7;
 
-float spaceHash(vec2 p) {
-    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+// A sine hash changes entire constellations with GPU trig precision and multiply-add contraction.
+// Integer lattice keys give every renderer the same stellar positions and the same nebula.
+uint starHash(uint seed) {
+    uint state = seed * 747796405u + 2891336453u;
+    uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+    return (word >> 22u) ^ word;
+}
+
+vec4 dustHash(uvec4 key) {
+    key ^= key >> 16u;
+    key *= 0x7feb352du;
+    key ^= key >> 15u;
+    key *= 0x846ca68bu;
+    return vec4(key >> 8u) * (1.0 / 16777216.0);
+}
+
+const uint STEP_X = 0x8da6b343u, STEP_Y = 0xd8163841u, STEP_Z = 0xcb1ab31fu;
+uvec4 dustCorners(ivec2 cell) {
+    uint key = uint(cell.x) * STEP_X + uint(cell.y) * STEP_Y;
+    return key + uvec4(0u, STEP_X, STEP_Y, STEP_X + STEP_Y);
 }
 
 float spaceNoise(vec2 p) {
-    vec2 cell = floor(p), t = fract(p);
+    vec2 t = fract(p);
     t = t * t * (3.0 - 2.0 * t);
-    return mix(mix(spaceHash(cell), spaceHash(cell + vec2(1, 0)), t.x),
-          mix(spaceHash(cell + vec2(0, 1)), spaceHash(cell + vec2(1, 1)), t.x), t.y);
+    vec4 v = dustHash(dustCorners(ivec2(floor(p))));
+    return mix(mix(v.x, v.y, t.x), mix(v.z, v.w, t.x), t.y);
 }
 
 float spaceVolumeNoise(vec3 p) {
-    vec3 cell = floor(p), t = fract(p);
+    ivec3 cell = ivec3(floor(p));
+    vec3 t = fract(p);
     t = t * t * (3.0 - 2.0 * t);
-    // Integer keys make shared lattice corners identical, avoiding seams from fractional dot-product rounding.
-    float key = dot(cell, vec3(127, 311, 75));
-    vec4 lower = fract(sin(key + vec4(0, 127, 311, 438)) * 43758.5453);
-    vec4 upper = fract(sin(key + vec4(75, 202, 386, 513)) * 43758.5453);
-    vec4 mixed = mix(lower, upper, t.z);
-    return mix(mix(mixed.x, mixed.y, t.x), mix(mixed.z, mixed.w, t.x), t.y);
+    uvec4 key = dustCorners(cell.xy) + uint(cell.z) * STEP_Z;
+    vec4 v = mix(dustHash(key), dustHash(key + STEP_Z), t.z);
+    return mix(mix(v.x, v.y, t.x), mix(v.z, v.w, t.x), t.y);
 }
 
 vec3 spaceDust(vec3 direction) {
@@ -42,7 +58,8 @@ vec3 spaceDust(vec3 direction) {
         weight *= .58;
         detailWeight *= .75;
     }
-    float band = exp(-pow(dot(direction, normalize(vec3(.3, .7, .24))) / .43, 2.0));
+    float latitude = dot(direction, normalize(vec3(.3, .7, .24))) / .43;
+    float band = exp(-latitude * latitude);
     // Density expands the emitting dust and reveals finer filaments, instead of only scaling brightness.
     float emission = smoothstep(.31 - SPACE_DENSITY * .09, .81 - SPACE_DENSITY * .09, cloud);
     float wisps = smoothstep(.21 - SPACE_DENSITY * .05, .67 - SPACE_DENSITY * .05, detail);
@@ -62,28 +79,26 @@ float spaceStarArea(float radius, float soft) {
     return radius * radius + radius * soft + .3 * soft * soft;
 }
 
-vec3 spaceStars(vec2 sky, float scale, float density, float strength) {
+vec3 spaceStars(vec2 sky, mat2 toPixels, float scale, float density, float strength) {
     vec2 p = sky * vec2(scale * 2.0, scale), cell = floor(p);
     cell.x = mod(cell.x, scale * 2.0);
-    float seed = spaceHash(cell);
-    vec2 at = .12 + .76 * vec2(spaceHash(cell + 17.3), spaceHash(cell + 81.7));
-    // Undo the spherical map's local distortion: distant stars are tiny round points, including near frame edges.
-    vec2 dx = dFdx(p), dy = dFdy(p);
-    dx.x -= round(dx.x / (scale * 2.0)) * scale * 2.0;
-    dy.x -= round(dy.x / (scale * 2.0)) * scale * 2.0;
-    float determinant = dx.x * dy.y - dx.y * dy.x;
-    vec2 offset = fract(p) - at;
-    vec2 pixel = vec2(dy.y * offset.x - dy.x * offset.y, dx.x * offset.y - dx.y * offset.x)
-          / (abs(determinant) > 1e-8 ? determinant : 1e-8);
+    uint key = uint(cell.x) + 1024u * uint(cell.y);
+    uint random = starHash(key);
+    float seed = float(random & 4095u) / 4096.0;
+    if (seed < 1.0 - density) return vec3(0);
+    float brightness = float((random >> 12u) & 1023u) / 1023.0;
+    float temperature = float(random >> 22u) / 1023.0;
+    uint point = starHash(key ^ 0xb5297a4du);
+    vec2 at = .12 + (.76 / 65535.0) * vec2(point & 65535u, point >> 16u);
+    vec2 pixel = toPixels * (fract(p) - at) / scale;
     // Sizes in window pixels. Below 100% render resolution the soft edge widens with the composite's pixels so that no
     // star falls between samples, dimmed by the area it gains so that each keeps its light.
-    float distance = length(pixel) * u_windowPixels, brightness = spaceHash(cell + 29.1);
+    float distance = length(pixel);
     float radius = mix(.3, .85, pow(brightness, 4.0)), soft = .7 * u_windowPixels;
     float star = (1.0 - smoothstep(radius, radius + soft, distance))
           * (spaceStarArea(radius, .7) / spaceStarArea(radius, soft));
     star += step(.985, brightness) * .12 * exp(-distance * distance * .35);
-    star *= step(1.0 - density, seed);
-    vec3 tint = mix(vec3(.58, .73, 1.0), vec3(1.0, .87, .68), spaceHash(cell + 37.4));
+    vec3 tint = mix(vec3(.58, .73, 1.0), vec3(1.0, .87, .68), temperature);
     return tint * star * mix(.12, 1.6, pow(brightness, 3.0)) * strength;
 }
 
@@ -98,27 +113,41 @@ vec3 spaceGalaxy(vec3 direction, vec3 center, float size, float flattening, vec3
     p = vec2(p.x * c - p.y * s, p.x * s + p.y * c) * vec2(1, flattening);
     float r = length(p);
     if (r > 3.0) return vec3(0);
-    float arms = pow(.5 + .5 * cos(atan(p.y, p.x) * 2.0 - r * 7.0), 3.0);
+    float arms = pow(.5 + .5 * cos((r > 0.0 ? atan(p.y, p.x) : 0.0) * 2.0 - r * 7.0), 3.0);
     float dust = spaceNoise(p * 14.0) * .65 + .35;
     return (tint * exp(-r * 2.8) * mix(.2, 1.0, arms) * dust
           + mix(tint, vec3(.65, .8, 1.0), .5) * exp(-r * 12.0)) * min(SPACE_DENSITY, 1.0);
 }
 
-vec3 spaceSky(vec3 direction) {
+vec3 spaceTurn(vec3 direction, float seconds) {
+    float rotation = seconds * SPACE_DRIFT_SPEED;
+    float c = cos(rotation), s = sin(rotation);
+    return vec3(mat2(c, s, -s, c) * direction.xy, direction.z);
+}
+
+vec3 spaceSky(vec3 direction, bool visible) {
     if (SPACE_DENSITY <= 0.0) return vec3(0);
     // A fixed rotation keeps the normal board cameras away from the star map's poles.
     vec3 d = vec3(dot(direction, vec3(.8, .6, 0)),
           dot(direction, vec3(-.3, .4, .8660254)), dot(direction, vec3(.5196152, -.6928203, .5)));
-    vec2 sky = vec2(atan(d.y, d.x) / (2.0 * PI) + .5, asin(clamp(d.z, -1.0, 1.0)) / PI + .5);
+    vec2 sky = vec2((dot(d.xy, d.xy) > 0.0 ? atan(d.y, d.x) : 0.0) / (2.0 * PI) + .5, asin(clamp(d.z, -1.0, 1.0)) / PI + .5);
+    // Invert the angular footprint once for all stellar layers. Correct the longitude seam
+    // before testing opaque coverage so every lane in a quad contributes valid derivatives.
+    vec2 dx = dFdx(sky), dy = dFdy(sky);
+    dx.x = (dx.x - round(dx.x)) * 2.0;
+    dy.x = (dy.x - round(dy.x)) * 2.0;
+    if (!visible) return vec3(0);
+    float det = dx.x * dy.y - dy.x * dx.y;
+    mat2 toPixels = mat2(dy.y, -dx.y, -dy.x, dx.x) * (u_windowPixels / (abs(det) > 1e-14 ? det : 1e-14));
     vec3 color = spaceDust(direction);
     color += spaceGalaxy(direction, vec3(-.35, .4, -.85), .22, 2.8, vec3(.28, .35, .55));
     color += spaceGalaxy(direction, vec3(.55, -.45, -.7), .14, 1.3, vec3(.3, .22, .12));
     color += spaceGalaxy(direction, vec3(.5, .75, .35), .16, 3.8, vec3(.35, .22, .13));
     color += spaceGalaxy(direction, vec3(-.75, -.55, .4), .12, 1.6, vec3(.2, .3, .55));
     // Numerous distant, dim stars establish scale; the sparse nearer layer supplies occasional bright pinpoints.
-    return color + spaceStars(sky, 270.0, .26 * SPACE_DENSITY, .3)
-          + spaceStars(sky + 13.7, 113.0, .15 * SPACE_DENSITY, .75)
-          + spaceStars(sky + 29.4, 37.0, .10 * SPACE_DENSITY, 1.0);
+    return color + spaceStars(sky, toPixels, 270.0, .26 * SPACE_DENSITY, .3)
+          + spaceStars(sky + 13.7, toPixels, 113.0, .15 * SPACE_DENSITY, .75)
+          + spaceStars(sky + 29.4, toPixels, 37.0, .10 * SPACE_DENSITY, 1.0);
 }
 
 vec3 spaceLight(vec3 direction) {

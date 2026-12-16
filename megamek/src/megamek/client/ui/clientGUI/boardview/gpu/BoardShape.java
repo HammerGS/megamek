@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -17,9 +18,68 @@ import megamek.common.Configuration;
 import megamek.common.board.BoardDecoration;
 
 /** Shared CPU geometry for the terrain-rock and scatter kits; no GL resources or placement policy. */
-record BoardShape(List<BoardShape.Polygon> polygons, float height) {
+record BoardShape(List<BoardShape.Polygon> polygons, float height, BoardShape.Solid solid) {
     /** One flat face, counter-clockwise seen from outside; linear {@code color}, and its source {@code material}. */
     record Polygon(Vector3[] points, Vector3 normal, Color color, String material) { }
+
+    record Solid(Vector3[] points, Vector3[] normals, int[] indices, float[] exposure) {
+        float radius(float sx, float sy) {
+            float radius = 0;
+            for (var point : points) { radius = Math.max(radius, (float) Math.hypot(point.x * sx, point.y * sy)); }
+            return radius;
+        }
+    }
+
+    BoardShape(List<Polygon> polygons, float height) { this(polygons, height, null); }
+
+    /** Weight by area and corner angle so narrow bevels catch light without rounding off a broad fracture. */
+    BoardShape indexedStone() {
+        var ids = new IdentityHashMap<Vector3, Integer>();
+        var points = new ArrayList<Vector3>();
+        var normals = new ArrayList<Vector3>();
+        var indices = new int[polygons.size() * 3];
+        int at = 0;
+        var a = new Vector3();
+        var b = new Vector3();
+        for (var polygon : polygons) {
+            var face = polygon.points();
+            for (int i = 0; i < 3; i++) {
+                var p = face[i];
+                Integer index = ids.get(p);
+                if (index == null) {
+                    index = points.size();
+                    ids.put(p, index);
+                    points.add(p);
+                    normals.add(new Vector3());
+                }
+                indices[at++] = index;
+                a.set(face[(i + 1) % 3]).sub(p);
+                b.set(face[(i + 2) % 3]).sub(p);
+                float dot = a.dot(b);
+                float area = a.crs(b).len();
+                normals.get(index).mulAdd(polygon.normal(), area * (float) Math.atan2(area, dot));
+            }
+        }
+        normals.forEach(Vector3::nor);
+        // Estimate the sky blocked by the opposite side of a cleft once per kit, before instancing.
+        // Treat each triangle as an equal-area disk facing the receiving corner.
+        float[] exposure = new float[points.size()];
+        for (var polygon : polygons) {
+            var p = polygon.points();
+            float area = .5f * a.set(p[1]).sub(p[0]).crs(b.set(p[2]).sub(p[0])).len();
+            var centre = a.set(p[0]).add(p[1]).add(p[2]).scl(1f / 3);
+            for (int i = 0; i < points.size(); i++) {
+                b.set(centre).sub(points.get(i));
+                float facing = -b.dot(polygon.normal()), above = b.dot(normals.get(i));
+                if (facing <= 0 || above <= 0) { continue; }
+                float distance2 = b.len2();
+                exposure[i] += facing * above / distance2 * area / (area + (float) Math.PI * distance2);
+            }
+        }
+        for (int i = 0; i < exposure.length; i++) { exposure[i] = Math.max(.28f, 1 - exposure[i]); }
+        return new BoardShape(polygons, height, new Solid(points.toArray(Vector3[]::new),
+              normals.toArray(Vector3[]::new), indices, exposure));
+    }
 
     static Map<String, BoardShape> loadKit(String asset) {
         File root = new File(Configuration.dataDir(), "models/board");

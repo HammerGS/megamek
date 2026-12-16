@@ -1,5 +1,8 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 // COLOR_SPACE
+// TONE_CURVE
+#ifndef VK_BOARD
+// BACKDROP_COLOR
 uniform float u_exposure;
 uniform float u_lightning;
 uniform vec3 u_tint;
@@ -9,24 +12,11 @@ uniform float u_nightVision; // rod vision's share in dim light (nightVision): n
 uniform vec3 u_whiteBalanceShift;
 uniform vec2 u_colorAdjust; // Saturation - 1, contrast - 1.
 
-// One highlight shoulder for every surface and the sky, replacing the plain clip (the user's decision of 2026-09-24):
-// the identity up to KNEE (display 202), so mid-tones and the tileset palette keep their authored values, then a
-// smooth roll-off towards white per channel, so bright orange sand turns cream instead of clipping flat. The floating
-// scene target preserves values above one: exposure can recover bright surface detail before this display conversion.
-// Sources remain canonical; the composite applies shared adaptation, user EV compensation and lightning.
-const float KNEE = 0.6;
-vec3 shoulder(vec3 c) {
-    c = max(c, vec3(0.0));
-    return min(c, vec3(KNEE)) + (1.0 - KNEE) * (1.0 - exp(-max(c - KNEE, vec3(0.0)) / (1.0 - KNEE)));
-}
-
 // The authored UI palette includes its historical gamma-2.2 EV/shoulder response. Map that display target
 // into the current scene's linear domain, undoing only our final shoulder so it is applied exactly once later.
 // This never transforms scene samples: surfaces, particles, weather and their alpha stay scene-linear.
 vec3 backdropRadiance(vec3 authored, float exposure) {
-    vec3 target = toLinear(pow(shoulder(pow(max(authored, vec3(0.0)), vec3(2.2)) * exposure), vec3(1.0 / 2.2)));
-    vec3 above = vec3(KNEE) - (1.0 - KNEE) * log(max((1.0 - target) / (1.0 - KNEE), vec3(1e-7)));
-    return mix(target, above, step(vec3(KNEE), target));
+    return inverseShoulder(toLinear(backdropColor(authored, exposure)));
 }
 
 uniform vec3 u_backdropSky;
@@ -36,7 +26,7 @@ uniform float u_backdropExposure; // Positive: UI-authored backdrop with user EV
 // The UI's backdrop at a height on screen (0 bottom, 1 top), as scene radiance. It depends on that height alone: the
 // board's composite takes it per vertex of its rows (atmosphere.vert, VERTEX_BACKDROP), not per pixel.
 vec3 backdropAt(float height) {
-    vec3 authored = mix(u_backdropHorizon, u_backdropSky, smoothstep(0.0, 1.0, height));
+    vec3 authored = backdropGradient(u_backdropHorizon, u_backdropSky, height);
     return backdropRadiance(authored, u_backdropExposure * (1.0 + u_lightning))
           / max(u_exposure * (1.0 + u_lightning), 1e-8);
 }
@@ -62,6 +52,7 @@ vec3 gradeScene(vec3 linear, float coverage) {
     linear = mix(linear, mix(vec3(luminance), graded, u_saturation), coverage);
     return nightVision(linear, u_nightVision * coverage);
 }
+#endif
 
 vec3 displayScene(vec3 linear) {
     // Apply to the complete image, including sky, weather and emissive heat, after the scenario's night grade.

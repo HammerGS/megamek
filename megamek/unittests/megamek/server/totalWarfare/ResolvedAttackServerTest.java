@@ -8,6 +8,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 
 import java.io.File;
@@ -16,6 +18,7 @@ import java.util.List;
 import java.util.stream.Stream;
 
 import megamek.client.ui.Messages;
+import megamek.common.CriticalSlot;
 import megamek.common.Hex;
 import megamek.common.Player;
 import megamek.common.ResolvedAttack;
@@ -24,6 +27,7 @@ import megamek.common.actions.WeaponAttackAction;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
+import megamek.common.equipment.AmmoMounted;
 import megamek.common.equipment.AmmoType;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.equipment.EquipmentTypeLookup;
@@ -40,6 +44,7 @@ import megamek.common.units.Mek;
 import megamek.common.units.Targetable;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
+import megamek.common.weapons.handlers.AttackHandler;
 import megamek.common.weapons.handlers.EnergyWeaponHandler;
 import megamek.common.weapons.handlers.FlamerHandler;
 import megamek.common.weapons.handlers.MissileWeaponHandler;
@@ -98,6 +103,68 @@ class ResolvedAttackServerTest {
     }
 
     @Test
+    void onlyTheFinalEngineCriticalMarksTheDeathAsACoreLoss() {
+        doReturn(false).when(manager).checkEngineExplosion(any(), any(), anyInt());
+        int torso = Mek.LOC_CENTER_TORSO;
+        for (int i = 0; i < target.getNumberOfCriticalSlots(torso) && !target.isDoomed(); i++) {
+            var slot = target.getCritical(torso, i);
+            if (slot == null || slot.getType() != CriticalSlot.TYPE_SYSTEM || slot.getIndex() != Mek.SYSTEM_ENGINE) { continue; }
+            assertTrue(deliveries.isEmpty());
+            manager.applyCriticalHit(target, torso, slot, true, 0, false);
+        }
+        assertTrue(target.isDoomed());
+        assertEquals(ResolvedAttack.InternalBlast.CORE, deliveries.getFirst().result().internalBlast());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void ammoCriticalStaysOnItsHitWithoutRevealingAHiddenShooter(boolean hidden) {
+        attacker.setHidden(hidden);
+        var ammo = singleLoadedBin();
+        int damage = ammo.getExplosionDamage();
+        assertTrue(damage > 0);
+        var handler = mock(AttackHandler.class);
+        doAnswer(call -> {
+            manager.sendAttackAnimation(attacker, target, ResolvedAttack.Kind.SHOT, -1, Entity.LOC_NONE, true);
+            manager.recordAttackHit(target, new megamek.common.HitData(ammo.getLocation()), 5);
+            manager.applyCriticalHit(target, ammo.getLocation(), new CriticalSlot(ammo), true, 0, false);
+            return false;
+        }).when(handler).handle(any(), any());
+        manager.resolveAttack(handler, GamePhase.FIRING, new java.util.Vector<>());
+        var result = deliveries.getFirst().result();
+        assertEquals(ResolvedAttack.Kind.SHOT, result.kind());
+        assertEquals(5, result.impacts().getFirst().weight());
+        assertEquals(damage, result.internalBlast().ammoDamage());
+        var observed = deliveries.stream().filter(delivery -> delivery.player() == 1).map(Delivery::result).toList();
+        assertEquals(hidden ? ResolvedAttack.Kind.AMMO_EXPLOSION : ResolvedAttack.Kind.SHOT, observed.getFirst().kind());
+        assertEquals(hidden ? target.getId() : attacker.getId(), observed.getFirst().attacker().entityId());
+        assertEquals(damage, observed.getFirst().internalBlast().ammoDamage());
+        assertEquals(1, observed.stream().filter(event -> event.kind() != ResolvedAttack.Kind.DEATH).count());
+    }
+
+    private AmmoMounted singleLoadedBin() {
+        // Resolve secondary damage through the spy and prevent unrelated chain explosions or automatic ejection.
+        manager.setDamageManager(new TWDamageManager());
+        ((Mek) target).setAutoEject(false);
+        target.getAmmo().forEach(bin -> bin.setShotsLeft(0));
+        var ammo = target.getAmmo().stream().filter(bin -> bin.getType().getAmmoType() == AmmoType.AmmoTypeEnum.SRM)
+              .findFirst().orElseThrow();
+        ammo.setShotsLeft(1);
+        return ammo;
+    }
+
+    @Test
+    void independentAmmoExplosionIsOnlySentToObserversOfTheUnit() {
+        target.setHidden(true);
+        var bin = singleLoadedBin();
+        int damage = bin.getExplosionDamage();
+        manager.explodeEquipment(target, bin.getLocation(), bin);
+        var blasts = deliveries.stream().filter(delivery -> delivery.result().kind() == ResolvedAttack.Kind.AMMO_EXPLOSION).toList();
+        assertEquals(List.of(1), blasts.stream().map(Delivery::player).toList());
+        assertEquals(damage, blasts.getFirst().result().internalBlast().ammoDamage());
+    }
+
+    @Test
     void destructionEmitsOnceAtTheRulesTransitionAndRespectsVisibility() {
         target.setHidden(true);
         manager.destroyEntity(target, "review", true, true);
@@ -113,7 +180,7 @@ class ResolvedAttackServerTest {
     void crewLossIsCapturedOnTheDeathEvent(String reason) {
         manager.destroyEntity(target, reason, true, true);
         assertEquals(2, deliveries.size());
-        assertTrue(deliveries.stream().allMatch(delivery -> delivery.result().crewLoss()));
+        assertTrue(deliveries.stream().allMatch(delivery -> delivery.result().crewLoss() && delivery.result().internalBlast() == null));
     }
 
     private static Stream<String> crewLossReasons() {
@@ -122,12 +189,22 @@ class ResolvedAttackServerTest {
                     .map(reason -> Messages.getString("MovementDisplay.CVEP.destroyReason." + reason)));
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = { Mek.LOC_CENTER_TORSO, Mek.LOC_HEAD })
+    void fatalDamageOnlyMarksACoreLossWhenTheCenterTorsoIsGone(int location) {
+        target.setInternal(0, location);
+        manager.destroyEntity(target, "damage", true, true);
+        var blast = deliveries.getFirst().result().internalBlast();
+        assertEquals(location == Mek.LOC_CENTER_TORSO ? ResolvedAttack.InternalBlast.CORE : null, blast);
+    }
+
     @Test
     void structuralDestructionStillExplodesEvenWithADeadCrew() {
         target.getCrew().setDead(true);
         manager.destroyEntity(target, "center torso destroyed", false, false);
         assertEquals(2, deliveries.size());
         assertTrue(deliveries.stream().noneMatch(delivery -> delivery.result().crewLoss()));
+        assertEquals(ResolvedAttack.InternalBlast.CORE, deliveries.getFirst().result().internalBlast());
     }
 
     private record Delivery(int player, ResolvedAttack result) { }

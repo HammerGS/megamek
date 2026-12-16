@@ -4,6 +4,8 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.image.BufferedImage;
@@ -129,6 +131,26 @@ class BoardDecalsTest {
             result.add(new BoardSurface.Face(center, a, b, BoardSurface.Finish.BED));
         }
         return result;
+    }
+
+    @Test
+    void editingDecalsPreservesPublishedFootprints() {
+        var empty = BoardScenes.reliefScene(0, BoardScene.Surface.GRASS);
+        var paint = new BoardDecoration("paint", "decal", "marking", null, 0, 0, 0, false, 1, Placement.ground(), 0, false);
+        var feature = new BoardScene.Feature(paint.asset(), 0, 0, 0, 1, 1, 0, BoardScene.FeatureKind.PROP, 0, false, paint);
+        var painted = BoardScenes.replace(empty, empty.tile(COORDS).withFeatures(List.of(feature)));
+        var first = BoardDecals.index(painted);
+        var added = BoardDecals.update(empty, painted, Map.of());
+        assertEquals(first, added);
+        assertThrows(UnsupportedOperationException.class, () -> first.remove(COORDS));
+        assertThrows(UnsupportedOperationException.class, () -> added.get(COORDS).clear());
+        assertThrows(UnsupportedOperationException.class, () -> added.remove(COORDS));
+
+        var raised = BoardScenes.replace(painted, BoardScenes.tile(COORDS, BoardScene.Surface.GRASS, 1, -1, 0)
+              .withFeatures(List.of(feature)));
+        assertSame(added, BoardDecals.update(painted, raised, added));
+        assertTrue(BoardDecals.update(raised, empty, added).isEmpty());
+        assertEquals(List.of(new BoardDecals.Stamp(COORDS, paint)), added.get(COORDS));
     }
 
     @Test void rotatedScaledPaintCoversItsFullRectangleAcrossChunkEdgesAndRetiresBothFootprints() {

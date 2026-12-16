@@ -26,9 +26,11 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import javax.swing.JComponent;
@@ -56,7 +58,6 @@ import megamek.client.lobby.UnitDamageForm;
 import megamek.client.ui.Messages;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.clientGUI.AbstractClientGUI;
-import megamek.client.ui.clientGUI.BoardGraphics;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.SBFClientGUI;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
@@ -65,6 +66,7 @@ import megamek.client.ui.clientGUI.boardview.overlay.ToastLevel;
 import megamek.client.ui.dialogs.advancedSearchMap.AdvancedSearchMapDialog;
 import megamek.client.ui.enums.DialogResult;
 import megamek.client.ui.settings.ClientSettingsForm;
+import megamek.client.ui.util.KeyCommandBind;
 import megamek.common.Configuration;
 import megamek.common.Player;
 import megamek.common.SpecialHexDisplay;
@@ -198,6 +200,8 @@ public final class GpuBoardWindow {
     private static final AtomicBoolean BOT_README_DUE = new AtomicBoolean();
     /** Volatile so that {@link #ask} and {@link #dialogPendingFor} read it without the class monitor. */
     private static volatile GpuBoardWindow active;
+    /** Installed by the Vulkan launcher for every board window, including editors and previews. */
+    static Consumer<GpuBoardWindow> gameRenderer;
     /**
      * The Swing windows the user kept over the battle window (rebuild plan R9, closed by Z1). The last, Client Settings
      * (R6), is native now, so none is left. Message boxes and file choosers have no class of their own;
@@ -212,8 +216,14 @@ public final class GpuBoardWindow {
     private final BoardClientState initialView;
     private final Supplier<JComponent> panel;
     private final Timer startupTimer;
-    private java.util.concurrent.CompletableFuture<?> plantsAhead;
+    private CompletableFuture<?> plantsAhead;
+    private final Runnable standalone;
+    private final CompletableFuture<BoardSource> opening;
+    private volatile GpuBoardHud gameHud;
+    private Consumer<KeyCommandBind> gameCamera;
+    private LobbyNativeDialogs gameCards;
     private volatile BoardSource source;
+    private boolean chooseBoardOnStart;
     private volatile String previewTitle;
     /** EDT-owned source of the current preview; null for a generated or assembled lobby map. */
     private File previewFile;
@@ -226,10 +236,10 @@ public final class GpuBoardWindow {
     private final Map<Dialog, Boolean> dialogOnTop = new IdentityHashMap<>();
     /** Natively owned raised dialogs (Windows, macOS, Linux on X11) instead of floating them on top. Else {@code null}. */
     private volatile GpuNativeDialogOwner nativeOwner;
-    /** EDT: natively owned modal dialogs, oldest first; while any is open the board window ignores its input. */
+    /** EDT: modal dialogs blocking the board, oldest first; while any is open the board window ignores its input. */
     private final Set<Dialog> modalDialogs = new LinkedHashSet<>();
     /** Whether a modal dialog is open; the GPU thread reads it to send clicks on the window to that dialog. */
-    private volatile boolean modalOpen;
+    private volatile boolean modalOpen, fileDialogOpen;
     /**
      * The Swing window hides while the GPU view runs, so a Swing dialog owned by it would open behind the native
      * window. A client dialog that opens while the GPU window cannot ask the client's prompts itself (it starts or
@@ -315,9 +325,12 @@ public final class GpuBoardWindow {
         this.gui = gui;
         this.editor = editor;
         this.mapGame = mapGame;
+        preview = previewOwner != null && editor == null;
+        var renderer = gameRenderer;
+        standalone = renderer == null ? null : () -> renderer.accept(this);
+        opening = standalone == null ? null : new CompletableFuture<>();
         initialView = view;
         this.panel = panel;
-        preview = previewOwner != null && editor == null;
         if (preview) { previewTitle = previewTitle(mapGame.getBoard()); }
         swingWindow = preview || editor != null ? previewOwner
                     : gui == null ? null : gui.getFrame();
@@ -355,6 +368,15 @@ public final class GpuBoardWindow {
         return board;
     }
 
+    static Game previewGame(Board board, PlanetaryConditions conditions) {
+        Game game = new Game();
+        game.setBoard(board);
+        game.setPhase(GamePhase.LOUNGE);
+        // Entering the lounge resets the temporary game's conditions, so apply the lobby copy afterwards.
+        game.setPlanetaryConditions(conditions);
+        return game;
+    }
+
     /** The preview owns a temporary game; the shared renderer supplies all terrain and camera controls. */
     public static synchronized void openPreview(Window owner, Board board) {
         openPreview(owner, board, new PlanetaryConditions());
@@ -378,8 +400,13 @@ public final class GpuBoardWindow {
             } else if (active.preview || active.closing) {
                 active.close(false);
                 active.afterClose = () -> {
-                    if (owner.isShowing()) {
+                    // The native lobby keeps its client's Swing frame hidden while this preview holds the window.
+                    ClientGUI lobby = ClientGUI.forFrame(owner);
+                    if (lobby == null ? owner.isShowing()
+                          : !lobby.isDead() && lobby.getClient().getGame().getPhase().isLounge()) {
                         openPreview(owner, board, file, snapshot);
+                    } else if (lobby == null) {
+                        GpuLobbyWindow.reopenFor(owner);
                     }
                 };
             } else {
@@ -388,11 +415,7 @@ public final class GpuBoardWindow {
             return;
         }
         try {
-            Game game = new Game();
-            game.setBoard(board);
-            game.setPhase(GamePhase.LOUNGE);
-            // Entering the lounge resets the temporary game's conditions, so apply the lobby copy afterwards.
-            game.setPlanetaryConditions(snapshot);
+            Game game = previewGame(board, snapshot);
             GpuBoardWindow window = new GpuBoardWindow(null, null, () -> null, owner, null, game);
             window.previewFile = file;
             start(window);
@@ -456,17 +479,18 @@ public final class GpuBoardWindow {
         try {
             BoardEditorSession editor = new BoardEditorSession();
             if (file != null) { editor.open(file.toPath()); }
-            else if (chooseFile && !editor.chooseOpen(owner)) { return; }
-            startEditor(owner, editor);
+            startEditor(owner, editor, file == null && chooseFile);
         } catch (IOException | RuntimeException failure) {
             reportPreviewFailure(owner, failure);
         }
     }
 
-    private static void startEditor(Window owner, BoardEditorSession editor) {
+    private static void startEditor(Window owner, BoardEditorSession editor, boolean chooseFile) {
         // Copy and Paste carry hexes as text between MegaMek windows and text editors, as the old editor did.
         editor.textClipboard(Toolkit.getDefaultToolkit().getSystemClipboard());
-        start(new GpuBoardWindow(null, null, () -> null, owner, editor, editor.game()));
+        var window = new GpuBoardWindow(null, null, () -> null, owner, editor, editor.game());
+        window.chooseBoardOnStart = chooseFile;
+        start(window);
     }
 
     /** EDT: reopen the source sheet or copy an assembled map before releasing its renderer. */
@@ -500,12 +524,18 @@ public final class GpuBoardWindow {
             browser.setResult(DialogResult.CANCELLED);
             browser.dispose();
         }
-        if (launcher == null || !launcher.isDisplayable()) { return; }
+        if (!liveOwner(launcher)) { return; }
         try {
-            startEditor(launcher, session);
+            startEditor(launcher, session, false);
         } catch (RuntimeException | LinkageError failure) {
             reportPreviewFailure(launcher, failure);
         }
+    }
+
+    /** A client using only native scenes may never have created a Swing frame peer. */
+    private static boolean liveOwner(@Nullable Window owner) {
+        ClientGUI client = ClientGUI.forFrame(owner);
+        return client != null ? !client.isDead() : owner != null && owner.isDisplayable();
     }
 
     private static String previewTitle(Board board) {
@@ -521,8 +551,11 @@ public final class GpuBoardWindow {
         previewTitle = previewTitle(board);
         previewFile = file;
         mapGame.setBoard(board); // The source's existing game listener captures and publishes the replacement.
+        // A standalone renderer reads title() on its own window thread, even during loading.
         post(battle -> {
-            if (!closing) { ((Lwjgl3Graphics) Gdx.graphics).getWindow().setTitle(previewTitle); }
+            if (!closing && Gdx.graphics instanceof Lwjgl3Graphics graphics) {
+                graphics.getWindow().setTitle(title());
+            }
         });
         if (raise) {
             focus(false);
@@ -544,7 +577,7 @@ public final class GpuBoardWindow {
             if (active.preview) {
                 active.close(false);
                 active.afterClose = () -> {
-                    if (gui == null || gui.getFrame().isDisplayable()) {
+                    if (gui == null || liveOwner(gui.getFrame())) {
                         open(gui, view, panel);
                     }
                 };
@@ -552,7 +585,7 @@ public final class GpuBoardWindow {
                 // The game started while the map editor, opened from its lobby, holds the window: the board takes the
                 // window once the editor closes, after its usual question about unsaved changes
                 active.waitingBoard = () -> {
-                    if (gui.getFrame().isDisplayable() && !gui.getClient().getGame().getPhase().isLounge()) {
+                    if (liveOwner(gui.getFrame()) && !gui.getClient().getGame().getPhase().isLounge()) {
                         open(gui, view, panel);
                     }
                 };
@@ -593,6 +626,9 @@ public final class GpuBoardWindow {
     /** The board, the editor or a map preview as a scene of the one native window. */
     private final class HostScene implements GpuHost.Scene {
         @Override
+        public Runnable standalone() { return standalone; }
+
+        @Override
         public ApplicationListener listener() {
             return new GpuBattleView(null) {
                 private boolean presentationRequested;
@@ -602,7 +638,7 @@ public final class GpuBoardWindow {
                 public void create() {
                     battleView = this;
                     super.create();
-                    setInputBlocked(modalOpen);
+                    setInputBlocked(inputBlocked());
                     prepareEntrance();
                     if (closing) {
                         GpuHost.end(scene);
@@ -621,14 +657,7 @@ public final class GpuBoardWindow {
                     boolean tell = droppedArtDue;
                     long drawn = frames();
                     super.render();
-                    if (tell && frames() > drawn) {
-                        droppedArtDue = false;
-                        SwingUtilities.invokeLater(GpuBoardWindow.this::tellDroppedArt);
-                    }
-                    if (BOT_README_DUE.get() && (gui != null) && (editor == null) && !preview
-                          && frames() > drawn) {
-                        SwingUtilities.invokeLater(GpuBoardWindow.this::askBotReadme);
-                    }
+                    if (frames() > drawn) { boardDrawn(tell); }
                     if (!presentationRequested) {
                         presentationRequested = true;
                         SwingUtilities.invokeLater(GpuBoardWindow.this::present);
@@ -714,6 +743,62 @@ public final class GpuBoardWindow {
         }
     }
 
+    /** Read before taking a frame so a board change during drawing waits for the next frame. */
+    boolean droppedArtDue() { return droppedArtDue; }
+
+    void boardDrawn(boolean checkArtwork) {
+        if (checkArtwork) {
+            droppedArtDue = false;
+            SwingUtilities.invokeLater(this::tellDroppedArt);
+        }
+        if (BOT_README_DUE.get() && gui != null && editor == null && !preview) {
+            SwingUtilities.invokeLater(this::askBotReadme);
+        }
+    }
+
+    /** Keep client and board state on the EDT while the renderer opens its own native window. */
+    CompletableFuture<BoardSource> startStandalone(long handle) {
+        scene.started(handle);
+        SwingUtilities.invokeLater(this::present);
+        return opening;
+    }
+
+    boolean preview() { return preview; }
+    boolean map() { return mapGame != null; }
+    String loadingMessage() { return loadingMessage; }
+    String title() { return scene.title(); }
+    boolean gameRequested() { return !closing && GpuHost.isShowing(scene); }
+    void closeRequested() { if (!fileDialogOpen) { scene.closeRequested(); } }
+    boolean inputBlocked() { return modalOpen || fileDialogOpen; }
+
+    void gameHud(GpuBoardHud hud, Consumer<KeyCommandBind> camera) {
+        gameCamera = camera;
+        gameHud = hud;
+    }
+
+    /** Release native ownership before window destruction, including on a retry with the regular listener. */
+    void endStandalone() {
+        gameHud = null;
+        gameCamera = null;
+        gameCards = null;
+        presented = false;
+        GpuNativeDialogOwner owner = nativeOwner;
+        nativeOwner = null;
+        if (owner != null) { owner.releaseAll(); }
+    }
+
+    private boolean cardsReady() { return battleView != null || gameHud != null; }
+
+    LobbyNativeDialogs cards() {
+        if (battleView != null) { return battleView.cards(); }
+        if (gameHud == null) { return null; }
+        if (gameCards == null) {
+            gameCards = new LobbyNativeDialogs(gameHud.uiKit(), gameHud.stage(),
+                  !megamek.client.ui.clientGUI.GUIPreferences.getInstance().getReduceMotion());
+        }
+        return gameCards;
+    }
+
     /** Any thread: runs {@code work} on the GPU thread with the scene's battle view while it exists, else nothing. */
     private void post(java.util.function.Consumer<GpuBattleView> work) {
         GpuHost.post(() -> {
@@ -729,11 +814,11 @@ public final class GpuBoardWindow {
      * Returns false, showing nothing, while the window is not presented or closes, so the caller shows it in Swing.
      */
     private boolean notice(String title, String text, boolean error) {
-        if (!presented || closing || battleView == null) {
+        if (!presented || closing || !cardsReady()) {
             return false;
         }
-        post(battle -> {
-            LobbyNativeDialogs cards = battle.cards();
+        GpuHost.post(() -> {
+            LobbyNativeDialogs cards = cards();
             if (cards == null) {
                 return;
             }
@@ -752,12 +837,12 @@ public final class GpuBoardWindow {
      * Returns false, showing nothing, while the window is not presented or closes, so the caller shows them in Swing.
      */
     private boolean clientSettings(@Nullable String route) {
-        if (!presented || closing || battleView == null) {
+        if (!presented || closing || !cardsReady()) {
             return false;
         }
         ClientSettingsForm form = ClientSettingsForm.current();
-        post(battle -> {
-            LobbyNativeDialogs cards = battle.cards();
+        GpuHost.post(() -> {
+            LobbyNativeDialogs cards = cards();
             if (cards != null) {
                 cards.clientSettings(form, form.pageOf(route), ClientSettingsView.Host.swing(GpuHost::post));
             }
@@ -832,15 +917,20 @@ public final class GpuBoardWindow {
                   : new GpuMapSource(mapGame, swingWindow, editor, this::requestExit,
                         preview ? this::requestEditor : null);
             if (source instanceof GpuMapSource map) {
-                map.fileDialogs(() -> nativeOwner, busy -> post(battle -> battle.setInputBlocked(busy || modalOpen)));
+                map.fileDialogs(() -> nativeOwner, this::fileDialogBusy);
                 map.notices(this::notice);
                 map.settings(this::clientSettings);
+                if (chooseBoardOnStart) { map.openInitialBoard(() -> close(true)); }
             }
             startupTimer.stop();
             // The board shown is the likeliest next one: the shader warm-up prepares it first from now on.
             Game shown = mapGame == null ? view.getGame() : mapGame;
-            GpuShaderWarmup.prepare(mapGame == null ? view.getBoard() : mapGame.getBoard(), editor != null,
-                  shown.getPlanetaryConditions());
+            if (opening == null) {
+                GpuShaderWarmup.prepare(mapGame == null ? view.getBoard() : mapGame.getBoard(), editor != null,
+                      shown.getPlanetaryConditions());
+            } else {
+                opening.complete(source);
+            }
             shownGame = shown;
             shown.addGameListener(droppedArtListener);
             droppedArtDue = true;
@@ -930,9 +1020,11 @@ public final class GpuBoardWindow {
         exitRequested = true;
         SwingUtilities.invokeLater(() -> {
             try {
+                // A return to the lobby can overtake a close queued by the window thread.
+                if (closing || active != this) { return; }
                 if (editor != null) {
-                    if (source != null) { source.endEditorStroke(); }
-                    if (editor.confirmDiscard(swingWindow)) { close(true); }
+                    if (source instanceof GpuMapSource map) { map.closeEditor(() -> close(true)); }
+                    else { close(true); }
                 } else if (gui == null) {
                     close(false);
                 } else {
@@ -992,14 +1084,15 @@ public final class GpuBoardWindow {
      * on top ({@link #restoreDialogPresentation}).
      */
     private void raise(Dialog dialog) {
+        // Floating modals also block the board. A map preview keeps its browser's modal session interactive.
+        if (!preview && dialog.isModal() && modalDialogs.add(dialog) && modalDialogs.size() == 1) {
+            setBoardEnabled(false);
+        }
         GpuNativeDialogOwner owner = nativeOwner;
         if (owner != null && ownNatively(owner, dialog)) {
             Boolean wasOnTop = dialogOnTop.remove(dialog);
             if (wasOnTop != null) {
                 dialog.setAlwaysOnTop(wasOnTop);
-            }
-            if (dialog.isModal() && modalDialogs.add(dialog) && modalDialogs.size() == 1) {
-                setBoardEnabled(false);
             }
             dialog.toFront();
             return;
@@ -1041,7 +1134,12 @@ public final class GpuBoardWindow {
      */
     private void setBoardEnabled(boolean enabled) {
         modalOpen = !enabled;
-        post(battle -> battle.setInputBlocked(!enabled));
+        post(battle -> battle.setInputBlocked(inputBlocked()));
+    }
+
+    private void fileDialogBusy(boolean busy) {
+        fileDialogOpen = busy;
+        post(battle -> battle.setInputBlocked(inputBlocked()));
     }
 
     /** True when the window is the Swing window itself or a dialog chain owned by it. */
@@ -1260,8 +1358,8 @@ public final class GpuBoardWindow {
      */
     static @Nullable Integer showError(String title, String text, List<String> buttons) {
         GpuBoardWindow window = active;
-        ClientGUI client = window == null || !(window.gui instanceof ClientGUI shown) ? null : shown;
-        if (client == null || client.isDead()) {
+        AbstractClientGUI client = window == null ? null : window.gui;
+        if (client == null || (client instanceof ClientGUI game && game.isDead())) {
             return null;
         }
         DialogAnswer answer = ask(client, new DialogRequest(0, DialogKind.MESSAGE, title, text, false, buttons, 0,
@@ -1310,7 +1408,7 @@ public final class GpuBoardWindow {
         AtomicBoolean answered = new AtomicBoolean();
         SecondaryLoop loop = Toolkit.getDefaultToolkit().getSystemEventQueue().createSecondaryLoop();
         SystemFileDialog.show(request, () -> window.nativeOwner,
-              gui::getFrame, busy -> window.post(battle -> battle.setInputBlocked(busy || window.modalOpen)),
+              gui::getFrame, window::fileDialogBusy,
               choice -> {
                   chosen.set(choice);
                   answered.set(true);
@@ -1392,14 +1490,13 @@ public final class GpuBoardWindow {
     public static boolean editDamage(ClientGUI gui, Entity entity, GameMasterUnitTools.Host host, Runnable closed) {
         GpuBoardWindow window = active;
         if (!SwingUtilities.isEventDispatchThread() || window == null || window.gui != gui || !window.asksPrompts()
-              || !(entity.getGame() instanceof megamek.common.game.Game game)) {
+              || !window.cardsReady() || !(entity.getGame() instanceof megamek.common.game.Game game)) {
             return false;
         }
         UnitDamageForm form = UnitDamageForm.of(entity, UnitDamageForm.Options.inPlay(game));
         window.focus(false);
         GpuHost.post(() -> {
-            GpuBattleView battle = window.battleView;
-            LobbyNativeDialogs cards = battle == null ? null : battle.cards();
+            LobbyNativeDialogs cards = window.cards();
             if (cards == null) {
                 SwingUtilities.invokeLater(closed);
                 return;
@@ -1519,7 +1616,7 @@ public final class GpuBoardWindow {
 
     /** EDT: asks Princess's guide question when it waits and this battle window asks its prompts. */
     private void askBotReadme() {
-        if (gui == null || editor != null || preview || !asksPrompts() || (battleView == null)
+        if (gui == null || editor != null || preview || !asksPrompts() || !cardsReady()
               || !BOT_README_DUE.compareAndSet(true, false)) {
             return;
         }
@@ -1660,15 +1757,13 @@ public final class GpuBoardWindow {
     private static @Nullable GpuBattleTools battleTools(ClientGUI gui) {
         GpuBoardWindow window = active;
         if (!SwingUtilities.isEventDispatchThread() || window == null || window.gui != gui
-              || !window.asksPrompts()) {
+              || !window.asksPrompts() || !window.cardsReady()) {
             return null;
         }
         window.focus(false);
         if (window.battleTools == null) {
-            window.battleTools = new GpuBattleTools(gui, GpuHost::post, () -> window.closing || active != window, () -> {
-                GpuBattleView battle = window.battleView;
-                return battle == null ? null : battle.cards();
-            });
+            window.battleTools = new GpuBattleTools(gui, GpuHost::post, () -> window.closing || active != window,
+                  window::cards);
         }
         return window.battleTools;
     }
@@ -1696,7 +1791,7 @@ public final class GpuBoardWindow {
     }
 
     /** Any thread, no monitor: the board source of this client's native window, or null without one. */
-    private static @Nullable GpuBoardSource sourceFor(AbstractClientGUI gui) {
+    static @Nullable GpuBoardSource sourceFor(AbstractClientGUI gui) {
         GpuBoardWindow window = active;
         return window == null || window.gui != gui || !(window.source instanceof GpuBoardSource game) ? null : game;
     }
@@ -1788,6 +1883,7 @@ public final class GpuBoardWindow {
         restoreOwner = returnToOwner;
         closing = true;
         startupTimer.stop();
+        if (opening != null) { opening.complete(null); }
         if (source != null) {
             source.close();
         }
@@ -1889,9 +1985,13 @@ public final class GpuBoardWindow {
         return false;
     }
 
-    public static synchronized void cameraCommand(ClientGUI gui, megamek.client.ui.util.KeyCommandBind command) {
-        if (active != null && active.gui == gui) {
-            active.post(battle -> battle.cameraCommand(command));
+    public static synchronized void cameraCommand(ClientGUI gui, KeyCommandBind command) {
+        GpuBoardWindow window = active;
+        if (window != null && window.gui == gui) {
+            GpuHost.post(() -> {
+                if (window.battleView != null) { window.battleView.cameraCommand(command); }
+                else if (window.gameCamera != null) { window.gameCamera.accept(command); }
+            });
         }
     }
 

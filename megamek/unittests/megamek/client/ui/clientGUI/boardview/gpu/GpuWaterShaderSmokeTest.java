@@ -186,7 +186,8 @@ class GpuWaterShaderSmokeTest {
         Coords edge = new Coords(4, 9);
         terrain.setWaterEffects(false);
         float oceanBlue = 0;
-        for (BoardScene scene : List.of(sea, offshore, coast, scene(true, 0))) {
+        BoardScene river = scene(true, 0);
+        for (BoardScene scene : List.of(sea, offshore, coast, river)) {
             terrain.boardChanged();
             camera.camera.zoom = BoardGeometry.width() / 128;
             camera.center(BoardGeometry.center(edge, 0).add(0, -BoardGeometry.height() * .5f,
@@ -206,8 +207,10 @@ class GpuWaterShaderSmokeTest {
             }
             if (scene == coast) {
                 assertTrue(green > blue, "The island makes the cut coastal green");
+            } else if (scene == river) {
+                assertTrue(green > blue, "Inland running water stays green with motion off");
             } else {
-                assertTrue(blue > green, "Open sea and river cuts stay blue with motion off");
+                assertTrue(blue > green, "Open sea cuts stay blue with motion off");
             }
         }
         terrain.setWaterEffects(true);

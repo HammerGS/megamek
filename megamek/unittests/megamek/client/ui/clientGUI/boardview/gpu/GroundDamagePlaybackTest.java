@@ -21,6 +21,7 @@ import megamek.common.equipment.Mounted;
 import megamek.common.units.Entity;
 import megamek.common.units.Tank;
 import megamek.common.units.UnitLocation;
+import megamek.common.weapons.handlers.AreaEffectHelper.FuelAirStrength;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -393,6 +394,35 @@ class GroundDamagePlaybackTest {
             return distance < 0 ? null : new BoardGeometry.Hit(new Coords(0, 4), distance * distance);
         };
         return shot;
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "ISLongTom, M_CLUSTER, 0, FULL, 35", "ISArrowIV, M_FAE, 1, FULL, 19", "ISArrowIV, M_FAE, 1, NONE, 0" })
+    void skippedAreaRoundsMarkTheirFootprintOnceWithoutPlayingTheBlast(String weapon, String ammo, int missiles,
+          FuelAirStrength strength, int expected) {
+        EquipmentType.initializeTypes();
+        var profile = new ResolvedAttack.Shot("", Set.of(ammo), true, false, 1, missiles, true, null, null, null,
+              missiles == 0, 20, false, false, false, null, 20);
+        var observed = shot(weapon, true, profile);
+        var event = observed.event;
+        var playback = new UnitPlayback();
+        playback.accept(List.of(event), UnitPlaybackFixture.scene(event.attacker(), event.target()), ignored -> false);
+        playback.advance(0, UnitMotion.Speed.INSTANT);
+        var completed = playback.takeCompletedAttacks();
+        assertEquals(1, completed.size());
+        completed.getFirst().landscape = observed.landscape;
+        var effects = new GpuAttackEffects();
+        effects.setFuelAirStrength(strength);
+        effects.update(List.of(), completed, null, Map.of());
+        var marks = new ArrayList<GpuGroundDamage.Impact>();
+        effects.groundImpacts(completed, marks::add);
+        assertEquals(expected, marks.size());
+        assertEquals(expected, marks.stream().map(GpuGroundDamage.Impact::key).distinct().count());
+        assertTrue(marks.stream().allMatch(mark -> mark.attack().event == event));
+        effects.groundImpacts(completed, marks::add);
+        effects.artilleryGroundMarks(marks::add);
+        assertEquals(expected, marks.size());
+        assertEquals(0, effects.artilleryBlastCount());
     }
 
     @Test

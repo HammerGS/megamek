@@ -36,13 +36,11 @@ package megamek.client.bot.princess;
 import static megamek.client.ui.SharedUtility.predictLeapDamage;
 import static megamek.client.ui.SharedUtility.predictLeapFallDamage;
 
-import java.math.BigDecimal;
-import java.math.MathContext;
-import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.ListIterator;
 import java.util.Map;
@@ -58,8 +56,10 @@ import megamek.client.ui.Messages;
 import megamek.client.ui.SharedUtility;
 import megamek.common.MPCalculationSetting;
 import megamek.common.board.Board;
+import megamek.common.board.BoardLocation;
 import megamek.common.board.Coords;
 import megamek.common.compute.Compute;
+import megamek.common.enums.GamePhase;
 import megamek.common.enums.MoveStepType;
 import megamek.common.equipment.enums.BombType;
 import megamek.common.game.Game;
@@ -76,6 +76,10 @@ import org.apache.logging.log4j.Level;
 public abstract class PathRanker implements IPathRanker {
     private final static MMLogger logger = MMLogger.create(PathRanker.class);
     private static final BotLogger botLogger = new BotLogger();
+
+    private static final int MIN_PARALLEL_PATHS = 64;
+    // Bound the number of route-by-enemy results kept alive, even for very fast units.
+    private static final int PATH_BATCH_SIZE = 256;
 
     // Fraction of a failed water-entry piloting roll treated as an acceptable (non-damaging) outcome: falling
     // when wading only drops the unit prone in the water (minor damage, stand next turn) rather than a real
@@ -159,6 +163,30 @@ public abstract class PathRanker implements IPathRanker {
 
     private final Princess owner;
 
+    private record DamageAtRange(Entity shooter, int range, boolean extremeRange, boolean losRange) {}
+
+    protected record PilotingChecks(MovePath path, List<TargetRoll> rolls) {}
+
+    protected static final class RankingPass {
+        final Map<Entity, Integer> movementAllowances = new HashMap<>();
+        final Map<Entity, Boolean> moved = new IdentityHashMap<>();
+        final Map<BoardLocation, Coords> enemyMedians = new HashMap<>();
+        Map<Entity, Map<MovePath, EntityEvaluationResponse>> movedEstimates = Map.of();
+        final Map<DamageAtRange, Double> damageEstimates = new HashMap<>();
+        // Unlike the endpoint key used for probability, damage needs the rolls along this exact route.
+        final Map<MovePath, PilotingChecks> pilotingChecks = new IdentityHashMap<>();
+    }
+
+    protected @Nullable RankingPass rankingPass;
+
+    protected boolean canParallelize(List<MovePath> paths) {
+        if (rankingPass == null || PrincessWorkers.parallelism() < 2 || paths.size() < MIN_PARALLEL_PATHS) {
+            return false;
+        }
+        Entity mover = paths.getFirst().getEntity();
+        return PrincessWorkers.supports(mover) && paths.stream().allMatch(path -> path.getEntity() == mover);
+    }
+
     public PathRanker(Princess princess) {
         owner = princess;
     }
@@ -166,6 +194,10 @@ public abstract class PathRanker implements IPathRanker {
     protected abstract RankedPath rankPath(MovePath path, Game game, int maxRange,
           double fallTolerance, List<Entity> enemies,
           Coords friendsCoords);
+
+    /** Rankers can precompute independent estimates for the next group of routes. */
+    protected void prepareEnemyEvaluations(List<MovePath> paths, Game game, List<Entity> enemies) {
+    }
 
     @Override
     public TreeSet<RankedPath> rankPaths(List<MovePath> movePaths, Game game, int maxRange,
@@ -176,6 +208,21 @@ public abstract class PathRanker implements IPathRanker {
             return new TreeSet<>();
         }
 
+        // Validation, closest-enemy selection and facing all use the same enemy movement allowances.
+        // A later pass can see different positions, movement eligibility, damage or ammunition.
+        FireControl fireControl = owner.getFireControl(movePaths.getFirst().getEntity());
+        rankingPass = new RankingPass();
+        fireControl.beginPathRanking();
+        try {
+            return rankCandidates(movePaths, game, maxRange, fallTolerance, enemies, friends);
+        } finally {
+            fireControl.endPathRanking();
+            rankingPass = null;
+        }
+    }
+
+    private TreeSet<RankedPath> rankCandidates(List<MovePath> movePaths, Game game, int maxRange,
+          double fallTolerance, List<Entity> enemies, List<Entity> friends) {
         // the cached path probability data is really only relevant for one iteration
         // through this method
         getPathRankerState().getPathSuccessProbabilities().clear();
@@ -194,14 +241,24 @@ public abstract class PathRanker implements IPathRanker {
 
         TreeSet<RankedPath> returnPaths = new TreeSet<>(Collections.reverseOrder());
 
+        Entity mover = movePaths.getFirst().getEntity();
+        boolean parallel = canParallelize(validPaths) && game.getPhase() == GamePhase.MOVEMENT;
         try {
-            final BigDecimal numberPaths = new BigDecimal(validPaths.size());
-            BigDecimal count = BigDecimal.ZERO;
-            BigDecimal interval = new BigDecimal(5);
+            int count = 0;
+            int nextProgress = 5;
             boolean pathsHaveExpectedDamage = false;
             for (MovePath path : validPaths) {
+                if (parallel && (count % PATH_BATCH_SIZE == 0)) {
+                    int end = Math.min(count + PATH_BATCH_SIZE, validPaths.size());
+                    try {
+                        prepareEnemyEvaluations(validPaths.subList(count, end), game, enemies);
+                    } catch (RuntimeException exception) {
+                        logger.warn("Could not prepare path estimates, continuing in order", exception);
+                        parallel = false;
+                    }
+                }
                 try {
-                    count = count.add(BigDecimal.ONE);
+                    count++;
 
                     RankedPath rankedPath = rankPath(path, game, maxRange, fallTolerance, enemies, allyCenter);
 
@@ -211,17 +268,15 @@ public abstract class PathRanker implements IPathRanker {
                     // of damage potential
                     pathsHaveExpectedDamage |= (rankedPath.getExpectedDamage() > 0);
 
-                    BigDecimal percent = count.divide(numberPaths, 2, RoundingMode.DOWN).multiply(new BigDecimal(100))
-                          .round(new MathContext(0, RoundingMode.DOWN));
-                    if (percent.compareTo(interval) >= 0) {
-                        logger.debug("{}: {}% of paths ranked", getOwner().getName(), percent.intValue());
-                        interval = percent.add(new BigDecimal(5));
+                    int percent = (int) (100L * count / validPaths.size());
+                    if (percent >= nextProgress) {
+                        logger.debug("{}: {}% of paths ranked", getOwner().getName(), percent);
+                        nextProgress = percent + 5;
                     }
                 } catch (Exception e) {
                     logger.error(e, "{} while processing {}", e.getMessage(), path);
                 }
             }
-            Entity mover = movePaths.getFirst().getEntity();
             UnitBehavior behaviorTracker = getOwner().getUnitBehaviorTracker();
             boolean noDamageButCanDoDamage = !pathsHaveExpectedDamage
                   && (FireControl.getMaxDamageAtRange(mover, 1, false, false) > 0);
@@ -323,7 +378,7 @@ public abstract class PathRanker implements IPathRanker {
         int startingTargetDistance = (closestTarget == null) ? Integer.MAX_VALUE
               : closestTarget.getPosition().distance(mover.getPosition());
         boolean hasNoEnemyAvailable = (closestTarget == null);
-        List<MovePath> returnPaths = new ArrayList<>(startingPathList.size());
+        List<MovePath> candidates = new ArrayList<>(startingPathList.size());
         // Artillery can fire indirectly from well beyond its direct-fire reach, so a gun out there is still in range
         int engagementRange = ArtilleryReach.engagementRange(game, mover, maxRange);
         boolean inRange = engagementRange >= startingTargetDistance;
@@ -374,7 +429,22 @@ public abstract class PathRanker implements IPathRanker {
                 logger.trace("INVALID: Building in path will collapse.");
                 continue;
             }
+            candidates.add(path);
+        }
 
+        // Roll collection clips a private copy of each route. Probability caching, on the other hand,
+        // deliberately uses the first path to reach each endpoint, so keep those decisions in input order.
+        if (game.getPhase() == GamePhase.MOVEMENT && canParallelize(candidates)) {
+            PilotingChecks[] checks = new PilotingChecks[candidates.size()];
+            if (PrincessWorkers.calculate(checks.length, i -> checks[i] = checkPiloting(candidates.get(i)))) {
+                for (int i = 0; i < checks.length; i++) {
+                    rankingPass.pilotingChecks.put(candidates.get(i), checks[i]);
+                }
+            }
+        }
+
+        List<MovePath> returnPaths = new ArrayList<>(candidates.size());
+        for (MovePath path : candidates) {
             // Skip any path where I am too likely to fail my piloting roll.
             double chance = getMovePathSuccessProbability(path);
             if (chance < fallTolerance) {
@@ -415,12 +485,22 @@ public abstract class PathRanker implements IPathRanker {
         return ps.isEmpty() ? null : ps.first();
     }
 
-    /**
-     * Performs initialization to help speed later calls of rankPath for this unit on this turn. Rankers that extend
-     * this class should override this function
-     */
-    @Override
-    public void initUnitTurn(Entity unit, Game game) {
+    static int calculateMovementAllowance(Entity enemy) {
+        return enemy.isSelectableThisTurn() && !enemy.isImmobile() ? enemy.getWalkMP() : 0;
+    }
+
+    protected int enemyMovementAllowance(Entity enemy) {
+        return rankingPass == null ? calculateMovementAllowance(enemy)
+              : rankingPass.movementAllowances.computeIfAbsent(enemy, PathRanker::calculateMovementAllowance);
+    }
+
+    double getMaxDamageAtRange(Entity shooter, int range, boolean useExtremeRange, boolean useLOSRange) {
+        if (rankingPass == null) {
+            return FireControl.getMaxDamageAtRange(shooter, range, useExtremeRange, useLOSRange);
+        }
+        var key = new DamageAtRange(shooter, range, useExtremeRange, useLOSRange);
+        return rankingPass.damageEstimates.computeIfAbsent(key,
+              k -> FireControl.getMaxDamageAtRange(k.shooter(), k.range(), k.extremeRange(), k.losRange()));
     }
 
     @Override
@@ -457,19 +537,13 @@ public abstract class PathRanker implements IPathRanker {
                 continue;
             }
 
-            // If a unit has not moved, assume it will move away from me.
-            int unmovedDistanceModifier = 0;
-            if (enemy.isSelectableThisTurn() && !enemy.isImmobile()) {
-                unmovedDistanceModifier = enemy.getWalkMP();
-            }
-
             // "Closest" is measured by the adjusted distance (an unmoved enemy is treated as farther, since it can
             // still move away), so store the same adjusted value we compare against - not the raw distance. The
             // minDistance filter is a "not within N raw hexes" gate (e.g. the not-zero-distance facing target), so
             // it is tested against the raw hex distance, otherwise a same-hex enemy could pass it via its movement
             // allowance.
             int distance = position.distance(enemy.getPosition());
-            int adjustedDistance = distance + unmovedDistanceModifier;
+            int adjustedDistance = distance + enemyMovementAllowance(enemy);
             if (distance < minDistance) {
                 continue;
             }
@@ -536,16 +610,19 @@ public abstract class PathRanker implements IPathRanker {
     protected double getMovePathSuccessProbability(MovePath movePath) {
         // introduced a caching mechanism, as the success probability was being
         // calculated at least twice
-        if (getPathRankerState().getPathSuccessProbabilities().containsKey(movePath.getKey())) {
-            return getPathRankerState().getPathSuccessProbabilities().get(movePath.getKey());
+        var probabilities = getPathRankerState().getPathSuccessProbabilities();
+        var key = movePath.getKey();
+        Double cached = probabilities.get(key);
+        if (cached != null) {
+            return cached;
         }
 
-        MovePath pathCopy = movePath.clone();
-        List<TargetRoll> pilotingRolls = getPSRList(pathCopy);
+        PilotingChecks checks = getPilotingChecks(movePath);
+        MovePath pathCopy = checks.path();
         double successProbability = 1.0;
         logger.trace("Calculating Move Path Success for {}", pathCopy);
 
-        for (TargetRoll roll : pilotingRolls) {
+        for (TargetRoll roll : checks.rolls()) {
             String rollDescription = roll.getDesc().toLowerCase();
             // Skip the getting up check. That's handled when checking for being immobile.
             if (rollDescription.contains("getting up")) {
@@ -588,7 +665,7 @@ public abstract class PathRanker implements IPathRanker {
             successProbability *= odds;
         }
         logger.trace("Success probability = {}", successProbability);
-        getPathRankerState().getPathSuccessProbabilities().put(movePath.getKey(), successProbability);
+        probabilities.put(key, successProbability);
 
         return successProbability;
     }
@@ -632,6 +709,17 @@ public abstract class PathRanker implements IPathRanker {
         return 1;
     }
 
+    // SharedUtility.getPSRList clips its input. Score that same copy without ever changing the candidate.
+    protected PilotingChecks getPilotingChecks(MovePath path) {
+        return rankingPass == null ? checkPiloting(path)
+              : rankingPass.pilotingChecks.computeIfAbsent(path, this::checkPiloting);
+    }
+
+    private PilotingChecks checkPiloting(MovePath path) {
+        MovePath copy = path.clone();
+        return new PilotingChecks(copy, getPSRList(copy));
+    }
+
     /**
      * Estimates the most expected damage that a path could cause, given the pilot skill of the path ranker and various
      * conditions.
@@ -639,10 +727,10 @@ public abstract class PathRanker implements IPathRanker {
      * XXX Sleet01: add fall pilot damage and skid damage calcs (low-/high-gravity overspeed leg damage is
      * handled below via {@link #predictGravityOverspeedDamage}).
      */
-    protected double calculateMovePathPSRDamage(Entity movingEntity, MovePath path) {
+    protected double calculateMovePathPSRDamage(MovePath path, List<TargetRoll> pilotingRolls) {
+        Entity movingEntity = path.getEntity();
         double damage = 0.0;
 
-        List<TargetRoll> pilotingRolls = getPSRList(path);
         for (TargetRoll roll : pilotingRolls) {
             // Have to use if/else as switch/case won't allow runtime loading of strings without SDK 17 LTS support
             String description = roll.getLastPlainDesc().toLowerCase();

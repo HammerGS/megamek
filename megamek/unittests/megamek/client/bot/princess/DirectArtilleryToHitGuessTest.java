@@ -191,6 +191,28 @@ class DirectArtilleryToHitGuessTest {
     }
 
     @Test
+    void rankingDistinguishesProjectedSightLinesAndRefreshesThemForTheNextMove() {
+        Game game = game();
+        Entity[] units = thumperAndRunningTarget(game, TARGET_AT_TWELVE_HEXES);
+        FireControl fireControl = new FireControl(princessFor(game));
+
+        fireControl.beginPathRanking();
+        assertTrue(fireControl.getLosEffects(game, units[0], units[1], SHOOTER_POSITION,
+              TARGET_AT_TWELVE_HEXES, false).canSee());
+        fireControl.endPathRanking();
+
+        smokeBetween(game);
+        fireControl.beginPathRanking();
+        assertFalse(fireControl.getLosEffects(game, units[0], units[1], SHOOTER_POSITION,
+              TARGET_AT_TWELVE_HEXES, false).canSee());
+        assertTrue(fireControl.getLosEffects(game, units[0], units[1], SHOOTER_POSITION,
+              new Coords(5, 8), false).canSee());
+        assertTrue(fireControl.getLosEffects(game, units[0], units[1], new Coords(5, 13),
+              TARGET_AT_TWELVE_HEXES, false).canSee());
+        fireControl.endPathRanking();
+    }
+
+    @Test
     void guessStillEstimatesTheShotThroughASmokeScreen() {
         Game game = game();
         Entity[] units = thumperAndRunningTarget(game, TARGET_AT_TWELVE_HEXES);

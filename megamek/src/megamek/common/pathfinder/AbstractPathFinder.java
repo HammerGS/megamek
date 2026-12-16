@@ -156,33 +156,7 @@ public class AbstractPathFinder<N, C, E> {
      */
     public void run(Collection<E> startingEdges) {
         try {
-            if (!candidates.isEmpty()) {
-                candidates.clear();
-                pathsCosts.clear();
-            }
-            candidates.addAll(startingEdges);
-            while (!candidates.isEmpty()) {
-                // remove the best candidate from the queue
-                E e = candidates.remove();
-                // get the destination node
-                N node = destinationMap.getDestination(e);
-                C cost = pathsCosts.get(node);
-                // check if the candidate edge gives better cost
-                C newCost = edgeRelaxer.doRelax(cost, e, comparator);
-                if (newCost != null) {
-                    // we have a better path to this node, so we can update it
-                    pathsCosts.put(node, newCost);
-                    Collection<E> filteredNeighbours = adjacencyMap.getAdjacent(e);
-                    for (Filter<E> f : filters) {
-                        filteredNeighbours = f.doFilter(filteredNeighbours);
-                    }
-                    candidates.addAll(filteredNeighbours);
-                }
-
-                if (stopCondition.shouldStop(e)) {
-                    break;
-                }
-            }
+            search(startingEdges);
         } catch (OutOfMemoryError ex) {
             logger.error(
                   "Not enough memory to analyse all options. Try setting time limit to lower value, or increase java memory limit.",
@@ -192,6 +166,44 @@ public class AbstractPathFinder<N, C, E> {
         } catch (Exception ex) {
             // Do something, don't just swallow the exception, good lord
             logger.error("", ex);
+        }
+    }
+
+    /**
+     * Runs the same search as {@link #run(Object)}, propagating failures to callers that can retry instead of
+     * consuming a partial set of paths.
+     */
+    public void runOrThrow(E start) {
+        search(Collections.singleton(start));
+    }
+
+    private void search(Collection<E> startingEdges) {
+        if (!candidates.isEmpty()) {
+            candidates.clear();
+            pathsCosts.clear();
+        }
+        candidates.addAll(startingEdges);
+        while (!candidates.isEmpty()) {
+            // remove the best candidate from the queue
+            E e = candidates.remove();
+            // get the destination node
+            N node = destinationMap.getDestination(e);
+            C cost = pathsCosts.get(node);
+            // check if the candidate edge gives better cost
+            C newCost = edgeRelaxer.doRelax(cost, e, comparator);
+            if (newCost != null) {
+                // we have a better path to this node, so we can update it
+                pathsCosts.put(node, newCost);
+                Collection<E> filteredNeighbours = adjacencyMap.getAdjacent(e);
+                for (Filter<E> f : filters) {
+                    filteredNeighbours = f.doFilter(filteredNeighbours);
+                }
+                candidates.addAll(filteredNeighbours);
+            }
+
+            if (stopCondition.shouldStop(e)) {
+                break;
+            }
         }
     }
 

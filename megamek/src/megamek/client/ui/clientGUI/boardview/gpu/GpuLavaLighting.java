@@ -196,18 +196,10 @@ final class GpuLavaLighting implements Disposable {
                     flames.z += BoardRelief.metres(4);
                     next.add(new Source(i, flames, .2f + .08f * tile.fireSmoke().fire(), FIRE, width * .9f));
                 }
-                if (!tile.liquid().volcanic()) continue;
-                var point = BoardGeometry.center(tile.coords(), tile.elevation());
-                boolean molten = tile.liquid().molten();
-                if (molten) point.z = BoardGeometry.waterZ(tile);
-                point.z += BoardRelief.metres(.7f);
-                // The same authored source as the surface, averaged once by its asset owner before shore attenuation.
-                // The existing disk/falloff remains an area-light approximation; solid spill is unchanged.
-                GpuAssets.LavaEmission emission = molten ? assets.lavaEmission() : null;
-                if (molten && emission.red() == 0 && emission.green() == 0 && emission.blue() == 0) { continue; }
-                Vector3 color = molten ? new Vector3(emission.red(), emission.green(), emission.blue())
-                      : new Vector3(1.8f, .24f, .025f);
-                next.add(new Source(i, point, molten ? 1f : .035f, color, width));
+                if (tile.liquid().volcanic()) {
+                    var source = lava(i, tile, assets);
+                    if (source != null) { next.add(source); }
+                }
             }
             sources = List.copyOf(next);
         }
@@ -222,6 +214,20 @@ final class GpuLavaLighting implements Disposable {
             }
         }
         bin(visible);
+    }
+
+    static Source lava(int index, BoardScene.Tile tile, GpuAssets assets) {
+        var point = BoardGeometry.center(tile.coords(), tile.elevation());
+        boolean molten = tile.liquid().molten();
+        if (molten) point.z = BoardGeometry.waterZ(tile);
+        point.z += BoardRelief.metres(.7f);
+        // The same authored source as the surface, averaged once by its asset owner before shore attenuation.
+        // The existing disk/falloff remains an area-light approximation; solid spill is unchanged.
+        GpuAssets.LavaEmission emission = molten ? assets.lavaEmission() : null;
+        if (molten && emission.red() == 0 && emission.green() == 0 && emission.blue() == 0) { return null; }
+        Vector3 color = molten ? new Vector3(emission.red(), emission.green(), emission.blue())
+              : new Vector3(1.8f, .24f, .025f);
+        return new Source(index, point, molten ? 1f : .035f, color, BoardGeometry.width());
     }
 
     /** Lists each emitter in every cell its reach overlaps; the same emitters keep the current list and upload. */

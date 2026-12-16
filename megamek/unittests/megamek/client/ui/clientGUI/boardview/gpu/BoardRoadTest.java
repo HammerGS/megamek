@@ -179,7 +179,7 @@ class BoardRoadTest {
         assertTrue(asphalt.stream().allMatch(mask -> BoardScenes.maskAlpha(mask, gravel.x, gravel.y) == 0));
         assertTrue(patches.stream().anyMatch(p -> p.texture().equals("roads/gravel") && p.shape().contains(gravel.x, gravel.y)
               && GpuRoads.coverage(road, p, gravel.x, gravel.y) > 0));
-        var divider = patches.stream().filter(p -> p.texture().equals("concrete-ground")).findFirst().orElseThrow();
+        var divider = patches.stream().filter(p -> p.texture().equals(GpuRoads.MARKINGS)).findFirst().orElseThrow();
         var apron = road.endZone(BoardBridgeFooting.apronLength());
         apron.intersect(divider.shape());
         assertTrue(apron.isEmpty(), "Lane paint stops before the worn end");
@@ -877,11 +877,13 @@ class BoardRoadTest {
         Random random = new Random(0xCAFE);
         for (int exits = 1; exits < 64; exits++) {
             var road = BoardRoad.clearance(BoardScenes.CENTER, exits);
+            var sampler = road.new MaskSampler();
             for (int i = 0; i < 128; i++) {
                 float x = random.nextFloat(-100, 100), y = random.nextFloat(-100, 100);
-                var together = road.pavedWear(x, y);
-                assertEquals(road.wheelDirection(x, y), together.heading());
-                assertEquals(road.wearLane(x, y), together.across());
+                assertEquals(road.distance(x, y), sampler.distance(x, y));
+                float across = sampler.pavedWear(x, y);
+                assertEquals(road.wheelDirection(x, y), sampler.heading);
+                assertEquals(road.wearLane(x, y), across);
             }
         }
     }

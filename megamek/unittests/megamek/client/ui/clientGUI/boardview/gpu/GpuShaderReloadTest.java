@@ -224,14 +224,16 @@ class GpuShaderReloadTest {
     private static Stream<Arguments> shaderFiles() {
         return Stream.of("resources", "megamek/resources").flatMap(root -> Stream.of("light-model.glsl",
               "color-space.glsl", "model.vert", "tree-instances.glsl", "water-spray.glsl", "cloud-surface.glsl",
-              "model.frag", "model-surface.glsl", "model-colour-slots.glsl",
-              "road-mask.vert", "terrain-blend.vert",
-              "ground-surface.glsl", "water-uniforms.glsl", "water-lighting.glsl", "water-pool.glsl", "water-interactions.glsl",
+              "model.frag", "model-surface.glsl", "ruby-transport.glsl", "model-frame.glsl", "model-parallax.glsl",
+              "model-colour-slots.glsl",
+              "road-mask.vert", "road-track.glsl", "road-wear.glsl", "terrain-blend.vert",
+              "ground-surface.glsl", "water-uniforms.glsl", "water-lighting.glsl", "water-pool.glsl",
+              "water-river.glsl", "water-bed.glsl", "water-interactions.glsl", "water-discharge.glsl", "water-sheet.glsl",
               "terrain-road.frag", "water-fall.frag", "water-spray.frag", "water-cut.frag",
               "weather-particles.vert", "weather-particles.frag", "weather-rain.glsl", "weather-snow.glsl",
               "weather-hail.glsl", "weather-sand.glsl", "particles-smoke.glsl", "particles-fire.glsl", "particles-jet.glsl",
               "terrain-projection.glsl", "terrain-concrete.glsl", "surface-shading.glsl", "lava-lighting.glsl",
-              "atmosphere-fov.glsl", "atmosphere-grade.glsl",
+              "atmosphere-fov.glsl", "atmosphere-grade.glsl", "tone-curve.glsl", "lens-vignette.glsl",
               "atmosphere-glare.glsl", "terrain-magma.glsl", "magma-solid.glsl", "magma-flow.glsl", "magma-lighting.glsl",
               "terrain-magma-solid.frag", "terrain-magma-flow.frag", "ocean-finish.glsl",
               "ocean-water-finish.frag", "ocean-lava-finish.frag")
@@ -241,17 +243,22 @@ class GpuShaderReloadTest {
     private static String compose(String name) {
         return switch (name) {
             case "tree-instances.glsl" -> GpuTreeInstances.vertex(unitVertex());
-            case "water-spray.glsl" -> GpuWaterfall.vertex(unitVertex());
+            case "water-spray.glsl", "water-discharge.glsl" -> GpuWaterfall.vertex(unitVertex());
+            case "water-sheet.glsl" -> GpuTerrain.litFragment("water-fall.frag");
             case "road-mask.vert" -> GpuRoads.vertex(unitVertex());
+            case "road-track.glsl", "road-wear.glsl" -> GpuTerrain.litFragment("terrain-road.frag");
             case "terrain-blend.vert" -> GpuSurfaceBlend.vertex(unitVertex());
             case "cloud-surface.glsl", "ground-surface.glsl" -> GpuTerrain.litFragment("terrain-normal.frag");
-            case "water-uniforms.glsl", "water-lighting.glsl", "water-pool.glsl", "water-interactions.glsl" ->
+            case "water-uniforms.glsl", "water-lighting.glsl", "water-pool.glsl", "water-interactions.glsl",
+                  "water-river.glsl" ->
                   GpuTerrain.litFragment("water-surface.frag");
+            case "water-bed.glsl" -> GpuTerrain.litFragment("terrain-sculpt.frag");
             case "terrain-road.frag", "water-fall.frag", "water-spray.frag", "water-cut.frag" -> GpuTerrain.litFragment(name);
             case "weather-particles.vert", "weather-particles.frag" -> GpuWeatherParticles.source(name, "weather-rain.glsl");
             case "weather-rain.glsl", "weather-snow.glsl", "weather-hail.glsl" ->
                   GpuWeatherParticles.source("weather-particles.vert", name) + GpuWeatherParticles.source("weather-particles.frag", name);
-            case "weather-sand.glsl", "atmosphere-fov.glsl", "atmosphere-grade.glsl", "atmosphere-glare.glsl" ->
+            case "weather-sand.glsl", "atmosphere-fov.glsl", "atmosphere-grade.glsl", "tone-curve.glsl",
+                  "lens-vignette.glsl", "atmosphere-glare.glsl" ->
                   GpuAtmosphere.fragment("atmosphere-composite.frag");
             case "particles-smoke.glsl", "particles-fire.glsl", "particles-jet.glsl" -> GpuEffectBatch.fragment("particles.frag");
             case "terrain-projection.glsl", "terrain-concrete.glsl", "surface-shading.glsl" ->
@@ -264,7 +271,8 @@ class GpuShaderReloadTest {
             case "terrain-magma-solid.frag", "terrain-magma-flow.frag" -> GpuTerrain.litFragment(name);
             case "ocean-finish.glsl" -> GpuOcean.fragment("ocean-water-finish.frag") + GpuOcean.fragment("ocean-lava-finish.frag");
             case "ocean-water-finish.frag", "ocean-lava-finish.frag" -> GpuOcean.fragment(name);
-            case "model.frag", "model-surface.glsl", "light-model.glsl" -> GpuUnitShader.fragment();
+            case "model.frag", "model-surface.glsl", "ruby-transport.glsl", "model-frame.glsl", "model-parallax.glsl",
+                  "light-model.glsl" -> GpuUnitShader.fragment();
             default -> unitVertex();
         };
     }

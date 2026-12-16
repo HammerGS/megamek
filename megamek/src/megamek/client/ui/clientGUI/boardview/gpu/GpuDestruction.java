@@ -1340,6 +1340,7 @@ final class GpuDestruction implements Disposable {
     /** The dust of the structures that gave way, this frame. */
     void dust(GpuExplosionEffects effects) {
         for (Cloud cloud : clouds) {
+            effects.playbackSource(cloud, cloud.seconds);
             cloud(effects, DUST, cloud.x, cloud.y, cloud.floor, cloud.height, cloud.reach, cloud.seconds, cloud.seed, true);
         }
         int spans = 0;
@@ -1349,6 +1350,7 @@ final class GpuDestruction implements Disposable {
         var point = new Vector3();
         for (Fall fall : falls.values()) {
             if (fall.instance == null || clock < fall.start) { continue; }
+            effects.playbackSource(fall, clock - fall.start);
             var look = fall.water ? SPRAY : DUST;
             float seconds = clock - fall.start, reach = Math.max(1, Math.max(fall.bounds.getWidth(), fall.bounds.getHeight()) * .5f);
             // A span's dust is its column alone: it has no foot to surge from.

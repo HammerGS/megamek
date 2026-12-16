@@ -26,6 +26,7 @@ const mat2 ICE_FLOE_TURN = mat2(.94, -.34, .34, .94);
 const vec3 ICE_GROUND = vec3(.085, .10, .105);
 // 1 land ice, 2 detected thin black ice, 3 floating lake slab; 4 dry ground beside land ice, 5 paved ground beside
 // land or black ice, which draw their side of the shared border; 6 solid frozen waterfall curtains and icicles.
+#ifndef VK_BOARD
 #ifdef ICE_MODE
 // Floating slabs and waterfalls: whole draw-uniform paths disappear at compilation, as they need no land borders or base
 // shading. The modes on the ground share programs (GpuIceShader.variant), which hold no slab; land ice's holds no black ice.
@@ -40,6 +41,7 @@ uniform float u_iceLevel;      // world units per level
 uniform float u_iceWaterline;  // world units from a water hex's level down to its surface
 uniform float u_iceNormals;
 uniform vec2 u_iceBoard;       // the per-hex texture's size where any hex shows ice, else zero
+#endif
 
 // Linear albedos. Clear ice returns almost no light of its own over deep water; wind-packed snow and the grey
 // refrozen slush in the joints between floes scatter it.
@@ -114,6 +116,7 @@ vec3 iceBorder(vec2 world, float z, bool fringe, bool glazed) {
     return vec3(.5 * (soft - ice), .5 * (hard - ice), glaze);
 }
 
+#ifndef VK_BOARD
 // Shared by the full sheet and open leads. Keeping one optical response lets each material skip fields it does not
 // use without changing the light, reflection, shadows or the reflection/transmission energy split.
 void iceOptics(vec3 normal, vec3 geometric, float roughness, vec3 f0, out vec3 lit, out vec3 reflection, out vec3 sheen,
@@ -161,28 +164,44 @@ void iceOptics(vec3 normal, vec3 geometric, float roughness, vec3 f0, out vec3 l
 #endif
 }
 
+#endif
+
 // A cascade grows in vertical rivulets, unlike a lake's horizontal floes. Geometry supplies its rounded columns and
 // hanging icicles; these stationary fields add trapped bubbles, frosted ribs and polished blue ice between them.
 // Reuse the lake's maps and optical response, including the scene's actual sun, shadows and environment reflection.
-vec3 iceCascade(vec3 worldDx, vec3 worldDy) {
+vec3 iceCascade(vec3 worldDx, vec3 worldDy, vec2 dx, vec2 dy) {
     vec3 geometric = visibleFace(worldDx, worldDy, -viewDirection());
     vec3 face = normalize(v_normal);
     vec3 world = v_cloudPosition / u_iceMetre;
     // Authored once with the retained geometry: crest arc length and actual downward path length.
-    // Capture UV gradients before the detail branch; no derivative depends on a coverage discard.
-    vec2 uv = v_diffuseUV / u_iceCoverage, uvDx = dFdx(v_diffuseUV) / u_iceCoverage, uvDy = dFdy(v_diffuseUV) / u_iceCoverage;
+    vec2 uv = v_diffuseUV / u_iceCoverage, uvDx = dx / u_iceCoverage, uvDy = dy / u_iceCoverage;
     // Deliberately retain the broad, world-anchored frost field across the separate closed-surface charts.
     vec2 along = vec2(.79, .61);
     vec4 properties = textureGrad(ICE_MAPS, vec3(uv, ICE_SURFACE), uvDx, uvDy);
     vec3 veins = iceNoise(vec2(dot(world.xy, along), world.z * .09), .65, vec2(18.7, 6.3));
     // The fade follows the texel footprint, which a wider texture keeps at the same density.
     float detail = 1.0 - smoothstep(.008, .08, max(length(uvDx), length(uvDy)) * u_iceCoverage);
+    // Crest coordinates span 3.5 m per unit. Freeze broad columns with narrower channels along
+    // their sides. Sample both flanks so the brighter rib and its highlight describe one shape.
+    float pixelHeight = max(abs(worldDx.z), abs(worldDy.z)) / u_iceMetre;
+    float footprint = max(3.5 * max(abs(dx.x), abs(dy.x)), .06 * pixelHeight);
+    float ribs = 1.0 - smoothstep(.08, .34, footprint);
+    float grooves = 1.0 - smoothstep(.02, .11, footprint);
+    vec2 column = vec2(v_diffuseUV.x * 3.5 + .065 * (veins.g - .5), world.z * .060);
+    vec3 left = iceNoise(column - vec2(.085, 0.0), .235, vec2(9.3, 5.7));
+    vec3 right = iceNoise(column + vec2(.085, 0.0), .235, vec2(9.3, 5.7));
+    vec3 ridge = .5 * (left + right) - .5;
+    vec3 flute = iceNoise(column * vec2(1.0, 2.4) + .055 * ridge.yz, .077, vec2(17.5, 32.8)) - .5;
+    vec3 crust = iceNoise(vec2(column.x + .12 * ridge.g, world.z * .75), .116, vec2(4.1, 27.0)) - .5;
+    float spray = 1.0 - smoothstep(.04, .15, max(footprint, .75 * pixelHeight));
+    float relief = (ridge.r + .46 * ridge.b) * ribs + .44 * grooves * flute.r + .38 * spray * crust.g;
     float bubbles = properties.b * detail;
-    float rime = smoothstep(.27, .55, veins.x * .70 + properties.a * .30);
+    float coating = veins.x * .46 + properties.a * .22 + .20 + .60 * relief;
+    float rime = smoothstep(.27, .69, coating);
     // Snow settles on upward shelves; the vertical faces retain glazed ribs instead of lake-shaped snow patches.
     float frost = clamp(rime * .78 + bubbles * .3 + smoothstep(.25, .8, face.z) * .75, 0.0, 1.0);
     vec3 normal = face;
-    if (u_iceNormals * detail > .001) {
+    if (u_iceNormals * max(detail, ribs) > .001) {
         float determinant = uvDx.x * uvDy.y - uvDx.y * uvDy.x;
         if (abs(determinant) > 1e-10) {
             vec3 tangent = (worldDx * uvDy.y - worldDy * uvDx.y) / determinant;
@@ -193,18 +212,21 @@ vec3 iceCascade(vec3 worldDx, vec3 worldDy) {
                 vec3 perpendicular = cross(face, tangent);
                 bitangent = dot(perpendicular, bitangent) < 0.0 ? -perpendicular : perpendicular;
                 vec3 mapped = iceMappedNormal(uv, mat2(1.0), uvDx, uvDy);
-                normal = normalize(face + (tangent * mapped.x + bitangent * mapped.y)
-                      * detail * u_iceNormals * mix(.32, .65, frost));
+                vec2 slope = mapped.xy * detail * mix(.32, .65, frost);
+                slope.x += dot(left.rb - right.rb, vec2(1.3, .60)) * ribs + flute.g * .68 * grooves;
+                slope.y += flute.b * .18 * grooves + .29 * spray * crust.r;
+                normal = normalize(face + (tangent * slope.x + bitangent * slope.y) * u_iceNormals);
             }
         }
     }
-    float roughness = mix(.075 + .14 * properties.g, .62, frost);
+    float roughness = mix(.10 + .14 * properties.g, .58, frost);
     roughness = mix(roughness, max(roughness, .24), 1.0 - detail);
     vec3 lit, reflection, sheen;
     float fresnel;
     iceOptics(normal, geometric, roughness, vec3(.018), lit, reflection, sheen, fresnel);
-    vec3 blue = mix(vec3(.20, .43, .53), vec3(.43, .65, .70), veins.y);
-    vec3 scattering = materialReflectance(mix(blue, ICE_SNOW, frost));
+    vec3 blue = mix(vec3(.12, .36, .46), vec3(.46, .69, .76), veins.y + .42 * ridge.r * ribs);
+    float occlusion = .86 + .14 * smoothstep(-.33, .15, relief);
+    vec3 scattering = materialReflectance(mix(blue, ICE_SNOW, frost)) * occlusion;
     float bodyAlpha = mix(.82, .99, frost);
     float alpha = fresnel + (1.0 - fresnel) * bodyAlpha;
     fragColor.a = alpha;
@@ -216,7 +238,18 @@ vec3 iceCascade(vec3 worldDx, vec3 worldDy) {
 vec3 iceFinish(vec3 underlying, vec3 worldDx, vec3 worldDy, vec3 border, bool measured, bool interior) {
     vec3 geometric = visibleFace(worldDx, worldDy, -viewDirection());
     vec3 face = normalize(v_normal);
-#ifdef ICE_MODE
+#ifdef ICE_COAT
+    // The bed rounds down under the sheet. On the level lip the ice continues flat,
+    // independent of the terrain's smoothed bank normals.
+    if (interior && v_diffuseUV.y > .5) {
+        float levelLip = smoothstep(.42, .72, face.z)
+              * (1.0 - smoothstep(1.0, 2.0, v_diffuseUV.x * u_iceMetre / u_iceWaterline));
+        face = normalize(mix(face, vec3(0.0, 0.0, 1.0), levelLip));
+    }
+#endif
+#if defined(VK_BOARD) && !defined(ICE_COAT)
+    const float slab = 1.0;
+#elif defined(ICE_MODE)
     float slab = step(2.5, u_iceMode) * (1.0 - step(3.5, u_iceMode));
 #else
     const float slab = 0.0;
@@ -240,7 +273,14 @@ vec3 iceFinish(vec3 underlying, vec3 worldDx, vec3 worldDy, vec3 border, bool me
     // Snow and ice cover ground up to steep banks; a slab's own cut edges are ice as well.
     float coverage = max(slab, smoothstep(.2, .45, face.z));
     if (coverage <= 0.0) { return underlying; }
-    vec4 floes = textureGrad(ICE_MAPS, vec3(ICE_FLOE_TURN * metres / ICE_FLOE_REPEAT, ICE_FLOES),
+    // Shift the fracture pattern and snow drifts together over several floes. Derivatives stay bounded
+    // at the noise-cell edges and the ice on land and water follows a single continuous field.
+    vec3 broad = iceNoise(metres, 32.0, vec2(9.3, 41.7));
+    // Shift the fine glaze separately from the larger plates. The slow change of phase across
+    // each broad cell breaks the repeating pattern without moving the land/water join.
+    uv += (broad.zx - .5) * .27 / u_iceCoverage;
+    vec2 drift = metres + 5.5 * (broad.yz - .5);
+    vec4 floes = textureGrad(ICE_MAPS, vec3(ICE_FLOE_TURN * drift / ICE_FLOE_REPEAT, ICE_FLOES),
           ICE_FLOE_TURN * metresDx / ICE_FLOE_REPEAT, ICE_FLOE_TURN * metresDy / ICE_FLOE_REPEAT);
     // How far inside the ice a point on land lies, the ice's thickness there, and its broken edge.
     float inside = 1e4, thickness = 1.0, rim = 0.0, shattered = 0.0;
@@ -264,6 +304,9 @@ vec3 iceFinish(vec3 underlying, vec3 worldDx, vec3 worldDy, vec3 border, bool me
             if (coverage <= 0.0) {
                 // Meltwater darkens the ground just off the ice.
                 float wet = (1.0 - smoothstep(0.0, 1.2 + pixel, -inside)) * (1.0 - thin);
+#ifdef VK_BOARD
+                fragColor.a = .22 * wet;
+#endif
                 return underlying * (1.0 - .22 * wet);
             }
             thickness = smoothstep(0.0, 5.0, inside);
@@ -281,7 +324,7 @@ vec3 iceFinish(vec3 underlying, vec3 worldDx, vec3 worldDy, vec3 border, bool me
         vec3 lit, reflection, sheen;
         float fresnel;
         iceOptics(face, geometric, MIN_ROUGHNESS, vec3(.02037), lit, reflection, sheen, fresnel);
-        float slush = smoothstep(.5, .85, properties.a) * .55;
+        float slush = .056 + .42 * smoothstep(.34, .79, properties.a * .59 + floes.g * .41);
         vec3 water = mix(ICE_DEEP * lit, ICE_BARE * lit * .8, slush);
         float alpha = mix(.86, .95, slush);
         fragColor.a = alpha;
@@ -299,19 +342,31 @@ vec3 iceFinish(vec3 underlying, vec3 worldDx, vec3 worldDy, vec3 border, bool me
         fragColor.a = .94;
         return fragColor.a * (edge * (1.0 - fresnel) + reflection + sheen);
     }
+    // Fine wind-packed powder follows the drifts. Filter out the narrow streaks as their
+    // projected size approaches one pixel. The noise is fixed in world space.
+    vec3 grain = vec3(0.0);
+    if (pixel < .30 && thin < .5) {
+        vec2 streaks = (ICE_FLOE_TURN * drift) * (vec2(3.35, 6.35) / 64.0);
+        grain = (textureLod(u_surfaceNoise, rainNoiseAt(streaks), 0.0).rgb - .5)
+              * (1.0 - smoothstep(.066, .30, pixel));
+    }
     float margin = slab * (1.0 - v_color.a);
     float snow = 0.0, depth = 0.0, joint = 0.0;
     // Thin black ice has exactly zero snow and joints.
     if (thin < .5) {
         // Thin ice at a broken edge carries less snow.
         // A broad field moves the snow line, so that no two repeats of the map look alike.
-        vec3 broad = iceNoise(metres, 32.0, vec2(9.3, 41.7));
-        float line = ICE_SNOW_LINE + (broad.x - .5) * .16;
-        snow = (1.0 - .6 * margin) * mix(.3, 1.0, thickness) * smoothstep(line - .065, line + .065, floes.g);
-        depth = clamp(.74 + (floes.g - ICE_SNOW_LINE) * 1.3 + (broad.y - .5) * .25, .4, 1.0);
+        // The packed height and cloudy inclusions break up the feathered tips of the drifts. The same
+        // mip footprint as the cracks keeps the snow still as the camera moves away.
+        float crust = (.56 * properties.r + .44 * properties.a - .465) * detail;
+        float line = ICE_SNOW_LINE + .006 + (broad.x - .5) * .20 + .39 * crust + .095 * grain.z;
+        float spread = .056 + min(.077, .036 * pixel);
+        snow = (1.0 - .6 * margin) * mix(.3, 1.0, thickness) * smoothstep(line - spread, line + spread, floes.g);
+        depth = clamp(.68 + (floes.g - ICE_SNOW_LINE) * 1.18 + (broad.y - .5) * .25 + .45 * crust, .35, 1.0);
         // Snow partly buries the joints; toward open water they open.
-        joint = floes.r * (1.0 - .45 * snow * smoothstep(.6, .9, depth));
+        joint = floes.r * (1.0 - .38 * snow * smoothstep(.6, .9, depth));
         joint = max(joint, margin * floes.r);
+        joint *= .72 + .42 * broad.z;
     }
     float cracks = properties.b * detail * (1.0 - snow);
     vec3 normal = face;
@@ -319,7 +374,7 @@ vec3 iceFinish(vec3 underlying, vec3 worldDx, vec3 worldDy, vec3 border, bool me
         // Polished bare ice undulates gently, snow more softly; shards at a broken edge lean each their own way.
         vec3 micro = iceMappedNormal(uv, mat2(1.0), uvDx, uvDy);
         vec3 tangent = normalize(vec3(face.z, 0.0, -face.x));
-        micro.xy = micro.xy * detail * mix(.45, .8, snow) + tilt;
+        micro.xy = (micro.xy + grain.xy * (.028 * snow)) * detail * mix(.68, 1.05, snow) + tilt;
         normal = normalize(tangent * micro.x - cross(face, tangent) * micro.y + face * micro.z);
     }
     float roughness = mix(mix(.06, .22, cloudy), .8, snow * depth);
@@ -329,15 +384,15 @@ vec3 iceFinish(vec3 underlying, vec3 worldDx, vec3 worldDy, vec3 border, bool me
     iceOptics(normal, geometric, roughness, vec3(.018), lit, reflection, sheen, fresnel);
     vec3 tint = textureGrad(ICE_COLORS, vec3(uv, ICE_COLOR), uvDx, uvDy).rgb;
     tint /= max(dot(tint, vec3(.333)), .05);
-    vec3 bare = materialReflectance(ICE_BARE * mix(vec3(1.0), tint, .35) * (1.0 + cloudy * .35)
-          + vec3(.55) * cracks);
+    vec3 bare = materialReflectance(ICE_BARE * mix(vec3(1.0), tint, .44) * (.91 + cloudy * .54)
+          + vec3(.69) * cracks);
     // Snow grain from the depth's streaks and the ice's height field.
     vec3 snowColor = materialReflectance(mix(ICE_BARE, ICE_SNOW, depth)
-          * (.92 + .24 * (depth - .5) + .12 * (properties.r - .5)));
+          * (.89 + .28 * (depth - .5) + .52 * (properties.r - .5) + .19 * grain.x));
     if (slab > .5) {
         // Over the already-drawn bed and water: bare ice scatters part of the light and darkens what it transmits;
         // snow and slush replace it; open leads show the water; reflection takes over at grazing angles.
-        float bareAlpha = min(1.0, .5 + .25 * cloudy + .3 * cracks);
+        float bareAlpha = min(1.0, .46 + .38 * cloudy + .44 * cracks);
         vec3 body = mix(mix(ICE_DEEP, bare, .8) * lit * bareAlpha, snowColor * lit, snow);
         float bodyAlpha = mix(bareAlpha, 1.0, snow);
         float jointAlpha = mix(.85, .1, margin);
@@ -345,21 +400,52 @@ vec3 iceFinish(vec3 underlying, vec3 worldDx, vec3 worldDy, vec3 border, bool me
         bodyAlpha = mix(bodyAlpha, jointAlpha, joint);
         float alpha = fresnel + (1.0 - fresnel) * bodyAlpha;
         fragColor.a = alpha;
+#if defined(VK_BOARD) && !defined(ICE_COAT)
+        if (alpha < .999) {
+            // The camera may see an adjacent hex through the ice. Tint the whole ray once here. The frozen
+            // bank rises to meet the slab, so fade to the land ice's support in the last few centimetres.
+            float z = texelFetch(u_depth, ivec2(gl_FragCoord.xy), 0).r;
+            float levels = z > 0.0 ? submergedDepth(towardEye(v_cloudPosition), z) : 8.0;
+            waterCoast = 0.0;
+            // Far sheets have no bed. Do not transmit sky colour through them.
+            vec3 bed = z > 0.0 ? incident(gl_FragCoord.xy) * waterBedTint(0.0, levels) : vec3(0.0);
+            float glazing = .45 + .25 * cloudy;
+            vec3 footing = mix(ICE_GROUND * vec3(.55, .63, .7), bare, glazing);
+            vec3 shoal = mix(mix(footing, snowColor, snow), ICE_JOINT, joint) * lit;
+            body = mix(shoal, body + (1.0 - bodyAlpha) * bed, smoothstep(.04, .32, levels));
+            fragColor.a = 1.0;
+        }
+#endif
         return body * (1.0 - fresnel) + reflection + sheen;
     }
     // Land ice and glaze over their support: the ground shows darker and cooler beneath bare ice, and more plainly where the
     // ice thins toward a broken edge. Deep inside it no ground ran: a flat tone stands for it.
+#ifdef VK_BOARD
+    // Ease from the shaded bank to the opaque core over the first metres inside a continuous sheet.
+    float core = interior ? smoothstep(1.4, 8.5, min(border.x, border.y - .4)) : 0.0;
+    vec3 ground = ICE_GROUND * lit * core;
+#else
     vec3 ground = interior ? ICE_GROUND * lit : underlying;
+#endif
     vec3 beneath = ground * mix(vec3(.55, .63, .70), vec3(.80, .85, .88), thin);
     float glazing = mix(.45 + .25 * cloudy, .08 + .3 * cracks, thin) * mix(.35, 1.0, thickness);
     vec3 glaze = mix(beneath, bare * lit, glazing);
     vec3 body = mix(mix(glaze, snowColor * lit, snow), ICE_JOINT * lit, joint);
     body = mix(body, ICE_SNOW * lit, rim * .35 * (1.0 - thin * .6));
     vec3 iced = body * (1.0 - fresnel) + reflection + sheen;
+#ifdef VK_BOARD
+    // A second pass has already shaded the real support. Keep its transmitted fraction in the framebuffer.
+    float transmission = mix(.63, .85, thin) * (1.0 - glazing) * (1.0 - snow) * (1.0 - joint)
+          * (1.0 - rim * .35 * (1.0 - thin * .6)) * (1.0 - fresnel);
+    fragColor.a = coverage * (1.0 - transmission * (1.0 - core));
+    return iced * coverage;
+#else
     return mix(ground, iced, coverage);
+#endif
 }
 #endif
 
+#ifndef VK_BOARD
 void main() {
 #ifdef iceFlag
     // Capture before iceBaseSurface can discard a road-mask fragment.
@@ -369,7 +455,7 @@ void main() {
     surfaceVariance = iceVariance;
 #ifdef ICE_MODE
     if (u_iceMode > 5.5) {
-        fragColor.rgb = iceCascade(worldDx, worldDy);
+        fragColor.rgb = iceCascade(worldDx, worldDy, dFdx(v_diffuseUV), dFdy(v_diffuseUV));
         return;
     }
 #endif
@@ -408,3 +494,4 @@ void main() {
     maskSurfaceScar(fragColor);
 #endif
 }
+#endif

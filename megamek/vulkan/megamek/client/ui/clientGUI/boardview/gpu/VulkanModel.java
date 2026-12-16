@@ -1,0 +1,403 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.g3d.model.data.ModelMaterial;
+import com.badlogic.gdx.graphics.g3d.model.data.ModelTexture;
+import com.badlogic.gdx.math.Matrix3;
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.BoundingBox;
+import com.badlogic.gdx.utils.FloatArray;
+import com.badlogic.gdx.utils.IntArray;
+
+/**
+ * Welded model-space geometry. Each range owns the vertices first introduced by its material.
+ */
+record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox box, List<Range> ranges) {
+    /** libGDX's BoundingBox.mul and ext(box, matrix) share a static vector across all threads. */
+    static BoundingBox transformBounds(BoundingBox box, Matrix4 matrix) {
+        extendBounds(box, box, matrix);
+        return box;
+    }
+
+    static void extendBounds(BoundingBox target, BoundingBox source, Matrix4 matrix) {
+        float x0 = source.min.x, y0 = source.min.y, z0 = source.min.z;
+        float x1 = source.max.x, y1 = source.max.y, z1 = source.max.z;
+        if (target == source) { target.inf(); }
+        var p = new Vector3();
+        for (int i = 0; i < 8; i++) {
+            target.ext(p.set((i & 1) == 0 ? x0 : x1, (i & 2) == 0 ? y0 : y1, (i & 4) == 0 ? z0 : z1).mul(matrix));
+        }
+    }
+
+    record Range(int first, int end, Material material, float[] facets) { }
+
+    /** OpenGL combines the glTF factor with the material tint before adding the untextured glow. */
+    record Light(RigidGlb.Image map, float[] tint, float[] glow, RigidGlb.Emission mode) {
+        static Light read(RigidGlb.Data source, ModelMaterial model, RigidGlb.Surface surface) {
+            var mode = source.emissions.getOrDefault(model.id, RigidGlb.Emission.ALWAYS);
+            if (mode == RigidGlb.Emission.OFF) { return null; }
+            var map = Material.image(source, model, ModelTexture.USAGE_EMISSIVE);
+            var factor = model.emissive;
+            var tint = surface.tint();
+            var glow = surface.glow();
+            if (factor != null) {
+                tint = tint.clone();
+                tint[0] *= factor.r;
+                tint[1] *= factor.g;
+                tint[2] *= factor.b;
+                if (map == null) {
+                    glow = new float[] { glow[0] + tint[0], glow[1] + tint[1], glow[2] + tint[2] };
+                }
+            }
+            if (map == null && glow[0] + glow[1] + glow[2] == 0) { return null; }
+            return new Light(map, tint, glow, mode);
+        }
+    }
+
+    record Material(String id, float[] baseColor, float roughness, float metallic, float alphaCutoff,
+          RigidGlb.Image albedo, RigidGlb.Image normal, RigidGlb.Image finish, RigidGlb.Image occlusion,
+          float boardUV, boolean blended, boolean paintMask, RigidGlb.Relief relief, RigidGlb.Image height,
+          Light light, boolean buildingPaint, float scatter, boolean fade) {
+        Material(String id, float[] baseColor, float roughness, float metallic, float alphaCutoff,
+              RigidGlb.Image albedo, RigidGlb.Image normal, RigidGlb.Image finish, RigidGlb.Image occlusion,
+              float boardUV, boolean blended, boolean paintMask) {
+            this(id, baseColor, roughness, metallic, alphaCutoff, albedo, normal, finish, occlusion, boardUV,
+                  blended, paintMask, null, null, null, false, 0, false);
+        }
+
+        static Material read(RigidGlb.Data source, ModelMaterial model) {
+            String id = model.id;
+            var surface = id.equals(AuthoredBoardClip.CAP) ? new RigidGlb.Surface(.85f, 0, null)
+                  : Objects.requireNonNull(source.surfaces.get(id), id);
+            var c = model.diffuse;
+            boolean blended = source.blends.containsKey(id) || model.opacity < 1;
+            boolean paint = source.paintMasks.contains(id);
+            // Opaque meshes can use height even when the same map also supplies projected terrain.
+            // The terrain branch of mesh.frag handles its own projection.
+            var relief = surface.relief();
+            if (relief != null && (blended || paint || c.a < 1 || source.alphaTests.containsKey(id)
+                  || GpuTerrain.canopyCard(id) || VulkanTextures.impostor(id) || id.startsWith("flag:")
+                  || GpuBiomeVegetation.SEDGE.equals(id)
+                  || (relief.depthU() == 0 && relief.depthV() == 0))) {
+                relief = null;
+            }
+            var height = relief == null ? null : Objects.requireNonNull(source.images.get(relief.map()), relief.map());
+            float scatter = scatter(id, surface);
+            return new Material(id, new float[] { c.r, c.g, c.b, c.a }, surface.roughness(),
+                  scatter > 0 ? 0 : surface.metallic(),
+                  source.alphaTests.getOrDefault(id, 0f), image(source, model, ModelTexture.USAGE_DIFFUSE),
+                  image(source, model, ModelTexture.USAGE_NORMAL), source.images.get(surface.map()),
+                  image(source, model, ModelTexture.USAGE_AMBIENT), source.boardUVs.getOrDefault(id, 0f),
+                  blended, paint, relief, height, Light.read(source, model, surface),
+                  source.buildingPaint.contains(id) && !AuthoredBoardClip.CAP.equals(id), scatter, source.fades.contains(id));
+        }
+
+        // Board finishes bake the scatter factor into red. For a mapped material the factor alone is 1
+        // even when scattering is disabled. Only dielectrics can lend their spare metal channel to it.
+        private static float scatter(String id, RigidGlb.Surface surface) {
+            if (surface.board() == null || surface.scatter() <= 0 || GpuTerrain.canopyCard(id)
+                  || "crystal".equals(id)) { return 0; }
+            var board = GpuMaterialMaps.board(surface.board());
+            return board.subsurfaceEnabled() && board.subsurfaceStrength() > 0 && board.metallic() == 0
+                  ? surface.scatter() : 0;
+        }
+
+        boolean fungal() { return "fungus".equals(id) || "mycelium".equals(id); }
+
+        // Emission uses the same sRGB filtering and footprint as the base colour.
+        Material emission() {
+            return new Material(id + "-emission", baseColor, 1, 0, 0, light.map(), null, null, null, 0, false, false);
+        }
+
+        boolean ruby() { return "crystal".equals(id); }
+
+        boolean canopy() { return GpuTerrain.canopyCard(id); }
+
+        // A palm frond can contain sixteen triangles before the exporter repeats it in reverse.
+        int reverseWindow() {
+            if (alphaCutoff <= 0) { return 0; }
+            return canopy() && !blended ? 16 : 2;
+        }
+
+        private static RigidGlb.Image image(RigidGlb.Data source, ModelMaterial model, int usage) {
+            if (model.textures != null) {
+                for (var t : model.textures) {
+                    if (t.usage == usage) { return Objects.requireNonNull(source.images.get(t.fileName), t.fileName); }
+                }
+            }
+            return null;
+        }
+    }
+
+    static VulkanModel from(RigidGlb.Data data) { return from(data, new Matrix4()); }
+
+    static VulkanModel from(RigidGlb.Data data, Matrix4 parent) {
+        // Match generated geometry's material order without expanding every shared vertex into triangle lists.
+        var groups = new LinkedHashMap<String, List<Part>>();
+        GeneratedMesh.PartConsumer collect = (material, vertices, indices, frame, normals, mirror) -> {
+            if (indices.length != 0 && !material.endsWith(GeneratedMesh.BUILDING_FLOOR)) {
+                groups.computeIfAbsent(material, key -> new ArrayList<>())
+                      .add(new Part(vertices, indices, frame, normals, mirror));
+            }
+        };
+        for (var node : data.nodes) { GeneratedMesh.visit(data, node, parent, collect); }
+        var materials = materials(data);
+        var builder = new Builder();
+        // Reserve from the indexed source, without assuming it has only one mesh or is placed only once.
+        int floats = 0, elements = 0, largest = 0;
+        for (var mesh : data.meshes) {
+            floats = Math.addExact(floats, mesh.vertices.length);
+            largest = Math.max(largest, mesh.vertices.length / RigidGlb.STRIDE);
+            for (var part : mesh.parts) { elements = Math.addExact(elements, part.indices.length); }
+        }
+        builder.packed.ensureCapacity(floats);
+        builder.indices.ensureCapacity(elements);
+        int[] remap = new int[largest];
+        groups.forEach((id, parts) -> {
+            var surface = Objects.requireNonNull(materials.get(id), id);
+            // Even coincident corners must retain the optical volume of their own prism.
+            if (surface.ruby()) {
+                for (var part : parts) { builder.placed(surface, List.of(part), remap); }
+            } else {
+                builder.placed(surface, parts, remap);
+            }
+        });
+        // Normalize signed zero as in the baked path only after welding has preserved the seams.
+        builder.translate(0, Vector3.Zero);
+        return builder.build();
+    }
+
+    private record Part(float[] vertices, short[] indices, Matrix4 frame, Matrix3 normals, boolean mirror) { }
+
+    private static Map<String, Material> materials(RigidGlb.Data source) {
+        var materials = new HashMap<String, Material>();
+        for (var model : source.materials) { materials.put(model.id, Material.read(source, model)); }
+        return materials;
+    }
+
+    /** GeneratedMesh has already applied every transform. Preserve its indices and material order. */
+    static VulkanModel baked(RigidGlb.Data data) {
+        var builder = new Builder();
+        builder.add(data, Vector3.Zero);
+        return builder.build();
+    }
+
+    /** All input nodes here have their transforms baked. Weld the full record so hard edges and UV seams survive. */
+    static final class Builder {
+        private final FloatArray packed = new FloatArray();
+        private final IntArray indices = new IntArray();
+        private final List<Range> ranges = new ArrayList<>();
+
+        void add(RigidGlb.Data source, Vector3 offset) {
+            add(source, offset, null);
+        }
+
+        void add(RigidGlb.Data source, Vector3 offset, Builder glass) {
+            var materials = materials(source);
+            var parts = new HashMap<String, Material>();
+            for (var node : source.nodes) {
+                for (var part : node.parts) {
+                    parts.put(part.meshPartId, Objects.requireNonNull(materials.get(part.materialId), part.materialId));
+                }
+            }
+            int start = packed.size;
+            // Material parameters will be baked per vertex, so coincident vertices across finishes stay separate.
+            var byMaterial = new HashMap<String, GeneratedMesh.Welder>();
+            for (var mesh : source.meshes) {
+                for (var part : mesh.parts) {
+                    var material = Objects.requireNonNull(parts.get(part.id), part.id);
+                    // Floor caps are metadata for the interior builder, excluded from the exterior by GpuBuilding.
+                    if (material.id().endsWith(GeneratedMesh.BUILDING_FLOOR) || part.indices.length == 0) { continue; }
+                    if (part.primitiveType != GL20.GL_TRIANGLES || part.indices.length % 3 != 0) {
+                        throw new IllegalArgumentException("Expected indexed triangles in " + part.id);
+                    }
+                    var target = glass != null && material.blended() ? glass : this;
+                    int first = target.packed.size / RigidGlb.STRIDE;
+                    var welded = material.ruby() ? new GeneratedMesh.Welder(target.packed, RigidGlb.STRIDE)
+                          : byMaterial.computeIfAbsent(material.id(),
+                                key -> new GeneratedMesh.Welder(target.packed, RigidGlb.STRIDE));
+                    int startIndex = target.indices.size;
+                    int window = material.reverseWindow();
+                    for (int i = 0; i < part.indices.length; i += 3) {
+                        for (int k = i; k < i + 3; k++) {
+                            int at = Short.toUnsignedInt(part.indices[k]) * RigidGlb.STRIDE;
+                            target.indices.add(welded.add(mesh.vertices, at));
+                        }
+                        target.finishTriangle(startIndex, window);
+                    }
+                    target.finishRange(material, first, startIndex, offset);
+                }
+            }
+            translate(start, offset);
+            if (glass != null) { glass.translate(0, offset); }
+        }
+
+        boolean empty() { return indices.size == 0; }
+
+        private void translate(int start, Vector3 offset) {
+            for (int i = start; i < packed.size; i += RigidGlb.STRIDE) {
+                packed.items[i] += offset.x;
+                packed.items[i + 1] += offset.y;
+                packed.items[i + 2] += offset.z;
+            }
+        }
+
+        /** Transform each referenced input vertex once per placement. Weld across parts with the same finish. */
+        private void placed(Material material, List<Part> parts, int[] remap) {
+            var welded = new GeneratedMesh.Welder(packed, RigidGlb.STRIDE);
+            var point = new Vector3();
+            int first = packed.size / RigidGlb.STRIDE;
+            int startIndex = indices.size;
+            int count = 0;
+            int window = material.reverseWindow();
+            for (var part : parts) {
+                Arrays.fill(remap, 0, part.vertices.length / RigidGlb.STRIDE, 0);
+                for (int i = 0; i < part.indices.length; i += 3) {
+                    // Keep the original 16-bit part boundaries, including the scope of reversed-face detection.
+                    if (count == GeneratedMesh.MAX_PART_VERTICES) {
+                        finishRange(material, first, startIndex, Vector3.Zero);
+                        first = packed.size / RigidGlb.STRIDE;
+                        startIndex = indices.size;
+                        count = 0;
+                    }
+                    for (int k = 0; k < 3; k++) {
+                        int src = Short.toUnsignedInt(part.indices[i + (part.mirror && k > 0 ? 3 - k : k)]);
+                        if (remap[src] == 0) {
+                            GeneratedMesh.appendVertex(packed, part.vertices, src * RigidGlb.STRIDE,
+                                  part.frame, part.normals, point);
+                            remap[src] = welded.weldLast() + 1;
+                        }
+                        indices.add(remap[src] - 1);
+                    }
+                    finishTriangle(startIndex, window);
+                    count += 3;
+                }
+            }
+            finishRange(material, first, startIndex, Vector3.Zero);
+        }
+
+        /** Cutouts are two-sided. Keep the provoking vertex and compare complete welded records within the part. */
+        private void finishTriangle(int startIndex, int window) {
+            if (window == 0) { return; }
+            int face = indices.size - 3;
+            int stop = Math.max(startIndex, face - 3 * window);
+            int[] order = indices.items;
+            for (int other = face - 3; other >= stop; other -= 3) {
+                if (order[face] == order[other] && order[face + 1] == order[other + 2]
+                      && order[face + 2] == order[other + 1]) {
+                    indices.truncate(face);
+                    return;
+                }
+            }
+        }
+
+        private void finishRange(Material material, int first, int firstIndex, Vector3 offset) {
+            int end = packed.size / RigidGlb.STRIDE;
+            if (first == end) { return; }
+            float[] facets = null;
+            if (material.ruby()) {
+                int[] order = Arrays.copyOfRange(indices.items, firstIndex, indices.size);
+                facets = BoardCrystalOptics.planes(packed.items, RigidGlb.STRIDE, 0, order, material.id());
+                for (int i = 0; i < facets.length; i += 4) {
+                    facets[i + 3] += facets[i] * offset.x + facets[i + 1] * offset.y + facets[i + 2] * offset.z;
+                }
+            }
+            ranges.add(new Range(first, end, material, facets));
+        }
+
+        VulkanModel build() {
+            if (indices.size == 0) { throw new IllegalStateException("The kit produced no visible geometry"); }
+            var box = new BoundingBox().inf();
+            for (int at = 0; at < packed.size; at += RigidGlb.STRIDE) {
+                box.ext(packed.items[at], packed.items[at + 1], packed.items[at + 2]);
+            }
+            Vector3 center = box.getCenter(new Vector3());
+            float radius = center.dst(box.max);
+            if (!(radius > 0 && Float.isFinite(radius))) { throw new IllegalStateException("Invalid kit bounds"); }
+            return new VulkanModel(packed.shrink(), indices.shrink(),
+                  new float[] { center.x, center.y, center.z, radius }, box, List.copyOf(ranges));
+        }
+    }
+
+    /** Convert each welded vertex once, independent of the number of triangles sharing it. */
+    float[] pack(VulkanTextures textures) {
+        var result = new FloatArray(0);
+        appendTo(textures, result);
+        return result.shrink();
+    }
+
+    boolean fades() { return ranges.stream().anyMatch(range -> range.material().fade()); }
+
+    boolean transmits() {
+        return ranges.getFirst().facets() != null && ranges.stream().allMatch(range -> range.facets() != null);
+    }
+
+    boolean impostor() {
+        return ranges.size() == 1 && VulkanTextures.impostor(ranges.getFirst().material().id());
+    }
+
+    int packedSize() { return Math.multiplyExact(vertices.length / RigidGlb.STRIDE, 16); }
+
+    void appendTo(VulkanTextures textures, FloatArray stream) {
+        appendTo(textures, stream, false);
+    }
+
+    void appendTo(VulkanTextures textures, FloatArray stream, boolean projected) {
+        int offset = stream.size;
+        int count = packedSize();
+        float[] result = stream.ensureCapacity(count);
+        stream.size = Math.addExact(offset, count);
+        for (var range : ranges) {
+            var material = range.material();
+            float repeat = material.boardUV();
+            float layer = textures.coordinate(material);
+            // The channel selector occupies the low half of the fraction. The high bit selects clamp-to-edge
+            // for mesh UVs across the color, depth and shadow passes. Impostors use their own clamped atlas.
+            var image = material.albedo();
+            if (!projected && !VulkanTextures.impostor(material.id()) && image != null
+                  && image.wrapS() == GL20.GL_CLAMP_TO_EDGE && image.wrapT() == GL20.GL_CLAMP_TO_EDGE) {
+                layer += .5f;
+            }
+            // Dielectric branch cards use the metal selector for transmission.
+            // Keep [-1,0) reserved for cloth, and distinguish the dry response of snow.
+            float response = material.canopy() ? ("canopy-snow-cutout".equals(material.id()) ? -3 : -2)
+                  : range.facets() != null ? textures.volume(range.facets())
+                  : material.scatter() > 0 ? 1.5f : material.metallic();
+            // The tunnel's baked falloff also extinguishes reflections. Reserve 2 for these two dielectrics.
+            if ("tunnel-floor".equals(material.id()) || "tunnel-lining".equals(material.id())) { response = 2; }
+            float roughness = response < 0 ? 1 : material.roughness();
+            if (projected) { roughness = -1 - roughness; }
+            if (material.light() != null && material.fungal()) {
+                response = 3 + textures.layer(material.emission());
+            } else if (!projected && (material.light() != null || material.paintMask() || material.buildingPaint())) {
+                roughness = textures.modelSurface(material);
+            }
+            for (int index = range.first(); index < range.end(); index++) {
+                int at = offset + index * 16;
+                int src = index * RigidGlb.STRIDE;
+                System.arraycopy(vertices, src, result, at, 6);
+                // Opaque kit surfaces carry the repeat in negative tint alpha. A zero way means north up.
+                result[at + 6] = repeat > 0 ? 0 : vertices[src + 10];
+                result[at + 7] = repeat > 0 ? 0 : vertices[src + 11];
+                for (int c = 0; c < 4; c++) {
+                    result[at + 8 + c] = material.baseColor()[c] * vertices[src + 6 + c];
+                }
+                if (repeat != 0) { result[at + 11] = -Math.abs(repeat); }
+                result[at + 12] = roughness;
+                result[at + 13] = response;
+                result[at + 14] = material.alphaCutoff() + (material.fade() ? 1 : 0);
+                result[at + 15] = layer;
+            }
+        }
+    }
+}

@@ -93,7 +93,11 @@ class GpuRailBridgeRampSmokeTest {
         float scale = BoardGeometry.hexScale();
         float lift = GpuRoads.SURFACE_LIFT * scale;
         float railTop = RailRoute.RAIL_TOP * scale;
-        assertEquals(.5f * elevation * BoardGeometry.level() + lift + railTop,
+        var bridge = scene.tile(BRIDGE);
+        assertEquals(elevation, BoardBridge.feature(bridge).elevation());
+        // At the waterline the drawn deck clears the water. Its landing shares that grade.
+        float seamLevel = (BoardBridge.deckLevel(bridge) + scene.tile(APPROACH).elevation()) * .5f;
+        assertEquals(seamLevel * BoardGeometry.level() + lift + railTop,
               groundEnds.stream().mapToDouble(p -> p.z).max().orElseThrow(), .02,
               "The installed approach reaches the raised bridge, including after its elevation edit");
         // The editor preview of laying this track: its pieces (the deck's too) reach the installed rails' seam vertices.

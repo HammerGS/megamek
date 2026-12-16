@@ -91,7 +91,7 @@ def gitOutput = { File directory, String... arguments ->
             def scopes = directory.canonicalFile == new File(rootDir, '../mm-data').canonicalFile
                     ? ['data', 'src']
                     : directory.canonicalFile == rootDir.canonicalFile
-                            ? ['megamek/src', 'megamek/resources', 'megamek/data', 'megamek/docs',
+                            ? ['render-engine/src/main', 'megamek/src', 'megamek/resources', 'megamek/data', 'megamek/docs',
                                'megamek/mmconf', 'megamek/scripts', 'megamek/userdata',
                                ':(top,glob)megamek/*.ini', 'megamek/SubmitBug.html',
                                'megamek/sentry.properties']
@@ -238,7 +238,11 @@ tasks.register('validateSuiteRecord', JavaExec) {
 }
 
 dependencies {
-    // The optional GPU battle window shares the Java game model with the Swing client.
+    implementation project(':render-engine')
+    runtimeOnly project(':render-vulkan')
+    // Desktop archives built on Windows or Linux also run on Intel and Apple Silicon Macs.
+    runtimeOnly 'org.lwjgl:lwjgl-vulkan:3.3.3:natives-macos'
+    runtimeOnly 'org.lwjgl:lwjgl-vulkan:3.3.3:natives-macos-arm64'
     def gdxVersion = '1.14.2'
     implementation "com.badlogicgames.gdx:gdx:${gdxVersion}"
     implementation "com.badlogicgames.gdx:gdx-backend-lwjgl3:${gdxVersion}"
@@ -350,11 +354,13 @@ ext {
 }
 
 application {
-    mainClass = 'megamek.MegaMek'
+    mainClass = 'megamek.client.ui.clientGUI.boardview.gpu.VulkanClient'
     applicationDefaultJvmArgs = mmJvmOptions
 }
 
 jar {
+    // The manifest and distribution enumerate runtime files eagerly, losing project JAR task dependencies.
+    dependsOn configurations.runtimeClasspath
     archiveFileName = 'MegaMek.jar'
 
     manifest {
@@ -1366,3 +1372,5 @@ tasks.register('roundTripSaveUnitsTest', Test) {
         includeTestsMatching 'megamek.common.loaders.BulkRoundTripTest'
     }
 }
+
+apply from: 'vulkan.gradle'

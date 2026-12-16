@@ -123,6 +123,27 @@ class BoardCliffTest {
         }
     }
 
+    @Test
+    void commCenterBunkerKeepsItsSoilBankDownToThePavement() throws Exception {
+        var scene = BoardScenes.capturedScene("GrassLands/16x17 Grasslands River CommCenter.board");
+        var bunker = scene.tile(new Coords(2, 11));
+        assertFalse(BoardSurfaceBlend.natural(bunker), "Keep the foundation under the building");
+        assertTrue(BoardSurfaceBlend.naturalBank(bunker), "The exposed bank still carries soil and turf");
+        for (var lod : List.of(TerrainLod.FULL, TerrainLod.MEDIUM, TerrainLod.COARSE, TerrainLod.DISTANT)) {
+            var surface = new BoardSurface(scene, bunker, lod);
+            // At 0312 toward 0212 even a closed mesh could fold the bottom row back under the bank.
+            var bank = surface.finishedWalls().stream().filter(f -> f.landEdge() == 3).toList();
+            assertFalse(bank.isEmpty());
+            for (var face : bank) {
+                var normal = new Vector3(face.b()).sub(face.a()).crs(new Vector3(face.c()).sub(face.a())).nor();
+                assertTrue(normal.z >= -.001f, () -> lod + " overhanging pavement at " + face);
+                for (var p : List.of(face.a(), face.b(), face.c())) {
+                    assertEquals(0, surface.relief.shade(p).level(), .001f, "A one-level soil bank exposes no cliff");
+                }
+            }
+        }
+    }
+
     private static final Coords CENTER = new Coords(3, 3);
 
     @ParameterizedTest

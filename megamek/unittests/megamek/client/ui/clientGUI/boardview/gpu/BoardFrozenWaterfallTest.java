@@ -191,7 +191,7 @@ class BoardFrozenWaterfallTest {
         Vector3 wet = new Vector3(face.a()).add(face.b()).add(face.c()).scl(1f / 3);
         pools.sample(wet.x, wet.y, sample);
         assertTrue(sample[0] > 0, "The actual pocket is liquid inside its ice bank");
-        assertFalse(GpuWaterShader.impacts(scene, lower.tile, surfaces::get).isEmpty(),
+        assertFalse(GpuWaterShader.impacts(scene, lower.tile, pools).isEmpty(),
               "The existing waterfall impact/foam inputs must reach the pocket");
     }
 
@@ -203,7 +203,8 @@ class BoardFrozenWaterfallTest {
             for (var tile : scene.tiles()) {
                 if (tile.liquid().present()) { surfaces.put(tile.coords(), new BoardSurface(scene, tile)); }
             }
-            var impacts = GpuWaterShader.impacts(scene, scene.tile(HIGH.translated(3)), surfaces::get);
+            var pools = new GpuWaterShader.Pools(scene, BoardFlow.calculate(scene), surfaces);
+            var impacts = GpuWaterShader.impacts(scene, scene.tile(HIGH.translated(3)), pools);
             assertEquals(frozen, impacts.isEmpty(), "Only flowing sources agitate the receiving pool");
         }
     }

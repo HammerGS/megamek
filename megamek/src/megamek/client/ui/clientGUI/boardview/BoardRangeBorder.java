@@ -33,6 +33,13 @@ public record BoardRangeBorder(float height, int argb, BoardTactical.Outline out
     }
 
     /**
+     * Whether it has no height: it lies flat on the ground in the 3D view too, as the Tactical View lays every border.
+     */
+    public boolean lying() {
+        return height <= 0;
+    }
+
+    /**
      * Join only panels that actually meet on this boundary. The owner is the interior hex: an adjacent exterior
      * cliff must never raise the border. Retaining these tiny neighbor lists in each command also invalidates cached
      * geometry when zone membership changes, even when a surviving panel's path and terrain stay the same.

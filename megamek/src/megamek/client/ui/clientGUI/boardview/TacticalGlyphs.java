@@ -35,12 +35,12 @@ package megamek.client.ui.clientGUI.boardview;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
-import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.RenderingHints;
 import java.awt.Shape;
+import java.awt.font.FontRenderContext;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Arc2D;
 import java.awt.geom.Point2D;
@@ -734,14 +734,15 @@ public final class TacticalGlyphs {
     /** Text centred in a {@code width} x {@code height} box, outlined, as large as fits the hex shape. */
     public static void paintHexText(Graphics2D graph, String text, Color color, int width, int height, float scale) {
         UIUtil.setHighQualityRendering(graph);
-        Font textFont = new Font(MMConstants.FONT_SANS_SERIF, Font.PLAIN, 1000);
-        FontMetrics fm = graph.getFontMetrics(textFont);
-        Rectangle2D rect = fm.getStringBounds(text, graph);
+        Font font = hexTextFont(text, graph.getFontRenderContext(), width, height);
         new StringDrawer(text).color(color).center().at(new Point(width / 2, height / 2))
-              .outline(Color.BLACK, scale).font(hexTextFont(rect, width, height)).draw(graph);
+              .outline(Color.BLACK, scale).font(font).draw(graph);
     }
 
-    private static Font hexTextFont(Rectangle2D rect, int width, int height) {
+    /** Size a tactical label identically for image painting and glyph-atlas rendering. */
+    public static Font hexTextFont(String text, FontRenderContext context, int width, int height) {
+        Font textFont = new Font(MMConstants.FONT_SANS_SERIF, Font.PLAIN, 1000);
+        Rectangle2D rect = textFont.getStringBounds(text, context);
         float factor = 1;
         if (rect.getHeight() > height) {
             factor = height / (float) rect.getHeight();

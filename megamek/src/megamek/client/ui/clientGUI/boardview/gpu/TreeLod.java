@@ -1,9 +1,12 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.collision.BoundingBox;
+
 /**
  * Screen-pixel budgets for the shared orthographic board, independent of orbit and camera distance: the one rule every
- * board model takes its mesh level by ({@link #level(float[], float, int)}), with two sets of thresholds. Trees in a
+ * board model takes its mesh level by ({@link #level(float[], float, int)}), with thresholds per family. Trees in a
  * stand have five levels by their own diameter: the near mesh, two simpler meshes, the impostor and, below the last
  * threshold, none: the ground takes their crowns' colour there (GpuCanopy). Scatter plants have three meshes and below
  * the last threshold none ({@link #SCATTER}). Every other prop
@@ -12,6 +15,9 @@ package megamek.client.ui.clientGUI.boardview.gpu;
  */
 final class TreeLod {
     private static final float[] PIXELS = { 80, 48, 24, 4 };
+    // The near broadleaf mesh has thousands of fine twigs and folded sprays. LOD1 retains its
+    // silhouette below 160 px. Moving LOD2 closer also thins the forked birch on oblique views.
+    private static final float[] BROADLEAF = { 160, PIXELS[1], PIXELS[2], PIXELS[3] };
     /** A tree's impostor: its last level that draws. */
     static final int IMPOSTOR = 3;
     static final float[] PROPS = { 80, 24 };
@@ -45,11 +51,7 @@ final class TreeLod {
     /** Medium quality's relief joins the depth pre-pass while a hex is narrower than this on screen (GpuTerrain.twin). */
     static final float[] PREPASS_RELIEF = { 96 };
     static final int LEVELS = PIXELS.length + 1;
-    /**
-     * The levels of a stand's plants whose cutouts draw their faded texels (GpuCutoutFade): the near one alone, a
-     * tree's from 80 px across and a scatter plant's from 20 px. Smaller, their soft edges show too little for a pass
-     * of their own (the user's choice, 2026-12-01).
-     */
+    /** Only the near mesh has soft edges large enough to warrant a separate pass (GpuCutoutFade). */
     static final int FADE_LEVELS = 1;
     /** Seconds a tree takes to dissolve from one level into the next (GpuTreeInstances.Stand#detail). */
     static final float DISSOLVE = .25f;
@@ -58,12 +60,19 @@ final class TreeLod {
     private TreeLod() { }
 
     /**
-     * Whether a change of scale (pixels a world unit) is a cut: further in one step than the widest gap between two
-     * neighbouring tree levels (48 to 24 pixels). A cut is a new view, with no picture to dissolve from, so levels
-     * switch at once (GpuTreeInstances.Stand#detail); a wheel's notches and a gliding zoom stay under it.
+     * A scale change over twofold in one step is a camera cut. Switch levels immediately on cuts
+     * and keep the dissolve for wheel steps and continuous zoom (GpuTreeInstances.Stand#detail).
      */
     static boolean cut(float from, float to) {
-        return from > 0 && to > 0 && Math.max(from / to, to / from) > PIXELS[1] / PIXELS[2];
+        return from > 0 && to > 0 && Math.max(from / to, to / from) > 2;
+    }
+
+    /** Scale the local diagonal as the stand draws it. A world box widens when a tree turns in place. */
+    static float diameter(BoundingBox local, Matrix4 placement) {
+        float[] m = placement.val;
+        float xx = m[Matrix4.M00], xy = m[Matrix4.M10];
+        float width = local.getWidth(), height = local.getHeight(), depth = local.getDepth() * m[Matrix4.M22];
+        return (float) Math.sqrt((width * width + height * height) * (xx * xx + xy * xy) + depth * depth);
     }
 
     /** A conservative projected bounding diameter, measured in framebuffer pixels. */
@@ -85,7 +94,8 @@ final class TreeLod {
 
     /** The thresholds a stand's species takes: a scatter plant's (its file under {@code scatter/}) or a tree's. */
     static float[] pixels(String species) {
-        return species.startsWith("scatter/") ? SCATTER : PIXELS;
+        if (species.startsWith("scatter/")) { return SCATTER; }
+        return BoardTreeCoverage.broadleaf(species) ? BROADLEAF : PIXELS;
     }
 
     /** The level of a building or placed object, small or not, with this larger side (world units) at this scale. */

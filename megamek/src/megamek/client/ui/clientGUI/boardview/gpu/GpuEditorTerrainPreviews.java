@@ -27,11 +27,22 @@ import megamek.logging.MMLogger;
 /** Small, private sample boards, rendered progressively with the same geometry, artwork and lighting as the board. */
 final class GpuEditorTerrainPreviews implements Disposable {
     private static final MMLogger LOGGER = MMLogger.create(GpuEditorTerrainPreviews.class);
-    private static final int WIDTH = 256, HEIGHT = 160, CACHE_SIZE = 48;
+    static final int WIDTH = 256, HEIGHT = 160;
+    private static final int CACHE_SIZE = 48;
     /** The cliff behind two adjacent level-zero hexes; each of these three hexes touches both of the others. */
-    private static final List<Coords> THEME_HEXES = List.of(new Coords(0, 0), new Coords(0, 1), new Coords(1, 0));
+    static final List<Coords> THEME_HEXES = List.of(new Coords(0, 0), new Coords(0, 1), new Coords(1, 0));
     private record Sample(String theme, String component, String variant, BoardEditorSession.Brush stamp) { }
-    private record Cached(FrameBuffer buffer, List<Image> targets) { }
+    private record Cached(FrameBuffer buffer, TextureRegionDrawable drawable, List<Image> targets) {
+        void assign(Image target) {
+            target.setDrawable(drawable);
+            target.setUserObject("Ready");
+        }
+
+        void dispose() {
+            if (buffer != null) { buffer.dispose(); }
+            else { drawable.getRegion().getTexture().dispose(); }
+        }
+    }
     private final Map<Sample, List<Image>> queue = new LinkedHashMap<>();
     private final Map<Sample, Cached> cache = new LinkedHashMap<>(16, .75f, true);
     private final java.util.concurrent.ExecutorService worker = Executors.newSingleThreadExecutor(task -> {
@@ -39,6 +50,7 @@ final class GpuEditorTerrainPreviews implements Disposable {
     });
     /** Only the preview worker touches these disposable sample boards and their capture. */
     private Future<BoardScene> pending;
+    private Future<byte[]> pixels;
     private Sample current;
     private BoardScene scene;
     private GpuTerrain terrain;
@@ -64,7 +76,7 @@ final class GpuEditorTerrainPreviews implements Disposable {
     private void add(Sample sample, Image target) {
         remove(target);
         Cached ready = cache.get(sample);
-        if (ready != null) { assign(target, ready.buffer()); ready.targets().add(target); }
+        if (ready != null) { ready.assign(target); ready.targets().add(target); }
         else { queue.computeIfAbsent(sample, ignored -> new ArrayList<>()).add(target); }
     }
 
@@ -79,7 +91,7 @@ final class GpuEditorTerrainPreviews implements Disposable {
 
     /** Borrowed: the sample drawn for {@code target}; null while there is none (GpuEditorThumbnail). */
     FrameBuffer drawn(Image target) {
-        return cache.values().stream().filter(value -> value.targets().contains(target)).map(Cached::buffer).findFirst().orElse(null);
+        return cache.values().stream().filter(value -> value.targets().contains(target)).findFirst().map(Cached::buffer).orElse(null);
     }
 
     /**
@@ -87,18 +99,30 @@ final class GpuEditorTerrainPreviews implements Disposable {
      * decoded models and textures, so a first sample never decodes them again on the render thread; without a board
      * renderer they wait, and a new one (an asset reload) replaces the sample renderer.
      */
-    void update(GpuTerrain board) {
-        // The samples draw into their own framebuffers only (GpuGlsl.offscreen).
-        GpuGlsl.offscreen(() -> updateSamples(board));
+    void update(GpuTerrain board) { update(board, null, Map.of()); }
+
+    void update(GpuTerrain board, GpuEditorPreviews renderer, Map<Image, String> drawing) {
+        if (renderer != null) { updateSamples(null, renderer, drawing); }
+        else if (board != null) { GpuGlsl.offscreen(() -> updateSamples(board, null, drawing)); }
     }
 
-    private void updateSamples(GpuTerrain board) {
+    private void updateSamples(GpuTerrain board, GpuEditorPreviews renderer, Map<Image, String> drawing) {
         use(board);
-        if (lender == null) { return; }
         cache.values().forEach(value -> value.targets().removeIf(image -> image.getStage() == null));
         queue.values().forEach(targets -> targets.removeIf(image -> image.getStage() == null));
         queue.entrySet().removeIf(entry -> entry.getValue().isEmpty() && !entry.getKey().equals(current));
         try {
+            if (pixels != null && (pixels.isDone() || queue.get(current).isEmpty())) {
+                var targets = queue.get(current);
+                if (targets.isEmpty()) { pixels.cancel(false); }
+                else {
+                    var texture = renderer.texture(drawing.get(targets.getFirst()), pixels.get(), WIDTH, HEIGHT);
+                    keep(new Cached(null, new TextureRegionDrawable(texture), targets));
+                }
+                queue.remove(current);
+                current = null;
+                pixels = null;
+            }
             if (pending != null && pending.isDone()) {
                 scene = pending.get(); pending = null;
                 show();
@@ -115,9 +139,9 @@ final class GpuEditorTerrainPreviews implements Disposable {
                         return;
                     }
                     if (buffer != null) {
-                        targets.forEach(target -> assign(target, buffer));
-                        cache.put(current, new Cached(buffer, targets));
-                        trim();
+                        TextureRegion region = new TextureRegion(buffer.getColorBufferTexture());
+                        region.flip(false, true);
+                        keep(new Cached(buffer, new TextureRegionDrawable(region), targets));
                     }
                     queue.remove(current);
                     scene = null; current = null;
@@ -128,7 +152,8 @@ final class GpuEditorTerrainPreviews implements Disposable {
                       .orElseGet(() -> queue.keySet().stream().filter(sample -> sample.component().isEmpty()).findFirst()
                             .orElseGet(() -> queue.keySet().iterator().next()));
                 Sample sample = current;
-                pending = worker.submit(() -> capture(sample));
+                if (renderer == null) { pending = worker.submit(() -> capture(sample)); }
+                else { pixels = renderer.terrain(() -> capture(sample), sample.component().isEmpty()); }
             }
         } catch (Exception failure) {
             LOGGER.warn(failure, "Editor sample preview failed: {}", current);
@@ -137,7 +162,7 @@ final class GpuEditorTerrainPreviews implements Disposable {
                 String unavailable = megamek.client.ui.gdx.UiKit.text("BoardEditor.previewUnavailable");
                 targets.forEach(target -> target.setUserObject(unavailable));
             }
-            current = null; scene = null; pending = null;
+            current = null; scene = null; pending = null; pixels = null;
         }
     }
 
@@ -151,13 +176,17 @@ final class GpuEditorTerrainPreviews implements Disposable {
     /** Starts building {@link #scene}, the current sample, in the sample renderer. */
     private void show() {
         createRenderer();
+        frame(camera, scene, current.component().isEmpty());
+        configure(scene);
+        terrain.update(scene, camera.camera);
+    }
+
+    static void frame(BoardCamera camera, BoardScene scene, boolean theme) {
         camera.setIsometric(true);
-        if (current.component().isEmpty()) {
+        if (theme) {
             camera.orbit(-15, 0);
             camera.fit(scene, THEME_HEXES.stream().map(scene::tile).toList());
         } else { camera.fit(scene); }
-        configure(scene);
-        terrain.update(scene, camera.camera);
     }
 
     private void createRenderer() {
@@ -217,15 +246,18 @@ final class GpuEditorTerrainPreviews implements Disposable {
                     hex.setAppearance(stamp.appearance()); hex.setDecorations(stamp.objects());
                     continue;
                 }
+                var coords = new Coords(x, y);
+                // A hidden ground tile would stop the two exposed walls above the board floor.
+                if (theme && !THEME_HEXES.contains(coords)) {
+                    var sky = new Hex();
+                    sky.addTerrain(new Terrain(Terrains.SKY, 1));
+                    board.setHex(coords, sky);
+                    continue;
+                }
                 String componentId = theme ? x == 0 ? y == 0 ? "cliff" : "vegetation" : "ground" : sample.component();
                 Hex hex = hex(blueprint, componentId, sample.variant(), sample.theme());
-                if (theme) {
-                    // The rectangular sample's unused corner is below the three rendered hexes. Cliff edges close
-                    // their exposed skirts; only the three touching hexes are framed and rendered, using native meshes.
-                    if (x == 1 && y == 1) { hex.setLevel(-1); }
-                    else { hex.addTerrain(new Terrain(Terrains.CLIFF_TOP, 1, true, 63)); }
-                }
-                board.setHex(new Coords(x, y), hex);
+                if (theme) { hex.addTerrain(new Terrain(Terrains.CLIFF_TOP, 1, true, 63)); }
+                board.setHex(coords, hex);
             }
         }
         return scene(board);
@@ -259,9 +291,10 @@ final class GpuEditorTerrainPreviews implements Disposable {
         return hex;
     }
 
-    private static void assign(Image target, FrameBuffer buffer) {
-        TextureRegion region = new TextureRegion(buffer.getColorBufferTexture()); region.flip(false, true);
-        target.setDrawable(new TextureRegionDrawable(region)); target.setUserObject("Ready");
+    private void keep(Cached entry) {
+        entry.targets().forEach(entry::assign);
+        cache.put(current, entry);
+        trim();
     }
 
     private void trim() {
@@ -269,15 +302,16 @@ final class GpuEditorTerrainPreviews implements Disposable {
         while (cache.size() > CACHE_SIZE && entries.hasNext()) {
             var entry = entries.next();
             // Never dispose a texture still displayed by a card or the selected theme's face.
-            if (entry.getValue().targets().isEmpty()) { entry.getValue().buffer().dispose(); entries.remove(); }
+            if (entry.getValue().targets().isEmpty()) { entry.getValue().dispose(); entries.remove(); }
         }
     }
 
     @Override public void dispose() {
         queue.clear();
         if (pending != null) { pending.cancel(true); }
+        if (pixels != null) { pixels.cancel(false); }
         worker.shutdown();
-        cache.values().forEach(value -> value.buffer().dispose()); cache.clear();
+        cache.values().forEach(Cached::dispose); cache.clear();
         disposeRenderer();
     }
 }

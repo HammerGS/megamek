@@ -84,10 +84,6 @@ final class GpuTactical implements Disposable {
           VertexAttribute.ColorPacked(), VertexAttribute.TexCoords(0));
     private final ModelBatch batch = new ModelBatch(GpuShaderManager.unlitProvider());
     private final ShapeRenderer rulerShapes;
-    /** Luminance differs as well as hue; the blocked section also has a dash pattern. */
-    static final int RULER_CLEAR = 0x64D8A2FF;
-    static final int RULER_MODIFIED = 0xF4D35EFF;
-    static final int RULER_BLOCKED = 0xD84959FF;
     private final GpuHexMasks hexMasks = new GpuHexMasks();
     private final GpuHexMasks deploymentTint = new GpuHexMasks();
     private final GpuElectronicWarfare electronicWarfare = new GpuElectronicWarfare();
@@ -269,6 +265,13 @@ final class GpuTactical implements Disposable {
                 geometry = wallGeometry(scene, wall, surfaces, clipper, geometry);
             }
             nextWalls.put(wall, geometry);
+            if (wall.border().lying()) {
+                // Its footprint is among the fills; its outline lies on the ground in both views.
+                if (wall.outline() != null) {
+                    add(groups, new Group(0, wall.outline().stroke()), geometry.flatOutline());
+                }
+                continue;
+            }
             add(groups, new Group(1, null), geometry.body());
             if (wall.outline() != null) {
                 add(groups, new Group(1, wall.outline().stroke()), geometry.uprightOutline());
@@ -277,7 +280,7 @@ final class GpuTactical implements Disposable {
         addFills(scene, scene.tactical().flatWalls(), new Group(2, null), groups, nextFills, surfaces, clipper, reset, terrainChanged);
         addFills(scene, perimeter, new Group(2, null), groups, nextFills, surfaces, clipper, reset, terrainChanged);
         for (BoardTactical.Wall wall : commands) {
-            if (wall.outline() != null) {
+            if (wall.outline() != null && !wall.border().lying()) {
                 add(groups, new Group(2, wall.outline().stroke()), nextWalls.get(wall).flatOutline());
             }
         }
@@ -541,7 +544,10 @@ final class GpuTactical implements Disposable {
         render(camera, deltaSeconds, false);
     }
 
-    /** The Tactical View lays range walls flat on the surface; the 3D view keeps them upright at every angle. */
+    /**
+     * The Tactical View lays range walls flat on the surface; the 3D view keeps them upright at every angle, but for
+     * the {@link megamek.client.ui.clientGUI.boardview.BoardRangeBorder#lying() lying} ones.
+     */
     void render(Camera camera, float deltaSeconds, boolean tacticalView) {
         render(camera, deltaSeconds, tacticalView, BoardSource.UiPreferences.Overlays.DEFAULTS);
     }
@@ -644,74 +650,14 @@ final class GpuTactical implements Disposable {
     private void renderRuler(Camera camera) {
         BoardTactical.Ruler ruler = previous == null ? null : previous.tactical().ruler();
         if (ruler == null || previous.tile(ruler.start()) == null) { return; }
-        Vector3 start = BoardGeometry.center(ruler.start(), ruler.startHeight());
-        Vector3 end = ruler.end() == null ? null : BoardGeometry.center(ruler.end(), ruler.endHeight());
-        // Avoid projecting a point behind the near plane while the camera is inside the board.
-        if (camera.frustum.planes[0].distance(start) < 0
-              || end != null && camera.frustum.planes[0].distance(end) < 0) { return; }
-        Vector3 blocked = end == null ? null : new Vector3(start).lerp(end, rulerBlockedFrom(ruler));
-        Vector3 modified = end == null ? null : new Vector3(start).lerp(end, rulerModifierFrom(ruler));
-        camera.project(start, 0, 0, camera.viewportWidth, camera.viewportHeight);
-        if (end != null) {
-            camera.project(end, 0, 0, camera.viewportWidth, camera.viewportHeight);
-            camera.project(blocked, 0, 0, camera.viewportWidth, camera.viewportHeight);
-            camera.project(modified, 0, 0, camera.viewportWidth, camera.viewportHeight);
-        }
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
         rulerShapes.setProjectionMatrix(new Matrix4().setToOrtho2D(0, 0, camera.viewportWidth, camera.viewportHeight));
         rulerShapes.begin(ShapeRenderer.ShapeType.Filled);
-        if (end != null) {
-            rulerStroke(start, modified, RULER_CLEAR, false);
-            rulerStroke(modified, blocked, RULER_MODIFIED, false);
-            rulerStroke(blocked, end, RULER_BLOCKED, true);
-            rulerCrosshair(end, ruler.endArgb());
-        }
-        rulerCrosshair(start, ruler.startArgb());
+        BoardRulerGeometry.draw(camera, ruler, 1, (ax, ay, bx, by, width, rgba) -> {
+            rulerShapes.getColor().set(rgba);
+            rulerShapes.rectLine(ax, ay, bx, by, width);
+        });
         rulerShapes.end();
-    }
-
-    /** Enter the engine's first blocking hex; the remainder stays blocked even after the ray leaves it. */
-    static float rulerBlockedFrom(BoardTactical.Ruler ruler) {
-        return rulerEnters(ruler, ruler.blockedAt());
-    }
-
-    /** Yellow starts at the first modifier's entry edge; a blocker always takes precedence. */
-    static float rulerModifierFrom(BoardTactical.Ruler ruler) {
-        return Math.min(rulerBlockedFrom(ruler), rulerEnters(ruler, ruler.modifierAt()));
-    }
-
-    private static float rulerEnters(BoardTactical.Ruler ruler, Coords coords) {
-        if (coords == null || ruler.end() == null) { return 1; }
-        float[] interval = BoardGeometry.crossing(BoardGeometry.center(ruler.start(), ruler.startHeight()),
-              BoardGeometry.center(ruler.end(), ruler.endHeight()), coords);
-        return interval == null ? 0 : interval[0];
-    }
-
-    private void rulerStroke(Vector3 start, Vector3 end, int rgba, boolean dashed) {
-        float length = (float) Math.hypot(end.x - start.x, end.y - start.y);
-        if (length < .01f) { return; }
-        float step = dashed ? 16 : length;
-        for (float distance = 0; distance < length; distance += step) {
-            float a = distance / length, b = Math.min(length, distance + (dashed ? 10 : length)) / length;
-            float ax = start.x + (end.x - start.x) * a, ay = start.y + (end.y - start.y) * a;
-            float bx = start.x + (end.x - start.x) * b, by = start.y + (end.y - start.y) * b;
-            rulerShapes.setColor(new Color(rgba));
-            rulerShapes.rectLine(ax, ay, bx, by, 6);
-        }
-    }
-
-    private void rulerCrosshair(Vector3 point, int argb) {
-        for (int pass = 0; pass < 2; pass++) {
-            rulerShapes.setColor(pass == 0 ? Color.BLACK : new Color((argb << 8) | (argb >>> 24)));
-            float width = pass == 0 ? 4 : 2;
-            for (int i = 0; i < 32; i++) {
-                double a = i * Math.PI / 16, b = (i + 1) * Math.PI / 16;
-                rulerShapes.rectLine(point.x + (float) Math.cos(a) * 8, point.y + (float) Math.sin(a) * 8,
-                      point.x + (float) Math.cos(b) * 8, point.y + (float) Math.sin(b) * 8, width);
-            }
-            rulerShapes.rectLine(point.x - 12, point.y, point.x + 12, point.y, width);
-            rulerShapes.rectLine(point.x, point.y - 12, point.x, point.y + 12, width);
-        }
     }
 
     private static TextImage paintText(List<BoardTactical.Text> texts) {

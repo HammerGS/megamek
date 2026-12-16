@@ -19,6 +19,7 @@ import megamek.client.ui.PackageBugReportAction;
 import megamek.common.Player;
 import megamek.common.containers.MunitionTree;
 import megamek.common.game.Game;
+import megamek.common.loaders.MekSummary;
 import megamek.common.options.GameOptions;
 import megamek.common.options.IBasicOption;
 import megamek.common.units.Entity;
@@ -319,6 +320,35 @@ public final class LobbyFiles {
                 report.message(Messages.getString("ClientGUI.errorSavingFile"), String.valueOf(failure.getMessage()));
             }
         }, done);
+    }
+
+    /** Saves the standalone random army, without assigning its units to a game or player. */
+    public void saveArmy(List<MekSummary> hand) {
+        if (hand.isEmpty()) {
+            return;
+        }
+        List<MekSummary> chosen = List.copyOf(hand);
+        chooser.choose(ask(Route.SAVE_UNIT_LIST, null), file -> {
+            if (file == null) {
+                return;
+            }
+            folders.saveList = folder(file, folders.saveList);
+            ArrayList<Entity> units = new ArrayList<>();
+            for (MekSummary summary : chosen) {
+                Entity unit = summary.loadEntity();
+                if (unit == null) {
+                    report.message(Messages.getString("ClientGUI.errorLoadingFile"), summary.getName());
+                    return;
+                }
+                units.add(unit);
+            }
+            try {
+                EntityListFile.saveTo(withMul(file), units);
+            } catch (IOException | RuntimeException failure) {
+                LOGGER.error(failure, "Could not save random army to {}", file);
+                report.message(Messages.getString("ClientGUI.errorSavingFile"), String.valueOf(failure.getMessage()));
+            }
+        });
     }
 
     /**

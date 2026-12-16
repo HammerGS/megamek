@@ -37,7 +37,7 @@ final class GpuCutout {
      * Positions are in artwork pixels, centred on the image, from origin.z to origin.z + height. Caps and
      * walls use the same simplified loops, including holes and disconnected islands. The top cap goes to {@code caps},
      * the bottom one to {@code bottom}: the caps' own builder to show the artwork underneath too, the walls' to paint
-     * it. Returns vertices written.
+     * it. A null region keeps normalized image coordinates. Returns vertices written.
      */
     static int extrude(BoardScene.Pixels pixels, TextureRegion region, Vector3 origin, float scale, float height,
           MeshPartBuilder caps, MeshPartBuilder sides, MeshPartBuilder bottom) {
@@ -406,11 +406,14 @@ final class GpuCutout {
 
     private static MeshPartBuilder.VertexInfo vertex(BoardScene.Pixels pixels, TextureRegion region, Vector3 origin,
           float scale, float height, float column, float row, float t) {
+        float u = column / pixels.width(), v = row / pixels.height();
+        if (region != null) {
+            u = MathUtils.lerp(region.getU(), region.getU2(), u);
+            v = MathUtils.lerp(region.getV(), region.getV2(), v);
+        }
         return new MeshPartBuilder.VertexInfo()
               .setPos(origin.x + (column - pixels.width() / 2f) * scale,
                     origin.y + (pixels.height() / 2f - row) * scale, origin.z + t * height)
-              .setNor(0, 0, t > 0 ? 1 : -1).setCol(Color.WHITE)
-              .setUV(MathUtils.lerp(region.getU(), region.getU2(), column / pixels.width()),
-                    MathUtils.lerp(region.getV(), region.getV2(), row / pixels.height()));
+              .setNor(0, 0, t > 0 ? 1 : -1).setCol(Color.WHITE).setUV(u, v);
     }
 }

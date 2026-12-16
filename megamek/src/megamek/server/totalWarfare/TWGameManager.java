@@ -4146,7 +4146,18 @@ public class TWGameManager extends AbstractGameManager {
         // Do not check for elevation during the lobby or deployment
         boolean checkElevation = !(loader instanceof MobileStructure)
               && !getGame().getPhase().isLounge() && !getGame().getPhase().isDeployment();
-        loadUnitWithElevationRule(loader, unit, bayNumber, checkElevation);
+        loadUnitWithElevationRule(loader, unit, bayNumber, checkElevation, true);
+    }
+
+    /**
+     * Have the loader load the indicated unit during its move without publishing either: MovePathHandler sends them
+     * after the loader's route, so clients show the unit where it stands until its carrier has got there, as for
+     * {@link #unloadUnitDuringMovement}.
+     *
+     * @return whether the unit was loaded
+     */
+    boolean loadUnitDuringMovement(Entity loader, Entity unit, int bayNumber) {
+        return loadUnitWithElevationRule(loader, unit, bayNumber, !(loader instanceof MobileStructure), false);
     }
 
     /**
@@ -4158,18 +4169,19 @@ public class TWGameManager extends AbstractGameManager {
      * @param bayNumber the bay to load into
      */
     void loadUnitByCrane(Entity loader, Entity unit, int bayNumber) {
-        loadUnitWithElevationRule(loader, unit, bayNumber, false);
+        loadUnitWithElevationRule(loader, unit, bayNumber, false, true);
     }
 
-    private void loadUnitWithElevationRule(Entity loader, Entity unit, int bayNumber, boolean checkElevation) {
-        if (!megamek.common.units.BuildingFlightDeckRules.canEnterBay(unit)) { return; }
+    private boolean loadUnitWithElevationRule(Entity loader, Entity unit, int bayNumber, boolean checkElevation,
+          boolean publish) {
+        if (!megamek.common.units.BuildingFlightDeckRules.canEnterBay(unit)) { return false; }
         if (loader instanceof MobileStructure mobile && !game.getPhase().isLounge()
               && !game.getPhase().isDeployment() && (unit.getPosition() == null
                     || unit.getBoardId() != mobile.getBoardId()
                     || game.getBoard(unit).getHex(unit.getPosition()) == null
                     || !MobileStructureCargoRules.canMount(mobile, unit, unit.getPosition(),
                           game.getBoard(unit).getHex(unit.getPosition()).getLevel() + unit.getElevation()))) {
-            return;
+            return false;
         }
         // ProtoMeks share a single turn for a Point. When loading one we don't remove its turn unless it's the last
         // unit in the Point to act.
@@ -4203,7 +4215,7 @@ public class TWGameManager extends AbstractGameManager {
                     // Outside the lobby, reject the load
                     entityUpdate(unit.getId());
                     entityUpdate(loader.getId());
-                    return;
+                    return false;
                 }
             }
         }
@@ -4225,7 +4237,7 @@ public class TWGameManager extends AbstractGameManager {
         } catch (IllegalArgumentException e) {
             LOGGER.info(e.getMessage());
             sendServerChat(e.getMessage());
-            return;
+            return false;
         }
         if (removeTurn) {
             // Remove the *last* friendly turn (removing the *first* penalizes
@@ -4243,8 +4255,11 @@ public class TWGameManager extends AbstractGameManager {
         unit.setDeployRound(loader.getDeployRound());
 
         // Update the loaded unit.
-        entityUpdate(unit.getId());
-        entityUpdate(loader.getId());
+        if (publish) {
+            entityUpdate(unit.getId());
+            entityUpdate(loader.getId());
+        }
+        return true;
     }
 
     /**
@@ -22893,6 +22908,7 @@ public class TWGameManager extends AbstractGameManager {
                     reports.add(r);
                 }
                 hit = new HitData(loc);
+                ammoExplosionAnimation(tank, damage);
                 reports.addAll(damageEntity(tank, hit, damage, true));
                 break;
             case Tank.CRIT_CARGO:
@@ -24505,8 +24521,13 @@ public class TWGameManager extends AbstractGameManager {
                       || Messages.getString("MovementDisplay.CVEP.destroyReason.crewLossDuringEscape").equals(reason)
                       || Messages.getString("MovementDisplay.CVEP.destroyReason.crewExited").equals(reason);
             };
+            boolean coreDestroyed = switch (reason) {
+                case "engine destruction", "engine explosion", "center torso destroyed" -> true;
+                case "damage" -> entity instanceof Mek mek && mek.getInternal(Mek.LOC_CENTER_TORSO) <= 0;
+                default -> false;
+            };
             sendAttackAnimation(entity, entity, megamek.common.ResolvedAttack.Kind.DEATH, -1, Entity.LOC_NONE, true,
-                  null, null, crewLoss);
+                  null, null, crewLoss, coreDestroyed ? megamek.common.ResolvedAttack.InternalBlast.CORE : null);
             r = new Report(6365);
             r.subject = entity.getId();
             r.addDesc(entity);
@@ -25117,6 +25138,10 @@ public class TWGameManager extends AbstractGameManager {
 
         if (damage <= 0) {
             return vDesc;
+        }
+
+        if (mounted.getType() instanceof AmmoType || mounted.isHotLoaded()) {
+            ammoExplosionAnimation(en, damage);
         }
 
         Report r = new Report(6390);
@@ -28950,6 +28975,13 @@ public class TWGameManager extends AbstractGameManager {
         sendReport(false);
     }
 
+    /** A detonation without a visible firing action (e.g. heat or collateral damage) plays on the unit itself. */
+    private void ammoExplosionAnimation(Entity unit, int damage) {
+        if (damage <= 0) { return; }
+        sendAttackAnimation(unit, unit, megamek.common.ResolvedAttack.Kind.AMMO_EXPLOSION, -1, Entity.LOC_NONE, true,
+              null, null, false, new megamek.common.ResolvedAttack.InternalBlast(false, damage));
+    }
+
     /** Publish only a confirmed shot/contact, to players who can visually see both participants at resolution. */
     public void sendAttackAnimation(Entity attacker, Targetable target, megamek.common.ResolvedAttack.Kind kind,
           int equipmentIndex, int limb, boolean hit) {
@@ -28964,17 +28996,19 @@ public class TWGameManager extends AbstractGameManager {
     public void sendAttackAnimation(Entity attacker, Targetable target, megamek.common.ResolvedAttack.Kind kind,
           int equipmentIndex, int limb, boolean hit, megamek.common.ResolvedAttack.Shot shot,
           List<megamek.common.ResolvedAttack.Mount> firingMounts) {
-        sendAttackAnimation(attacker, target, kind, equipmentIndex, limb, hit, shot, firingMounts, false);
+        sendAttackAnimation(attacker, target, kind, equipmentIndex, limb, hit, shot, firingMounts, false, null);
     }
 
     private void sendAttackAnimation(Entity attacker, Targetable target, megamek.common.ResolvedAttack.Kind kind,
           int equipmentIndex, int limb, boolean hit, megamek.common.ResolvedAttack.Shot shot,
-          List<megamek.common.ResolvedAttack.Mount> firingMounts, boolean crewLoss) {
+          List<megamek.common.ResolvedAttack.Mount> firingMounts, boolean crewLoss,
+          megamek.common.ResolvedAttack.InternalBlast internalBlast) {
         // A Mek's limbs make the other physical attacks; any unit that charges, jumps on or rams another displaces or
         // damages both, which plays from the attack's contact.
         if (attacker == null || target == null || attacker.getPosition() == null || target.getPosition() == null
               || attacker.getBoardId() != target.getBoardId()
               || kind != megamek.common.ResolvedAttack.Kind.SHOT && kind != megamek.common.ResolvedAttack.Kind.DEATH
+                    && kind != megamek.common.ResolvedAttack.Kind.AMMO_EXPLOSION
                     && kind != megamek.common.ResolvedAttack.Kind.SHAKE_OFF && kind != megamek.common.ResolvedAttack.Kind.STOP_SWARM
                     && kind != megamek.common.ResolvedAttack.Kind.CHARGE && kind != megamek.common.ResolvedAttack.Kind.DFA
                     && kind != megamek.common.ResolvedAttack.Kind.RAM && !(attacker instanceof Mek)) {
@@ -28989,6 +29023,7 @@ public class TWGameManager extends AbstractGameManager {
               equipment == null ? "" : equipment.getType().getInternalName(), limb, hit,
               firingMounts == null ? megamek.common.ResolvedAttack.captureMounts(attacker, equipmentIndex) : firingMounts,
               shot == null ? megamek.common.ResolvedAttack.Shot.capture(equipment) : shot).withCrewLoss(crewLoss);
+        if (internalBlast != null) { result = result.withInternalBlast(internalBlast); }
         List<Player> recipients = new ArrayList<>(game.getPlayersList());
         if (doBlind() || attacker.isHidden()) {
             recipients.retainAll(whoCanSee(attacker, false, null));

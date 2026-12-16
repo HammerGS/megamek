@@ -70,6 +70,7 @@ import megamek.common.commandLine.AbstractCommandLineParser;
 import megamek.common.commandLine.ClientServerCommandLineParser;
 import megamek.common.commandLine.MegaMekCommandLineFlag;
 import megamek.common.commandLine.MegaMekCommandLineParser;
+import megamek.common.equipment.EquipmentType;
 import megamek.common.net.marshalling.SanityInputFilter;
 import megamek.common.preference.PreferenceManager;
 import megamek.common.ui.RATGeneratorEditor;
@@ -345,6 +346,8 @@ public class MegaMek {
               PreferenceManager.getClientPreferences().getLastPlayerName());
 
         LOGGER.info(MMLoggingConstants.SC_STARTING_CLIENT_SERVER, ClientServerCommandLineParser.redactedForLog(args));
+        // An in-progress game can send units before the asynchronous unit cache finishes registering their types.
+        EquipmentType.initializeTypes();
 
         SwingUtilities.invokeLater(() -> {
             MegaMekGUI mmg = new MegaMekGUI();

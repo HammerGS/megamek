@@ -7,14 +7,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
-import java.util.function.Function;
 
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import com.badlogic.gdx.utils.Disposable;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
@@ -28,6 +26,8 @@ final class GpuAttackEffects implements Disposable {
     private static final MMLogger LOGGER = MMLogger.create(GpuAttackEffects.class);
     private static final int MAX_MUZZLES = 512;
     private static final int FLAME_PUFFS = 32;
+    /** A destroyed core has no separate damage roll. Give its visible burst the kick of a 40-point hit. */
+    private static final float CORE_KICK = 40;
     private static final float MUZZLE_BLAST_SECONDS = .11f;
     private static final float MUZZLE_SMOKE_SECONDS = .34f;
     /** A Gauss round's electromagnetic discharge at the muzzle; it burns nothing, so it leaves no fire or smoke. */
@@ -55,6 +55,7 @@ final class GpuAttackEffects implements Disposable {
     private final Trace[] emitted = new Trace[MAX_MUZZLES];
     private final ResolvedAttack.Shot[] profiles = new ResolvedAttack.Shot[MAX_MUZZLES];
     private final Vector3 target = new Vector3();
+    private final Vector3 ammoCenter = new Vector3();
     private final Vector3 direction = new Vector3();
     private final Vector3 point = new Vector3();
     private final Vector3 end = new Vector3();
@@ -99,8 +100,6 @@ final class GpuAttackEffects implements Disposable {
     /** This frame's weapon lights: muzzle blasts, laser and PPC light, flamer streams. */
     private final List<GpuLavaLighting.Source> weaponLights = new ArrayList<>();
     private final GpuArtilleryBlast artilleryBlasts = new GpuArtilleryBlast();
-    private Map<Coords, Integer> minefields = Map.of();
-    private Function<Ray, BoardGeometry.Hit> minedLandscape = ray -> null;
     private final GpuEffectBatch flames = new GpuEffectBatch(2048);
     private final GpuEffectBatch beams = new GpuEffectBatch(MAX_MUZZLES * 4, "beams");
     private final GpuEffectBatch projectiles = new GpuEffectBatch(2048, "projectiles");
@@ -145,34 +144,56 @@ final class GpuAttackEffects implements Disposable {
     }
 
     void update(List<UnitAttack> next, List<UnitAttack> completed, GpuUnitModels library, Map<String, ModelInstance> instances) {
+        // A completed shot holds callbacks into the terrain that was installed during its flight.
+        attack = null;
+        camera = null;
         this.volley = next;
         this.library = library;
         this.instances = instances;
-        var retained = new java.util.HashSet<>(next);
-        retained.addAll(completed);
-        launches.keySet().retainAll(retained);
-        traces.keySet().retainAll(retained);
-        groundComplete.retainAll(retained);
+        if (!launches.isEmpty() || !traces.isEmpty() || !groundComplete.isEmpty()) {
+            var retained = new java.util.HashSet<>(next);
+            retained.addAll(completed);
+            launches.keySet().retainAll(retained);
+            traces.keySet().retainAll(retained);
+            groundComplete.retainAll(retained);
+        }
         missiles.begin();
         // Keep the last frame's fireballs until render() so lights() can illuminate the opaque pass.
     }
 
     /** Area rounds contribute once from the actual blast, including a server-placed scatter landing. */
     boolean shake(BoardProjectionCamera view) {
+        return shake(view, volley);
+    }
+
+    /** Vulkan needs this frame's contacts before culling, before the model poses are ready for update(). */
+    boolean shake(BoardProjectionCamera view, List<UnitAttack> shots) {
         var shake = artilleryBlasts.shake(view);
-        for (var shot : volley) {
-            float age = (shot.seconds - shot.contactSeconds) * GpuArtilleryBlast.SECONDS_PER_PLAYBACK;
-            if (age < 0 || age >= ImpactShake.MAX_SECONDS || shot.death() || shot.removal() || shot.defensive()
-                  || !shot.event.result().hit() || shot.event.attacker().sensorContact()) { continue; }
-            var profile = shot.event.result().shot();
-            if (profile != null && (profile.artillery() || GpuArtilleryBlast.drawsLanding(profile))) { continue; }
-            float damage = shot.damage();
+        for (var shot : shots) {
+            // The death clock starts when the killing hit lands. Its contactSeconds is the end of the fall.
+            float elapsed = shot.death() ? shot.seconds : shot.seconds - shot.contactSeconds;
+            float age = elapsed * GpuArtilleryBlast.SECONDS_PER_PLAYBACK;
+            var result = shot.event.result();
+            if (age < 0 || age >= ImpactShake.MAX_SECONDS || shot.removal() || shot.defensive()
+                  || !result.hit() || result.crewLoss() || shot.event.attacker().sensorContact()) { continue; }
+            var internal = result.internalBlast();
+            float damage = internal == null ? 0 : internal.ammoDamage();
+            if (internal != null && internal.coreDestroyed()) { damage = Math.max(damage, CORE_KICK); }
+            var profile = result.shot();
+            if (!shot.death() && (profile == null || !profile.artillery() && !GpuArtilleryBlast.drawsLanding(profile))) {
+                damage = Math.max(damage, shot.damage());
+            }
             if (damage < ImpactShake.MIN_DAMAGE) { continue; }
             var destination = shot.event.destination();
             shake = shake.stronger(view, BoardGeometry.center(destination.coords(), destination.elevation()),
-                  damage, age, shot.event.result().id().hashCode());
+                  damage, age, result.id().hashCode());
         }
         return shake.apply(view);
+    }
+
+    private GpuUnitModel assembly(BoardScene.Unit unit, ModelInstance instance) {
+        if (library != null) { return library.loaded(unit.model(), unit.id(), unit.part()); }
+        return instance instanceof GpuUnitInstance posed ? posed.visual() : null;
     }
 
     private void prepare(UnitAttack next) {
@@ -187,11 +208,16 @@ final class GpuAttackEffects implements Disposable {
         var event = attack.event;
         var unit = event.attacker();
         var instance = instances.get(unit.id() + ":" + unit.part());
-        var assembly = library == null ? null : library.loaded(unit.model(), unit.id(), unit.part());
+        var assembly = assembly(unit, instance);
         var receiving = event.target();
-        var victim = receiving == null ? null : instances.get(receiving.id() + ":" + receiving.part());
+        var victim = receiving == null || receiving.sensorContact() ? null
+              : instances.get(receiving.id() + ":" + receiving.part());
         UnitAttack.center(instance, unit.location(), point);
         attack.endpoint(victim, point, target);
+        var internal = event.result().internalBlast();
+        if (internal != null && internal.ammoDamage() > 0) {
+            UnitAttack.center(victim, event.destination(), ammoCenter);
+        }
         var captured = launches.computeIfAbsent(attack, ignored -> new HashMap<>());
         var paths = traces.computeIfAbsent(attack, ignored -> new HashMap<>());
         captured.values().forEach(missiles::add);
@@ -349,11 +375,16 @@ final class GpuAttackEffects implements Disposable {
 
     int missileCount() { return missiles.missileCount(); }
     int smokeCount() { return missiles.smokeCount(); }
+    GpuMissileEffects missiles() { return missiles; }
+    GpuEffectBatch exhaust() { return missiles.exhaust(); }
+    GpuEffectBatch flames() { return flames; }
+    GpuEffectBatch beams() { return beams; }
+    GpuEffectBatch projectiles() { return projectiles; }
     List<Trace> emissions(UnitAttack shot) { return List.copyOf(traces.getOrDefault(shot, Map.of()).values()); }
     List<GpuMissileEffects.Launch> missileLaunches(UnitAttack shot) { return List.copyOf(launches.getOrDefault(shot, Map.of()).values()); }
 
     /** Reuse the captured projectile/beam endpoints, including missed members of a partially hitting salvo. */
-    void groundImpacts(List<UnitAttack> completed, java.util.function.Consumer<GpuGroundDamage.Impact> receiver) {
+    void groundImpacts(List<UnitAttack> completed, Consumer<GpuGroundDamage.Impact> receiver) {
         if (!GpuGroundDamage.COMBAT_SCARS) { return; }
         for (var list : List.of(volley, completed)) {
             for (var shot : list) {
@@ -361,10 +392,16 @@ final class GpuAttackEffects implements Disposable {
                 if (groundComplete.contains(shot) || shot.seconds < UnitAttack.ANTICIPATION_SECONDS) { continue; }
                 prepare(shot);
                 for (int index = 0; index < muzzleCount; index++) {
+                    if (!impacts[index] || shot.seconds < contactSeconds(index)) { continue; }
                     var profile = profiles[index];
+                    if (list == completed && GpuArtilleryBlast.explodes(profile)) {
+                        var flight = emitted[index];
+                        artilleryBlasts.completedMarks(flight.opening() ? flight.aim() : flight.target(), profile, shot,
+                              impactSeed(flight.target()), receiver);
+                    }
                     boolean unitHit = shot.event.result().hit() && shot.event.target() != null
                           && (profile == null || profile.impact() == null);
-                    if (unitHit || !impacts[index] || shot.seconds < contactSeconds(index)) { continue; }
+                    if (unitHit) { continue; }
                     String effect = effects[index];
                     if (!List.of("bullet", "laser", "ppc", "energy", "missile", "cluster", "bomb", "flame").contains(effect)) { continue; }
                     // A cluster round leaves no crater: its bomblets freckle the ground (GpuArtilleryBlast.groundMarks).
@@ -373,6 +410,9 @@ final class GpuAttackEffects implements Disposable {
                 }
                 for (var entry : launches.getOrDefault(shot, Map.of()).entrySet()) {
                     var launch = entry.getValue();
+                    if (list == completed && GpuArtilleryBlast.explodes(launch.profile())) {
+                        missileImpacts(launch, receiver);
+                    }
                     if (GpuArtilleryBlast.leavesNoCrater(shot.event.result().equipmentName(), launch.profile())) { continue; }
                     // Sample actual ground arrivals, so a single miss in a mostly hitting rack cannot be skipped.
                     var arrivals = new java.util.ArrayList<Integer>();
@@ -399,6 +439,7 @@ final class GpuAttackEffects implements Disposable {
         return MathUtils.lerp(start, attack.roundContactSeconds(profiles[index], roundDelays[index]),
               emitted[index] == null ? 1 : emitted[index].progress());
     }
+    GpuExplosionEffects explosions() { return explosions; }
     int explosionCount() { return explosions.size(); }
     int artilleryBlastCount() { return artilleryBlasts.size(); }
 
@@ -412,16 +453,7 @@ final class GpuAttackEffects implements Disposable {
     void clearArtilleryBlasts() {
         artilleryBlasts.clear();
         weaponLights.clear();
-        explosions.begin();
-    }
-
-    /**
-     * The density of each minefield the local player knows of, by hex, whose mines lie on the ground until it is
-     * gone, and the terrain they lie on. An empty map draws none.
-     */
-    void setMinefields(Map<Coords, Integer> minefields, Function<Ray, BoardGeometry.Hit> landscape) {
-        this.minefields = Map.copyOf(minefields);
-        minedLandscape = landscape;
+        explosions.clear();
     }
 
     /** Where each illumination round that just landed burst, by its target hex. */
@@ -472,7 +504,7 @@ final class GpuAttackEffects implements Disposable {
     }
 
     void setLightDirection(Vector3 direction) { explosions.setLightDirection(direction); }
-    void setWind(BoardAtmosphere.Effects weather) { explosions.setWind(weather); }
+    void setWind(BoardAtmosphere.Effects weather, float windSeconds) { explosions.setWind(weather, windSeconds); }
 
     /** How fuel-air rounds burn in the board's atmosphere, which their blast follows as the rules do. */
     void setFuelAirStrength(AreaEffectHelper.FuelAirStrength strength) { artilleryBlasts.setFuelAirStrength(strength); }
@@ -507,31 +539,7 @@ final class GpuAttackEffects implements Disposable {
     /** With the dust of the structures coming down ({@code collapses}) beside the casualties' explosions. */
     void render(Camera camera, GpuEffectDepth depth, List<MeepleCasualties.Casualty> casualties,
           List<java.util.function.Consumer<GpuExplosionEffects>> collapses) {
-        interceptionBeams.clear();
-        airbursts = 0;
-        explosions.begin();
-        weaponLights.clear();
-        missiles.begin();
-        flames.begin();
-        beams.begin();
-        projectiles.begin();
-        if (volley.isEmpty() && artilleryBlasts.size() == 0 && minefields.isEmpty() && casualties.isEmpty()
-              && collapses.isEmpty()) { return; }
-        this.camera = camera;
-        casualties.forEach(casualty -> casualty.explosions(explosions));
-        collapses.forEach(collapse -> collapse.accept(explosions));
-        for (var shot : volley) {
-            if (shot.event.attacker().sensorContact() || (shot.defensive() && shot.interception() != null)) { continue; }
-            if (shot.seconds < (shot.death() ? 0 : UnitAttack.ANTICIPATION_SECONDS) && !shot.chargingPpc()
-                  || shot.seconds >= shot.duration) { continue; }
-            prepare(shot);
-            boolean infantryMeeples = shot.death() && casualties.stream()
-                  .anyMatch(casualty -> casualty.unit.id() == shot.event.entityId() && casualty.infantryMeeples());
-            renderShot(infantryMeeples);
-        }
-        renderInterceptions();
-        artilleryBlasts.emit(explosions);
-        artilleryBlasts.restingMines(explosions, minefields, minedLandscape);
+        if (!collectShots(camera, casualties, collapses)) { return; }
         missiles.render(camera);
         if (depth == null) { explosions.render(camera); }
         else { explosions.render(camera, depth); }
@@ -541,6 +549,43 @@ final class GpuAttackEffects implements Disposable {
         beams.render(camera, 0);
     }
 
+    /** Generate the same quads and projectile poses as render, without an OpenGL context. */
+    void collect(Camera camera, GpuMissileEffects.Bodies bodies) {
+        if (collectShots(camera, List.of(), List.of())) { missiles.collect(camera, bodies); }
+    }
+
+    private boolean collectShots(Camera camera, List<MeepleCasualties.Casualty> casualties,
+          List<Consumer<GpuExplosionEffects>> collapses) {
+        interceptionBeams.clear();
+        airbursts = 0;
+        explosions.begin();
+        weaponLights.clear();
+        missiles.begin();
+        flames.begin();
+        beams.begin();
+        projectiles.begin();
+        if (volley.isEmpty() && artilleryBlasts.size() == 0 && casualties.isEmpty()
+              && collapses.isEmpty()) { return false; }
+        this.camera = camera;
+        for (var casualty : casualties) {
+            casualty.explosions(explosions);
+        }
+        collapses.forEach(collapse -> collapse.accept(explosions));
+        for (var shot : volley) {
+            if (shot.event.attacker().sensorContact() || (shot.defensive() && shot.interception() != null)) { continue; }
+            if (shot.seconds < (shot.death() ? 0 : UnitAttack.ANTICIPATION_SECONDS) && !shot.chargingPpc()
+                  || shot.seconds >= shot.duration) { continue; }
+            prepare(shot);
+            explosions.playbackSource(shot, shot.seconds);
+            boolean infantryMeeples = shot.death() && casualties.stream()
+                  .anyMatch(casualty -> casualty.unit.id() == shot.event.entityId() && casualty.infantryMeeples());
+            renderShot(infantryMeeples);
+        }
+        renderInterceptions();
+        artilleryBlasts.emit(explosions);
+        return true;
+    }
+
     private record CounterMuzzle(Vector3 origin, String effect) { }
 
     /** Counter-fire samples the very same path and clock as the incoming missile and its disappearing trail. */
@@ -548,16 +593,16 @@ final class GpuAttackEffects implements Disposable {
         // Counter-fire deals no damage of its own: its lasers keep the reference light, not the last shot's.
         beamScale = 1;
         for (var salvo : volley) {
-            if (salvo.defensive() || salvo.interception() == null) { continue; }
+            if (salvo.defensive() || salvo.interception() == null || salvo.event.attacker().sensorContact()) { continue; }
             var captured = launches.get(salvo);
             if (captured == null) { continue; }
             var counters = new java.util.ArrayList<CounterMuzzle>();
             for (var counter : volley) {
-                if (!counter.defensive() || counter.interception() == null
+                if (!counter.defensive() || counter.interception() == null || counter.event.attacker().sensorContact()
                       || !counter.interception().id().equals(salvo.interception().id())) { continue; }
                 var unit = counter.event.attacker();
                 var instance = instances.get(unit.id() + ":" + unit.part());
-                var assembly = library == null ? null : library.loaded(unit.model(), unit.id(), unit.part());
+                var assembly = assembly(unit, instance);
                 int before = counters.size();
                 if (assembly != null && instance != null) {
                     for (var binding : assembly.equipment()) {
@@ -590,6 +635,7 @@ final class GpuAttackEffects implements Disposable {
                     var intercept = GpuMissileEffects.position(launch, missile, stop, new Vector3());
                     if (destroyed && age >= 0 && age < UnitAttack.RECOVERY_SECONDS) {
                         float fade = 1 - age / UnitAttack.RECOVERY_SECONDS;
+                        explosions.playbackSource(launch, salvo.seconds);
                         explosions.burst(intercept, 7, 1 - fade, launch.seed() + missile);
                         airbursts++;
                     }
@@ -627,6 +673,15 @@ final class GpuAttackEffects implements Disposable {
                 blast(target, age, 5, 46, seed);
             }
             return;
+        }
+        var internal = attack.event.result().internalBlast();
+        if (internal != null && internal.ammoDamage() > 0 && attack.contactFlash() > 0) {
+            // A surviving unit can cook off too. Keep the flash on its hull, independent of the firing mount.
+            float age = 1 - attack.contactFlash();
+            float size = Math.min(14, 3 + (float) Math.sqrt(internal.ammoDamage()));
+            int seed = attack.event.result().id().hashCode();
+            explosions.burst(ammoCenter, size, age, seed);
+            impactSparks(ammoCenter, ammoCenter, age, size * .25f, 18, seed, false);
         }
         if (attack.shot()) {
             for (int index = 0; index < muzzleCount; index++) {
@@ -718,33 +773,40 @@ final class GpuAttackEffects implements Disposable {
             var launched = launches.get(attack);
             if (launched != null) {
                 for (var launch : launched.values()) {
-                    // Nearby bursts merge visually; keep their cost bounded independently of rack size.
-                    int step = Math.max(1, launch.missiles() / 12);
-                    for (int index = 0; index < launch.missiles(); index += step) {
-                        if (launch.intercepted(index)) { continue; }
-                        boolean opened = GpuMissileEffects.openedInTheAir(launch, index);
-                        // A round that opens in the air bursts there; its spent body lands later with no blast.
-                        float impact = attack.contactFlash(
-                              opened ? launch.openingSeconds(index) : launch.endSeconds(index));
-                        if (impact <= 0) { continue; }
-                        var profile = launch.profile();
-                        boolean isSolidRound = profile != null && profile.ballistic();
-                        boolean isShell = GpuArtilleryBlast.drawsLanding(profile);
-                        if (isSolidRound && !isShell) {
-                            boolean targetHit = launch.hit(index) && attack.event.target() != null && profile.impact() == null;
-                            ballisticImpact(launch.origins()[index % launch.origins().length], launch.targets()[index], impact,
-                                  profile, launch.seed() ^ index * 31, targetHit);
-                        } else if (opened) {
-                            impact(GpuMissileEffects.openingPoint(launch, index), launch.aims()[index], impact, profile);
-                        } else {
-                            impact(launch.targets()[index], launch.targets()[index], impact, profile);
-                        }
-                    }
+                    missileImpacts(launch, null);
                 }
             }
         } else if (attack.event.result().hit() && attack.contactFlash() > 0) {
             float impact = attack.contactFlash();
             impactSparks(target, target, 1 - impact, 2.45f, 22, attack.event.result().id().hashCode(), false);
+        }
+    }
+
+    /** Use the same sampled arrivals and airburst positions when playback skips a whole flight. */
+    private void missileImpacts(GpuMissileEffects.Launch launch, Consumer<GpuGroundDamage.Impact> completedMarks) {
+        var profile = launch.profile();
+        // Nearby bursts merge visually; keep their cost bounded independently of rack size.
+        int step = Math.max(1, launch.missiles() / 12);
+        for (int index = 0; index < launch.missiles(); index += step) {
+            if (launch.intercepted(index)) { continue; }
+            boolean opened = GpuMissileEffects.openedInTheAir(launch, index);
+            // A round that opens in the air bursts there; its spent body lands later with no blast.
+            float contact = opened ? launch.openingSeconds(index) : launch.endSeconds(index);
+            float flash = attack.contactFlash(contact);
+            if (completedMarks == null ? flash <= 0 : attack.seconds < contact) { continue; }
+            if (profile != null && profile.ballistic() && !GpuArtilleryBlast.drawsLanding(profile)) {
+                boolean targetHit = launch.hit(index) && attack.event.target() != null && profile.impact() == null;
+                ballisticImpact(launch.origins()[index % launch.origins().length], launch.targets()[index], flash,
+                      profile, launch.seed() ^ index * 31, targetHit);
+            } else {
+                Vector3 center = opened ? GpuMissileEffects.openingPoint(launch, index) : launch.targets()[index];
+                Vector3 ground = opened ? launch.aims()[index] : center;
+                if (completedMarks == null) {
+                    impact(center, ground, flash, profile);
+                } else {
+                    artilleryBlasts.completedMarks(ground, profile, attack, impactSeed(center), completedMarks);
+                }
+            }
         }
     }
 
@@ -1053,6 +1115,10 @@ final class GpuAttackEffects implements Disposable {
         }
     }
 
+    private int impactSeed(Vector3 center) {
+        return attack.event.result().id().hashCode() ^ Float.floatToIntBits(center.x);
+    }
+
     /**
      * Transient presentation of the observed munition. Persistent fire, smoke and minefields belong to the board.
      *
@@ -1064,7 +1130,7 @@ final class GpuAttackEffects implements Disposable {
         boolean smoke = ammo.contains("M_SMOKE") || ammo.contains("M_SMOKE_WARHEAD");
         boolean fire = ammo.contains("M_INFERNO") || ammo.contains("M_INFERNO_IV") || ammo.contains("M_INCENDIARY")
               || ammo.contains("M_INCENDIARY_LRM") || ammo.contains("M_THUNDER_INFERNO");
-        int seed = attack.event.result().id().hashCode() ^ Float.floatToIntBits(center.x);
+        int seed = impactSeed(center);
         // An artillery illumination round bursts as a star shell; a missile's or mortar's flare still glows.
         if (ammo.contains("M_FLARE") && !GpuArtilleryBlast.isStarShell(profile)) {
             glow(center, 1 + (1 - fade) * 2, FLARE_GLOW, 1 - fade, fade);
@@ -1164,6 +1230,7 @@ final class GpuAttackEffects implements Disposable {
     @Override
     public void dispose() {
         attack = null;
+        camera = null;
         volley = List.of();
         instances = Map.of();
         library = null;

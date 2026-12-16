@@ -145,6 +145,19 @@ class ClientGUIBoardLifecycleTest {
                 assertNotNull(first, "Without a server board the 3D preview shows a roll of the map settings");
                 assertEquals(1, raised3D.get());
 
+                // Settings can arrive again while the renderer is still preparing the first board.
+                MapSettings echo = MapSettings.getInstance(settings);
+                when(gui.getClient().getMapSettings()).thenReturn(echo);
+                LobbyBoardPreviews.refreshPreview(gui);
+                assertSame(first, shown3D.get(), "An unchanged setup must not restart the preview");
+                rolls.verify(() -> ServerBoardHelper.getPossibleGameBoard(any(), anyBoolean()), times(1));
+
+                MapSettings changed = MapSettings.getInstance(echo);
+                changed.setBoardLevelOffset(0, 1);
+                when(gui.getClient().getMapSettings()).thenReturn(changed);
+                LobbyBoardPreviews.refreshPreview(gui);
+                assertNotSame(first, shown3D.get(), "A changed level offset needs new terrain");
+
                 // A server-built battlefield arrives (on the EDT later) while the 3D preview is open.
                 session.game().receiveBoard(0, server);
                 return null;

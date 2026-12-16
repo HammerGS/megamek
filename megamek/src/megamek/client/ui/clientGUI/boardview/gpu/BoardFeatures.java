@@ -315,6 +315,11 @@ final class BoardFeatures {
      * nothing shared, so any thread may search while the board holds still (BoardTiles).
      */
     static List<BoardScene.Feature> woods(Hex hex, Coords coords, Function<Coords, Hex> board, boolean natural) {
+        return woods(hex, coords, board, natural, new HashMap<>());
+    }
+
+    static List<BoardScene.Feature> woods(Hex hex, Coords coords, Function<Coords, Hex> board, boolean natural,
+          Map<BoardPlantFootprint.Key, BoardPlantFootprint> prepared) {
         Hex vegetation = hex.getAppearance().containsKey("vegetation")
               ? megamek.common.board.BoardEditorBlueprint.get().artwork(hex, "vegetation") : hex;
         if (BoardTreeDistribution.noTrees(hex)
@@ -324,9 +329,9 @@ final class BoardFeatures {
         WoodsLayout layout = woodsLayout(vegetation);
         List<BoardRoad> roads = nearbyWays(vegetation, coords, board);
         float originX = BoardGeometry.centerX(coords), originY = BoardGeometry.centerY(coords), scale = BoardGeometry.hexScale();
-        BiPredicate<Float, Float> clear = (x, y) -> BoardRoad.distance(roads, originX + x * scale, originY + y * scale)
-              >= BoardRoad.SHOULDER + 2;
-        if (!layout.orchard) { return coveredWoods(layout, coords, natural, clear); }
+        BiPredicate<Float, Float> clear = roads.isEmpty() ? BoardTreeCoverage.CLEAR
+              : (x, y) -> BoardRoad.distance(roads, originX + x * scale, originY + y * scale) >= BoardRoad.SHOULDER + 2;
+        if (!layout.orchard) { return coveredWoods(layout, coords, natural, clear, prepared); }
         int variant = Math.floorMod(coords.getX() * 31 + coords.getY() * 17, 4);
         Random random = natural ? new Random(coords.getX() * 73_856_093L ^ coords.getY() * 19_349_663L) : null;
         List<BoardScene.Feature> result = new ArrayList<>();
@@ -344,11 +349,10 @@ final class BoardFeatures {
 
     /** Local stands choose the family first; canopy form and population express the captured terrain density. */
     private static List<BoardScene.Feature> coveredWoods(WoodsLayout layout, Coords coords, boolean natural,
-          BiPredicate<Float, Float> clear) {
+          BiPredicate<Float, Float> clear, Map<BoardPlantFootprint.Key, BoardPlantFootprint> prepared) {
         var coverage = new BoardTreeCoverage(clear);
         List<BoardScene.Feature> result = new ArrayList<>(), trunks = new ArrayList<>();
         List<BoardPlantFootprint> solids = new ArrayList<>();
-        var prepared = new HashMap<BoardPlantFootprint.Key, BoardPlantFootprint>();
         float target = layout.colonies() || layout.crystal ? 1 : BoardTreeCoverage.target(layout.density);
         int failed = 0, cacti = 0, spores = 0, bareTrees = 0, canopies = 0;
         for (int index = 0; index < 128; index++) {
@@ -381,8 +385,10 @@ final class BoardFeatures {
             int sizes = layout.colonies() && !trunks.isEmpty() && !layout.shorter(plantIndex) ? 2 : 1;
             int widths = layout.colonies() ? COLONY_WIDTHS.length : 1;
             float height = layout.fungus && trunks.isEmpty() ? layout.height : woodsHeight(layout, asset, plantIndex);
+            float crown = woodsCrown(layout, asset, plantIndex);
             for (int fit = 0; fit < sizes * widths; fit++) {
                 float slim = COLONY_WIDTHS[fit % widths];
+                var stretch = slim == 1 ? BoardDecoration.Stretch.NONE : new BoardDecoration.Stretch(slim, slim, 1);
                 float bodyHeight = height * (fit < widths ? 1 : layout.mars ? .5f : .65f);
                 for (int attempt = 0; attempt < (layout.colonies() ? 64 : rigid ? 72 : bare ? 32 : 8); attempt++) {
                     float[] at = coverPosition(index * 73 + attempt, phase, layout.colonies() ? 40 : 31);
@@ -392,11 +398,10 @@ final class BoardFeatures {
                     }
                     float orientation = rigid ? Math.floorMod(Math.round((rotation + attempt * 137.5f) / 22.5f), 16) * 22.5f : rotation;
                     var candidate = new BoardScene.Feature(asset, at[0], at[1], orientation,
-                          woodsCrown(layout, asset, plantIndex), bodyHeight, 0,
-                          BoardScene.FeatureKind.TREE, 0, false, null, new BoardDecoration.Stretch(slim, slim, 1),
+                          crown, bodyHeight, 0, BoardScene.FeatureKind.TREE, 0, false, null, stretch,
                           BoardDecoration.Colours.NONE);
                     var footprint = rigid ? BoardPlantFootprint.of(candidate, prepared) : null;
-                    if (rigid && (!footprint.inside() || solids.stream().anyMatch(footprint::overlaps))) { continue; }
+                    if (rigid && (!footprint.inside() || footprint.overlapsAny(solids))) { continue; }
                     var gain = coverage.addition(candidate);
                     // Rigid bodies start near the rim, leaving room for further bodies at the same natural height.
                     double score = rigid ? gain.pixels().cardinality() + Math.hypot(at[0], at[1]) * .7
@@ -475,7 +480,7 @@ final class BoardFeatures {
 
     /** Prefix coverage with the eligible short bodies included; complete tiers reuse the full-packing areas. */
     private static float[] colonyAreas(List<BoardScene.Feature> crowns, List<BoardScene.Feature> spores) {
-        var coverage = new BoardTreeCoverage((x, y) -> true);
+        var coverage = new BoardTreeCoverage(BoardTreeCoverage.CLEAR);
         for (var spore : spores) { coverage.add(coverage.addition(spore)); }
         float[] areas = new float[crowns.size() + 1];
         areas[0] = coverage.fraction();
@@ -557,8 +562,7 @@ final class BoardFeatures {
     }
 
     private static float treeCrown(String tree, float height) {
-        if (tree.startsWith("vegetation/birch") || tree.startsWith("vegetation/willow")
-              || tree.startsWith("vegetation/tree") && !tree.startsWith("vegetation/tree-dead")) {
+        if (BoardTreeCoverage.broadleaf(tree)) {
             return .9f * (height >= 3 ? 1.2f : 1);
         }
         return 1.7f;
@@ -569,8 +573,7 @@ final class BoardFeatures {
 
     /** Choose a form within the already selected family; never filter the list that determines regional stands. */
     static String canopyVariant(String selected, int density, int placed, long seed) {
-        if (!(selected.startsWith("vegetation/tree") && !BoardTreeCoverage.bare(selected)
-              || selected.startsWith("vegetation/birch") || selected.startsWith("vegetation/willow")
+        if (!(BoardTreeCoverage.broadleaf(selected)
               || selected.startsWith("vegetation/pine") || selected.startsWith("vegetation/palm"))) { return selected; }
         boolean palm = selected.startsWith("vegetation/palm");
         boolean snow = selected.endsWith("-snow");
@@ -1568,6 +1571,7 @@ final class BoardFeatures {
         // The count turns the groups, so standard and ultra rough differ.
         double phase = random.nextFloat() * 2 * Math.PI + count * 2.399963, bearing = phase;
         float turn = strike;
+        boolean hasLargeBoulder = false;
         List<BoardScene.Feature> result = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
             int part = i % 3;
@@ -1577,12 +1581,20 @@ final class BoardFeatures {
             }
             float size = part == 0 ? .96f + random.nextFloat() * .22f
                   : part == 1 ? .64f + random.nextFloat() * .16f : .38f + random.nextFloat() * .18f;
-            float height = part == 0 ? .42f + random.nextFloat() * .12f
-                  : part == 1 ? .25f + random.nextFloat() * .11f : .14f + random.nextFloat() * .08f;
+            float rise = random.nextFloat();
+            float height = part == 0 ? .42f + rise * .12f : part == 1 ? .25f + rise * .11f : .14f + rise * .08f;
             // Keep the old equal-area reach: grouping changes bearings, not the required cover at slopes/feet.
             // The parent stays far enough inside to support the larger zero-gravity outcrop too.
             float radius = 29 * (float) Math.sqrt(i / (count - 1f));
             if (part == 0) { radius = Math.min(23, radius); }
+            // Occasionally one outer group has a much larger parent. Leave its smaller neighbours in place.
+            // Halfway to the hex side keeps the full footprint clear of both the centre and the boundary.
+            if (part == 0 && i > 0 && !hasLargeBoulder && rise > .88f) {
+                hasLargeBoulder = true;
+                radius = BoardGeometry.TILE_HEIGHT / 4;
+                size *= 1.85f;
+                height = .7f + 2.5f * (rise - .88f);
+            }
             double angle = bearing + (part == 0 ? 0 : part == 1 ? .4 : -.4) + random.nextFloat() * .15;
             result.add(new BoardScene.Feature("rough-boulder", (float) Math.cos(angle) * radius,
                   (float) Math.sin(angle) * radius,

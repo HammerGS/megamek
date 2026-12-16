@@ -10,6 +10,7 @@ import java.util.List;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
 import com.badlogic.gdx.utils.GdxNativesLoader;
+import megamek.client.ui.util.KeyCommandBind;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -78,6 +79,22 @@ class BoardCameraFirstPersonTest {
         camera.fly(0, 0, -1, 100);
         camera.fly(1, 1, 1, 5000);
         assertEquals(5000, start.dst(camera.camera.position), .01f);
+    }
+
+    @Test
+    void boostedFlightClampsStallsAndCombinesAllHeldDirectionsBeforeMoving() {
+        var camera = camera();
+        camera.setFirstPerson(true);
+        camera.look(30, 90 - camera.tilt());
+        var start = camera.camera.position.cpy();
+        var forward = camera.camera.direction.cpy();
+        var keys = List.of(KeyCommandBind.SCROLL_NORTH, KeyCommandBind.CAMERA_ROTATE_RIGHT,
+              KeyCommandBind.SCROLL_WEST, KeyCommandBind.SCROLL_EAST);
+        BoardCameraControls.fly(camera, keys, 2, BoardCameraControls.SPEED_BOOST);
+        var expected = start.cpy().mulAdd(forward.add(Vector3.Z).nor(), .6f * BoardGeometry.height());
+        assertTrue(expected.epsilonEquals(camera.camera.position, .001f));
+        BoardCameraControls.fly(camera, List.of(KeyCommandBind.CAMERA_ROTATE_LEFT), .1f, 1);
+        assertTrue(expected.sub(0, 0, .15f * BoardGeometry.height()).epsilonEquals(camera.camera.position, .001f));
     }
 
     @Test

@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
@@ -22,7 +23,7 @@ import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
@@ -41,8 +42,10 @@ import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.Disposable;
+import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.client.ui.clientGUI.boardview.TacticalStyle;
+import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.FontHandler;
 import megamek.client.ui.util.UIUtil;
 import megamek.common.board.Coords;
@@ -95,20 +98,20 @@ final class GpuMarkers implements Disposable {
     static final int SENSOR_RGB = BoardMarker.Kind.SENSOR_CONTACT.rgb();
     private static final int ART_SIZE = 96;
     private static final Font LABEL_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 16);
+    private static final Font TAG_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 26);
+    private static final java.awt.Color TAG_AMBER = new java.awt.Color(240, 180, 60);
+    /** How far from its hex's centre a minefield's tag hangs, in hex radii: on the hazard band's outer edge. */
+    static final float TAG_OFFSET_IN_HEXES = .93f;
 
     private final GpuTextures<BoardMarker.Kind> textures = new GpuTextures<>(true, true);
     private final Map<BoardMarker.Kind, GpuUnitModel> models = new EnumMap<>(BoardMarker.Kind.class);
     private final Map<BoardMarker, ModelInstance> locations = new LinkedHashMap<>();
-    private final Map<BoardMarker, Float> sizes = new HashMap<>();
-    private final GpuTextures<String> labelTextures = new GpuTextures<>();
-    private final Map<String, BoardScene.Pixels> labelImages = new HashMap<>();
-    private final Map<BoardMarker, Vector3> labelAnchors = new LinkedHashMap<>();
+    private final Labels labels = new Labels(1);
+    private List<BoardMarker> published = List.of();
     private List<BoardMarker> previousMarkers = List.of();
     private Map<Coords, List<BoardMarker>> groups = Map.of();
     private float clock;
-    /** The markers a drag carries, which stand alone at {@code carriedAt} (a world point) instead of on their hex. */
-    private Predicate<BoardMarker> carried = marker -> false;
-    private Vector3 carriedAt;
+    private Drag drag = Drag.NONE;
 
     /** Full games prepare these during loading; map-only views skip the shared tactical artwork entirely. */
     void prepareModels() {
@@ -143,9 +146,23 @@ final class GpuMarkers implements Disposable {
         }
     }
 
-    /** Whether a marker kind stands as a coin. An artillery drift is a line the board overlay draws instead. */
+    /**
+     * Whether a marker kind stands as a coin. An artillery drift is a line the board overlay draws instead, and a
+     * minefield a hazard band on its hex (BoardMinefields) with a tag below it ({@link Labels}).
+     */
     static boolean hasCoin(BoardMarker.Kind kind) {
-        return kind != BoardMarker.Kind.ARTILLERY_DRIFT;
+        return kind != BoardMarker.Kind.ARTILLERY_DRIFT && kind != BoardMarker.Kind.MINEFIELD;
+    }
+
+    /**
+     * A minefield's tag: "MINES · CONV 10" from MegaMek's "Conv (10)", "Command-\ndetonated (10)" or "Multiple"; just
+     * "MINES" without a label.
+     */
+    static String minefieldTag(String label) {
+        String kind = label.replace("-\n", "-").replace('\n', ' ').replace("(", "").replace(")", "")
+              .replaceAll("\\s+", " ").strip();
+        return UiTheme.upper(kind.isEmpty() ? Messages.getString("GpuBoard.minefield.tagBare")
+              : Messages.getString("GpuBoard.minefield.tag", kind));
     }
 
     GpuUnitModel model(BoardMarker.Kind kind) {
@@ -172,6 +189,7 @@ final class GpuMarkers implements Disposable {
      * artillery drift is a line drawn by the board overlay, so it gets no symbol here.
      */
     void beginFrame(List<BoardMarker> allMarkers, float seconds) {
+        published = allMarkers;
         List<BoardMarker> markers = new ArrayList<>(allMarkers.size());
         for (BoardMarker marker : allMarkers) {
             if (hasCoin(marker.kind())) {
@@ -181,14 +199,7 @@ final class GpuMarkers implements Disposable {
         clock = (clock + seconds) % SPIN_PERIOD_SECONDS;
         if (!previousMarkers.equals(markers)) {
             locations.keySet().retainAll(Set.copyOf(markers));
-            sizes.keySet().retainAll(locations.keySet());
-            Set<String> labels = markers.stream().map(BoardMarker::label).filter(label -> !label.isBlank())
-                  .collect(Collectors.toSet());
-            labelImages.keySet().retainAll(labels);
-            labels.forEach(label -> labelImages.computeIfAbsent(label, GpuMarkers::labelArtwork));
-            labelTextures.update(labelImages);
-            groups = markers.stream().collect(Collectors.groupingBy(BoardMarker::coords,
-                  LinkedHashMap::new, Collectors.toList()));
+            groups = grouped(markers);
             previousMarkers = List.copyOf(markers);
         }
     }
@@ -197,46 +208,65 @@ final class GpuMarkers implements Disposable {
      * A drag carries the markers {@code which} picks: they stand alone on the board point {@code at}, out of their hex's
      * group and out of picking, until {@link #drop}. A null point leaves them on their hex.
      */
-    void carry(Predicate<BoardMarker> which, Vector3 at) {
-        carried = which;
-        carriedAt = at == null ? null : new Vector3(at);
+    void carry(Predicate<BoardMarker> which, Vector3 at) { drag = new Drag(which, at); }
+
+    void drop() { drag = Drag.NONE; }
+
+    boolean carries(BoardMarker marker) { return drag.carries(marker); }
+
+    /** A drag affects only presentation. Its flag leaves the source group until the pointer leaves the board. */
+    record Drag(Predicate<BoardMarker> which, Vector3 at) {
+        static final Drag NONE = new Drag(marker -> false, null);
+
+        Drag {
+            if (at != null) { at = at.cpy(); }
+        }
+
+        boolean carries(BoardMarker marker) { return at != null && which.test(marker); }
+
+        void place(Collection<List<BoardMarker>> groups, Collection<BoundingBox> bounds, Camera camera,
+              Placement placement) {
+            for (var all : groups) {
+                var group = at == null ? all : all.stream().filter(marker -> !carries(marker)).toList();
+                arrange(group, bounds, camera, placement);
+            }
+            if (at != null) {
+                float size = markerSize(camera, 1, false);
+                groups.stream().flatMap(List::stream).filter(this::carries)
+                      .forEach(marker -> placement.stand(marker, camera, at, size));
+            }
+        }
     }
 
-    void drop() {
-        carried = marker -> false;
-        carriedAt = null;
+    static Map<Coords, List<BoardMarker>> grouped(List<BoardMarker> coins) {
+        return coins.stream().collect(Collectors.groupingBy(BoardMarker::coords, LinkedHashMap::new, Collectors.toList()));
     }
 
-    /** Whether a drag carries {@code marker} off its hex. */
-    boolean carries(BoardMarker marker) {
-        return carriedAt != null && carried.test(marker);
+    @FunctionalInterface
+    interface Placement {
+        void stand(BoardMarker marker, Camera camera, Vector3 support, float size);
+    }
+
+    /** Both renderers clear the same posed bounds and arrange each hex's symbols in publication order. */
+    private static void arrange(List<BoardMarker> group, Collection<BoundingBox> bounds, Camera camera, Placement placement) {
+        if (group.isEmpty()) { return; }
+        Coords coords = group.getFirst().coords();
+        int count = group.size();
+        BoundingBox occupied = occupiedBounds(coords, bounds);
+        float size = markerSize(camera, count, occupied.isValid());
+        float elevation = (float) group.stream().mapToDouble(BoardMarker::elevation).max().orElse(0);
+        Vector3 base = locationSupport(coords, elevation, occupied);
+        for (int index = 0; index < count; index++) {
+            placement.stand(group.get(index), camera, new Vector3(base).add(groupOffset(camera, index, count,
+                  occupied.isValid())), size);
+        }
     }
 
     /** Called after unit poses, movement and hover have been applied, using only this frame's rendered geometry. */
     void update(Collection<ModelInstance> units, Camera camera) {
-        labelAnchors.clear();
+        labels.begin(published);
         List<BoundingBox> bounds = groups.isEmpty() ? List.of() : units.stream().map(UnitBounds::world).toList();
-        for (List<BoardMarker> all : groups.values()) {
-            List<BoardMarker> group = carriedAt == null ? all : all.stream().filter(marker -> !carries(marker)).toList();
-            if (group.isEmpty()) {
-                continue;
-            }
-            Coords coords = group.getFirst().coords();
-            int count = group.size();
-            BoundingBox occupied = occupiedBounds(coords, bounds);
-            float size = markerSize(camera, count, occupied.isValid());
-            float elevation = (float) group.stream().mapToDouble(BoardMarker::elevation).max().orElse(0);
-            Vector3 base = locationSupport(coords, elevation, occupied);
-            for (int index = 0; index < group.size(); index++) {
-                stand(group.get(index), camera, new Vector3(base).add(groupOffset(camera, index, count,
-                      occupied.isValid())), size);
-            }
-        }
-        if (carriedAt != null) {
-            float size = markerSize(camera, 1, false);
-            groups.values().stream().flatMap(List::stream).filter(this::carries)
-                  .forEach(marker -> stand(marker, camera, carriedAt, size));
-        }
+        drag.place(groups.values(), bounds, camera, this::stand);
     }
 
     private void stand(BoardMarker marker, Camera camera, Vector3 support, float size) {
@@ -246,8 +276,7 @@ final class GpuMarkers implements Disposable {
             return created;
         });
         transform(instance.transform, camera, support, clock, size, BoardGeometry.level() * CLEARANCE_LEVELS);
-        sizes.put(marker, size);
-        labelAnchors.put(marker, anchor(instance, camera, size));
+        labels.add(marker, instance, size);
     }
 
     static float markerSize(Camera camera, int count, boolean occupied) {
@@ -317,12 +346,15 @@ final class GpuMarkers implements Disposable {
               ? Math.max(elevation, occupied.max.z / BoardGeometry.level()) : elevation);
     }
 
-    /** A contact occupies the unit's position, never a small location-marker slot or a neighbouring roof. */
-    Vector3 placeSensor(Coords coords, ModelInstance instance, Camera camera, Vector3 position) {
-        int count = groups.getOrDefault(coords, List.of()).size();
+    static float sensorSize(Camera camera, int count) {
         float hexes = flat(camera) && count > 0
               ? (count > 4 ? SENSOR_DENSE_SIZE_IN_HEXES : SENSOR_CROWDED_SIZE_IN_HEXES) : SENSOR_SIZE_IN_HEXES;
-        float size = BoardGeometry.height() * hexes;
+        return BoardGeometry.height() * hexes;
+    }
+
+    /** A contact occupies the unit's position, never a small location-marker slot or a neighbouring roof. */
+    Vector3 placeSensor(Coords coords, ModelInstance instance, Camera camera, Vector3 position) {
+        float size = sensorSize(camera, groups.getOrDefault(coords, List.of()).size());
         transform(instance.transform, camera, position, clock, size, 0.5f * BoardGeometry.hexScale());
         return anchor(instance, camera, size);
     }
@@ -335,50 +367,9 @@ final class GpuMarkers implements Disposable {
         return locations;
     }
 
-    /**
-     * The screen areas the symbols cover, for labels to keep clear of. A spinning symbol counts as its face turned to the
-     * camera, so labels near it hold still instead of following its edge.
-     */
-    List<Rectangle> labelObstacles(Camera camera) {
-        List<Rectangle> result = new ArrayList<>();
-        boolean flat = flat(camera);
-        Vector3 right = new Vector3(camera.direction.x, camera.direction.y, 0).crs(Vector3.Z).nor();
-        for (var entry : locations.entrySet()) {
-            ModelInstance instance = entry.getValue();
-            List<Vector3> corners = new ArrayList<>(8);
-            if (flat || !sizes.containsKey(entry.getKey())) {
-                var bounds = UnitBounds.world(instance);
-                for (int corner = 0; corner < 8; corner++) {
-                    corners.add(new Vector3((corner & 1) == 0 ? bounds.min.x : bounds.max.x,
-                          (corner & 2) == 0 ? bounds.min.y : bounds.max.y,
-                          (corner & 4) == 0 ? bounds.min.z : bounds.max.z));
-                }
-            } else {
-                float half = sizes.get(entry.getKey()) / 2;
-                Vector3 center = new Vector3(0, 0, 0.5f).mul(instance.transform);
-                for (int corner = 0; corner < 4; corner++) {
-                    corners.add(new Vector3(center).mulAdd(right, (corner & 1) == 0 ? -half : half)
-                          .add(0, 0, (corner & 2) == 0 ? -half : half));
-                }
-            }
-            BoundingBox bounds = new BoundingBox().inf();
-            corners.forEach(bounds::ext);
-            if (!camera.frustum.boundsInFrustum(bounds)) {
-                continue;
-            }
-            float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY;
-            float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY;
-            for (Vector3 corner : corners) {
-                Vector3 point = camera.project(corner, 0, 0, camera.viewportWidth, camera.viewportHeight);
-                minX = Math.min(minX, point.x);
-                minY = Math.min(minY, point.y);
-                maxX = Math.max(maxX, point.x);
-                maxY = Math.max(maxY, point.y);
-            }
-            result.add(new Rectangle(minX, minY, maxX - minX, maxY - minY));
-        }
-        return result;
-    }
+    boolean hasLabels() { return !labels.images.isEmpty(); }
+
+    List<Rectangle> labelObstacles(Camera camera) { return labels.obstacles(camera); }
 
     List<ModelInstance> outlinedInstances() {
         return locations.entrySet().stream().filter(entry -> outlineEnabled(entry.getKey().kind()))
@@ -412,7 +403,7 @@ final class GpuMarkers implements Disposable {
         };
     }
 
-    private static Color color(int rgb) {
+    static Color color(int rgb) {
         Color color = new Color();
         Color.rgb888ToColor(color, rgb);
         return color;
@@ -456,7 +447,7 @@ final class GpuMarkers implements Disposable {
         out.scale(size / ART_SIZE, size / ART_SIZE, thickness).translate(0, 0, -0.5f);
     }
 
-    private static Vector3 center(Vector3 support, float size, float clearance) {
+    static Vector3 center(Vector3 support, float size, float clearance) {
         return new Vector3(support).add(0, 0, clearance + size * (1 + THICKNESS_RATIO) / 2);
     }
 
@@ -473,24 +464,164 @@ final class GpuMarkers implements Disposable {
               right.y, up.y, normal.y, right.z, up.z, normal.z);
     }
 
-    /** Screen-facing text is cached separately from spinning artwork and shares unit-label collision avoidance. */
-    void renderLabels(SpriteBatch batch, Camera camera, float layoutScale, List<Rectangle> occupied) {
-        for (var entry : labelAnchors.entrySet()) {
-            String label = entry.getKey().label();
-            if (label.isBlank() || !camera.frustum.pointInFrustum(entry.getValue())) {
-                continue;
+    void renderLabels(Batch batch, Camera camera, float layoutScale, List<Rectangle> occupied,
+          Function<Coords, Float> tagOpacity) {
+        labels.draw(batch, camera, layoutScale, occupied, tagOpacity);
+    }
+
+    /** Both renderers place the text and its collision bounds from the posed marker geometry. */
+    static final class Labels implements Disposable {
+        private record Symbol(BoardMarker marker, ModelInstance pose, float size) { }
+
+        private final float halfDepth;
+        private final List<Symbol> symbols = new ArrayList<>();
+        private final GpuTextures<String> textures = new GpuTextures<>();
+        private final Map<String, BoardScene.Pixels> images = new HashMap<>();
+        private List<BoardMarker> previous = List.of();
+        private List<BoardMarker> minefields = List.of();
+
+        Labels(float depth) { halfDepth = depth / 2; }
+
+        boolean begin(List<BoardMarker> markers) {
+            symbols.clear();
+            if (!previous.equals(markers)) {
+                previous = List.copyOf(markers);
+                minefields = markers.stream().filter(marker -> marker.kind() == BoardMarker.Kind.MINEFIELD).toList();
+                Set<String> labels = markers.stream().filter(marker -> hasCoin(marker.kind()))
+                      .map(BoardMarker::label).filter(label -> !label.isBlank()).collect(Collectors.toSet());
+                Set<String> tags = minefields.stream().map(marker -> minefieldTag(marker.label())).collect(Collectors.toSet());
+                images.keySet().removeIf(text -> !labels.contains(text) && !tags.contains(text));
+                labels.forEach(label -> images.computeIfAbsent(label, GpuMarkers::labelArtwork));
+                tags.forEach(tag -> images.computeIfAbsent(tag, GpuMarkers::tagArtwork));
+                textures.update(images);
             }
-            Vector3 point = camera.project(new Vector3(entry.getValue()), 0, 0, camera.viewportWidth, camera.viewportHeight);
-            var region = labelTextures.region(label);
-            float scale = Math.min(layoutScale, camera.viewportWidth / region.getRegionWidth());
+            return !images.isEmpty();
+        }
+
+        void add(BoardMarker marker, ModelInstance pose, float size) {
+            symbols.add(new Symbol(marker, pose, size));
+        }
+
+        /**
+         * The screen areas the symbols cover, for labels to keep clear of. A spinning symbol counts as its face turned to the
+         * camera, so labels near it hold still instead of following its edge.
+         */
+        List<Rectangle> obstacles(Camera camera) {
+            List<Rectangle> result = new ArrayList<>();
+            boolean flat = flat(camera);
+            Vector3 right = new Vector3(camera.direction.x, camera.direction.y, 0).crs(Vector3.Z).nor();
+            for (var symbol : symbols) {
+                ModelInstance instance = symbol.pose();
+                List<Vector3> corners = new ArrayList<>(8);
+                if (flat) {
+                    var bounds = UnitBounds.world(instance);
+                    for (int corner = 0; corner < 8; corner++) {
+                        corners.add(new Vector3((corner & 1) == 0 ? bounds.min.x : bounds.max.x,
+                              (corner & 2) == 0 ? bounds.min.y : bounds.max.y,
+                              (corner & 4) == 0 ? bounds.min.z : bounds.max.z));
+                    }
+                } else {
+                    float half = symbol.size() / 2;
+                    Vector3 center = new Vector3(0, 0, halfDepth).mul(instance.transform);
+                    for (int corner = 0; corner < 4; corner++) {
+                        corners.add(new Vector3(center).mulAdd(right, (corner & 1) == 0 ? -half : half)
+                              .add(0, 0, (corner & 2) == 0 ? -half : half));
+                    }
+                }
+                BoundingBox bounds = new BoundingBox().inf();
+                corners.forEach(bounds::ext);
+                if (!camera.frustum.boundsInFrustum(bounds)) {
+                    continue;
+                }
+                float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY;
+                float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY;
+                for (Vector3 corner : corners) {
+                    Vector3 point = camera.project(corner, 0, 0, camera.viewportWidth, camera.viewportHeight);
+                    minX = Math.min(minX, point.x);
+                    minY = Math.min(minY, point.y);
+                    maxX = Math.max(maxX, point.x);
+                    maxY = Math.max(maxY, point.y);
+                }
+                result.add(new Rectangle(minX, minY, maxX - minX, maxY - minY));
+            }
+            return result;
+        }
+
+        /** {@code tagOpacity} fades in the tag of a minefield as it stamps onto its hex. */
+        void draw(Batch batch, Camera camera, float layoutScale, List<Rectangle> occupied,
+              Function<Coords, Float> tagOpacity) {
+            for (var symbol : symbols) {
+                String label = symbol.marker().label();
+                if (label.isBlank()) { continue; }
+                var anchor = new Vector3(0, 0, halfDepth).mul(symbol.pose().transform).mulAdd(camera.up, symbol.size() / 2);
+                plate(batch, camera, label, anchor, layoutScale, false, occupied);
+            }
+            if (minefields.isEmpty()) { return; }
+            // A minefield's tag hangs below its hex, its top on the near edge: toward the bottom of the screen along the
+            // ground, against the camera's up, or its view when level. The artwork is drawn at twice the size.
+            Vector3 down = new Vector3(camera.up.x, camera.up.y, 0);
+            if (down.isZero(.001f)) { down.set(camera.direction.x, camera.direction.y, 0); }
+            down.nor().scl(-TAG_OFFSET_IN_HEXES * BoardGeometry.WIDTH / 2);
+            for (var minefield : minefields) {
+                float opacity = tagOpacity.apply(minefield.coords());
+                if (opacity <= 0) { continue; }
+                batch.setColor(1, 1, 1, opacity);
+                plate(batch, camera, minefieldTag(minefield.label()),
+                      BoardGeometry.center(minefield.coords(), minefield.elevation()).add(down), layoutScale, true, occupied);
+                batch.setColor(Color.WHITE);
+            }
+        }
+
+        private void plate(Batch batch, Camera camera, String text, Vector3 anchor, float layoutScale, boolean tag,
+              List<Rectangle> occupied) {
+            if (!camera.frustum.pointInFrustum(anchor)) { return; }
+            Vector3 point = camera.project(anchor, 0, 0, camera.viewportWidth, camera.viewportHeight);
+            var region = textures.region(text);
+            float scale = Math.min(tag ? layoutScale / 2 : layoutScale, camera.viewportWidth / region.getRegionWidth());
             float width = region.getRegionWidth() * scale;
             float height = region.getRegionHeight() * scale;
             Rectangle bounds = GpuBattleView.spreadAnnotation(new Rectangle(point.x - width / 2,
-                  point.y + 3 * layoutScale, width, height), occupied, camera.viewportWidth, camera.viewportHeight,
-                  2 * layoutScale);
+                  tag ? point.y - height - 2 * layoutScale : point.y + 3 * layoutScale, width, height), occupied,
+                  camera.viewportWidth, camera.viewportHeight, 2 * layoutScale);
             occupied.add(bounds);
             batch.draw(region, bounds.x, bounds.y, bounds.width, bounds.height);
         }
+
+        @Override
+        public void dispose() {
+            symbols.clear();
+            previous = minefields = List.of();
+            images.clear();
+            textures.dispose();
+        }
+    }
+
+    /** A minefield's tag: amber capitals on a dark plate with an amber rim, at twice its drawn size. */
+    private static BoardScene.Pixels tagArtwork(String tag) {
+        BufferedImage measure = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = measure.createGraphics();
+        graphics.setFont(TAG_FONT);
+        var metrics = graphics.getFontMetrics();
+        int width = metrics.stringWidth(tag);
+        int ascent = metrics.getAscent();
+        int descent = metrics.getDescent();
+        graphics.dispose();
+        BufferedImage image = new BufferedImage(width + 28, ascent + descent + 12, BufferedImage.TYPE_INT_ARGB);
+        graphics = image.createGraphics();
+        try {
+            UIUtil.setHighQualityRendering(graphics);
+            graphics.setColor(new java.awt.Color(12, 17, 18, 230));
+            graphics.fillRoundRect(0, 0, image.getWidth(), image.getHeight(), 12, 12);
+            graphics.setColor(new java.awt.Color(TAG_AMBER.getRed(), TAG_AMBER.getGreen(), TAG_AMBER.getBlue(), 210));
+            graphics.setStroke(new BasicStroke(3));
+            graphics.drawRoundRect(1, 1, image.getWidth() - 3, image.getHeight() - 3, 11, 11);
+            graphics.setColor(TAG_AMBER);
+            graphics.setFont(TAG_FONT);
+            graphics.drawString(tag, 14, 6 + ascent);
+        } finally {
+            graphics.dispose();
+        }
+        return new BoardScene.Pixels(image);
     }
 
     private static BoardScene.Pixels labelArtwork(String label) {
@@ -672,10 +803,7 @@ final class GpuMarkers implements Disposable {
     @Override
     public void dispose() {
         locations.clear();
-        sizes.clear();
-        labelAnchors.clear();
-        labelImages.clear();
-        labelTextures.dispose();
+        labels.dispose();
         models.values().forEach(GpuUnitModel::dispose);
         models.clear();
         textures.dispose();

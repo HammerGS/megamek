@@ -121,12 +121,16 @@ board about 1.7 pixels at peak, a 20-damage hit about 4 and a 25-damage hit abou
 approach a 9-pixel limit. Only the strongest current impulse moves the scene, for at most 0.32 seconds
 at normal speed. The HUD, camera position and picking stay steady. Paused and Instant playback stay steady too.
 Direct hits use the sum of the reported impacts, falling back to damage per hit when no damage was reported.
+A destroyed engine or a lost Mek center torso gives a 40-damage-equivalent kick when the unit
+starts exploding. Crew loss and ejection give none. An ammo critical flashes on the victim at contact,
+even if it survives. The kick uses the stronger of the incoming hit and the largest ammo explosion,
+with the same 10-damage threshold. A bin that ignites independently plays a local blast on the unit.
 Artillery and bombs use the actual landing, including scatter. Fuel-air rounds wait for ignition.
 Scheduled strikes use their reported base damage. Duds, mines and illumination rounds give no kick.
 
 To review attack effects with a fixed camera and clock, run
 `./gradlew :megamek:gpuBoardSmoke --tests '*GpuAttackEffectsSmokeTest'` on an OpenGL machine.
-Add `-Dmegamek.gpu.attackSequence=true` for all 446 frames instead of two stills per case.
+Add `-Dmegamek.gpu.attackSequence=true` for the full sequence instead of two stills per case.
 The captures go in `megamek/build/gpu-board-review/attacks` by default. Set
 `-Dmegamek.gpu.screenshots=<absolute-directory>` to keep separate before and after captures.
 
@@ -263,9 +267,10 @@ while retaining exits and fluff. Native `.board2` imports retain stored values.
 
 SPACE has no opaque ground mesh. Its selectable plane, faint grid and light
 labels remain, while bridges and platforms retain their own geometry. The
-presence of empty SPACE automatically enables a procedural star background;
-removing the last such tile restores the ordinary sky. SKY retains its opaque
-cloud background. Real pavement and liquid override aerospace ground markers.
+board shows stars when it contains an empty SPACE hex or the atmosphere is
+vacuum, including the Lunar day preset. Restoring air brings back the ordinary
+sky if there are no SPACE hexes. SKY retains its opaque cloud background.
+Real pavement and liquid override aerospace ground markers.
 The space background uses the existing composite pass, with sparse stars and
 subdued dust and galaxies. Slow drift runs in every light mode. Fixed Sun uses
 the same camera-relative frame as terrain lighting; world lighting and Free
@@ -517,6 +522,15 @@ feature. Classic, for low-end computers, is a build mode of the same chunk pipel
   than the screen does). Tiles get no lens vignette (it had darkened every tile's corners by about 6 %). The only size
   limit is the JPEG's 65,500 pixels a side: 291 columns or 252 rows. `GpuBoardPrintSmokeTest` prints in Enhanced (preview and
   editor) and in Classic, and a SPACE board in both.
+- **Vulkan printing.** The map and its offscreen print session share the Vulkan device, queue, pipeline cache
+  and weather noise. The print keeps its own camera, lighting snapshot, command pool, fences, render targets,
+  shadows and writable draw data. It prepares terrain at print resolution. Matching material images and the
+  sky visibility volume can stay on the GPU. A static mesh can also be reused when its layout and packed
+  vertices and indices match. Meshes with animated flags stay private.
+  The board retains these resources for the print before starting the worker. An edit can replace the live
+  versions while the print reads the originals. Closing the board cancels and drains that worker before
+  closing the device. Run `:megamek:vulkanBoard -PcheckPrint=true` to check the exported JPEG, concurrent
+  rendering, terrain replacement and shutdown.
 - **Bridges.** Drawing, picking and object support use the installed deck footprint. Built bridges
   share that footprint across graphics modes. Classic natural bridges cover the normal hex,
   with a deck-height centre and sloped bank entrances over the lower passage; Enhanced uses the eroded span outline.

@@ -30,6 +30,20 @@ final class GpuLosResult {
 
     RulerModel.Snapshot capture() { return model().capture(); }
 
+    static String range(RulerModel.Snapshot next) {
+        if (next.start() == null || next.end() == null) { return "Line of sight"; }
+        return next.distance() + (next.distance() == 1 ? " hex" : " hexes") + " · " + next.distance() * 30 + " m";
+    }
+
+    static String status(RulerModel.Snapshot next) {
+        if (next.start() == null || next.end() == null) {
+            return "Click " + (next.start() == null ? "the start" : "the end") + " point";
+        }
+        return (next.clear() ? "Clear" : "Blocked")
+              + (next.ruler().blockedAt() == null ? "" : " at " + next.ruler().blockedAt().getBoardNum())
+              + " · " + next.mode();
+    }
+
     /**
      * The height above its hex that the board's pointer shows at a terrain hit of world height {@code z}, in levels:
      * the floor under the hit, a building's floor or roof or else the ground, as the hover ring marks it (the user's

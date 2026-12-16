@@ -186,6 +186,13 @@ final class BoardAtmosphere {
             windDirection = ((windDirection % 360) + 360) % 360;
         }
 
+        Vector3 windVector(Vector3 out) {
+            double angle = Math.toRadians(windDirection);
+            return out.set((float) Math.sin(angle), (float) Math.cos(angle), wind);
+        }
+
+        static float gustRate(float strength) { return .65f + 3.35f * strength; }
+
         boolean hasParticles() {
             return rain > 0 || snow > 0 || hail > 0;
         }
@@ -247,11 +254,21 @@ final class BoardAtmosphere {
             return BoardAtmosphere.groundLight(direction, direct, ambient);
         }
 
+        float directShare() {
+            float beam = -direction.z * luminance(direct);
+            return beam / Math.max(1e-8f, beam + luminance(ambient));
+        }
+
         /** Meter the source before camera-relative presentation; grazing sunlight also illuminates slopes. */
         float adaptation() {
             float incidence = meteringIncidence(direction);
             return BoardAtmosphere.adaptation(rgb(ambient.r + incidence * direct.r,
                   ambient.g + incidence * direct.g, ambient.b + incidence * direct.b));
+        }
+
+        /** Meter the scene before applying the scenario's exposure compensation in stops. */
+        float exposure(float stops) {
+            return adaptation() * (float) Math.pow(2, stops);
         }
 
         /** Keep the light at the same screen bearing through the board camera's yaw, tilt, pan and zoom. */
@@ -670,7 +687,7 @@ final class BoardAtmosphere {
     }
 
     /** Representative category optical densities, not measured pressures or gas compositions. */
-    private static float airDensity(Atmosphere pressure) {
+    static float airDensity(Atmosphere pressure) {
         return switch (pressure) {
             case VACUUM -> 0;
             case TRACE -> 0.15f;

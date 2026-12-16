@@ -45,6 +45,8 @@ uniform float u_sculptFamily; // BoardScene.Surface: GRASS 0, DIRT 1, SAND 2, RO
 #endif
 uniform float u_levelHeight;
 uniform vec3 u_wind;        // direction in xy, strength in z
+uniform vec2 u_prevailingDirection;
+uniform float u_vegetationPhase;
 uniform float u_waterEffects;
 uniform float u_waterLine;  // world units the water surface lies below its hex's level
 in vec4 v_beachBank;
@@ -218,9 +220,6 @@ vec3 groundTone(vec3 albedo, vec3 world, float broad, float fine, float region, 
 #endif
 
 // sculpt-material-functions
-// The ground's material comes from one of two files, never both (GpuShaderSource#terrainLighting): ground-material.glsl,
-// or old-ground-material.glsl for an A/B against the path it replaced. Each implements the four entries main calls:
-// groundPathFields, groundPathMaterial and groundPathCovers.
 void main() {
     vec2 surfaceUV = v_diffuseUV;
     vec3 face = normalize(v_normal);
@@ -264,12 +263,6 @@ void main() {
 #ifdef lightingFlag
     vec3 geometric = visibleFace(worldDx, worldDy, -viewDirection());
     terrainView = -viewDirection();
-#ifdef GROUND_FACE_SLOPE
-    // A step face too: the field draws a steep step as stretched triangles between level samples, whose shading
-    // normal can say level where the face stands near vertical.
-    if (ground || cliff) groundFaceSlope = geometric.z;
-    if (cliff && !panel && abs(kind * 255.0 - 138.0) < .5) groundBareLedge = 1.0;
-#endif
 #endif
     readSurfaceScar();
     pixelMetres = max(max(length(worldDx), length(worldDy)), 1e-4);
@@ -290,20 +283,22 @@ void main() {
     mat2 wallYGradient = mat2(vec2(-worldDx.x * sign(projection.y), -worldDx.z),
           vec2(-worldDy.x * sign(projection.y), -worldDy.z));
     // Smooth value fields from the shared 64-texel noise: broad has ~11 m cells, fine ~2.5 m, and region ~40 m.
-    vec3 fields = groundPathFields(world);
+    vec3 fields = groundFields(world);
     float broad = fields.x, fine = fields.y, region = fields.z;
     // Keep the walking surface fully muddy. Deposits continue over its caprock edge and drain down the shell,
     // with the existing world fields varying their reach. The shell carries drop from its local TOP edge, so
     // descending decks keep the same fade. The material's own height breaks the margin without extra reads.
     float deckMud = ground && !shore && kind > .05 ? 1.0
           : mudShell ? 1.0 - smoothstep(.35, mix(1.3, 2.9, .35 * broad + .65 * fine), v_color.r * 8.0) : 0.0;
-#if defined(GROUND_FACE_SLOPE) && defined(fieldMorphFlag) && defined(lightingFlag)
-    // A field step face has no frame of its own (a cut wall's is its panel's): it takes its side planes from its own
-    // facing (terrain-materials.glsl), so the material's grain runs straight down it. The two fixed planes sheared it
-    // across a lattice face, which strikes 30 or 60 degrees off them.
-    terrainFaceFrames = (ground || (cliff && !panel)) && geometric.z < .6;
-#endif
     MaterialProjection rockProjection = materialProjection(world, face);
+#ifdef lightingFlag
+    if (cliff && !panel && !abyss && v_color.g > 0.0) {
+        vec3 axis = cliffPlanes(face, geometric);
+        float steep = v_color.g * (1.0 - smoothstep(.42, .87, face.z));
+        rockProjection.side = mix(rockProjection.side, axis.x / max(.00001, axis.x + axis.y), steep);
+        rockProjection.lying = mix(rockProjection.lying, axis.z, steep);
+    }
+#endif
 #if defined(biomeMaskFlag) && !defined(volcanicFlag)
     if ((ground || cliff || bedrock) && !family(4.0) && !(shore && above <= -1.1)) {
         int wetBiome = deckMud == 1.0 ? 4
@@ -348,10 +343,9 @@ void main() {
     // neighbouring land agrees at the seam; no new noise reads or shoreline mesh are needed.
     riverBank = shore && natural && palette < .5;
     float bankMargin = .995 * u_waterLine / u_metre;
-    // Use the whole exposed bank for the fade. Nested height smoothsteps compressed it into a sharp strip.
-    float bankProgress = clamp((bankMargin - above) / max(bankMargin - .01, .001), 0.0, 1.0);
-    bankProgress += (broad * .35 + fine * .65 - .5) * .3 * bankProgress * (1.0 - bankProgress);
-    float nearWaterSediment = shore ? 1.0 - smoothstep(-.25, .05, above) : 0.0;
+    vec2 deposit = bankSediment(above, bankMargin, fields.xy);
+    float bankProgress = deposit.x;
+    float nearWaterSediment = shore ? deposit.y : 0.0;
     // Depth-zero arid banks use the same halfway profile for clear and Mars water alike.
     shallowSediment = zeroDepth ? mix(nearWaterSediment, bankProgress, .5) : -1.0;
     // Dry cover is gone just before the waterline; the endpoints still match the adjoining ground and bed.
@@ -360,8 +354,7 @@ void main() {
     vec2 beach = vec2(0.0);
     if (u_beachShoreCount > 0.0 && natural && (ground || (cliff && !panel && !abyss)) && (!shore || riverBank)) {
         // The same deposit on both sides of a river mouth. Below water, taper it into the bed with depth.
-        float shelf = shore ? 1.0 - smoothstep(.25, .6, max(0.0, -above) * u_metre / u_levelHeight
-              + (broad * .35 + fine * .65 - .5) * .15) : 1.0;
+        float shelf = shore ? beachShelf(max(0.0, -above) * u_metre / u_levelHeight, fields.xy) : 1.0;
         if (shelf > 0.0) {
             float elevation = v_cloudPosition.z / u_levelHeight;
             beach = beachCover(world.xy, shore ? max(level, elevation) : elevation) * shelf;
@@ -378,7 +371,7 @@ void main() {
     if (cliff) level = v_cloudPosition.z / u_levelHeight;
     vec4 detail = vec4(0.0, 0.0, 1.0, 1.0);
     if (natural) {
-        // A blended surface, its walls too, takes groundPathCovers below.
+        // Blended ground and walls use groundCovers below.
 #ifndef terrainBlendFlag
         {
             float foot = shore || cliff || bedrock ? surfaceUV.x : surfaceUV.y;
@@ -389,8 +382,8 @@ void main() {
             TerrainMaterial material = crustOrBankMaterial(world, face);
 #else
             // One material for tops and walls: tops read the top projection, walls, banks and bedrock the sides.
-            TerrainMaterial material = groundPathMaterial(rockProjection, world, face, foot, rim, rock, bed, sediment,
-                  fields, rocky);
+            TerrainMaterial material = cliffMaterial(rockProjection, world, face, foot, rim, rock, bed, broad, fine,
+                  region, sediment, vec4(sculptFamily), 0, u_sculptTiles, u_sculptLayers, rocky, false);
 #endif
             albedo = material.color;
             normal = material.normal;
@@ -559,7 +552,8 @@ void main() {
         normal = upNormal(detail.rgb, face);
         cavity = detail.a * .6 + .4;
     }
-    if (shore && !natural && family(4.0) && face.z < .6) {
+    bool quay = shore && !natural && family(4.0) && face.z < .6;
+    if (quay) {
         concreteSlab(world, worldDx, worldDy, face, projection, surfaceUV.x, surfaceUV.y,
               albedo, normal, occlusion, cavity, finish);
     }
@@ -571,14 +565,9 @@ void main() {
         // A bank blend must use sediment below the waterline, never repaint the bed with neighbouring turf.
         // A paved base slot is the slab drawn above. A natural wall, steep bank or bedrock (rocky) takes the wall
         // projections and its foot's share of the cover; volcanic programs (rocky is never set) the projections alone.
-#ifdef volcanicFlag
-        bool sides = natural && (cliff || bedrock || (ground && face.z < .6));
-#else
-        bool sides = rocky;
-#endif
-        groundPathCovers(rockProjection, world, face, foot, rim, rock, ground ? .5 : hardness, sediment, fields,
-              sides, rocky, albedo, normal, cavity, relief, materialHeight, grass, sand, bounce, response, rainCover,
-              finish, volcanic, materialCoverage);
+        groundCovers(rockProjection, world, face, foot, rim, rock, ground ? .5 : hardness, sediment, fields,
+              rocky, albedo, normal, cavity, relief, materialHeight, grass, sand, bounce, response, rainCover, finish,
+              volcanic, materialCoverage);
     }
 #endif
     float beachSand = 0.0;
@@ -611,23 +600,11 @@ void main() {
             mat2 gradient = rockProjection.topGradient / tile;
             vec4 grain = materialTexel(u_terrainLayers, layer, uv, gradient);
             vec4 mapped = materialTexel(u_terrainData, layer, uv, gradient);
-            // Pebble crowns break through first. Keep both ends of the fade exact.
-            beachSand = clamp(beachSand + (grain.a - materialHeight) * 1.5 * beachSand * (1.0 - beachSand), 0.0, 1.0);
+            beachSand = beachWeight(beachSand, grain.a, materialHeight);
             vec3 tone = groundToneFor(2.0, sandPigment(grain.rgb), world, broad, fine, region, 0.0, 0.0);
             // Local ochre fines warm the strand continuously across mixed desert and grass banks.
             tone *= mix(vec3(1.0), vec3(1.04, .88, .74), desert);
-            // Distance is the cross-shore coordinate. Vary the spacing and relief with the existing
-            // terrain fields. The fine baked grain stays in world space, even around tight bends.
-            if (drySand > 0.0) {
-                float phase = 2.8 * bank.z + 7.0 * broad + 1.5 * fine + 3.0 * region;
-                float strength = dot(bank.xy, bank.xy) * (1.0 - smoothstep(11.0, 18.0, bank.z))
-                      * (1.0 - smoothstep(.26, .8, pixelMetres)) * (.5 + broad) * drySand;
-                float crest = sin(phase);
-                // A short, steeper lee face and a little more dark grit in the hollows.
-                mapped.xy -= bank.xy * vec2(1.0, -1.0) * (.13 * strength * cos(phase) * (.9 + crest * .62));
-                float trough = smoothstep(.22, 1.0, -crest + (.5 - grain.a) * 1.5);
-                tone *= 1.0 + strength * (.065 - .24 * trough);
-            }
+            beachRidges(bank, fields, drySand, pixelMetres, grain.a, mapped.xy, tone);
             albedo = mix(albedo, tone, beachSand);
             if (u_normalMaps > .5) {
                 normal = normalize(mix(normal, upNormal(mapped.rgb * 2.0 - 1.0, face), beachSand));
@@ -677,17 +654,16 @@ void main() {
         albedo = mix(albedo, canopy.rgb, canopy.a * u_canopy.w);
     }
 #endif
-    if (ground && grass > 0.0 && !shore && u_wind.z > 0.0) {
-        // Gusts roll across a meadow: the grass leans with them and catches the light differently.
-        vec2 gust = length(u_wind.xy) > .01 ? normalize(u_wind.xy) : vec2(1.0, 0.0);
-        float sway = sin(dot(world.xy, gust) * .45 - u_rainTime * 1.9 + fine * 6.0)
-              * sin(dot(world.xy, vec2(-gust.y, gust.x)) * .21 - u_rainTime * .7);
-        normal = normalize(normal + vec3(gust * sway * .12 * u_wind.z * grass, 0.0));
+    if (ground && grass > 0.0 && !shore) {
+        normal = meadowNormal(normal, world.xy, pixelMetres, grass);
     }
     if (waterCovered) {
         // Damp sediment stops short of the patchy dry bank, following the same already-sampled fields.
         float dampMargin = shore && natural ? bankMargin * mix(.65, .83 + .16 * fine, beachSand) : .12;
-        shoreAbsorption = .65 * (1.0 - smoothstep(0.0, dampMargin, above))
+        // Spray wets the exposed strip of the submerged panel up to its joint
+        // with the dry wall. Keep the actual waterline for absorption and caustics.
+        float dampHeight = quay && watered ? above - bankMargin : above;
+        shoreAbsorption = .65 * (1.0 - smoothstep(0.0, dampMargin, dampHeight))
               * (1.0 - smoothstep(0.0, .20, biomeDamp));
     }
     if (watered && above < 0.0) {
@@ -702,13 +678,13 @@ void main() {
         // Every bed is tinted as running water's (water-optics.glsl), whatever its hex: still water hides the rest of
         // its bed itself, by its surface, pixel by pixel.
         waterCoast = 0.0;
-        // A river's bed is washed gravel, paler than the soil of its banks: the gain stands in for the washing.
-        float washed = mix(2.6, 1.0, beachSand);
-        vec3 bedTint = mix(waterBedTint(mixture, submerged) * mix(1.0, washed, smoothstep(0.0, .1, submerged)),
+        vec3 bedTint = mix(waterBedTint(mixture, submerged) * washedGravel(submerged, beachSand),
               toLinear(vec3(.92, .88, .73)), clamp(biomeDamp * 2.0, 0.0, 1.0));
         transmission = mix(vec3(1.0), bedTint, smoothstep(0.0, .12, -above));
         if (u_rainDetail > 0.0 && u_waterEffects > 0.0) {
-            caustic = waterBedCaustics(v_cloudPosition.xy * u_rainScale, submerged) * u_rainDetail * u_waterEffects;
+            mat2 footprint = mat2(worldDx.xy, worldDy.xy) * (u_metre * u_rainScale);
+            caustic = waterBedCaustics(u_surfaceNoise, v_cloudPosition.xy * u_rainScale, footprint,
+                  submerged, u_rainTime) * u_rainDetail * u_waterEffects;
         }
     }
     // 1 above the water, 0 on a submerged bed: the water surface draws the grid and takes the rain for it.
@@ -797,9 +773,8 @@ void main() {
     float wet = u_wetness * rainCover * exposed;
     // Moisture darkens porous peat, but does not turn its entire surface into standing water. Rain
     // coating and transient puddles both respect that absorption; permanent pools remain fully wet.
-    float saturated = smoothstep(0.0, .28, biomeDamp);
-    float rainRetention = mix(1.0, .15, saturated);
-    float rainFilm = wet * max(0.0, response);
+    float saturated, rainRetention;
+    float rainFilm = rainCoating(wet, response, biomeDamp, saturated, rainRetention);
     float film = max(rainFilm * rainRetention, biomePool);
     // The moving wash is a thin reflective film on the actual bank triangles. Its edge follows
     // their height, so it runs farther up a shallow beach and stops at the foot of a steep rise.
@@ -901,16 +876,6 @@ void main() {
     surface.emission = finish.emission;
     surface.regolith = lunar * (1.0 - volcanic);
     vec3 result = shadeSurface(surface, caustic, submerged);
-#ifdef fieldMorphFlag
-    // Moon dust has no sky: a step face in shade is lit by the sunlit ground alone, which an imported environment
-    // image's lower half leaves out, so a flat field face reads as one black plate. It takes the lit ground's light at
-    // its foot, fading up the face over about half a level: the gradient today's rounded bank shows.
-    if (rocky && lunar > 0.0) {
-        float aboveFoot = max(shore || cliff || bedrock ? surfaceUV.x : surfaceUV.y, 0.0);
-        float nearFoot = exp(-aboveFoot / (1.0 * u_levelHeight / u_metre));
-        result += albedo * environmentGround(bounce) * (1.0 * lunar * nearFoot * occlusion);
-    }
-#endif
 #else
     vec3 result = albedo + finish.emission;
 #endif

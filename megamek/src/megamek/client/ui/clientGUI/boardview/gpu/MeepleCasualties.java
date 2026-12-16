@@ -69,6 +69,7 @@ final class MeepleCasualties implements Disposable {
 
         /** Infantry transports have internal explosions; infantry figures never do. */
         void explosions(GpuExplosionEffects effects) {
+            effects.playbackSource(this, seconds);
             for (var blast : blasts) {
                 effects.burst(blast.center(), blast.radius(), UnitAttack.smooth(seconds / UnitAttack.DEATH_SECONDS), blast.seed());
             }

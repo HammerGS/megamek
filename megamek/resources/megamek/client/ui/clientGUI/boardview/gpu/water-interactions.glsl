@@ -1,5 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 // Waterfall impacts share the pool's noise, animation and surface slope.
+// WATER_DISCHARGE
 
 struct WaterImpact {
     float boil;
@@ -29,7 +30,8 @@ WaterImpact waterFallImpacts(vec2 position, float shore, float noise, float phas
     for (int i = 0; i < 12; i++) {
         if (i >= u_splashCount) break;
         vec4 line = u_splashLines[i];
-        float radius = u_splashRadii[i];
+        vec4 flow = u_splashFlow[i];
+        float radius = flow.x;
         vec2 along = line.zw - line.xy;
         float t = clamp(dot(position - line.xy, along) / max(dot(along, along), 1e-6), 0.0, 1.0);
         vec2 offset = position - (line.xy + along * t);
@@ -37,7 +39,10 @@ WaterImpact waterFallImpacts(vec2 position, float shore, float noise, float phas
         vec2 outward = offset / max(gap, 1e-4);
         float behind = smoothstep(0.0, 0.5, -dot(outward, normalize(vec2(along.y, -along.x))));
         float reach = 1.0 - smoothstep(radius * 0.3, radius * 2.4, max(gap - radius * 0.7 * behind, 0.0));
-        float ring = sin(gap * 70.0 - u_rainTime * 8.0 + noise * 6.0);
+        if (reach <= 0.0) continue;
+        vec2 delay = u_splashDelay[i];
+        reach *= waterBoil(mix(flow.z, flow.w, t), mix(delay.x, delay.y, t), flow.y, gap / radius);
+        float ring = sin(gap * 70.0 - u_fallTime * 8.0 + noise * 6.0);
         slope += outward * ring * reach * 0.22 * effects;
         strength = max(strength, reach);
         push += outward * reach;

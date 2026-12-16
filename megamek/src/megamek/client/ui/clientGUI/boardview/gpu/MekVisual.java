@@ -40,7 +40,7 @@ final class MekVisual {
                 Node placement = assembled.getNode(binding.node(), true);
                 if (binding.embedded() || placement == null || !placement.hasChildren()) { continue; }
                 var module = library.modular(binding.asset());
-                var equipment = GpuUnitModels.attachDetailLevels(List.of(module.model(), module.model(), module.model(2)),
+                var equipment = GpuUnitModels.attachDetailLevels(module.levels(),
                       id -> assembled.getNode(binding.node() + "-" + id, true), node -> { }, binding.asset());
                 for (int level = 0; level < 3; level++) { meshes.get(level).addAll(equipment.get(level)); }
             }

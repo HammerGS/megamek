@@ -94,7 +94,7 @@ final class GpuHexGrid implements Disposable {
     /** The completed atmosphere is borrowed only by the display-space grid, never the tactical palette. */
     void render(BoardCamera camera, BoardScene scene, boolean columns, boolean tactical, GpuBattleStatus.Arc arc,
           boolean levelShading, GpuAtmosphere atmosphere) {
-        boolean grid = BoardGeometry.tuning().gridShade() < 1;
+        boolean grid = BoardGeometry.gridShade() < 1;
         if (scene.tiles().isEmpty() || !tactical && !grid) {
             return;
         }
@@ -125,7 +125,7 @@ final class GpuHexGrid implements Disposable {
             if (!tactical && atmosphere != null) { atmosphere.bindContrast(shader, 0); }
             shader.setUniformMatrix("u_projTrans", camera.camera.combined);
             shader.setUniformf("u_hexSize", BoardGeometry.width(), BoardGeometry.height(), BoardGeometry.level());
-            shader.setUniformf("u_gridShade", grid ? BoardGeometry.tuning().gridShade() : 1);
+            shader.setUniformf("u_gridShade", grid ? BoardGeometry.gridShade() : 1);
             shader.setUniformi("u_ground", tactical ? 1 : 0);
             shader.setUniformi("u_spaceOnly", spaceOnly ? 1 : 0);
             shader.setUniformf("u_planes", top * BoardGeometry.level(), BoardGeometry.hexScale());

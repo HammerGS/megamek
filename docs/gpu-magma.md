@@ -10,7 +10,6 @@
 | `BoardSurface / BoardRelief` | Construct beds, banks and shared contacts. |
 | `GpuMagmaShader` | Select solid or flowing terrain material programs and their textures/uniforms. |
 | `GpuOcean` | Generate the separate lava wave field using the shared wave implementation. |
-| `liquid-flow.glsl` | Shared water/lava advection phases, weights and material coordinates. |
 | `magma-solid.glsl / magma-flow.glsl / magma-lighting.glsl` | Own crust relief, molten advection and heat/lighting; terrain boundaries reuse these evaluations. |
 | `GpuAtmosphere / GpuHeatGlow` | Preserve molten HDR energy, select visible hot highlights and composite a reduced-resolution camera halo. |
 | `GpuLavaLighting / lava-lighting.glsl` | The binned local lights for terrain, units, props and water: volcanic tiles, burning hexes, luminous fungi, and each frame's fireballs, muzzle blasts, laser and PPC beams and flamer streams (`GpuAttackEffects.lights`, the 64 brightest). Points, and segments for beams and streams. Diffuse light, plus a GGX highlight widened by the source's size on glossy pixels. |
@@ -34,93 +33,124 @@ use the same solid evaluation. World-space coordinates continue across adjoining
 hexes. Each active triplanar axis evaluates one coherent material projection.
 Flowing lava uses two modest, successive world-space shears to vary the source's
 alignment without additional texture fetches or folded UVs. Their restrained
-amplitudes keep downstream rafts readable; cooled crust retains
-its gentle warp. Colour, heat, height and normals use the same coordinates. Normal gradients,
-view directions and flow directions include the warp's Jacobian; mip derivatives are
-taken after the warp. Smooth triplanar weights cover tops, slopes, curved fall lips
-and vertical cuts without switching projection abruptly.
+amplitudes keep downstream rafts readable. Cooled crust retains its gentle warp.
+Colour, heat, height and normals use the same coordinates. The shader captures the
+pixel footprint in world space before branching, then transforms it, the view
+direction and normal gradients with the warp's Jacobian at the source point.
+Smooth triplanar weights cover tops, slopes and exposed vertical cuts.
+Falling sheets use the curved path of the waterfall mesh.
 
-A flat flowing surface uses up to eight material-map reads at close range: four in each
-of the two advection phases. Material LOD reduces this to six after fine normals
-disappear, then four when the surface map is no longer sampled; colour
-and heat remain. These counts exclude bank/current fields, the wave field, lighting
-and shadows; surfaces using multiple projection axes cost more. Solid crust retains
-its relief trace only at close range. See [material LOD](gpu-terrain-materials.md#material-detail-at-distance).
-These counts describe material sampling work, not an FPS multiplier.
+### Motion and cooling
 
-Lava reuses `GpuOcean`'s actual 128-square GPU inverse FFT with a separate, slow,
-isotropic spectrum that suppresses short waves. `ocean-lava-finish.frag` retains
-displacement; `ocean-water-finish.frag` computes water's compression and foam. Their
-centering helper, spectrum and FFT stages stay shared. FFT horizontal displacement deforms
-the cooling skin and hot channels together; FFT slopes light the folds. It is
-independent of wind and only runs while loaded chunks contain lava. The same
-`BoardFlow` currents and `GpuWaterShader.Field` sampler supply downhill flow, bank
-distance and approach/junction currents. Lava and water have separate fields, so
-currents cannot cross between them. Rebuilt chunks rebind reused materials to their
-new field and dispose the old texture. Water and lava use `liquid-flow.glsl` for
-their two staggered material advections, hiding each reset at zero weight; solid
-crust remains stationary. Lava advances its source window at these hidden resets
-so it does not repeat the same short loop. Each refresh moves up to about 2.3 metres
-through the 24-metre source repeat. This refresh is separate from physical current
-velocity. Source offsets stay bounded and do not accumulate distortion around
-bends. Broad spatial staggering separates the phase handoffs across the river,
-without another texture read.
-Both phases use the local world-space current, transformed through the same warp
-and projection as every material map. There is no fixed texture-axis scroll or
-independent heat-map flow that could override a bend or run uphill after rotation.
-On steep sheets, the downward gravity tangent replaces the horizontal current;
-this is unchanged when viewing the back of a sheet. Ordinary lava reaches move at
-approximately 2.4 metres per second at 1 g, with a four-second advection cycle.
-The existing gravity-scaled clock controls this transport. Closed pools use the
-existing FFT height gradient, rotated by 90 degrees, to circulate the complete
-material locally. This is capped at 1.2 metres per second and fades out at banks,
-on falls and where an established current takes over. It shares the same material
-advection and adds no simulation pass or texture fetch. The small FFT displacement
-continues to deform the skin alongside this transport; it is no longer the only
-visible motion in zero-current hexes.
-Each molten phase derives a cooling-skin mask from its existing heat sample.
-That mask controls basalt reflectance, roughness and emitted RGB together: broad
-cooled plates remain dark and rough, while exposed rifts retain the original HDR
-peak. A small, height-modulated basalt reflectance floor gives cooled skin a
-visible surface without adding an emission floor. The exposed-melt mask rises
-between heat-map values .25 and .65; before the shore treatment, cool skin has
-roughness at least .96 and fully exposed churned skin at least .92, retaining any
-higher authored value. The same roughness reaches direct and environment reflection,
-so the molten rifts do not use a separate smooth, water-like specular lobe. These
-are artistic material estimates, not measured temperatures or roughness samples.
-An Iris Xe component capture aligned with the clear 07:00 sun found that the
-earlier .82/.68 floors left direct specular light responsible for about 83% of
-cold horizontal lava's red radiance. Sky reflection contributed about 4%, and the
-finite-source normalization stayed near one. The .96/.92 preview reduced that
-polished appearance while retaining the same Fresnel model, mapped normals and
-emitted radiance; it adds no texture reads or shader branches.
-The appearance follows the broad plates and incandescent margins documented in
-[USGS lava-lake observations](https://www.usgs.gov/media/images/radial-fracture-patterns-halemaumaus-lava-lake-surface-kilauea-volcano-summit).
+OpenGL and Vulkan both call `magmaFlowSurface`. Water and lava share the
+[steady pressure calculation](gpu-water.md), bank geometry and slope field.
+The board builds separate textures to keep neighbouring liquids independent.
+Vulkan carries a short [surface history](gpu-water.md#streams-falls-and-board-edges)
+through the molten current. Slowing, compressed reaches accumulate cooler crust.
+Stretching opens bright fissures and resets the cooling age of exposed melt.
+These thermal changes affect the skin of the moving lava and leave its speed alone.
+Lava packs the two current components into the same signed bytes as water
+with a smaller range of ±1/16 hex per second. The speed limit applies to
+the whole vector before packing so fast currents keep their direction.
+The bank distance gradient steers the flow along the walls and slows the
+outer crust. A separable tent filter with a six-texel radius spreads shear
+across the bend. These steps run once when building the lava field. The
+shader uses the bank mask for cooling without applying a second brake.
 
-This complete material, including emitted RGB, is calculated before the two phases
-meet. A height-priority overlap selects the upper plate, with a narrow continuous
-contact instead of a broad dissolve between two crack patterns. All material
-channels use the same contact weight. Phase bias exceeds the full sampled height
-range at either endpoint, keeping every source reset completely hidden. When
-material LOD omits height samples, the already-filtered heat supplies a cold-is-higher
-proxy, with no extra texture read. This is an opaque surface approximation, not
-separate rigid plates. It still has a short blend at contacts, and transport gradients
-retain the existing pre-advection approximation.
+A closed pool uses a single continuous projection. The separate 128-square
+lava FFT in `GpuOcean` supplies slow horizontal displacement and slopes. It
+uses an isotropic spectrum with short waves suppressed and runs independently
+of wind. Combining the displacement with a perpendicular component makes the
+melt spread and circulate locally. The combined offset stays under two metres
+and fades to zero along a still bank. Floating crust follows less of the
+spreading, opening and closing gaps over the moving heat. The slopes contribute
+to the surface normal. None of this motion changes geometry or picking.
 
-Blending each phase's emitted RGB avoids applying a nonlinear heat ramp to averaged
-temperature, and the blended temperature does not make cooled skin glossy again.
-Restrained FFT displacement and slopes deform the same material channels together.
-The existing shore-distance field supplies a wider red thermal margin around the
-hot interior, without adding geometry or texture reads.
-This is a viscous surface approximation, not a volume-conserving or thermal fluid
-solver. It introduces no separate board scene, animation thread or game state.
+Ordinary reaches target about 2.4 m/s at 1 g. Horizontal input speed is capped at 3.6 m/s.
+The field already includes the speed gained on one- and two-level descents.
+Keeping this transport in map space avoids applying the slope twice. On exposed
+vertical cuts the downward tangent supplies 4.8 m/s from either side.
 
-Basalt uses the board's linear lighting, shadows, normal-map toggle and GGX
-roughness response. Heat and the local glow on fissure walls are added after
-ambient, sunlight and shadowing. The molten heat ramp rises from red exposed margins
-through orange melt to bright yellow cores, restoring the original .68-.94 transition
-to the hottest colour. Exposed hot skin remains rough but can be smoother than its
-cooling rafts. Solid basalt retains its dimmer red fissures.
+`magmaParcel` traces two half steps through the current. It samples the field
+a quarter of the way along the path and follows that velocity to the next
+sample at three quarters. The mean velocity carries the crust around the bend.
+The last sample can reach about 16.2 m beyond the starting point. Chunk
+padding covers this distance, the filter and the bank gradient.
+Each parcel samples the convection field and evaluates the texture warp at the
+traced position. This carries small eddies, cracks and their heat downstream together.
+The shader compares local speed with the speed one second upstream. A faster
+reach pulls the crust apart along its cracks. A slower reach piles the crust
+up. The response is bounded and uses speed so turning alone leaves the skin intact.
+
+To limit distortion, the shader traces from nearby reference times spaced
+3.6 gravity-scaled seconds apart. Each gets a fresh texture origin. Two slow
+waves move the overlap through the river without changing the speed of either
+sample. A coarse mip of the molten relief travels downstream with the crust
+and breaks the transition into smaller pieces. Its timing offset stays within
+the interval where both ends resolve to the same material. The shader skips
+the second trace outside the 34% overlap.
+
+Within each sample, a broad view of the molten relief collects pieces of
+basalt into rafts. The difference in relief, cooling near the bank and the
+basalt's own clefts determine which areas cover the melt. Thin film reddens,
+then blocks the light as it thickens. Exposed melt retains the authored HDR
+emission. The cooler fragments use the solid basalt's colour, normals and
+occlusion. Higher rafts take priority where samples overlap.
+All channels share the same blend weights.
+This surface approximation does not simulate heat transfer or conserve volume.
+
+At close range a single projected layer uses up to nine map reads, including
+the optional molten relief reread, the broader height sample and three basalt
+maps. A directed current uses one upstream speed sample, one relief mask and one or two moving
+layers. Each trace samples the current at its midpoint and the FFT at its source.
+Very slow margins also blend in the anchored pool material.
+Still pools use only the anchored material. Sloped surfaces may use several
+projection axes. The field, FFT and lighting reads are separate. Both kinds
+of lava use diffuse lighting for cold rock, with no glossy coat. Heat is added
+after shadowing. The solid basalt retains its dimmer red fissures.
+
+### Lava falls and spatter
+
+For drops of three levels or more, `GpuWaterfall.streams` divides a molten
+crest into a broad channel and smaller rivulets. Each channel has a rounded
+core with a throw determined by the hex and edge. Adjacent channels meet
+along a common path from lip to pool so they can flow together at high
+discharge. Joined mouths retain their shared corner. The cliff wall at
+the bottom of an open mouth is excluded from the lava field's bank lines.
+Projecting it onto the upper river would slow and cool the entire crest.
+The receiving pool carries its own distance to that wall on its vertices.
+The lower pool keeps more rock at its sides, and each stream spreads onto
+the surface at its own landing height. Water retains a single sheet.
+
+`GpuWaterfall.sheet` sums segment length divided by mean speed, starting at
+2.4 m/s at the crest and gaining speed with lost height. The UVs carry the
+coordinate along the crest and this travel time. Red blends the ends into
+the pools. Green encodes the thickness from the edges to the core. The
+shader varies the width according to the discharge when the melt left
+the crest. A gap can open, travel down the cliff and close as the next
+surge connects the streams. The same gravity clock drives the folds and
+the moving edges. The inlet stays continuous.
+
+OpenGL and Vulkan blend the moving edges over the cliff while keeping
+the full channel geometry for depth and picking. Vulkan devices without
+independent attachment blending show cooling rock in the gaps. The
+animation needs no per-frame mesh updates.
+
+`GpuGeysers` retains the landing position, travel time, crest coordinate and
+thickness of each column. At each possible launch it samples the arriving
+flow between the two nearest columns. An open gap emits nothing. A surge
+feeds a wider fan with faster, heavier tongues and high beads. Each launch
+keeps its initial velocity as the stream shifts, so airborne clots finish
+their arcs when a channel dries up.
+
+The CPU and both shaders share the surge parameters and gravity clock.
+Only the shader adds the fine texture tears. The spray needs no GPU readback.
+Loose fragments still fall beside the stream, and vents and shallow grades
+retain their intermittent bursts. These effects share the existing culled
+spray batch and its 96-quad limit per source. They leave geyser state and
+game rules unchanged.
+
+### Light and glow
 
 All main 3D boards capture the scene in RGBA16F, preserving radiance above diffuse
 white through linear material outputs and scene blending. Only boards containing
@@ -186,9 +216,8 @@ intersection to preserve its occluding slab edges. The full texture-coordinate
 Jacobian accounts for anisotropic views; a conservative bound skips its inversion
 when the twelve-layer budget is already required. Below half a pixel, crust uses
 a single height offset; exactly zero parallax skips relief work. All aligned
-colour, heat and normal samples remain. Flowing lava uses aligned, advected
-maps without a height offset: its thin skin retains mapped normals and FFT folds,
-while eliminating the shifted surface-map reread in each flow phase.
+colour, heat and normal samples remain. Flowing lava uses a single height offset where the
+parallax spans a pixel, with the cooling rock moving above it.
 The crust bake concentrates relief in the thick plates and
 gives fine rock grain only shallow relief. Fissure-wall glow stays close to the gaps.
 The shader audit records measured costs and validation separately from
@@ -196,11 +225,19 @@ these implementation details: [magma material and timing](gpu-shader-audit.md#ma
 
 The final native review verifies finite scene/material output, quiet rough
 cooling skin alongside HDR rifts, gravity pause/recovery, motion continuity,
-day/night rendering and live material edits. It also exposed a zero normal at
+day/night rendering and live material edits. The motion test tracks six speeds
+in both the crust and the heat and compares changes over 0.7 and 1.4 seconds at multiple
+starting times to catch the former rhythmic return of bright patches.
+It also measures local changes in heat after subtracting downstream travel
+and checks their correlation one reference interval later. Sheet tests check
+motion at two speeds and the increasing speed along the actual mesh.
+It also follows a patch for 40 pixels in uniform flow with and without a frozen
+convection field and checks exposed heat under acceleration and deceleration.
+The review also exposed a zero normal at
 collapsed waterfall-lip endpoints: `GpuWaterfall` now uses the limiting outward
 path tangent there, preserving mouth slope and mesh positions. The shared repair
-applies to both water and molten falls. All 23 waterfall geometry tests pass.
-The boundary palette shares its warped projection and finite derivatives before
+applies to both water and molten falls.
+The boundary palette shares its world-space footprint before
 coverage branches. It skips zero-weight volcanic overlays only after shore
 coverage is resolved, and retains any volcanic substrate that can acquire sand
 exposure. One surface sample supplies both crust and cooled-bank palette entries;
@@ -215,20 +252,15 @@ limitations are recorded in the shader audit.
 The Material Maker projects `mm-data/tools/materials/terrain/lava/lava-crust` and `lava-flow`
 export each material as a Godot 4 `ShaderMaterial` of its preview shader, `lava-flow.gdshader` or
 `lava-crust.gdshader` ([board materials](gpu-board-materials.md#shadermaterials)), with heat kept apart
-from the basalt reflectance as its emission. This is artistic relief, not
-measured photogrammetry. The `lava-flow` project's molten-interior source contains broad irregular thin cooling plates
-separated by connected molten rifts; riverbanks come from the board geometry and
-shore field. The 2026-10-12 replacement removes the dense fiery thread patterns.
-Its heat map has 36.5% coverage above .2; the molten exposure ramp uses .25–.65
-to retain those rifts while leaving most plate faces cold and rough. Map count,
-resolution, advection and texture-sample budget are unchanged.
+from the basalt reflectance as its emission. The board uses the relief and thermal maps from
+`lava-flow` together with the colour, relief and normals from `lava-crust`
+for the floating fragments. Riverbanks come from the board geometry and
+shore field. The Vulkan material array includes basalt even when the only
+volcanic hexes are molten.
 
-Molten spill lighting is calibrated to the replacement artwork's average emitted
-radiance, including its cold plates: approximately `(.75, .11, .0023)` in linear
-RGB. The former `(1.8, .24, .025)` made a conspicuous pale pink bank wash in
-daylight. The bounded disk/falloff model remains an approximation, not exact area
-lighting or dynamic integration of each animated crack. Solid-crust and fungal
-light retain their separate calibrations.
+`GpuAssets.lavaEmission` derives the local light colour from the average linear
+emitted radiance of the authored melt. The bounded light approximation does
+not integrate the changing area of exposed melt on each frame.
 
 Each material (`lava-crust` and `lava-flow`) has aligned, repeating 1024px maps in
 `mm-data/data/models/board/textures/terrain/lava/`. The bake's reference scale is 12 metres.
@@ -252,11 +284,12 @@ G roughness, B cavity AO, A relief UV / 0.1) and heat (molten RGB with coverage 
 crust intensity in R with glow in A).
 
 Metalness is zero and opacity is one. Height, normals and the shader's relief range
-use the same quantized field. The shader samples every material map at the same
+use the same quantized field. Each layer samples its aligned maps at the same
 advected/parallax coordinates. Mipmaps and supported anisotropic filtering handle
 distance. `GpuAssets.fullSizeMaps` uploads each set's colour to `u_fullSizeColor` and its
 normal, surface and heat to `u_fullSizeData`, with the other full-size maps, so they take
 two texture units; `GpuMagmaShader` tells the program which layers are its set's
-(`u_magmaLayers`). `GpuAssets` owns and disposes the arrays. Every map of
+(`u_magmaLayers`) and where the floating basalt lives (`u_magmaCrustLayers`).
+`GpuAssets` owns and disposes the arrays. Every map of
 both sets is required.
 Gradle's existing `stageDataFiles` copies the runtime maps into MegaMek's data folder.

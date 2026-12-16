@@ -45,7 +45,7 @@ final class GpuAmbientOcclusion implements Disposable {
      * occluders nearer than its cells (a trunk's foot, a rock, a bank's crease); its cells grow past this on boards over
      * about 1 km across.
      */
-    static final float RADIUS_METRES = GpuSkyVisibility.CELL_METRES;
+    static final float RADIUS_METRES = BoardSkyVisibility.CELL_METRES;
     /** The largest screen radius in scene pixels: a close view searches a smaller world radius instead of more pixels. */
     static final float MAX_RADIUS_PIXELS = 160;
     /** Contact shadows march this far toward the sun, and take an occluder this deep behind its surface (metres). */

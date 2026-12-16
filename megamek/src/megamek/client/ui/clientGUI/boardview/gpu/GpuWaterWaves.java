@@ -14,6 +14,8 @@ import com.badlogic.gdx.utils.FloatArray;
 
 /** Render-only wave sampling. The canonical shoreline, bed, flowing bulge and picking surface remain unchanged. */
 final class GpuWaterWaves {
+    static final float MAX_LAVA_LIFT = 1.65f;
+
     private GpuWaterWaves() { }
 
     /**
@@ -23,7 +25,12 @@ final class GpuWaterWaves {
      * MEDIUM; coarser, their outline as it is and MEDIUM's lattice at the descent's height there.
      */
     static List<BoardSurface.Face> faces(List<BoardSurface.Face> source, TerrainLod lod) {
-        if (source.isEmpty()) { return source; }
+        return faces(source, lod, false);
+    }
+
+    static List<BoardSurface.Face> faces(List<BoardSurface.Face> source, TerrainLod lod, boolean molten) {
+        // A lava grade shares diagonals with its shallow bed. Keep both that grade and distant basins intact.
+        if (source.isEmpty() || molten && lod.compareTo(TerrainLod.COARSE) >= 0) { return source; }
         float height = source.getFirst().a().z;
         var boundary = new LinkedHashSet<Vector3>();
         var edges = new HashMap<Segment, Boolean>();
@@ -41,7 +48,7 @@ final class GpuWaterWaves {
             area += Math.abs(cross(face.a(), face.b(), face.c()));
         }
         if (!level) {
-            if (lod.compareTo(TerrainLod.COARSE) < 0) { return source; }
+            if (molten || lod.compareTo(TerrainLod.COARSE) < 0) { return source; }
             // Of a descent only the outline's points: the lattice replaces those inside.
             boundary.clear();
             for (var face : source) {
@@ -75,8 +82,8 @@ final class GpuWaterWaves {
             }
         } else {
             addLattice(points, source, edges.keySet(), BoardRelief.metres(switch (lod) {
-                case FULL -> 3;
-                case MEDIUM -> 6;
+                case FULL -> molten ? 1.65f : 3;
+                case MEDIUM -> molten ? 3.3f : 6;
                 default -> level ? 12 : 6;
             }));
         }

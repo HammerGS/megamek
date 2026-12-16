@@ -83,6 +83,17 @@ class BotSetupFormTest {
               false, presets, Map.of("Other", other), board, new BotTargetPicker(true, List.of(), Map.of(), Map.of()));
     }
 
+    @Test
+    void connectingBotKeepsTheEnteredNameAndOffersAISelectionWithoutAGame() {
+        BotSetupForm connecting = BotSetupForm.connecting("Visitor");
+        connecting.name("Another");
+        assertEquals("Visitor", connecting.name());
+        assertTrue(connecting.valid());
+        assertFalse(connecting.typeLocked());
+        assertEquals(AIType.PRINCESS, connecting.type());
+        assertTrue(connecting.hexTargets().isEmpty());
+    }
+
     private BotSetupForm newBot() {
         return form(null, null, false, null);
     }

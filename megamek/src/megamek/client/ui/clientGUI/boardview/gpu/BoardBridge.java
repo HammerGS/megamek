@@ -179,6 +179,15 @@ final class BoardBridge {
     record Shape(BoardScene.Surface surface, float level, List<Facet> facets, BoundingBox bounds) {
         float hit(Ray ray) { return hit(ray, true); }
 
+        /** A span can reach into a neighbouring hex. Select the footprint of the actual intersection. */
+        BoardGeometry.Hit pick(BoardScene scene, Coords owner, Ray ray, boolean piers, float nearest) {
+            float distance = hit(ray, piers);
+            if (!(distance < nearest)) { return null; }
+            float t = (float) Math.sqrt(distance);
+            var footprint = BoardGeometry.tile(scene, ray.origin.x + ray.direction.x * t, ray.origin.y + ray.direction.y * t);
+            return new BoardGeometry.Hit(footprint == null ? owner : footprint.coords(), distance, false, "bridge");
+        }
+
         /** The squared distance to the nearest facet the ray meets; without {@code piers}, rays pass the piers. */
         float hit(Ray ray, boolean piers) {
             if (!Intersector.intersectRayBoundsFast(ray, bounds)) { return Float.POSITIVE_INFINITY; }
@@ -236,7 +245,14 @@ final class BoardBridge {
     }
 
     static BoardScene.Feature feature(BoardScene.Tile tile) {
-        return tile == null ? null : tile.features().stream().filter(f -> f.asset().equals("bridge")).findFirst().orElse(null);
+        if (tile == null) { return null; }
+        // Terrain probes ask for this on every neighbouring hex, usually with no bridge.
+        var features = tile.features();
+        for (int i = 0; i < features.size(); i++) {
+            var feature = features.get(i);
+            if (feature.asset().equals("bridge")) { return feature; }
+        }
+        return null;
     }
 
     /**

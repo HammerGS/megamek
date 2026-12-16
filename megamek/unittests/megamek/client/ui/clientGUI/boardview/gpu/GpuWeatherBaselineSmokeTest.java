@@ -39,11 +39,13 @@ class GpuWeatherBaselineSmokeTest {
                 try {
                     BoardCamera camera = new BoardCamera();
                     camera.resize(target.getWidth(), target.getHeight());
-                    camera.setIsometric(true);
                     for (int level : new int[] { 0, 4, -3 }) {
+                        camera.setIsometric(level != 0);
                         BoardScene dry = scene(level, -1);
                         BoardScene deepWater = scene(level, 20);
                         camera.fit(dry);
+                        // Overhead at close range the entire pool projects onto a single patch of ground.
+                        if (level == 0) { camera.camera.zoom = .06f; }
                         camera.center(BoardGeometry.center(new Coords(2, 2), level));
                         for (int kind = 0; kind < 3; kind++) {
                             var effects = effects(kind);
@@ -59,6 +61,8 @@ class GpuWeatherBaselineSmokeTest {
                                     }
                                 }
                                 assertTrue(visible > 100, "Weather must render above level " + level + ", kind " + kind);
+                                assertTrue(visible < reference.getWidth() * reference.getHeight() / 4,
+                                      "Weather obscured the ground at level " + level + ", kind " + kind);
                                 assertEquals(reference.getPixels(), actual.getPixels(),
                                       "Changing only water depth must not move weather: level " + level + ", kind " + kind);
                             } finally {
@@ -68,6 +72,7 @@ class GpuWeatherBaselineSmokeTest {
                         }
                     }
                     checkHdrWeather();
+                    checkWaterline();
                 } catch (Throwable error) {
                     failure.set(error);
                 } finally {
@@ -96,6 +101,8 @@ class GpuWeatherBaselineSmokeTest {
         var board = scene(0, -1);
         camera.fit(board);
         var pixels = BufferUtils.newFloatBuffer(size * size * 4);
+        var masked = BufferUtils.newFloatBuffer(pixels.capacity());
+        var water = new GpuWaterDepth();
         try {
             for (int kind = 0; kind < 3; kind++) {
                 atmosphere.configure(new BoardAtmosphere.Settings(13, 0, 0, 2.5f, 0, 0, effects(kind)));
@@ -118,13 +125,39 @@ class GpuWeatherBaselineSmokeTest {
                     if (pixels.get(at + 3) > pixels.get(sample + 3)) { sample = at; }
                 }
                 float alpha = pixels.get(sample + 3);
-                double authoredRed = kind == 0 ? .62 : .94;
+                double authoredRed = kind == 0 ? .76 : .94;
                 double linearRed = Math.pow((authoredRed + .055) / 1.055, 2.4);
                 assertTrue(alpha > .1 && alpha <= 1, "Precipitation must produce bounded source-over coverage");
                 assertTrue(pixels.get(sample) / GpuSceneRadiance.SCALE > 1,
                       "Bright precipitation must retain HDR light before exposure");
                 assertEquals(linearRed * 16 * alpha, pixels.get(sample) / GpuSceneRadiance.SCALE, .035,
                       "Particle colour decodes once and blends linear light with the same coverage alpha");
+
+                // Put the water at the near plane on just the lower half. The upper half should retain
+                // every drop, even though the entire scene's opaque depth stays at the far plane.
+                int previous = water.begin();
+                Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST);
+                Gdx.gl.glScissor(0, 0, size, size / 2);
+                Gdx.gl.glClearDepthf(0);
+                Gdx.gl.glClear(GL20.GL_DEPTH_BUFFER_BIT);
+                Gdx.gl.glClearDepthf(1);
+                Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);
+                Gdx.gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER, previous);
+                atmosphere.renderWeather(camera.camera, board, water.nearest());
+                target.begin();
+                masked.clear();
+                Gdx.gl.glReadPixels(0, 0, size, size, GL20.GL_RGBA, GL20.GL_FLOAT, masked);
+                int hidden = 0, visible = 0;
+                for (int at = 0; at < pixels.capacity(); at += 4) {
+                    boolean underwater = at < pixels.capacity() / 2;
+                    if (pixels.get(at + 3) > 0) {
+                        if (underwater) { hidden++; }
+                        else { visible++; }
+                    }
+                    assertEquals(underwater ? 0 : pixels.get(at + 3), masked.get(at + 3), 0,
+                          "Precipitation must stop at the nearest water surface");
+                }
+                assertTrue(hidden > 0 && visible > 0, "The water edge must split the precipitation");
 
                 var sceneTarget = (com.badlogic.gdx.graphics.glutils.FrameBuffer) sceneField.get(atmosphere);
                 sceneTarget.begin();
@@ -143,7 +176,54 @@ class GpuWeatherBaselineSmokeTest {
         } finally {
             Gdx.gl.glClearDepthf(1);
             com.badlogic.gdx.graphics.glutils.FrameBuffer.unbind();
+            water.dispose();
             atmosphere.dispose();
+        }
+    }
+
+    // The lake sits over a deep hollow. Both low layers reach the bed but neither reaches
+    // the water surface. Raising the layer to eight levels must put weather over the lake.
+    private static void checkWaterline() throws Exception {
+        var center = new Coords(4, 4);
+        var levels = new java.util.HashMap<Coords, Integer>();
+        var water = new java.util.HashMap<Coords, Integer>();
+        for (int x = 0; x < 9; x++) {
+            for (int y = 0; y < 9; y++) {
+                var at = new Coords(x, y);
+                if (at.distance(center) <= 3) { levels.put(at, 12); }
+                if (at.distance(center) <= 2) { water.put(at, 16); }
+            }
+        }
+        var scene = BoardScenes.sandScene(9, 0, levels, water, false);
+        var camera = new BoardCamera();
+        camera.resize(Gdx.graphics.getBackBufferWidth(), Gdx.graphics.getBackBufferHeight());
+        camera.setIsometric(false);
+        camera.fit(scene);
+        camera.center(BoardGeometry.center(center, 12));
+        var terrain = new GpuTerrain();
+        var frame = new GpuReviewFrame(BoardAtmosphere.DEFAULTS);
+        try {
+            frame.prepare(terrain, camera, scene);
+            terrain.update(scene, camera.camera);
+            GpuReviewFrame.settle(terrain, null, scene, camera);
+            for (boolean sand : new boolean[] { true, false }) {
+                var effects = new BoardAtmosphere.Effects(0, 0, 0, sand ? 1 : 0, 0, 0, 0);
+                byte[] low = null;
+                for (int height : new int[] { 1, 2, 8 }) {
+                    frame.configure(new BoardAtmosphere.Settings(13, 0, sand ? 0 : 1, height, 0, 0, effects));
+                    frame.render(terrain, camera, scene);
+                    assertTrue(terrain.waterDepth() != null);
+                    byte[] patch = ScreenUtils.getFrameBufferPixels(Gdx.graphics.getBackBufferWidth() / 2 - 16,
+                          Gdx.graphics.getBackBufferHeight() / 2 - 16, 32, 32, false);
+                    String kind = sand ? "Sand" : "Fog";
+                    if (height == 1) { low = patch; }
+                    else if (height == 2) { assertArrayEquals(low, patch, kind + " leaked below water"); }
+                    else { assertFalse(Arrays.equals(low, patch), kind + " should be visible above water"); }
+                }
+            }
+        } finally {
+            frame.dispose();
+            terrain.dispose();
         }
     }
 

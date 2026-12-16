@@ -8,6 +8,7 @@ import com.badlogic.gdx.graphics.GL30;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
+import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder.VertexInfo;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
@@ -20,11 +21,10 @@ final class GpuScatter {
     private static final int CELL = 256;
     private static final int BORDER = 32;
     private static final int WIDTH = 2 * CELL;
-    // The fifth swatch is unused since the bushes left the bake for the scatter stand; it keeps the others' places.
-    // The sixth shares Mars cliff stone.
-    private static final String[] MATERIALS = { "terrain/surfaces/scatter-stone", "terrain/surfaces/biome-soil",
-          "terrain/surfaces/arid-cliff",
-          "vegetation/palm-fronds", null, "terrain/surfaces/mars-cliff", "terrain/surfaces/volcano-cliff" };
+    static final String GRANITE = "terrain/surfaces/scatter-stone";
+    // Leave the former soil and bush swatches empty so the remaining atlas coordinates stay fixed.
+    private static final String[] MATERIALS = { GRANITE, null, "terrain/surfaces/arid-stone",
+          "vegetation/dry-grass", null, "terrain/surfaces/mars-cliff", "terrain/surfaces/volcano-cliff" };
     private static final int HEIGHT = (MATERIALS.length + 1) / 2 * CELL;
 
     private GpuScatter() { }
@@ -118,7 +118,25 @@ final class GpuScatter {
               ? transform : null;
     }
 
+    /** The texture-array path uses the original swatch UVs. Only the atlas path needs the border and offset. */
+    interface Triangles {
+        void triangle(int material, VertexInfo a, VertexInfo b, VertexInfo c);
+    }
+
+    static String material(int index) { return MATERIALS[index]; }
+
     static void build(MeshPartBuilder mesh, BoardScene.Tile tile, BoardSurface surface, BoardScene.Feature feature) {
+        emit((material, a, b, c) -> mesh.triangle(atlas(material, a), atlas(material, b), atlas(material, c)),
+              tile, surface, feature);
+    }
+
+    private static VertexInfo atlas(int material, VertexInfo point) {
+        float interior = CELL - 2 * BORDER - 1;
+        return point.setUV((material % 2 * CELL + BORDER + .5f + point.uv.x * interior) / WIDTH,
+              (material / 2 * CELL + BORDER + .5f + point.uv.y * interior) / HEIGHT);
+    }
+
+    static void emit(Triangles mesh, BoardScene.Tile tile, BoardSurface surface, BoardScene.Feature feature) {
         if (!BoardScatter.allowed(tile)) { return; }
         // On the hex's own ground, never over a receding rim or a transition's slope.
         float[] spot = surface.relief.settle(BoardGeometry.centerX(tile.coords()) + feature.x() * BoardGeometry.hexScale(),
@@ -136,7 +154,6 @@ final class GpuScatter {
         }
         int material = stone
               ? switch (tile.surface()) {
-                  case DIRT -> 1;
                   case SAND, DESERT -> 2;
                   case MARS -> 5;
                   case VOLCANO -> 6;
@@ -180,7 +197,7 @@ final class GpuScatter {
         return new Color(Color.WHITE);
     }
 
-    private static void triangle(MeshPartBuilder mesh, BoardShape.Polygon polygon, Matrix4 transform, Color color,
+    private static void triangle(Triangles mesh, BoardShape.Polygon polygon, Matrix4 transform, Color color,
           int material, float height) {
         Vector3[] points = polygon.points();
         Vector3 a = points[0].cpy().mul(transform), b = points[1].cpy().mul(transform), c = points[2].cpy().mul(transform);
@@ -200,17 +217,15 @@ final class GpuScatter {
             }
             span = Math.max(.0001f, high - low);
         }
-        float interior = CELL - 2 * BORDER - 1;
         Vector3[] world = { a, b, c };
-        MeshPartBuilder.VertexInfo[] vertices = new MeshPartBuilder.VertexInfo[3];
+        VertexInfo[] vertices = new VertexInfo[3];
         for (int i = 0; i < points.length; i++) {
             Vector3 local = points[i];
             float u = ((alongY ? local.y : local.x) - low) / span;
             float v = top ? local.y + .5f : local.z / height;
-            vertices[i] = new MeshPartBuilder.VertexInfo().setPos(world[i]).setNor(normal).setCol(color).setUV(
-                  (material % 2 * CELL + BORDER + .5f + Math.clamp(u, 0, 1) * interior) / WIDTH,
-                  (material / 2 * CELL + BORDER + .5f + Math.clamp(v, 0, 1) * interior) / HEIGHT);
+            vertices[i] = new VertexInfo().setPos(world[i]).setNor(normal).setCol(color)
+                  .setUV(Math.clamp(u, 0, 1), Math.clamp(v, 0, 1));
         }
-        mesh.triangle(vertices[0], vertices[1], vertices[2]);
+        mesh.triangle(material, vertices[0], vertices[1], vertices[2]);
     }
 }

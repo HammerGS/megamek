@@ -169,9 +169,12 @@ final class BoardTacticalGraphics extends AbstractGraphics2D {
         fill(getStroke().createStrokedShape(shape));
     }
 
-    /** {@code shape} as upright segments of {@code border} on {@code coords}, over the flat {@code footprint}. */
+    /**
+     * {@code shape} as upright segments of {@code border} on {@code coords}, over the flat {@code footprint}; a
+     * {@link BoardRangeBorder#lying() lying} border's footprint is an ordinary fill, shown in both views.
+     */
     void wall(Shape shape, Shape footprint, Coords coords, BoardRangeBorder border) {
-        fill(footprint, flatWalls, null, border.argb(), null);
+        fill(footprint, border.lying() ? fills : flatWalls, null, border.argb(), null);
         border.append(coords, shape, getTransform(), playback, walls::add);
     }
 

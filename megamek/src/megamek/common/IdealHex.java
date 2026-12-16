@@ -35,6 +35,8 @@
 
 package megamek.common;
 
+import java.util.concurrent.atomic.AtomicReferenceArray;
+
 import megamek.common.board.Coords;
 
 /**
@@ -55,10 +57,11 @@ public class IdealHex {
     public double cx;
     public double cy;
 
-    // cache for hexes
-    private static IdealHex[] cache = null;
-    private static int cacheWidth = 0;
-    private static int cacheHeight = 0;
+    // Board loading can resize the cache while path ranking traces sight lines. Publish the stride and
+    // cells together, and never expose a partially constructed hex to another reader.
+    private record HexCache(int width, int height, AtomicReferenceArray<IdealHex> cells) {}
+
+    private static volatile HexCache cache = new HexCache(0, 0, new AtomicReferenceArray<>(0));
 
     public IdealHex(Coords c) {
         // determine origin
@@ -116,11 +119,9 @@ public class IdealHex {
      * Ensures that the cache will be at least the specified dimensions. If it is not, a new cache is created. Hopefully
      * this won't happen too much. Must be called at least once before get(), since the initial size is 0.
      */
-    public static void ensureCacheSize(int width, int height) {
-        if (cacheWidth < width || cacheHeight < height) {
-            cache = new IdealHex[width * height];
-            cacheWidth = width;
-            cacheHeight = height;
+    public static synchronized void ensureCacheSize(int width, int height) {
+        if (cache.width() < width || cache.height() < height) {
+            cache = new HexCache(width, height, new AtomicReferenceArray<>(width * height));
         }
     }
 
@@ -129,18 +130,18 @@ public class IdealHex {
      * too small, does not resize it.
      */
     public static IdealHex get(Coords coords) {
-        if (cache == null || coords.getX() >= cacheWidth || coords.getY() >= cacheHeight
+        HexCache current = cache;
+        if (coords.getX() >= current.width() || coords.getY() >= current.height()
               || coords.getX() < 0 || coords.getY() < 0) {
             return new IdealHex(coords);
         }
-        // okay, check cache
-        int index = (coords.getY() * cacheWidth) + coords.getX();
-        IdealHex hex = cache[index];
+        int index = (coords.getY() * current.width()) + coords.getX();
+        IdealHex hex = current.cells().get(index);
         if (hex != null) {
             return hex;
         }
         hex = new IdealHex(coords);
-        cache[index] = hex;
-        return hex;
+        IdealHex previous = current.cells().compareAndExchange(index, null, hex);
+        return previous == null ? hex : previous;
     }
 }

@@ -7,8 +7,8 @@
     The native UI toolkit (megamek.client.ui.gdx, sources and tests) depends on nothing of the game or of a view: only
     java (no AWT), libGDX, MegaMek's Messages and MMLogger, the design tokens (DesignTokens and ColorMath, plain data
     shared with Swing), a list's order (TableSort, plain data shared with the views' models), its own package and JUnit.
-    It is backend-neutral: only the
-    test harness UiTestStage opens a desktop (LWJGL3) window, and UiCursorCapture moves the desktop cursor through GLFW
+    DisplayScale shares the backend-neutral WindowMetrics scale calculation with the Vulkan host.
+    Only the test harness UiTestStage opens a desktop (LWJGL3) window, and UiCursorCapture moves the desktop cursor through GLFW
     when the backend is LWJGL3 (elsewhere it leaves the cursor alone). Callers pass in the fonts directory, the scale and all
     texts. Fully qualified names in code are not checked.
 -->
@@ -27,6 +27,9 @@
     <allow class="megamek.client.ui.TableSort" />
     <allow class="megamek.client.ui.TableSort.Direction" />
     <allow pkg="org.junit" />
+    <file name="DisplayScale">
+        <allow class="org.megamek.render.WindowMetrics" />
+    </file>
     <file name="UiTestStage">
         <allow pkg="com.badlogic.gdx.backends.lwjgl3" />
     </file>

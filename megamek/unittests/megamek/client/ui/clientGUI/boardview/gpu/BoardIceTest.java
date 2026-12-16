@@ -97,6 +97,24 @@ class BoardIceTest {
     }
 
     @Test
+    void levelFrozenBanksRiseToTheSlabButOpenLeadsStayAtWaterHeight() {
+        var board = Board.createEmptyBoard(3, 3);
+        var center = new Coords(1, 1);
+        board.setHex(center, new Hex(0, "water:2;ice:1", ""));
+        board.setHex(center.translated(BoardGeometry.edgeDirection(0)), new Hex(0, "ice:1", ""));
+        board.setHex(center.translated(BoardGeometry.edgeDirection(1)), new Hex(0, "ice:1", ""));
+        var scene = GpuEditorTerrainPreviews.scene(board);
+        var lake = scene.tile(center);
+        var surface = new BoardSurface(scene, lake);
+        int count = BoardSurface.SHORE_SEGMENTS;
+        var contour = surface.waterGeometry().bedOutline();
+        for (int i = 1; i < 2 * count; i++) {
+            assertEquals(BoardGeometry.surfaceZ(lake), contour[i].z, 1e-4f);
+        }
+        assertEquals(BoardGeometry.waterZ(lake), contour[3 * count + count / 2].z, 1e-4f);
+    }
+
+    @Test
     void flatLakeInteriorsUseOnlyFourIceTrianglesAndLandIceRetainsMarkerSupport() throws Exception {
         onEdt(() -> {
             var game = new Game();

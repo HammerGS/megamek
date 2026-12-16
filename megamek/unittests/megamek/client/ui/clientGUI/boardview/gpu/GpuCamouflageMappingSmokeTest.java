@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
@@ -92,6 +93,7 @@ class GpuCamouflageMappingSmokeTest {
                     }
                     assertEquals(1, paints.textureCount(), "Unit dimensions and camo settings share the same image");
                     preservesAuthoredTextureUVs(batch, buffer, model, paints, pixels);
+                    darkPaintCoversPrimer(batch, buffer, paints);
                     assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
                 } catch (Throwable error) {
                     failure.set(error);
@@ -105,6 +107,45 @@ class GpuCamouflageMappingSmokeTest {
             }
         }, GpuBoardWindow.configuration(false));
         if (failure.get() != null) { throw new AssertionError("Camouflage mapping failed", failure.get()); }
+    }
+
+    /** Use the actual plate on a flat sample so lighting and silhouette cannot mask a washed-out livery. */
+    private static void darkPaintCoversPrimer(ModelBatch batch, FrameBuffer buffer, GpuUnitCamouflage paints) {
+        var library = new GpuUnitModels();
+        try {
+            var body = library.modular("units/modular/bodies/marauder.json");
+            var material = body.model().getMaterial("paint");
+            var plate = material.get(TextureAttribute.class, TextureAttribute.Diffuse).textureDescription.texture;
+            var sample = new ModelBuilder().createBox(84, 72, 72, material.copy(),
+                  VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal | VertexAttributes.Usage.TextureCoordinates);
+            try {
+                var bare = new ModelInstance(sample);
+                bare.transform.setToTranslation(0, 0, 36);
+                var camera = camera(0, 1);
+                var neutral = pixels(batch, buffer, camera, bare);
+                paints.apply(bare, new ModelInstance(sample), new UnitModelState.Appearance(Set.of(), false, null));
+                assertArrayEquals(neutral, pixels(batch, buffer, camera, bare), "Primer retains its authored UVs");
+
+                var painted = new ModelInstance(sample);
+                var color = new UnitModelState.Camo("review", "solid", 0, 10, 0x203C7F, null, null);
+                paints.apply(painted, new ModelInstance(sample), new UnitModelState.Appearance(Set.of(), false, color));
+                var finish = painted.nodes.first().parts.first().material;
+                assertSame(plate, finish.get(GpuUnitCamouflage.Paint.class, GpuUnitCamouflage.Paint.TYPE).plate);
+                assertTrue(finish.has(TextureAttribute.Normal));
+                painted.transform.setToTranslation(0, 0, 36);
+                var colors = pixels(batch, buffer, camera, painted);
+                long red = 0, blue = 0;
+                for (int pixel : colors) {
+                    red += pixel >>> 24;
+                    blue += (pixel >>> 8) & 255;
+                }
+                assertTrue(blue > 3 * red && blue > 90L * colors.length, "Opaque paint retains its hue over light primer");
+            } finally {
+                sample.dispose();
+            }
+        } finally {
+            library.dispose();
+        }
     }
 
     private static Model splitBox() {

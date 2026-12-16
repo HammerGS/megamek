@@ -1,0 +1,319 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package org.megamek.render.vulkan;
+
+import static org.megamek.render.InstancePass.COMMAND_WORDS;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.IntStream;
+
+/**
+ * Device addresses for a sequence of independently editable meshes, followed by a dense tail.
+ * CPU arrays remain compact. Small gaps on the device absorb local growth without changing the
+ * addresses of every subsequent vertex or breaking the shared indexed and wireframe draw order.
+ */
+public final class VulkanGeometry {
+    private static final int STRIDE = 16;
+    private record Span(int first, int count, int target) {
+        int shift() { return target - first; }
+        int end() { return target + count; }
+    }
+    private record Section(Span vertices, Span indices, int drawEnd) { }
+
+    private final ArrayList<Section> sections = new ArrayList<>();
+    private int vertexEnd, indexEnd, vertexNext, indexNext;
+    private byte[][] fingerprints;
+    private boolean packed;
+
+    /** Record cumulative counts before the next editable mesh. The previous layout is only a placement hint. */
+    public void section(int vertices, int indices, int draws, VulkanGeometry previous) {
+        int i = sections.size();
+        boolean matched = previous != null && i + 1 < previous.sections.size();
+        var current = matched ? previous.sections.get(i) : null;
+        var following = matched ? previous.sections.get(i + 1) : null;
+        var entry = add(vertices, indices, draws);
+        vertexNext = next(entry.vertices, matched ? current.vertices : null, matched ? following.vertices.target : -1, 4);
+        indexNext = next(entry.indices, matched ? current.indices : null, matched ? following.indices.target : -1, 3);
+    }
+
+    private Section add(int vertices, int indices, int draws) {
+        if (packed || vertices < vertexEnd || indices < indexEnd || indices % 3 != 0
+              || draws < (sections.isEmpty() ? 0 : sections.getLast().drawEnd)) {
+            throw new IllegalArgumentException("Invalid editable mesh boundary");
+        }
+        var entry = new Section(new Span(vertexEnd, vertices - vertexEnd, vertexNext),
+              new Span(indexEnd, indices - indexEnd, indexNext), draws);
+        sections.add(entry);
+        vertexEnd = vertices;
+        indexEnd = indices;
+        return entry;
+    }
+
+    private static int next(Span span, Span old, int previous, int alignment) {
+        int end = span.end();
+        if (span.count == 0) { return end; }
+        if (previous >= end && previous - end <= Math.max(256, span.count / 2)) { return previous; }
+        // Keep about six percent spare, unless a neighbour's growth is consuming this slot.
+        int extra = old != null && span.count == old.count && previous < end ? 0 : Math.max(alignment, span.count / 16);
+        return Math.multiplyExact(alignment, Math.ceilDiv(Math.addExact(end, extra), alignment));
+    }
+
+    /**
+     * Add the tail, then map vertex bases before EID computes its storage windows. Indices are
+     * still dense during that step. Publish device index addresses last, before appending shadow aliases.
+     */
+    public VulkanWireframe prepare(int[] indices, int[] commands, int vertexCount, int opaqueDraws) {
+        var tail = add(vertexCount, indices.length, commands.length / COMMAND_WORDS);
+        packed = true;
+        vertexNext = tail.vertices.end();
+        indexNext = tail.indices.end();
+        int at = 0;
+        for (var section : sections) {
+            var span = section.indices;
+            for (; at < section.drawEnd * COMMAND_WORDS; at += COMMAND_WORDS) {
+                int start = commands[at + 2];
+                if (start < span.first || commands[at] > span.first + span.count - start) {
+                    throw new IllegalArgumentException("Draw straddles mesh sections");
+                }
+                commands[at + 3] = Math.addExact(commands[at + 3], section.vertices.shift());
+            }
+        }
+        var wire = VulkanWireframe.prepare(indices, commands, vertexNext, opaqueDraws);
+        at = 0;
+        for (var section : sections) {
+            for (; at < section.drawEnd * COMMAND_WORDS; at += COMMAND_WORDS) {
+                commands[at + 2] += section.indices.shift();
+            }
+        }
+        return wire;
+    }
+
+    public int vertices() { return vertexNext; }
+    public int indices() { return indexNext; }
+    public int tailVertexShift() { return sections.getLast().vertices.shift(); }
+    public int tailIndexShift() { return sections.getLast().indices.shift(); }
+
+    public int logicalVertex(int address) { return logical(address, true); }
+    public int logicalIndex(int address) { return logical(address, false); }
+
+    private int logical(int address, boolean vertex) {
+        int lower = 0, upper = sections.size();
+        while (lower < upper) {
+            int mid = (lower + upper) >>> 1;
+            var section = sections.get(mid);
+            var span = vertex ? section.vertices : section.indices;
+            if (address < span.target) { upper = mid; }
+            else if (address >= span.end()) { lower = mid + 1; }
+            else { return address - span.shift(); }
+        }
+        throw new IllegalArgumentException("Address outside mesh data");
+    }
+
+    /** Hash only the final packed data, including resolved material layers and EID indices, on the loader. */
+    public void seal(float[] vertices, int[] indices) {
+        if (!packed || fingerprints != null || vertices.length != vertexEnd * STRIDE || indices.length != indexEnd) {
+            throw new IllegalArgumentException("Geometry does not match the packed ranges");
+        }
+        fingerprints = new byte[sections.size() * 2][];
+        // A single section (particularly the models and water at the end) can outweigh the rest
+        // of the board. Hash fixed-size blocks independently and compare the complete ordered digest list.
+        var work = new ArrayList<Block>();
+        for (int i = 0; i < sections.size(); i++) {
+            var section = sections.get(i);
+            blocks(work, 2 * i, section.vertices, STRIDE);
+            blocks(work, 2 * i + 1, section.indices, 1);
+        }
+        int groups = Math.min(Math.min(8, Runtime.getRuntime().availableProcessors()),
+              Math.min(work.size(), 1 + vertices.length / (2 << 20)));
+        var next = new AtomicInteger();
+        if (groups <= 1) {
+            hash(vertices, indices, work, next);
+        } else {
+            IntStream.range(0, groups).parallel().forEach(i -> hash(vertices, indices, work, next));
+        }
+    }
+
+    private static final int BLOCK_WORDS = 1 << 19;
+    private static final int SHA256_BYTES = 32;
+
+    private record Block(int slot, int offset, int first, int count) { }
+
+    private void blocks(List<Block> work, int slot, Span span, int stride) {
+        int words = span.count * stride;
+        int blocks = Math.ceilDiv(words, BLOCK_WORDS);
+        fingerprints[slot] = new byte[blocks * SHA256_BYTES];
+        for (int i = 0; i < blocks; i++) {
+            int start = i * BLOCK_WORDS;
+            work.add(new Block(slot, i * SHA256_BYTES, span.first * stride + start,
+                  Math.min(BLOCK_WORDS, words - start)));
+        }
+    }
+
+    private void hash(float[] vertices, int[] indices, List<Block> work, AtomicInteger next) {
+        MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException missing) {
+            throw new IllegalStateException(missing);
+        }
+        var bytes = ByteBuffer.allocate(64 << 10).order(ByteOrder.nativeOrder());
+        var floats = bytes.asFloatBuffer();
+        var ints = bytes.asIntBuffer();
+        for (int i; (i = next.getAndIncrement()) < work.size();) {
+            var block = work.get(i);
+            for (int start = block.first, end = start + block.count; start < end;) {
+                int n = Math.min(end - start, ints.capacity());
+                if ((block.slot & 1) == 0) { floats.put(0, vertices, start, n); }
+                else { ints.put(0, indices, start, n); }
+                digest.update(bytes.array(), 0, n * Integer.BYTES);
+                start += n;
+            }
+            System.arraycopy(digest.digest(), 0, fingerprints[block.slot], block.offset, SHA256_BYTES);
+        }
+    }
+
+    boolean sameVertices(VulkanGeometry previous, int section) {
+        var current = sections.get(section).vertices;
+        var old = previous.sections.get(section).vertices;
+        return old.target == current.target && old.count == current.count
+              && Arrays.equals(previous.fingerprints[2 * section], fingerprints[2 * section]);
+    }
+
+    boolean sameIndices(VulkanGeometry previous, int section) {
+        var current = sections.get(section).indices;
+        var old = previous.sections.get(section).indices;
+        return previous.vertices() * STRIDE + old.target == vertices() * STRIDE + current.target
+              && old.count == current.count
+              && Arrays.equals(previous.fingerprints[2 * section + 1], fingerprints[2 * section + 1]);
+    }
+
+    /**
+     * Only vertices and indices persist. An offscreen snapshot can keep an immutable mesh alive while
+     * the editor installs another revision. Instances, culling and indirect draws belong to each batch.
+     */
+    public static final class Cache implements AutoCloseable {
+        private VulkanDevice device;
+        private VulkanShared<VulkanBuffer> arena;
+        private VulkanGeometry resident, pending;
+        private boolean borrowed, deforming;
+        private final BitSet changed = new BitSet();
+
+        public Cache fork() {
+            var copy = new Cache();
+            if (resident != null && !deforming) {
+                copy.device = device;
+                copy.arena = arena.retain();
+                copy.resident = resident;
+            }
+            return copy;
+        }
+
+        public int sharedBytes() { return arena != null && arena.shared() ? arena.get().size() : 0; }
+
+        /** Detach before any upload or in-place animation could overwrite another session's mesh. */
+        public void prepare(VulkanGeometry layout, boolean deforming) {
+            if (arena != null && arena.shared() && (deforming || !resident.sections.equals(layout.sections)
+                  || !Arrays.deepEquals(resident.fingerprints, layout.fingerprints))) {
+                close();
+            }
+            this.deforming = deforming;
+        }
+
+        private boolean fits(VulkanDevice gpu, int bytes) {
+            return device == gpu && arena != null && bytes <= arena.get().size() && bytes > arena.get().size() / 2;
+        }
+
+        VulkanBuffer acquire(VulkanDevice gpu, int bytes, int usage) {
+            if (borrowed) { throw new IllegalStateException("Previous batch still installed"); }
+            if (!fits(gpu, bytes)) {
+                close();
+                // Grow once for small topology changes, with a ceiling on unused memory.
+                int reserve = Math.min(Integer.MAX_VALUE - bytes, Math.min(8 << 20, bytes / 8));
+                arena = new VulkanShared<>(new VulkanBuffer(gpu, bytes + reserve, usage, false), VulkanBuffer::close);
+                device = gpu;
+            }
+            borrowed = true;
+            return arena.get();
+        }
+
+        int savedBytes(VulkanDevice gpu, int bytes, VulkanGeometry layout) {
+            return !fits(gpu, bytes) ? 0 : transfer(layout, null, null, null);
+        }
+
+        void upload(VulkanGeometry layout, VulkanUploads uploads, float[] vertices, int[] indices) {
+            // A failed recording or submission can leave the arena partly overwritten.
+            try {
+                transfer(layout, uploads, vertices, indices);
+                pending = layout;
+            } finally {
+                resident = null;
+            }
+        }
+
+        /** Publish only after every upload has completed successfully. Empty batches have no arena to publish. */
+        public void commit() {
+            if (!borrowed) { return; }
+            if (pending == null) { throw new IllegalStateException("No recorded geometry"); }
+            resident = pending;
+            pending = null;
+            changed.clear();
+        }
+
+        private int transfer(VulkanGeometry layout, VulkanUploads uploads, float[] vertices, int[] indices) {
+            if (layout.fingerprints == null) { throw new IllegalStateException("Unsealed geometry"); }
+            int saved = 0;
+            for (int i = 0; i < layout.sections.size(); i++) {
+                var entry = layout.sections.get(i);
+                boolean present = resident != null && i < resident.sections.size();
+                Span v = entry.vertices;
+                if (!changed.get(i) && present && layout.sameVertices(resident, i)) {
+                    saved += v.count * STRIDE * Float.BYTES;
+                } else if (uploads != null && v.count != 0) {
+                    uploads.copyTo(arena.get(), v.target * STRIDE * Float.BYTES, v.count * STRIDE,
+                          (dst, start, n) -> dst.asFloatBuffer().put(vertices, v.first * STRIDE + start, n));
+                }
+                Span t = entry.indices;
+                int target = layout.vertices() * STRIDE + t.target;
+                if (present && layout.sameIndices(resident, i)) {
+                    saved += t.count * Integer.BYTES;
+                } else if (uploads != null && t.count != 0) {
+                    uploads.copyTo(arena.get(), target * Integer.BYTES, t.count,
+                          (dst, start, n) -> dst.asIntBuffer().put(indices, t.first + start, n));
+                }
+            }
+            return saved;
+        }
+
+        void verticesChanged(int first, int count) {
+            if (arena.shared()) { throw new IllegalStateException("Cannot deform shared vertices"); }
+            // Flags deform in place. Do not mistake the original upload for the current vertex contents.
+            for (int i = resident.sections.size() - 1; i >= 0; i--) {
+                var span = resident.sections.get(i).vertices;
+                if (span.end() <= first) { break; }
+                if (span.target < first + count) { changed.set(i); }
+            }
+        }
+
+        void release() {
+            pending = null;
+            borrowed = false;
+        }
+
+        @Override
+        public void close() {
+            if (borrowed) { throw new IllegalStateException("Retire the installed batch first"); }
+            if (arena != null) { arena.close(); }
+            arena = null;
+            resident = null;
+            changed.clear();
+            device = null;
+        }
+    }
+}

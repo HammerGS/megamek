@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.lang.ref.WeakReference;
 import java.util.List;
 import java.util.Random;
 
@@ -33,6 +34,8 @@ final class GpuAtmosphere implements Disposable {
     static final float AMBIENT_LIGHT_BALANCE = 0.20f;
     /** Maximum local deviation from the shared ground-layer height, in terrain levels. */
     static final float FOG_HEIGHT_VARIATION = 1.25f;
+    static final float FOG_PER_LEVEL = .7f;
+    static final float HAZE_PER_HEX = .035f;
     /** Thins the spaces between fog banks; 0 gives a uniform layer, 1 permits clear gaps. */
     static final float FOG_DENSITY_VARIATION = 0.85f;
     /** Gentle intrinsic fog travel in hex widths per second when the scenario wind is calm. */
@@ -134,7 +137,21 @@ final class GpuAtmosphere implements Disposable {
         }
 
         float cloudShadowStrength(float cover) {
-            return cover <= 0 ? 0 : MathUtils.lerp(minCloudShadow, maxCloudShadow, MathUtils.clamp(cover, 0, 1));
+            return BoardClouds.shadowStrength(cover, minCloudShadow, maxCloudShadow);
+        }
+
+        BoardAtmosphere.Lighting tune(BoardAtmosphere.Lighting base) {
+            return base.tuned(shadowStrength, ambientShare, skyContribution, environmentImage);
+        }
+
+        /** Relative cool/warm and green/magenta gains, normalized to preserve neutral-gray luminance. */
+        void updateWhiteBalance(Options previous, Vector3 shift) {
+            if (whiteBalance == previous.whiteBalance && tint == previous.tint) { return; }
+            float red = (float) Math.pow(2, .5f * whiteBalance + .25f * tint);
+            float green = (float) Math.pow(2, -.25f * tint);
+            float blue = (float) Math.pow(2, -.5f * whiteBalance + .25f * tint);
+            float luminance = .2126f * red + .7152f * green + .0722f * blue;
+            shift.set(red / luminance - 1, green / luminance - 1, blue / luminance - 1);
         }
     }
 
@@ -210,13 +227,13 @@ final class GpuAtmosphere implements Disposable {
           new java.util.ArrayDeque<>();
     private static final int GENERATED_SKIES = 3;
     private BoardAtmosphere.SkyPalette backdrop;
-    /** Render-owned derived backdrop, rescanned only when the immutable terrain snapshot changes. */
+    /** Only the tile check is stable across changes to the board's atmosphere. */
     private List<BoardScene.Tile> backdropTiles;
-    private boolean spaceBackdrop;
+    private boolean hasSpaceTiles;
+    private BoardAtmosphere.Settings skyConditions;
     /** Animation seconds, shared by both light modes; shader constants own drift and density. No weather-clock wrap. */
     private double spaceTime;
     private final Vector3 glareRight = new Vector3();
-    private float clock;
     private float stormClock;
     private Options options = Options.DEFAULTS;
     /** Derived on control changes; zero offsets leave the existing display conversion unchanged. */
@@ -224,11 +241,7 @@ final class GpuAtmosphere implements Disposable {
     private boolean transparentBackground;
     /** A print tile's place in its whole picture (uv offset and scale) and that picture's aspect; null on screen. */
     private float[] printFrame;
-    private List<BoardScene.Tile> groundTiles;
-    private float groundLevel;
-    private float groundBase;
-    private float sandBase;
-    private float groundHollow;
+    private final GroundBounds bounds = new GroundBounds();
     private Texture groundNoise;
     private final GroundMotion groundMotion = new GroundMotion();
     private final Vector3 groundProjection = new Vector3();
@@ -238,7 +251,10 @@ final class GpuAtmosphere implements Disposable {
     static final class GroundMotion {
         final Vector2 fog = new Vector2();
         final Vector2 sand = new Vector2();
-        float grains;
+        final Vector3 prevailing = new Vector3(0, 1, 0);
+        private final Vector3 wind = new Vector3();
+        // Preserve small frame increments even just below the noise period.
+        double grains, crossGrains;
         private double fogSeconds;
 
         void advance(BoardAtmosphere.Effects effects, float delta) {
@@ -246,27 +262,38 @@ final class GpuAtmosphere implements Disposable {
         }
 
         void advance(BoardAtmosphere.Effects effects, float delta, float calmDrift) {
+            advance(effects, delta, calmDrift, 0);
+        }
+
+        void advance(BoardAtmosphere.Effects effects, float delta, float calmDrift, float seconds) {
             float elapsed = Float.isFinite(delta) ? MathUtils.clamp(delta, 0, 0.1f) : 0;
-            float x = MathUtils.sinDeg(effects.windDirection()), y = MathUtils.cosDeg(effects.windDirection());
+            effects.windVector(prevailing);
+            if (elapsed == 0) { return; }
+            BoardWind.sample(prevailing, seconds, wind);
             // Slowly bending calm flow, blended into the chosen wind vector by light-gale strength.
             // Integrate at the frame midpoint, in the existing noise coordinates: no new shader work.
             float angle = 35 + 30 * (float) Math.sin((fogSeconds + elapsed * 0.5) * Math.PI * 2 / 48);
             fogSeconds = (fogSeconds + elapsed) % 48;
-            float windBlend = MathUtils.clamp(effects.wind() / 0.2f, 0, 1);
-            float fogX = MathUtils.lerp(MathUtils.sinDeg(angle) * calmDrift, x * effects.wind() * FOG_WIND_DRIFT, windBlend);
-            float fogY = MathUtils.lerp(MathUtils.cosDeg(angle) * calmDrift, y * effects.wind() * FOG_WIND_DRIFT, windBlend);
+            float windBlend = MathUtils.clamp(wind.z / 0.2f, 0, 1);
+            float fogX = MathUtils.lerp(MathUtils.sinDeg(angle) * calmDrift, wind.x * wind.z * FOG_WIND_DRIFT, windBlend);
+            float fogY = MathUtils.lerp(MathUtils.cosDeg(angle) * calmDrift, wind.y * wind.z * FOG_WIND_DRIFT, windBlend);
             move(fog, fogX, fogY, elapsed * 0.5f);
-            float travel = elapsed * (0.65f + 1.5f * effects.wind());
-            move(sand, x, y, travel * 0.5f);
-            grains = wrap(grains + travel * 24);
+            float travel = elapsed * (0.65f + 1.5f * wind.z);
+            move(sand, wind.x, wind.y, travel * 0.5f);
+            // Move grains with the same gust as the dust bank. Project displacement onto the fixed noise axes
+            // (24 and 72 cells per hex in weather-sand.glsl) so a gust cannot rotate the whole field.
+            float along = wind.x * prevailing.x + wind.y * prevailing.y;
+            float across = wind.y * prevailing.x - wind.x * prevailing.y;
+            grains = wrap(grains + travel * along * 24);
+            crossGrains = wrap(crossGrains + travel * across * 72);
         }
 
         private static void move(Vector2 offset, float x, float y, float distance) {
-            offset.set(wrap(offset.x + x * distance), wrap(offset.y + y * distance));
+            offset.set((float) wrap(offset.x + x * distance), (float) wrap(offset.y + y * distance));
         }
 
-        private static float wrap(float value) {
-            return value - (float) Math.floor(value / 256) * 256;
+        private static double wrap(double value) {
+            return value - Math.floor(value / 256) * 256;
         }
     }
 
@@ -313,7 +340,7 @@ final class GpuAtmosphere implements Disposable {
 
     /** {@code defines}: preprocessor lines ahead of both stages, each ended by a line break. */
     static ShaderProgram shader(String fragment, String defines) {
-        String source = fragment(fragment);
+        String source = defines.contains("#define plainFrameFlag") ? GpuShaderSource.plainComposite() : fragment(fragment);
         String vertex = GpuShaderSource.read("atmosphere.vert");
         String prefix = defines;
         if (source.contains("// SUN_VISIBILITY")) {
@@ -332,19 +359,30 @@ final class GpuAtmosphere implements Disposable {
         return file.equals("atmosphere-fog.frag") ? GpuSceneRadiance.fragment(source) : source;
     }
 
+    /** Periodic 256 by 256 RG8 noise. Green samples the adjacent slice of the same field. */
+    static byte[] noiseRg() {
+        Random random = new Random(0x4d4d434c);
+        byte[] values = new byte[256 * 256 * 2];
+        for (int i = 0; i < values.length; i += 2) { values[i] = (byte) random.nextInt(256); }
+        for (int y = 0; y < 256; y++) {
+            for (int x = 0; x < 256; x++) {
+                int adjacent = ((y + 17) % 256) * 256 + (x + 37) % 256;
+                values[2 * (y * 256 + x) + 1] = values[2 * adjacent];
+            }
+        }
+        return values;
+    }
+
     /** Periodic two-channel noise, used by clouds and ground weather. The caller owns the texture. */
     static Texture noise() {
-        Random random = new Random(0x4d4d434c);
-        int[] values = new int[256 * 256];
-        for (int i = 0; i < values.length; i++) { values[i] = random.nextInt(256); }
+        byte[] values = noiseRg();
         Pixmap pixels = new Pixmap(256, 256, Pixmap.Format.RGBA8888);
         try {
-            for (int y = 0; y < 256; y++) {
-                for (int x = 0; x < 256; x++) {
-                    int adjacent = values[((y + 17) % 256) * 256 + (x + 37) % 256];
-                    pixels.drawPixel(x, y, (values[y * 256 + x] << 24) | (adjacent << 16) | 255);
-                }
+            var rgba = pixels.getPixels();
+            for (int i = 0; i < values.length; i += 2) {
+                rgba.put(values[i]).put(values[i + 1]).put((byte) 0).put((byte) 255);
             }
+            rgba.flip();
             Texture result = new Texture(pixels);
             result.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
             result.setWrap(Texture.TextureWrap.Repeat, Texture.TextureWrap.Repeat);
@@ -358,7 +396,7 @@ final class GpuAtmosphere implements Disposable {
      * The bands the composite draws the screen in: a value its vertex stage gives per height on screen is linear within
      * a band, and the UI's backdrop curves gently enough for this many.
      */
-    private static final int BACKDROP_ROWS = 32;
+    static final int BACKDROP_ROWS = 32;
 
     /** The screen as {@code count} bands from bottom to top; the caller owns the returned mesh. */
     static Mesh screenRows(int count) {
@@ -398,6 +436,13 @@ final class GpuAtmosphere implements Disposable {
     }
 
     void configure(BoardAtmosphere.Settings next) {
+        configure(next, false);
+    }
+
+    void configure(BoardAtmosphere.Settings conditions, boolean tactical) {
+        // Tactical View fixes the lighting and weather. Vacuum still shows stars.
+        skyConditions = conditions;
+        var next = tactical ? BoardAtmosphere.DEFAULTS : conditions;
         if (!next.equals(settings)) {
             invalidateContrast();
             if (settings == null || settings.effects().lightning() == 0) {
@@ -407,7 +452,7 @@ final class GpuAtmosphere implements Disposable {
             worldLighting = generateSky(BoardAtmosphere.lighting(next, options.moonShadowContrast(), options.taintStrength()));
             backdrop = BoardAtmosphere.skyPalette(next, options.taintStrength(), false);
             exposureLighting = worldLighting;
-            lighting = tune(worldLighting);
+            lighting = options.tune(worldLighting);
         }
     }
 
@@ -418,7 +463,7 @@ final class GpuAtmosphere implements Disposable {
     /** The complete scene's adaptation and the scenario or tuning exposure compensation. */
     float exposure() {
         // Manual light controls must not immediately be cancelled by automatic exposure.
-        return exposureLighting.adaptation() * (float) Math.pow(2, settings.exposure());
+        return exposureLighting.exposure(settings.exposure());
     }
 
     /**
@@ -431,7 +476,9 @@ final class GpuAtmosphere implements Disposable {
     }
 
     /** Linear light for smoke, spray and precipitation blended into the HDR scene. */
-    Color sceneParticleLight() {
+    Color sceneParticleLight() { return sceneParticleLight(lighting); }
+
+    static Color sceneParticleLight(BoardAtmosphere.Lighting lighting) {
         Color ground = lighting.groundLight();
         ground.r *= PARTICLE_ALBEDO;
         ground.g *= PARTICLE_ALBEDO;
@@ -453,11 +500,7 @@ final class GpuAtmosphere implements Disposable {
         // Exposure belongs to the canonical source; moving the displayed sun must not pump its meter.
         exposureLighting = tactical ? tacticalLighting() : worldLighting;
         cameraRelativeLight = options.fixedSun() && !freeFlight && !tactical;
-        lighting = tune(cameraRelativeLight ? exposureLighting.relativeTo(camera) : exposureLighting);
-    }
-
-    private BoardAtmosphere.Lighting tune(BoardAtmosphere.Lighting base) {
-        return base.tuned(options.shadowStrength(), options.ambientShare(), options.skyContribution(), options.environmentImage());
+        lighting = options.tune(cameraRelativeLight ? exposureLighting.relativeTo(camera) : exposureLighting);
     }
 
     private BoardAtmosphere.Lighting tacticalLighting() {
@@ -504,18 +547,11 @@ final class GpuAtmosphere implements Disposable {
             worldLighting = generateSky(BoardAtmosphere.lighting(settings, options.moonShadowContrast(), options.taintStrength()));
             backdrop = BoardAtmosphere.skyPalette(settings, options.taintStrength(), false);
         }
-        if (this.options.whiteBalance() != options.whiteBalance() || this.options.tint() != options.tint()) {
-            // Relative cool/warm and green/magenta gains, normalized to preserve a neutral gray's luminance.
-            float red = (float) Math.pow(2, .5f * options.whiteBalance() + .25f * options.tint());
-            float green = (float) Math.pow(2, -.25f * options.tint());
-            float blue = (float) Math.pow(2, -.5f * options.whiteBalance() + .25f * options.tint());
-            float luminance = .2126f * red + .7152f * green + .0722f * blue;
-            whiteBalanceShift.set(red / luminance - 1, green / luminance - 1, blue / luminance - 1);
-        }
+        options.updateWhiteBalance(this.options, whiteBalanceShift);
         this.options = options;
         if (worldLighting != null) {
             exposureLighting = worldLighting;
-            lighting = tune(worldLighting);
+            lighting = options.tune(worldLighting);
         }
     }
 
@@ -536,16 +572,20 @@ final class GpuAtmosphere implements Disposable {
 
     private Color backdropHorizon() { return options.lightingSky() ? lighting.environmentHorizon() : lighting.horizon(); }
 
-    boolean spaceBackdrop(BoardScene scene) {
+    boolean hasSpaceTiles(BoardScene scene) {
         if (backdropTiles != scene.tiles()) {
             backdropTiles = scene.tiles();
-            spaceBackdrop = backdropTiles.stream().anyMatch(tile -> tile.backdrop() == BoardBackdrop.SPACE);
+            hasSpaceTiles = BoardBackdrop.hasSpaceTiles(scene);
         }
-        return spaceBackdrop;
+        return hasSpaceTiles;
+    }
+
+    boolean spaceBackdrop(BoardScene scene) {
+        return BoardBackdrop.spaceSky(hasSpaceTiles(scene), skyConditions);
     }
 
     /** Subtract exactly the half-float clear that was stored, so adaptation cannot reveal rounding residue. */
-    private static float clearComponent(float radiance) {
+    static float clearComponent(float radiance) {
         return Float.float16ToFloat(Float.floatToFloat16(radiance * GpuSceneRadiance.SCALE)) / GpuSceneRadiance.SCALE;
     }
 
@@ -595,7 +635,7 @@ final class GpuAtmosphere implements Disposable {
     void prepareClouds(GpuTerrain terrain, BoardScene board, float delta) {
         configureClouds(terrain, board);
         if (clouds.shadow().reflection) {
-            clouds.update(settings, lighting, board, delta, options.cloudShadowStrength(settings.clouds()));
+            clouds.update(settings, lighting, board, delta, options.cloudShadowStrength(settings.clouds()), (float) spaceTime);
         }
     }
 
@@ -651,10 +691,10 @@ final class GpuAtmosphere implements Disposable {
             fog.getColorBufferTexture().setFilter(Texture.TextureFilter.Nearest, Texture.TextureFilter.Nearest);
         }
         frameDelta = delta;
-        clock = (clock + Math.min(delta, 0.1f)) % 3600;
+        // Clouds and the ground layer sample the same wind at the start of the frame.
+        groundMotion.advance(settings.effects(), delta, options.fogCalmDrift(), (float) spaceTime);
         spaceTime += Math.min(delta, .1f);
         stormClock = settings.effects().lightning() > 0 ? (stormClock + Math.min(delta, 0.1f)) % 7 : 0;
-        groundMotion.advance(settings.effects(), delta, options.fogCalmDrift());
         sceneColor.begin();
         Gdx.gl.glDepthMask(true);
         // A cutout accumulates associated foreground from transparent black; it has no sky matte to remove.
@@ -791,7 +831,7 @@ final class GpuAtmosphere implements Disposable {
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
         Gdx.gl.glDepthFunc(GL20.GL_ALWAYS);
         Gdx.gl.glDepthMask(true);
-        float glare = sunGlare(camera, glareEnabled);
+        float glare = sunGlare(camera, glareEnabled, settings, options, worldLighting, lighting, glareRight, this.glare);
         // The plain frame: the scene over the UI's backdrop, with nothing else of this pass in it. Its program leaves
         // the rest out (atmosphere-composite.frag, plainFrameFlag) and draws the same pixels.
         boolean plain = plainFrames && !fovActive && !hasScattering() && !glowActive && cued == null && !weatherDrawn && glare <= 0
@@ -911,7 +951,8 @@ final class GpuAtmosphere implements Disposable {
      * The sun's glare in this view, kept for {@link #bindSunGlare}: its strength, 0 without one. A distant light
      * follows the viewing angle and perspective FOV, independently of camera position.
      */
-    private float sunGlare(Camera camera, boolean enabled) {
+    static float sunGlare(Camera camera, boolean enabled, BoardAtmosphere.Settings settings, Options options,
+          BoardAtmosphere.Lighting worldLighting, BoardAtmosphere.Lighting lighting, Vector3 glareRight, float[] glare) {
         float aspect = camera.viewportWidth / Math.max(1, camera.viewportHeight);
         glare[3] = aspect;
         float forward = -camera.direction.dot(lighting.direction());
@@ -1093,22 +1134,30 @@ final class GpuAtmosphere implements Disposable {
         return hasFog() || hasRays();
     }
 
-    private void updateGroundBase(BoardScene board) {
-        if (groundTiles != board.tiles() || groundLevel != BoardGeometry.level()) {
-            groundTiles = board.tiles();
-            groundLevel = BoardGeometry.level();
-            groundBase = BoardGeometry.weatherBase(board);
-            sandBase = BoardGeometry.sandBase(board);
-            groundHollow = (float) board.tiles().stream().mapToDouble(BoardRelief::headroom).max().orElse(0);
+    /** Cache elevation bounds by terrain revision. A renderer can outlive a closed board. */
+    static final class GroundBounds {
+        private WeakReference<List<BoardScene.Tile>> tiles = new WeakReference<>(null);
+        private float level;
+        float base;
+        float sand;
+        float hollow;
+
+        void update(BoardScene board) {
+            if (tiles.get() == board.tiles() && level == BoardGeometry.level()) { return; }
+            tiles = new WeakReference<>(board.tiles());
+            level = BoardGeometry.level();
+            base = BoardGeometry.weatherBase(board);
+            sand = BoardGeometry.sandBase(board);
+            hollow = (float) board.tiles().stream().mapToDouble(BoardRelief::headroom).max().orElse(0);
         }
     }
 
     private void bindGroundLayer(ShaderProgram shader, Camera camera, BoardScene board, float top, int noiseUnit) {
         shader.setUniformMatrix("u_inverseView", camera.invProjectionView);
         shader.setUniformf("u_groundBoard", board.width(), board.height(), BoardGeometry.width(), BoardGeometry.height());
-        shader.setUniformf("u_groundHollow", groundHollow);
+        shader.setUniformf("u_groundHollow", bounds.hollow);
         shader.setUniformf("u_boundsMin", -BoardGeometry.width(), -(board.height() + 1) * BoardGeometry.height(),
-              groundBase);
+              bounds.base);
         shader.setUniformf("u_boundsMax", (board.width() + 1) * BoardGeometry.width() * 0.75f, BoardGeometry.height(), top);
         layerScreenBounds[0] = Float.POSITIVE_INFINITY;
         layerScreenBounds[1] = Float.POSITIVE_INFINITY;
@@ -1118,7 +1167,7 @@ final class GpuAtmosphere implements Disposable {
         for (int corner = 0; corner < 8; corner++) {
             groundProjection.set((corner & 1) == 0 ? -BoardGeometry.width() : (board.width() + 1) * BoardGeometry.width() * 0.75f,
                   (corner & 2) == 0 ? -(board.height() + 1) * BoardGeometry.height() : BoardGeometry.height(),
-                  (corner & 4) == 0 ? groundBase : top);
+                  (corner & 4) == 0 ? bounds.base : top);
             if (camera.projection.val[Matrix4.M33] == 0
                   && (groundProjection.x - camera.position.x) * camera.direction.x
                         + (groundProjection.y - camera.position.y) * camera.direction.y
@@ -1154,15 +1203,19 @@ final class GpuAtmosphere implements Disposable {
 
     private void bindSand(Camera camera, BoardScene board) {
         float strength = settings.effects().sand();
-        if (strength > 0) { updateGroundBase(board); }
+        if (strength > 0) { bounds.update(board); }
         float height = settings.groundLayerHeight() * BoardGeometry.level();
-        compositeShader.setUniformf("u_sand", strength, height, sandBase, 1 / BoardGeometry.level());
-        compositeShader.setUniformf("u_groundHollow", groundHollow);
+        compositeShader.setUniformf("u_sand", strength, height, bounds.sand, 1 / BoardGeometry.level());
+        compositeShader.setUniformf("u_groundHollow", bounds.hollow);
         compositeShader.setUniformf("u_sandMaxOpacity", MAX_SAND_OPACITY);
-        if (strength <= 0) { return; }
-        bindGroundLayer(compositeShader, camera, board, sandBase + height * 3, 4);
-        compositeShader.setUniformf("u_sandWind", MathUtils.sinDeg(settings.effects().windDirection()),
-              MathUtils.cosDeg(settings.effects().windDirection()), groundMotion.grains, 1 / BoardGeometry.width());
+        if (strength <= 0) {
+            // Fog alone still tests the plinth against the true board base.
+            if (hasScattering()) { compositeShader.setUniformf("u_boundsMin", 0, 0, bounds.base); }
+            return;
+        }
+        bindGroundLayer(compositeShader, camera, board, bounds.sand + height * 3, 4);
+        compositeShader.setUniformf("u_sandWind", groundMotion.prevailing.x, groundMotion.prevailing.y,
+              (float) groundMotion.grains, (float) groundMotion.crossGrains);
         compositeShader.setUniformf("u_sandOffset", groundMotion.sand);
         // Dust scatters the light that reaches the ground, so it does not glow on moonless maps.
         Color ground = lighting.groundLight();
@@ -1170,12 +1223,16 @@ final class GpuAtmosphere implements Disposable {
         compositeShader.setUniformf("u_sandLight", ground.r * dust.r, ground.g * dust.g, ground.b * dust.b);
     }
 
-    /**
-     * Capture premultiplied linear weather against the scene's existing opaque depth. The composite puts it over
-     * fogged terrain before grading: distant terrain's fog column must not attenuate near-camera precipitation.
-     * As before, weather itself has no per-particle volumetric fog integration.
-     */
     void renderWeather(Camera camera, BoardScene board) {
+        renderWeather(camera, board, null);
+    }
+
+    /**
+     * Capture precipitation against opaque depth and the nearest visible wave. The separate water texture keeps
+     * the scene depth at the bed for unit outlines. Composite over fogged terrain before grading so distant fog
+     * leaves near-camera precipitation clear.
+     */
+    void renderWeather(Camera camera, BoardScene board, Texture waterDepth) {
         if (settings.effects().hasParticles()) {
             if (particles == null) {
                 particles = new GpuWeatherParticles();
@@ -1190,15 +1247,16 @@ final class GpuAtmosphere implements Disposable {
                 }
                 weatherLayer.begin();
                 ScreenUtils.clear(0, 0, 0, 0, false);
-                particles.render(camera, board, settings.effects(), sceneParticleLight(), clock);
+                particles.render(camera, board, settings.effects(), sceneParticleLight(), (float) spaceTime,
+                      weatherLayer.getHeight(), waterDepth, lighting);
                 weatherDrawn = true;
             } finally { sceneColor.begin(); }
         }
     }
 
     private void renderFog(Camera camera, GpuTerrain terrain, BoardScene board) {
-        updateGroundBase(board);
-        float base = groundBase;
+        bounds.update(board);
+        float base = bounds.base;
         float height = settings.groundLayerHeight() * BoardGeometry.level();
         fog.begin();
         screenState();
@@ -1212,8 +1270,8 @@ final class GpuAtmosphere implements Disposable {
         float top = base + Math.max((height + variation) * 3, settings.haze() > 0 ? height * 6 : 0);
         bindGroundLayer(fogShader, camera, board,
               Math.max(top, hasRays() ? clouds.base() : base), 3);
-        fogShader.setUniformf("u_fog", settings.fog() * 0.7f / BoardGeometry.level(), height, base);
-        fogShader.setUniformf("u_haze", settings.haze() * 0.035f / BoardGeometry.width());
+        fogShader.setUniformf("u_fog", settings.fog() * FOG_PER_LEVEL / BoardGeometry.level(), height, base);
+        fogShader.setUniformf("u_haze", settings.haze() * HAZE_PER_HEX / BoardGeometry.width());
         fogShader.setUniformf("u_fogVariation", variation, options.fogDensityVariation(), BoardGeometry.level() * 0.25f);
         fogShader.setUniformf("u_noiseScale", 0.5f / BoardGeometry.width());
         fogShader.setUniformf("u_fogOffset", groundMotion.fog);

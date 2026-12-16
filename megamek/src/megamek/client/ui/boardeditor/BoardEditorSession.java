@@ -36,6 +36,7 @@ import megamek.common.board.Board;
 import megamek.common.board.BoardBillboard;
 import megamek.common.board.BoardConnectivityCheck;
 import megamek.common.board.BoardDecoration;
+import megamek.common.board.BoardDimensions;
 import megamek.common.board.BoardDoors;
 import megamek.common.board.BoardEditorBlueprint;
 import megamek.common.board.BoardFile;
@@ -1199,14 +1200,10 @@ public final class BoardEditorSession {
                 case SOURCE_FILE -> openSourceFile();
                 case REMOVE_COPIES -> removeCopies();
                 case NEW -> {
-                    String[] size = command.value().split("[,x ]+");
-                    require(size.length == 2, Messages.getString("BoardEditor.newSizeFormat"));
-                    int width = Integer.parseInt(size[0]), height = Integer.parseInt(size[1]);
-                    require(width > 0 && height > 0 && (long) width * height <= 1_000_000, Messages.getString("BoardEditor.newSizeInvalid"));
-                    // Target "random": the old editor's New, a board from the random map generator.
+                    BoardDimensions size = newBoardSize(command.value());
                     if (confirmDiscard(owner)) {
-                        if (command.target().equals("random")) { chooseRandom(owner, width, height); }
-                        else { replace(Board.createEmptyBoard(width, height), null); message = Messages.getString("BoardEditor.newBoardDone", width, height); }
+                        if (command.target().equals("random")) { chooseRandom(owner, size.width(), size.height()); }
+                        else { newBlank(size); }
                     }
                 }
                 case SELECT_AT -> {
@@ -1390,10 +1387,21 @@ public final class BoardEditorSession {
         return clipboard;
     }
 
-    /**
-     * The old editor's New: the random map dialog ({@link RandomMapDialog}) with the chosen size, then its board through
-     * New's path ({@link #newRandom}). Cancel keeps the document.
-     */
+    /** Check the requested size before asking to discard or save the current board. */
+    public static BoardDimensions newBoardSize(String value) {
+        String[] size = value.split("[,x ]+");
+        require(size.length == 2, Messages.getString("BoardEditor.newSizeFormat"));
+        int width = Integer.parseInt(size[0]), height = Integer.parseInt(size[1]);
+        require(width > 0 && height > 0 && (long) width * height <= 1_000_000, Messages.getString("BoardEditor.newSizeInvalid"));
+        return new BoardDimensions(width, height);
+    }
+
+    /** Creates a clean document after its owner has confirmed replacement. */
+    public void newBlank(BoardDimensions size) {
+        replace(Board.createEmptyBoard(size.width(), size.height()), null);
+        message = Messages.getString("BoardEditor.newBoardDone", size.width(), size.height());
+    }
+
     private void chooseRandom(Window owner, int width, int height) {
         if (randomSettings == null) { randomSettings = MapSettings.getInstance(); }
         randomSettings.setBoardSize(width, height);
@@ -1410,7 +1418,7 @@ public final class BoardEditorSession {
      * A board from the random map generator ({@link BoardUtilities#generateRandom}) becomes the document, as New's blank
      * board does: converted and validated, without a file, history or unsaved changes.
      */
-    void newRandom(MapSettings settings) {
+    public void newRandom(MapSettings settings) {
         Board board = BoardUtilities.generateRandom(settings);
         replace(board, null);
         message = Messages.getString("BoardEditor.randomBoardDone", board.getWidth(), board.getHeight());

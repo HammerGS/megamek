@@ -5,7 +5,6 @@ import java.awt.Font;
 import java.awt.RenderingHints;
 import java.awt.font.FontRenderContext;
 import java.awt.image.BufferedImage;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -37,31 +36,27 @@ import com.badlogic.gdx.utils.Disposable;
 import megamek.MMConstants;
 import megamek.client.ui.clientGUI.boardview.BoardTactical;
 import megamek.client.ui.clientGUI.boardview.TacticalGlyphs;
-import megamek.client.ui.gdx.UiTheme;
 
 /**
  * Unlit, depth-tested tactical volumes shared by both cameras: the displayed weapon's range walls, and the firing lines;
  * and the flat range labels. Owns its meshes and batch on the GL thread.
  */
 final class GpuFireControl implements Disposable {
-    /** Positive size multiplier for firing-line thickness and the arrowhead; 1 keeps the current size. */
-    static final float TARGET_ARROW_SIZE = 1f;
     /** Blank spaces between repeated range labels on the contour. */
     static final int RANGE_LABEL_SPACES = 3;
     /** Travel along the contour in tactical units per second; negative values reverse it. */
     static final float RANGE_SCROLL_SPEED = 20;
     /** Keep the entire flat label above the hex surface while it follows the camera. */
     static final float RANGE_LABEL_CLEARANCE_LEVELS = 1f / 3;
-    private static final int LABEL_ART_SCALE = 3;
+    static final int LABEL_ART_SCALE = 3;
     private static final long ATTRIBUTES = VertexAttributes.Usage.Position | VertexAttributes.Usage.ColorPacked;
     private static final long TEXTURED_ATTRIBUTES = ATTRIBUTES | VertexAttributes.Usage.TextureCoordinates;
-    /** Beam width as a fraction of its offset from the hex edge. */
-    private static final float FRAME_RATIO = 0.6f;
     private final ModelBatch batch = new ModelBatch(GpuShaderManager.unlitProvider());
     private final SpriteBatch labelBatch;
     private final GpuTextures<String> labelTextures = new GpuTextures<>(true);
     private final Map<String, BoardScene.Pixels> labelImages = new HashMap<>();
     private final Matrix4 labelMatrix = new Matrix4();
+    private final Color labelColor = new Color(Color.WHITE);
     private final Material material = new Material(ColorAttribute.createDiffuse(Color.WHITE),
           new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA),
           new DepthTestAttribute(GL20.GL_LEQUAL, false), IntAttribute.createCullFace(GL20.GL_NONE));
@@ -107,7 +102,7 @@ final class GpuFireControl implements Disposable {
             hidden = hideArrows;
             this.status = status;
             this.fire = fire;
-            shownLines = hideArrows ? List.of() : lines(capturedLines, status, fire);
+            shownLines = hideArrows ? List.of() : BoardFiringGeometry.lines(capturedLines, status, fire);
         }
         boolean changed = tuning != BoardGeometry.revision() || !firingLines.equals(shownLines)
               || !rangeBorders.equals(scene.rangeBorders()) || !sameTerrain(scene.tiles());
@@ -127,19 +122,20 @@ final class GpuFireControl implements Disposable {
         }
         ModelBuilder builder = new ModelBuilder();
         builder.begin();
+        Faces faces = new Faces();
         int part = 0;
         // Register each shared texture with the model so clearing or rebuilding disposes it exactly once.
         Map<String, Texture> labels = new HashMap<>();
         for (List<BoardFiringGeometry.RangeSide> contour : BoardFiringGeometry.rangeContours(scene)) {
             List<BoardFiringGeometry.RangeEdge> walls = contour.stream()
                   .map(side -> BoardFiringGeometry.rangeWall(scene, side)).toList();
-            Color color = color(contour.getFirst().border().rgb(), 0.18f);
+            Color color = new Color((contour.getFirst().border().rgb() << 8) | 255);
             // Keep even a fragmented, very large range boundary below the mesh's 16-bit index limit.
             for (int first = 0; first < walls.size(); first += 512) {
                 int limit = Math.min(first + 512, walls.size());
-                MeshPartBuilder frame = builder.part("range-frame-" + part++, GL20.GL_TRIANGLES, ATTRIBUTES, material);
+                faces.mesh = builder.part("range-frame-" + part++, GL20.GL_TRIANGLES, ATTRIBUTES, material);
                 for (int i = first; i < limit; i++) {
-                    range(frame, walls.get(i), color);
+                    BoardFiringGeometry.range(walls.get(i), color, faces);
                 }
             }
             if (!BoardTactical.SCROLLING_RANGE_LABELS) {
@@ -173,41 +169,33 @@ final class GpuFireControl implements Disposable {
             }
         }
         for (BoardScene.FiringLine line : firingLines) {
-            MeshPartBuilder mesh = builder.part("attack-" + part++, GL20.GL_TRIANGLES, ATTRIBUTES, attackMaterial);
-            Color color = color(line.rgb(), 1);
-            List<Vector3> path = BoardFiringGeometry.trajectory(scene, line);
-            for (int i = 1; i < path.size(); i++) {
-                tube(mesh, path.get(i - 1), path.get(i), .725f * BoardGeometry.hexScale() * TARGET_ARROW_SIZE, color);
-            }
-            Vector3 end = path.getLast();
-            Vector3 direction = new Vector3(end).sub(path.get(path.size() - 2)).nor();
-            float length = Math.min(12 * BoardGeometry.hexScale(), path.getFirst().dst(end) * 0.2f) * TARGET_ARROW_SIZE;
-            cone(mesh, new Vector3(end).mulAdd(direction, -length), end, length * 0.2f, color);
+            faces.mesh = builder.part("attack-" + part++, GL20.GL_TRIANGLES, ATTRIBUTES, attackMaterial);
+            BoardFiringGeometry.arrow(scene, line, faces);
         }
         Model model = builder.end();
         instance = new ModelInstance(model);
     }
 
-    /**
-     * The lines to draw: all but the actor's lines to its orders' targets, which the board labels trace (a read-only
-     * draft has none), each in its attacker's side colour, mint for the player's and allied units and coral for
-     * enemies; an unlisted attacker keeps its line's colour.
-     */
-    private static List<BoardScene.FiringLine> lines(List<BoardScene.FiringLine> lines,
-          GpuBattleStatus.Snapshot status, GpuFireOrders.Snapshot fire) {
-        List<BoardScene.FiringLine> shown = new ArrayList<>();
-        for (BoardScene.FiringLine line : lines) {
-            if (line.attackerId() == fire.actorId()
-                  && fire.targets().stream().anyMatch(target -> target.key().equals(line.targetKey()))) {
-                continue;
-            }
-            GpuBattleStatus.UnitStatus attacker = GpuHudState.unit(status, line.attackerId());
-            int rgb = attacker == null ? line.rgb()
-                  : Color.rgb888(attacker.side() == GpuBattleStatus.Side.ENEMY ? UiTheme.CORAL : UiTheme.MINT);
-            shown.add(new BoardScene.FiringLine(line.source(), line.target(), rgb, line.indirect(),
-                  line.attackerId(), line.targetKey()));
+    /** Preserve indexed quads and reuse the packed vertex color while building the GL model. */
+    private static final class Faces implements GpuBoardMarks.Triangle {
+        private final Color ink = new Color();
+        private MeshPartBuilder mesh;
+
+        private short vertex(Vector3 point) {
+            return mesh.vertex(point, null, ink, null);
         }
-        return shown;
+
+        @Override
+        public void triangle(Vector3 a, Vector3 b, Vector3 c, Color color, float opacity) {
+            ink.set(color.r, color.g, color.b, opacity);
+            mesh.triangle(vertex(a), vertex(b), vertex(c));
+        }
+
+        @Override
+        public void quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color color, float opacity) {
+            ink.set(color.r, color.g, color.b, opacity);
+            mesh.rect(vertex(a), vertex(b), vertex(c), vertex(d));
+        }
     }
 
     private void updateLabels(BoardScene scene) {
@@ -264,10 +252,6 @@ final class GpuFireControl implements Disposable {
         return true;
     }
 
-    private static Color color(int rgb, float alpha) {
-        return new Color(((rgb >>> 16) & 255) / 255f, ((rgb >>> 8) & 255) / 255f, (rgb & 255) / 255f, alpha);
-    }
-
     private Material rangeMaterial(String id, Texture texture, float scale) {
         Material result = material.copy();
         result.id = id;
@@ -307,79 +291,23 @@ final class GpuFireControl implements Disposable {
         }
     }
 
-    private static Vector3 thickness(BoardFiringGeometry.RangeEdge edge) {
-        Vector3 along = new Vector3(edge.bottomB().x - edge.bottomA().x,
-              edge.bottomB().y - edge.bottomA().y, 0).nor();
-        return new Vector3(Vector3.Z).crs(along)
-              .scl(BoardGeometry.MARKER_INSET * BoardGeometry.width() / 2 * FRAME_RATIO);
-    }
-
     private static void rangeFace(MeshPartBuilder mesh, BoardFiringGeometry.RangeEdge edge, Color color,
           float from, float to, boolean inside) {
-        Vector3 shift = inside ? thickness(edge) : new Vector3();
+        Vector3 shift = inside ? BoardFiringGeometry.thickness(edge) : new Vector3();
         Vector3 a = new Vector3(inside ? edge.bottomB() : edge.bottomA()).add(shift);
         Vector3 b = new Vector3(inside ? edge.bottomA() : edge.bottomB()).add(shift);
         Vector3 c = new Vector3(inside ? edge.topA() : edge.topB()).add(shift);
         Vector3 d = new Vector3(inside ? edge.topB() : edge.topA()).add(shift);
-        Color ink = new Color(color.r, color.g, color.b, 1);
         float height = BoardFiringGeometry.RANGE_HEIGHT * BoardGeometry.level();
         float vA = (d.z - a.z) / height, vB = (c.z - b.z) / height;
         float uA = inside ? to : from, uB = inside ? from : to;
         // Clamp V below the top band, retaining a translucent skirt at cliffs without stretching the letters.
-        mesh.rect(vertex(a, ink).setUV(uA, vA), vertex(b, ink).setUV(uB, vB),
-              vertex(c, ink).setUV(uB, 0), vertex(d, ink).setUV(uA, 0));
-    }
-
-    private static void range(MeshPartBuilder mesh, BoardFiringGeometry.RangeEdge edge, Color color) {
-        Vector3 a = edge.bottomA(), b = edge.bottomB(), c = edge.topB(), d = edge.topA();
-        Vector3 shift = thickness(edge);
-        Vector3 innerA = new Vector3(a).add(shift), innerB = new Vector3(b).add(shift);
-        Vector3 innerC = new Vector3(c).add(shift), innerD = new Vector3(d).add(shift);
-        if (!BoardTactical.SCROLLING_RANGE_LABELS) {
-            quad(mesh, a, b, c, d, color);
-            quad(mesh, innerB, innerA, innerD, innerC, color);
-        }
-        quad(mesh, a, innerA, innerB, b, color);
-        quad(mesh, a, d, innerD, innerA, color);
-        quad(mesh, b, innerB, innerC, c, color);
-        Color cap = new Color(color).mul(1, 1, 1, 1.5f);
-        quad(mesh, d, c, innerC, innerD, cap);
-        tube(mesh, d, c, 0.65f * BoardGeometry.hexScale(), new Color(color.r, color.g, color.b, 0.85f));
-    }
-
-    private static void quad(MeshPartBuilder mesh, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color color) {
-        mesh.rect(vertex(a, color), vertex(b, color), vertex(c, color), vertex(d, color));
+        mesh.rect(vertex(a, color).setUV(uA, vA), vertex(b, color).setUV(uB, vB),
+              vertex(c, color).setUV(uB, 0), vertex(d, color).setUV(uA, 0));
     }
 
     private static MeshPartBuilder.VertexInfo vertex(Vector3 point, Color color) {
         return new MeshPartBuilder.VertexInfo().setPos(point).setCol(color);
-    }
-
-    private static Vector3[] ring(Vector3 start, Vector3 end, float radius) {
-        Vector3 direction = new Vector3(end).sub(start).nor();
-        Vector3 side = new Vector3(direction).crs(Math.abs(direction.z) > 0.95f ? Vector3.Y : Vector3.Z).nor().scl(radius);
-        Vector3 up = new Vector3(direction).crs(side).nor().scl(radius);
-        return new Vector3[] { side, up, new Vector3(side).scl(-1), new Vector3(up).scl(-1) };
-    }
-
-    private static void tube(MeshPartBuilder mesh, Vector3 start, Vector3 end, float radius, Color color) {
-        if (start.dst2(end) < 0.0001f) {
-            return;
-        }
-        Vector3[] ring = ring(start, end, radius);
-        for (int i = 0; i < ring.length; i++) {
-            Vector3 a = ring[i], b = ring[(i + 1) % ring.length];
-            quad(mesh, new Vector3(start).add(a), new Vector3(start).add(b),
-                  new Vector3(end).add(b), new Vector3(end).add(a), color);
-        }
-    }
-
-    private static void cone(MeshPartBuilder mesh, Vector3 base, Vector3 tip, float radius, Color color) {
-        Vector3[] ring = ring(base, tip, radius);
-        for (int i = 0; i < ring.length; i++) {
-            mesh.triangle(vertex(new Vector3(base).add(ring[i]), color),
-                  vertex(new Vector3(base).add(ring[(i + 1) % ring.length]), color), vertex(tip, color));
-        }
     }
 
     /** {@code overUnits}: the attack lines over the whole scene, the Tactical View's unit icons included. */
@@ -425,7 +353,8 @@ final class GpuFireControl implements Disposable {
                 }
                 labelTransform(labelMatrix, camera, tile);
                 labelBatch.setTransformMatrix(labelMatrix);
-                labelBatch.setColor(color(label.rgb(), 1));
+                Color.rgb888ToColor(labelColor, label.rgb());
+                labelBatch.setColor(labelColor);
                 labelBatch.draw(labelTextures.region(label.label()), -BoardGeometry.width() / 2,
                       -BoardGeometry.height() / 2, BoardGeometry.width(), BoardGeometry.height());
             }

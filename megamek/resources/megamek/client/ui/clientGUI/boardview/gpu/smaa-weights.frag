@@ -31,11 +31,18 @@
 // here. u_area and u_search hold the reference AreaTex and SearchTex bytes (smaa-area.bin, smaa-search.bin) as
 // numerical RG8 and R8 data. All three samplers filter linearly and clamp, as the reference requires.
 layout(location = 0) out vec4 fragColor;
+#ifdef VK_BOARD
+layout(set=0, binding=1) uniform sampler2D u_edges;
+layout(set=0, binding=2) uniform sampler2D u_area;
+layout(set=0, binding=3) uniform sampler2D u_search;
+layout(push_constant) uniform Metrics { vec4 u_metrics; };
+#else
 in vec2 v_uv;
 uniform sampler2D u_edges;
 uniform sampler2D u_area;
 uniform sampler2D u_search;
 uniform vec4 u_metrics; // SMAA_RT_METRICS: 1 / width, 1 / height, width, height.
+#endif
 
 #define SMAA_MAX_SEARCH_STEPS 16
 #define SMAA_MAX_SEARCH_STEPS_DIAG 8
@@ -297,7 +304,11 @@ void SMAADetectVerticalCornerPattern(inout vec2 weights, vec4 texcoord, vec2 d) 
 }
 
 void main() {
+#ifdef VK_BOARD
+    vec2 texcoord = gl_FragCoord.xy * u_metrics.xy;
+#else
     vec2 texcoord = v_uv;
+#endif
     vec2 pixcoord = texcoord * u_metrics.zw;
 
     // We will use these offsets for the searches later on (see @PSEUDO_GATHER4):
@@ -313,7 +324,7 @@ void main() {
     vec4 subsampleIndices = vec4(0.0);
     vec4 weights = vec4(0.0, 0.0, 0.0, 0.0);
 
-    vec2 e = texture(u_edges, texcoord).rg;
+    vec2 e = textureLod(u_edges, texcoord, 0.0).rg;
 
     if (e.g > 0.0) { // Edge at north
         // Diagonals have both north and west edges, so searching for them in one of the boundaries is enough.

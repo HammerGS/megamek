@@ -17,6 +17,7 @@ import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
  */
 final class GpuMoveContext {
     static final String GET_UP = MoveCommand.MOVE_GET_UP.getCmd();
+    private static final String UNLOAD = MoveCommand.MOVE_UNLOAD.getCmd();
     /** What the unit's situation asks for, most pressing first. */
     private static final List<String> SITUATIONS = Stream.of(MoveCommand.MOVE_GET_UP, MoveCommand.MOVE_UNJAM,
           MoveCommand.MOVE_SHAKE_OFF, MoveCommand.MOVE_UNLOAD, MoveCommand.MOVE_DROP_CARGO)
@@ -33,6 +34,34 @@ final class GpuMoveContext {
           MoveCommand.MOVE_DIG_IN.getCmd(), "dig-in");
 
     private GpuMoveContext() { }
+
+    /** A gait's name: a vehicle cruises and flanks (TW) where a Mek walks and runs. */
+    static String modeName(GpuMovePlan.Mode mode, boolean vehicle) {
+        return Messages.getString(switch (mode) {
+            case RUN -> vehicle ? "GpuBoard.hud.dock.flank" : "GpuBoard.hud.dock.run";
+            case JUMP -> "GpuBoard.hud.dock.jump";
+            case BACK -> vehicle ? "GpuBoard.hud.dock.backUp" : "GpuBoard.hud.dock.back";
+            default -> vehicle ? "GpuBoard.hud.dock.cruise" : "GpuBoard.hud.dock.walk";
+        });
+    }
+
+    static String modeReason(GpuMovePlan.Snapshot move, GpuMovePlan.Mode mode) {
+        var held = move.traits().held();
+        return held.move() != null ? held.move() : mode == GpuMovePlan.Mode.JUMP ? held.jump() : null;
+    }
+
+    /** A chosen gait stays available to toggle back to automatic unless the unit cannot stand or is entering. */
+    static boolean modeEnabled(GpuMovePlan.Snapshot move, GpuMovePlan.Mode mode, GpuBattleStatus.UnitStatus unit,
+          BoardScene.Command jump, BoardScene.Command back) {
+        var stand = move.traits().stand();
+        if (move.traits().entering() || stand != null && !stand.able()) { return false; }
+        if (move.explicit() && move.mode() == mode) { return true; }
+        return modeReason(move, mode) == null && switch (mode) {
+            case JUMP -> unit != null && unit.jump() > 0 && (jump == null || jump.enabled());
+            case BACK -> back != null && back.enabled();
+            default -> true;
+        };
+    }
 
     /**
      * The context slot's glyph for a command: the Tactical View's stance badges where they exist, a wrench for Unjam.
@@ -53,6 +82,17 @@ final class GpuMoveContext {
      * isn't in (a VTOL's Unjam with nothing jammed) never takes the slot.
      */
     static BoardScene.Command pick(List<BoardScene.Command> commands) {
+        return pick(commands, false);
+    }
+
+    /**
+     * {@link #pick(List)}, without Unload while the dock lists the carrier's passengers (GpuTransport), each with
+     * its own Unload.
+     */
+    static BoardScene.Command pick(List<BoardScene.Command> commands, boolean carried) {
+        if (carried) {
+            commands = commands.stream().filter(command -> !command.id().equals(UNLOAD)).toList();
+        }
         BoardScene.Command found = first(commands, SITUATIONS, true);
         if (found == null) {
             found = first(commands, STANCES, true);

@@ -381,6 +381,22 @@ final class GpuHudState {
         picked = true;
     }
 
+    static int pending(List<GpuBattleStatus.UnitStatus> units) {
+        int count = 0;
+        for (var unit : units) {
+            if (unit.side() == GpuBattleStatus.Side.OWN && unit.pending()) { count++; }
+        }
+        return count;
+    }
+
+    void runNext(BoardScene.Command command) {
+        if (command != null && command.enabled()) {
+            // Restore selection even if the phase chooses the same unit again.
+            restoreSelection();
+            command.action().run();
+        }
+    }
+
     /**
      * The units every component shows (C.6): held while the playback still has live events to present, those a review
      * holds back included.

@@ -44,7 +44,7 @@ class GpuModelMaterialSmokeTest {
                   new Material(ColorAttribute.createDiffuse(Color.BLACK), new GpuLinearColors(),
                         ColorAttribute.createEmissive(.2f, .1f, .02f, 1), new GpuModelLight(1, 0, 1, true),
                         new GpuModelMaterial(1, 1, 0, null, new float[] { 1, 1, 1 },
-                              new float[] { .1f, .1f, .1f }, false, new float[4])),
+                              new float[] { .1f, .1f, .1f }, null, new float[4])),
                   VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal | VertexAttributes.Usage.TextureCoordinates);
             var object = new ModelInstance(model);
             var batch = new ModelBatch(GpuUnitShader.provider());
@@ -79,7 +79,7 @@ class GpuModelMaterialSmokeTest {
             Texture fixed = texture(0xbfbfbf00), mixed = texture(0xbfbfbf80), wall = texture(0xbfbfbfff);
             var model = new ModelBuilder().createBox(120, 120, 4,
                   new Material(TextureAttribute.createDiffuse(fixed), new GpuBuildingPaint(Color.WHITE),
-                        new GpuModelMaterial(.8f, 0, 0, null, new float[] { 1, 1, 1 }, new float[3], false,
+                        new GpuModelMaterial(.8f, 0, 0, null, new float[] { 1, 1, 1 }, new float[3], null,
                               new float[4], true)),
                   VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal | VertexAttributes.Usage.TextureCoordinates);
             var object = new ModelInstance(model);

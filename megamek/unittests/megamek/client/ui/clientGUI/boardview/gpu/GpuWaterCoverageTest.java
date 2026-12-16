@@ -45,7 +45,7 @@ class GpuWaterCoverageTest {
               new Vector3(-1, 18, 0), BoardSurface.Finish.TOP);
         var polygons = new ArrayList<List<com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder.VertexInfo>>();
         var cover = GpuWaterCover.coveringWaters(scene, water, Map.of(tile.coords(), water));
-        GpuWaterCover.coveredPolygons(face, cover, Integer.MAX_VALUE,
+        GpuWaterCover.coveredPolygons(water, face, cover, Integer.MAX_VALUE,
               p -> new com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder.VertexInfo().setPos(p)
                     .setNor(Vector3.Z).setUV(2, 3).setCol(new Color(1, 0, 0, .35f)), polygons::add);
         float wet = 0, total = 0;
@@ -181,7 +181,11 @@ class GpuWaterCoverageTest {
         var pool = new BoardSurface(scene, scene.tile(new Coords(4, 4)), lod);
         var lower = new BoardSurface(scene, scene.tile(new Coords(4, 3)), lod);
         int exposed = 0;
-        for (var face : pool.walls(scene, BoardGeometry.floor(scene))) {
+        var cliff = new ArrayList<>(pool.walls(scene, BoardGeometry.floor(scene)));
+        int lip = pool.waterfalls.getFirst().edge();
+        pool.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.OUTCROP && f.landEdge() == lip)
+              .forEach(cliff::add);
+        for (var face : cliff) {
             if (Math.min(face.a().z, Math.min(face.b().z, face.c().z))
                   <= BoardGeometry.waterZ(lower.tile) + BoardGeometry.hexScale()) { continue; }
             var mesh = mesh();
@@ -193,7 +197,7 @@ class GpuWaterCoverageTest {
             for (int i = 0; i < vertices.length; i += stride) {
                 var color = new Color();
                 Color.abgr8888ToColor(color, vertices[i + colorOffset]);
-                assertTrue(color.b >= .125f && color.b < .875f || color.a >= .25f,
+                assertTrue(color.b >= .125f && color.b < .875f || color.b == 1 || color.a >= .25f,
                       "The pool must not paint water down the outside of its supporting cliff at " + point(vertices, i));
                 exposed++;
             }

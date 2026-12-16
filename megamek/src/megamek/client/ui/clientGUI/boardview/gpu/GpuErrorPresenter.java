@@ -50,6 +50,12 @@ public final class GpuErrorPresenter implements MMLogger.ErrorPresenter {
         return true;
     }
 
+    /** EDT. The board waits for dismissal. The lobby keeps the key until its card closes. */
+    public static boolean warning(String key, String title, String text) {
+        return GpuBoardWindow.showError(title, text, List.of(Messages.getString("Okay"))) != null
+              || GpuLobbyWindow.warning(key, title, text);
+    }
+
     /** EDT: shows the error in the scene that shows, if one can; false otherwise. */
     private static boolean showNatively(String title, String message, String dismiss,
           MMLogger.ErrorDialogButton report) {

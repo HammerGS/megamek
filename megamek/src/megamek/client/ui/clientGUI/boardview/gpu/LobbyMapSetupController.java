@@ -53,6 +53,7 @@ final class LobbyMapSetupController {
     private boolean browserPainting;
     private boolean libraryReading;
     private Board generatedBoard;
+    private @Nullable Runnable pendingPreview;
     private int generation;
     /** EDT-owned inspection: the normal map source owns its captures, preferences listener and LOS model. */
     private Game inspectionGame;
@@ -114,6 +115,20 @@ final class LobbyMapSetupController {
             return;
         }
         send();
+        if (pendingPreview != null && !form.hasPendingChanges()) {
+            Runnable open = pendingPreview;
+            pendingPreview = null;
+            open.run();
+        }
+    }
+
+    /** The full preview reads the server's map. Avoid starting on the previous selection while edits are in flight. */
+    void preview(Runnable open) {
+        if (form.hasPendingChanges()) {
+            pendingPreview = open;
+        } else {
+            open.run();
+        }
     }
 
     /** EDT: runs one of the view's actions on the form, then sends the picture. */
@@ -384,6 +399,7 @@ final class LobbyMapSetupController {
     /** As the map setup closes: stops the painter. */
     void dispose() {
         disposed = true;
+        pendingPreview = null;
         if (inspection != null) { inspection.close(); inspection = null; }
         painter.shutdownNow();
     }

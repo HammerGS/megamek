@@ -433,11 +433,9 @@ final class GpuHexText implements Disposable {
                           (argb & 255) / 255f, ((argb >>> 24) & 255) / 255f);
                     GlyphLayout layout = new GlyphLayout(font, label.text());
                     float x = centerX;
-                    float baseline = centerY + BoardGeometry.height() / 2
-                          - label.baseline() * BoardGeometry.hexScale();
+                    float baseline = baseline(label, centerY);
                     if (roof != null) {
-                        float fit = Math.min(1, Math.max(8, roof.getWidth() - 4 * BoardGeometry.hexScale())
-                              / layout.width);
+                        float fit = roofFit(roof, layout.width);
                         font.getData().setScale(font.getData().scaleX * fit);
                         layout.setText(font, label.text());
                         x = roof.getCenterX();
@@ -670,6 +668,14 @@ final class GpuHexText implements Disposable {
         int structure = tile.cover().structure();
         int cf = structure > 0 && structure != BoardScene.Cover.INDUSTRIAL ? tile.cover().cf() : 0;
         return BoardHexText.tactical(tile.text(), depth, cf, tile.cover().height(), covered);
+    }
+
+    static float roofFit(BoundingBox roof, float width) {
+        return Math.min(1, Math.max(8, roof.getWidth() - 4 * BoardGeometry.hexScale()) / width);
+    }
+
+    static float baseline(BoardHexText label, float centerY) {
+        return centerY + BoardGeometry.height() / 2 - label.baseline() * BoardGeometry.hexScale();
     }
 
     private record Glyphs(List<FloatArray> regions, BoundingBox bounds, float size, BitmapFont font, Coords cell) { }

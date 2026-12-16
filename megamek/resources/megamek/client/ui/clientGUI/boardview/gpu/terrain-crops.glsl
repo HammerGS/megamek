@@ -43,7 +43,9 @@ float cropShare(bool maize, float pixels) { return clamp(pixels / (maize ? CROP_
 
 // The terrain's detail scale (BoardSwitch.DETAIL_SCALE, at least 1): it takes each detail level at this many times the
 // hex's size. A program whose owner sets none reads 0, which counts as 1.
+#ifndef VK_BOARD
 uniform float u_detailScale;
+#endif
 
 // How many of a field's plants stand as they fade into the ground's crop colour (terrain-biome.glsl).
 float cropPlants(float pixels) {

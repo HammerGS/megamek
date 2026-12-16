@@ -86,6 +86,68 @@ final class GpuColorTexture {
         return levels(image, paint, true);
     }
 
+    /**
+     * Keep gaps between leaves open when filtering broadens the edges of low-cutoff cards. Adjust only the
+     * finished mip alpha so the next level still averages the original coverage and linear colour. The curve
+     * fixes zero and one. Ease it out before the last two levels, where a single average could erase a branch.
+     */
+    static Cutout canopyLevels(Pixmap image) {
+        var chain = allLevels(image, false);
+        int count = chain.levels().length;
+        for (int mip = 1; mip <= count - 2; mip++) {
+            float strength = Math.min(.65f, Math.min(.17f * mip, .27f * (count - 1 - mip)));
+            adjustCoverage(chain.levels()[mip - 1], -strength);
+        }
+        return chain;
+    }
+
+    /**
+     * A distant conifer loses whole sprays as the half-coverage test averages needles with air. Lift only the
+     * 4x4, 2x2 and 1x1 levels after filtering. The last sample must stay below the cutoff for an edge-on card.
+     * The atlas takes over around 24 pixels across the tree, where these levels dominate the coarsest mesh.
+     */
+    static Cutout coniferLevels(Pixmap image) {
+        var chain = allLevels(image, false);
+        var levels = chain.levels();
+        int count = levels.length;
+        if (count >= 3) { adjustCoverage(levels[count - 3], .24f); }
+        if (count >= 2) { adjustCoverage(levels[count - 2], .72f); }
+        if (count >= 1) { adjustCoverage(levels[count - 1], .42f); }
+        return chain;
+    }
+
+    /**
+     * Tiny fronds average less than a quarter leaf per texel. Lift the coarse mips after filtering, preserving
+     * the relative density of the four quadrants. Leave the final average below the half-coverage cutoff so
+     * edge-on fronds disappear instead of turning into solid rectangles.
+     */
+    static Cutout frondLevels(Pixmap image) {
+        var chain = allLevels(image, false);
+        var levels = chain.levels();
+        int count = levels.length;
+        if (count >= 4) { adjustCoverage(levels[count - 4], .1f); }
+        if (count >= 3) { adjustCoverage(levels[count - 3], .65f); }
+        if (count >= 2) {
+            int mean = levels[count - 1].get(3) & 255;
+            float gain = Math.clamp(.535f * 255 / Math.max(1, mean), 1f, 3f);
+            ByteBuffer quarters = levels[count - 2];
+            for (int at = 3; at < quarters.limit(); at += 4) {
+                int alpha = quarters.get(at) & 255;
+                quarters.put(at, (byte) Math.min(255, Math.round(alpha * gain)));
+            }
+            int limit = Math.round(.43f * 255);
+            levels[count - 1].put(3, (byte) Math.max(mean, Math.min(limit, mean * 3)));
+        }
+        return chain;
+    }
+
+    private static void adjustCoverage(ByteBuffer pixels, float strength) {
+        for (int at = 3; at < pixels.limit(); at += 4) {
+            int alpha = pixels.get(at) & 255;
+            pixels.put(at, (byte) Math.round(alpha + strength * alpha * (1 - alpha / 255f)));
+        }
+    }
+
     private static Cutout levels(Pixmap image, boolean paint, boolean always) {
         if (!always && (image.getFormat() == Pixmap.Format.RGB888 || opaque(image))) { return new Cutout(image, null); }
         if (image.getFormat() != Pixmap.Format.RGBA8888) {

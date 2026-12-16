@@ -96,8 +96,8 @@ import megamek.logging.MMLogger;
 public class WeaponFireInfo {
     private static final MMLogger logger = MMLogger.create(WeaponFireInfo.class);
 
-    private static final NumberFormat LOG_PER = NumberFormat.getPercentInstance();
-    private static final NumberFormat LOG_DEC = DecimalFormat.getInstance();
+    private static final ThreadLocal<NumberFormat> LOG_PER = ThreadLocal.withInitial(NumberFormat::getPercentInstance);
+    private static final ThreadLocal<NumberFormat> LOG_DEC = ThreadLocal.withInitial(DecimalFormat::getInstance);
     private static final double[] ZERO_DAMAGE = { 0.0, 0.0, 0.0 };
     /** The number of ways two dice can roll each total, indexed by the total. */
     private static final int[] WAYS_TO_ROLL_ON_TWO_DICE = { 0, 0, 1, 2, 3, 4, 5, 6, 5, 4, 3, 2, 1 };
@@ -592,11 +592,12 @@ public class WeaponFireInfo {
         // A bay's weapons may have different ranges, most noticeable in laser bays,
         // where the damage potential
         // varies with distance to target.
-        if (!weapon.getBayWeapons().isEmpty()) {
+        var bayWeapons = weapon.getBayWeapons();
+        if (!bayWeapons.isEmpty()) {
             int bayDamage = 0;
             int bayFriendly = 0;
             int bayBuilding = 0;
-            for (WeaponMounted bayWeapon : weapon.getBayWeapons()) {
+            for (WeaponMounted bayWeapon : bayWeapons) {
                 WeaponType weaponType = bayWeapon.getType();
                 int maxRange = game.getOptions().booleanOption(OptionsConstants.ADVANCED_COMBAT_TAC_OPS_RANGE)
                       ? weaponType.getExtremeRange()
@@ -844,9 +845,10 @@ public class WeaponFireInfo {
         // A bay's weapons may have different ranges, most noticeable in laser bays,
         // where the damage potential
         // varies with distance to target.
-        if (!weapon.getBayWeapons().isEmpty()) {
+        var bayWeapons = weapon.getBayWeapons();
+        if (!bayWeapons.isEmpty()) {
             int bayHeat = 0;
-            for (WeaponMounted bayWeapon : weapon.getBayWeapons()) {
+            for (WeaponMounted bayWeapon : bayWeapons) {
                 bayHeat += bayWeapon.getType().getHeat();
             }
 
@@ -1112,7 +1114,7 @@ public class WeaponFireInfo {
         setProbabilityToHit(Compute.oddsAbove(getToHit().getValue(), isUseNaturalAptitudeGunnery()) / 100);
 
         if (debugEnabled) {
-            msg.append("\n\tHit Chance: ").append(LOG_PER.format(getProbabilityToHit()));
+            msg.append("\n\tHit Chance: ").append(LOG_PER.get().format(getProbabilityToHit()));
         }
 
         // now that we've calculated hit odds, if we're shooting
@@ -1136,8 +1138,8 @@ public class WeaponFireInfo {
 
         if (debugEnabled) {
             msg.append("\n\tHeat: ").append(getHeat());
-            msg.append("\n\tMax Damage: ").append(LOG_DEC.format(maxDamage));
-            msg.append("\n\tExpected Damage: ").append(LOG_DEC.format(damageOnHit));
+            msg.append("\n\tMax Damage: ").append(LOG_DEC.get().format(maxDamage));
+            msg.append("\n\tExpected Damage: ").append(LOG_DEC.get().format(damageOnHit));
         }
 
         // If expected damage from Aero tagging is zero, return out - save attacks for
@@ -1276,11 +1278,11 @@ public class WeaponFireInfo {
     String getDebugDescription() {
         String ammoClause = (getAmmo() == null) ? ""
               : ", Ammo: " + getAmmo().getType().getSubMunitionName();
-        return getWeapon().getName() + " P. Hit: " + LOG_PER.format(getProbabilityToHit())
-              + ", Max Dam: " + LOG_DEC.format(getMaxDamage())
-              + ", Exp. Dam: " + LOG_DEC.format(getDamageOnHit())
-              + ", Num Crits: " + LOG_DEC.format(getExpectedCriticals())
-              + ", Kill Prob: " + LOG_PER.format(getKillProbability())
+        return getWeapon().getName() + " P. Hit: " + LOG_PER.get().format(getProbabilityToHit())
+              + ", Max Dam: " + LOG_DEC.get().format(getMaxDamage())
+              + ", Exp. Dam: " + LOG_DEC.get().format(getDamageOnHit())
+              + ", Num Crits: " + LOG_DEC.get().format(getExpectedCriticals())
+              + ", Kill Prob: " + LOG_PER.get().format(getKillProbability())
               + ammoClause;
 
     }

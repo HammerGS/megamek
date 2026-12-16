@@ -28,6 +28,7 @@ import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.ObjectMap;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.BoardFocus;
+import megamek.client.ui.util.KeyCommandBind;
 import megamek.common.board.Board;
 import megamek.common.board.BoardFile;
 import megamek.common.board.Coords;
@@ -203,9 +204,7 @@ class ZzBoardProfileSmokeTest {
                             super.render();
                             GpuBoardTestUi.<Slider>tuning(this, "Time of day").setValue(12);
                             if (frame == 1) {
-                                Method fit = GpuBattleView.class.getDeclaredMethod("fitBoard");
-                                fit.setAccessible(true);
-                                fit.invoke(this);
+                                cameraCommand(KeyCommandBind.CAMERA_FIT_BOARD);
                                 fitZoom = boardCamera.camera.zoom;
                             }
                             frame++;
@@ -217,9 +216,7 @@ class ZzBoardProfileSmokeTest {
                         Mode mode = modes.get(index);
                         if (phase == 0) {
                             boardCamera.setIsometric(mode.isometric());
-                            Method fit = GpuBattleView.class.getDeclaredMethod("fitBoard");
-                            fit.setAccessible(true);
-                            fit.invoke(this);
+                            cameraCommand(KeyCommandBind.CAMERA_FIT_BOARD);
                             if (mode.factor() != 1) {
                                 boardCamera.camera.zoom = boardCamera.camera.zoom * mode.factor();
                                 int x = board.getWidth() / 2, y = board.getHeight() / 2;

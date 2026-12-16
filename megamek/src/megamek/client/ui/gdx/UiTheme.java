@@ -53,14 +53,14 @@ import megamek.client.ui.design.DesignTokens.Mode;
  * thread and disposes it there, after its stage; the tokens are shared and read-only.
  */
 public final class UiTheme implements Disposable {
-    public static final Color TEXT = Color.valueOf("F1F4F0");
+    public static final Color TEXT = UiDefaults.TEXT;
     public static final Color ACCENT = Color.valueOf("CBD3D0");
-    public static final Color MUTED = Color.valueOf("9AA6A3");
+    public static final Color MUTED = UiDefaults.MUTED;
     public static final Color DISABLED = Color.valueOf("5F6B69");
-    public static final Color PANEL = rgba(18, 24, 26, .92f);
+    public static final Color PANEL = UiDefaults.PANEL;
     public static final Color PANEL2 = rgba(28, 36, 38, .97f);
     public static final Color POP = Color.valueOf("172022");
-    public static final Color LINE = rgba(255, 255, 255, .08f);
+    public static final Color LINE = UiDefaults.LINE;
     public static final Color RAIL = rgba(158, 170, 164, .6f);
     public static final Color CORNER = Color.valueOf("EEF5EF");
     public static final Color TICK = Color.valueOf("75817C");
@@ -79,7 +79,7 @@ public final class UiTheme implements Disposable {
     /** A bar's track. */
     public static final Color TRACK = new Color(1, 1, 1, .1f);
 
-    public static final String ROBOTO = "Roboto/Roboto-VariableFont_wdth,wght.ttf";
+    public static final String ROBOTO = UiDefaults.ROBOTO;
     /** Roboto's italics; its named instances are numbered as the upright face's. */
     public static final String ROBOTO_ITALIC = "Roboto/Roboto-Italic-VariableFont_wdth,wght.ttf";
     // FreeType's 1-based named instances of the shipped variable Roboto, in its fvar order.
@@ -249,7 +249,24 @@ public final class UiTheme implements Disposable {
           Map.entry("stand-up", 0xE92C), Map.entry("cover", 0xE32A), Map.entry("dig-in", 0xEA3C),
           Map.entry("shake-off", 0xE764), Map.entry("unload", 0xE9BA), Map.entry("drop-cargo", 0xF090),
           // The flight dock: turn_left and turn_right (a flight's turns) and flight_takeoff (leaving the map)
-          Map.entry("turn-left", 0xEBA6), Map.entry("turn-right", 0xEBAB), Map.entry("fly-off", 0xE905));
+          Map.entry("turn-left", 0xEBA6), Map.entry("turn-right", 0xEBAB), Map.entry("fly-off", 0xE905),
+          // The flight's actions row: u_turn_left (a maneuver), blur_on (evading), flight_land, vertical_align_bottom
+          // (a vertical landing), vertical_align_center (hovering) and swords (ramming)
+          Map.entry("maneuver", 0xEBA1), Map.entry("evade", 0xE3A5), Map.entry("land", 0xE904),
+          Map.entry("vertical-land", 0xE258), Map.entry("hover", 0xE259), Map.entry("ram", 0xF889),
+          // The ground actions row and its More: flashlight_on (the searchlight), destruction (a mine), vibration
+          // (a vibrabomb), bolt (an EMP mine), directions_run (fleeing), the edges' arrows (north, east, south, west),
+          // sports_kabaddi (a charge), landscape (climb mode) and eject
+          Map.entry("searchlight", 0xF00B), Map.entry("mine", 0xF585), Map.entry("vibrabomb", 0xE62D),
+          Map.entry("emp", 0xEA0B), Map.entry("flee", 0xE566), Map.entry("north", 0xF1E0),
+          Map.entry("east", 0xF1DF), Map.entry("south", 0xF1E3), Map.entry("west", 0xF1E6),
+          Map.entry("charge", 0xEA34), Map.entry("climb", 0xE564), Map.entry("eject", 0xE8FB),
+          // The maneuver picker's cards, by ManeuverType: repeat (a loop), trending_up (Immelmann), trending_down
+          // (Split-S), swap_vert (hammerhead), flip (half roll), autorenew (barrel roll), turn_slight_left and
+          // turn_slight_right (side-slips) and vertical_align_top (VIFF)
+          Map.entry("maneuver-1", 0xE040), Map.entry("maneuver-2", 0xE8E5), Map.entry("maneuver-3", 0xE8E3),
+          Map.entry("maneuver-4", 0xE0C3), Map.entry("maneuver-5", 0xE3E8), Map.entry("maneuver-6", 0xE028),
+          Map.entry("maneuver-7", 0xEBA4), Map.entry("maneuver-8", 0xEB9A), Map.entry("maneuver-9", 0xE25A));
     /**
      * Icons the prototype draws filled. The shipped font has no filled named instance, so their outlines are closed:
      * every texel that the glyph's outline encloses becomes opaque.
@@ -517,7 +534,7 @@ public final class UiTheme implements Disposable {
 
     /** Upper-cases titles, captions and buttons at display time, so source strings stay searchable. */
     public static String upper(String text) {
-        return text.toUpperCase(Locale.ROOT);
+        return UiDefaults.upper(text);
     }
 
     /**
@@ -534,12 +551,12 @@ public final class UiTheme implements Disposable {
 
     /** A CSS rgba() color: channels of 0 to 255 and an alpha of 0 to 1. */
     public static Color rgba(int red, int green, int blue, float alpha) {
-        return new Color(red / 255f, green / 255f, blue / 255f, alpha);
+        return UiDefaults.rgba(red, green, blue, alpha);
     }
 
     /** A token's hue at another alpha, so a derived surface follows its token. */
     public static Color alpha(Color token, float alpha) {
-        return new Color(token.r, token.g, token.b, alpha);
+        return UiDefaults.alpha(token, alpha);
     }
 
     /** The tint that turns a skin drawable of the {@code base} color into {@code color} at {@code alpha}. */

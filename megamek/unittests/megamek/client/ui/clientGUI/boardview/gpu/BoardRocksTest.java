@@ -2,8 +2,10 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
@@ -21,6 +23,7 @@ import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /** The rock kit: closed library solids, rim formations scaled by drop, fallen rock below, anchors kept clear. */
@@ -108,6 +111,7 @@ class BoardRocksTest {
             int count = kind == 0 ? BoardRocks.BLOCKS : kind == 1 ? BoardRocks.BOULDERS : BoardRocks.OUTCROPS;
             for (int variant = 0; variant < count; variant++) {
                 BoardShape rock = shape(kind, variant, detail);
+                checkSharedCorners(rock);
                 Map<List<Key>, Integer> edges = new HashMap<>();
                 double volume = 0;
                 int triangles = 0;
@@ -138,6 +142,107 @@ class BoardRocksTest {
                     if (detail == TerrainLod.DISTANT) { assertTrue(triangles <= 28); }
                 }
             }
+        }
+    }
+
+    private static void checkSharedCorners(BoardShape rock) {
+        var solid = rock.solid();
+        assertNotNull(solid);
+        assertEquals(solid.points().length, solid.normals().length);
+        assertEquals(solid.points().length, solid.exposure().length);
+        for (float light : solid.exposure()) { assertTrue(light > 0 && light <= 1); }
+        assertEquals(solid.points().length, new HashSet<>(List.of(solid.points())).size());
+        int corner = 0;
+        for (var triangle : rock.polygons()) {
+            for (var p : triangle.points()) {
+                int index = solid.indices()[corner++];
+                assertSame(p, solid.points()[index]);
+                assertEquals(1, solid.normals()[index].len(), 1e-5);
+            }
+        }
+        assertEquals(corner, solid.indices().length);
+    }
+
+    @Test
+    void looseRocksPreserveTheirSilhouettesAcrossLods() {
+        for (int kind = 0; kind < 2; kind++) {
+            for (int variant = 0; variant < (kind == 0 ? BoardRocks.BLOCKS : BoardRocks.BOULDERS); variant++) {
+                for (int i = 0; i < 16; i++) {
+                    double azimuth = i * Math.PI / 8;
+                    for (float tilt : new float[] { .1f, .6f, 1.1f, (float) (Math.PI * .5) }) {
+                        float horizontal = (float) Math.cos(tilt);
+                        Vector3 view = new Vector3((float) Math.cos(azimuth) * horizontal,
+                              (float) Math.sin(azimuth) * horizontal, (float) Math.sin(tilt));
+                        float previous = projectedArea(shape(kind, variant, TerrainLod.FULL), view);
+                        for (var lod : List.of(TerrainLod.MEDIUM, TerrainLod.COARSE)) {
+                            float area = projectedArea(shape(kind, variant, lod), view);
+                            assertTrue(area >= .82f * previous && area <= 1.01f * previous,
+                                  "Rock changed silhouette at " + lod + " kind=" + kind + " variant=" + variant);
+                            previous = area;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static float projectedArea(BoardShape shape, Vector3 view) {
+        // Sum front-facing area, including both halves of a split stone.
+        Vector3 edge = new Vector3(), other = new Vector3();
+        float area = 0;
+        for (var polygon : shape.polygons()) {
+            var points = polygon.points();
+            for (int i = 2; i < points.length; i++) {
+                edge.set(points[i - 1]).sub(points[0]);
+                other.set(points[i]).sub(points[0]);
+                area += Math.max(0, edge.crs(other).dot(view));
+            }
+        }
+        return area * .5f;
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TerrainLod.class, names = { "FULL", "MEDIUM", "COARSE" })
+    void looseRocksTouchTheDrawnCliff(TerrainLod detail) {
+        // Medium keeps the formations on the coarse surface while finer chunks are loading.
+        var settings = TerrainSettings.capture(BoardSwitches.of(BoardSwitches.Preset.MEDIUM));
+        settings.run(() -> checkCliffContact(detail));
+    }
+
+    private static void checkCliffContact(TerrainLod detail) {
+        var scene = BoardScenes.scene("Deserts/16x17 Mines 1.board");
+        float floor = BoardGeometry.floor(scene);
+        // A stepped slope, a stitched corner, an overhanging rim and three level verges beside graded roads.
+        for (var at : List.of(new Coords(2, 9), new Coords(6, 0), new Coords(6, 6),
+              new Coords(2, 4), new Coords(10, 2), new Coords(10, 3))) {
+            var surface = new BoardSurface(scene, scene.tile(at), detail);
+            var ground = new ArrayList<BoardSurface.Face>();
+            for (int i = 0; i <= 6; i++) {
+                var tile = scene.tile(i == 6 ? at : at.translated(i));
+                if (tile == null) { continue; }
+                var nearby = i == 6 ? surface : new BoardSurface(scene, tile, detail);
+                ground.addAll(nearby.faces);
+                ground.addAll(nearby.walls(scene, floor));
+            }
+            ground.removeIf(f -> f.finish() == BoardSurface.Finish.OUTCROP
+                  || f.finish() == BoardSurface.Finish.DRESSING);
+            var contacts = new HashMap<Float, HashSet<Vector3>>();
+            for (var face : surface.faces) {
+                if (face.finish() != BoardSurface.Finish.OUTCROP || face.landEdge() < 0) { continue; }
+                var shade = surface.relief.shade(face.a());
+                if (shade.kind() != BoardRelief.Kind.ROCK) { continue; }
+                // A flattened shard lies on the road plane but has no buried corners.
+                var buried = contacts.computeIfAbsent(shade.tint(), key -> new HashSet<>());
+                if (buried.size() >= 2) { continue; }
+                for (var p : List.of(face.a(), face.b(), face.c())) {
+                    if (BoardSurface.sampleHeight(ground, p.x, p.y, Float.NaN) > p.z + BoardRelief.metres(.005f)) {
+                        buried.add(p);
+                    }
+                }
+            }
+            assertFalse(contacts.isEmpty(), "Expected a cliff formation at " + at);
+            assertTrue(contacts.values().stream().allMatch(points -> points.size() >= 2),
+                  "Unsupported or flattened debris at " + at + " " + detail);
         }
     }
 
@@ -181,6 +286,7 @@ class BoardRocksTest {
             for (int variant = 0; variant < Math.max(BoardRocks.BLOCKS, BoardRocks.BOULDERS); variant++) {
                 for (boolean slab : new boolean[] { false, true }) {
                     BoardShape rock = BoardScatter.rock(family, variant, slab);
+                    checkSharedCorners(rock);
                     Map<List<Key>, Integer> edges = new HashMap<>();
                     var crown = new HashSet<Key>();
                     int triangles = 0;
@@ -315,8 +421,38 @@ class BoardRocksTest {
     }
 
     @Test
-    void groupedRocksKeepTheirWholeFootprintsInsideTheHexAndClearOfRoutes() {
-        Coords coords = new Coords(2, 2);
+    void oversizedBouldersAreOccasionalAndLeaveTheHexCentreClear() {
+        float reach = 0;
+        for (int kind = 0; kind < 2; kind++) {
+            for (int i = 0; i < (kind == 0 ? BoardRocks.BLOCKS : BoardRocks.BOULDERS); i++) {
+                reach = Math.max(reach, shape(kind, i, TerrainLod.FULL).solid().radius(1, .8f));
+            }
+        }
+        for (int level : new int[] { 1, 2 }) {
+            Hex hex = BoardScenes.roughHex(BoardScene.Surface.GRASS, level);
+            int large = 0;
+            for (int x = 0; x < 16; x++) {
+                for (int y = 0; y < 17; y++) {
+                    var rocks = BoardFeatures.capture(hex, new Coords(x, y), Map.of()).stream()
+                          .filter(f -> f.kind() == BoardScene.FeatureKind.BOULDER && f.scale() > 1.5f).toList();
+                    assertTrue(rocks.size() <= 1, "A single large rock should dominate its group");
+                    for (var rock : rocks) {
+                        double offset = Math.hypot(rock.x(), rock.y());
+                        float radius = BoardFeatures.ROUGH_BOULDER_WIDTH * rock.scale() * reach;
+                        assertTrue(offset > radius && offset + radius < BoardGeometry.TILE_HEIGHT / 2);
+                        assertTrue(rock.height() <= 1, "The tallest boulder stays within one level");
+                        large++;
+                    }
+                }
+            }
+            assertTrue(large > 0 && large < 16 * 17 / 2, "Most rough hexes should retain ordinary boulders");
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "2,2", "4,6" }) // Ordinary group and a group with an oversized parent.
+    void groupedRocksKeepTheirWholeFootprintsInsideTheHexAndClearOfRoutes(int column, int row) {
+        Coords coords = new Coords(column, row);
         for (var family : List.of(BoardScene.Surface.GRASS, BoardScene.Surface.DESERT, BoardScene.Surface.VOLCANO)) {
             for (int type : new int[] { Terrains.ROAD, Terrains.BRIDGE }) {
                 for (int exits = 0; exits < 64; exits++) {

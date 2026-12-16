@@ -157,6 +157,7 @@ final class GpuFamilyPrograms {
 
     private final boolean enabled;
     private final boolean singleFamily;
+    private final boolean splitTops;
     private final boolean cacheOnly;
     private final long sculptType;
     private final Function<Material, Object> variantOf;
@@ -183,6 +184,8 @@ final class GpuFamilyPrograms {
     GpuFamilyPrograms(boolean wanted, long sculptType, Function<Material, Object> variantOf) {
         String override = System.getProperty(PROPERTY);
         singleFamily = override == null && !GpuGlsl.integrated();
+        // Switching shader specialization must preserve triangle order at equal-depth top and wall edges.
+        splitTops = wanted && !singleFamily;
         enabled = wanted && (singleFamily ? GpuGlsl.programCache != null && !GpuGlsl.steamDeck(GpuGlsl.renderer())
               : override == null || Boolean.parseBoolean(override));
         cacheOnly = singleFamily && !GpuGlsl.warmingUp();
@@ -310,6 +313,9 @@ final class GpuFamilyPrograms {
             built.remove(program);
             variant.release();
         }
+        // The last scan can have found only in-flight variants. Losing their helper makes them
+        // eligible again even if no further material is requested (for example in tactical view).
+        waiting |= !compiling.isEmpty();
         compiling.clear();
     }
 
@@ -336,7 +342,7 @@ final class GpuFamilyPrograms {
             variant.deferred = current;
             List<Object> program = new ArrayList<>(List.of(variant.key));
             program.addAll(variant.sampleConfiguration);
-            built.remove(program);
+            waiting |= built.remove(program);
         } catch (RuntimeException failure) {
             // Its draws keep the generic program, and a broken variant is not tried again in this configuration.
             variant.failed = current;
@@ -346,6 +352,8 @@ final class GpuFamilyPrograms {
         } finally {
             freshLinks += preparation.freshLinks() - started;
         }
+        // An older lighting configuration occupied this variant while the new queue was scanned.
+        waiting |= !current;
         variant.release();
         return changed;
     }
@@ -485,7 +493,7 @@ final class GpuFamilyPrograms {
     }
 
     /** Keep the generic mesh batches intact for cache-only draws, including boards with no cached variants. */
-    boolean splitTops() { return enabled && !singleFamily; }
+    boolean splitTops() { return splitTops; }
 
     /** Reuse proven from this material's owned uniform values, never family identity alone. */
     static int baseAliases(Material material) {

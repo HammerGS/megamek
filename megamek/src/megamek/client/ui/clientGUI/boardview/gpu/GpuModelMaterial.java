@@ -2,6 +2,8 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.Objects;
 
 import com.badlogic.gdx.graphics.GLTexture;
 import com.badlogic.gdx.graphics.Texture;
@@ -21,6 +23,7 @@ import com.badlogic.gdx.math.Matrix4;
  */
 final class GpuModelMaterial extends Attribute {
     static final long TYPE = GpuAttributeTypes.BOARD_MODEL_SURFACE;
+    private static final Comparator<String> BOARD_ORDER = Comparator.nullsFirst(String::compareTo);
     private static final float[] WHITE = { 1, 1, 1 }, BLACK = new float[3];
     final float roughness;
     final float metallic;
@@ -29,8 +32,8 @@ final class GpuModelMaterial extends Attribute {
     /** The emission map's linear tint (RGB), then, where its board material has one, its fall with the view (scale, offset). */
     final float[] tint;
     final float[] glow;
-    /** A board material's .tres gave it; otherwise the GLB's own glTF material did. */
-    final boolean board;
+    /** The board material name for resolving the same maps on both backends, or null for glTF-only materials. */
+    final String board;
     /** Depth along U and V in UV units; the deep parallax's minimum and maximum layers, 0 for one step. */
     final float[] relief;
     /** The albedo's alpha is a paint mask (RigidGlb.Data#paintMasks): the vertex colour, a colour slot's, tints the paint alone. */
@@ -57,26 +60,27 @@ final class GpuModelMaterial extends Attribute {
     final float boardUV;
 
     GpuModelMaterial(float roughness, float metallic, Texture map) {
-        this(roughness, metallic, 0, map, WHITE, BLACK, false, new float[4]);
+        this(roughness, metallic, 0, map, WHITE, BLACK, null, new float[4]);
     }
 
     GpuModelMaterial(float roughness, float metallic, float scatter, Texture map, float[] tint, float[] glow,
-          boolean board, float[] relief) {
+          String board, float[] relief) {
         this(roughness, metallic, scatter, map, tint, glow, board, relief, false);
     }
 
     GpuModelMaterial(float roughness, float metallic, float scatter, Texture map, float[] tint, float[] glow,
-          boolean board, float[] relief, boolean paintMask) {
+          String board, float[] relief, boolean paintMask) {
         this(roughness, metallic, scatter, map, tint, glow, board, relief, paintMask, false, false, 0, 0);
     }
 
     GpuModelMaterial(float roughness, float metallic, float scatter, Texture map, float[] tint, float[] glow,
-          boolean board, float[] relief, boolean paintMask, float boardUV) {
+          String board, float[] relief, boolean paintMask, float boardUV) {
         this(roughness, metallic, scatter, map, tint, glow, board, relief, paintMask, false, false, boardUV, 0);
     }
 
     private GpuModelMaterial(float roughness, float metallic, float scatter, Texture map, float[] tint, float[] glow,
-          boolean board, float[] relief, boolean paintMask, boolean occluder, boolean premultiplied, float boardUV, float fade) {
+          String board, float[] relief, boolean paintMask, boolean occluder, boolean premultiplied, float boardUV,
+          float fade) {
         super(TYPE);
         this.roughness = roughness;
         this.metallic = metallic;
@@ -217,7 +221,7 @@ final class GpuModelMaterial extends Attribute {
         shader.register("u_modelBoard", new BaseShader.LocalSetter() {
             @Override
             public void set(BaseShader target, int id, Renderable renderable, Attributes attributes) {
-                target.set(id, attributes.get(GpuModelMaterial.class, TYPE).board ? 1f : 0f);
+                target.set(id, attributes.get(GpuModelMaterial.class, TYPE).board != null ? 1f : 0f);
             }
         });
         shader.register("u_modelPremultiplied", new BaseShader.LocalSetter() {
@@ -313,7 +317,7 @@ final class GpuModelMaterial extends Attribute {
         result = 31 * result + Float.floatToIntBits(scatter);
         result = 31 * result + Arrays.hashCode(tint);
         result = 31 * result + Arrays.hashCode(glow);
-        result = 31 * result + Boolean.hashCode(board);
+        result = 31 * result + Objects.hashCode(board);
         result = 31 * result + Arrays.hashCode(relief);
         result = 31 * result + Boolean.hashCode(paintMask);
         result = 31 * result + Boolean.hashCode(occluder);
@@ -333,7 +337,7 @@ final class GpuModelMaterial extends Attribute {
         if (order == 0) { order = Float.compare(fade, surface.fade); }
         if (order == 0) { order = Arrays.compare(tint, surface.tint); }
         if (order == 0) { order = Arrays.compare(glow, surface.glow); }
-        if (order == 0) { order = Boolean.compare(board, surface.board); }
+        if (order == 0) { order = Objects.compare(board, surface.board, BOARD_ORDER); }
         if (order == 0) { order = Arrays.compare(relief, surface.relief); }
         if (order == 0) { order = Boolean.compare(paintMask, surface.paintMask); }
         if (order == 0) { order = Boolean.compare(occluder, surface.occluder); }

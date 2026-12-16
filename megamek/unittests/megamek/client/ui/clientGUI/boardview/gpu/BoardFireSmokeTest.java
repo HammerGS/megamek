@@ -1,14 +1,18 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Rectangle;
+import java.util.List;
 import javax.swing.SwingUtilities;
 
+import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
 import megamek.common.units.Terrain;
@@ -84,6 +88,7 @@ class BoardFireSmokeTest {
                     var burning = fixture.source.takeFrame().scene().tile(coords);
                     assertEquals(plain.surface(), burning.surface());
                     assertEquals(new BoardFireSmoke(2, 2), burning.fireSmoke());
+                    assertFalse(BoardPlumes.sameSources(List.of(plain), List.of(burning)));
                     fixture.source.setVisibleArea(new Rectangle(0, 15, 2, 2));
                     fixture.source.refresh();
                     assertEquals(burning.fireSmoke(), fixture.source.takeFrame().scene().tile(coords).fireSmoke());
@@ -125,8 +130,8 @@ class BoardFireSmokeTest {
 
     @Test
     void windUsesBoardTravelBearingIntegratesChangesAndStopsWhenPaused() {
-        var east = new GpuTerrainEffects.Motion();
-        var west = new GpuTerrainEffects.Motion();
+        var east = new BoardPlumes.Motion();
+        var west = new BoardPlumes.Motion();
         for (int i = 0; i < 30; i++) {
             east.advance(wind(1, 90), .1f);
             west.advance(wind(1, 270), .1f);
@@ -140,7 +145,7 @@ class BoardFireSmokeTest {
         assertTrue(east.wind.x > .99);
         east.advance(wind(1, 270), .01f);
         assertTrue(east.wind.x > 0 && east.wind.x < 1, "Bending turns smoothly, without teleporting the plume");
-        var calm = new GpuTerrainEffects.Motion();
+        var calm = new BoardPlumes.Motion();
         calm.advance(BoardAtmosphere.Effects.NONE, .1f);
         assertEquals(0, calm.offset.x);
         assertEquals(0, calm.offset.y);
@@ -148,14 +153,118 @@ class BoardFireSmokeTest {
     }
 
     @Test
+    void flamesTurnBeforeTheUpperSmokeAndBothSettleWhenTheWindDrops() {
+        var motion = new BoardPlumes.Motion();
+        motion.advance(wind(1, 90), 0);
+        assertTrue(motion.drift.x > motion.wind.x, "Cooler smoke travels farther downwind");
+        var aloft = motion.drift.cpy();
+        motion.advance(wind(1, 270), 0);
+        assertEquals(aloft, motion.drift, "Pausing holds the old column through a wind change");
+        motion.advance(wind(1, 270), .1f);
+        motion.advance(wind(1, 270), .1f);
+        assertTrue(motion.wind.x < 0 && motion.drift.x > 0, "The change reaches the flames first");
+        for (int i = 0; i < 30; i++) { motion.advance(wind(1, 270), .1f); }
+        assertTrue(motion.drift.x < motion.wind.x && motion.wind.x < 0);
+        for (int i = 0; i < 40; i++) { motion.advance(BoardAtmosphere.Effects.NONE, .1f); }
+        assertTrue(motion.wind.isZero(.01f) && motion.drift.isZero(.01f));
+    }
+
+    @Test
+    void persistentSmokeFollowsTheBoardGustButFreezesWithPlayback() {
+        var smoke = new BoardPlumes.Motion();
+        var weather = wind(.6f, 90);
+        var gust = BoardWind.sample(weather, 2, new Vector3());
+        smoke.advance(weather, .1f, 2);
+        assertEquals(gust.x * gust.z, smoke.wind.x, .00001f);
+        assertEquals(gust.y * gust.z, smoke.wind.y, .00001f);
+        var velocity = smoke.wind.cpy();
+        var offset = smoke.offset.cpy();
+        smoke.advance(weather, 0, 7);
+        assertEquals(velocity, smoke.wind);
+        assertEquals(offset, smoke.offset);
+        smoke.advance(weather, .1f, 7);
+        assertFalse(velocity.epsilonEquals(smoke.wind, .00001f));
+    }
+
+    @Test
+    void overlappingPlumesKeepTheirPausedWindThroughDepthSorting() {
+        GdxNativesLoader.load();
+        var effects = new GpuExplosionEffects();
+        var first = new Object();
+        effects.begin();
+        effects.setWind(wind(.6f, 90), 2);
+        effects.source(first, 1);
+        var east = effects.downwind(new Vector3(), 1);
+        assertTrue(east.x > 0);
+
+        effects.begin();
+        effects.setWind(wind(.6f, 270), 7);
+        effects.source(new Object(), 1);
+        assertTrue(effects.downwind(new Vector3(), 1).x < 0);
+        effects.add(new Vector3(0, 0, -2), 1, .5f, 0, 1, 1);
+        effects.source(first, 1);
+        assertEquals(east, effects.downwind(new Vector3(), 1));
+        effects.add(new Vector3(0, 0, -5), 1, .5f, 0, 1, 2);
+
+        // Vulkan packs each volume's wind in the sixth vec4, farthest volume first.
+        float[] packed = new float[2 * GpuExplosionEffects.STRIDE];
+        assertEquals(2, effects.pack(new OrthographicCamera(64, 64), packed));
+        assertTrue(packed[20] > 0);
+        assertTrue(packed[GpuExplosionEffects.STRIDE + 20] < 0);
+    }
+
+    @Test
+    void smokeDriftsOverItsOwnLifetimeAndReplaysAcrossPausesAndFrameRates() {
+        GdxNativesLoader.load();
+        var effects = new GpuExplosionEffects();
+        var event = new Object();
+        var first = plume(effects, event, 2, 1);
+        var shortPuff = effects.downwind(new Vector3(), 1);
+        for (int i = 1; i <= 120; i++) { plume(effects, event, 2 + i / 60f, 1 + i / 60f); }
+        var later = plume(effects, event, 4, 3);
+        var laterPuff = effects.downwind(new Vector3(), 1);
+        assertFalse(shortPuff.epsilonEquals(laterPuff, .001f), "Later puffs should encounter different gusts");
+        assertFalse(first[21] == later[21] || first[22] == later[22], "Both bearing and strength should vary");
+
+        var path = new BoardWind.Motion();
+        var gust = new Vector3();
+        var prevailing = wind(.6f, 90).windVector(new Vector3());
+        path.update(prevailing, 1, gust);
+        var birth = path.travel.cpy();
+        path.update(prevailing, 3, gust);
+        var puffBirth = path.travel.cpy();
+        path.update(prevailing, 4, gust);
+        assertEquals(gust.y, later[21]);
+        assertEquals(gust.z, later[22]);
+        assertEquals((path.travel.x - birth.x) / 3 * .35f, later[0], .00001f);
+        assertEquals((path.travel.y - puffBirth.y) * BoardGeometry.height() * .8f, laterPuff.y, .00001f);
+
+        assertArrayEquals(later, plume(effects, event, 21, 3));
+        assertEquals(laterPuff, effects.downwind(new Vector3(), 1));
+        var resumed = plume(effects, event, 22, 4);
+        effects.clear();
+        assertArrayEquals(resumed, plume(effects, event, 5, 4), "A direct replay skips the same pause");
+    }
+
+    private static float[] plume(GpuExplosionEffects effects, Object event, float boardSeconds, float seconds) {
+        effects.begin();
+        effects.setWind(wind(.6f, 90), boardSeconds);
+        effects.playbackSource(event, seconds / GpuArtilleryBlast.SECONDS_PER_PLAYBACK);
+        effects.add(new Vector3(0, 0, -5), 1, .5f, 0, 1, 1);
+        float[] packed = new float[GpuExplosionEffects.STRIDE];
+        assertEquals(1, effects.pack(new OrthographicCamera(64, 64), packed));
+        return packed;
+    }
+
+    @Test
     void allThreeLodsUseHysteresis() {
-        assertEquals(0, GpuTerrainEffects.lod(160, 2));
-        assertEquals(0, GpuTerrainEffects.lod(76, 0));
-        assertEquals(1, GpuTerrainEffects.lod(70, 0));
-        assertEquals(1, GpuTerrainEffects.lod(85, 1));
-        assertEquals(2, GpuTerrainEffects.lod(15, 1));
-        assertEquals(2, GpuTerrainEffects.lod(25, 2));
-        assertEquals(1, GpuTerrainEffects.lod(30, 2));
+        assertEquals(0, BoardPlumes.lod(160, 2));
+        assertEquals(0, BoardPlumes.lod(76, 0));
+        assertEquals(1, BoardPlumes.lod(70, 0));
+        assertEquals(1, BoardPlumes.lod(85, 1));
+        assertEquals(2, BoardPlumes.lod(15, 1));
+        assertEquals(2, BoardPlumes.lod(25, 2));
+        assertEquals(1, BoardPlumes.lod(30, 2));
     }
 
     static BoardAtmosphere.Effects wind(float strength, float direction) {

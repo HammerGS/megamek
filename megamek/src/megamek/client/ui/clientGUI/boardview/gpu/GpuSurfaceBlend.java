@@ -152,7 +152,7 @@ final class GpuSurfaceBlend extends Attribute {
         }
 
         /** Unused slots repeat the base family and carry nothing. */
-        private static float slot(BoardSurfaceBlend.Cover cover, int family, Palette palette) {
+        static float slot(BoardSurfaceBlend.Cover cover, int family, Palette palette) {
             return family == palette.base() ? 0 : cover.weight(family);
         }
     }
@@ -288,6 +288,11 @@ final class GpuSurfaceBlend extends Attribute {
     private static Point between(Function<MeshPartBuilder.VertexInfo, BoardSurfaceBlend.Footing> cover,
           Point a, Point b, float amount) {
         var v = new MeshPartBuilder.VertexInfo().set(a.vertex()).lerp(b.vertex(), amount);
+        // Subdivision across a whole water level puts part of the fraction in green. Move it back to
+        // blue before packing the channels to bytes, or the riverbed shows a dry wedge under water.
+        if (v.color.a < .25f && v.color.b <= .125f && a.vertex().color.g != b.vertex().color.g) {
+            GpuTerrain.setWaterLevel(v.color, v.color.g * 255 - 64 + v.color.b * 8);
+        }
         v.normal.nor();
         return new Point(v, cover.apply(v));
     }

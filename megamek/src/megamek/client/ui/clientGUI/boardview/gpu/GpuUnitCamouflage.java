@@ -58,20 +58,25 @@ final class GpuUnitCamouflage implements Disposable {
             if (!"paint".equals(part.material.id)) {
                 continue;
             }
+            // A textured body without a livery keeps its own UVs. A Paint attribute would project its
+            // primer like a camouflage image across the whole unit.
+            if (camo == null && part.material.has(TextureAttribute.Diffuse)) {
+                continue;
+            }
             var material = part.material.copy();
             material.set(ColorAttribute.createDiffuse(GpuLinearColors.authored(material, color)));
             // A paint role on a board material is a painted plate: under camouflage its albedo is only the light and
             // dark the paint takes (GpuUnitShader); its finish and normal map stay.
             var surface = material.get(GpuModelMaterial.class, GpuModelMaterial.TYPE);
             var own = material.get(TextureAttribute.class, TextureAttribute.Diffuse);
-            Texture plate = camo != null && surface != null && surface.board && own != null
+            Texture plate = camo != null && surface != null && surface.board != null && own != null
                   ? own.textureDescription.texture : null;
             if (plate != null) {
                 material.remove(TextureAttribute.Diffuse);
             }
             if (camo != null && camo.image() != null) {
                 var diffuse = TextureAttribute.createDiffuse(texture(camo.image(), true));
-                float density = 10f / Math.max(1, camo.scale());
+                float density = camo.density();
                 diffuse.scaleU = density;
                 diffuse.scaleV = density;
                 diffuse.offsetU = diffuse.offsetV = (1 - density) * .5f;

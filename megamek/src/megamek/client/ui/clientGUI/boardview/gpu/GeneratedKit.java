@@ -42,7 +42,7 @@ final class GeneratedKit {
 
     /** A role's module for one footprint piece at a level of detail, cut to its corner: by twin ("", "-bend", "-closed-N"). */
     interface Module {
-        Map<String, GeneratedMesh> build(String role, KitOutline.Piece piece, int lod);
+        Map<String, GeneratedMesh> build(String role, KitOutline.Piece piece, int lod, String node);
     }
 
     /**
@@ -69,13 +69,15 @@ final class GeneratedKit {
                     case "habitat" -> {
                         var habitat = JSON.treeToValue(chosen, HabitatKit.Spec.class);
                         lods = HabitatKit.lods(habitat, modelled, square, name, footprintScale);
-                        doors = doors(habitat.largeDoor(), square, habitat.lone().bandEnd(), footprintScale, habitat.cornerRadius(),
-                              habitat.cornerSegments(), modelled);
+                        doors = new KitDoors.Frame(square, habitat.lone().bandEnd(), footprintScale, habitat.cornerRadius(),
+                              habitat.cornerSegments(), habitat.largeDoor(), modelled, Map.of());
                     }
                     case "bays" -> {
                         var bays = JSON.treeToValue(chosen, BayKit.Spec.class);
-                        lods = BayKit.lods(bays, modelled, square, name, footprintScale);
-                        doors = doors(bays.largeDoor(), square, bays.bandEnd(), footprintScale, bays.cornerRadius(), bays.cornerSegments(), modelled);
+                        var storeys = new ConcurrentHashMap<String, BayKit.Storey>();
+                        lods = BayKit.lods(bays, modelled, square, name, footprintScale, storeys);
+                        doors = new KitDoors.Frame(square, bays.bandEnd(), footprintScale, bays.cornerRadius(),
+                              bays.cornerSegments(), bays.largeDoor(), modelled, Map.copyOf(storeys));
                     }
                     default -> throw new IllegalArgumentException("a kit's style is habitat or bays, not " + style);
                 }
@@ -179,13 +181,6 @@ final class GeneratedKit {
         return new ConnectedKit.Kit(kit.lods(), kit.pieces(), kit.parts(), kit.roles(), kit.symmetric(), grounds, kit.doors());
     }
 
-    /** What the kit's doors need of it ({@link KitDoors.Frame}): its footprint and its variant's door, or the plain one. */
-    private static KitDoors.Frame doors(KitDoors.Style door, boolean square, double bandEnd, float footprintScale, double cornerRadius,
-          int cornerSegments, List<ModelData> modelled) {
-        return new KitDoors.Frame(square, bandEnd, footprintScale, cornerRadius, cornerSegments,
-              door == null ? KitDoors.Style.DEFAULT : door.resolved(), modelled);
-    }
-
     /**
      * The storeys a variant lays: each a list of the runs the game picks among ({@code base0}, {@code base1}, ...); a
      * one-storey hex's {@code single} where the variant has one (BuildingVolumes#select).
@@ -193,7 +188,7 @@ final class GeneratedKit {
     private static final List<String> ROLES = List.of("base", "floor", "top", "single");
 
     /** A run's fields a kit may state once, in {@code shared}, for all its runs. */
-    private static final List<String> RUN_DEFAULTS = List.of("planar", "bay");
+    private static final List<String> RUN_DEFAULTS = List.of("planar", "bay", "solid");
 
     /**
      * The spec {@code file}'s variant named {@code name} (else its first) as its style's spec record reads it: the
@@ -383,13 +378,14 @@ final class GeneratedKit {
               .filter(piece -> !ConnectedKit.ground(role) || !piece.tags().endsWith("-cap")).map(piece -> Map.entry(role, piece))).toList();
         // Every module of every level is independent: they build side by side, the nodes then laid in the kit's order.
         return IntStream.range(0, GpuBuilding.lods(modelled).size()).parallel().mapToObj(lod -> {
-            List<Map<String, GeneratedMesh>> built = placed.parallelStream()
-                  .map(job -> module.build(job.getKey(), job.getValue(), lod)).toList();
+            List<String> names = placed.stream().map(job -> kit + "-lod" + lod + "-" + job.getKey() + job.getValue().tags()).toList();
+            List<Map<String, GeneratedMesh>> built = IntStream.range(0, placed.size()).parallel()
+                  .mapToObj(i -> module.build(placed.get(i).getKey(), placed.get(i).getValue(), lod, names.get(i))).toList();
             Map<String, GeneratedMesh> nodes = new LinkedHashMap<>();
             for (int index = 0; index < placed.size(); index++) {
                 var piece = placed.get(index).getValue();
                 for (var twin : built.get(index).entrySet()) {
-                    String node = kit + "-lod" + lod + "-" + placed.get(index).getKey() + piece.tags() + twin.getKey();
+                    String node = names.get(index) + twin.getKey();
                     // A cap whose closed twins carry its edge, or a distant roof's without a parapet, needs no
                     // geometry, but keeps the same node contract.
                     if (twin.getValue().parts.isEmpty() && !piece.tags().endsWith("-cap")) {
@@ -436,6 +432,10 @@ final class GeneratedKit {
     static void piece(GeneratedMesh geometry, List<ModelData> modelled, int lod, String name, Matrix4 frame, double height) {
         // A level the GLB lacks repeats the one before it, under that level's names (MeshLod#load).
         var level = modelled.get(Math.min(lod, modelled.size() - 1));
-        geometry.piece(level, name + "-lod" + MeshLod.level(level.id), frame, (float) height);
+        geometry.piece(level, pieceId(level, name), frame, (float) height);
+    }
+
+    static String pieceId(ModelData level, String name) {
+        return name + "-lod" + MeshLod.level(level.id);
     }
 }

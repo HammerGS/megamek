@@ -207,6 +207,20 @@ class BoardScatterTest {
     }
 
     @Test
+    void dryGrassAndLooseStoneUseTheirOwnMaterialsOnDirt() {
+        var scene = BoardScenes.scene(c -> BoardScenes.tile(c, BoardRoad.Kind.NONE, 0, 0, BoardScene.Surface.DIRT));
+        var tile = scene.tile(new Coords(4, 2));
+        var surface = new BoardSurface(scene, tile);
+        for (String asset : List.of("scatter-dry-grass", "scatter-rock", "scatter-slab")) {
+            var materials = new HashSet<String>();
+            var feature = new BoardScene.Feature(asset, 17, 0, 40, 1, .19f, 0, BoardScene.FeatureKind.SCATTER);
+            GpuScatter.emit((index, a, b, c) -> materials.add(GpuScatter.material(index)), tile, surface, feature);
+            assertEquals(Set.of(asset.equals("scatter-dry-grass") ? "vegetation/dry-grass" : "terrain/surfaces/scatter-stone"),
+                  materials, asset);
+        }
+    }
+
+    @Test
     void stoneAtlasPigmentSurvivesEveryThemeAndRotation() {
         for (var family : List.of(BoardScene.Surface.GRASS, BoardScene.Surface.DIRT, BoardScene.Surface.SAND,
               BoardScene.Surface.DESERT, BoardScene.Surface.ROCK, BoardScene.Surface.LUNAR,
@@ -251,7 +265,7 @@ class BoardScatterTest {
     @Test
     void bushTissueAndPigmentSurvivePlacementAndPackedVertices() throws Exception {
         var place = BoardRelief.class.getDeclaredMethod("place", List.class, BoardShape.class, Vector3.class,
-              float.class, float.class, float.class, float.class, BoardRelief.Kind.class, int.class, boolean.class);
+              float.class, float.class, float.class, float.class, BoardRelief.Kind.class, int.class);
         place.setAccessible(true);
         var encode = GpuTerrain.class.getDeclaredMethod("sculptVertex", Vector3.class, BoardRelief.Shade.class,
               float.class, BoardSurface.class);
@@ -269,7 +283,7 @@ class BoardScatterTest {
                 var faces = new ArrayList<BoardSurface.Face>();
                 // Exercise the real placement/packing path with an unobstructed known transform.
                 place.invoke(surface.relief, faces, bush, BoardGeometry.center(tile.coords(), 0), 0f,
-                      1f, 1f, 1f, BoardRelief.Kind.PLANT, -1, false);
+                      1f, 1f, 1f, BoardRelief.Kind.PLANT, -1);
                 assertEquals(polygons.size(), faces.size(), "Tissue tagging must not change the authored triangles");
                 Map<Set<Vector3>, Vector3> leafSides = new HashMap<>();
                 int leafFaces = 0, woodFaces = 0, reversePairs = 0;

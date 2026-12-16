@@ -1,0 +1,779 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
+import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.VertexAttributes;
+import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
+import com.badlogic.gdx.graphics.g3d.model.data.ModelMaterial;
+import com.badlogic.gdx.graphics.g3d.utils.MeshBuilder;
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.BoundingBox;
+import com.badlogic.gdx.utils.FloatArray;
+import megamek.common.Configuration;
+import megamek.common.board.BoardBillboard;
+import megamek.common.board.BoardDecoration;
+import megamek.common.board.BoardFlag;
+import megamek.common.board.BoardModelBounds;
+import megamek.common.board.Coords;
+import megamek.common.board.HexAppearance;
+import megamek.common.board.TilesetScenery;
+
+/** CPU placements on the same prepared terrain as the board. The owner can reuse one collector across its chunks. */
+final class VulkanProps {
+    interface Sink {
+        /** Models are shared and read-only. Consume the transform before returning. */
+        void add(Coords owner, RigidGlb.Data model, Matrix4 transform, boolean baked, int mask);
+        BoundingBox localBounds(RigidGlb.Data model);
+        VulkanModel unique(Coords owner, RigidGlb.Data model, Matrix4 transform, int mask);
+        void glass(Coords owner, RigidGlb.Data model, Matrix4 transform);
+        /** Borrow the exact near models for picking. Props have no roof, closed buildings have no floors. */
+        void authored(GpuAuthoredBuilding.Layout layout, Matrix4 transform, VulkanModel shell, List<Vector3> roof,
+              VulkanModel floors);
+        void beginObjects();
+        void object(Coords at, BoardDecoration object, Matrix4 transform);
+        void endObjects();
+        void flag(Coords at, BoardDecoration object, Matrix4 pose, Map<Coords, BoardTacticalGeometry.Surface> terrain);
+        void beginStructure(BoardScene.Feature feature);
+        void endStructure(Coords owner);
+        default void light(Coords at, String asset, BoundingBox placed) { }
+        void tree(Coords owner, String species, VulkanModel[] levels, Matrix4 transform, BoundingBox bounds);
+    }
+
+    /** Window-thread snapshot. Terrain workers never query the mutable planting or its placement cache. */
+    static final class Planting {
+        private final Map<Coords, List<BoardScene.Feature>> retained;
+        private final BitSet fields;
+        private final int height;
+
+        Planting(BoardScene scene, BoardPlanting planting) {
+            height = scene.height();
+            if (planting == null) {
+                retained = Map.of();
+                fields = null;
+                return;
+            }
+            fields = new BitSet(scene.tiles().size());
+            var changed = new HashMap<Coords, List<BoardScene.Feature>>();
+            for (var tile : scene.tiles()) {
+                if (planting.retainsField(tile.coords())) { fields.set(index(tile.coords())); }
+                var features = planting.retainedFeatures(tile);
+                if (features != tile.features()) { changed.put(tile.coords(), features); }
+            }
+            retained = Collections.unmodifiableMap(changed);
+        }
+
+        private int index(Coords at) { return at.getX() * height + at.getY(); }
+
+        boolean field(BoardScene.Tile tile) {
+            return fields == null ? BoardRelief.fieldAllowed(tile) : fields.get(index(tile.coords()));
+        }
+
+        List<BoardScene.Feature> features(BoardScene.Tile tile) {
+            return retained.getOrDefault(tile.coords(), tile.features());
+        }
+    }
+
+    private record Pending(Coords at, BoardScene.Feature feature) { }
+    private record Portal(String asset, String road, BoardTunnel.Bore bore) { }
+    private final Map<Portal, RigidGlb.Data> portals = new HashMap<>();
+    private final Map<Coords, List<BoardTunnel>> entrances = new HashMap<>();
+    private record Asset(String path, BoardDecoration.Colours colours, String label, int parts) { }
+    private final Map<Asset, List<ModelData>> objects = new HashMap<>();
+    private final Map<BoardWall.Layout, List<ModelData>> walls = new HashMap<>();
+    private final List<List<Pending>> deferred = new ArrayList<>();
+    private Map<String, Float> vents;
+    private final List<GpuGeysers.Emitter> geysers = new ArrayList<>();
+    private Map<Coords, BoundingBox> colonies;
+    private List<GpuFungus.Emitter> spores;
+
+    Map<Coords, List<BoardTunnel>> entrances() { return entrances; }
+    List<GpuGeysers.Emitter> geysers() { return List.copyOf(geysers); }
+
+    List<GpuFungus.Emitter> spores() {
+        if (colonies == null) { return List.of(); }
+        var sources = new ArrayList<GpuFungus.Emitter>(spores.size() + colonies.size());
+        sources.addAll(spores);
+        colonies.forEach((at, bounds) -> sources.add(GpuFungus.cloud(at, bounds)));
+        return List.copyOf(sources);
+    }
+
+    private void fungus(Coords at, String asset, Matrix4 pose, BoundingBox bounds) {
+        if (colonies == null) {
+            colonies = new LinkedHashMap<>();
+            spores = new ArrayList<>();
+        }
+        spores.addAll(GpuFungus.emitters(asset, pose));
+        colonies.computeIfAbsent(at, ignored -> new BoundingBox().inf()).ext(bounds);
+    }
+
+    /** Match GpuGeysers.vent on the indexed CPU mesh. The mineral rim is higher than the liquid. */
+    private static float vent(RigidGlb.Data source) {
+        for (var mesh : source.meshes) {
+            for (var part : mesh.parts) {
+                if (!part.id.equals("geyser-water") && !part.id.equals("geyser-lava")) { continue; }
+                float top = Float.NEGATIVE_INFINITY;
+                for (short index : part.indices) {
+                    top = Math.max(top, mesh.vertices[Short.toUnsignedInt(index) * RigidGlb.STRIDE + 2]);
+                }
+                if (Float.isFinite(top)) { return top; }
+            }
+        }
+        return 0;
+    }
+
+    /** Bind a source once, at the near mesh's installed pose, independent of camera and LOD. */
+    private void source(Coords at, String asset, RigidGlb.Data model, Matrix4 pose) {
+        if (asset.startsWith(GpuGeysers.GEYSERS)) {
+            if (vents == null) {
+                vents = new HashMap<>();
+            }
+            float height = vents.computeIfAbsent(asset, ignored -> vent(model));
+            var emitter = GpuGeysers.emitter(asset, pose, height);
+            if (emitter != null) { geysers.add(emitter); }
+        } else if (BoardFungus.asset(asset)) {
+            var bounds = BoardModelBounds.bounds(asset);
+            if (bounds != null) {
+                placed.min.set(bounds[0], bounds[1], bounds[2]);
+                placed.max.set(bounds[3], bounds[4], bounds[5]);
+                VulkanModel.transformBounds(placed.set(placed.min, placed.max), pose);
+                sink.light(at, asset, placed);
+                if (BoardFungus.COVER.contains(asset)) { fungus(at, asset, pose, placed); }
+            }
+        }
+    }
+
+    /** Resolve objects after all chunks have supplied their roofs and decks, including adjacent owners. */
+    void decorations(BoardScene scene, Map<Coords, BoardTacticalGeometry.Surface> terrain,
+          Map<Coords, BoardBridge.Shape> bridges, List<VulkanBuildingPick> buildings) {
+        if (deferred.isEmpty()) { return; }
+        var supports = new HashMap<Coords, List<VulkanBuildingPick>>();
+        for (var part : buildings) {
+            supports.computeIfAbsent(part.owner(), ignored -> new ArrayList<>()).add(part);
+        }
+        for (var chunk : deferred) {
+            sink.beginObjects();
+            for (var item : chunk) {
+                var at = item.at();
+                var feature = item.feature();
+                var tile = scene.tile(at);
+                var object = feature.decoration();
+                Matrix4 pose;
+                if (object != null) {
+                    float x = BoardGeometry.centerX(at) + (float) object.x() * BoardGeometry.width();
+                    float y = BoardGeometry.centerY(at) + (float) object.y() * BoardGeometry.height();
+                    var owner = BoardDecorationSupport.receiving(scene, tile, object, x, y);
+                    var surface = terrain.get(owner.coords());
+                    if (surface == null) { continue; }
+                    var faces = surface.faces();
+                    float z = BoardDecorationSupport.height(scene, feature,
+                          BoardSurface.sampleHeight(faces, x, y, BoardGeometry.groundZ(owner)), faces,
+                          bridges.get(owner.coords()), (name, px, py) -> support(supports.get(owner.coords()), name, px, py),
+                          x, y, owner) + feature.elevation() * BoardGeometry.level();
+                    if (!Float.isFinite(z)) { continue; }
+                    pose = BoardFeatures.decorationTransform(at, feature, z);
+                } else {
+                    float cx = BoardGeometry.centerX(at), cy = BoardGeometry.centerY(at);
+                    var ground = terrain.get(at).faces();
+                    if (BoardGroundCut.digs(feature.asset())) {
+                        ground = ground.stream().filter(face -> face.finish() != BoardSurface.Finish.DUG).toList();
+                    }
+                    float base = BoardSurface.sampleHeight(ground, cx, cy, BoardGeometry.groundZ(tile), true);
+                    if (BoardBridge.standing(tile) != null) {
+                        float top = BoardBridge.top(bridges.get(at), cx, cy);
+                        if (Float.isFinite(top)) { base = Math.max(base, top); }
+                        else if (feature.kind() != BoardScene.FeatureKind.TREE) {
+                            base = Math.max(base, BoardBridge.deckZ(tile));
+                        }
+                    }
+                    base = Math.max(base, support(supports.get(at), null, cx, cy));
+                    pose = BoardFeatures.authoredTransform(cx + feature.x() * BoardGeometry.hexScale(),
+                          cy + feature.y() * BoardGeometry.hexScale(), base, BoardGroundCut.fitted(scene, tile, feature));
+                }
+                sink.object(at, object, pose);
+                if (BoardFlag.ASSET.equals(feature.asset())) {
+                    if (object != null) { sink.flag(at, object, pose, terrain); }
+                    continue;
+                }
+                if (object != null && BoardBillboard.ASSET.equals(feature.asset())) {
+                    float legs = BoardBillboardMesh.legs(object, tile.elevation());
+                    for (int i = 0; i < 3; i++) {
+                        sink.add(at, BoardBillboardMesh.data(object.billboard(), legs, i), pose, false, levelMask(i, i, 2));
+                    }
+                    continue;
+                }
+                var key = new Asset(feature.asset(), BoardGroundCut.colours(tile, feature),
+                      BoardFeatures.label(tile, feature), feature.parts());
+                // An upright, unmodified living plant can use the same gusts and LODs as a native stand.
+                if (BoardWind.sways(key.path()) && key.colours().equals(BoardDecoration.Colours.NONE)
+                      && key.label().isEmpty() && key.parts() == 0 && GpuTreeInstances.placeable(pose)) {
+                    var plant = trees.computeIfAbsent(key.path(), this::tree);
+                    if (plant != null) {
+                        sink.tree(at, key.path(), plant.levels(), pose, VulkanModel.transformBounds(placed.set(plant.bounds()), pose));
+                        continue;
+                    }
+                }
+                emit(at, key.path(), objects.computeIfAbsent(key, this::object), pose, false);
+            }
+            sink.endObjects();
+        }
+        deferred.clear();
+        objects.clear();
+    }
+
+    /** Duplicate and empty LOD slots keep using the previous mesh through the next real transition. */
+    private void emit(Coords at, String path, List<ModelData> levels, Matrix4 pose, boolean baked) {
+        int last = Math.min(2, levels.size() - 1);
+        for (int level = 0; level <= last; ) {
+            int end = endLevel(levels, level, last);
+            var mesh = (RigidGlb.Data) levels.get(level);
+            if (!mesh.meshes.isEmpty() && mesh.nodes.size > 0) {
+                sink.add(at, mesh, pose, baked, levelMask(level, end, last));
+                if (level == 0) { source(at, path, mesh, pose); }
+            }
+            level = end + 1;
+        }
+    }
+
+    /** File-backed structures and props use the drawn near mesh for scale, without a second glTF decode. */
+    private void rigid(BoardScene.Tile tile, BoardScene.Feature feature, BoardSurface surface) {
+        var key = new Asset(feature.asset(), BoardGroundCut.colours(tile, feature), BoardFeatures.label(tile, feature),
+              feature.parts());
+        var levels = objects.computeIfAbsent(key, this::object);
+        if (levels.isEmpty() || levels.getFirst().nodes.isEmpty() || levels.getFirst().meshes.isEmpty()) { return; }
+        var bounds = sink.localBounds((RigidGlb.Data) levels.getFirst());
+        var at = tile.coords();
+        float x = BoardGeometry.centerX(at) + feature.x() * BoardGeometry.hexScale();
+        float y = BoardGeometry.centerY(at) + feature.y() * BoardGeometry.hexScale();
+        float base = surface.height(x, y);
+        if (feature.kind() == BoardScene.FeatureKind.LIMB) {
+            GpuTerrain.placeLimb(world, feature, x, y, base, bounds);
+        } else {
+            float height = GpuTerrain.sourceHeight(feature, bounds);
+            if (!(height > 0)) { return; }
+            GpuTerrain.placeProp(world, feature, x, y, base, height, bounds.min.z, 0, false);
+        }
+        sink.beginStructure(feature);
+        emit(at, key.path(), levels, world, false);
+        sink.endStructure(at);
+    }
+
+    private static List<ModelData> wall(BoardWall.Layout layout) {
+        var result = new ArrayList<ModelData>(BoardWall.LODS);
+        for (int lod = 0; lod < BoardWall.LODS; lod++) { result.add(BoardWall.model(layout, lod)); }
+        return result;
+    }
+
+    private List<ModelData> object(Asset asset) {
+        var source = RigidGlb.source(root, asset.path());
+        if (!source.file().isFile()) { return List.of(); }
+        var textureRoot = asset.path().startsWith("buildings/") ? root.getParentFile() : root;
+        var levels = RigidGlb.loadLods(source, textureRoot.toPath());
+        ModelData previous = null;
+        for (var model : levels) {
+            if (model == previous) { continue; }
+            previous = model;
+            RigidGlb.recolour(model, asset.colours());
+            recolourEmission((RigidGlb.Data) model, asset.colours());
+            if (!asset.label().isEmpty()) { RigidGlb.label(model, asset.label()); }
+            if (asset.parts() != 0) {
+                for (int i = model.nodes.size - 1; i >= 0; i--) {
+                    if (!BoardGroundCut.shown(RigidGlb.part(model.nodes.get(i).id), asset.parts())) {
+                        model.nodes.removeIndex(i);
+                    }
+                }
+            }
+        }
+        return levels;
+    }
+
+    /** The generators' glowing surfaces each occupy one slot. Apply model.vert's slot ratio in linear light. */
+    private static void recolourEmission(RigidGlb.Data model, BoardDecoration.Colours colours) {
+        if (colours.slots().isEmpty() || model.slots.length == 0 || model.ownGlows.isEmpty()) { return; }
+        var slots = new HashMap<String, Integer>();
+        for (var node : model.nodes) {
+            GeneratedMesh.visit(model, node, new Matrix4(), (id, vertices, indices, frame, normals, mirror) -> {
+                if (!model.ownGlows.containsKey(id)) { return; }
+                for (short index : indices) {
+                    int slot = model.slots[Short.toUnsignedInt(index)] - 1;
+                    slots.merge(id, slot, (a, b) -> a.equals(b) ? a : -1);
+                }
+            });
+        }
+        for (var material : model.materials) {
+            int slot = slots.getOrDefault(material.id, -1);
+            if (slot < 0 || slot >= model.colourSlots.size() || material.emissive == null) { continue; }
+            String value = colours.slot(slot);
+            if (value == null) { continue; }
+            var from = GpuColor.linear(Color.valueOf(model.colourSlots.get(slot).colour()));
+            var to = GpuColor.linear(Color.valueOf(value));
+            material.emissive.mul(to.r / Math.max(from.r, 1e-4f), to.g / Math.max(from.g, 1e-4f),
+                  to.b / Math.max(from.b, 1e-4f), 1);
+        }
+    }
+
+    private static float support(List<VulkanBuildingPick> parts, String receiver, float x, float y) {
+        float z = Float.NEGATIVE_INFINITY;
+        if (parts != null) {
+            for (var part : parts) {
+                if (receiver == null || receiver.equals(part.receiver())) { z = Math.max(z, part.support(x, y)); }
+            }
+        }
+        return z;
+    }
+
+    /** Editor revisions may share the decoded local meshes. Each load still resolves placements and materials. */
+    record Tree(VulkanModel[] levels, BoundingBox bounds, RigidGlb.Source source, FileTime modified, long length) {
+        long bytes() {
+            // The file size also covers embedded texture payloads. Missing LODs alias the previous mesh.
+            long bytes = length;
+            VulkanModel last = null;
+            for (var model : levels) {
+                if (model != last) { bytes += 4L * (model.vertices().length + model.indices().length); }
+                last = model;
+            }
+            return bytes;
+        }
+    }
+    private record PieceKey(int level, String name) { }
+    private record DoorKey(int level, GpuBuilding.Recipe recipe) { }
+    private record KitKey(String asset, float scale) { }
+
+    private final File root = new File(Configuration.dataDir(), "models/board");
+    private final Map<String, Tree> previousTrees;
+    private final Map<String, Tree> trees = new LinkedHashMap<>();
+    private final Map<String, BoardPlantColony.Roots> roots = new HashMap<>();
+    private final Map<BoardRail.Layout, RigidGlb.Data> rails = new HashMap<>();
+    private final Map<PieceKey, RigidGlb.Data> machines = new HashMap<>();
+    private final Map<KitKey, Building> buildings = new HashMap<>();
+    private final Matrix4 world = new Matrix4(), module = new Matrix4();
+    private final BoundingBox placed = new BoundingBox();
+    private final Sink sink;
+
+    VulkanProps(Sink sink, Map<String, Tree> previousTrees) {
+        this.sink = sink;
+        this.previousTrees = previousTrees;
+    }
+
+    Map<String, Tree> retainTrees(long room) {
+        var retained = new HashMap<String, Tree>();
+        for (var entry : trees.entrySet()) {
+            long size = entry.getValue().bytes();
+            if (size <= room) {
+                retained.put(entry.getKey(), entry.getValue());
+                room -= size;
+            }
+        }
+        return retained;
+    }
+
+    void preview(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners) {
+        collect(scene, prepared, owners, null, null);
+    }
+
+    void preview(Coords owner, BoardScene.Feature feature) {
+        deferred.add(List.of(new Pending(owner, feature)));
+    }
+
+    /** Route ghosts only need the geometry. The installed floor uses the approach road's world-space material. */
+    private RigidGlb.Data portal(Portal key, GpuAssets assets) {
+        var model = key.bore().model(root, key.asset());
+        // These two parts have greyscale lighting in red. Keep local depth in green before wide portals
+        // have their placement baked, so the daylight on the lining, floor and road paint stays aligned.
+        for (var mesh : model.meshes) {
+            for (var part : mesh.parts) {
+                if (!part.id.equals("tunnel-floor") && !part.id.equals("tunnel-lining")) { continue; }
+                for (short index : part.indices) {
+                    int i = Short.toUnsignedInt(index) * RigidGlb.STRIDE;
+                    mesh.vertices[i + 7] = mesh.vertices[i + 1];
+                }
+            }
+        }
+        if (assets != null) {
+            for (int i = 0; i < model.materials.size; i++) {
+                if ("tunnel-floor".equals(model.materials.get(i).id)) {
+                    model.materials.removeIndex(i);
+                    RigidGlb.boardMaterial(model, "tunnel-floor", key.road());
+                    model.boardUVs.put("tunnel-floor", BoardRelief.detailMetres(1) * assets.roadCoverage(key.road()));
+                    break;
+                }
+            }
+        }
+        return model;
+    }
+
+    /** A section with missing vegetation must retry placement on the next build. */
+    boolean collect(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners, Planting planting,
+          GpuAssets assets) {
+        boolean routes = planting == null;
+        boolean complete = true;
+        List<Pending> pending = null;
+        for (Coords owner : owners) {
+            var surface = prepared.surfaces().get(owner);
+            if (surface == null || prepared.reused().contains(owner)) { continue; }
+            var tile = scene.tile(owner);
+            // Match the wall cut exactly, including raised bridge decks and widened road/rail corridors.
+            if (tile.roadExits() != 0 || tile.deckRoadExits() != 0) {
+                var mouths = BoardTunnel.entrances(scene, tile);
+                if (!mouths.isEmpty()) { entrances.put(owner, mouths); }
+                for (var tunnel : mouths) {
+                    var key = new Portal(tunnel.asset(), GpuRoads.texture(tunnel.kind()), tunnel.bore());
+                    var model = portals.computeIfAbsent(key, k -> portal(k, assets));
+                    sink.add(owner, model, tunnel.transform(), false, 0);
+                }
+            }
+            if (!routes) { GpuGeysers.addLava(geysers, scene, surface); }
+            if (!routes && !surface.columns() && planting.field(tile)) {
+                for (var shrub : surface.relief.shrubs()) { complete &= plant(owner, shrub.asset(), shrub.transform()); }
+            }
+            if (!routes && !surface.columns() && tile.surface() == BoardScene.Surface.FUNGUS) {
+                var faces = new ArrayList<>(surface.faces);
+                var sculpt = prepared.sculpts().get(owner);
+                if (sculpt != null) { faces.addAll(sculpt.walls()); }
+                else { prepared.walls().getOrDefault(owner, Map.of()).values().forEach(faces::addAll); }
+                for (var shelf : BoardFungus.cliffs(scene, tile, faces)) {
+                    complete &= plant(owner, shelf.asset(), shelf.transform());
+                }
+            }
+            BoardPlantColony colony = null;
+            for (var feature : routes ? BoardFeatures.fittedControls(scene, tile) : planting.features(tile)) {
+                if (routes && !GpuTerrain.routeFeature(tile, feature)) { continue; }
+                if (surface.columns() && (feature.kind() == BoardScene.FeatureKind.TREE
+                      || feature.kind() == BoardScene.FeatureKind.SCATTER) && feature.decoration() == null) { continue; }
+                if (GpuAuthoredBuilding.supports(feature)) {
+                    var layout = GpuAuthoredBuilding.layout(scene, tile, feature);
+                    sink.beginStructure(feature);
+                    authored(scene, prepared.authored().get(layout));
+                    sink.endStructure(owner);
+                    continue;
+                }
+                if (feature.decoration() != null || feature.authoredPlacement()) {
+                    if (feature.decoration() != null && feature.decoration().kind().equals("decal")) { continue; }
+                    if (BoardRail.route(feature)) {
+                        var layout = BoardRail.layout(scene, tile, feature, surface, prepared.bridgeShapes()::get);
+                        var model = rails.computeIfAbsent(layout, VulkanRails::model);
+                        if (model != null) {
+                            // The layout includes the grade, bridge approaches and inset road crossings.
+                            float scale = BoardGeometry.hexScale();
+                            world.setToTranslation(BoardGeometry.centerX(owner), BoardGeometry.centerY(owner),
+                                  BoardRail.level(tile, feature) * BoardGeometry.level()).scale(scale, scale, scale);
+                            sink.add(owner, model, world, true, 0);
+                        }
+                        continue;
+                    }
+                    if (pending == null) { pending = new ArrayList<>(); deferred.add(pending); }
+                    pending.add(new Pending(owner, feature));
+                    continue;
+                }
+                if (feature.kind() == BoardScene.FeatureKind.SCATTER && feature.asset().equals("scatter-plant")) {
+                    if (!tile.liquid().present() && surface.ramps == 0) {
+                        var support = prepared.plantSupports().getOrDefault(owner, surface);
+                        var transform = GpuScatter.bush(tile, support, feature);
+                        if (transform != null) { complete &= plant(owner, BoardScatter.plantAsset(tile.surface()), transform); }
+                    }
+                } else if (BoardIndustrial.supports(feature)) {
+                    sink.beginStructure(feature);
+                    place(owner, feature, surface, 1, false);
+                    industrial(owner, BoardIndustrial.layout(scene, tile));
+                    sink.endStructure(owner);
+                } else if (feature.kind() == BoardScene.FeatureKind.BUILDING && BoardWall.supports(feature.asset())) {
+                    var layout = BoardWall.layout(scene, tile, feature);
+                    sink.beginStructure(feature);
+                    place(owner, feature, surface, 1, true);
+                    emit(owner, feature.asset(), walls.computeIfAbsent(layout, VulkanProps::wall), world, true);
+                    sink.endStructure(owner);
+                } else if (feature.kind() == BoardScene.FeatureKind.BUILDING
+                      && BoardMultiHexBuilding.supports(feature.asset())) {
+                    sink.beginStructure(feature);
+                    place(owner, feature, surface, 1, true);
+                    multiHex(owner, BoardMultiHexBuilding.layout(scene, tile, feature));
+                    sink.endStructure(owner);
+                } else if (feature.kind() == BoardScene.FeatureKind.BUILDING && GpuBuilding.kitAsset(feature.asset())
+                      && TilesetScenery.customBuildingFile(feature.asset()).isFile()) {
+                    sink.beginStructure(feature);
+                    var key = new KitKey(feature.asset(), feature.footprintScale());
+                    place(owner, feature, surface, 1, true);
+                    buildings.computeIfAbsent(key, Building::new).add(scene, tile, feature,
+                          KitDoors.layout(scene, tile, feature, prepared.surfaces()));
+                    sink.endStructure(owner);
+                } else if (feature.kind() == BoardScene.FeatureKind.BUILDING
+                      || feature.kind() == BoardScene.FeatureKind.FUEL_TANK
+                      || feature.kind() == BoardScene.FeatureKind.INDUSTRIAL || BoardFeatures.mobileGear(feature.asset())) {
+                    rigid(tile, feature, surface);
+                } else if (!surface.columns() && (feature.kind() == BoardScene.FeatureKind.LIMB
+                      || feature.kind() == BoardScene.FeatureKind.METAL
+                      && BoardMetalDeposits.accepts(scene, tile, surface, feature))) {
+                    rigid(tile, feature, surface);
+                } else if (feature.kind() == BoardScene.FeatureKind.TREE
+                      || (feature.kind() == BoardScene.FeatureKind.SCATTER && BoardFungus.asset(feature.asset()))) {
+                    boolean scatter = feature.kind() == BoardScene.FeatureKind.SCATTER;
+                    if (scatter && (!BoardScatter.allowed(tile) || tile.liquid().present() || surface.ramps != 0)) {
+                        continue;
+                    }
+                    var tree = trees.computeIfAbsent(feature.asset(), this::tree);
+                    if (tree == null) { complete = false; continue; }
+                    var support = prepared.plantSupports().getOrDefault(owner, surface);
+                    if (!scatter && BoardFeatures.rigid(feature.asset())) {
+                        if (colony == null) {
+                            colony = new BoardPlantColony(scene, tile,
+                                  next -> prepared.plantSupports().getOrDefault(next.coords(), support));
+                        }
+                        var root = BoardPlantColony.rooted(feature.asset())
+                              ? roots.computeIfAbsent(feature.asset(), asset -> roots(asset, tree)) : null;
+                        if (!colony.place(feature, tree.bounds(), root, support, world)) { continue; }
+                    } else {
+                        place(owner, feature, support, tree.bounds().getDepth(), false);
+                    }
+                    VulkanModel.transformBounds(placed.set(tree.bounds()), world);
+                    if (scatter) {
+                        var base = world.getTranslation(new Vector3());
+                        if (surface.relief.obstructed(base, Math.max(placed.getWidth(), placed.getHeight()) * .5f,
+                              placed.getDepth()) || !surface.relief.visibleScatter(base, placed.getDepth())) { continue; }
+                    }
+                    sink.tree(owner, feature.asset(), tree.levels(), world, placed);
+                    if (BoardFungus.COVER.contains(feature.asset())) { fungus(owner, feature.asset(), world, placed); }
+                }
+            }
+        }
+        return complete;
+    }
+
+    private static BoardPlantColony.Roots roots(String asset, Tree tree) {
+        var roots = new BoardPlantColony.Roots(asset, tree.bounds());
+        roots.include(tree.levels()[0].vertices(), 0, RigidGlb.STRIDE);
+        return roots;
+    }
+
+    /** The slice has already been rotated, scaled, elevated and clipped to its cell in model units. */
+    private void authored(BoardScene scene, GpuAuthoredBuilding.Prepared slice) {
+        if (slice == null || slice.levels().getFirst().meshes.isEmpty()) { return; }
+        var layout = slice.layout();
+        var at = layout.cell();
+        float scale = BoardGeometry.hexScale();
+        world.setToTranslation(BoardGeometry.centerX(at), BoardGeometry.centerY(at), 0).scale(scale, scale, scale);
+        var levels = slice.levels();
+        int last = Math.min(2, levels.size() - 1);
+        VulkanModel shell = null, floors = null;
+        for (int first = 0; first <= last; ) {
+            int end = endLevel(levels, first, last);
+            int mask = VulkanLod.authored(levelMask(first, end, last));
+            var model = sink.unique(at, (RigidGlb.Data) levels.get(first), world, mask);
+            if (first == 0) { shell = model; }
+            first = end + 1;
+        }
+        if (!slice.floors().isEmpty() && GpuAuthoredBuilding.open(scene, layout)) {
+            var slabs = floors(slice);
+            if (slabs != null) { floors = sink.unique(at, slabs, world, VulkanLod.FLOORS); }
+        }
+        sink.authored(layout, world, shell, layout.height() == 0 ? null : slice.roof(), floors);
+    }
+
+    /** Use the same slab faces and cut edges as the interior model. Only its floors are visible. */
+    private static RigidGlb.Data floors(GpuAuthoredBuilding.Prepared slice) {
+        var mesh = new MeshBuilder();
+        mesh.begin(VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal, GL20.GL_TRIANGLES);
+        var triangles = new FloatArray();
+        for (int i = 0; i < slice.floors().size(); i++) {
+            var top = slice.floors().get(i);
+            if (top.isEmpty()) { continue; }
+            GpuBuildingInterior.floor(mesh, top, slice.bodies().get(i),
+                  GpuAuthoredBuilding.floorHeight(slice.layout(), i));
+            int stride = mesh.getFloatsPerVertex();
+            float[] vertices = new float[mesh.getNumVertices() * stride];
+            short[] indices = new short[mesh.getNumIndices()];
+            mesh.getVertices(vertices, 0);
+            mesh.getIndices(indices, 0);
+            triangles.ensureCapacity(indices.length * RigidGlb.STRIDE);
+            for (short index : indices) {
+                triangles.addAll(vertices, Short.toUnsignedInt(index) * stride, stride);
+                triangles.add(1, 1, 1, 1);
+                triangles.add(0, 0);
+            }
+            mesh.clear();
+        }
+        if (triangles.size == 0) { return null; }
+        var material = new ModelMaterial();
+        material.id = "floors";
+        material.diffuse = new Color(.58f, .56f, .52f, 1);
+        var source = new RigidGlb.Data();
+        source.materials.add(material);
+        source.surfaces.put(material.id, new RigidGlb.Surface(.85f, 0, null));
+        var result = new GeneratedMesh();
+        result.parts.put(material.id, triangles);
+        return result.data("authored-floors", source);
+    }
+
+    /** Keep a visible slice when a coarser model has no triangles in this cell. */
+    private static int endLevel(List<? extends ModelData> levels, int first, int last) {
+        int end = first;
+        while (end < last) {
+            var next = levels.get(end + 1);
+            if (next != levels.get(first) && !next.meshes.isEmpty()) { break; }
+            end++;
+        }
+        return end;
+    }
+
+    private static int levelMask(int first, int end, int last) {
+        int mask = first == 0 ? VulkanLod.NEAR | VulkanLod.FINE : 0;
+        if (first <= 1 && (end >= 1 || end == last)) { mask |= VulkanLod.MIDDLE; }
+        if (end == last) { mask |= VulkanLod.FAR | VulkanLod.MACHINES; }
+        return mask;
+    }
+
+    private void multiHex(Coords owner, BoardMultiHexBuilding.Layout layout) {
+        int last = BoardMultiHexBuilding.LODS - 1;
+        var near = BoardMultiHexBuilding.near(layout);
+        var glass = near.glass();
+        sink.unique(owner, near.opaque(), world, levelMask(0, 0, last));
+        for (int lod = 1; lod <= last; lod++) {
+            sink.unique(owner, BoardMultiHexBuilding.model(layout, lod), world, levelMask(lod, lod, last));
+        }
+        if (glass != null) { sink.glass(owner, glass, world); }
+    }
+
+    private void industrial(Coords owner, BoardIndustrial.Layout layout) {
+        // The near machines are unchanged when the round pipes gain sides. The far machines stay as the pipes leave.
+        pieces(owner, BoardIndustrial.machines(layout, 0), VulkanLod.NEAR | VulkanLod.FINE);
+        pieces(owner, BoardIndustrial.machines(layout, 1), VulkanLod.MIDDLE);
+        pieces(owner, BoardIndustrial.machines(layout, 2), VulkanLod.FAR | VulkanLod.MACHINES);
+        pipes(owner, BoardIndustrial.pipes(layout, 0, true), VulkanLod.FINE);
+        pipes(owner, BoardIndustrial.pipes(layout, 0, false), VulkanLod.NEAR);
+        pipes(owner, BoardIndustrial.pipes(layout, 1), VulkanLod.MIDDLE);
+        pipes(owner, BoardIndustrial.pipes(layout, 2), VulkanLod.FAR);
+    }
+
+    private void pipes(Coords owner, BoardIndustrial.Drawn drawn, int mask) {
+        // The Vulkan material packer welds the routed mesh once. Fittings share the kit's geometry across hexes.
+        if (!drawn.mesh.parts.isEmpty()) { sink.unique(owner, drawn.mesh.data("plant-pipes", false), world, mask); }
+        pieces(owner, drawn, mask);
+    }
+
+    private void pieces(Coords owner, BoardIndustrial.Drawn drawn, int mask) {
+        for (var piece : drawn.pieces) {
+            var key = new PieceKey(drawn.lod, piece.name());
+            var model = machines.computeIfAbsent(key, k -> {
+                var mesh = new GeneratedMesh(k.level());
+                GeneratedKit.piece(mesh, BoardIndustrial.kit(), k.level(), k.name(), new Matrix4(), 0);
+                return mesh.data(k.name(), false);
+            });
+            sink.add(owner, model, module.set(world).mul(piece.frame()), true, mask);
+        }
+    }
+
+    boolean plant(Coords owner, String asset, Matrix4 transform) {
+        var plant = trees.computeIfAbsent(asset, this::tree);
+        if (plant == null) { return false; }
+        sink.tree(owner, asset, plant.levels(), transform, VulkanModel.transformBounds(placed.set(plant.bounds()), transform));
+        return true;
+    }
+
+    private Tree tree(String asset) {
+        var thresholds = TreeLod.pixels(asset);
+        var bounds = thresholds == TreeLod.SCATTER ? null : BoardModelBounds.bounds(asset);
+        if (bounds == null && thresholds != TreeLod.SCATTER) { return null; }
+        var source = RigidGlb.source(root, asset);
+        BasicFileAttributes file;
+        try {
+            file = Files.readAttributes(source.file().toPath(), BasicFileAttributes.class);
+        } catch (IOException unavailable) {
+            return null;
+        }
+        if (!file.isRegularFile()) { return null; }
+        var previous = previousTrees.get(asset);
+        if (previous != null && previous.source().equals(source)
+              && previous.modified().equals(file.lastModifiedTime()) && previous.length() == file.size()) {
+            return previous;
+        }
+        var levels = RigidGlb.loadLods(source, root.toPath());
+        var models = new VulkanModel[thresholds.length];
+        for (int i = 0; i < models.length; i++) {
+            models[i] = i > 0 && levels.get(i) == levels.get(i - 1) ? models[i - 1]
+                  : VulkanModel.from((RigidGlb.Data) levels.get(i));
+        }
+        // Keep the same bounds at every level, including when a tree spans two levels.
+        return new Tree(models, bounds == null ? models[0].box() : new BoundingBox(new Vector3(bounds[0], bounds[1], bounds[2]),
+              new Vector3(bounds[3], bounds[4], bounds[5])), source, file.lastModifiedTime(), file.size());
+    }
+
+    private void place(Coords owner, BoardScene.Feature feature, BoardSurface surface, float height, boolean assembled) {
+        float x = BoardGeometry.centerX(owner) + feature.x() * BoardGeometry.hexScale();
+        float y = BoardGeometry.centerY(owner) + feature.y() * BoardGeometry.hexScale();
+        if (GpuTerrain.naturalPlant(feature)) {
+            var spot = surface.relief.treeSpot(feature, x, y, BoardRelief.metres(BoardRelief.TREE_ROOM));
+            x = spot[0];
+            y = spot[1];
+        }
+        GpuTerrain.placeProp(world, feature, x, y, surface.height(x, y), height, 0, 0, assembled);
+    }
+
+    private final class Building {
+        private final ConnectedKit.Kit kit;
+        private final boolean junctions;
+        private final Map<PieceKey, RigidGlb.Data> pieces = new HashMap<>();
+        private final Map<DoorKey, RigidGlb.Data> doors = new HashMap<>();
+
+        Building(KitKey key) {
+            kit = GpuBuilding.kit(key.asset(), key.scale());
+            junctions = GpuBuilding.hasJunctions(kit);
+        }
+
+        void add(BoardScene scene, BoardScene.Tile tile, BoardScene.Feature feature, KitDoors.Layout doors) {
+            int height = Math.round(feature.height());
+            var recipe = GpuBuilding.recipe(kit, junctions, height, ConnectedKit.reach(scene, tile, height),
+                  GpuBuilding.seed(tile, feature), tile.cover().interiors(), HexAppearance.steppedBuilding(tile.appearance()),
+                  ConnectedKit.corners(scene, tile), doors);
+            int last = Math.min(2, kit.lods().size() - 1);
+            for (int first = 0; first <= last; ) {
+                int end = endLevel(kit.lods(), first, last);
+                add(tile.coords(), recipe, first, levelMask(first, end, last));
+                first = end + 1;
+            }
+        }
+
+        private void add(Coords owner, GpuBuilding.Recipe recipe, int level, int mask) {
+            if (!recipe.doors().isEmpty()) {
+                var model = doors.computeIfAbsent(new DoorKey(level, recipe), k -> KitDoors.model(kit, level,
+                      GpuBuilding.placements(kit, recipe, level), recipe.doors(), kit.lods().getFirst().id + "-doored-lod" + level));
+                sink.add(owner, model, world, false, mask);
+                return;
+            }
+            for (var part : GpuBuilding.placements(kit, recipe, level)) {
+                var model = pieces.computeIfAbsent(new PieceKey(level, part.node()), this::piece);
+                if (model != null) { sink.add(owner, model, module.set(world).mul(part.matrix()), false, mask); }
+            }
+        }
+
+        /** Borrow the selected node and its mesh buffers. The model loader applies the authored node frame. */
+        private RigidGlb.Data piece(PieceKey key) {
+            var source = kit.lods().get(key.level());
+            String name = key.name();
+            var node = ConnectedKit.node(source, name);
+            for (var part : node.parts) {
+                if (part.materialId.endsWith(GeneratedMesh.BUILDING_FLOOR)) { continue; }
+                var model = new RigidGlb.Data();
+                model.id = name;
+                model.inheritMaterials(source);
+                model.materials.addAll(source.materials);
+                model.borrowMeshes(source);
+                model.nodes.add(node);
+                return model;
+            }
+            return null;
+        }
+    }
+}

@@ -43,13 +43,20 @@ The transition band and rock relief share the talus-height field; fallen blocks
 use it too, so the deposit does not repeat a uniform horizontal band.
 
 Grass/dirt and snow use soil/cover mantles on small steps, exposing rock on taller
-faces. Desert, Mars and rock retain steeper geological profiles. Concrete uses the same
-slope/cliff selection: unmarked one- and two-level steps slope, while authored cliff
-exits and taller drops form cliffs. Its slopes are planar with sharp edges, and its
-vertical cliffs stay concrete for their full height. `BoardConcrete` owns the fitted
-corners shared by the top, neighbouring ground and shoreline. Transition bands use
-those fitted edge normals, keeping a straight rim and a constant slope width. Each
-cast wall triangle retains its own face normal, including non-planar junctions.
+faces. Desert, Mars and rock retain steeper geological profiles. Unmarked one- and
+two-level steps in open concrete form planar slopes with sharp edges. Authored cliff
+exits and taller drops form vertical walls. A step between concrete slabs also forms
+a wall when either slab supports a structure. `ConcreteFit` fits the full length
+of a quay or retaining wall clear of the foundations and their walkways. This keeps
+adjacent hexes of a connected building from adding overlapping panels along the
+same stretch of water, as at 2520–2620 on `A Dam'd Shame`. The shoreline holds the
+shared corner in place while the inland corners follow the retaining wall, giving
+the industrial pavement at 4723–4728 one straight wall from shore to shore.
+
+`BoardConcrete` owns the fitted corners shared by the top, neighbouring ground and
+shoreline. Transition bands use those fitted edge normals, keeping a straight rim
+and a constant slope width. Each cast wall triangle retains its own face normal,
+including non-planar junctions.
 Cast wall rows join the canonical corners directly, so the face cannot bow away
 from its straight slab rim at a cliff-to-slope junction. At dry board edges the
 slope and the outer cut use the same corner profile: the slope stays in the upper
@@ -100,8 +107,12 @@ Fitting defaults to Everywhere. A material boundary on one ground plane can move
 beside buildings without changing their support height. Structures on the concrete,
 water contacts, height changes and road ramps keep the foundation constraints they
 need; merely being near a building does not pin the surrounding paving.
-The water hex owns the submerged panel; the land column stops at its rim so those
-faces cannot overlap and flicker.
+The water hex owns the submerged panel. The land column stops at its rim so those
+faces cannot overlap and flicker. Where sloping water rises above that rim,
+`GpuWaterCover` uses the actual water height to split a wall on the shoreline.
+The covered portion keeps the same concrete finish as the panel below it. Paved
+channels carry their full width down a grade so the bed stays deep across the
+shared edge, including the spillway between 2721 and 2620 on `A Dam'd Shame`.
 Both GPU views omit the legacy `quay_fluff` sprites (`fluff:100`, used by
 `Templates/SeaPort.board`). Projecting those painted walls onto the seabed leaves pale
 wedges outside the actual quay. Tactical columns and water use the same fitted corners.

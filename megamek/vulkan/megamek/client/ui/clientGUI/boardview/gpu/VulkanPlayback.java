@@ -1,0 +1,172 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import java.util.List;
+
+import megamek.common.board.Coords;
+
+/** Render-thread consumer of the same ordered publications and presentation history as GpuBattleView. */
+final class VulkanPlayback {
+    final UnitPlayback playback = new UnitPlayback();
+    final GpuPlaybackHistory history = new GpuPlaybackHistory(playback);
+    private final BoardCameraFocus focus;
+    private GpuHud hud;
+    private GpuBoardTuning tuning;
+    private BoardSource.Frame frame, shown;
+    private boolean replaced, dirty, playing;
+    /** A minefield the move just laid is landing. The HUD and the camera hold as they do for a playback. */
+    private boolean landing;
+    private boolean pendingContacts, resetEffects, resetGround, skipped;
+    private double effectSeconds;
+
+    /** Offscreen comparisons use a fixed pose independent of client requests. */
+    VulkanPlayback() { focus = null; }
+
+    VulkanPlayback(BoardCamera camera) {
+        focus = new BoardCameraFocus(camera, playback, history);
+    }
+
+    void hud(VulkanBattleHud battle) {
+        hud = battle.hud;
+        tuning = battle.tuning;
+    }
+
+    BoardScene scene() { return shown == null ? null : shown.scene(); }
+    BoardSource.Frame frame() { return frame; }
+    BoardSource.Frame presented() { return shown; }
+    boolean replaced() { return replaced; }
+    boolean running() { return history.running(); }
+    boolean busy() { return running() || playback.reviewing() || history.replaying(); }
+    boolean hudBusy() { return busy() || landing; }
+    BoardAtmosphere.Settings atmosphere() {
+        return tuning == null ? frame.scenarioAtmosphere() : tuning.atmosphere();
+    }
+
+    void take(BoardSource source, double elapsed) {
+        var next = source.takeFrame();
+        accept(next, elapsed, source.isEditor(), source.userCenterSequence(), source.expectedMinefield(),
+              source instanceof GpuBoardSource game ? game.dialog() : null);
+        // Only the live queue owns client completion. The battle HUD consumes report popups in GpuBoardLabels.
+        source.playbackState(next, running());
+        if (!source.isGameplay()) { history.takeShown(); }
+    }
+
+    void accept(BoardSource.Frame next, double elapsed, boolean editor) {
+        accept(next, elapsed, editor, -1, null, null);
+    }
+
+    private void accept(BoardSource.Frame next, double elapsed, boolean editor, long userCenterSequence,
+          Coords expectedMinefield, GpuBoardWindow.DialogRequest dialog) {
+        var scene = next.scene();
+        var previous = frame == null ? null : frame.scene();
+        if (previous == null && scene == null) {
+            frame = next;
+            replaced = false;
+            return;
+        }
+        replaced = previous == null || scene == null || frame.boardGeneration() != next.boardGeneration()
+              || previous.boardId() != scene.boardId() || previous.width() != scene.width()
+              || previous.height() != scene.height();
+        if (replaced) {
+            resetGround |= frame != null;
+            playback.clear();
+            history.clear();
+            pendingContacts = false;
+            resetEffects = true;
+            effectSeconds = 0;
+            if (focus != null) { focus.boardChanged(); }
+            dirty = true;
+            playing = false;
+        }
+        var last = frame;
+        frame = next;
+        if (scene == null) {
+            shown = null;
+            return;
+        }
+        if (tuning != null) {
+            tuning.useScenario(next.scenarioAtmosphere(), replaced);
+            playback.gravityOverride = tuning.gravityOverride();
+        }
+        landing = playback.minefields.landing(history.live(scene), expectedMinefield);
+        // Report controls can start or cancel a review between two otherwise identical publications.
+        boolean active = playing || busy();
+        BoardScene.Animation instant = null;
+        var speed = history.speed();
+        if (replaced || active || !next.timeline().isEmpty() || next.reports() != last.reports()
+              || scene.units() != previous.units() || scene.tiles() != previous.tiles()) {
+            history.accept(next.timeline(), scene, next.reports(), ignored -> false);
+            if (editor && !replaced && scene.tiles() != previous.tiles() && next.timeline().isEmpty()) {
+                history.skip();
+            }
+            var live = history.live(scene);
+            if (hud != null) { hud.updateState(next, hudBusy(), dialog); }
+            if (focus != null && !focus.fitted()) {
+                focus.update(live, next.centerRequest(), null, next.status(), userCenterSequence, landing, hud);
+            }
+            // A one-shot Skip returns to the selected speed inside advance().
+            speed = history.speed();
+            instant = speed == UnitMotion.Speed.INSTANT ? playback.lastAction() : null;
+            history.advance(replaced ? 0 : elapsed, state -> focus == null || focus.prepare(state, live, hud));
+            scene = playback.present(live);
+            pendingContacts = true;
+            playback.takeBrokenTrees();
+        }
+        if (speed == UnitMotion.Speed.INSTANT) {
+            // Completed contacts still mark the ground when their transient animation is skipped.
+            skipped = true;
+            resetEffects = true;
+            effectSeconds = 0;
+        } else if (!replaced && playback.clockRunning()) {
+            // Smoke can outlive the action queue. Reviews and single steps run even while live play is paused.
+            effectSeconds += Math.max(0, elapsed) * speed.rate * GpuArtilleryBlast.SECONDS_PER_PLAYBACK;
+        }
+        playing = busy();
+        // The next unit's sensor ranges, plan and firing lines wait as well, like the movement a playback hides.
+        if (landing) { scene = scene.duringPlayback(scene, true); }
+        var presented = next.withScene(scene);
+        if (hud != null) {
+            hud.updateState(next, hudBusy(), dialog);
+            presented = hud.state.presented(presented);
+        }
+        // Locating a unit or hex can change only the focus request, with no new geometry or motion.
+        if (focus != null) {
+            focus.update(presented.scene(), next.centerRequest(), instant, presented.status(), userCenterSequence, landing,
+                  hud);
+        }
+        dirty |= active || playing || !next.timeline().isEmpty() || shown == null
+              || shown.scene().units() != presented.scene().units()
+              || !shown.scene().markers().equals(presented.scene().markers())
+              || shown.scene().selectedId() != presented.scene().selectedId();
+        shown = presented;
+    }
+
+    /** Bind the current poses once per change, including the final tick of a motion and every fresh installation. */
+    boolean apply(VulkanBoardRenderer board, boolean installed) {
+        if ((dirty || installed) && !board.units(shown.scene(), playback)) { return false; }
+        // A deployment can become solid while retaining the same pose and unit list.
+        board.status(shown.status());
+        // A minimized or resizing window can still miss the next acquisition. Completed shots stay
+        // on UnitPlayback until the renderer records the frame against installed terrain.
+        var ground = board.damage();
+        if (resetGround) { board.resetDamage(); }
+        resetGround = false;
+        if (effectSeconds > 0) { ground.advance((float) effectSeconds); }
+        var combat = board.combat();
+        if (combat == null && pendingContacts) { playback.takeCompletedAttacks(); }
+        List<BoardScene.Detonation> detonations = pendingContacts ? playback.takeDetonations() : List.of();
+        if (combat != null) {
+            combat.impactShake = tuning != null && tuning.impactShake() && playback.clockRunning()
+                  && !skipped && history.speed() != UnitMotion.Speed.INSTANT;
+            if (pendingContacts || resetEffects || effectSeconds > 0) {
+                combat.advance((float) effectSeconds, resetEffects, detonations, skipped, ground);
+            }
+        }
+        pendingContacts = false;
+        resetEffects = combat == null;
+        skipped = false;
+        effectSeconds = 0;
+        dirty = false;
+        return true;
+    }
+}

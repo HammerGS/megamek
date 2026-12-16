@@ -155,15 +155,7 @@ final class GpuHexTip implements GpuHud.Component {
      * ice or ice over water that may break; null when nothing does (or no tile).
      */
     static String hazard(BoardScene.Tile tile) {
-        if (tile == null) {
-            return null;
-        }
-        BoardLiquid.Kind liquid = tile.liquid() == null ? BoardLiquid.Kind.NONE : tile.liquid().kind();
-        String key = tile.fireSmoke() != null && tile.fireSmoke().fire() > 0 ? "fire"
-              : liquid == BoardLiquid.Kind.MAGMA || liquid == BoardLiquid.Kind.MAGMA_CRUST ? "magma"
-              : liquid == BoardLiquid.Kind.HAZARDOUS ? "liquid"
-              : tile.frozen() && tile.waterDepth() > 0 ? "ice"
-              : tile.blackIce() ? "blackIce" : null;
+        String key = UnitPlacement.hazard(tile);
         return key == null ? null : text("GpuBoard.hud.deploy.hazard." + key);
     }
 

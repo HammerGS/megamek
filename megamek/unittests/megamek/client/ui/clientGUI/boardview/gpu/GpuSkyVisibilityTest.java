@@ -19,13 +19,13 @@ class GpuSkyVisibilityTest {
     private static final int WALL = 10;
 
     /** Three layers a cell apart: under the ground, on it, and a cell above it. */
-    private static GpuSkyVisibility.Field field(float wall) {
-        float cell = BoardRelief.metres(GpuSkyVisibility.CELL_METRES);
+    private static BoardSkyVisibility.Field field(float wall) {
+        float cell = BoardRelief.metres(BoardSkyVisibility.CELL_METRES);
         float[] heights = new float[SIZE * SIZE];
         for (int j = 0; j < SIZE; j++) {
             for (int i = WALL; i < SIZE; i++) { heights[j * SIZE + i] = wall; }
         }
-        return new GpuSkyVisibility.Field(SIZE, SIZE, 3, 0, 0, -cell, cell, cell, heights, heights);
+        return new BoardSkyVisibility.Field(SIZE, SIZE, 3, 0, 0, -cell, cell, cell, heights, heights);
     }
 
     private static int value(byte[] values, int i, int j, int layer, int quarter) {

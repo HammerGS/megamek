@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.File;
@@ -26,6 +27,7 @@ import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
 import com.badlogic.gdx.graphics.g3d.shaders.DefaultShader;
 import com.badlogic.gdx.graphics.g3d.utils.BaseShaderProvider;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.common.board.BoardFile;
 import megamek.common.board.Coords;
 import megamek.common.units.Terrains;
@@ -288,6 +290,7 @@ class GpuBiomeSmokeTest {
                     }
                     metrics.append("sedge cutout upload: ").append(texture.getWidth()).append('x').append(texture.getHeight())
                           .append(" RGBA8 plus mipmaps\n");
+                    distantCropWind(terrain, plants, frame, camera, metrics);
                     Files.writeString(new File(output, "metrics.txt").toPath(), metrics.toString());
                     maskHandle = mask.lights().texture().getTextureObjectHandle();
                     sedgeHandle = texture.getTextureObjectHandle();
@@ -309,6 +312,46 @@ class GpuBiomeSmokeTest {
             }
         }, config);
         if (failure.get() != null) { throw new AssertionError("Fields and marsh native renderer", failure.get()); }
+    }
+
+    /** The centre of each parcel sees only its canopy. Dirt underneath excludes the meadow's own wind response. */
+    private static void distantCropWind(GpuTerrain terrain, GpuBiomeVegetation plants, GpuReviewFrame frame,
+          BoardCamera camera, StringBuilder metrics) throws Exception {
+        var fields = BoardScenes.scene(100, c -> BoardScenes.newTile(c, 0, -1, false, 0, BoardScene.Surface.DIRT,
+              List.of(), List.of(), BoardLiquid.NONE, null, BoardRoad.Kind.NONE, BoardFireSmoke.NONE,
+              BoardScene.Biome.FIELD));
+        camera.setPerspective(false);
+        camera.setIsometric(false);
+        camera.camera.zoom = BoardGeometry.width() * BoardCamera.scenePixelScale() / (GpuBiomeVegetation.CROP_FADE[0] - 1);
+        int x = Gdx.graphics.getBackBufferWidth() / 2 - 8, y = Gdx.graphics.getBackBufferHeight() / 2 - 8;
+        for (var crop : BoardFields.Crop.values()) {
+            var at = crop == BoardFields.Crop.WHEAT ? new Coords(5, 6) : new Coords(1, 2);
+            var center = BoardGeometry.center(at, 0);
+            float metre = BoardRelief.metres(1);
+            long parcel = BoardFields.parcel(center.x / metre, center.y / metre);
+            assertEquals(crop, BoardFields.crop(BoardFields.code(parcel)));
+            camera.center(center);
+            assertFalse(GpuGroundCover.visibleAtScale(camera.camera, false, true, terrain.switches()));
+            for (float wind : new float[] { 0, .8f }) {
+                frame.configure(new BoardAtmosphere.Settings(16, 0, 0, BoardAtmosphere.STANDARD_GROUND_LAYER_HEIGHT,
+                      0, 0, new BoardAtmosphere.Effects(0, 0, 0, 0, 0, wind, 90)));
+                settle(terrain, plants, frame, camera, fields);
+                byte[] before = ScreenUtils.getFrameBufferPixels(x, y, 16, 16, false);
+                terrain.animate(1, List.of());
+                frame.render(terrain, camera, fields);
+                byte[] after = ScreenUtils.getFrameBufferPixels(x, y, 16, 16, false);
+                int changed = 0;
+                for (int i = 0; i < before.length; i += 4) {
+                    if (before[i] != after[i] || before[i + 1] != after[i + 1] || before[i + 2] != after[i + 2]) {
+                        changed++;
+                    }
+                }
+                metrics.append(crop).append(" canopy wind ").append(wind).append(" changed ")
+                      .append(changed).append("/256\n");
+                if (wind == 0) { assertEquals(0, changed, crop + " must stay still in calm air"); }
+                else { assertTrue(changed >= 32, crop + " canopy lost the gust after plant fade: " + changed); }
+            }
+        }
     }
 
     private static int neighbors(BoardScene scene, Coords coords) {

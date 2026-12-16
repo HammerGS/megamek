@@ -41,6 +41,7 @@ import javax.swing.SwingUtilities;
 import jakarta.annotation.Nullable;
 import megamek.Version;
 import megamek.client.ui.Messages;
+import megamek.client.ui.clientGUI.boardview.gpu.GpuErrorPresenter;
 import megamek.server.RefusedConnection;
 
 /**
@@ -94,10 +95,11 @@ public final class RefusedConnectionNotifier {
         }
 
         try {
-            JOptionPane.showMessageDialog(null,
-                  buildPlayerMessage(playerName, refusedVersion, gameVersion),
-                  Messages.getString("RefusedConnectionNotifier.title"),
-                  JOptionPane.WARNING_MESSAGE);
+            String title = Messages.getString("RefusedConnectionNotifier.title");
+            String text = buildPlayerMessage(playerName, refusedVersion, gameVersion);
+            if (!GpuErrorPresenter.warning(dialogKey, title, text)) {
+                JOptionPane.showMessageDialog(null, text, title, JOptionPane.WARNING_MESSAGE);
+            }
         } finally {
             PLAYERS_WITH_OPEN_DIALOGS.remove(dialogKey);
         }

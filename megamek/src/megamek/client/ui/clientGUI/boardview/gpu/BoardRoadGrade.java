@@ -125,9 +125,9 @@ final class BoardRoadGrade {
             }
         }
         poured = crossing && !natural;
-        track = road != null && BoardRoad.trackBed(scene, tile);
         bed = road == null ? null : road.terrainBed(scene, tile);
-        region = region(scene, tile, road, arms);
+        track = bed != road;
+        region = region(scene);
         outline = outline(region);
         var box = region.getBounds2D();
         bounds = new float[] { (float) box.getMinX(), (float) box.getMinY(), (float) box.getMaxX(), (float) box.getMaxY() };
@@ -212,15 +212,14 @@ final class BoardRoadGrade {
         // Classic's water column shows its liquid only.
         if (tile == null || !eased && tile.liquid().present()) { return null; }
         var grades = Cache.of(scene).grades;
-        long key = (long) tile.coords().getX() << 33 | (long) tile.coords().getY() << 1 | (eased ? 1 : 0);
-        Optional<BoardRoadGrade> known = grades.get(key);
-        if (known == null) {
+        // Adjacent terrain workers request the same grade. Build it once and spread the keys by tile index.
+        int key = (tile.coords().getX() * scene.height() + tile.coords().getY()) * 2 + (eased ? 1 : 0);
+        return grades.computeIfAbsent(key, ignored -> {
             int arms = arms(scene, tile);
-            known = arms == 0 && !BoardRoad.carriageway(tile) ? Optional.empty()
-                  : Optional.of(new BoardRoadGrade(scene, tile, arms, BoardRoad.carriageway(tile), eased));
-            grades.putIfAbsent(key, known);
-        }
-        return known.orElse(null);
+            boolean carriageway = BoardRoad.carriageway(tile);
+            return arms == 0 && !carriageway ? Optional.empty()
+                  : Optional.of(new BoardRoadGrade(scene, tile, arms, carriageway, eased));
+        }).orElse(null);
     }
 
     /**
@@ -234,13 +233,14 @@ final class BoardRoadGrade {
     /**
      * Grades are immutable and each hex builds its own and its neighbours': they are shared per ground
      * ({@link BoardGround#roadGrades}), as the concrete fit is; so are the road surfaces they mesh, which neighbours
-     * sample. A grade reads only the ground's own inputs ({@link BoardScene.Tile.Ground}) and its routes, never what
-     * stands on it, so every scene of one ground shares them, and they last as long as that ground does.
+     * sample, and the building outlines used to grade the surrounding banks. These read the original ground
+     * and footings, so they last as long as that ground does, even after a building is destroyed.
      */
-    record Cache(float scale, float level, Map<Long, Optional<BoardRoadGrade>> grades,
-          Map<Coords, BoardSurface.RoadMesh> roads) {
+    record Cache(float scale, float level, Map<Integer, Optional<BoardRoadGrade>> grades,
+          Map<Coords, BoardSurface.RoadMesh> roads, Map<Coords, float[]> pads) {
         Cache() {
-            this(BoardGeometry.hexScale(), BoardGeometry.level(), new ConcurrentHashMap<>(), new ConcurrentHashMap<>());
+            this(BoardGeometry.hexScale(), BoardGeometry.level(), new ConcurrentHashMap<>(), new ConcurrentHashMap<>(),
+                  new ConcurrentHashMap<>());
         }
 
         /** Whether it was built at the caller's scale: a change of the board's geometry starts a new one. */
@@ -533,10 +533,10 @@ final class BoardRoadGrade {
      * carries the road on across its edge, so beside the deck the mouth's full width stays reserved a little further.
      * An apron reserves straight lanes.
      */
-    private Area region(BoardScene scene, BoardScene.Tile tile, BoardRoad road, int arms) {
+    private Area region(BoardScene scene) {
         Area local;
-        if (road != null) {
-            local = road.terrainBed(scene, tile).footprint(BoardRoad.SHOULDER);
+        if (bed != null) {
+            local = bed.footprint(BoardRoad.SHOULDER);
             Area ext = new Area(hexagon(1));
             for (int d = 0; d < 6; d++) {
                 if ((arms & 1 << d) != 0) { ext.add(new Area(strip(d))); }
@@ -636,7 +636,7 @@ final class BoardRoadGrade {
     }
 
     /** A closed loop into the polygon without the points that lie on the straight line between their neighbours. */
-    private static void closeStraight(Path2D.Float polygon, List<float[]> loop) {
+    static void closeStraight(Path2D.Float polygon, List<float[]> loop) {
         List<float[]> kept = new ArrayList<>(loop);
         for (boolean removed = true; removed && kept.size() > 3; ) {
             removed = false;
@@ -644,7 +644,12 @@ final class BoardRoadGrade {
                 float[] a = kept.get(Math.floorMod(i - 1, kept.size())), b = kept.get(i), c = kept.get((i + 1) % kept.size());
                 float ux = b[0] - a[0], uy = b[1] - a[1], vx = c[0] - b[0], vy = c[1] - b[1];
                 float length = (float) (Math.hypot(ux, uy) * Math.hypot(vx, vy));
-                if (length == 0 || Math.abs(ux * vy - uy * vx) < 1e-5f * length && ux * vx + uy * vy > 0) {
+                // Clipping an outline at a hex edge can leave short segments whose direction depends on
+                // rounding. A middle point less than one coordinate step from the chord is on that chord.
+                float cross = Math.abs(ux * vy - uy * vx);
+                float step = Math.max(Math.ulp(b[0]), Math.ulp(b[1]));
+                if (length == 0 || ux * vx + uy * vy > 0 && (cross < 1e-5f * length
+                      || cross <= step * Math.hypot(ux + vx, uy + vy))) {
                     kept.remove(i--);
                     removed = true;
                 }

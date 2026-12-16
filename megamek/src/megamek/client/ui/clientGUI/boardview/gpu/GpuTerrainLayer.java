@@ -56,24 +56,6 @@ final class GpuTerrainLayer {
               .add(new Shape(owner, material, route, lift, batch -> shape.accept(() -> batch.reserve(3))));
     }
 
-    /**
-     * Finished vertices in {@code material}'s layout, {@code floats} a vertex, and their triangles (a height-field hex's
-     * ChunkMesh group).
-     */
-    void addArrays(Material material, float[] vertices, short[] indices, int floats) {
-        if (indices.length == 0) { return; }
-        int count = vertices.length / floats;
-        geometry.computeIfAbsent(material, key -> new ArrayList<>()).add(new Shape(owner, material, route, lift, batch -> {
-            MeshPartBuilder mesh = batch.reserve(count);
-            int base = mesh.lastIndex() + 1;
-            mesh.vertex(vertices);
-            for (int i = 0; i < indices.length; i += 3) {
-                mesh.index((short) (base + Short.toUnsignedInt(indices[i])), (short) (base + Short.toUnsignedInt(indices[i + 1])),
-                      (short) (base + Short.toUnsignedInt(indices[i + 2])));
-            }
-        }));
-    }
-
     /** Snapshot CPU mesh buffers while the GL thread still owns the source chunk. */
     void reuse(TileRange range, Material material) {
         FloatArray points = new FloatArray();
@@ -233,7 +215,6 @@ final class GpuTerrainLayer {
             if (material.has(Sculpt.TYPE) && GpuTessellation.curved(material)) {
                 attributes = GpuTessellation.contacts(attributes);
             }
-            if (TerrainField.isField(material)) { attributes = TerrainField.layout(material, attributes); }
             current = active.computeIfAbsent(attributes, key -> {
                 Buffer buffer = new Buffer(key);
                 buffers.add(buffer);

@@ -1,0 +1,87 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import com.badlogic.gdx.math.collision.BoundingBox;
+
+/** Structure levels and field dressing share the draw mask used by the GPU visibility pass. */
+final class VulkanLod {
+    static final int NEAR = 1, MIDDLE = 2, FAR = 4, MACHINES = 8, FINE = 16;
+    static final int SHRUBS = 32, STONES = 64;
+    // Authored shells occupy the next five bits. Slabs are present at all display levels.
+    static final int FLOORS = 1 << 12;
+    static final int FINE_STONES = 1 << 13;
+
+    static int authored(int levels) { return levels << 7; }
+    static int display(int level) { return level | authored(level) | FLOORS; }
+
+    /** Keep each plant and its pipework at the same detail level within a prepared chunk. */
+    static final class Group {
+        final BoundingBox box = new BoundingBox().inf();
+        boolean hasStructures;
+        float stoneDiameter, shrubDiameter;
+        private final VulkanLod structures = new VulkanLod();
+        private float pixels;
+        private int scatter;
+
+        float pixels() { return pixels; }
+        boolean stones() { return (scatter & STONES) != 0; }
+
+        // Smaller casters cannot be resolved by a whole-board shadow map.
+        int casters(float texels) {
+            return (stoneDiameter * texels >= 2 ? STONES : 0) | (shrubDiameter * texels >= 2 ? SHRUBS : 0);
+        }
+
+        void measure(BoardCamera board, float parallel, float sceneScale, boolean dressing) {
+            pixels = board.perspective() ? sceneScale / BoardCamera.worldUnitsPerPixel(board.camera, box) : parallel;
+            boolean visible = stoneDiameter * pixels >= (stones() ? 1 : 1.5f);
+            scatter = dressing ? SHRUBS | (visible ? STONES : 0) : 0;
+        }
+
+        boolean select(VulkanLod parallel, float now, boolean dissolve, float[] masks, int at) {
+            if (!hasStructures && shrubDiameter == 0 && stoneDiameter == 0) { return false; }
+            boolean levels = hasStructures || stoneDiameter > 0;
+            if (levels && parallel == null) { structures.update(pixels, now, dissolve); }
+            var lod = levels && parallel != null ? parallel : structures;
+            // Shrubs carry their own per-instance timestamps. Stones use the shared dissolve.
+            int current = lod.current(scatter), previous = lod.previous(scatter);
+            if (masks[at] == current && masks[at + 1] == previous && masks[at + 2] == lod.began) { return false; }
+            masks[at] = current;
+            masks[at + 1] = previous;
+            masks[at + 2] = lod.began;
+            return true;
+        }
+    }
+
+    private int level;
+    private boolean fine;
+    private int current, previous;
+    private float began, clock;
+
+    /** Finish a pair before accepting the latest zoom. A fresh view or a replay rewind has no outgoing frame. */
+    void update(float pixelsPerUnit, float now, boolean dissolve) {
+        boolean instant = current == 0 || now <= 0 || now < clock;
+        clock = now;
+        if (dissolve && !instant && previous != 0 && now < began + TreeLod.DISSOLVE) { return; }
+        level = BoardIndustrial.level(pixelsPerUnit, instant ? 0 : level);
+        fine = BoardIndustrial.finePipes(BoardGeometry.width() * pixelsPerUnit, !instant && fine);
+        int next = fine ? FINE : 1 << level;
+        previous = instant || !dissolve || current == next ? 0 : current;
+        began = previous == 0 ? 0 : now;
+        current = next;
+    }
+
+    // The coarser authored roofs can be taller than the near shell and cast stripes onto it.
+    // Shadow maps outlive the camera LOD. Use the real roof there, without the interior slabs.
+    int casters(int scatter) { return current | authored(NEAR) | dressing(current, scatter); }
+    int current() { return display(current); }
+    int current(int scatter) { return display(current) | dressing(current, scatter); }
+    int previous(int scatter) { return previous == 0 ? 0 : display(previous) | dressing(previous, scatter); }
+
+    // At the fine threshold a typical loose stone spans about 15 pixels. Reuse the chunk's
+    // hysteresis and complementary dissolve, including when the chunk has no buildings.
+    private static int dressing(int level, int scatter) {
+        if (level == FINE && (scatter & STONES) != 0) { return (scatter & ~STONES) | FINE_STONES; }
+        return scatter;
+    }
+    float began() { return began; }
+}

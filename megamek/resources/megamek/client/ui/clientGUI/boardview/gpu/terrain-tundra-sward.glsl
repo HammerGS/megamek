@@ -6,8 +6,8 @@
 // belongs to one stand or the other, by its own chance (terrain-grass.glsl), so the blades average to the ground's tones.
 vec3 tundraSwardStands(vec2 metres) {
     vec2 warp = vec2(sin(metres.y * .23), cos(metres.x * .19)) * .008;
-    vec3 broad = texture(u_surfaceNoise, rainNoiseAt(metres * .0015 + warp + .71)).rgb;
-    vec3 middle = texture(u_surfaceNoise, rainNoiseAt(metres * .0047 - warp + .29)).rgb;
+    vec3 broad = textureLod(u_surfaceNoise, rainNoiseAt(metres * .0015 + warp + .71), 0.0).rgb;
+    vec3 middle = textureLod(u_surfaceNoise, rainNoiseAt(metres * .0047 - warp + .29), 0.0).rgb;
     vec3 field = broad * .58 + middle.gbr * .42;
     return vec3(smoothstep(.55, .75, field.x), smoothstep(.51, .73, field.y), smoothstep(.3, .7, field.z));
 }

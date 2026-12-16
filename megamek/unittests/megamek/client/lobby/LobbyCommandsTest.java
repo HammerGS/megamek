@@ -32,10 +32,12 @@ import java.util.function.Consumer;
 import megamek.client.AbstractClient;
 import megamek.client.Client;
 import megamek.common.Player;
+import megamek.common.board.BoardDimensions;
 import megamek.common.enums.GamePhase;
 import megamek.common.force.Force;
 import megamek.common.game.Game;
 import megamek.common.icons.Camouflage;
+import megamek.common.loaders.MapSettings;
 import megamek.common.preference.ClientPreferences;
 import megamek.common.preference.PreferenceManager;
 import megamek.common.units.Crew;
@@ -105,6 +107,19 @@ class LobbyCommandsTest {
     @Test
     void ownUnitIsSentByTheLocalClient() {
         assertSame(client, commands.correctSender(unitOf(local)));
+    }
+
+    @Test
+    void selectingADifferentSizeSendsOnlyTheCompleteMap() {
+        MapSettings settings = MapSettings.getInstance();
+        settings.setMapSize(2, 1);
+        BoardDimensions size = new BoardDimensions(32, 17);
+        commands.selectSingleBoard(settings, "River", size);
+
+        verify(client, never()).sendMapDimensions(any());
+        verify(client).sendMapSettings(settings);
+        assertEquals(size, settings.getBoardSize());
+        assertEquals(List.of("River"), settings.getBoardsSelectedVector());
     }
 
     @Test

@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
@@ -134,6 +135,8 @@ final class GpuTreeInstances {
             @Override
             public float[] record(Renderable sample) {
                 float[] record = new float[GpuIndirectInstances.RECORD_FLOATS];
+                // One species flag per draw, shared by its trunk, leaves and impostor across both GL paths.
+                if (mode == GpuInstancedMesh.STANDING && Boolean.TRUE.equals(sample.userData)) { record[0] = 1; }
                 record[3] = mode;
                 return record;
             }
@@ -189,9 +192,11 @@ final class GpuTreeInstances {
             List<Renderable> result = new ArrayList<>();
             // A level without a model (a scatter plant's last, TreeLod#SCATTER) draws nothing.
             Model model = models.apply(name, lod);
+            boolean sways = BoardWind.sways(name);
             forEachPart(model == null ? new com.badlogic.gdx.utils.Array<>() : model.nodes, part -> {
                 if (fades && !GpuCutoutFade.fades(part.material)) { return; }
                 Renderable renderable = new Renderable();
+                renderable.userData = sways;
                 renderable.meshPart.set(part.meshPart);
                 renderable.material = fades ? GpuCutoutFade.fadeMaterial(part.material) : part.material;
                 result.add(renderable);
@@ -231,11 +236,13 @@ final class GpuTreeInstances {
     }
 
     /**
-     * One chunk's trees, grouped by species; each tree as {@link #STRIDE} floats, largest first, so the trees that take
-     * one detail level at a scale ({@link #detail}) lie in one run of them.
+     * One chunk's trees, grouped by species, largest first, so the trees that take one detail level at a scale
+     * ({@link #detail}) lie in one run. Each record starts with the {@link #STRIDE} placement floats.
      */
     static final class Stand {
         final Map<String, FloatArray> trees = new LinkedHashMap<>();
+        private final int stride;
+        private FloatArray placement;
         /** Each species' trees' bounding diagonals, in world units, in their order. */
         private final Map<String, FloatArray> diameters = new HashMap<>();
         /** Each species' first tree at each detail level, then its count ({@link TreeLod#LEVELS} + 1 entries). */
@@ -247,8 +254,8 @@ final class GpuTreeInstances {
         private float pixelsPerUnit, now, duration, settles;
         /**
          * For tools that compare detail levels in the board's own frame (GpuImpostorCalibrationSmokeTest): every tree
-         * at this level, none at {@link TreeLod#LEVELS}; -1, the game's, lets each choose. The shadow map keeps the level
-         * its texel chooses (GpuTerrain#renderDepth), as it does when a tree changes level in the game.
+         * at this level. The last level hides the plant. At -1 each chooses its own level as in the game.
+         * The shadow map keeps the level its texel chooses (GpuTerrain#renderDepth).
          */
         static int forced = -1;
         /** The forced level the last split took, so that a change, or its end, splits again. */
@@ -260,6 +267,14 @@ final class GpuTreeInstances {
          * path's lists of it were written for (GpuTerrain#standList).
          */
         int contents, runs;
+
+        Stand() { this(STRIDE); }
+
+        /** A wider record can carry per-instance data such as the picking ID through sorting and dissolves. */
+        Stand(int stride) {
+            if (stride < STRIDE) { throw new IllegalArgumentException("Incomplete tree instance"); }
+            this.stride = stride;
+        }
 
         /** A species' trees between two levels: the level each leaves (-1: none) and when it began to (clock seconds). */
         private static final class Dissolve {
@@ -281,15 +296,22 @@ final class GpuTreeInstances {
 
         /** A felled tree ({@link GpuDestruction}), whose instance names its hex's slot + 1 ({@code owner}). */
         void add(String species, Matrix4 transform, float diameter, int owner) {
+            if (placement == null) { placement = new FloatArray(stride); }
+            placement.clear();
+            append(placement, transform, owner);
+            add(species, diameter, placement.items, 0);
+        }
+
+        /** Copy a complete record now. Only the dissolve time changes in the runs built from it. */
+        void add(String species, float diameter, float[] packed, int offset) {
+            Objects.checkFromIndexSize(offset, stride, packed.length);
             FloatArray sizes = diameters.computeIfAbsent(species, key -> new FloatArray());
             int at = sizes.size;
             while (at > 0 && sizes.get(at - 1) < diameter) { at--; }
             sizes.insert(at, diameter);
-            FloatArray tree = new FloatArray(STRIDE);
-            append(tree, transform, owner);
             FloatArray placed = trees.computeIfAbsent(species, key -> new FloatArray());
-            placed.insertRange(at * STRIDE, STRIDE);
-            System.arraycopy(tree.items, 0, placed.items, at * STRIDE, STRIDE);
+            placed.insertRange(at * stride, stride);
+            System.arraycopy(packed, offset, placed.items, at * stride, stride);
             levels.remove(species);
             contents++;
             runs++;
@@ -299,11 +321,16 @@ final class GpuTreeInstances {
         void clear() {
             trees.clear();
             diameters.clear();
+            resetLevels();
+            contents++;
+            runs++;
+        }
+
+        /** A replay rewind starts a new view without the previous zoom's hysteresis or dissolve times. */
+        void resetLevels() {
             starts.clear();
             levels.clear();
             dissolves.clear();
-            contents++;
-            runs++;
         }
 
         /**
@@ -349,25 +376,23 @@ final class GpuTreeInstances {
         }
 
         private FloatArray[] split(String species) {
-            if (forced == TreeLod.LEVELS) {
-                FloatArray[] none = new FloatArray[TreeLod.LEVELS];
-                Arrays.setAll(none, lod -> new FloatArray(1));
-                starts.remove(species);
-                levels.put(species, none);
-                return none;
-            }
             FloatArray sizes = diameters.get(species), all = trees.get(species);
             int[] previous = starts.get(species);
             // New or changed trees start from the nearest level, as a new chunk's did, and dissolve from none.
             if (previous != null && previous[TreeLod.LEVELS] != sizes.size) { previous = null; }
             if (previous == null) { dissolves.remove(species); }
             Dissolve dissolve = dissolves.get(species);
-            if (own.length < sizes.size) { own = new int[sizes.size]; }
+            float[] thresholds = TreeLod.pixels(species);
             boolean unchanged = previous != null && dissolve == null;
+            if (unchanged && forced < 0 && sizes.size > 2 * TreeLod.LEVELS
+                  && sameRanges(sizes, thresholds, previous)) {
+                return levels.get(species);
+            }
+            if (own.length < sizes.size) { own = new int[sizes.size]; }
             for (int i = 0, was = 0; i < sizes.size; i++) {
                 while (previous != null && was < TreeLod.LEVELS - 1 && i >= previous[was + 1]) { was++; }
                 own[i] = forced >= 0 ? forced : holds(dissolve, i) ? was
-                      : TreeLod.level(TreeLod.pixels(species), sizes.get(i) * pixelsPerUnit, was);
+                      : TreeLod.level(thresholds, sizes.get(i) * pixelsPerUnit, was);
                 unchanged &= own[i] == was;
             }
             // Most zoom steps cross no threshold for this species. Reuse its runs without allocating a new split.
@@ -417,17 +442,17 @@ final class GpuTreeInstances {
                     result[lod] = old[lod];
                     continue;
                 }
-                int count = (next[lod + 1] - next[lod]) * STRIDE;
+                int count = (next[lod + 1] - next[lod]) * stride;
                 FloatArray run = new FloatArray(Math.max(count, 1));
-                run.addAll(all, next[lod] * STRIDE, count);
+                run.addAll(all, next[lod] * stride, count);
                 // A dissolving tree draws at the level it takes from when it began, and at the one it leaves until it ends.
                 for (int i = next[lod]; dissolving && i < next[lod + 1]; i++) {
-                    if (dissolve.leaving[i] >= 0) { run.items[(i - next[lod]) * STRIDE + DISSOLVE] = dissolve.began[i]; }
+                    if (dissolve.leaving[i] >= 0) { run.items[(i - next[lod]) * stride + DISSOLVE] = dissolve.began[i]; }
                 }
                 for (int i = 0; dissolving && i < sizes.size; i++) {
                     if (dissolve.leaving[i] != lod) { continue; }
-                    run.addAll(all, i * STRIDE, STRIDE);
-                    run.items[run.size - STRIDE + DISSOLVE] = -dissolve.began[i];
+                    run.addAll(all, i * stride, stride);
+                    run.items[run.size - stride + DISSOLVE] = -dissolve.began[i];
                 }
                 result[lod] = run;
             }
@@ -435,6 +460,19 @@ final class GpuTreeInstances {
             levels.put(species, result);
             if (old == null || !Arrays.equals(old, result)) { runs++; }
             return result;
+        }
+
+        /** Within each settled level the diameters are sorted and have the same hysteresis. Check only the ends. */
+        private boolean sameRanges(FloatArray sizes, float[] thresholds, int[] previous) {
+            for (int level = 0; level < TreeLod.LEVELS; level++) {
+                int first = previous[level], last = previous[level + 1] - 1;
+                if (first > last) { continue; }
+                if (TreeLod.level(thresholds, sizes.get(first) * pixelsPerUnit, level) != level
+                      || TreeLod.level(thresholds, sizes.get(last) * pixelsPerUnit, level) != level) {
+                    return false;
+                }
+            }
+            return true;
         }
 
         /** Whether a species' tree is dissolving: it holds its level until the dissolve ends. */
@@ -574,13 +612,20 @@ final class GpuTreeInstances {
     }
 
     /** The instanced vertex stages' inputs and functions: an instance's placement, then the rest (tree-instances.glsl). */
-    private static String instanceSource() {
-        return GpuShaderSource.read("instance-place.glsl") + "\n" + GpuShaderSource.read("tree-instances.glsl");
+    private static String instanceSource(boolean foliage) {
+        // The camera's foliage and its depth twin sway together. Cached shadows and both EID passes keep
+        // their rest pose in ambient wind. The vegetation include already supplies the shared blast response.
+        String motion = foliage ? "terrain-vegetation-wind.glsl" : "terrain-shocks.glsl";
+        return GpuShaderSource.read("instance-place.glsl") + "\n" + (foliage ? "#define treeWindFlag\n"
+              + GpuShaderSource.read("tree-crown.glsl") + "\n" : "")
+              + GpuShaderSource.read("tree-instances.glsl", Map.of("TREE_MOTION", motion));
     }
 
-    /** The scene vertex shader, placing each vertex by its tree's instance data instead of the world transform. */
-    static String vertex(String source) {
-        source = insert(source, MAIN, GpuDestruction.defines() + instanceSource() + "\n" + MAIN);
+    static String vertex(String source) { return vertex(source, false); }
+
+    /** The scene vertex shader, placing each vertex by its instance data instead of the world transform. */
+    static String vertex(String source, boolean foliage) {
+        source = insert(source, MAIN, GpuDestruction.defines() + instanceSource(foliage) + "\n" + MAIN);
         source = insert(source, "vec4 pos = u_worldTrans * vec4(a_position, 1.0);",
               "fallBegin();\n#ifdef impostorFlag\nvec4 pos = vec4(impostorPosition(a_position), 1.0);\n#else\n"
                     + "vec4 pos = vec4(instancePosition(a_position), 1.0);\n#endif\n"
@@ -626,9 +671,6 @@ final class GpuTreeInstances {
                 DepthShader.Config chosen = instanced ? trees : plain;
                 // A tree impostor's quad turns toward the light and shows its frames (impostor-sample.glsl).
                 boolean impostor = instanced && GpuTerrain.impostor(renderable.material);
-                // Field meshes never share a program with the rest: GpuShaderProvider reuses one for any draw it
-                // accepts, and the shadow pass's field programs are GpuTerrain#fieldDepth's, which morph.
-                boolean field = TerrainField.isField(renderable.material);
                 String vertex = instanced ? trees.vertexShader : plainVertex;
                 DepthShader result = new DepthShader(renderable, chosen, GpuGlsl.compile("GPU shadow depth",
                       DepthShader.createPrefix(renderable, chosen) + (impostor ? "#define impostorFlag\n" : ""),
@@ -637,7 +679,7 @@ final class GpuTreeInstances {
                     public boolean canRender(Renderable other) {
                         return instanced(other) == instanced
                               && (instanced && GpuTerrain.impostor(other.material)) == impostor
-                              && TerrainField.isField(other.material) == field && super.canRender(other);
+                              && super.canRender(other);
                     }
                 };
                 GpuShadowLight.register(result);
@@ -650,7 +692,7 @@ final class GpuTreeInstances {
 
     private static String depthVertex(String source) {
         source = insert(source, MAIN, "uniform mat4 u_projViewTrans;\n" + GpuDestruction.defines()
-              + instanceSource() + "\n" + MAIN);
+              + instanceSource(false) + "\n" + MAIN);
         return insert(source, "vec4 pos = u_projViewWorldTrans * vec4(a_position, 1.0);",
               "\nfallBegin();\n#ifdef impostorFlag\nvec4 pos = u_projViewTrans * vec4(impostorPosition(a_position), 1.0);\n#else\n"
                     + "vec4 pos = u_projViewTrans * vec4(instancePosition(a_position), 1.0);\n#endif\n");

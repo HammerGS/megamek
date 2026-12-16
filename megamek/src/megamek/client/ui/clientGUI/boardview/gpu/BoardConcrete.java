@@ -13,6 +13,7 @@ import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.ConcreteFit;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
+import megamek.common.board.HexTile;
 import megamek.common.board.RailRoute;
 
 /**
@@ -103,7 +104,7 @@ final class BoardConcrete {
     }
 
     /** Signed distance to the closed polygon {@code outline} (x, y pairs; negative inside). */
-    private static float signed(float[] outline, float x, float y) {
+    static float signed(float[] outline, float x, float y) {
         int n = outline.length / 2;
         // The nearest edge is chosen on exact squared offsets; only that offset is measured, as every edge was.
         double nearest = Double.POSITIVE_INFINITY;
@@ -204,7 +205,7 @@ final class BoardConcrete {
      * chain through that part's corners, from the side's line and back to it.
      * Each extension is that polygon (z 0), its first and last corners on the side's line (which it may follow past the
      * side's own corners); none where no structure stands past a side.
-     * Today's surfaces and the height field's plates draw these alone; the hexes' fitted outlines stay as they are.
+     * Ground draws each extension separately and keeps the fitted outlines intact.
      */
     List<List<Vector3>> extensions(BoardScene scene, BoardScene.Tile tile) {
         return extensions.computeIfAbsent(tile.coords(), at -> quay(scene, tile, fit, null));
@@ -243,8 +244,9 @@ final class BoardConcrete {
         for (int e = 0; e < 6; e++) {
             List<ConcreteFit.Point> part = List.of();
             BoardScene.Tile next = scene.tile(at.translated(BoardGeometry.edgeDirection(e)));
-            boolean lower = next != null && (next.liquid().present() || next.surface() != BoardScene.Surface.CONCRETE
-                  || next.elevation() < tile.elevation());
+            // An uphill bank already fills this space. An extra horizontal slab would end inside it with open edges.
+            boolean lower = next != null && (next.liquid().present() || next.elevation() < tile.elevation()
+                  || next.elevation() == tile.elevation() && next.surface() != BoardScene.Surface.CONCRETE);
             Vector3 a = corner(fit, at, e), b = corner(fit, at, e + 1);
             float dx = b.x - a.x, dy = b.y - a.y, length = (float) Math.hypot(dx, dy);
             if (lower && length >= .001f * scale) {
@@ -279,7 +281,9 @@ final class BoardConcrete {
                 if (s < tFirst) { tFirst = s; first = i; }
                 if (s > tLast) { tLast = s; last = i; }
             }
-            if (first < 0 || last < 0 || first == last) { continue; }
+            // A footprint can cross the line beyond the end of the side. The adjoining quay already
+            // owns that stretch, so only build an extension with a base on the actual side.
+            if (first < 0 || last < 0 || first == last || tLast <= 0 || tFirst >= 1) { continue; }
             List<Vector3> polygon = new ArrayList<>(hull.size());
             // Walk from first to last the way that does not run along the fitted side.
             int step = (first + 1) % hull.size() == last ? -1 : 1;
@@ -344,8 +348,7 @@ final class BoardConcrete {
 
     /**
      * The footprint of the structures on a paved hex (buildings, industrial plants, fuel tanks), a {@link #MARGIN} wider:
-     * the hull of a placed model's outline and of a kit building's ground outline (#kit), its joined hexes' too; null
-     * for none.
+     * the hull of its placed models and kit floors, including adjacent floors along a straight building.
      */
     private static List<ConcreteFit.Point> standing(BoardScene scene, BoardScene.Tile tile) {
         List<ConcreteFit.Point> points = new ArrayList<>();
@@ -358,11 +361,13 @@ final class BoardConcrete {
             points.addAll(outline);
             if (feature.decoration() != null) { continue; }
             walkway = Math.max(walkway, (float) GpuBuilding.walkway(feature.asset()) * feature.modelScale());
-            // The whole building: the hexes it joins across a hexside (an exit that connects back, as ConnectedKit
-            // draws it), so its quay runs along the building's side and not back to a hex corner half-way.
+            // Continue the quay along a straight wall. At a turn or branch the kit already reaches its
+            // neighbours. A hull across that corner would fill the inlet and repeat the adjoining quay.
             for (int direction = 0; direction < 6; direction++) {
                 if ((tile.cover().exits() & 1 << direction) == 0 || !ConnectedKit.back(scene, tile, direction)) { continue; }
                 BoardScene.Tile next = scene.neighbor(tile, direction);
+                int axis = (1 << direction) | (1 << (direction + 3) % 6);
+                if (((tile.cover().exits() | next.cover().exits()) & ~axis) != 0) { continue; }
                 for (BoardScene.Feature joined : next.features()) {
                     List<ConcreteFit.Point> theirs = joined.kind() == feature.kind() && joined.decoration() == null
                           ? kit(scene, next, joined) : null;
@@ -391,6 +396,43 @@ final class BoardConcrete {
             grown.add(new ConcreteFit.Point(p.x() + (n1x + n2x) * mitre, p.y() + (n1y + n2y) * mitre));
         }
         return grown;
+    }
+
+    /** A floor inside one hex needs only its rim shaped. Larger floors also need the neighbouring banks graded. */
+    static boolean contained(Coords at, float[] pad) {
+        for (int i = 0; i < pad.length; i += 2) {
+            if (!HexTile.contains(at.getX(), at.getY(), pad[i], pad[i + 1],
+                  BoardGeometry.width(), BoardGeometry.height())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** The level pad a building needs on soil. Include the sidewalk, but keep each wing's own footprint at a bend. */
+    static float[] pad(BoardScene scene, BoardScene.Tile tile) {
+        return scene.ground().roadGrades().pads().computeIfAbsent(tile.coords(), key -> soilOutline(scene, tile));
+    }
+
+    private static float[] soilOutline(BoardScene scene, BoardScene.Tile tile) {
+        for (var feature : tile.features()) {
+            if (feature.kind() != BoardScene.FeatureKind.BUILDING || feature.decoration() != null
+                  || feature.elevation() != 0) { continue; }
+            var points = kit(scene, tile, feature);
+            if (points == null && GpuBuilding.kitAsset(feature.asset()) && !BoardGroundCut.digs(feature.asset())) {
+                points = BoardObstacles.base(scene, tile, feature);
+            }
+            if (points == null) { continue; }
+            var hull = ConcreteFit.hull(points);
+            if (hull.size() < 3) { continue; }
+            float[] xy = new float[hull.size() * 2];
+            for (int i = 0; i < hull.size(); i++) {
+                xy[2 * i] = hull.get(i).x();
+                xy[2 * i + 1] = hull.get(i).y();
+            }
+            return xy;
+        }
+        return null;
     }
 
     /**
@@ -594,24 +636,34 @@ final class BoardConcrete {
         return BoardRoad.distance(ways, x, y) < BoardRoad.SHOULDER;
     }
 
+    /** A generated plant can fit its machinery to the foot of a retaining wall ({@link BoardIndustrial#top}). */
+    private static boolean belowPavement(BoardScene scene, BoardScene.Tile tile) {
+        if (tile.surface() != BoardScene.Surface.CONCRETE || tile.liquid().present()) { return false; }
+        for (int d = 0; d < 6; d++) {
+            var next = scene.neighbor(tile, d);
+            if (next != null && next.surface() == BoardScene.Surface.CONCRETE && !next.liquid().present()
+                  && next.elevation() > tile.elevation()) { return true; }
+        }
+        return false;
+    }
+
     /**
-     * What the fit reads of a tile: a hex whose Edges is Hex keeps its outline, and so does a road's end onto a bridge
-     * deck. A kit building pins nothing: where it stands past a fitted side, that side gets more quay (#extensions). A
-     * building, industry or tank whose outline its kit's data does not give (a modelled kit) keeps its hex as before.
+     * Hex edges, bridge landings and structures without a known outline keep their hex. A plant below a wall
+     * follows the fitted slab. Elsewhere it keeps its space, including the outer edge of an industrial quay.
      */
     private static ConcreteFit.Cell cell(BoardScene scene, BoardScene.Tile tile) {
         boolean fixed = edges(tile) == HexAppearance.Edges.HEX || bridgeEnd(scene, tile) || tile.features().stream()
               .anyMatch(feature -> fitFeature(feature) && feature.kind() != BoardScene.FeatureKind.PROP
-                    && feature.decoration() == null && kit(scene, tile, feature) == null);
+                    && feature.decoration() == null && !(BoardIndustrial.supports(feature) && belowPavement(scene, tile))
+                    && kit(scene, tile, feature) == null);
         return new ConcreteFit.Cell(tile.coords(), tile.elevation(), tile.surface() == BoardScene.Surface.CONCRETE,
               tile.liquid().present(), tile.liquid().molten(), tile.frozen(), tile.ultraSublevel(), fixed, tile.wayExits(),
               BoardSurface.ramps(scene, tile), tile.pavementSides());
     }
 
     /**
-     * The features the fit reads, the one predicate {@code GpuTerrain#concreteInputsChanged} compares too: structures
-     * (buildings, industrial, bridges, fuel tanks), which keep their hex's outline, and placed objects, which keep it
-     * only where the fit moves a wall or bank into them ({@link #reached}).
+     * The structures and placed objects the fit reads in {@link #cell}, {@link #standing} and {@link #reached}.
+     * {@code GpuTerrain#concreteInputsChanged} compares the same features.
      */
     static boolean fitFeature(BoardScene.Feature feature) {
         return feature.kind() == BoardScene.FeatureKind.BUILDING || feature.kind() == BoardScene.FeatureKind.INDUSTRIAL

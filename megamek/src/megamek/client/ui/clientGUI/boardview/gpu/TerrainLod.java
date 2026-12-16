@@ -13,7 +13,7 @@ enum TerrainLod {
      * The whole-board level (the user, 2026-11-15: a 50x700 or 255x255 board seen whole): every hex a 6-triangle fan at
      * its level from its tile alone, straight walls where the level changes and, on the chunk's edge, walls reaching a
      * level further down (BoardSurface#farWalls), water a fan at its surface. Chosen by the hex's size on screen alone
-     * ({@link Tuning#farPixels}), the same at every preset; never with the height field.
+     * ({@link Tuning#farPixels}), the same at every preset.
      */
     FAR(1, 6, false);
 
@@ -54,18 +54,7 @@ enum TerrainLod {
      * samples, a pop at play zooms where it took over at 24 (72 at Medium; the user, 2026-12-01). DISTANT as before.
      */
     static final Tuning DEFAULTS = new Tuning(64, 8, 6, FAR_PIXELS);
-    /**
-     * The height field's sizes in px a hex (TerrainField; the user's choice, the same at every preset; kept adjustable
-     * here). A detail of threshold t shows its own shape from 1.6 t, or from where it is first drawn if that is lower,
-     * and the next coarser one's at 1.1 t (GpuTerrain#fieldWeights); it gives way below .9 t (select). FULL 40: its own
-     * shape down to 64 px a hex, MEDIUM's from 44, MEDIUM drawn below 36. MEDIUM 20: COARSE's shape from 22 px a hex,
-     * COARSE drawn below 18. COARSE 13.64: HEXFAN's shape (ChunkField's DISTANT) from 15 px a hex, HEXFAN drawn below
-     * 12.3.
-     */
-    static final int FIELD_FULL_PIXELS = 40, FIELD_MEDIUM_PIXELS = 20;
-    static final float FIELD_COARSE_PIXELS = 13.64f;
-    static final Tuning FIELD = new Tuning(FIELD_FULL_PIXELS, FIELD_MEDIUM_PIXELS, FIELD_COARSE_PIXELS);
-    private static Tuning tuning = TerrainField.ON ? FIELD : DEFAULTS;
+    private static Tuning tuning = DEFAULTS;
     static Tuning tuning() { return tuning; }
     /** Test hook. Threshold changes select cached meshes; they do not change the terrain's shape or invalidate its geometry. */
     static void tune(Tuning next) { tuning = next; }
@@ -84,7 +73,6 @@ enum TerrainLod {
      * medium shows. The build in this thread's scope (TerrainSettings).
      */
     static boolean lateDetail() {
-        // As the detail is chosen (#detailPixels): the height field takes it at the hex's own size at every scale.
         return detailPixels(1, TerrainSettings.switchesInScope().get(BoardSwitch.DETAIL_SCALE)) < 1;
     }
 
@@ -114,50 +102,8 @@ enum TerrainLod {
     /** Whether this level is DISTANT or coarser: no planting, coarse road wear, the water's hull. */
     boolean distant() { return compareTo(DISTANT) >= 0; }
 
-    /** A hex's size in pixels as the detail is chosen by it: over the detail scale, which the height field ignores. */
-    static float detailPixels(float pixels, float detailScale) { return TerrainField.ON ? pixels : pixels / detailScale; }
-
-    /**
-     * Neighbouring chunks at most one level apart, as the height field's morph needs (TerrainField: a border vertex
-     * takes its coarser neighbour's weight): a chunk more than one level coarser than a neighbour refines.
-     * {@code levels} by chunk index, {@code rows} chunks a column.
-     */
-    static void restrict(TerrainLod[] levels, int rows) {
-        boolean changed = true;
-        while (changed) {
-            changed = false;
-            for (int i = 0; i < levels.length; i++) {
-                int cx = i / rows, cy = i % rows;
-                for (int dx = -1; dx <= 1; dx++) {
-                    for (int dy = -1; dy <= 1; dy++) {
-                        int x = cx + dx, y = cy + dy, j = x * rows + y;
-                        if (dx == 0 && dy == 0 || x < 0 || y < 0 || y >= rows || j >= levels.length) { continue; }
-                        if (levels[i].ordinal() > levels[j].ordinal() + 1) {
-                            levels[i] = LEVELS[levels[j].ordinal() + 1];
-                            changed = true;
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    /**
-     * {@code target} kept within one level of every installed neighbour of chunk {@code i} ({@code installed} by chunk
-     * index, null where none): a chunk changes detail only to a level its neighbours' meshes border without a gap.
-     */
-    static TerrainLod reachable(TerrainLod target, TerrainLod[] installed, int i, int rows) {
-        int low = 0, high = LEVELS.length - 1, cx = i / rows, cy = i % rows;
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dy = -1; dy <= 1; dy++) {
-                int x = cx + dx, y = cy + dy, j = x * rows + y;
-                if (dx == 0 && dy == 0 || x < 0 || y < 0 || y >= rows || j >= installed.length || installed[j] == null) { continue; }
-                low = Math.max(low, installed[j].ordinal() - 1);
-                high = Math.min(high, installed[j].ordinal() + 1);
-            }
-        }
-        return LEVELS[Math.clamp(target.ordinal(), low, Math.max(low, high))];
-    }
+    /** Projected hex width adjusted by the terrain detail scale. */
+    static float detailPixels(float pixels, float detailScale) { return pixels / detailScale; }
 
     static boolean sameChunk(Coords a, Coords b) {
         return a.getX() / CHUNK_SIZE == b.getX() / CHUNK_SIZE && a.getY() / CHUNK_SIZE == b.getY() / CHUNK_SIZE;

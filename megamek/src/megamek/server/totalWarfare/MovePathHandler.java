@@ -159,8 +159,11 @@ class MovePathHandler extends AbstractTWRuleHandler {
     private final List<Integer> passedThroughFacing = new ArrayList<>();
     private final List<Entity> hiddenEnemies = new ArrayList<>();
     private final Vector<UnitLocation> movePath = new Vector<>();
-    /** Units unloaded on the way, published after the carrier's route (TWGameManager#unloadUnitDuringMovement). */
-    private final List<Integer> unloadedOnTheWay = new ArrayList<>();
+    /**
+     * Units loaded or unloaded on the way, published after the carrier's route
+     * (TWGameManager#loadUnitDuringMovement, TWGameManager#unloadUnitDuringMovement).
+     */
+    private final List<Integer> carriedOnTheWay = new ArrayList<>();
 
     private Report report;
     private PilotingRollData rollTarget;
@@ -2139,7 +2142,7 @@ class MovePathHandler extends AbstractTWRuleHandler {
                 gameManager.send(gameManager.createRemoveEntityPacket(entity.getId(), entity.getRemovalCondition()));
             }
         }
-        publishUnloaded();
+        publishCarried();
 
         // If the entity is towing trailers, update the position of those trailers
         if (!entity.getAllTowedUnits().isEmpty()) {
@@ -2397,10 +2400,13 @@ class MovePathHandler extends AbstractTWRuleHandler {
     /**
      * Iterate through the steps of the movement path and handle each step.
      */
-    /** Sends the units unloaded on the way, after their carrier's route, so clients show them as it drops them off. */
-    private void publishUnloaded() {
-        unloadedOnTheWay.forEach(gameManager::entityUpdate);
-        unloadedOnTheWay.clear();
+    /**
+     * Sends the units loaded or unloaded on the way, after their carrier's route, so clients show them as it picks
+     * them up or drops them off.
+     */
+    private void publishCarried() {
+        carriedOnTheWay.forEach(gameManager::entityUpdate);
+        carriedOnTheWay.clear();
     }
 
     private void processSteps() {
@@ -2490,7 +2496,7 @@ class MovePathHandler extends AbstractTWRuleHandler {
                         if (jumping) {
                             break;
                         }
-                        publishUnloaded();
+                        publishCarried();
 
                         return;
 
@@ -4458,7 +4464,9 @@ class MovePathHandler extends AbstractTWRuleHandler {
                         loaded = null;
                     } else {
                         // Have the deployed unit load the indicated unit.
-                        gameManager.loadUnit(entity, loaded, loaded.getTargetBay());
+                        if (gameManager.loadUnitDuringMovement(entity, loaded, loaded.getTargetBay())) {
+                            carriedOnTheWay.add(loaded.getId());
+                        }
                     }
                 }
 
@@ -4775,7 +4783,7 @@ class MovePathHandler extends AbstractTWRuleHandler {
                 boolean unloadedHere = gameManager.unloadUnitDuringMovement(entity, unloaded, unloadPos, unloadFacing,
                       step.getElevation());
                 if (unloadedHere) {
-                    unloadedOnTheWay.add(((Entity) unloaded).getId());
+                    carriedOnTheWay.add(((Entity) unloaded).getId());
                 }
                 if (!unloadedHere) {
                     logger.error("Server was told to unload {} from {} into {}",

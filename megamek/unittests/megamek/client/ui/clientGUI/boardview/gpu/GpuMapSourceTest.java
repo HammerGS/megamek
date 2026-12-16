@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.event.InputEvent;
@@ -545,6 +546,36 @@ class GpuMapSourceTest {
                 assertEquals(0, source.takeFrame().scene().tile(new Coords(4, 4)).elevation());
             }
             assertEquals(listeners, game.getGameListeners(), "Closing preview must detach every owned game listener");
+            return null;
+        });
+    }
+
+    @Test
+    void editorBadgesShareUnchangedSnapshotsAndLeaveEarlierFramesIntact() throws Exception {
+        onEdt(() -> {
+            var editor = new BoardEditorSession();
+            var board = Board.createEmptyBoard(3, 3);
+            Coords at = new Coords(1, 1);
+            board.setHex(at, new Hex(0, "metal_deposit:2", "", at));
+            editor.game().setBoard(board);
+            try (var source = new GpuMapSource(editor.game(), null, editor)) {
+                source.takeFrame();
+                var first = source.editorBadges();
+                assertEquals(BoardEditorTerrain.badges(board.getHex(at)), first.get(at));
+                assertThrows(UnsupportedOperationException.class, () -> first.remove(at));
+
+                board.setHex(at, new Hex(1, "metal_deposit:2", "", at));
+                source.refresh();
+                assertEquals(1, source.takeFrame().scene().tile(at).elevation());
+                assertSame(first, source.editorBadges(), "Raising terrain leaves the same badges");
+
+                board.setHex(at, new Hex(1));
+                source.refresh();
+                assertSame(first, source.editorBadges(), "The renderer still holds its previous frame");
+                source.takeFrame();
+                assertTrue(source.editorBadges().isEmpty());
+                assertTrue(first.containsKey(at));
+            }
             return null;
         });
     }

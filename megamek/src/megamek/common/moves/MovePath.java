@@ -1343,20 +1343,16 @@ public class MovePath implements Cloneable,
      * Returns the number of MPs used in the path
      */
     public int getMpUsed() {
-        if (getLastStep() != null) {
-            return getLastStep().getMpUsed();
-        }
-        return 0;
+        MoveStep last = getLastStep();
+        return last == null ? 0 : last.getMpUsed();
     }
 
     /**
      * Returns the logical number of hexes moved the path (does not count turns, etc.).
      */
     public int getHexesMoved() {
-        if (getLastStep() == null) {
-            return 0;
-        }
-        return getLastStep().getDistance();
+        MoveStep last = getLastStep();
+        return last == null ? 0 : last.getDistance();
     }
 
     /**

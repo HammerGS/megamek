@@ -386,6 +386,114 @@ class BoardWaterSlopeTest {
     }
 
     @Test
+    void koziceStreamWallsContinueTheHighDesertAboveTheMeadow() throws Exception {
+        var board = BoardScenes.installedScene("Battle of Tukayyid Pack/32x17 Kozice Valley (CDS).board");
+        for (var lod : List.of(TerrainLod.FULL, TerrainLod.MEDIUM, TerrainLod.COARSE, TerrainLod.DISTANT)) {
+            for (var at : List.of(new Coords(23, 3), new Coords(23, 2))) {
+                var stream = new BoardSurface(board, board.tile(at), lod);
+                var walls = stream.walls(board, BoardGeometry.floor(board));
+                for (var below : List.of(new Coords(24, 3), new Coords(23, 4))) {
+                    if (at.distance(below) != 1) { continue; }
+                    assertEquals(BoardScene.Surface.GRASS, board.tile(below).surface());
+                    int edge = Math.floorMod(1 - at.direction(below), 6);
+                    var side = walls.stream().filter(face -> face.landEdge() == edge).toList();
+                    assertFalse(side.isEmpty(), at + " toward " + below + " at " + lod);
+                    for (var face : side) {
+                        assertEquals(BoardScene.Surface.DESERT, stream.family(face), at + " toward " + below);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void koziceStreamKeepsThePlateauCapOffTheSlopeAndShedsSandstoneIntoThePool() throws Exception {
+        var board = BoardScenes.installedScene("Battle of Tukayyid Pack/32x17 Kozice Valley (CDS).board");
+        var stream = new BoardSurface(board, board.tile(new Coords(23, 3)));
+        float crest = BoardGeometry.level() * stream.tile.elevation();
+        int checked = 0;
+        for (var face : stream.walls(board, BoardGeometry.floor(board))) {
+            if (face.landEdge() != 0 && face.landEdge() != 4) { continue; }
+            for (var p : List.of(face.a(), face.b(), face.c())) {
+                float below = (crest - p.z) / BoardRelief.metres(1);
+                if (below < 2) { continue; }
+                assertTrue(stream.relief.shade(p).foot() > 1, "Pale cap continued down the slope at " + p);
+                checked++;
+            }
+        }
+        assertTrue(checked > 0);
+        var pool = new BoardSurface(board, board.tile(new Coords(24, 4)));
+        var blocks = pool.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.OUTCROP
+              && (f.landEdge() == 1 || f.landEdge() == 3)).toList();
+        assertFalse(blocks.isEmpty());
+        for (var block : blocks) { assertEquals(BoardScene.Surface.DESERT, pool.family(block)); }
+    }
+
+    @Test
+    void koziceInletsMeetUnderwaterWithoutARidgeAcrossTheJunction() throws Exception {
+        var scene = BoardScenes.installedScene("Battle of Tukayyid Pack/32x17 Kozice Valley (CDS).board");
+        // 2202 and 2302 feed the same shallow reach at 2303. Follow both sides of their shared corner.
+        var at = new Coords(22, 2);
+        int n = BoardSurface.SHORE_SEGMENTS;
+        for (var lod : List.of(TerrainLod.FULL, TerrainLod.MEDIUM, TerrainLod.COARSE, TerrainLod.DISTANT)) {
+            var pool = new BoardSurface(scene, scene.tile(at), lod);
+            var rim = pool.waterGeometry().bedOutline();
+            var bed = pool.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.BED).toList();
+            float depth = pool.outline.get(2 * n).z - rim[2 * n].z;
+            for (int side : new int[] { -1, 1 }) {
+                int sample = 2 * n + side;
+                var entry = pool.outline.get(sample);
+                int edge = sample / n;
+                var source = at.translated(BoardGeometry.edgeDirection(edge));
+                var upstream = new BoardSurface(scene, scene.tile(source), lod);
+                int opposite = (edge + 3) % 6;
+                var shared = upstream.waterGeometry().bedOutline()[(opposite + 1) * n - sample % n];
+                assertTrue(shared.epsilonEquals(rim[sample], .002f), "Shared bed at " + source + " / " + lod);
+                assertTrue(entry.z - rim[sample].z > depth * .5f, "Open junction narrowed to a film at " + entry);
+                var interior = new Vector3(entry).lerp(BoardGeometry.center(at, 0), BoardSurface.PLATEAU * .5f);
+                float bottom = BoardSurface.sampleHeight(bed, interior.x, interior.y, Float.NaN);
+                assertTrue(bottom < pool.waterHeight(interior.x, interior.y), "Exposed ridge at " + interior);
+            }
+        }
+    }
+
+    @Test
+    void upstreamDepthSetsTheWidthAndWhitewaterOfEachDescent() {
+        var high = new Coords(3, 3);
+        for (int drop : new int[] { 1, 2 }) {
+            for (int direction = 0; direction < 6; direction++) {
+                var low = high.translated(direction);
+                var middle = BoardGeometry.center(high, 0).lerp(BoardGeometry.center(low, 0), .5f);
+                int edge = Math.floorMod(1 - direction, 6);
+                float previous = 0;
+                for (int depth = 0; depth <= 2; depth++) {
+                    var levels = Map.of(high, drop, low, 0);
+                    var river = scene(levels, Map.of(high, depth, low, 2));
+                    var stream = new BoardSurface(river, river.tile(high));
+                    middle.z = stream.waterHeight(middle.x, middle.y);
+                    float churn = stream.slopeAgitation(middle);
+                    assertTrue(churn > previous, "A fuller source carries more whitewater");
+                    previous = churn;
+                    var lake = scene(levels, Map.of(high, depth, low, 4));
+                    var other = new BoardSurface(lake, lake.tile(high));
+                    assertEquals(churn, other.slopeAgitation(middle), .001f, "The receiving lake cannot feed the stream");
+                    int n = BoardSurface.SHORE_SEGMENTS;
+                    int side = edge * n + n / 4;
+                    var bed = stream.waterGeometry().bedOutline();
+                    float margin = stream.outline.get(side).z - bed[side].z;
+                    int center = edge * n + n / 2;
+                    float channel = stream.outline.get(center).z - bed[center].z;
+                    if (depth == 0) {
+                        assertTrue(margin < channel * .25f, "A trickle leaves a thin film at its edges");
+                    } else if (depth == 2) {
+                        assertTrue(margin > channel * .25f, "A deep source can fill the mouth");
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     void slopeWhitewaterBuildsDuringTheDescentAndLeavesTheLevelApproachClear() {
         Coords high = new Coords(3, 3);
         for (int drop : new int[] { 1, 2 }) {
@@ -442,6 +550,21 @@ class BoardWaterSlopeTest {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    @Test
+    void aSlopingChannelBesideTwoFallsNeverRisesAboveItsSource() {
+        Coords high = new Coords(3, 3);
+        Coords low = high.translated(0), left = high.translated(5), right = high.translated(1);
+        var scene = scene(Map.of(high, 3, low, 1, left, 0, right, -1),
+              Map.of(high, 1, low, 2, left, 3, right, 4));
+        var source = new BoardSurface(scene, scene.tile(high));
+        assertEquals(2, source.waterfalls.size());
+        for (var face : source.waterFaces) {
+            for (var p : List.of(face.a(), face.b(), face.c())) {
+                assertTrue(p.z <= BoardGeometry.waterZ(source.tile) + .001f, "Uphill ridge at " + p);
             }
         }
     }

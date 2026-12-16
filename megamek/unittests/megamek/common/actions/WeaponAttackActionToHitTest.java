@@ -42,6 +42,9 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.Collections;
@@ -867,11 +870,12 @@ public class WeaponAttackActionToHitTest {
         target.setPosition(targetCoords);
 
         // Create WAA instance
-        WeaponAttackAction waa = new WeaponAttackAction(attacker.getId(), target.getId(),
-              attacker.getEquipmentNum(lazor));
+        WeaponAttackAction waa = spy(new WeaponAttackAction(attacker.getId(), target.getId(),
+              attacker.getEquipmentNum(lazor)));
 
         // Generate
         float returnValue = Compute.getExpectedDamage(game, waa, true);
+        verify(waa, never()).toHit(game, null);
 
         // Confirm cached settings with assuming a hit
         assertTrue(waa.getAssumedHit());
@@ -880,6 +884,7 @@ public class WeaponAttackActionToHitTest {
 
         // Generate again _without_ assuming hit, confirm cached settings updated
         returnValue = Compute.getExpectedDamage(game, waa, false);
+        verify(waa).toHit(game, null);
         assertFalse(waa.getAssumedHit());
         assertEquals(4.58f, returnValue, 0.1f);
         assertEquals(4.58f, waa.getExpectedDamage(), 0.1f);

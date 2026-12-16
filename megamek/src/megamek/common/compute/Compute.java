@@ -3713,8 +3713,6 @@ public class Compute {
         WeaponMounted weapon = (WeaponMounted) attacker.getEquipment(weaponAttackAction.getWeaponId());
         Mounted<?> lnk_guide;
 
-        ToHitData hitData = weaponAttackAction.toHit(game, allECMInfo);
-
         if (attacker instanceof ConvInfantry infantry) {
             infShootingStrength = infantry.getShootingStrength();
             infDamagePerTrooper = infantry.getDamagePerTrooper();
@@ -3728,6 +3726,9 @@ public class Compute {
         if (assumeHit) {
             fChance = 1.0f;
         } else {
+            // Princess estimates the hit chance separately for hypothetical moves. Only resolve the real shot
+            // (including line of sight and ECM) when its probability contributes to the result.
+            ToHitData hitData = weaponAttackAction.toHit(game, allECMInfo);
             if ((hitData.getValue() == TargetRoll.IMPOSSIBLE) || (hitData.getValue() == TargetRoll.AUTOMATIC_FAIL)) {
                 weaponAttackAction.setExpectedDamage(0.0f);
                 return 0.0f;
@@ -4403,6 +4404,12 @@ public class Compute {
         return spinUpCannon(game, attackAction, Compute.d6(2) - 1);
     }
 
+    /** Whether spinUpCannon can change this mount's mode. Rotary ACs are a subtype of UACWeapon. */
+    public static boolean canSpinUpCannon(Game game, WeaponType weaponType) {
+        return weaponType instanceof UACWeapon || (weaponType instanceof ACWeapon
+              && game.getOptions().booleanOption(OptionsConstants.ADVANCED_COMBAT_TAC_OPS_RAPID_AC));
+    }
+
     /**
      * Determine if autocannon should fire more than one round. Includes standard ACs if the game option for
      * rapid-fire-mode is enabled.
@@ -4439,24 +4446,12 @@ public class Compute {
         // the bot evaluates while ranking candidate move paths, and the full to-hit calculation is by far
         // the most expensive part. Anything other than an autocannon can exit without paying for it.
 
-        // If optional rapid fire autocannons are enabled, check for conventional, LAC, and
-        // PAC types. Test the weapon class first so non-AC weapons skip the option lookup entirely.
-        boolean isRapidFireAC =
-              weaponType instanceof ACWeapon &&
-                    game.getOptions().booleanOption(OptionsConstants.ADVANCED_COMBAT_TAC_OPS_RAPID_AC);
-
-        boolean isRAC = false;
-        boolean isUAC = false;
-
-        // Anything other than a standard AC or equivalent, UAC, or RAC does not apply
-        if (!isRapidFireAC) {
-            isRAC = weaponType instanceof RACWeapon;
-            isUAC = !isRAC && (weaponType instanceof UACWeapon);
-
-            if (!isRAC && !isUAC) {
-                return finalSpin;
-            }
+        if (!canSpinUpCannon(game, weaponType)) {
+            return finalSpin;
         }
+        boolean isRapidFireAC = weaponType instanceof ACWeapon;
+        boolean isRAC = weaponType instanceof RACWeapon;
+        boolean isUAC = !isRAC && weaponType instanceof UACWeapon;
 
         // Get the to-hit number for this attack, computing it only once
         ToHitData toHitData = attackAction.toHit(game);

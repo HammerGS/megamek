@@ -4,10 +4,8 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
@@ -41,20 +39,49 @@ final class ModelTextures {
     private static final Pattern FAR_ATLAS =
           Pattern.compile(".*[\\\\/]structures[\\\\/]buildings[\\\\/][^\\\\/]+-far_[a-z]+\\.png");
 
-    /**
-     * An image as one glTF role reads it: its cache key, whether its RGB is sRGB, whether its alpha is a paint mask
-     * ({@link GpuColorTexture#paintLevels}), its pixels and its sampler.
-     */
-    private record Role(String key, boolean color, boolean paint, Supplier<Pixmap> pixels, RigidGlb.Image image,
-          int usage, String source) {
+    // The same albedo may be used with different cutoffs. Keep the mip policy in the role through cache lookup.
+    private static final int CANOPY = -3, PAINT = -4, CONIFER = -5, FROND = -6;
+
+    private static int usage(ModelData data, String material, ModelTexture texture) {
+        int usage = texture.usage;
+        if (usage != ModelTexture.USAGE_DIFFUSE || !(data instanceof RigidGlb.Data glb)) { return usage; }
+        if (glb.paintMasks.contains(material)) { return PAINT; }
+        float cutoff = glb.alphaTests.getOrDefault(material, 0f);
+        return switch (GpuTextureCompression.Kind.albedo(material, cutoff, glb.images.get(texture.fileName))) {
+            case CANOPY -> CANOPY;
+            case CONIFER -> CONIFER;
+            case FROND -> FROND;
+            default -> usage;
+        };
+    }
+
+    private static int textureUsage(int usage) {
+        return usage == CANOPY || usage == CONIFER || usage == FROND || usage == PAINT
+              ? ModelTexture.USAGE_DIFFUSE : usage;
+    }
+
+    /** An image as one glTF role reads it, with its own mip levels and sampler. */
+    private record Role(String key, boolean color, Supplier<Pixmap> pixels, RigidGlb.Image image, int usage, String source) {
         GpuColorTexture.Cutout levels() { return levels(pixels.get()); }
 
         GpuColorTexture.Cutout levels(Pixmap image) {
-            return paint ? GpuColorTexture.paintLevels(image) : GpuColorTexture.cutoutLevels(image);
+            if (usage == CANOPY) { return GpuColorTexture.canopyLevels(image); }
+            if (usage == CONIFER) { return GpuColorTexture.coniferLevels(image); }
+            if (usage == FROND) { return GpuColorTexture.frondLevels(image); }
+            return usage == PAINT ? GpuColorTexture.paintLevels(image) : GpuColorTexture.cutoutLevels(image);
         }
 
         /** Its storage when compressed (GpuTextureCompression), else null; on the GL thread. */
-        GpuTextureCompression.Kind compressed() { return GpuTextureCompression.kind(usage, paint); }
+        GpuTextureCompression.Kind compressed() {
+            var kind = GpuTextureCompression.kind(textureUsage(usage), usage == PAINT);
+            if (kind == null) { return null; }
+            return switch (usage) {
+                case CANOPY -> GpuTextureCompression.Kind.CANOPY;
+                case CONIFER -> GpuTextureCompression.Kind.CONIFER;
+                case FROND -> GpuTextureCompression.Kind.FROND;
+                default -> kind;
+            };
+        }
 
         /** Its texture's cache key: a compressed texture is the model's own, never a board draw's texture. */
         String cacheKey() {
@@ -68,17 +95,12 @@ final class ModelTextures {
         Map<String, RigidGlb.Image> images = data instanceof RigidGlb.Data glb ? glb.images : Map.of();
         var usages = new HashMap<String, Integer>();
         List<Map.Entry<String, Integer>> reads = new ArrayList<>();
-        // The albedo images whose alpha is a paint mask.
-        Set<String> painted = new HashSet<>();
         for (var material : data.materials) {
             if (material.textures == null) { continue; }
             for (var texture : material.textures) {
-                usages.putIfAbsent(texture.fileName, texture.usage);
-                reads.add(Map.entry(texture.fileName, texture.usage));
-                if (texture.usage == ModelTexture.USAGE_DIFFUSE && data instanceof RigidGlb.Data glb
-                      && glb.paintMasks.contains(material.id)) {
-                    painted.add(texture.fileName);
-                }
+                int role = usage(data, material.id, texture);
+                usages.putIfAbsent(texture.fileName, role);
+                reads.add(Map.entry(texture.fileName, role));
             }
         }
         if (data instanceof RigidGlb.Data glb) {
@@ -95,13 +117,13 @@ final class ModelTextures {
             var image = images.get(read.getKey());
             if (image != null) {
                 roles.computeIfAbsent(read.getValue() + ":" + read.getKey(),
-                      ignored -> GpuAssets.pooled(() -> role(image, read.getKey(), read.getValue(), textures, painted)));
+                      ignored -> GpuAssets.pooled(() -> role(image, read.getKey(), read.getValue(), textures)));
             }
         }
         BiFunction<String, Integer, Role> role = (key, usage) -> {
             var image = images.get(key);
             return image == null ? null : GpuAssets.joined(roles.computeIfAbsent(usage + ":" + key,
-                  ignored -> CompletableFuture.completedFuture(role(image, key, usage, textures, painted))));
+                  ignored -> CompletableFuture.completedFuture(role(image, key, usage, textures))));
         };
         // The pixels of the images not cached yet decode together on the common pool, a colour image's mip levels with
         // them (GpuColorTexture#cutoutLevels: averaged by alpha where it has transparent texels, so a distant leaf keeps
@@ -218,7 +240,9 @@ final class ModelTextures {
                     default -> 0;
                 };
                 var attribute = material.get(TextureAttribute.class, type);
-                if (attribute != null) { attribute.textureDescription.texture = load.apply(texture.fileName, texture.usage); }
+                if (attribute != null) {
+                    attribute.textureDescription.texture = load.apply(texture.fileName, usage(data, source.id, texture));
+                }
             }
         }
         if (data instanceof RigidGlb.Data glb) {
@@ -240,7 +264,7 @@ final class ModelTextures {
                 var relief = surface.relief();
                 material.set(new GpuModelMaterial(surface.roughness(), surface.metallic(), surface.scatter(),
                       surface.map() == null ? null : load.apply(surface.map(), GpuMaterialMaps.METALLIC_ROUGHNESS_USAGE),
-                      surface.tint(), surface.glow(), surface.board() != null, relief == null ? new float[4]
+                      surface.tint(), surface.glow(), surface.board(), relief == null ? new float[4]
                             : new float[] { relief.depthU(), relief.depthV(), relief.minimumLayers(), relief.maximumLayers() },
                       glb.paintMasks.contains(id), glb.boardUVs.getOrDefault(id, 0f)));
                 // The heightmap is the material's bump texture (GpuModelMaterial).
@@ -297,21 +321,27 @@ final class ModelTextures {
         return read.color() ? GpuColorTexture.cutout(() -> read.levels(pixels.get())) : GpuColorTexture.create(pixels, true, false);
     }
 
-    /** {@code image} (the model's image {@code key}) as role {@code usage} reads it, {@code painted} its paint masks; GL-free. */
-    private static Role role(RigidGlb.Image image, String key, int usage, File textures, Set<String> painted) {
-        boolean color = color(usage), paint = usage == ModelTexture.USAGE_DIFFUSE && painted.contains(key);
-        var map = image.encoded() == null ? GpuMaterialMaps.modelMap(new File(image.file()), usage, textures) : null;
+    /** Resolve the image for this material role without a GL context. */
+    private static Role role(RigidGlb.Image image, String key, int usage, File textures) {
+        boolean color = color(usage);
+        var map = image.encoded() == null ? GpuMaterialMaps.modelMap(new File(image.file()), textureUsage(usage), textures) : null;
         Supplier<Pixmap> pixels = map != null ? map.pixels()
               : image.encoded() == null ? () -> GpuColorTexture.decode(new FileHandle(image.file()))
               : () -> GpuColorTexture.decode(image.encoded());
         String source = image.encoded() != null ? null
               : (map == null ? "file:" : map.layout() + ":") + new File(image.file()).getAbsolutePath();
-        return new Role((paint ? "paint:" : color ? "color:" : "data:") + key + (map == null ? "" : map.suffix()), color, paint,
-              pixels, image, usage, source);
+        String prefix = switch (usage) {
+            case CANOPY -> "canopy:";
+            case CONIFER -> "conifer:";
+            case FROND -> "frond:";
+            case PAINT -> "paint:";
+            default -> color ? "color:" : "data:";
+        };
+        return new Role(prefix + key + (map == null ? "" : map.suffix()), color, pixels, image, usage, source);
     }
 
     private static boolean color(int usage) {
-        return usage == ModelTexture.USAGE_DIFFUSE || usage == ModelTexture.USAGE_EMISSIVE
+        return textureUsage(usage) == ModelTexture.USAGE_DIFFUSE || usage == ModelTexture.USAGE_EMISSIVE
               || usage == ModelTexture.USAGE_SPECULAR || usage == ModelTexture.USAGE_REFLECTION;
     }
 

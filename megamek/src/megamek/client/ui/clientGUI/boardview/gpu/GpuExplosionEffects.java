@@ -3,7 +3,9 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Camera;
@@ -14,6 +16,7 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Disposable;
 
@@ -24,6 +27,7 @@ import com.badlogic.gdx.utils.Disposable;
  */
 final class GpuExplosionEffects implements Disposable {
     static final int CAPACITY = 512;
+    static final int STRIDE = 32;
     /** A volume with a radius under this many scene pixels is drawn sharp, at the scene's resolution. */
     private static final float SHARP_PIXELS = 12;
     private static final Comparator<Volume> BACK_TO_FRONT = Comparator.comparingDouble((Volume v) -> v.depth).reversed();
@@ -33,7 +37,15 @@ final class GpuExplosionEffects implements Disposable {
     private final Vector3 burstCenter = new Vector3();
     private final Vector3 axisScratch = new Vector3();
     private final Color light = new Color(Color.WHITE);
+    private final Vector3 prevailing = new Vector3(0, 1, 0);
     private final Vector3 wind = new Vector3(0, 1, 0);
+    private final Vector2 displacement = new Vector2();
+    private float windSeconds;
+    // Rebuilt volumes are sorted by depth. The originating event stays the same across those reorderings.
+    private Map<Object, SourceWind> previousWinds = new IdentityHashMap<>();
+    private Map<Object, SourceWind> winds = new IdentityHashMap<>();
+    private Object source;
+    private float sourceSeconds;
     /** A volume's proxy corners for the layer (#box). */
     private final float[] box = new float[24];
     private final Vector3 sun = new Vector3(BoardAtmosphere.lighting(BoardAtmosphere.DEFAULTS).direction()).scl(-1);
@@ -47,11 +59,12 @@ final class GpuExplosionEffects implements Disposable {
     private static final class Volume {
         final Vector3 center = new Vector3();
         final Vector3 axis = new Vector3();
+        final Vector3 wind = new Vector3();
         float radius, age, fire, alpha, seed, depth, stretch, elongation;
         /** A dust cloud's front, thickness there, column radius and top, in radii; zero for a round volume. */
         final float[] cloud = new float[4];
         float grain;
-        boolean visible, sharp;
+        boolean sharp;
         Look look = Look.PLAIN;
     }
 
@@ -74,7 +87,68 @@ final class GpuExplosionEffects implements Disposable {
         }
     }
 
-    void begin() { count = 0; }
+    void begin() {
+        count = 0;
+        source = null;
+        var reusable = previousWinds;
+        previousWinds = winds;
+        winds = reusable;
+        if (!winds.isEmpty()) { winds.clear(); }
+    }
+
+    /** Tie gusts to the event's playback clock so pausing or changing the camera never carries its smoke away. */
+    void source(Object event, float seconds) {
+        source = event;
+        sourceSeconds = seconds;
+    }
+
+    void playbackSource(Object event, float seconds) {
+        source(event, seconds * GpuArtilleryBlast.SECONDS_PER_PLAYBACK);
+    }
+
+    /** Integrate once per active event, even for a cloud with many overlapping lobes. */
+    private static final class SourceWind {
+        final BoardWind.Motion motion = new BoardWind.Motion();
+        final Vector3 gust = new Vector3();
+        final Vector2 origin = new Vector2();
+        final Vector2 mean = new Vector2();
+        final float start;
+        float elapsed = -1;
+
+        SourceWind(Vector3 prevailing, float start) {
+            // The gust cycle repeats hourly. Keep the difference of two positions precise late in a game.
+            this.start = start % 3600;
+            motion.update(prevailing, this.start, gust);
+            origin.set(motion.travel);
+        }
+
+        void update(Vector3 prevailing, float seconds) {
+            if (elapsed == seconds) { return; }
+            elapsed = seconds;
+            motion.update(prevailing, start + seconds, gust);
+            // Stretch follows the current gust. Drift follows the integrated path, so a lull cannot pull
+            // the entire plume back to its source.
+            if (seconds < .01f) { mean.set(gust.x, gust.y).scl(gust.z); }
+            else { mean.set(motion.travel).sub(origin).scl(1 / seconds); }
+        }
+    }
+
+    private SourceWind sourceWind() {
+        if (source == null) { return null; }
+        SourceWind air = winds.get(source);
+        if (air == null) {
+            air = previousWinds.get(source);
+            if (air == null) { air = new SourceWind(prevailing, windSeconds - sourceSeconds); }
+            air.update(prevailing, sourceSeconds);
+            winds.put(source, air);
+        }
+        return air;
+    }
+
+    void clear() {
+        begin();
+        previousWinds.clear();
+    }
 
     /**
      * This frame's burning volumes as local lights (GpuLavaLighting): a fireball lights the ground around it, up to
@@ -93,9 +167,12 @@ final class GpuExplosionEffects implements Disposable {
     void setSmokeLight(Color color) { light.set(color); }
     void setLightDirection(Vector3 direction) { sun.set(direction).scl(-1).nor(); }
 
-    /** The board's travel bearing and normalized visual strength, not a second weather simulation. */
-    void setWind(BoardAtmosphere.Effects weather) {
-        wind.set(MathUtils.sinDeg(weather.windDirection()), MathUtils.cosDeg(weather.windDirection()), weather.wind());
+    void setWind(BoardAtmosphere.Effects weather) { setWind(weather, 0); }
+
+    void setWind(BoardAtmosphere.Effects weather, float windSeconds) {
+        this.windSeconds = windSeconds;
+        weather.windVector(prevailing);
+        BoardWind.sample(prevailing, windSeconds, wind);
     }
 
     /**
@@ -103,8 +180,11 @@ final class GpuExplosionEffects implements Disposable {
      * air, and most of a hex a second at full strength, along the same bearing the weather gives the shader.
      */
     Vector3 downwind(Vector3 point, float seconds) {
-        float distance = wind.z * BoardGeometry.height() * .8f * seconds;
-        return point.add(wind.x * distance, wind.y * distance, 0);
+        SourceWind air = sourceWind();
+        if (air == null) { displacement.set(wind.x, wind.y).scl(wind.z * seconds); }
+        else { air.motion.trail().travel(seconds, displacement); }
+        float scale = BoardGeometry.height() * .8f;
+        return point.add(displacement.x * scale, displacement.y * scale, 0);
     }
 
     /** One expanding, buoyant fire-to-smoke volume, sampled entirely from the caller's normalized attack clock. */
@@ -166,9 +246,13 @@ final class GpuExplosionEffects implements Disposable {
         volume.radius = radius;
         volume.age = MathUtils.clamp(age, 0, 1);
         // The pressure-driven initial blast resists wind; the cooling plume is entrained progressively.
-        float drift = radius * wind.z * volume.age * volume.age * 1.4f;
-        volume.center.set(center).add(wind.x * drift, wind.y * drift, 0);
-        volume.stretch = wind.z * volume.age * .8f;
+        SourceWind air = sourceWind();
+        Vector3 gust = volume.wind.set(air == null ? wind : air.gust);
+        float drift = radius * volume.age * volume.age * 1.4f;
+        float dx = air == null ? gust.x * gust.z : air.mean.x;
+        float dy = air == null ? gust.y * gust.z : air.mean.y;
+        volume.center.set(center).add(dx * drift, dy * drift, 0);
+        volume.stretch = gust.z * volume.age * .8f;
         volume.fire = MathUtils.clamp(fire, 0, 1);
         volume.alpha = MathUtils.clamp(alpha, 0, 1) / (1 + volume.stretch);
         volume.seed = Math.floorMod(seed, 4096) * .17f;
@@ -205,27 +289,60 @@ final class GpuExplosionEffects implements Disposable {
         render(camera, ownDepth);
     }
 
-    void render(Camera camera, GpuEffectDepth snapshot) {
-        if (count == 0) { return; }
-        prepare();
-        Texture depth = snapshot.capture();
-        int soft = 0, sharp = 0;
+    /** Keep culled volumes for lighting, sorting only the visible prefix for the two renderers. */
+    private int sortVisible(Camera camera) {
+        int visible = 0;
         for (int i = 0; i < count; i++) {
             Volume volume = volumes[i];
-            volume.depth = volume.center.dot(camera.direction);
             float reach = volume.radius * (1 + volume.stretch) * (1 + Math.max(0, volume.elongation));
-            volume.visible = camera.frustum.sphereInFrustum(volume.center, reach);
+            if (!camera.frustum.sphereInFrustum(volume.center, reach)) { continue; }
+            volume.depth = volume.center.dot(camera.direction);
             volume.sharp = volume.radius * BoardCamera.pixelsPerUnit(camera, volume.center) < SHARP_PIXELS;
-            if (volume.visible && volume.sharp) {
-                sharp++;
-            } else if (volume.visible) {
-                soft++;
-                // The layer clears and composites only where the soft volumes' proxies reach.
-                layer.cover(box(volume));
-            }
+            volumes[i] = volumes[visible];
+            volumes[visible++] = volume;
         }
-        if (soft + sharp == 0) { return; }
-        Arrays.sort(volumes, 0, count, BACK_TO_FRONT);
+        if (visible > 1) { Arrays.sort(volumes, 0, visible, BACK_TO_FRONT); }
+        return visible;
+    }
+
+    /** Write eight vec4s per visible volume back to front, returning the number of instances. */
+    int pack(Camera camera, float[] out) {
+        int visible = sortVisible(camera);
+        if (out.length < visible * STRIDE) { throw new IllegalArgumentException("Explosion instance capacity"); }
+        for (int i = 0; i < visible; i++) {
+            Volume v = volumes[i];
+            int at = i * STRIDE;
+            put(out, at, v.center.x, v.center.y, v.center.z, v.radius);
+            put(out, at + 4, v.age, v.fire, v.alpha, v.seed);
+            put(out, at + 8, v.axis.x, v.axis.y, v.axis.z, v.elongation);
+            put(out, at + 12, v.look.soot(), v.look.ember(), v.look.dust(), v.look.violence());
+            System.arraycopy(v.cloud, 0, out, at + 16, 4);
+            put(out, at + 20, v.wind.x, v.wind.y, v.wind.z, v.stretch);
+            put(out, at + 24, light.r, light.g, light.b, v.grain);
+            put(out, at + 28, sun.x, sun.y, sun.z, v.sharp ? 1 : 0);
+        }
+        return visible;
+    }
+
+    private static void put(float[] out, int at, float x, float y, float z, float w) {
+        out[at] = x;
+        out[at + 1] = y;
+        out[at + 2] = z;
+        out[at + 3] = w;
+    }
+
+    void render(Camera camera, GpuEffectDepth snapshot) {
+        int visible = sortVisible(camera);
+        if (visible == 0) { return; }
+        prepare();
+        Texture depth = snapshot.capture();
+        int soft = 0;
+        for (int i = 0; i < visible; i++) {
+            if (volumes[i].sharp) { continue; }
+            // The layer clears and composites only where the soft volumes' proxies reach.
+            layer.cover(box(volumes[i]));
+            soft++;
+        }
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
         Gdx.gl.glDepthMask(false);
         Gdx.gl.glEnable(GL20.GL_BLEND);
@@ -238,15 +355,14 @@ final class GpuExplosionEffects implements Disposable {
             shader.setUniformMatrix("u_inverseProjView", camera.invProjectionView);
             shader.setUniformf("u_light", light.r, light.g, light.b);
             shader.setUniformf("u_sun", sun);
-            shader.setUniformf("u_wind", wind);
             shader.setUniformi("u_depth", 0);
             shader.setUniformi("u_noise", 2);
             if (soft > 0) {
                 layer.begin(snapshot, camera);
-                draw(false, depth, 0, 0, layer.width(), layer.height());
+                draw(false, visible, depth, 0, 0, layer.width(), layer.height());
                 layer.end(snapshot, depth, camera);
             }
-            if (sharp > 0) { draw(true, depth, snapshot.x, snapshot.y, snapshot.width, snapshot.height); }
+            if (soft < visible) { draw(true, visible, depth, snapshot.x, snapshot.y, snapshot.width, snapshot.height); }
         } finally {
             Gdx.gl.glDepthMask(true);
             Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
@@ -261,6 +377,7 @@ final class GpuExplosionEffects implements Disposable {
 
     /** The eight world corners of a volume's proxy, as explosion.vert places them, into {@link #box}. */
     private float[] box(Volume volume) {
+        Vector3 gust = volume.wind;
         for (int i = 0; i < 8; i++) {
             float x = (i & 1) == 0 ? -volume.radius : volume.radius, y = (i & 2) == 0 ? -volume.radius : volume.radius;
             float z = (i & 4) == 0 ? -volume.radius : volume.radius;
@@ -268,9 +385,9 @@ final class GpuExplosionEffects implements Disposable {
             x += volume.axis.x * along;
             y += volume.axis.y * along;
             z += volume.axis.z * along;
-            float drawn = (x * wind.x + y * wind.y) * volume.stretch;
-            box[i * 3] = volume.center.x + x + wind.x * drawn;
-            box[i * 3 + 1] = volume.center.y + y + wind.y * drawn;
+            float drawn = (x * gust.x + y * gust.y) * volume.stretch;
+            box[i * 3] = volume.center.x + x + gust.x * drawn;
+            box[i * 3 + 1] = volume.center.y + y + gust.y * drawn;
             box[i * 3 + 2] = volume.center.z + z;
         }
         return box;
@@ -280,15 +397,20 @@ final class GpuExplosionEffects implements Disposable {
      * The visible volumes of one kind, back to front, into the bound target, whose viewport is given. Binds its inputs
      * itself: the layer's buffer and its drawing leave their own textures and program bound.
      */
-    private void draw(boolean sharp, Texture depth, int x, int y, int width, int height) {
+    private void draw(boolean sharp, int visible, Texture depth, int x, int y, int width, int height) {
         noise.bind(2);
         depth.bind(0);
         shader.bind();
         shader.setUniformf("u_viewport", x, y, width, height);
         Gdx.gl.glEnable(GL20.GL_CULL_FACE);
-        for (int i = 0; i < count; i++) {
+        Vector3 lastWind = null;
+        for (int i = 0; i < visible; i++) {
             Volume volume = volumes[i];
-            if (!volume.visible || volume.sharp != sharp) { continue; }
+            if (volume.sharp != sharp) { continue; }
+            if (!volume.wind.equals(lastWind)) {
+                shader.setUniformf("u_wind", volume.wind);
+                lastWind = volume.wind;
+            }
             shader.setUniformf("u_centerRadius", volume.center.x, volume.center.y, volume.center.z, volume.radius);
             shader.setUniformf("u_stretch", volume.stretch);
             shader.setUniformf("u_effect", volume.age, volume.fire, volume.alpha, volume.seed);
@@ -308,6 +430,6 @@ final class GpuExplosionEffects implements Disposable {
         if (proxy != null) { proxy.dispose(); proxy = null; }
         if (noise != null) { noise.dispose(); noise = null; }
         if (shader != null) { GpuShaderManager.dispose(shader); shader = null; }
-        begin();
+        clear();
     }
 }

@@ -15,7 +15,9 @@ uniform float u_waterEffects;
 uniform float u_wavePixels;
 uniform int u_splashCount;
 uniform vec4 u_splashLines[12];  // where falls land nearby: from XY, to XY, the pool to the right; hex widths
-uniform float u_splashRadii[12]; // radius of each landing's boil, hex widths
+uniform vec4 u_splashFlow[12];   // radius in hex widths, supply and the two crest coordinates
+uniform vec2 u_splashDelay[12];  // travel time at the ends of each landing
+uniform float u_fallTime;
 uniform float u_metre;           // world units per metre
 uniform float u_gravity;         // scenario acceleration, metres per second squared
 uniform float u_levelHeight;     // world units per level
@@ -28,7 +30,6 @@ uniform vec4 u_waterCuts[12];     // per tile: world origin XY, 1 / its side, th
 uniform vec4 u_waterCutFlows[12]; // the flow past the unit: direction XY, pile, shed
 uniform vec4 u_waterCutWinds[12]; // the wind: direction XY, the surf on the unit, the near foam's mip level
 uniform sampler2D u_waterNearest; // GpuWaterDepth: this frame's nearest water, surface or board-edge section
-const float FLOW_CYCLE = 2.4;    // seconds per two-phase advection cycle
 
 // Water behind the nearest water along the view: a crest hides the waves behind it at grazing angles, and a
 // board-edge section shows only where it is the first water a ray meets, never through the surface or another section.

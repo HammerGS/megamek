@@ -23,6 +23,7 @@ class GpuGroundWeatherTest {
         still.advance(BoardAtmosphere.Effects.NONE, 0.1f, 0);
         assertEquals(Vector2.Zero, still.fog, "Calm drift remains optional for visual comparisons");
         assertTrue(calm.sand.y > 0 && calm.grains > 0);
+        assertEquals(0, calm.crossGrains, "Calm dust retains its base flow without a sideways gust");
         for (int direction : new int[] { 0, 90, 180, 270 }) {
             float previous = 0;
             for (float wind : new float[] { 0.2f, 1 }) {
@@ -41,6 +42,46 @@ class GpuGroundWeatherTest {
                 previous = along;
             }
         }
+    }
+
+    @Test
+    void grainsFollowTheDustBankThroughGustsOnBothSidesOfThePrevailingDirection() {
+        for (float bearing : new float[] { 0, 37, 180, 355 }) {
+            for (float seconds : new float[] { 5, 10 }) {
+                var motion = new GpuAtmosphere.GroundMotion();
+                motion.advance(wind(.6f, bearing), .1f, 0, seconds);
+                // Undo weather-sand.glsl's anisotropic scale and projection to compare travel in world hexes.
+                var grain = signed(new Vector2((float) motion.grains, (float) motion.crossGrains));
+                assertTrue(seconds == 5 ? grain.y < 0 : grain.y > 0);
+                var along = new Vector2(motion.prevailing.x, motion.prevailing.y);
+                var across = new Vector2(-along.y, along.x);
+                var travel = along.scl(grain.x / 24).mulAdd(across, grain.y / 72);
+                assertTrue(travel.epsilonEquals(signed(motion.sand).scl(2), .00004f));
+            }
+        }
+    }
+
+    @Test
+    void grainTravelSurvivesTinyStepsPausesAndWrapsInBothDirections() {
+        var weather = wind(.6f, 37);
+        var tiny = new GpuAtmosphere.GroundMotion();
+        var single = new GpuAtmosphere.GroundMotion();
+        tiny.grains = 255.999;
+        tiny.crossGrains = .001;
+        // A fixed gust isolates the integrator's precision near either end of the 256-cell noise period.
+        for (int i = 0; i < 10000; i++) { tiny.advance(weather, .0000001f, 0, 5); }
+        single.advance(weather, .001f, 0, 5);
+        assertEquals(single.grains - .001, tiny.grains, .000001);
+        assertEquals(single.crossGrains + .001, tiny.crossGrains, .000001);
+        var stalled = new GpuAtmosphere.GroundMotion();
+        var capped = new GpuAtmosphere.GroundMotion();
+        stalled.advance(weather, 10, 0, 5);
+        capped.advance(weather, .1f, 0, 5);
+        for (float delta : new float[] { 0, -1, Float.NaN, Float.POSITIVE_INFINITY }) {
+            stalled.advance(weather, delta, 0, 10);
+        }
+        assertEquals(capped.grains, stalled.grains);
+        assertEquals(capped.crossGrains, stalled.crossGrains);
     }
 
     @Test

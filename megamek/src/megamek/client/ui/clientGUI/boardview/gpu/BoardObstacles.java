@@ -13,6 +13,7 @@ import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import megamek.common.Configuration;
+import megamek.common.board.ConcreteFit;
 import megamek.common.board.Coords;
 import megamek.common.board.TilesetScenery;
 
@@ -477,6 +478,49 @@ final class BoardObstacles {
         })).get();
     }
 
+    private static Geometry model(String asset) {
+        File root = new File(Configuration.dataDir(), "models/board");
+        File file = RigidGlb.source(root, asset).file();
+        if (!isFile(file) || UNREADABLE.contains(file)) { return null; }
+        try {
+            return geometry(root, file);
+        } catch (RuntimeException failure) {
+            unreadable(file, failure);
+            return null;
+        }
+    }
+
+    /** Ground contacts in board coordinates. Eaves and other overhanging parts need no earth beneath them. */
+    static List<ConcreteFit.Point> base(BoardScene scene, BoardScene.Tile tile, BoardScene.Feature feature) {
+        Coords owner = tile.coords();
+        float scale = BoardGeometry.hexScale();
+        var frame = BoardFeatures.authoredTransform(BoardGeometry.centerX(owner) + feature.x() * scale,
+              BoardGeometry.centerY(owner) + feature.y() * scale, 0, feature);
+        var points = new ArrayList<ConcreteFit.Point>();
+        var point = new Vector3();
+        if (BoardMultiHexBuilding.supports(feature.asset())) {
+            var layout = BoardMultiHexBuilding.layout(scene, tile, feature);
+            for (var p : BoardMultiHexBuilding.foundation(layout)) {
+                point.set(p[0], p[1], 0).mul(frame);
+                points.add(new ConcreteFit.Point(point.x, point.y));
+            }
+            return points;
+        }
+        var model = model(feature.asset());
+        if (model == null) { return null; }
+        for (var part : model.shapes().entrySet()) {
+            if (!BoardGroundCut.shown(RigidGlb.part(part.getKey()), feature.parts())) { continue; }
+            for (var face : part.getValue().polygons()) {
+                for (var p : face.points()) {
+                    if (p.z > model.bounds().min.z + .1f) { continue; }
+                    point.set(p).mul(frame);
+                    points.add(new ConcreteFit.Point(point.x, point.y));
+                }
+            }
+        }
+        return points;
+    }
+
     /**
      * Points whose convex hull is a placed object's footprint on the board plane, as drawn: a decal's stamp ({@link
      * BoardDecals#paintRectangle}); a route's track ({@link BoardRail#paths}, its half width either side); else the
@@ -500,16 +544,9 @@ final class BoardObstacles {
             }
             return result;
         }
-        File root = new File(Configuration.dataDir(), "models/board");
-        File file = RigidGlb.source(root, feature.asset()).file();
-        if (!isFile(file) || UNREADABLE.contains(file)) { return null; }
-        BoundingBox bounds;
-        try {
-            bounds = geometry(root, file).bounds();
-        } catch (RuntimeException failure) {
-            unreadable(file, failure);
-            return null;
-        }
+        var model = model(feature.asset());
+        if (model == null) { return null; }
+        BoundingBox bounds = model.bounds();
         var transform = BoardFeatures.decorationTransform(owner, feature, 0);
         List<Vector3> corners = new ArrayList<>(8);
         for (int i = 0; i < 8; i++) {

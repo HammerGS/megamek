@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import com.badlogic.gdx.graphics.GL20;
+import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
@@ -57,6 +58,7 @@ final class MeepleVisual {
         socket.set(anchor.sub(reach.mul(orientation)), orientation, scale);
     }
 
+    /** A null region builds a CPU-only token for placement, picking and Vulkan upload. */
     static Model build(BoardScene.Pixels pixels, TextureRegion region) { return token(pixels, region, false); }
 
     /** The Tactical View's token: the unit's icon alone, flat, over the board and its markers. */
@@ -77,8 +79,8 @@ final class MeepleVisual {
     }
 
     private static Material artwork(Texture texture, boolean icon) {
-        var artwork = new Material("meeple-artwork", TextureAttribute.createDiffuse(texture), new GpuLinearColors(),
-              IntAttribute.createCullFace(GL20.GL_NONE));
+        var artwork = new Material("meeple-artwork", new GpuLinearColors(), IntAttribute.createCullFace(GL20.GL_NONE));
+        if (texture != null) { artwork.set(TextureAttribute.createDiffuse(texture)); }
         if (icon) { artwork.set(new DepthTestAttribute(GL20.GL_LEQUAL, 0, ICON_DEPTH, false)); }
         return artwork;
     }
@@ -97,16 +99,26 @@ final class MeepleVisual {
         underside.begin(attributes, GL20.GL_TRIANGLES);
         // The artwork shows on top only; underneath, as when the token lies on its back, it is plain and darker than its
         // walls.
-        GpuCutout.extrude(pixels, region, Vector3.Zero, 1, HEIGHT, caps, sides, underside);
-        builder.part("cutout", caps.end(), GL20.GL_TRIANGLES, artwork(region.getTexture(), icon));
+        if (GpuCutout.extrude(pixels, region, Vector3.Zero, 1, HEIGHT, caps, sides, underside) == 0) {
+            return builder.end();
+        }
+        boolean cpu = region == null;
+        builder.part("cutout", finish(caps, cpu), GL20.GL_TRIANGLES, artwork(cpu ? null : region.getTexture(), icon));
         if (icon) { return builder.end(); }
-        builder.part("sides", sides.end(), GL20.GL_TRIANGLES,
-              new Material("paint", ColorAttribute.createDiffuse(GpuCutout.averageColor(pixels)), new GpuLinearColors(),
+        var color = GpuCutout.averageColor(pixels);
+        builder.part("sides", finish(sides, cpu), GL20.GL_TRIANGLES,
+              new Material("paint", ColorAttribute.createDiffuse(color), new GpuLinearColors(),
                     IntAttribute.createCullFace(GL20.GL_NONE)));
-        builder.part("underside", underside.end(), GL20.GL_TRIANGLES,
-              new Material("underside", ColorAttribute.createDiffuse(GpuCutout.averageColor(pixels).mul(UNDERSIDE, UNDERSIDE, UNDERSIDE, 1)),
+        builder.part("underside", finish(underside, cpu), GL20.GL_TRIANGLES,
+              new Material("underside", ColorAttribute.createDiffuse(color.cpy().mul(UNDERSIDE, UNDERSIDE, UNDERSIDE, 1)),
                     new GpuLinearColors(), IntAttribute.createCullFace(GL20.GL_NONE)));
         return builder.end();
+    }
+
+    private static Mesh finish(MeshBuilder builder, boolean cpu) {
+        if (!cpu) { return builder.end(); }
+        return builder.end(new Mesh(Mesh.VertexDataType.VertexArray, true,
+              builder.getNumVertices(), builder.getNumIndices(), builder.getAttributes()));
     }
 
     /** Caps already contain the tileset's clean camouflage; paint only the walls through the shared material path. */

@@ -19,7 +19,6 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
-import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.environment.DirectionalShadowLight;
@@ -242,7 +241,7 @@ class GpuShadowCacheSmokeTest {
      */
     private static void assertLevelsFollowMovedCasters(GpuTerrain terrain, BoardCamera camera, Model model,
           Vector3 center, BoardAtmosphere.Lighting lighting) throws Exception {
-        terrain.setSwitches(BoardSwitches.of(BoardSwitches.Preset.MEDIUM).with(BoardSwitch.SIMPLE_SHADOWS, false));
+        terrain.setSwitches(BoardSwitches.of(BoardSwitches.Preset.MEDIUM).with(BoardSwitch.CONTACT_SHADOWS, true));
         terrain.setAtmosphere(lighting);
         camera.look(center, .5f);
         var moving = new ModelInstance(model);
@@ -291,25 +290,14 @@ class GpuShadowCacheSmokeTest {
         return result;
     }
 
-    private static void fullPass(GpuTerrain terrain, List<ModelInstance> units) throws ReflectiveOperationException {
-        fullPass(terrain, units, true);
-    }
-
     /**
      * Both maps drawn whole, as the shadow pass draws them: each map's terrain at the origin of a buffer of its own
      * (the cutouts' and dissolves' patterns go by the fragment's window position), a texel of its edge left clear,
      * copied into its half of the texture, the near map below and the outer map above; then the units over it.
      */
-    private static void fullPass(GpuTerrain terrain, List<ModelInstance> units, boolean scatter)
-          throws ReflectiveOperationException {
+    private static void fullPass(GpuTerrain terrain, List<ModelInstance> units) throws ReflectiveOperationException {
         var shadow = (GpuShadowLight) terrain.environment().shadowMap;
-        var draw = GpuTerrain.class.getDeclaredMethod("renderDepth", Camera.class, List.class, ModelBatch.class, boolean.class,
-              boolean.class);
-        draw.setAccessible(true);
-        var drawUnits = GpuTerrain.class.getDeclaredMethod("renderDepthUnits", Camera.class, List.class,
-              ModelBatch.class);
-        drawUnits.setAccessible(true);
-        ModelBatch batch = GpuTestSupport.field(terrain, "depthBatch");
+        GpuTerrainShadows.Casters casters = GpuTestSupport.field(GpuTestSupport.field(terrain, "shadowMap"), "casters");
         int texels = shadow.getFrameBuffer().getWidth();
         var map = GpuShadowLight.depthBuffer(texels, texels);
         try {
@@ -324,7 +312,7 @@ class GpuShadowCacheSmokeTest {
                     Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST);
                     Gdx.gl.glScissor(1, 1, texels - 2, texels - 2);
                     GpuShadowLight.depthClamp(true);
-                    draw.invoke(terrain, light, List.of(), batch, true, scatter);
+                    casters.terrain(light, List.of());
                 } finally {
                     GpuShadowLight.depthClamp(false);
                     Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);
@@ -338,9 +326,7 @@ class GpuShadowCacheSmokeTest {
                     Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST);
                     Gdx.gl.glScissor(1, layer * texels + 1, texels - 2, texels - 2);
                     GpuShadowLight.depthClamp(true);
-                    batch.begin(light);
-                    try { drawUnits.invoke(terrain, light, units, batch); }
-                    finally { batch.end(); }
+                    casters.units(light, units);
                 } finally {
                     GpuShadowLight.depthClamp(false);
                     Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);
@@ -360,19 +346,25 @@ class GpuShadowCacheSmokeTest {
     private static void assertCastersIgnoreTheCameraZoom(GpuTerrain terrain, BoardCamera camera) throws Exception {
         var detail = GpuTerrain.class.getDeclaredMethod("updateDetail", Camera.class);
         detail.setAccessible(true);
-        fullPass(terrain, List.of(), false);
-        byte[] before = depth(terrain);
-        int levels = treeLevels(terrain);
         float zoom = camera.camera.zoom;
-        camera.camera.zoom = zoom / 8;
-        camera.update();
-        detail.invoke(terrain, camera.camera);
-        assertTrue(treeLevels(terrain) < levels, "The zoom brings the view's trees nearer levels");
-        fullPass(terrain, List.of(), false);
-        assertArrayEquals(before, depth(terrain), "The camera's tree levels do not reach the map");
-        camera.camera.zoom = zoom;
-        camera.update();
-        detail.invoke(terrain, camera.camera);
+        boolean hidden = terrain.scatterHidden();
+        try {
+            terrain.setScatterHidden(true);
+            fullPass(terrain, List.of());
+            byte[] before = depth(terrain);
+            int levels = treeLevels(terrain);
+            camera.camera.zoom = zoom / 8;
+            camera.update();
+            detail.invoke(terrain, camera.camera);
+            assertTrue(treeLevels(terrain) < levels, "The zoom brings the view's trees nearer levels");
+            fullPass(terrain, List.of());
+            assertArrayEquals(before, depth(terrain), "The camera's tree levels do not reach the map");
+        } finally {
+            terrain.setScatterHidden(hidden);
+            camera.camera.zoom = zoom;
+            camera.update();
+            detail.invoke(terrain, camera.camera);
+        }
     }
 
     /** The sum of the trees' levels the view chose (GpuTreeInstances.Stand#detail). */

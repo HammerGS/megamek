@@ -2,25 +2,29 @@
 package megamek.client.ui.gdx;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Graphics;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import org.lwjgl.glfw.GLFW;
 
 /**
- * Hides the pointer for a relative drag, such as a value scrub or a camera orbit, and wraps it inside the window so the
- * drag never stops at the screen's edge. The cursor keeps moving as the desktop moves it; at the window's border it
- * jumps to the opposite one, a margin inside so a fast move cannot carry it out into view. Release puts it back where
- * the drag began and only then shows it.
+ * Hides the pointer for a relative drag. Board orbits use unbounded raw motion where available. Value scrubs and
+ * the fallback for orbits wrap the hidden cursor inside the window. Release returns it to the press.
  * <p>
- * The drag's owner reads its pointer through {@link #trusted}. For a real press that reads the live cursor and makes any
- * jump in the same step, so a jump never reaches the drag, whenever its event arrives; once the button is up the pointer
- * stops, so nothing after the release moves the drag. A synthetic drag moves no real cursor and is read as it comes.
+ * The drag's owner reads its pointer through {@link #trusted}. Raw motion uses queued drag events up to release.
+ * Wrapping reads and moves the live cursor in the same step so its jumps never reach the drag. A synthetic drag
+ * moves no real cursor and is read as it comes.
  * <p>
- * Wayland does not let a program move the cursor, so it cannot wrap or return there. It stays visible and the drag stops
- * at the screen's edge.
+ * Wayland cannot warp the cursor. Without relative motion the pointer stays visible there.
  */
 public final class UiCursorCapture {
+    /** A framebuffer-based desktop host delivering pointer events directly from GLFW. */
+    public interface GlfwGraphics extends Graphics {
+        /** Window of the physical press, or zero for synthetic input. */
+        long pressedWindow();
+    }
+
     /** The one pointer has one capture at a time, across all windows. */
     private static UiCursorCapture holder;
     /** How long after a jump a far reading may still be from before it. */
@@ -34,10 +38,10 @@ public final class UiCursorCapture {
     private final Vector2 point = new Vector2();
     /** The GLFW window that hid the cursor, 0 without one. */
     private long window;
-    /** Whether a button was really down at the capture, so the live cursor is the drag's pointer. */
-    private boolean live;
     /** Whether the cursor can be moved, so it hides, wraps and returns on release. */
     private boolean wraps;
+    private boolean raw, enabledRaw;
+    private float rawOffsetX, rawOffsetY;
     /** Whether the cursor just jumped, or may have, and its readings are not yet to be believed. */
     private boolean jumped;
     private double startX, startY, lastCursorX, lastCursorY;
@@ -51,7 +55,7 @@ public final class UiCursorCapture {
 
     /** Whether a drag has hidden the cursor, whose position then points at nothing the user sees. */
     public static boolean pointerHidden() {
-        return holder != null && holder.wraps;
+        return holder != null && (holder.raw || holder.wraps);
     }
 
     /** {@link #capture(float, float, float, float)} for coordinates in the stage's units, y up. */
@@ -75,45 +79,108 @@ public final class UiCursorCapture {
         this.unitsPerPixelY = unitsPerPixelY;
         if (Gdx.graphics instanceof Lwjgl3Graphics graphics) {
             window = graphics.getWindow().getWindowHandle();
-            GLFW.glfwGetCursorPos(window, cursorX, cursorY);
-            startX = lastCursorX = cursorX[0];
-            startY = lastCursorY = cursorY[0];
-            live = Gdx.input.isTouched();
-            wraps = GLFW.glfwGetPlatform() != GLFW.GLFW_PLATFORM_WAYLAND;
-            captureFrame = Gdx.graphics.getFrameId();
-            // The return jump of a drag that has just ended may not have landed yet.
-            settle(captureFrame);
-            if (wraps) { GLFW.glfwSetInputMode(window, GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_HIDDEN); }
+        } else if (Gdx.graphics instanceof GlfwGraphics graphics) {
+            window = graphics.pressedWindow();
         }
+        if (window == 0 || !Gdx.input.isTouched()) {
+            window = 0;
+            return;
+        }
+        // The stage may receive framebuffer pixels, but GLFW reports logical window coordinates.
+        GLFW.glfwGetWindowSize(window, width, height);
+        this.unitsPerPixelX *= (float) Gdx.graphics.getWidth() / Math.max(1, width[0]);
+        this.unitsPerPixelY *= (float) Gdx.graphics.getHeight() / Math.max(1, height[0]);
+        long frame = Gdx.graphics.getFrameId();
+        // Direct GLFW events already start at the live cursor, unlike queued LWJGL3 events.
+        captureFrame = Gdx.graphics instanceof GlfwGraphics ? -1 : frame;
+        hide(frame);
+        startX = lastCursorX;
+        startY = lastCursorY;
     }
 
-    /**
-     * The press that became this drag, for a capture past a drag threshold: the drag counts from here, and release
-     * returns the cursor here. The motion up to the capture stays out of the drag.
-     */
-    public void beganAt(float x, float y) {
+    /** A board orbit in logical window coordinates, including viewers without a Scene2D stage. */
+    public void captureWindow(long handle, int button, double pressX, double pressY, long frame) {
+        if (holder != null) { return; }
+        holder = this;
+        if (GLFW.glfwGetMouseButton(handle, button) != GLFW.GLFW_PRESS) { return; }
+        window = handle;
+        captureFrame = -1;
+        unitsPerPixelX = unitsPerPixelY = 1;
+        startX = pressX;
+        startY = pressY;
+        hide(frame);
+        // The first poll may already contain most of a fast drag. Keep that travel before changing input modes.
+        point.set((float) lastCursorX, (float) lastCursorY);
+        rawOrbit();
+    }
+
+    private void baseline() {
+        GLFW.glfwGetCursorPos(window, cursorX, cursorY);
+        lastCursorX = cursorX[0];
+        lastCursorY = cursorY[0];
+    }
+
+    private void hide(long frame) {
+        baseline();
+        wraps = GLFW.glfwGetPlatform() != GLFW.GLFW_PLATFORM_WAYLAND;
+        // The return jump of a drag that has just ended may not have landed yet.
+        settle(frame);
+        if (wraps) { GLFW.glfwSetInputMode(window, GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_HIDDEN); }
+    }
+
+    /** Start a board orbit past the drag threshold and return to the original press on release. */
+    public void beginOrbitAt(float x, float y) {
         if (holder != this || window == 0) { return; }
         startX += (x - point.x) / unitsPerPixelX;
         startY += (y - point.y) / unitsPerPixelY;
-        point.set(x, y);
-        captureFrame = -1;
+        double xBefore = lastCursorX, yBefore = lastCursorY;
+        rawOrbit();
+        // LWJGL3 events after this frame are relative to the new virtual cursor origin.
+        rawOffsetX = (float) (xBefore - lastCursorX) * unitsPerPixelX;
+        rawOffsetY = (float) (yBefore - lastCursorY) * unitsPerPixelY;
+    }
+
+    private void rawOrbit() {
+        if (GLFW.glfwGetWindowAttrib(window, GLFW.GLFW_FOCUSED) != GLFW.GLFW_TRUE
+              || !GLFW.glfwRawMouseMotionSupported()) { return; }
+        // Enable raw input first. Otherwise Windows can deliver the cursor's recentering as a mouse delta.
+        enabledRaw = GLFW.glfwGetInputMode(window, GLFW.GLFW_RAW_MOUSE_MOTION) == GLFW.GLFW_FALSE;
+        if (enabledRaw) { GLFW.glfwSetInputMode(window, GLFW.GLFW_RAW_MOUSE_MOTION, GLFW.GLFW_TRUE); }
+        GLFW.glfwSetInputMode(window, GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_DISABLED);
+        raw = true;
+        baseline();
     }
 
     /** The pointer in the caller's coordinates, unbounded by the window; (x, y) is the event's own position. */
     public Vector2 trusted(float x, float y) {
-        if (holder != this || !live) { return point.set(x, y); }
-        // The release event may still be queued behind this one, but the drag is over.
-        if (!Gdx.input.isTouched()) { return point; }
+        if (holder != this || window == 0) { return point.set(x, y); }
         long frame = Gdx.graphics.getFrameId();
+        // A queued drag still precedes its release even when the live button is already up.
+        if (raw && frame != captureFrame) { return point.set(x + rawOffsetX, y + rawOffsetY); }
+        if (!Gdx.input.isTouched()) { return point; }
         // Polled before the capture read the cursor: real motion, from a press that lies behind that reading by as much.
         if (frame == captureFrame) {
             startX -= (x - point.x) / unitsPerPixelX;
             startY -= (y - point.y) / unitsPerPixelY;
             return point.set(x, y);
         }
+        return read(frame);
+    }
+
+    /** Direct GLFW callbacks are synchronous with the press and release. */
+    public Vector2 trustedWindow(double x, double y, long frame) {
+        return holder == this && window != 0 ? read(frame) : point.set((float) x, (float) y);
+    }
+
+    private Vector2 read(long frame) {
         GLFW.glfwGetCursorPos(window, cursorX, cursorY);
-        GLFW.glfwGetWindowSize(window, width, height);
         double dx = cursorX[0] - lastCursorX, dy = cursorY[0] - lastCursorY;
+        if (raw) {
+            lastCursorX = cursorX[0];
+            lastCursorY = cursorY[0];
+            return point.add((float) dx * unitsPerPixelX, (float) dy * unitsPerPixelY);
+        }
+        GLFW.glfwGetWindowSize(window, width, height);
         if (jumped) {
             // Without this rule jumps leaked into the drag under simulated input on Windows: the cursor can still read
             // from before a jump. A reading that stays far is a lost jump or an extreme flick; the drag loses that
@@ -155,14 +222,30 @@ public final class UiCursorCapture {
     public void release() {
         if (holder != this) { return; }
         holder = null;
-        if (window != 0) {
-            if (wraps) {
-                GLFW.glfwSetCursorPos(window, startX, startY);
-                GLFW.glfwSetInputMode(window, GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_NORMAL);
-            }
-            window = 0;
-            live = false;
-            wraps = false;
+        if (window == 0) { return; }
+        if (raw) {
+            int mode = wraps ? GLFW.GLFW_CURSOR_HIDDEN : GLFW.GLFW_CURSOR_NORMAL;
+            GLFW.glfwSetInputMode(window, GLFW.GLFW_CURSOR, mode);
+            if (enabledRaw) { GLFW.glfwSetInputMode(window, GLFW.GLFW_RAW_MOUSE_MOTION, GLFW.GLFW_FALSE); }
+            raw = false;
+        }
+        if (wraps) {
+            if (GLFW.glfwGetWindowAttrib(window, GLFW.GLFW_FOCUSED) == GLFW.GLFW_TRUE) { returnToPress(); }
+            GLFW.glfwSetInputMode(window, GLFW.GLFW_CURSOR, GLFW.GLFW_CURSOR_NORMAL);
+        }
+        window = 0;
+        wraps = false;
+    }
+
+    private void returnToPress() {
+        // Update LWJGL3's cached pointer before a wheel event in this same queue can read it.
+        if (captureFrame != -1 && Gdx.graphics instanceof Lwjgl3Graphics graphics
+              && graphics.getWindow().getWindowHandle() == window) {
+            int x = (int) Math.round(startX * graphics.getWidth() / Math.max(1, width[0]));
+            int y = (int) Math.round(startY * graphics.getHeight() / Math.max(1, height[0]));
+            Gdx.input.setCursorPosition(x, y);
+        } else {
+            GLFW.glfwSetCursorPos(window, startX, startY);
         }
     }
 }

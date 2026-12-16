@@ -43,6 +43,9 @@ final class GpuEditorModelPreviews implements Disposable {
     });
     private final ArrayDeque<Request> queue = new ArrayDeque<>();
     private final Map<Image, FrameBuffer> images = new HashMap<>();
+    static final int WIDTH = 256, HEIGHT = 192;
+    private final Map<Image, Texture> cards = new HashMap<>();
+    private Future<byte[]> pixels;
     private Future<ModelData> pending;
     private Request current;
     /** The current request's model and its textures while a program it draws with still links (GpuShaderProvider). */
@@ -65,9 +68,6 @@ final class GpuEditorModelPreviews implements Disposable {
         return light;
     }
 
-    /** Its display program links with the editor's first frames, for framebuffer objects. */
-    GpuEditorModelPreviews() { GpuGlsl.offscreen(() -> display = new GpuSceneDisplay()); }
-
     /** A preview of the model, as a palette entry places it; a route's shows a N-S straight. */
     void add(String asset, Image target) {
         queue.add(new Request(asset, megamek.common.board.RailRoute.side(0) | megamek.common.board.RailRoute.side(3), 0, false, target));
@@ -80,6 +80,39 @@ final class GpuEditorModelPreviews implements Disposable {
 
     /** The previews still to draw. */
     int pending() { return queue.size() + (current == null ? 0 : 1); }
+
+    /** Retire off-page cards before admitting more work to the shared preview queue. */
+    void update(GpuEditorPreviews renderer, Map<Image, String> drawing) {
+        cards.entrySet().removeIf(entry -> {
+            if (entry.getKey().getStage() != null) { return false; }
+            entry.getValue().dispose();
+            return true;
+        });
+        if (current != null && current.target().getStage() == null) {
+            pixels.cancel(false);
+            pixels = null;
+            current = null;
+        }
+        if (pixels != null && pixels.isDone()) {
+            try {
+                var texture = renderer.texture(drawing.get(current.target()), pixels.get(), WIDTH, HEIGHT);
+                cards.put(current.target(), texture);
+                current.target().setDrawable(new TextureRegionDrawable(texture));
+                current.target().setUserObject("Ready");
+            } catch (Exception failure) {
+                LOGGER.warn(failure, "No editor preview of {}", current.asset());
+                current.target().setUserObject(megamek.client.ui.gdx.UiKit.text("BoardEditor.noPreview"));
+            }
+            current = null;
+            pixels = null;
+        }
+        while (current == null && !queue.isEmpty()) {
+            var next = queue.removeFirst();
+            if (next.target().getStage() == null) { continue; }
+            current = next;
+            pixels = renderer.model(next.asset(), next.sides(), next.tracks(), next.top());
+        }
+    }
 
     /** Borrowed: the preview drawn for {@code target}; null while there is none (GpuEditorThumbnail). */
     FrameBuffer drawn(Image target) { return images.get(target); }
@@ -117,21 +150,38 @@ final class GpuEditorModelPreviews implements Disposable {
             current = queue.removeFirst(); String asset = current.asset();
             int sides = current.sides(), tracks = current.tracks();
             pending = worker.submit(() -> {
-                File root = new File(Configuration.dataDir(), "models/board");
-                // A route is generated, not a file: the builder lays its pieces on a flat carrier.
                 var route = megamek.common.board.RailRoute.Kind.of(asset);
                 if (BoardFlag.ASSET.equals(asset)) { return GpuFlag.data(); }
-                if (BoardBillboard.ASSET.equals(asset)) { return BoardBillboardMesh.preview(); }
                 if (route != null) { return BoardRail.model(BoardRail.flat(route, sides, tracks)); }
-                if (asset.startsWith("buildings/")) {
-                    if (megamek.common.board.BuildingVolumes.of(asset).present()) { return GpuAuthoredBuilding.preview(asset); }
-                    File custom = megamek.common.board.TilesetScenery.customBuildingFile(asset);
-                    // A design stands alone, two levels high: one of each module, its closed sides' pieces.
-                    if (custom.isFile()) { return ConnectedKit.model(GpuBuilding.kit(asset), 0, 2, new int[6], 0, 0, asset); }
-                }
-                return RigidGlb.loadLods(RigidGlb.source(root, asset), asset.startsWith("buildings/") ? root.getParentFile().toPath() : root.toPath()).getFirst();
+                return model(asset);
             });
         }
+    }
+
+    static RigidGlb.Data model(String asset) {
+        File root = new File(Configuration.dataDir(), "models/board");
+        if (BoardBillboard.ASSET.equals(asset)) { return BoardBillboardMesh.preview(); }
+        if (asset.startsWith("buildings/")) {
+            if (megamek.common.board.BuildingVolumes.of(asset).present()) { return (RigidGlb.Data) GpuAuthoredBuilding.preview(asset); }
+            File custom = megamek.common.board.TilesetScenery.customBuildingFile(asset);
+            // A design stands alone, two levels high: one of each module, its closed sides' pieces.
+            if (custom.isFile()) { return ConnectedKit.model(GpuBuilding.kit(asset), 0, 2, new int[6], 0, 0, asset); }
+        }
+        var textures = asset.startsWith("buildings/") ? root.getParentFile() : root;
+        return (RigidGlb.Data) RigidGlb.loadLods(RigidGlb.source(root, asset), textures.toPath()).getFirst();
+    }
+
+    static PerspectiveCamera camera(BoundingBox bounds, boolean top) {
+        Vector3 center = bounds.getCenter(new Vector3());
+        float radius = Math.max(1, bounds.getDimensions(new Vector3()).len() / 2);
+        PerspectiveCamera camera = new PerspectiveCamera(35, 128, 96);
+        // A junction is read from above, north up; a model from the palette's three-quarter view.
+        camera.up.set(top ? Vector3.Y : Vector3.Z);
+        var eye = top ? new Vector3(0, -.25f, 1) : new Vector3(1, -1.3f, 1);
+        // Keep the ends of a straight track inside a 35 degree vertical field of view.
+        camera.position.set(center).mulAdd(eye.nor(), radius * (top ? 3.55f : 3.7f));
+        camera.lookAt(center); camera.near = radius / 100; camera.far = radius * 10; camera.update();
+        return camera;
     }
 
     /** Draws the model's preview into the target; false while a program it draws with still links (GpuShaderProvider). */
@@ -141,13 +191,7 @@ final class GpuEditorModelPreviews implements Disposable {
         try {
             ModelInstance instance = new ModelInstance(model);
             BoundingBox bounds = instance.calculateBoundingBox(new BoundingBox());
-            Vector3 center = bounds.getCenter(new Vector3());
-            float radius = Math.max(1, bounds.getDimensions(new Vector3()).len() / 2);
-            PerspectiveCamera camera = new PerspectiveCamera(35, 128, 96);
-            // A junction is read from above, north up; a model from the palette's three-quarter view.
-            camera.up.set(top ? Vector3.Y : Vector3.Z);
-            camera.position.set(center).add((top ? new Vector3(0, -.25f, 1) : new Vector3(1, -1.3f, 1)).nor().scl(radius * (top ? 3 : 3.7f)));
-            camera.lookAt(center); camera.near = radius / 100; camera.far = radius * 10; camera.update();
+            PerspectiveCamera camera = camera(bounds, top);
             var lighting = BoardAtmosphere.lighting(BoardAtmosphere.DEFAULTS);
             float exposure = lighting.adaptation();
             float backdropScale = GpuSceneRadiance.SCALE / exposure;
@@ -170,7 +214,10 @@ final class GpuEditorModelPreviews implements Disposable {
                 cutoutFade.render(batch, camera, light, List.of(instance), bounds);
             } finally { scene.end(); }
             if (GpuShaderProvider.unlinkedDraws() != skipped) { return false; }
-            try { display.render(scene, image, exposure); } finally { image.end(); }
+            try {
+                if (display == null) { display = new GpuSceneDisplay(); }
+                display.render(scene, image, exposure);
+            } finally { image.end(); }
             TextureRegion region = new TextureRegion(image.getColorBufferTexture()); region.flip(false, true);
             target.setDrawable(new TextureRegionDrawable(region)); target.setUserObject("Ready"); images.put(target, image); image = null;
             return true;
@@ -192,6 +239,8 @@ final class GpuEditorModelPreviews implements Disposable {
         if (pending != null) { pending.cancel(true); pending = null; }
         current = null; release();
         images.values().forEach(FrameBuffer::dispose); images.clear();
+        if (pixels != null) { pixels.cancel(false); pixels = null; }
+        cards.values().forEach(Texture::dispose); cards.clear();
     }
     @Override public void dispose() {
         clear(); worker.shutdownNow();

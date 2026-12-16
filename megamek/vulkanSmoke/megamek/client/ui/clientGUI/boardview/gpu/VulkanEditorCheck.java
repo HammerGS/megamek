@@ -1,0 +1,365 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import static org.lwjgl.vulkan.VK11.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+
+import java.awt.event.InputEvent;
+import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
+import java.nio.ByteBuffer;
+import java.util.Arrays;
+import java.util.Objects;
+import java.util.concurrent.FutureTask;
+import javax.swing.SwingUtilities;
+
+import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.Ray;
+import megamek.client.ui.boardeditor.BoardEditorSession;
+import megamek.client.ui.boardeditor.BoardEditorSession.Action;
+import megamek.client.ui.boardeditor.BoardEditorSession.Command;
+import megamek.common.Hex;
+import megamek.common.board.Board;
+import megamek.common.board.Coords;
+import org.megamek.render.InstancePass;
+import org.megamek.render.vulkan.VulkanBuffer;
+import org.megamek.render.vulkan.VulkanTarget;
+
+/** Apply real editor commands on the EDT and compare each installed revision with its depth and picking attachments. */
+final class VulkanEditorCheck {
+    private static final Coords CENTER = new Coords(3, 11);
+    private static final Coords CORNER = new Coords(7, 7);
+    private static final Coords CRUST = new Coords(12, 13);
+    private static final int WIDTH = 320, HEIGHT = 240;
+    private final VulkanScene.EditCache cache = new VulkanScene.EditCache();
+    private final BoardCamera camera = new BoardCamera();
+    private final VulkanPlayback timeline = new VulkanPlayback();
+    private final GpuMapSource source;
+    private final float[] depths = new float[2];
+    private int step;
+    private byte[] shaded, edges;
+    private long editedUpload, repeatedUpload;
+    private BoardTacticalGeometry.Surface crust;
+
+    private VulkanEditorCheck(GpuMapSource source) {
+        this.source = source;
+        camera.resize(WIDTH, HEIGHT);
+        camera.setPerspective(false);
+        camera.setIsometric(false);
+        camera.camera.zoom = BoardGeometry.width() / 96;
+        camera.center(BoardGeometry.center(CENTER, 0));
+    }
+
+    static void verify(String device, boolean offsets) throws Exception {
+        verifyTops();
+        VulkanEditorObjectCheck.verify(device, offsets);
+        VulkanDecalCheck.verify(device, offsets);
+        VulkanStructureCheck.verify(device, offsets);
+        var setup = new FutureTask<>(() -> {
+            var editor = new BoardEditorSession();
+            // Three chunks per axis leave distant partial chunks beyond the corner edit's neighbours.
+            var board = Board.createEmptyBoard(17, 17);
+            // Exercise the water atlas and remote vegetation as well as the edited ground.
+            board.setHex(new Coords(14, 3), new Hex(0, "water:1", ""));
+            board.setHex(new Coords(14, 14), new Hex(0, "water:1", ""));
+            board.setHex(new Coords(13, 11), new Hex(0, "woods:1", ""));
+            // The second crust patch can be reused after the first one introduces its materials.
+            board.setHex(new Coords(2, 2), new Hex(0, "magma:1", ""));
+            board.setHex(CRUST, new Hex(0, "magma:1", ""));
+            editor.open(board, null);
+            editor.command(new Command(Action.TOOL, BoardEditorSession.Tool.SCULPT.name()), null);
+            return new GpuMapSource(editor.game(), null, editor);
+        });
+        SwingUtilities.invokeAndWait(setup);
+        var source = setup.get();
+        try {
+            var check = new VulkanEditorCheck(source);
+            VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, check.camera,
+                  ignored -> check.revision(), true, offsets, null, check::sample);
+            System.out.println("Verified Vulkan editor depth and picks through sculpt, undo, redo and Ctrl-click,"
+                  + " plus cache parity for interior, corner and FAR builds");
+        } finally {
+            SwingUtilities.invokeAndWait(source::close);
+        }
+    }
+
+    /** Check shared prototypes in the dense batch. sameTriangles resolves reserved editor addresses below. */
+    private static void verifyStones(VulkanScene.Revision revision) {
+        var batch = revision.batch();
+        int draws = 0, stones = 0, fine = 0;
+        for (int draw = revision.afterRoad(); draw < revision.meshDraws(); draw++) {
+            int job = draw * InstancePass.JOB_WORDS;
+            int mask = batch.jobs()[job + 3];
+            if (mask != VulkanLod.STONES && mask != VulkanLod.FINE_STONES) { continue; }
+            draws++;
+            int count = batch.jobs()[job + 2];
+            if (mask == VulkanLod.FINE_STONES) { fine += count; }
+            else { stones += count; }
+            for (int i = 0; i < count; i++) {
+                int record = (batch.jobs()[job] + i) * InstancePass.INSTANCE_FLOATS;
+                int group = (int) batch.instances()[record + 15];
+                if (!(batch.instances()[record + 13] > 0 && batch.instances()[record + 3] > 0
+                      && batch.instances()[record + 6] > 0 && revision.groups()[group].stoneDiameter > 0)) {
+                    throw new AssertionError("Missing owner, size or culling group for a loose stone");
+                }
+            }
+            int at = draw * InstancePass.COMMAND_WORDS;
+            int first = batch.commands()[at + 2], base = batch.commands()[at + 3];
+            for (int i = first; i < first + batch.commands()[at]; i++) {
+                int p = (batch.indices()[i] + base) * 16;
+                float x = batch.vertices()[p], y = batch.vertices()[p + 1], z = batch.vertices()[p + 2];
+                if (!(x * x + y * y <= 1.0001f && z >= 0 && z <= 1.0001f && batch.vertices()[p + 12] < 0)) {
+                    throw new AssertionError("Loose rock left its footprint or lost its projected material");
+                }
+            }
+        }
+        if (draws == 0 || stones + fine <= draws || stones != fine) {
+            throw new AssertionError("Loose stones must share meshes at both detail levels");
+        }
+    }
+
+    private static void verifyTops() {
+        var board = Board.createEmptyBoard(17, 9);
+        board.setHex(new Coords(3, 3), new Hex(3, "", "desert"));
+        board.setHex(new Coords(13, 5), new Hex(2, "", "desert"));
+        board.setHex(new Coords(5, 5), new Hex(0, "water:0", "desert"));
+        board.setHex(new Coords(6, 5), new Hex(0, "water:2", "desert"));
+        var camera = new BoardCamera();
+        camera.resize(WIDTH, HEIGHT);
+        camera.center(BoardGeometry.center(new Coords(3, 3), 3));
+        var cache = new VulkanScene.EditCache();
+        new VulkanScene.Load(GpuEditorTerrainPreviews.scene(board), camera, BoardAtmosphere.DEFAULTS).build(cache);
+        board.setHex(new Coords(2, 3), new Hex(1, "", "desert"));
+        var scene = GpuEditorTerrainPreviews.scene(board);
+        var edited = new VulkanScene.Load(scene, camera, BoardAtmosphere.DEFAULTS).build(cache);
+        var fresh = new VulkanScene.Load(scene, camera, BoardAtmosphere.DEFAULTS).build();
+        int layers = fresh.picking().settings().switches().on(BoardSwitch.GROUND_SECOND_LAYER) ? 2 : 1;
+        if (fresh.desertLayers() != layers || edited.desertLayers() != layers
+              || !equalBits(edited.cover().parameters(), fresh.cover().parameters())) {
+            throw new AssertionError("Incorrect desert material layers after sculpting");
+        }
+        verifyStones(fresh);
+        var ranges = edited.plainGround();
+        if (cache.reused() == 0 || ranges.length != 2 || ranges[0] != 0 || ranges[1] >= edited.firstRoad()
+              || !Arrays.equals(ranges, fresh.plainGround()) || !sameTriangles(edited.batch(), fresh.batch())
+              || !equalBits(edited.batch().instances(), fresh.batch().instances())
+              || !equalBits(edited.batch().bounds(), fresh.batch().bounds())
+              || !Arrays.equals(edited.batch().jobs(), fresh.batch().jobs())) {
+            throw new AssertionError("Cached ground partition changed triangle, owner or culling order");
+        }
+        verifyDryTops(fresh);
+    }
+
+    private static void verifyDryTops(VulkanScene.Revision revision) {
+        var ranges = revision.plainGround();
+        for (int at = 0; at < ranges.length; at += 2) {
+            verifyDryTops(revision.batch(), ranges[at], ranges[at + 1]);
+        }
+    }
+
+    private static void verifyDryTops(VulkanScene.Batch batch, int start, int end) {
+        for (int i = start; i < end; i++) {
+            int offset = i * InstancePass.COMMAND_WORDS;
+            int first = batch.commands()[offset + 2], base = batch.commands()[offset + 3];
+            for (int j = first; j < first + batch.commands()[offset]; j++) {
+                int at = (batch.indices()[j] + base) * 16;
+                float x = batch.vertices()[at + 3], y = batch.vertices()[at + 4], z = batch.vertices()[at + 5];
+                if (batch.vertices()[at + 6] < 0 || !(z >= .87 * Math.sqrt(x * x + y * y + z * z))) {
+                    throw new AssertionError("Wall in the top projection at draw " + i);
+                }
+                // The soil shader specializes away water and wall code only for groundTag profiles.
+                if (batch.vertices()[at + 14] > -3 || batch.vertices()[at + 15] >= 0) {
+                    throw new AssertionError("Non-ground profile in dry top draw " + i);
+                }
+            }
+        }
+    }
+
+    private VulkanScene.Revision revision() throws IOException {
+        // Wait for the queued pointer and its release to finish before taking the next publication.
+        try {
+            SwingUtilities.invokeAndWait(source::refresh);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IOException(interrupted);
+        } catch (InvocationTargetException failure) {
+            throw new IOException(failure.getCause());
+        }
+        timeline.take(source, 0);
+        var load = new VulkanScene.Load(timeline.scene(), camera, timeline.atmosphere());
+        if (step == 9 || step == 12) { return load.build(); }
+        var revision = load.build(cache);
+        if ((step == 1 || step == 7) && cache.reused() <= 0) {
+            throw new AssertionError("Interior sculpt did not reuse any distant terrain chunks");
+        }
+        if (step == 7) { crust = revision.picking().surfaces().get(CRUST); }
+        if (step == 8 && (crust == null || crust != revision.picking().surfaces().get(CRUST))) {
+            throw new AssertionError("Repeating the same edit should reuse the remote crust section");
+        }
+        if (step == 6 && (load.lod != TerrainLod.FAR || cache.reused() != 0)) {
+            throw new AssertionError("Zooming out should rebuild all terrain at FAR");
+        }
+        if (step == 1 || step == 5 || step == 6 || step == 7 || step == 11) {
+            compare(revision, new VulkanScene.Load(timeline.scene(), camera, timeline.atmosphere()).build());
+        }
+        return revision;
+    }
+
+    private void compare(VulkanScene.Revision cached, VulkanScene.Revision fresh) {
+        var a = cached.batch();
+        var b = fresh.batch();
+        if (!equalBits(a.vertices(), b.vertices()) || !sameTriangles(a, b)
+              || !equalBits(a.instances(), b.instances()) || !Arrays.equals(a.jobs(), b.jobs())
+              || !Arrays.equals(a.parts(), b.parts()) || !equalBits(a.bounds(), b.bounds())) {
+            throw new AssertionError("Cached batch differs from fresh build at step " + step);
+        }
+        var actual = cached.textures();
+        var expected = fresh.textures();
+        if (!cached.hasCrust() || cached.plainGround().length == 0) {
+            throw new AssertionError("Expected separate ordinary and volcanic ground draws");
+        }
+        verifyDryTops(fresh);
+        if (!Arrays.equals(cached.plainGround(), fresh.plainGround())
+              || !equalBits(cached.terrain(), fresh.terrain()) || cached.scorchSlot() != fresh.scorchSlot()
+              || !equalBits(cached.cover().parameters(), fresh.cover().parameters())
+              || !equalBits(actual.surfaceData(), expected.surfaceData()) || actual.layers() != expected.layers()
+              || !cached.transmitting().equals(fresh.transmitting())
+              || !actual.albedo().equals(expected.albedo()) || !actual.finish().equals(expected.finish())
+              || !Objects.equals(actual.metal(), expected.metal())) {
+            throw new AssertionError("Cached material slots differ from fresh build at step " + step);
+        }
+        if (cached.water() == null || fresh.water() == null || !cached.water().hasField()
+              || !cached.water().field().equals(fresh.water().field())
+              || !cached.water().exposure().pixels().equals(fresh.water().exposure().pixels())) {
+            throw new AssertionError("Cached water differs from fresh build at step " + step);
+        }
+        if (cached.picking().floor() != fresh.picking().floor()
+              || !cached.picking().surfaces().equals(fresh.picking().surfaces())) {
+            throw new AssertionError("Cached picking geometry differs from fresh build at step " + step);
+        }
+    }
+
+    /** Compare addresses after removing the editor's reserved space and each EID page's vertex base. */
+    static boolean sameTriangles(VulkanScene.Batch cached, VulkanScene.Batch fresh) {
+        var layout = cached.geometry();
+        var a = cached.commands();
+        var b = fresh.commands();
+        if (a.length != b.length || cached.indices().length != fresh.indices().length) { return false; }
+        for (int i = 0; i < a.length; i += InstancePass.COMMAND_WORDS) {
+            if (a[i] != b[i] || a[i + 1] != b[i + 1] || a[i + 4] != b[i + 4]) { return false; }
+            if (a[i] == 0) { continue; }
+            int start = layout.logicalIndex(a[i + 2]);
+            if (start != b[i + 2] || layout.logicalIndex(a[i + 2] + a[i] - 1) != start + a[i] - 1) { return false; }
+            for (int j = start; j < start + a[i]; j++) {
+                int point = layout.logicalVertex(cached.indices()[j] + a[i + 3]);
+                if (point != fresh.indices()[j] + b[i + 3]) { return false; }
+            }
+        }
+        return true;
+    }
+
+    private static boolean equalBits(float[] a, float[] b) {
+        if (a.length != b.length) { return false; }
+        for (int i = 0; i < a.length; i++) {
+            if (Float.floatToRawIntBits(a[i]) != Float.floatToRawIntBits(b[i])) { return false; }
+        }
+        return true;
+    }
+
+    private Ray centerRay() {
+        return VulkanCamera.ray(camera, WIDTH / 2, HEIGHT / 2, WIDTH, HEIGHT);
+    }
+
+    private boolean sample(VulkanBoardSession view) {
+        var board = view.board();
+        var scene = board.scene();
+        var at = step == 5 || step == 6 ? CORNER : CENTER;
+        int level = step < 5 ? step % 2 : 1;
+        if (scene.tile(at).elevation() != level) {
+            throw new AssertionError("Wrong editor level at step " + step + ": " + scene.tile(at).elevation());
+        }
+        board.setGrass(false, 1);
+        var ray = centerRay();
+        var hit = board.picking().hit(ray);
+        if (hit == null || !at.equals(hit.coords()) || hit.face() == null) {
+            throw new AssertionError("Missing editor ground at step " + step + ": " + hit);
+        }
+        var point = ray.getEndPoint(new Vector3(), (float) Math.sqrt(hit.distance()));
+        float expected = (1 - point.prj(camera.camera.combined).z) * .5f;
+        try (var readback = new VulkanBuffer(view.gpu(), view.target().readbackBytes(),
+              VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
+            var pixels = VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 0);
+            int count = WIDTH * HEIGHT, pixel = count / 2 + WIDTH / 2;
+            int id = pixels.getInt(Integer.BYTES * (count + pixel));
+            float depth = pixels.getFloat(Float.BYTES * (2 * count + pixel));
+            if (id != VulkanScene.id(scene, at) || !(Math.abs(depth - expected) <= 4 * Math.ulp(1f))) {
+                throw new AssertionError("Editor pick disagrees with ID " + id + " or depth " + depth
+                      + " at step " + step);
+            }
+            if (step < 2) { depths[level] = depth; }
+            if (step < 5 && (depths[level] != depth || (step > 0 && depths[1] <= depths[0]))) {
+                throw new AssertionError("Editor depth did not follow the document at step " + step);
+            }
+        }
+        if (step >= 11 && scene.tile(14, 3).waterDepth() != 2) {
+            throw new AssertionError("Pool depth change did not reach the installed scene");
+        }
+        if (step >= 7) { compareFrames(view, board); }
+        var frame = timeline.frame();
+        switch (step++) {
+            case 0 -> VulkanInput.editGround(source, frame, board, ray, 0);
+            case 1 -> source.editorCommand(new Command(Action.UNDO), frame.boardGeneration());
+            case 2 -> source.editorCommand(new Command(Action.REDO), frame.boardGeneration());
+            case 3 -> VulkanInput.editGround(source, frame, board, ray, InputEvent.CTRL_DOWN_MASK);
+            case 4 -> {
+                camera.center(BoardGeometry.center(CORNER, 0));
+                VulkanInput.editGround(source, frame, board, centerRay(), 0);
+            }
+            case 5 -> camera.look(BoardGeometry.center(CORNER, 0), BoardGeometry.width() / 6);
+            case 6 -> {
+                camera.center(BoardGeometry.center(CENTER, 0));
+                VulkanInput.editGround(source, frame, board, centerRay(), 0);
+            }
+            // Repeat, install dense (retiring all cached images), then restore with the same CPU cache.
+            case 7, 8, 9, 11 -> { }
+            case 10 -> {
+                shaded = null;
+                edges = null;
+                source.editorCommand(new Command(Action.SELECT_AT, "14,3", ""), frame.boardGeneration());
+                source.editorCommand(new Command(Action.TERRAIN, "water", "2"), frame.boardGeneration());
+            }
+            default -> { return false; }
+        }
+        return true;
+    }
+
+    private void compareFrames(VulkanBoardSession view, VulkanBoardRenderer board) {
+        try (var readback = new VulkanBuffer(view.gpu(), view.target().readbackBytes(),
+              VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
+            var pixels = VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 0);
+            shaded = comparePixels(shaded, pixels, "shaded");
+            board.eid(true);
+            pixels = VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 0);
+            edges = comparePixels(edges, pixels, "wireframe");
+            board.eid(false);
+        }
+        if (step == 7) { editedUpload = board.uploadBytes(); }
+        if (step == 8) { repeatedUpload = board.uploadBytes(); }
+        if (step == 9) {
+            System.out.printf("Editor sculpt %,d bytes, repeat %,d bytes, fresh %,d bytes%n",
+                  editedUpload, repeatedUpload, board.uploadBytes());
+            if (Math.max(editedUpload, repeatedUpload) >= board.uploadBytes()) {
+                throw new AssertionError("No upload reuse");
+            }
+        }
+    }
+
+    private static byte[] comparePixels(byte[] previous, ByteBuffer pixels, String mode) {
+        if (previous == null) {
+            var captured = new byte[pixels.remaining()];
+            pixels.get(0, captured);
+            return captured;
+        }
+        if (!ByteBuffer.wrap(previous).equals(pixels)) { throw new AssertionError("Editor " + mode + " changed"); }
+        return previous;
+    }
+}

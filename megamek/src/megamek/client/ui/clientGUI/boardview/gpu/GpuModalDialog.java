@@ -454,6 +454,7 @@ final class GpuModalDialog implements GpuHud.Component {
                 boolean main = index == request.defaultButton();
                 UiButton button = ui.button(main ? "hud-main" : "hud", null, request.buttons().get(index), null);
                 if (main) {
+                    button.setName("modal-confirm");
                     UiKit.size(button.getLabel(), "hud-main", CAPTION);
                 }
                 UiKit.onChange(button, () -> press(at));

@@ -5,7 +5,26 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import org.junit.jupiter.api.Test;
 
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.BoundingBox;
+
 class TreeLodTest {
+    @Test
+    void treeLevelDoesNotDependOnRotationOrMirroring() {
+        var local = new BoundingBox(new Vector3(-9, -7, 0), new Vector3(11, 13, 12));
+        // 40 x 40 x 36 projects to a 67 px diagonal. The world box at 45 degrees would imply 88 px.
+        for (float angle : new float[] { 0, 45, 90 }) {
+            for (float mirror : new float[] { 1, -1 }) {
+                var pose = new Matrix4().setToTranslation(12000, 300, 20).rotate(Vector3.Z, angle)
+                      .scale(2, 2 * mirror, 3);
+                float diameter = TreeLod.diameter(local, pose);
+                assertEquals(Vector3.len(40, 40, 36), diameter, .001f);
+                assertEquals(1, TreeLod.level(diameter, 0));
+            }
+        }
+    }
+
     @Test
     void retainsCloseDetailAndCanSkipLevelsWhenOverviewToggles() {
         assertEquals(0, TreeLod.level(360, 3));
@@ -36,6 +55,27 @@ class TreeLodTest {
         assertEquals(0, TreeLod.level(89, 1));
         assertEquals(3, TreeLod.level(21, 2));
         assertEquals(2, TreeLod.level(27, 3));
+    }
+
+    @Test
+    void broadleafCrownsUseSimplerSpraysWithoutMovingTheDistantSwitches() {
+        for (String name : new String[] { "tree", "tree-broad-snow", "tree-volcano-spire", "birch", "willow-arching" }) {
+            var thresholds = TreeLod.pixels("vegetation/" + name);
+            assertEquals(0, TreeLod.level(thresholds, 177, 1));
+            assertEquals(1, TreeLod.level(thresholds, 160, 1));
+            assertEquals(0, TreeLod.level(thresholds, 160, 0));
+            assertEquals(1, TreeLod.level(thresholds, 143, 0));
+            assertEquals(2, TreeLod.level(thresholds, 43, 1));
+            assertEquals(1, TreeLod.level(thresholds, 53, 2));
+            assertEquals(2, TreeLod.level(thresholds, 22, 2));
+            assertEquals(3, TreeLod.level(thresholds, 21, 2));
+            assertEquals(2, TreeLod.level(thresholds, 27, 3));
+        }
+        for (String name : new String[] { "pine", "pine-tall-snow", "tree-dead", "palm", "cactus" }) {
+            var thresholds = TreeLod.pixels("vegetation/" + name);
+            assertEquals(0, TreeLod.level(thresholds, 90, 1));
+            assertEquals(1, TreeLod.level(thresholds, 60, 2));
+        }
     }
 
     @Test

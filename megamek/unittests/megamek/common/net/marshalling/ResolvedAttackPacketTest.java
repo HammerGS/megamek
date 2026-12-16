@@ -28,6 +28,20 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 class ResolvedAttackPacketTest {
     @Test
+    void criticalExplosionSurvivesCaptureAndTheNetwork() throws Exception {
+        var location = new UnitLocation(1, new Coords(2, 3), 0, 0, 0);
+        var result = new ResolvedAttack(UUID.randomUUID(), ResolvedAttack.Kind.SHOT, location, location,
+              Targetable.TYPE_ENTITY, -1, "", 0, true).withInternalBlast(new ResolvedAttack.InternalBlast(false, 60))
+              .withImpacts(List.of(new ResolvedAttack.Impact("LT", false, 5))).withCollapses(List.of()).withCleared(List.of());
+        var bytes = new ByteArrayOutputStream();
+        var marshaller = new NativeSerializationMarshaller();
+        marshaller.marshall(new Packet(PacketCommand.ENTITY_ATTACK_RESOLVED, result), bytes);
+        var received = (ResolvedAttack) marshaller.unmarshall(new ByteArrayInputStream(bytes.toByteArray())).getObject(0);
+        assertEquals(60, received.internalBlast().ammoDamage());
+        assertEquals(result, received);
+    }
+
+    @Test
     void crewLossSurvivesImpactCopiesAndTheNetwork() throws Exception {
         var location = new UnitLocation(1, new Coords(2, 3), 0, 0, 0);
         var result = new ResolvedAttack(UUID.randomUUID(), ResolvedAttack.Kind.DEATH, location, location,

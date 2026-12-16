@@ -83,7 +83,7 @@ final class GpuTuningPanel implements GpuHud.Component {
     private Slider.SliderStyle sliders;
     private GpuHud.Metrics sized;
     /** The frame rate the header shows. */
-    private int fpsShown = -1;
+    private int fpsShown = -1, lowShown = -1;
 
     /**
      * {@code tuning} is the model the board view reads, built with the source its "Planetary conditions…" button uses;
@@ -172,11 +172,18 @@ final class GpuTuningPanel implements GpuHud.Component {
         // The frame rate beside the title, in the count's smaller type.
         Label fps = header.findActor(UiKit.HEADER_COUNT);
         fps.setName("tuning-fps");
+        if (tuning.frameRate != null) {
+            ui.tip(fps).getActor().setText(text("GpuBoard.hud.tuning.fpsHelp", GpuFrameRate.LOW_SECONDS));
+        }
         shows.add(() -> {
             int rate = Gdx.graphics.getFramesPerSecond();
-            if (rate != fpsShown) {
+            int low = tuning.frameRate == null ? -1 : tuning.frameRate.low();
+            if (rate != fpsShown || low != lowShown) {
                 fpsShown = rate;
-                fps.setText(text("GpuBoard.hud.tuning.fps", String.valueOf(rate)));
+                lowShown = low;
+                String current = tuning.frameRate != null && low < 0 ? "—" : String.valueOf(rate);
+                fps.setText(low < 0 ? text("GpuBoard.hud.tuning.fps", current)
+                      : text("GpuBoard.hud.tuning.fpsLow", current, GpuFrameRate.LOW_SECONDS, String.valueOf(low)));
             }
         });
         frame.add(header).growX().row();

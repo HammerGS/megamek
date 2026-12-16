@@ -19,7 +19,7 @@ import java.util.List;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.utils.Disposable;
 
@@ -47,19 +47,7 @@ final class StartBattleEffects implements Disposable {
      * every few seconds, flashing along its length and around its muzzle as a bolt runs out to its far end, and
      * shimmers faintly between shots. Blue holds how much the screen shades the art.
      */
-    private static final String GLOW_FRAGMENT = """
-          #define BEAMS %1$d
-          uniform sampler2D u_texture;
-          uniform sampler2D u_blasts;
-          uniform float u_time;
-          uniform float u_strength;
-          uniform vec2 u_size;
-          uniform float u_width;
-          uniform vec4 u_beams[BEAMS];
-          uniform vec4 u_colours[BEAMS];
-          uniform int u_count;
-          varying vec2 v_texCoords;
-          """.formatted(MAX_BEAMS) + NOISE + """
+    static final String GLOW = """
           float since(float phase, float period) {
               return fract(u_time / period + phase) * period;
           }
@@ -90,8 +78,7 @@ final class StartBattleEffects implements Disposable {
               }
               return light;
           }
-          void main() {
-              vec4 mask = texture2D(u_texture, v_texCoords);
+          vec3 battleLight(vec2 v_texCoords, vec4 mask) {
               vec3 light = vec3(0.0);
               if (mask.r > 0.004) {
                   float flicker = 0.55 + 0.45 * noise(v_texCoords * vec2(14.0, 9.0)
@@ -109,18 +96,19 @@ final class StartBattleEffects implements Disposable {
                   if (i >= u_count) {
                       break;
                   }
-                  vec2 a = u_beams[i].xy * u_size;
-                  vec2 ab = u_beams[i].zw * u_size - a;
+                  vec2 a = beamEnds(i).xy * u_size;
+                  vec2 ab = beamEnds(i).zw * u_size - a;
                   float len = max(length(ab), 1.0);
                   float along = clamp(dot(p - a, ab) / (len * len), 0.0, 1.0);
                   float d = length(p - a - ab * along);
                   if (d > u_width * 8.0 && length(p - a) > u_width * 10.0) {
                       continue;
                   }
-                  float phase = u_colours[i].a;
+                  float phase = beamColour(i).a;
                   float s = since(phase, 4.5 + 4.0 * fract(phase * 5.3));
                   float flash = exp(-s * 4.5);
-                  float bolt = exp(-pow((along - s * 2.4) * len / (u_width * 7.0), 2.0)) * (1.0 - step(0.6, s));
+                  float delta = (along - s * 2.4) * len / (u_width * 7.0);
+                  float bolt = exp(-delta * delta) * (1.0 - step(0.6, s));
                   float shimmer = 0.05 + 0.05 * noise(vec2(along * len / (u_width * 3.0) - u_time * 5.0,
                         float(i) * 3.7));
                   float halo = exp(-d / u_width);
@@ -128,10 +116,30 @@ final class StartBattleEffects implements Disposable {
                   float muzzle = exp(-length(p - a) / (u_width * 2.5)) * flash;
                   float amount = halo * (shimmer + flash * 0.3 + bolt * 0.55) + core * (flash * 0.45 + bolt * 0.9)
                         + muzzle * 0.7;
-                  light += u_colours[i].rgb * amount;
+                  light += beamColour(i).rgb * amount;
               }
               light *= mask.b * u_strength;
-              gl_FragColor = vec4(min(light, vec3(1.0)), 1.0);
+              return min(light, vec3(1.0));
+          }
+          """;
+
+    private static final String GLOW_FRAGMENT = """
+          #define BEAMS %1$d
+          uniform sampler2D u_texture;
+          uniform sampler2D u_blasts;
+          uniform float u_time;
+          uniform float u_strength;
+          uniform vec2 u_size;
+          uniform float u_width;
+          uniform vec4 u_beams[BEAMS];
+          uniform vec4 u_colours[BEAMS];
+          uniform int u_count;
+          varying vec2 v_texCoords;
+          #define beamEnds(i) u_beams[i]
+          #define beamColour(i) u_colours[i]
+          """.formatted(MAX_BEAMS) + NOISE + GLOW + """
+          void main() {
+              gl_FragColor = vec4(battleLight(v_texCoords, texture2D(u_texture, v_texCoords)), 1.0);
           }
           """;
 
@@ -139,6 +147,24 @@ final class StartBattleEffects implements Disposable {
      * The art again, shimmering in the hot air over fires: the art's pixels shift a little with rising noise where a
      * fire (the mask's green) lies just below, faded in over the plain art.
      */
+    static final String HAZE = """
+          vec4 hotAir(vec2 v_texCoords) {
+              float heat = 0.0;
+              for (int k = 0; k < 7; k++) {
+                  float below = texture2D(u_mask, v_texCoords + u_rise * float(k)).g;
+                  heat = max(heat, below * (1.0 - float(k) / 7.0));
+              }
+              heat *= texture2D(u_mask, v_texCoords).b * u_strength;
+              if (heat < 0.01) {
+                  return vec4(0.0);
+              }
+              vec2 wobble = vec2(noise(v_texCoords * vec2(46.0, 24.0) + vec2(0.0, u_time * 1.9)),
+                    noise(v_texCoords * vec2(40.0, 20.0) + vec2(5.2, u_time * 1.6))) - 0.5;
+              vec4 art = texture2D(u_texture, v_texCoords + wobble * u_shift * heat);
+              return vec4(art.rgb, smoothstep(0.0, 0.3, heat));
+          }
+          """;
+
     private static final String HAZE_FRAGMENT = """
           uniform sampler2D u_texture;
           uniform sampler2D u_mask;
@@ -147,21 +173,9 @@ final class StartBattleEffects implements Disposable {
           uniform vec2 u_rise;
           uniform vec2 u_shift;
           varying vec2 v_texCoords;
-          """ + NOISE + """
+          """ + NOISE + HAZE + """
           void main() {
-              float heat = 0.0;
-              for (int k = 0; k < 7; k++) {
-                  float below = texture2D(u_mask, v_texCoords + u_rise * float(k)).g;
-                  heat = max(heat, below * (1.0 - float(k) / 7.0));
-              }
-              heat *= texture2D(u_mask, v_texCoords).b * u_strength;
-              if (heat < 0.01) {
-                  discard;
-              }
-              vec2 wobble = vec2(noise(v_texCoords * vec2(46.0, 24.0) + vec2(0.0, u_time * 1.9)),
-                    noise(v_texCoords * vec2(40.0, 20.0) + vec2(5.2, u_time * 1.6))) - 0.5;
-              vec4 art = texture2D(u_texture, v_texCoords + wobble * u_shift * heat);
-              gl_FragColor = vec4(art.rgb, smoothstep(0.0, 0.3, heat));
+              gl_FragColor = hotAir(v_texCoords);
           }
           """;
 
@@ -173,6 +187,7 @@ final class StartBattleEffects implements Disposable {
 
     private ShaderProgram glow;
     private ShaderProgram haze;
+    private final GpuHost.Desktop desktop = GpuHost.desktop;
     private Texture mask;
     private Texture blasts;
     private List<Beam> beams = List.of();
@@ -182,13 +197,14 @@ final class StartBattleEffects implements Disposable {
     private int bh;
 
     StartBattleEffects() {
+        if (desktop != null) { return; }
         glow = compile(BATCH_VERTEX, GLOW_FRAGMENT);
         haze = compile(BATCH_VERTEX, HAZE_FRAGMENT);
     }
 
     /** Whether the effects can draw; when not, the screen shows the art plainly. */
     boolean ready() {
-        return glow != null && haze != null;
+        return desktop != null || glow != null && haze != null;
     }
 
     /** After the window's size changes. */
@@ -495,7 +511,7 @@ final class StartBattleEffects implements Disposable {
      * Draws the heat haze over fires and then the light of the fires and beams over the art, at {@code strength} (0
      * to 1), {@code time} seconds into their motion; {@code backdrop} is the art as the screen shows it.
      */
-    void drawAmbience(SpriteBatch batch, Texture backdrop, float time, float strength) {
+    void drawAmbience(Batch batch, Texture backdrop, float time, float strength) {
         if (mask == null || strength <= 0) {
             return;
         }
@@ -528,6 +544,14 @@ final class StartBattleEffects implements Disposable {
         batch.end();
         batch.setShader(null);
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+    }
+
+    /** The desktop composites the art and both overlays together, before drawing any menu widgets. */
+    boolean drawBackdrop(Texture backdrop, float time, float strength) {
+        if (desktop == null || mask == null || strength <= 0) { return false; }
+        desktop.battle(backdrop.getTextureObjectHandle(), mask.getTextureObjectHandle(), blasts.getTextureObjectHandle(),
+              time, strength, beams.size(), beamEnds, beamColours);
+        return true;
     }
 
     @Override

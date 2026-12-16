@@ -102,6 +102,55 @@ class GpuSurfaceBlendTest {
     }
 
     @ParameterizedTest
+    @ValueSource(ints = { 2, 3 })
+    void steppedRimsPreserveLocalMixturesWithoutLiftingValleyCover(int oppositeLevel) {
+        var center = BoardScenes.CENTER;
+        var near = center.translated(0);
+        var opposite = center.translated(3);
+        var scene = BoardScenes.scene(c -> {
+            Hex hex = c.equals(near) ? new Hex(2, "ground_fluff:1:3", "tropical", c)
+                  : c.equals(opposite) ? new Hex(oppositeLevel, "", "volcano", c)
+                  : new Hex(3, "water:2", "rock", c);
+            var artwork = new BoardArtwork.HexImage(c, List.of(), Map.of(), null);
+            return BoardScene.captureTile(hex, artwork, null, new BoardScene.PixelPool(), neighbour -> null);
+        });
+        var water = scene.tile(center);
+        var blend = scene.tile(near).groundCover();
+        assertEquals(.5f, blend.desert());
+        assertEquals(.5f, blend.tropical());
+        for (var bank : List.of(near, opposite)) {
+            var point = BoardGeometry.center(center, 3).lerp(BoardGeometry.center(bank, 3), .45f);
+            var cover = BoardSurfaceBlend.sample(scene, water, point.x, point.y, point.z);
+            var expected = oppositeLevel == 2 && bank.equals(near) ? blend : scene.tile(opposite).groundCover();
+            assertEquals(expected, cover, "Stepped bank toward " + bank);
+        }
+    }
+
+    @Test
+    void raisedChannelKeepsTheExposedBanksGeology() {
+        // A river bend with a single dry neighbour one level below the head of water.
+        var center = BoardScenes.CENTER;
+        var bank = center.translated(0);
+        var scene = BoardScenes.scene(c -> c.equals(bank)
+              ? BoardScenes.tile(c, BoardScene.Surface.VOLCANO, 2, -1, 0)
+              : BoardScenes.tile(c, BoardScene.Surface.ROCK, 3, 2, 0));
+        var water = scene.tile(center);
+        var surface = new BoardSurface(scene, water);
+        var plan = GpuTerrain.prepareSculpt(scene, water, surface, -BoardGeometry.level(), TerrainLod.FULL,
+              new java.util.HashMap<>());
+        int checked = 0;
+        for (var triangle : BoardScenes.blendedTriangles(plan)) {
+            for (var point : List.of(triangle.a(), triangle.b(), triangle.c())) {
+                var p = point.vertex().position;
+                if (p.z < BoardGeometry.groundZ(scene.tile(bank))) { continue; }
+                assertEquals(1, point.cover().volcano(), .00001f, "Exposed bank at " + p);
+                checked++;
+            }
+        }
+        assertTrue(checked > 0, "Exercise the raised bank above the lower land");
+    }
+
+    @ParameterizedTest
     @CsvSource({ "0, false", "0, true", "1, false", "1, true" })
     void authoredWaterMixturesKeepTheAdjacentLandsCoverOnTheirBanks(int depth, boolean adjacentWater) {
         var center = BoardScenes.CENTER;
@@ -221,6 +270,30 @@ class GpuSurfaceBlendTest {
         assertTrue(triangles.stream().flatMap(t -> List.of(t.a(), t.b(), t.c()).stream()).anyMatch(p ->
               p.vertex().normal.z < .6f && p.cover().sand() > .1f && p.cover().grass() > .1f),
               "Steep rock faces need both materials in " + lod);
+    }
+
+    @Test
+    void subdividingASlopingRiverbedPreservesWaterHeightInThePackedMesh() {
+        var groups = new java.util.HashMap<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>>();
+        var polygon = List.of(new Vector3(-1, 0, 0), new Vector3(1, 0, 0), new Vector3(0, 1, 0)).stream()
+              .map(p -> new MeshPartBuilder.VertexInfo().setPos(p).setNor(Vector3.Z).setUV(0, 0)
+                    .setCol(GpuTerrain.waterColor(1, p.x * .2f * BoardGeometry.level() - BoardGeometry.hexScale(),
+                          GpuTerrain.shoreTint(0, 0)))).toList();
+        GpuSurfaceBlend.appendPolygon(groups, BoardScene.Surface.SAND, polygon,
+              p -> BoardSurfaceBlend.solid(p.x < 0 ? BoardScene.Surface.SAND : BoardScene.Surface.GRASS), .4f);
+        int interior = 0;
+        for (var triangles : groups.values()) {
+            for (var t : triangles) {
+                for (var point : List.of(t.a(), t.b(), t.c())) {
+                    var v = point.vertex();
+                    int bits = Float.floatToRawIntBits(v.color.toFloatBits());
+                    float level = ((bits >> 8) & 255) - 64 + ((bits >> 16) & 255) * (8f / 255);
+                    assertEquals(.2f * v.position.x, level, 8f / 255, "Water level at " + v.position);
+                    if (v.position.y == 0 && Math.abs(v.position.x) < 1) { interior++; }
+                }
+            }
+        }
+        assertTrue(interior > 0, "Exercise the split edge across level zero");
     }
 
     @Test

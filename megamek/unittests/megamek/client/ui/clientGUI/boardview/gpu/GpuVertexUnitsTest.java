@@ -22,12 +22,9 @@ import com.badlogic.gdx.graphics.VertexAttributes;
 import org.junit.jupiter.api.Test;
 
 /**
- * No two vertex attributes that meet in one mesh or one program share a libGDX key (usage and unit): a program maps a
- * mesh's attributes to its inputs by that key, so the second of two takes the first's data and leaves its own input
- * unbound (the scar patches' page UV and the height field's parent cover weights both had generic unit 9). The layouts
- * are read from the code: every static layout a class of the board renderer declares, and what every static method
- * that makes a layout from a layout (tessellation contacts, the patches' page UV) makes of them, each
- * maker once, two deep. A program's own map is checked where it is made (GpuSurfaceScars#requireDistinct).
+ * A program maps mesh attributes to its inputs by their libGDX key (usage and unit). Duplicate keys can leave a
+ * shader input unbound. Check each static board layout and apply each layout maker up to two deep to include the
+ * tessellation contacts and scar patches' page UV. GpuSurfaceScars#requireDistinct checks the program's own map.
  */
 class GpuVertexUnitsTest {
     private static final String PACKAGE = GpuTerrain.class.getPackageName();
@@ -35,7 +32,7 @@ class GpuVertexUnitsTest {
     @Test
     void declaredLayoutsAndWhatTheirMakersAddHaveDistinctUnits() throws Exception {
         Map<String, VertexAttributes> layouts = declared();
-        assertTrue(layouts.containsKey("TerrainField.COVER_LAYOUT") && layouts.containsKey("GpuSurfaceBlend.VERTICES"),
+        assertTrue(layouts.containsKey("GpuRoads.VERTICES") && layouts.containsKey("GpuSurfaceBlend.VERTICES"),
               "The scan finds the renderer's static layouts: " + layouts.keySet());
         List<Method> makers = makers();
         assertTrue(makers.stream().anyMatch(maker -> maker.getName().equals("attributes")

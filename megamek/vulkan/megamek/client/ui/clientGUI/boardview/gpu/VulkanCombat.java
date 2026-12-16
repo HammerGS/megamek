@@ -1,0 +1,231 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
+import static org.megamek.render.vulkan.VulkanEffects.Style.*;
+
+import java.io.IOException;
+import java.util.List;
+import java.util.Map;
+
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.FloatArray;
+import megamek.common.weapons.handlers.AreaEffectHelper;
+import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.vulkan.VulkanDevice;
+import org.megamek.render.vulkan.VulkanEffects;
+import org.megamek.render.vulkan.VulkanTarget;
+import org.megamek.render.vulkan.VulkanVolumes;
+
+/** A session keeps the effect pipelines across terrain revisions. Poses come from the installed frame only. */
+final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
+    private VulkanEffects quads;
+    private VulkanPlumes terrain;
+    private VulkanSceneryEffects scenery;
+    private int sceneryCount, plumeCount;
+    private GpuAttackEffects effects;
+    private Color light;
+    private BoardAtmosphere.Settings atmosphere;
+    private final Matrix4 pixelToWorld = new Matrix4();
+    private float[] volumes;
+    int drawnVolumes;
+    boolean showVolumes = true;
+    boolean impactShake;
+    private boolean active;
+    private final FloatArray plain = new FloatArray(), large = new FloatArray();
+    private VulkanEffects.Model missile, arrow;
+
+    boolean install(VulkanDevice gpu, long cache, VulkanTarget target, VulkanVolumes field,
+          VulkanScene.Revision revision, boolean dynamic) throws IOException {
+        boolean plumes = revision.picking().scene().tiles().stream().anyMatch(tile -> tile.fireSmoke().present());
+        boolean vents = revision.melt() != null || !revision.geysers().isEmpty() || !revision.spores().isEmpty();
+        if (!plumes) { terrain = null; }
+        scenery = null;
+        if (!dynamic && !plumes && !vents) { return false; }
+        if (quads == null) { quads = new VulkanEffects(gpu, field); }
+        if (dynamic && !quads.modelsReady()) {
+            var vertex = shader("effect-quads.vert");
+            var particles = shader("particles.frag");
+            quads.prepareQuad(SMOKE, cache, target, vertex, particles);
+            quads.prepareQuad(GLOW, cache, target, vertex, particles);
+            quads.prepareQuad(PROJECTILE, cache, target, vertex, shader("projectiles.frag"));
+            quads.prepareQuad(BEAM, cache, target, vertex, shader("beams.frag"));
+            quads.prepareModels(cache, target, shader("effect-model.vert"), shader("missile.frag"),
+                  shader("explosion.vert"), shader("explosion.frag"));
+        }
+        if (plumes) { installTerrain(cache, target, revision.picking()); }
+        if (vents) { scenery = new VulkanSceneryEffects(revision, quads, cache, target); }
+        return true;
+    }
+
+    void clearTerrain() {
+        terrain = null;
+        scenery = null;
+    }
+
+    private void installTerrain(long cache, VulkanTarget target, VulkanScene.Picking picking) throws IOException {
+        if (!quads.terrainReady()) {
+            quads.prepareTerrain(cache, target, shader("terrain-effects.vert"), shader("terrain-effects.frag"));
+        }
+        if (terrain == null) { terrain = new VulkanPlumes(); }
+        try (var ignored = TerrainSettings.use(picking.settings())) {
+            terrain.install(picking);
+        }
+    }
+
+    void advanceTerrain(float delta, float windSeconds) {
+        if (terrain != null) { terrain.advance(atmosphere.effects(), delta, windSeconds); }
+    }
+
+    void atmosphere(BoardAtmosphere.Settings settings, BoardAtmosphere.Lighting sun, float exposure) {
+        atmosphere = settings;
+        if (scenery != null) { scenery.lighting(sun, exposure, settings); }
+        if (terrain != null) { terrain.lighting(sun); }
+        if (effects != null) { lighting(sun); }
+    }
+
+    private void lighting(BoardAtmosphere.Lighting sun) {
+        light = GpuAtmosphere.sceneParticleLight(sun);
+        effects.setSmokeLight(light);
+        effects.setLightDirection(sun.direction());
+        effects.setFuelAirStrength(AreaEffectHelper.fuelAirStrength(atmosphere.pressure(), false));
+    }
+
+    private void start() {
+        if (effects == null) {
+            effects = new GpuAttackEffects();
+            lighting(BoardAtmosphere.lighting(atmosphere));
+        }
+    }
+
+    void advance(float seconds, boolean reset, List<BoardScene.Detonation> detonations,
+          boolean skipped, VulkanDamage ground) {
+        if (reset && effects != null) {
+            effects.update(List.of(), List.of(), null, Map.of());
+            effects.clearArtilleryBlasts();
+            active = false;
+        }
+        if (effects != null && seconds > 0) { effects.advance(seconds); }
+        if (!detonations.isEmpty()) {
+            start();
+            for (var detonation : detonations) { effects.detonate(detonation.result()); }
+            if (skipped) {
+                effects.artilleryScorches(ground::scorch);
+                effects.clearArtilleryBlasts();
+            }
+        }
+    }
+
+    boolean shake(BoardProjectionCamera camera, VulkanUnits units) {
+        if (!impactShake) { return false; }
+        var attacks = units.attacks();
+        if (effects == null && attacks.isEmpty()) { return false; }
+        start();
+        return effects.shake(camera, attacks);
+    }
+
+    int shocks(float[] parameters) {
+        return effects == null || effects.artilleryBlastCount() == 0 ? 0 : effects.shocks(parameters);
+    }
+
+    /** Resolve contacts against the current poses before drawing any ground, including completed-only frames. */
+    void collect(BoardCamera camera, VulkanUnits units, VulkanDamage ground, float windSeconds, float magmaSeconds,
+          BoardWind.Motion wind) {
+        sceneryCount = scenery == null || wind == null ? 0
+              : scenery.collect(camera.camera, windSeconds, magmaSeconds, wind.trail());
+        plain.clear();
+        large.clear();
+        drawnVolumes = 0;
+        // A still capture may render a newly installed field without ever advancing the board clock.
+        advanceTerrain(0, windSeconds);
+        // EID and tactical views suppress animated scenery but still need unit effects and ground impacts.
+        plumeCount = terrain == null || wind == null ? 0 : terrain.pack(camera.camera);
+        var attacks = units.attacks();
+        var completed = units.takeCompletedAttacks();
+        if (attacks.isEmpty() && completed.isEmpty() && (effects == null || effects.artilleryBlastCount() == 0)) {
+            if (active) {
+                effects.update(List.of(), List.of(), null, Map.of());
+                effects.clearArtilleryBlasts();
+                active = false;
+            }
+            return;
+        }
+        start();
+        active = true;
+        effects.setWind(atmosphere.effects(), windSeconds);
+        effects.update(attacks, completed, null, units.combatInstances());
+        effects.groundImpacts(completed, ground::impact);
+        effects.collect(camera.camera, this);
+        effects.artilleryGroundMarks(ground::impact);
+        effects.artilleryScorches(ground::scorch);
+    }
+
+    int draw(VkCommandBuffer cmd, VulkanTarget target, BoardCamera camera, float[] projection) {
+        if (!active && plumeCount == 0 && sceneryCount == 0) { return 0; }
+        if (active && showVolumes && effects.explosionCount() != 0) {
+            if (volumes == null) { volumes = new float[GpuExplosionEffects.CAPACITY * GpuExplosionEffects.STRIDE]; }
+            drawnVolumes = effects.explosions().pack(camera.camera, volumes);
+        }
+        if (plumeCount + drawnVolumes > 0) {
+            VulkanCamera.pixelToWorld(pixelToWorld, projection, target.width(), target.height());
+        }
+        int count = plumeCount + drawnVolumes + sceneryCount;
+        if (active) {
+            count += effects.exhaust().size() + effects.flames().size() + effects.projectiles().size() + effects.beams().size();
+        }
+        if (count == 0 && models() == 0) { return 0; }
+        try (var pass = quads.begin(cmd, target, count, models(), projection)) {
+            int calls = pass.draw(missile, plain.items, plain.size / 12);
+            calls += pass.draw(arrow, large.items, large.size / 12);
+            if (plumeCount > 0) { calls += pass.drawTerrain(terrain.instances, plumeCount, pixelToWorld.val); }
+            if (sceneryCount > 0) { calls += scenery.draw(pass); }
+            return active ? calls + drawAttacks(pass) : calls;
+        }
+    }
+
+    private int drawAttacks(VulkanEffects.Pass pass) {
+        var exhaust = effects.exhaust();
+        var flames = effects.flames();
+        var shots = effects.projectiles();
+        var beams = effects.beams();
+        int smoke = effects.smokeCount();
+        if (exhaust.size() != 0 || flames.size() != 0) { pass.light(light.r, light.g, light.b); }
+        int calls = pass.draw(SMOKE, exhaust.vertices(), 0, smoke);
+        calls += pass.draw(GLOW, exhaust.vertices(), smoke, exhaust.size() - smoke);
+        if (drawnVolumes > 0) {
+            calls += pass.drawVolumes(volumes, drawnVolumes, pixelToWorld.val);
+            if (flames.size() != 0) { pass.light(light.r, light.g, light.b); }
+        }
+        calls += pass.draw(SMOKE, flames.vertices(), 0, flames.size());
+        calls += pass.draw(PROJECTILE, shots.vertices(), 0, shots.size());
+        return calls + pass.draw(BEAM, beams.vertices(), 0, beams.size());
+    }
+
+    int models() { return (plain.size + large.size) / 12; }
+
+    @Override
+    public void add(Vector3 center, Vector3 side, Vector3 forward, Vector3 up, boolean arrowIV) {
+        var bodies = effects.missiles();
+        if (arrowIV && arrow == null) {
+            var vertices = bodies.template(true);
+            if (vertices.length > 0) { arrow = quads.new Model(vertices); }
+        }
+        boolean special = arrowIV && arrow != null;
+        if (!special && missile == null) { missile = quads.new Model(bodies.template(false)); }
+        var rows = special ? large : plain;
+        float scale = GpuMissileEffects.scale(special);
+        rows.add(side.x * scale, forward.x * scale, up.x * scale, center.x);
+        rows.add(side.y * scale, forward.y * scale, up.y * scale, center.y);
+        rows.add(side.z * scale, forward.z * scale, up.z * scale, center.z);
+    }
+
+    @Override
+    public void close() {
+        if (arrow != null) { arrow.close(); }
+        if (missile != null) { missile.close(); }
+        if (effects != null) { effects.dispose(); }
+        if (quads != null) { quads.close(); }
+    }
+}

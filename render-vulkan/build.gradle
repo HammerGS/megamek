@@ -1,0 +1,77 @@
+plugins {
+    id 'java-library'
+}
+
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(21)
+}
+
+sourceSets {
+    vulkanCompiler { resources.srcDir 'src/main/resources' }
+    main { resources.exclude '**/*.vert', '**/*.frag' }
+}
+
+// Export the build tool separately. Neither the renderer nor its host needs shaderc at runtime.
+configurations {
+    shaderTools {
+        canBeResolved = false
+        canBeConsumed = true
+        extendsFrom vulkanCompilerImplementation, vulkanCompilerRuntimeOnly
+    }
+}
+
+dependencies {
+    api project(':render-engine')
+    api 'org.lwjgl:lwjgl-vulkan:3.3.3'
+    // Only VulkanWindow uses GLFW. Desktop hosts provide the bindings and native libraries.
+    compileOnly 'org.lwjgl:lwjgl-glfw:3.3.3'
+    def os = System.getProperty('os.name').toLowerCase(Locale.ROOT)
+    def arch = System.getProperty('os.arch')
+    def platform = os.startsWith('windows') ? 'windows' : (os.contains('mac') || os.contains('darwin')) ? 'macos' : 'linux'
+    def suffix = arch in ['aarch64', 'arm64'] ? '-arm64' : ''
+    if (platform == 'macos') {
+        // LWJGL's macOS Vulkan native contains MoltenVK. The Windows and Linux loaders come from the system.
+        runtimeOnly "org.lwjgl:lwjgl-vulkan:3.3.3:natives-macos${suffix}"
+    }
+    vulkanCompilerImplementation 'org.lwjgl:lwjgl-shaderc:3.3.3'
+    vulkanCompilerRuntimeOnly "org.lwjgl:lwjgl:3.3.3:natives-${platform}${suffix}"
+    vulkanCompilerRuntimeOnly "org.lwjgl:lwjgl-shaderc:3.3.3:natives-${platform}${suffix}"
+    testRuntimeOnly "org.lwjgl:lwjgl:3.3.3:natives-${platform}${suffix}"
+    testImplementation 'org.junit.jupiter:junit-jupiter:6.0.3'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:6.0.3'
+}
+
+test {
+    useJUnitPlatform { excludeTags 'vulkan' }
+}
+
+// Exercise the two library JARs without a desktop host, game assets, GLFW or shaderc.
+tasks.register('uiSmoke', Test) {
+    group = 'verification'
+    description = 'Check projected and screen-space UI layers on a Vulkan device.'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.output + files(tasks.named('jar')) + configurations.testRuntimeClasspath
+    useJUnitPlatform { includeTags 'vulkan' }
+    systemProperty 'java.awt.headless', true
+    systemProperty 'org.lwjgl.system.stackSize', 256
+    systemProperty 'vulkanDevice', providers.gradleProperty('vulkanDevice').getOrElse('')
+    outputs.upToDateWhen { false }
+}
+
+configurations.shaderTools.outgoing.artifact(tasks.register('shaderToolsJar', Jar) {
+    archiveFileName = 'shader-tools.jar'
+    destinationDirectory = layout.buildDirectory.dir('shaderTools')
+    from sourceSets.vulkanCompiler.output.classesDirs
+})
+
+def uiShaders = layout.buildDirectory.dir('generated/uiShaders')
+tasks.register('bakeUiShaders', JavaExec) {
+    classpath = sourceSets.vulkanCompiler.runtimeClasspath
+    mainClass = 'org.megamek.render.vulkan.tools.SpirvCompiler'
+    outputs.dir(uiShaders)
+    args uiShaders.get().dir('org/megamek/render/vulkan/spv').asFile
+}
+
+processResources {
+    from(tasks.named('bakeUiShaders')) { include '**/*.spv' }
+}

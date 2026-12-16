@@ -223,13 +223,57 @@ leaves by; the editor's Current row on the hex's water card, stored as the
 lowest-ground choice: the level water runs to the mouth reached first from the hex
 that current leaves into, and is a river whatever its width. Height still comes
 first: water with a higher inlet or a lower outlet follows its fall.
-Lake bodies
-keep their local waves rather than translating as a whole. Water and lava use
-this same routing and the same continuous current-field sampler.
+Closed lakes keep their local waves. Water and lava share the river routing,
+the pressure calculation and the continuous current-field sampler.
+
+On a level stretch with an inlet, an outlet and more than one possible path,
+`BoardFlow` estimates steady flow when the board changes. Each open edge carries
+flux proportional to the pressure difference between its ends. The solver
+starts from the routing distances and balances inflow and outflow at each hex
+for up to 48 passes. This carries a current across a wide section between
+drops even when the width alone would suggest a lake. The current can divide
+at a fork, slow as a channel widens and accelerate as it narrows. Simple
+channels keep their routed velocities. Closed pools need no pressure solve.
+
+Terrain chunks sample the resulting vectors into their existing fields.
+At each water sample, every connected downhill opening pulls toward its
+own edge with a weight that falls smoothly with distance to the opening.
+The vectors can cancel at a divide. A single hex can feed falls on opposite
+sides, with a slow middle and accelerating flow toward each lip. The upper
+pool supplies the field out to the bowed crest. A single waterfall keeps its
+approach speed, while multiple falls share the available motion.
+
+The terrain builder measures the local downhill direction from the drawn
+surface heights. It preserves lateral momentum and adds the missing downhill
+component on the shoulders of a chute. Banks and free falls break the height
+stencil. The bank distance gradient then turns the current along solid walls.
+Both backends advect ripples and foam with the same filtered velocity, including
+in thin water. All these corrections fit in the existing two current channels.
+[Lava](gpu-magma.md) has a lower speed, more drag at the banks and a different surface treatment.
+The approximation moves visible material over a fixed liquid surface. It
+does not evolve liquid volume, flood neighbouring hexes or affect game rules.
+
+Vulkan also carries surface history through that field. `VulkanLiquidTransport`
+tracks two RGBA8 time slices per flowing liquid, with an 8 MiB limit per pair.
+The compute pass traces each wet sample back through the midpoint velocity.
+Water carries foam, suspended sediment and lateral turns from obstructions.
+Sediment settles more slowly than the bubbles disperse. Lava carries cooling
+age, compression and fractures, so a stretched raft exposes hot melt and a
+slowing reach collects thicker crust. The two liquids use separate atlases.
+
+The renderer interpolates ten steps per second on the gravity-adjusted liquid
+clock. Holding that clock still freezes the transport. A rewind, a new board
+revision or a jump of more than four steps seeds the surface from current local
+conditions. The simulation runs in board space and preserves the depth and
+picking buffers. `VulkanSprayCheck` compares identical views at two frame rates,
+while paused and after a seek.
+
 For drops of one or two levels, `BoardSurface` projects each sample along the
 line between the two pool centres. The bed and surface follow the same eased
 profile through the mouth. Its exact shared heights take precedence at bends and
-forks. A natural bank at either pool's height or between them also meets halfway
+forks. Each spoke stays between the centre and rim heights so that a neighbouring
+chute cannot raise a ridge across a level spillway. A natural bank at either
+pool's height or between them also meets halfway
 down. `BoardRelief` uses the same longitudinal profile for the hillside and eases
 it back to the dry plateau over twelve metres. The shoulder widens with the drop.
 Each grade fades out along the shared edge to preserve the inland corner where
@@ -255,10 +299,85 @@ The moving phases pick up fresh texture at zero weight as the cycle repeats.
 A level reach marked as rapids can
 still churn without a net downstream direction when there is no inferred outlet.
 
-`GpuWaterfall` shapes a sheet between the upper crest and its landing. Receiving
-pools use nearby landing segments to place foam and agitation, including a fall
-that lands beside a hex corner. Water surface, fall, spray and cut faces use
-separate shader modes because they have different opacity and lighting needs.
+`GpuWaterShader.Pools` estimates a waterfall's supply once per terrain build.
+The current at the lip, the connected currents feeding it and their upstream
+depths determine the effective width and speed. At a fork each outlet takes
+a share based on its width and the incoming flow directed toward it. Equal
+openings with no incoming current receive equal shares. The square root of
+the share scales both the opening and the launch speed. The receiving pool's
+depth has no effect on the supply. This is a visual approximation of steady
+flow. It never drains a hex or changes movement rules.
+
+At a shallow outlet, the riverbed rises above the water on the free sides
+of the crest. The bed and the sheet share the same opening. Water gathers
+into that opening before it leaves the ledge, and permanently dry strips
+end at the crest. Exposed rocks below the lip take their water tint only
+from pools below them.
+
+The first strip of the waterfall mesh lies flat between the river and the
+crest. It keeps the river's depth, agitation, foam and reflections. The bed
+under a full-width approach stays submerged. As water turns over the lip,
+moving streaks of entrained air break up the transition to the falling sheet.
+
+`GpuWaterfall` measures the vertical drop from the crest to each row of
+the sheet. One level is six metres whatever the displayed level height.
+Water leaves horizontally, so a faster current carries it farther out over
+the lip without shortening the fall. At standard gravity the flight time
+is `sqrt(2 * dropMetres / 9.81)`, about 2.21 seconds for four levels.
+Foam and spray use the arrival time at the local height of the receiving pool.
+Each column samples that height at its final horizontal position, including
+the outward bend of the stream. This keeps the impact on sloping water.
+Joined crests share a speed and texture phase at the corner.
+OpenGL and Vulkan use the same `water-sheet.glsl` and `water-discharge.glsl`.
+The coordinate along the crest and the time a packet left it determine which
+strands are thick, thin or separated. The river current, falling sheet,
+foam and spray share a clock that advances at the square root of the scenario
+gravity in g. Changes in gravity preserve animation phase. Wind and rain
+keep their own timing.
+
+The bottom row supplies each spray launch with a position, crest coordinate,
+travel time and thickness. The vertex shader samples the arriving water at
+launch. An open gap stops new spray while the droplets already in flight
+finish their arcs. Mist drifts with the recent wind. The upper limits per
+mouth are still 80 puffs, 64 beads and 12 mist sprites. No readback or
+per-frame mesh update is needed.
+
+The receiving pool uses two segments of that landing line for foam and
+agitation. Foam persists between surges and travels outward. The sheet fades
+into the boil as it enters the pool. Both renderers draw the pools first,
+then the falling sheets and finally the spray.
+
+In Vulkan, the gradient of the landing distance steers ripples away from the
+impact in world space. A surge reaches each part of the pool after its flight
+and outward travel. The current pulls apart the resulting foam while bubbles
+below it soften the reflection. These changes use the existing pool vertices.
+
+Vulkan traces reflections into the same opaque colour and depth snapshot as refraction.
+The copy covers the visible water bounds plus the allowed ray reach. Scene reflections
+are disabled under a visibility mask and in tactical view, where the mask or the icons
+would otherwise be applied too late. Larger wave facets steer the ray. Four refinements
+of the first depth crossing locate a nearby bank, building, tree or unit. A growing
+depth tolerance accommodates foliage while rejecting foreground silhouettes.
+Rough water, screen edges and long or missing rays blend back into the existing sky
+and clouds within the same Fresnel budget. Only the open surface and the level part
+of a waterfall lip trace a ray. No scene geometry is drawn a second time.
+
+At the bank the visible bed
+can be farther away than the vertical depth suggests. The eye ray supplies
+the extra optical depth there. On a steep grade a ray can pass through the
+surface and miss the bed altogether. Scattered light fills that part of the
+column so the sky cannot appear as a blue strip across the stream.
+Near a flowing bank the mean deflection can consume the whole screen-space
+search radius. Removing most of that steady offset leaves room for moving
+ripples to distort the submerged join between the wall and the bed.
+
+A gap in a falling sheet can reveal a lower pool belonging to another
+terrain chunk. Vulkan blends the streams over the completed water surface
+within the same pass. This preserves the lower pool without another scene
+copy. Devices without independent color and ID blending use a screen-space
+coverage pattern. The closest impact is projected onto the wave vertices.
+Spray uses the existing depth attachment to fade into the receiving water
+and rock at the point of contact.
 
 Water that runs into the board edge, rivers included, is cut off there with the
 board and shows a cut surface. The cut shares
@@ -424,17 +543,21 @@ wind bearing. Waves fade
 before elevation transitions, retaining the existing rounded stream descent. This
 is a rendering approximation, not a hydraulic solver or a change to movement rules.
 
-Near land the water and bank vertices use `coast-field.glsl` to estimate the
+Near land the renderer uses `coast-field.glsl` to estimate the
 shore normal from the signed bank distance. An offshore probe limits surf in narrow inlets.
 The wind raises stronger breakers on exposed shores. Their spacing contracts
 towards land, so the crests slow as they approach. Wave sets arrive at different
 times along a beach. Two scales of the existing water noise travel with
 each breaking crest, leaving patches of foam that thin behind it.
 
-The surface and the sandy bank share the phase in `water-optics.glsl`.
-On the beach a shallow, reflective wash follows the same shore field, with
-the actual bank height limiting run-up. A darker wet margin lingers after the
-retreat. This uses the existing opaque ground and transparent water passes.
+Both backends use `coastBreakers` in `water-river.glsl` for the incoming
+wave, broken foam and retreat. Vulkan samples the shore field in the water
+fragment shader. It uses the incoming swell and wind chop before shallow-water
+damping, so the lee of an island and small calm ponds stay sheltered. The
+gravity-adjusted liquid clock drives the wave sets. The wash moves within
+the water mesh and the terrain shader supplies the darker wet margin.
+OpenGL also projects the wash onto sandy banks using the same timing, with
+the bank height limiting run-up.
 The water level used for picking, movement and support stays fixed.
 
 A current raises its own surface (`water-pool.glsl`, by the current's share
@@ -450,13 +573,23 @@ by up to 35 %). Beside every bank the shear draws a little foam into thin broken
 lines that follow the bank. The open channel carries no bank foam. A bridge pier standing
 in running water is a bank in the field (`GpuWaterShader.Pool`, the shaft's outline
 from `BoardBridgeFooting.pierShaft`), so the current foams round it as round a
-rock; in still water piers stay out of the field, whose waves die at every bank.
+rock. In still water piers stay out of the field, whose waves die at every bank.
+
+At a retaining wall the water keeps significant depth right to the edge.
+`riverWall` compares depth with distance to the bank, so a sloping beach
+keeps its shallow wash. The current carries crests past a steep bank, briefly
+exposing up to 38 cm of wet wall between them. Vulkan uses the depth of the
+visible wall behind the water. OpenGL estimates the exposed strip from the
+view angle and the change in shore distance across the screen. Crest height,
+current speed and local agitation drive patches of breaking foam. Both paths
+reuse the river detail samples and keep the mesh, depth and picking fixed.
+
 Each of the two advection phases draws its own foam and fades it whole, so the
 cover holds steady through the cycle. From afar the detail map's mip levels average the lace away:
 at 60 px a hex it is a light speckle, at 30 px a hex the river is its plain colour. A
 running pixel pays the rapids' two detail reads, and within 0.22 hex widths of a
 bank the upstream field read and the foam's arithmetic; still water does not:
-`waterFlowShare` (`water-wave.glsl`) starts at 0.001 hex widths a second, because
+`waterFlowShare` (`water-current.glsl`) starts at 0.001 hex widths a second, because
 a still current comes back from the field a hair off zero and a share above zero
 would send every lake pixel down the running-water branches. Large
 clear/silty patches are not used to indicate flow, and the coarse churn and
@@ -536,9 +669,8 @@ near section. Both passes use the same displacement program (`invariant gl_Posit
 and cached mesh ranges, preventing rear waves from blending through foreground
 crests at grazing angles. Fog stops at the nearer of the scene depth and that
 boundary. The scene depth itself keeps the bed and units, so unit outlines,
-tactical overlays and weather never see the moving waves. Reflections still sample sky/cloud lighting; this pass does not add
-screen-space scene reflections, refracted scene captures, wave collision or
-buoyancy.
+tactical overlays and weather never see the moving waves. This OpenGL pass reflects
+sky and cloud lighting only.
 
 Unit contacts follow the animated model, not just the unit's hex center.
 `GpuWaders` supplies waterline interaction for posed units; `GpuWaterImpacts`

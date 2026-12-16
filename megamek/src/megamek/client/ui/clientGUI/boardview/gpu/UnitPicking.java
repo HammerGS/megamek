@@ -100,7 +100,7 @@ final class UnitPicking {
         }
         float nearest = Float.POSITIVE_INFINITY;
         for (Node node : instance.nodes) {
-            nearest = Math.min(nearest, distance(node, instance.transform, ray));
+            nearest = Math.min(nearest, distance(node, instance, ray));
         }
         return nearest;
     }
@@ -137,12 +137,18 @@ final class UnitPicking {
         return true;
     }
 
-    private float distance(Node node, Matrix4 root, Ray ray) {
-        Matrix4 world = new Matrix4(root).mul(node.globalTransform);
+    private float distance(Node node, ModelInstance instance, Ray ray) {
+        if (instance instanceof GpuUnitInstance unit && unit.hidden(node)) { return Float.POSITIVE_INFINITY; }
+        Matrix4 world = new Matrix4(instance.transform).mul(node.globalTransform);
         if (Math.abs(world.det()) < .0000001f) {
             return Float.POSITIVE_INFINITY;
         }
-        Ray local = new Ray(ray.origin, ray.direction).mul(new Matrix4(world).inv());
+        // Transform the direction as a vector. Subtracting two distant transformed points loses
+        // enough precision to miss narrow silhouettes with a long camera ray.
+        var inverse = new Matrix4(world).inv();
+        Ray local = new Ray();
+        local.origin.set(ray.origin).mul(inverse);
+        local.direction.set(ray.direction).rot(inverse).nor();
         Vector3 a = new Vector3(), b = new Vector3(), c = new Vector3(), hit = new Vector3();
         float nearest = Float.POSITIVE_INFINITY;
         for (var part : node.parts) {
@@ -161,7 +167,7 @@ final class UnitPicking {
             }
         }
         for (Node child : node.getChildren()) {
-            nearest = Math.min(nearest, distance(child, root, ray));
+            nearest = Math.min(nearest, distance(child, instance, ray));
         }
         return nearest;
     }

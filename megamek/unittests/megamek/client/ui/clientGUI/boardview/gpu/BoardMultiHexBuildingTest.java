@@ -32,6 +32,36 @@ class BoardMultiHexBuildingTest {
     }
 
     @Test
+    void volcanicRockSupportsDomeFoundationsAcrossHexes() throws Exception {
+        var scene = BoardScenes.capturedScene("Map Pack Volcanic/64x68 Volcanic Full Map.board");
+        int checked = 0;
+        for (var tile : scene.tiles()) {
+            if (tile.features().stream().noneMatch(f -> BoardMultiHexBuilding.supports(f.asset()))) { continue; }
+            // Use the rendered mesh, including the cuts across 1802/1902/1903 and the lower annex at 2002.
+            float ground = BoardGeometry.groundZ(tile);
+            var contacts = BoardObstacles.structures(scene, tile).getFirst().triangles().stream()
+                  .filter(v -> Math.abs(v.z - ground) < .01f).distinct().toList();
+            assertTrue(contacts.size() >= 3, tile.coords().toString());
+            for (var lod : List.of(TerrainLod.FULL, TerrainLod.DISTANT)) {
+                var surface = new BoardSurface(scene, tile, lod);
+                var top = surface.foundation();
+                for (var v : contacts) {
+                    assertEquals(ground, BoardSurface.sampleHeight(top, v.x, v.y, Float.NaN), .01f,
+                          () -> lod + " unsupported foundation at " + tile.coords() + " " + v);
+                }
+                // On the two-level bank at 4530 a full-size rock ledge can fold back under the rim.
+                for (var face : surface.finishedWalls()) {
+                    if (face.finish() != BoardSurface.Finish.WALL) { continue; }
+                    var normal = new Vector3(face.b()).sub(face.a()).crs(new Vector3(face.c()).sub(face.a())).nor();
+                    assertTrue(normal.z >= -.001f, () -> lod + " overhang below " + tile.coords());
+                }
+            }
+            checked++;
+        }
+        assertEquals(12, checked);
+    }
+
+    @Test
     void neighbouringDomeSharesMeetOnTheirCommonHexside() {
         Map<Coords, Integer> heights = flower(3, 2);
         BoardScene scene = scene(heights, DOME, Map.of(), Set.of());

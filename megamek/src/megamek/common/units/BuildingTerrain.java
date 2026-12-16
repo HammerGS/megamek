@@ -182,6 +182,11 @@ public class BuildingTerrain implements IBuilding {
     }
 
     @Override
+    public boolean isIn(Coords coords) {
+        return boardToRelativeMap.containsKey(coords);
+    }
+
+    @Override
     public Coords relativeToBoard(CubeCoords relativeCoords) {
         return relativeToBoardMap.get(relativeCoords);
     }

@@ -70,6 +70,47 @@ final class GpuRoadMaskAtlas implements Disposable {
      */
     record Cell(int width, int height, int tint, ByteBuffer blocks) { }
 
+    /**
+     * Summed area table over the mask's coverage blocks, built once per distinct mask during scene preparation.
+     * Only an all-zero BC4 block is known to be empty. A constant tint or the three adjacent data channels
+     * have no effect on visibility. A one-block border of zero sums makes rectangle lookups branch free.
+     */
+    static final class Coverage {
+        private final int width, height, stride;
+        private final int[] sums;
+
+        Coverage(Cell cell, int width, int height) {
+            this.width = width;
+            this.height = height;
+            stride = side(width) / 4 + 1;
+            int rows = side(height) / 4;
+            sums = new int[stride * (rows + 1)];
+            for (int y = 0; y < rows; y++) {
+                int covered = 0;
+                for (int x = 0; x < stride - 1; x++) {
+                    if (cell.blocks().getLong((y * (cell.width() / 4) + x) * 8) != 0) { covered++; }
+                    int at = y * stride + x + 1;
+                    sums[at + stride] = sums[at] + covered;
+                }
+            }
+        }
+
+        /** UVs are local to the mask. Include both linear filter taps and its duplicated edge texels. */
+        boolean intersects(float u0, float v0, float u1, float v1, float u2, float v2) {
+            int left = first(u0, u1, u2, width), right = past(u0, u1, u2, width);
+            int top = first(v0, v1, v2, height) * stride, bottom = past(v0, v1, v2, height) * stride;
+            return sums[bottom + right] - sums[top + right] != sums[bottom + left] - sums[top + left];
+        }
+
+        private static int first(float a, float b, float c, int size) {
+            return (int) (Math.clamp(Math.min(a, Math.min(b, c)), 0, 1) * size) / 4;
+        }
+
+        private static int past(float a, float b, float c, int size) {
+            return ((int) Math.ceil(Math.clamp(Math.max(a, Math.max(b, c)), 0, 1) * size) + 1) / 4 + 1;
+        }
+    }
+
     private volatile Pages pages = new Pages();
     /** Masks a chunk being built will draw with, encoded on its worker ({@link #prepare}) until their upload. */
     private final Map<BoardScene.Pixels, Cell> encoded = new WeakHashMap<>();
@@ -131,17 +172,34 @@ final class GpuRoadMaskAtlas implements Disposable {
         }
         int cells = tint < 0 ? 2 : 1;
         ByteBuffer blocks = ByteBuffer.allocateDirect(cells * cw / 4 * cells * ch / 4 * 8).order(ByteOrder.LITTLE_ENDIAN);
-        int[] block = new int[16];
+        int[] rows = new int[4], block = new int[16];
         Bc4 encoder = new Bc4();
         for (int by = 0; by < cells * ch; by += 4) {
+            int top = by % ch - 1;
+            for (int i = 0; i < 4; i++) { rows[i] = Math.clamp(top + i, 0, height - 1) * width; }
             for (int bx = 0; bx < cells * cw; bx += 4) {
                 // RGBA's shift to each cell's channel: A, then R right of it, G under it, B right of and under it.
                 int shift = bx < cw ? by < ch ? 0 : 16 : by < ch ? 24 : 8;
-                for (int i = 0; i < 16; i++) {
-                    int x = Math.clamp(bx % cw + (i & 3) - 1, 0, width - 1), y = Math.clamp(by % ch + (i >> 2) - 1, 0, height - 1);
-                    block[i] = rgba[y * width + x] >>> shift & 255;
+                int x = bx % cw - 1, x1 = x + 1, x2 = x + 2, x3 = x + 3;
+                if (x < 0 || x3 >= width) {
+                    x = Math.clamp(x, 0, width - 1);
+                    x1 = Math.min(x1, width - 1);
+                    x2 = Math.min(x2, width - 1);
+                    x3 = Math.min(x3, width - 1);
                 }
-                blocks.putLong(encoder.encode(block));
+                int first = rgba[rows[0] + x] >>> shift & 255;
+                int different = 0;
+                for (int row = 0; row < 4; row++) {
+                    int at = rows[row], i = 4 * row;
+                    block[i] = rgba[at + x] >>> shift & 255;
+                    block[i + 1] = rgba[at + x1] >>> shift & 255;
+                    block[i + 2] = rgba[at + x2] >>> shift & 255;
+                    block[i + 3] = rgba[at + x3] >>> shift & 255;
+                    different |= (first ^ block[i]) | (first ^ block[i + 1])
+                          | (first ^ block[i + 2]) | (first ^ block[i + 3]);
+                }
+                // Solid blocks use the same value for both endpoints and zero indices.
+                blocks.putLong(different == 0 ? first * 0x101L : encoder.encode(block));
             }
         }
         return new Cell(cells * cw, cells * ch, tint, blocks.flip());
@@ -166,7 +224,6 @@ final class GpuRoadMaskAtlas implements Disposable {
                     innerMax = Math.max(innerMax, v);
                 }
             }
-            if (min == max) { return max | (long) min << 8; }
             long eight = fitted(values, max, min);
             long eightError = error;
             if (eightError == 0 || min > 0 && max < 255) { return eight; }
@@ -181,6 +238,7 @@ final class GpuRoadMaskAtlas implements Disposable {
         /** Endpoints (e0, e1) with the nearest indices, and once more refitted to those indices; the better code. */
         private long fitted(int[] values, int e0, int e1) {
             long code = code(values, e0, e1);
+            if (error == 0) { return code; }
             long first = error;
             boolean eight = e0 > e1;
             double aa = 0, ab = 0, bb = 0, av = 0, bv = 0;

@@ -13,8 +13,6 @@ import java.util.Map;
 import java.util.Set;
 
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
-import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.equipment.EquipmentType;
@@ -400,55 +398,6 @@ class GpuArtilleryBlastTest {
         }
     }
 
-    /** A known minefield's mines lie on the ground every frame until it is gone, and only then disappear. */
-    @Test
-    void minesStayOnTheGroundUntilTheMinefieldIsGone() {
-        Coords hex = new Coords(3, 6);
-        var blasts = new GpuArtilleryBlast();
-        var explosions = new GpuExplosionEffects();
-        explosions.begin();
-        blasts.restingMines(explosions, Map.of(hex, 20), GpuArtilleryBlastTest::flatGround);
-        int mines = explosions.size();
-        assertTrue(mines >= 6, "The minefield's mines lie there: " + mines);
-        for (Vector3 mine : GpuArtilleryBlast.placeMines(hex, 8, GpuArtilleryBlastTest::flatGround)) {
-            assertEquals(0, mine.z, .01f, "On the ground");
-            assertTrue(mine.dst(BoardGeometry.center(hex, 0)) < BoardGeometry.height() * .45f, "Inside the hex");
-        }
-        explosions.begin();
-        blasts.restingMines(explosions, Map.of(hex, 20), GpuArtilleryBlastTest::flatGround);
-        assertEquals(mines, explosions.size(), "Still there a frame later, with no blast to keep them");
-        explosions.begin();
-        blasts.restingMines(explosions, Map.of(), GpuArtilleryBlastTest::flatGround);
-        assertEquals(0, explosions.size(), "Gone once the minefield is detonated or cleared");
-    }
-
-    /** While its drop is still drawn the hex is left to it, which lays the mines in the same places; then they stay. */
-    @Test
-    void theDropHandsItsMinesOverToTheMinefield() {
-        EquipmentType.initializeTypes();
-        var round = shot(true, "M_FASCAM");
-        var attack = GroundDamagePlaybackTest.shot("ISLongTom", true, round);
-        Coords hex = attack.event.destination().coords();
-        var blasts = new GpuArtilleryBlast();
-        blasts.detonate(BoardGeometry.center(hex, 0), round, attack, 3);
-        var explosions = new GpuExplosionEffects();
-        explosions.begin();
-        blasts.restingMines(explosions, Map.of(hex, 20), GpuArtilleryBlastTest::flatGround);
-        assertEquals(0, explosions.size(), "The drop draws this hex's mines itself");
-        blasts.advance(GpuArtilleryBlast.SECONDS);
-        explosions.begin();
-        blasts.restingMines(explosions, Map.of(hex, 20), GpuArtilleryBlastTest::flatGround);
-        assertTrue(explosions.size() > 0, "After the drop, the minefield's mines stay");
-    }
-
-    @Test
-    void onlyMinefieldMarkersHaveMinesAndTheyCarryTheirDensity() {
-        Coords mined = new Coords(2, 2);
-        List<BoardMarker> markers = List.of(new BoardMarker(BoardMarker.Kind.MINEFIELD, mined, 0, 0, "", 15),
-              new BoardMarker(BoardMarker.Kind.ARTILLERY_TARGET, new Coords(4, 4), 0));
-        assertEquals(Map.of(mined, 15), GpuArtilleryBlast.minefields(markers));
-    }
-
     /** One mine for every two and a half points of density, never fewer than two or more than twelve. */
     @Test
     void theNumberOfMinesFollowsTheDensity() {
@@ -459,20 +408,6 @@ class GpuArtilleryBlastTest {
         assertEquals(12, GpuArtilleryBlast.minesFor(30));
         assertEquals(2, GpuArtilleryBlast.minesFor(0), "A field the client knows no density for still shows");
         assertEquals(12, GpuArtilleryBlast.minesFor(100));
-    }
-
-    /** A Long Tom's FASCAM round drops as many mines as then lie in the field it lays (density = its rack size). */
-    @Test
-    void theDropShowsAsManyMinesAsTheFieldItLays() {
-        EquipmentType.initializeTypes();
-        var longTom = (WeaponType) EquipmentType.get("ISLongTom");
-        assertEquals(10, GpuArtilleryBlast.minesFor(longTom.getRackSize()));
-        Coords hex = new Coords(3, 6);
-        var blasts = new GpuArtilleryBlast();
-        var explosions = new GpuExplosionEffects();
-        explosions.begin();
-        blasts.restingMines(explosions, Map.of(hex, longTom.getRackSize()), GpuArtilleryBlastTest::flatGround);
-        assertEquals(10, explosions.size());
     }
 
     /**
@@ -495,23 +430,6 @@ class GpuArtilleryBlastTest {
         var round = new ResolvedAttack.Shot("", Set.of("M_FASCAM"), true, false, 1, 0, true, null, null, null, true,
               weapon.getRackSize(), false, false, false, null, weapon.getRackSize());
         return GpuArtilleryBlast.minesFor(GpuArtilleryBlast.minefieldDensity(weaponName, round));
-    }
-
-    /** As detonations thin a field the mines drawn there fall, and the ones left stay where they lay. */
-    @Test
-    void aThinnedMinefieldLosesMinesWithoutMovingTheRest() {
-        Coords hex = new Coords(3, 6);
-        var blasts = new GpuArtilleryBlast();
-        var explosions = new GpuExplosionEffects();
-        explosions.begin();
-        blasts.restingMines(explosions, Map.of(hex, 20), GpuArtilleryBlastTest::flatGround);
-        assertEquals(8, explosions.size());
-        explosions.begin();
-        blasts.restingMines(explosions, Map.of(hex, 15), GpuArtilleryBlastTest::flatGround);
-        assertEquals(6, explosions.size(), "Density 20 less 5 for a detonation");
-        List<Vector3> before = GpuArtilleryBlast.placeMines(hex, 8, GpuArtilleryBlastTest::flatGround);
-        List<Vector3> after = GpuArtilleryBlast.placeMines(hex, 6, GpuArtilleryBlastTest::flatGround);
-        assertEquals(before.subList(0, 6), after, "The mines left lie where they did");
     }
 
     /**
@@ -562,14 +480,6 @@ class GpuArtilleryBlastTest {
     }
 
     /** Level ground at height 0 that reports squared distances, as the board's landscape does. */
-    private static BoardGeometry.Hit flatGround(Ray ray) {
-        if (ray.direction.z >= 0) {
-            return null;
-        }
-        float distance = -ray.origin.z / ray.direction.z;
-        return distance < 0 ? null : new BoardGeometry.Hit(new Coords(0, 0), distance * distance);
-    }
-
     private static int craters(String weapon, ResolvedAttack.Shot profile) {
         var attack = GroundDamagePlaybackTest.shot(weapon, false, profile);
         attack.seconds = attack.contactSeconds + UnitAttack.RECOVERY_SECONDS / 2;

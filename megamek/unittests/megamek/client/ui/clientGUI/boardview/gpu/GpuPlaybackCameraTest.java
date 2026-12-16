@@ -4,8 +4,10 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.util.List;
 import java.util.Map;
@@ -29,6 +31,40 @@ class GpuPlaybackCameraTest {
     @BeforeAll
     static void loadMathNatives() {
         GdxNativesLoader.load();
+    }
+
+    @Test
+    void internalBlastsKickAtContactEvenAfterALightHit() {
+        var shooter = UnitPlaybackFixture.unit(1, 1);
+        var target = UnitPlaybackFixture.unit(2, 2);
+        var board = new BoardCamera();
+        board.resize(1920, 1080);
+        board.center(BoardGeometry.center(target.location().coords(), 0));
+        board.update();
+        var effects = new GpuAttackEffects();
+        var hit = impact(target, true, 5).event;
+        var death = UnitPlaybackFixture.attack(target, target, ResolvedAttack.Kind.DEATH, true);
+        for (var event : List.of(hit, death)) {
+            boolean cored = event == death;
+            var blast = cored ? ResolvedAttack.InternalBlast.CORE : new ResolvedAttack.InternalBlast(false, 60);
+            var marked = new BoardScene.Combat(event.result().withInternalBlast(blast), event.attacker(), target, target.location());
+            var playback = new UnitPlayback();
+            playback.accept(cored ? List.of(hit, marked) : List.of(marked), UnitPlaybackFixture.scene(shooter, target), ignored -> false);
+            playback.advance(0, UnitMotion.Speed.NORMAL);
+            double contact = playback.attack().contactSeconds / UnitMotion.Speed.NORMAL.rate;
+            playback.advance(contact - .01, UnitMotion.Speed.NORMAL);
+            effects.update(playback.attacks(), null, Map.of());
+            assertFalse(effects.shake(board.camera));
+            playback.advance(.011, UnitMotion.Speed.NORMAL);
+            assertTrue(effects.shake(board.camera));
+            board.camera.update();
+            playback.advance(.33, UnitMotion.Speed.NORMAL);
+            assertFalse(effects.shake(board.camera));
+        }
+        for (var event : List.of(death.result(), death.result().withCrewLoss(true))) {
+            effects.update(new UnitAttack(new BoardScene.Combat(event, target, target, target.location())), null, Map.of());
+            assertFalse(effects.shake(board.camera));
+        }
     }
 
     @Test
@@ -578,6 +614,38 @@ class GpuPlaybackCameraTest {
     }
 
     @Test
+    void aUnitGettingIntoItsCarrierAfterTheCarriersMoveKeepsThatMovesFrame() throws Exception {
+        var drive = movement(1, 0, 2);
+        var rider = UnitPlaybackFixture.unit(2, 2);
+        var embark = new BoardScene.AttachmentChange(0, rider, null, drive.unit(), BoardScene.Release.EMBARK,
+              rider.location());
+        var view = view(false);
+        view.boardCamera.setReturnAfterPlayback(false);
+        try {
+            var playback = playback(view);
+            var latest = scene(1, drive.unit());
+            view.updateCameraFocus(scene(1, UnitPlaybackFixture.unit(1, 0), rider), INITIAL_CENTER);
+            playback.accept(List.of(drive, embark), latest, ignored -> false);
+            playback.advance(0, UnitMotion.Speed.NORMAL, state -> view.preparePlaybackCamera(state, latest));
+            focus(view, playback, latest);
+            view.boardCamera.advance(BoardCamera.CAMERA_FRAMING_SECONDS);
+            var moveFrame = view.boardCamera.focus.cpy();
+
+            for (int frame = 0; frame < 600 && playback.attachment() == null; frame++) {
+                playback.advance(1 / 60d, UnitMotion.Speed.NORMAL, state -> view.preparePlaybackCamera(state, latest));
+                focus(view, playback, latest);
+                view.boardCamera.advance(1 / 60f);
+            }
+            assertNotNull(playback.attachment(), "The rider gets in right after the carrier's move");
+            focus(view, playback, latest);
+            view.boardCamera.advance(BoardCamera.CAMERA_FRAMING_SECONDS);
+            assertEquals(moveFrame, view.boardCamera.focus, "Getting in must not move the camera again");
+        } finally {
+            view.dispose();
+        }
+    }
+
+    @Test
     void firingKeepsBothParticipantsInFrameThroughAPausedHoldThenUsesTheLatestSelection() throws Exception {
         var attacker = UnitPlaybackFixture.unit(2, 7);
         var target = UnitPlaybackFixture.unit(1, 0);
@@ -740,6 +808,34 @@ class GpuPlaybackCameraTest {
             assertFocus(view, 5);
             view.updateCameraFocus(scene(99, first, next), new BoardFocus(3, request.coords()));
             assertFocus(view, 5);
+        } finally {
+            view.dispose();
+        }
+    }
+
+    /**
+     * Confirming a move that lays a mine selects and centres the next unit before the server's reveal arrives: the
+     * camera waits for the minefield, then frames that unit.
+     */
+    @Test
+    void theNextUnitsFramingWaitsForAMineTheMoveJustLaid() {
+        var layer = UnitPlaybackFixture.unit(1, 0);
+        var next = UnitPlaybackFixture.unit(3, 11);
+        var source = mock(GpuBoardSource.class);
+        var view = new GpuBattleView(source);
+        view.boardCamera.resize(800, 600);
+        try {
+            view.updateCameraFocus(scene(layer.id(), layer, next), INITIAL_CENTER);
+            view.boardCamera.center(BoardGeometry.center(layer.location().coords(), 0));
+            var before = view.boardCamera.focus.cpy();
+            when(source.expectedMinefield()).thenReturn(layer.location().coords());
+            var request = new BoardFocus(2, next.location().coords(), next.id());
+            view.updateCameraFocus(scene(next.id(), layer, next), request);
+            assertFalse(view.boardCamera.isFraming(), "The next unit waits while the mine is on its way");
+            assertEquals(before, view.boardCamera.focus);
+            when(source.expectedMinefield()).thenReturn(null);
+            view.updateCameraFocus(scene(next.id(), layer, next), request);
+            assertTrue(view.boardCamera.isFraming(), "The next unit is framed once the wait ends");
         } finally {
             view.dispose();
         }

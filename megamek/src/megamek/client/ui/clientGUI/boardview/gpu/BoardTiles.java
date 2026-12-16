@@ -7,9 +7,11 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import java.util.stream.Collectors;
 
@@ -46,6 +48,8 @@ final class BoardTiles implements AutoCloseable {
     private final Set<Coords> dirty = new HashSet<>();
     /** A placement edit changes the pose of every saved share, including remote members. */
     private final Set<String> dirtyBuildings = new HashSet<>();
+    /** Saved building membership of the last capture, including remote and collapsed members. */
+    private Set<String> buildingReferences = Set.of();
     /** The search searchAhead started, for {@code aheadBoard}'s first capture. Swing thread only. */
     private static Board aheadBoard;
     private static CompletableFuture<Map<Coords, List<BoardScene.Feature>>> ahead;
@@ -144,6 +148,16 @@ final class BoardTiles implements AutoCloseable {
         return preview(board, coords, hex, board::getHex);
     }
 
+    /** A brush hover may add or remove a building member. Only such previews need their own board-wide search. */
+    Set<String> previewReferences(Board board, Map<Coords, Hex> after) {
+        if (board == this.board && !all && dirty.isEmpty() && after.entrySet().stream().allMatch(entry ->
+              !board.contains(entry.getKey()) || Objects.equals(entry.getValue().getBuildingReference(),
+                    board.getHex(entry.getKey()).getBuildingReference()))) {
+            return buildingReferences;
+        }
+        return megamek.common.board.BuildingVolumes.referenceIds(board, at -> after.getOrDefault(at, board.getHex(at)));
+    }
+
     /** Preview neighbours come from the same pending edit, including rail corridors and ground clearance. */
     BoardScene.Tile preview(Board board, Coords coords, Hex hex, java.util.function.Function<Coords, Hex> pending) {
         return preview(board, coords, hex, pending, megamek.common.board.BuildingVolumes.referenceIds(board, pending));
@@ -186,7 +200,10 @@ final class BoardTiles implements AutoCloseable {
             changed(null);
         }
         if (!all && dirty.isEmpty()) { return tiles; }
-        Set<String> buildingReferences = megamek.common.board.BuildingVolumes.referenceIds(board, board::getHex);
+        // changed() records both the old and new owners. A terrain-only stroke leaves membership intact.
+        if (all || !dirtyBuildings.isEmpty()) {
+            buildingReferences = megamek.common.board.BuildingVolumes.referenceIds(board, board::getHex);
+        }
         Collection<Coords> changed = all ? coordinates(board) : dirty.stream().filter(board::contains).toList();
         Map<Coords, List<BoardScene.Feature>> woods = woods(board, changed);
         List<BoardScene.Tile> next = tiles.size() == width * height ? new ArrayList<>(tiles)
@@ -264,8 +281,11 @@ final class BoardTiles implements AutoCloseable {
     }
 
     private static Map<Coords, List<BoardScene.Feature>> search(Board board, Collection<Coords> hexes) {
+        // All stands in this capture share the same finite set of rigid rotations, scales and heights.
+        var prepared = new ConcurrentHashMap<BoardPlantFootprint.Key, BoardPlantFootprint>();
         return hexes.parallelStream().collect(Collectors.toConcurrentMap(coords -> coords, coords -> BoardFeatures.woods(
-              BoardSceneryLayouts.withoutTakenTokens(board.getHex(coords)), coords, board::getHex, BoardTreeDistribution.NATURAL)));
+              BoardSceneryLayouts.withoutTakenTokens(board.getHex(coords)), coords, board::getHex,
+              BoardTreeDistribution.NATURAL, prepared)));
     }
 
     private Hex drawn(Board board, Coords coords) {
@@ -294,6 +314,7 @@ final class BoardTiles implements AutoCloseable {
     public void close() {
         artwork.close();
         tiles = List.of();
+        buildingReferences = Set.of();
         board = null;
     }
 }

@@ -2,9 +2,18 @@
 // Finite emitters: lava, burning hexes and fungi of the installed board, and each frame's fireballs and weapon fire.
 // They approximate area illumination, not obstacle shadows. GpuLavaLighting bins them on the board plane; a pixel
 // evaluates only the emitters listed for its grid cell. Beams and flamer streams are segments, the rest points.
+#ifdef VK_BOARD
+// VulkanLocalLights packs immutable per-cell lists after the six dynamic overlay vectors.
+layout(std430, binding=19) readonly buffer LocalLights {
+    vec4 damageHeader[6];
+    ivec4 lightData[];
+};
+int lightWord(int at) { return lightData[at >> 2][at & 3]; }
+#else
 // LAVA_LIGHTS
 uniform vec3 u_lavaGrid;        // world XY of the grid's corner, cells per world unit
 uniform ivec2 u_lavaCells;      // grid columns and rows; zero without emitters
+#endif
 
 // An emitter's strength at a receiver distanceSquared from its centre or axis, in units of its size: it ends at two
 // sizes, and falls off over the squared distance to its emitting surface.
@@ -71,10 +80,17 @@ vec3 lavaLighting(vec3 position, vec3 normal, vec3 view, vec3 f0, int facets, ve
       out vec3 specular, vec3 facet2, float roughness2, out vec3 specular2) {
     specular = vec3(0.0);
     specular2 = vec3(0.0);
+#ifdef VK_BOARD
+    ivec2 cell = ivec2(floor(position.xy * vec2(u_lightGrid.z, -u_lightGrid.z) + 1.0));
+    if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, ivec2(u_lightGrid.xy)))) return vec3(0.0);
+    int directory = 4 * int(u_lightGrid.w) + cell.y * int(u_lightGrid.x) + cell.x;
+    int first = lightWord(directory), end = lightWord(directory + 1);
+#else
     ivec2 cell = ivec2(floor((position.xy - u_lavaGrid.xy) * u_lavaGrid.z));
     if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, u_lavaCells))) return vec3(0.0);
     vec2 list = texelFetch(u_lavaLights, lavaTexel(cell.y * u_lavaCells.x + cell.x), 0).xy;
     int first = int(list.x), end = int(list.y);
+#endif
     if (first == end) return vec3(0.0);
     if (facets == 0) facet = normal;
     // Rough dry dielectrics show no highlight worth a second lobe per light.
@@ -82,17 +98,35 @@ vec3 lavaLighting(vec3 position, vec3 normal, vec3 view, vec3 f0, int facets, ve
     bool glossy = roughness < .75 || metal, glossy2 = facets == 2 && (roughness2 < .75 || metal);
     float energy = 0.0, energy1 = 0.0, energy2 = 0.0;
     vec3 illumination = vec3(0.0);
-    for (int at = first; at < end; at += 2) {
+    for (int at = first; at < end;) {
+#ifdef VK_BOARD
+        int record = lightWord(at++);
+        int index = record & 0xffffff;
+        vec4 point = intBitsToFloat(lightData[index]);
+        vec4 pigment = intBitsToFloat(lightData[int(u_lightGrid.w) - int(uint(record) >> 24)]);
+        vec4 far = vec4(0.0, 0.0, 0.0, -1.0);
+        if (point.w < 0.0) {
+            if (u_daylight >= 1.0) continue;
+            far = intBitsToFloat(lightData[index + 1]);
+            pigment.w *= 1.0 - u_daylight;
+        }
+        vec4 light = vec4(point.xyz, far.w < 0.0 ? pigment.w : -pigment.w);
+        vec4 color = vec4(pigment.rgb, abs(point.w));
+#else
         ivec2 texel = lavaTexel(at);
         vec4 light = texelFetch(u_lavaLights, texel, 0);
         vec4 color = texelFetch(u_lavaLights, texel + ivec2(1, 0), 0);
+        at += 2;
+#endif
         float width = max(color.w, .001);
         LavaSource source = LavaSource(color.rgb, light.w < 0.0, light.w, vec3(0.0), vec3(0.0), 0.0,
               (light.xyz - position) / width, 0.0, 0.0, vec3(0.0));
         float distanceSquared, power = light.w;
         if (source.segment) {
-            vec4 far = texelFetch(u_lavaLights, lavaTexel(at + 2), 0);
+#ifndef VK_BOARD
+            vec4 far = texelFetch(u_lavaLights, lavaTexel(at), 0);
             at += 2;
+#endif
             source.power = -light.w;
             source.start = source.toLight;
             source.along = (far.xyz - light.xyz) / width;

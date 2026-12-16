@@ -1,13 +1,16 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.ui.Cell;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
+import megamek.client.lobby.BotSetupForm;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuStartWindow.ConnectRequest;
 import megamek.client.ui.gdx.UiButton;
@@ -98,6 +101,31 @@ final class StartConnectPage {
             items.set(0, title);
         }
         screen.setColumn(items);
+    }
+
+    /** Joining starts only after OK. Closing the setup leaves the completed Connect form ready for another try. */
+    void configureBot(BotSetupForm form, Consumer<LobbyPlayerController.BotSetup> join) {
+        screen.dialogs.botSetup(form, new LobbyBotSetupView.Host() {
+            @Override
+            public void edt(Runnable work, Runnable then) {
+                screen.window.onSwing(frame -> {
+                    work.run();
+                    return true;
+                }, done -> then.run());
+            }
+
+            @Override
+            public void help() {
+                screen.window.run(() -> GpuStartWindow.showHelp(Messages.getString("Lobby.help.princess"),
+                      new File(Messages.getString("BotConfigDialog.princessHelpPath"))));
+            }
+
+            @Override
+            public void confirm(LobbyPlayerController.BotSetup setup) {
+                screen.starting(connectButton, "StartScreen.connecting");
+                join.accept(setup);
+            }
+        });
     }
 
     /** Checks the Connect page; shows what is wrong under the inputs, or asks MegaMek to join the game. */

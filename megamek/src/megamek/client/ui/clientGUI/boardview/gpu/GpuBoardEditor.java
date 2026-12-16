@@ -18,6 +18,7 @@ import java.util.function.Supplier;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.assets.AssetManager;
 import com.badlogic.gdx.assets.loaders.TextureLoader;
+import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
@@ -202,6 +203,8 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     private final UiKit.SearchField librarySearch, themeFind;
     private TextField searchField;
     private final AssetManager thumbnails = new AssetManager();
+    GpuEditorPreviews renderer;
+    boolean pendingEdit;
     private final GpuEditorModelPreviews models = new GpuEditorModelPreviews();
     /** The junction card's and gallery's layouts; the library clears its own queue whenever it changes. */
     private final GpuEditorModelPreviews junctions = new GpuEditorModelPreviews();
@@ -215,7 +218,11 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     private final Map<Image, String> drawing = new HashMap<>();
     /** A picture file shows as a drawn sample does. */
     private static final TextureLoader.TextureParameter SMOOTH = new TextureLoader.TextureParameter();
-    static { SMOOTH.minFilter = SMOOTH.magFilter = Texture.TextureFilter.Linear; }
+    static {
+        // Opaque PNGs and custom thumbnails use the same format as live cards on both backends.
+        SMOOTH.format = Pixmap.Format.RGBA8888;
+        SMOOTH.minFilter = SMOOTH.magFilter = Texture.TextureFilter.Linear;
+    }
     private final List<UiButton> tools = new ArrayList<>();
     private final UiButton undo, redo;
     /**
@@ -239,6 +246,8 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     private final Label hexTitle;
     private final UiPopover choices;
     private final GpuHexSection section;
+
+    void install(GpuHexSection.Installed geometry) { section.install(geometry); }
     private final List<UiNumber> numbers = new ArrayList<>(), settingsNumbers = new ArrayList<>();
     private int newWidth = 16, newHeight = 17;
     /**
@@ -695,12 +704,12 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         // Installed objects change only with a new snapshot or while the terrain builds; the frame after a build reads its result.
         GpuTerrain board = terrain.get();
         boolean building = board != null && board.busy();
-        var installed = board == null ? List.<GpuTerrain.EditorObject>of() : installedObjects;
+        var installed = board == null ? section.placed(next.selected()) : installedObjects;
         if (board != null && (changed || building || terrainBuilding || board != installedFrom)) {
             installed = board.editorObjects(next.selected()); installedReads++;
         }
         terrainBuilding = building; installedFrom = board;
-        var cuts = board == null ? List.<BoardConcrete.Cut>of() : board.concreteCuts();
+        var cuts = board == null ? section.cuts() : board.concreteCuts();
         if (cuts != shownCuts) { shownCuts = cuts; issuesChanged(); }
         boolean placed = !sameAnchors(installed, installedObjects);
         installedObjects = installed;
@@ -758,14 +767,20 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         // Give document edits the GL upload budget before constructing more palette previews.
         if (terrain.get() == null || !terrain.get().busy()) {
             thumbnails.update(2);
-            BoardSwitches switches = terrain.get() == null ? BoardSwitches.BASE : terrain.get().switches();
-            models.update(switches);
-            junctions.update(switches);
-            samples.update(terrain.get());
+            if (terrain.get() != null) {
+                BoardSwitches switches = terrain.get().switches();
+                models.update(switches);
+                junctions.update(switches);
+            } else if (renderer != null) {
+                models.update(renderer, drawing);
+                junctions.update(renderer, drawing);
+            }
+            samples.update(terrain.get(), renderer, drawing);
             // A card drawn now leaves its picture for the next time it shows.
             drawing.entrySet().removeIf(card -> {
                 Image image = card.getKey();
                 if (!"Ready".equals(image.getUserObject())) { return image.getStage() == null; }
+                if (renderer != null) { return true; }
                 var drawn = models.drawn(image) != null ? models.drawn(image) : samples.drawn(image);
                 if (drawn != null) { GpuEditorThumbnail.cache(card.getValue(), drawn); }
                 return true;
@@ -792,7 +807,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         int skipped = GpuShaderProvider.unlinkedDraws();
         boolean shaders = skipped != skippedDraws;
         skippedDraws = skipped;
-        boolean edit = terrain.get() != null && terrain.get().editPending();
+        boolean edit = terrain.get() == null ? pendingEdit : terrain.get().editPending();
         int cards = samples.pending() + models.pending() + junctions.pending();
         float delta = com.badlogic.gdx.Gdx.graphics.getDeltaTime();
         if (shaders || edit || cards > 0) {
@@ -1205,7 +1220,12 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         // An image that showed another card (a theme choice's face) drops that card's picture.
         previews.removeIf(preview -> preview.image() == image); samples.remove(image);
         java.io.File picture = GpuEditorThumbnail.picture(id);
-        if (picture != null) { drawing.remove(image); thumbnail(picture, image); } else { live.run(); drawing.put(image, id); }
+        drawing.remove(image);
+        if (picture != null) { thumbnail(picture, image); }
+        else {
+            live.run();
+            drawing.put(image, id);
+        }
     }
 
     private void thumbnail(String relative, Image image) {
@@ -1727,7 +1747,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         List<UiTree.Node> rows = new ArrayList<>();
         for (BoardDecoration object : objects) {
             String level = height(object);
-            if (terrain.get() != null) {
+            if (!installedObjects.isEmpty()) {
                 var placed = installedObjects.stream().filter(o -> o.id().equals(object.id())).findFirst();
                 if (placed.isPresent()) { level += " · " + UiKit.text("BoardEditor.level", UiNumber.format(placed.get().anchorLevel())); }
             }
@@ -2468,7 +2488,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
                 number(UiKit.text("BoardEditor.heightAboveSurface"), heightOffset(object), 0, 30, .1, Action.OBJECT_VALUE, "offset");
             }
         } else { number(UiKit.text("BoardEditor.paintOrder"), object.drawOrder(), -20, 20, 1, Action.OBJECT_VALUE, "order"); }
-        if (object.kind().equals("prop") && terrain.get() != null) {
+        if (object.kind().equals("prop")) {
             var placed = installedObjects.stream().filter(o -> o.id().equals(object.id())).findFirst();
             text(placed.isEmpty() ? UiKit.text("BoardEditor.anchorWaiting")
                   : UiKit.text("BoardEditor.anchorResolved", UiNumber.format(placed.get().anchorLevel())));
@@ -3286,5 +3306,6 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         numbers.forEach(UiNumber::close); settingsNumbers.forEach(UiNumber::close); choices.cancel();
         brushNumbers.forEach(UiNumber::close);
         thumbnails.dispose(); models.dispose(); junctions.dispose(); samples.dispose(); section.dispose();
+        if (renderer != null) { renderer.dispose(); }
     }
 }

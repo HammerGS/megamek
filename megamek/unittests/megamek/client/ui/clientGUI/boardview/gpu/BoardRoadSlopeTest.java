@@ -34,6 +34,53 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class BoardRoadSlopeTest {
     @ParameterizedTest
+    @EnumSource(value = TerrainLod.class, names = { "FULL", "MEDIUM" })
+    void aRoadBendLeavesTheUncrossedMinesChunkSeamWhole(TerrainLod lod) throws Exception {
+        var scene = BoardScenes.minesScene();
+        var bend = new Coords(7, 14);
+        var neighbour = bend.translated(2);
+        Vector3 a = BoardGeometry.corner(bend, 0, 5), b = BoardGeometry.corner(bend, 0, 0);
+        // The road exits on the two sides of this edge. Its internal stations must not split the edge
+        // opposite the neighbouring chunk's single triangle, even when the two detail levels differ.
+        for (var at : List.of(bend, neighbour)) {
+            var surface = new BoardSurface(scene, scene.tile(at), lod);
+            Vector3 from = at.equals(bend) ? a : b, to = at.equals(bend) ? b : a;
+            long edges = surface.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.TOP)
+                  .filter(f -> (f.a().equals(from) && f.b().equals(to))
+                        || (f.b().equals(from) && f.c().equals(to)) || (f.c().equals(from) && f.a().equals(to)))
+                  .count();
+            assertEquals(1, edges, "Unbroken shared edge at " + at.getBoardNum());
+        }
+    }
+
+    @Test
+    void cityRoadCutMatchesBothSidesOfTheInteriorGroundEdge() throws Exception {
+        var scene = BoardScenes.installedScene("Map Pack City/City Districts/48x34 City Districts.board");
+        var at = new Coords(20, 24);
+        int level = scene.tile(at).elevation();
+        var start = BoardGeometry.corner(at, level, 2);
+        var end = BoardGeometry.center(at, level);
+        Predicate<Vector3> onEdge = v -> v.z == start.z
+              && BoardRelief.distance(v.x, v.y, start.x, start.y, end.x, end.y) < .001f * BoardGeometry.hexScale();
+        for (var lod : TerrainLod.values()) {
+            var surface = new BoardSurface(scene, scene.tile(at), lod);
+            var edges = new HashMap<List<Vector3>, Integer>();
+            for (var face : surface.faces) {
+                if (face.finish() != BoardSurface.Finish.TOP) { continue; }
+                var points = List.of(face.a(), face.b(), face.c());
+                for (int i = 0; i < 3; i++) {
+                    var a = points.get(i);
+                    var b = points.get((i + 1) % 3);
+                    if (onEdge.test(a) && onEdge.test(b)) { edges.merge(List.of(a, b), 1, Integer::sum); }
+                }
+            }
+            assertTrue(edges.size() >= 2, lod + " must cover the upper-left spoke of 2125");
+            edges.forEach((edge, count) -> assertEquals(count, edges.get(edge.reversed()),
+                  () -> lod + " has an unmatched road cut at " + edge));
+        }
+    }
+
+    @ParameterizedTest
     @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE) // FAR cuts no road mouths
     void grasslandRoadMouthSeamsDoNotGrowSoilFins(TerrainLod lod) throws Exception {
         var scene = BoardScenes.installedScene("AGoAC Maps/16x17 Grassland 2.board");
@@ -124,6 +171,83 @@ class BoardRoadSlopeTest {
     }
 
     @Test
+    void cityHillsBanksMeetTheSidewalksAlongTheWholeBuilding() throws Exception {
+        var scene = BoardScenes.capturedScene("unofficial/Jayof9s/16x17 City Hills Residential 2 - Buildings.board");
+        // The long facade, the square tower between the river and the road, and the end of the L-shaped wing.
+        var buildings = List.of(new Coords(4, 3), new Coords(10, 7), new Coords(13, 8));
+        for (var lod : List.of(TerrainLod.FULL, TerrainLod.DISTANT)) {
+            // At the uphill end of the block the road must still meet the bank cut for the sidewalk below it.
+            assertClosed(scene, new Coords(11, 14), lod);
+            for (var at : buildings) {
+                var tile = scene.tile(at);
+                float[] outline = BoardConcrete.pad(scene, tile);
+                assertNotNull(outline);
+                var ground = new ArrayList<BoardSurface.Face>();
+                for (var neighbor : at.allAtDistanceOrLess(1)) {
+                    var surface = new BoardSurface(scene, scene.tile(neighbor), lod);
+                    ground.addAll(surface.foundation());
+                    ground.addAll(surface.walls(scene, BoardGeometry.floor(scene)));
+                }
+                for (int i = 0; i < outline.length; i += 2) {
+                    int j = (i + 2) % outline.length;
+                    for (int k = 0; k < 16; k++) {
+                        float x = BoardRelief.lerp(outline[i], outline[j], k / 16f);
+                        float y = BoardRelief.lerp(outline[i + 1], outline[j + 1], k / 16f);
+                        assertEquals(BoardGeometry.groundZ(tile), BoardSurface.sampleHeight(ground, x, y, Float.NaN),
+                              .01f, () -> lod + " unsupported sidewalk on " + at.getBoardNum() + " at " + x + "," + y);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void commCenterBanksSupportTheModelBasesAndJoinTheSurroundingGround() throws Exception {
+        var scene = BoardScenes.capturedScene("GrassLands/16x17 Grasslands River CommCenter.board");
+        float floor = BoardGeometry.floor(scene);
+        // Two headlands, a board cut and four inland terraces between roads and retaining walls.
+        for (var at : List.of(new Coords(10, 11), new Coords(11, 5), new Coords(0, 8), new Coords(2, 11),
+              new Coords(3, 1), new Coords(5, 3), new Coords(6, 13))) {
+            var tile = scene.tile(at);
+            var model = BoardObstacles.structures(scene, tile).getFirst();
+            // Check the placed model independently of the outline used by the terrain builder.
+            var contacts = model.triangles().stream().filter(v -> v.z <= model.bounds().min.z + .01f)
+                  .distinct().toList();
+            assertTrue(contacts.size() >= 3);
+            for (var lod : List.of(TerrainLod.FULL, TerrainLod.DISTANT)) {
+                var top = new BoardSurface(scene, tile, lod).foundation();
+                for (var v : contacts) {
+                    assertEquals(BoardGeometry.groundZ(tile), BoardSurface.sampleHeight(top, v.x, v.y, Float.NaN),
+                          .01f, () -> lod + " unsupported base on " + at.getBoardNum() + " at " + v);
+                }
+                assertClosed(scene, at, lod, p -> p.z > floor + .1f);
+            }
+        }
+    }
+
+    @Test
+    void commCenterBankSlopesIntoTheVergeAndLeavesTheRoadClear() throws Exception {
+        var scene = BoardScenes.capturedScene("GrassLands/16x17 Grasslands River CommCenter.board");
+        var at = new Coords(6, 13);
+        var road = scene.tile(new Coords(6, 14));
+        var lanes = List.of(BoardRoad.way(scene, road), BoardRoad.way(scene, scene.tile(new Coords(5, 13))));
+        float edge = BoardGeometry.centerY(at) - BoardGeometry.height() / 2;
+        for (var lod : List.of(TerrainLod.FULL, TerrainLod.DISTANT)) {
+            var surface = new BoardSurface(scene, scene.tile(at), lod);
+            boolean slopesOut = false;
+            for (var face : surface.finishedWalls()) {
+                for (var p : List.of(face.a(), face.b(), face.c())) {
+                    if (p.z <= BoardGeometry.groundZ(road) + .01f) { continue; }
+                    assertTrue(BoardRoad.distance(lanes, p.x, p.y) > BoardRoad.SHOULDER,
+                          () -> lod + " bank on the road at " + p);
+                    slopesOut |= p.y < edge - BoardRelief.metres(1);
+                }
+            }
+            assertTrue(slopesOut, () -> lod + " bank at 0714 should widen toward the road");
+        }
+    }
+
+    @Test
     void plaineGradedApproachDoesNotKeepTheOldFlatToePanel() throws Exception {
         var scene = BoardScenes.installedScene("unofficial/Cartes/16x17 Plaine 1.board");
         for (var lod : List.of(TerrainLod.FULL, TerrainLod.DISTANT)) {
@@ -145,6 +269,33 @@ class BoardRoadSlopeTest {
                         acrossLevelCut, face.a(), face.b(), face.c(), new Vector3())),
                   "Removing the panel must keep the actual terrain bank behind it: " + lod);
             assertClosed(scene, new Coords(10, 12), lod);
+        }
+    }
+
+    @Test
+    void waterfallJunctionKeepsBothShouldersOfTheDescendingTrack() throws Exception {
+        var scene = BoardScenes.installedScene("unofficial/Lanceman/16x17 Waterfall.board");
+        var junction = scene.tile(new Coords(2, 5));
+        var ramp = scene.neighbor(junction, 3);
+        // The straight track in 0307 climbs to 0306's level at its north edge. Both sides fall to level zero.
+        float[] bounds = BoardRoadGrade.of(scene, ramp, true).bounds();
+        float verge = BoardRoadBank.VERGE * BoardGeometry.hexScale();
+        for (var lod : List.of(TerrainLod.FULL, TerrainLod.MEDIUM, TerrainLod.COARSE, TerrainLod.DISTANT)) {
+            var faces = new ArrayList<BoardSurface.Face>();
+            for (var tile : List.of(junction, ramp)) {
+                var surface = new BoardSurface(scene, tile, lod);
+                faces.addAll(surface.finishedWalls());
+                faces.addAll(surface.groundFaces());
+            }
+            for (int side : new int[] { -1, 1 }) {
+                float edge = side < 0 ? bounds[0] : bounds[2];
+                for (int step = 0; step <= 2; step++) {
+                    float y = bounds[3] + step * verge;
+                    float x = edge + side * verge / 2;
+                    assertEquals(BoardGeometry.groundZ(junction), BoardSurface.sampleHeight(faces, x, y, Float.NaN),
+                          .02f * BoardGeometry.level(), lod + " notch beside the track at " + x + ", " + y);
+                }
+            }
         }
     }
 

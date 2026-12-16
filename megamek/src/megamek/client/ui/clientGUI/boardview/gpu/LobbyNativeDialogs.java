@@ -5,8 +5,10 @@ import java.awt.image.BufferedImage;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Consumer;
@@ -98,6 +100,7 @@ final class LobbyNativeDialogs {
     private ExecutorService pictures;
     /** The dialogs that show, the top one first, each with what to do once it has closed. */
     private final Deque<Open> open = new ArrayDeque<>();
+    private final Set<String> warnings = new HashSet<>();
     private LobbyCamoView camoView;
     private LobbyPortraitView portraitView;
     private LobbyPlayerSettingsView settingsView;
@@ -351,7 +354,10 @@ final class LobbyNativeDialogs {
     LobbyRandomArmyView randomArmy(RandomArmyForm form, RatBrowser browser, LobbyRandomArmyView.Generators generators,
           Function<String, Drawable> sprites, LobbyRandomArmyView.Host host) {
         UiDialog dialog = begin(Messages.getString("Lobby.randomArmy.title"), OPTIONS_WIDTH, false,
-              () -> randomArmyView = null);
+              () -> {
+                  randomArmyView = null;
+                  host.closed();
+              });
         randomArmyView = new LobbyRandomArmyView(kit, dialog, form, browser, generators,
               bodyWidth(dialog, OPTIONS_WIDTH), sprites, host, this::close);
         show(dialog);
@@ -366,7 +372,8 @@ final class LobbyNativeDialogs {
     LobbyRequisitionPanel requisition(LobbyRequisitionPanel.Actions actions, Function<String, Drawable> sprites,
           LobbyRequisition requisition, LobbyForces forces, Runnable closed) {
         LobbyRequisitionPanel view = new LobbyRequisitionPanel(kit, actions, sprites, motion);
-        UiDialog dialog = begin(Messages.getString("Lobby.requisition.title"), OPTIONS_WIDTH, false, () -> {
+        String title = actions.browseOnly() ? "StartScreen.unitBrowser" : "Lobby.requisition.title";
+        UiDialog dialog = begin(Messages.getString(title), OPTIONS_WIDTH, false, () -> {
             view.dispose();
             if (requisitionView == view) {
                 requisitionView = null;
@@ -983,8 +990,18 @@ final class LobbyNativeDialogs {
         return dialog;
     }
 
-    /** Shows {@code text} with an OK button over whatever shows, as an alert. */    UiDialog message(String title, String text) {
-        UiDialog dialog = begin(title, "dialog.sm", true, () -> { });
+    /** Suppress repeated server notices while a player is already reading the first one. */
+    void warning(String key, String title, String text) {
+        if (warnings.add(key)) { message(title, text, () -> warnings.remove(key)); }
+    }
+
+    /** Shows {@code text} with an OK button over whatever shows, as an alert. */
+    UiDialog message(String title, String text) {
+        return message(title, text, () -> { });
+    }
+
+    private UiDialog message(String title, String text, Runnable closed) {
+        UiDialog dialog = begin(title, "dialog.sm", true, closed);
         var label = kit.typeLabel(text, "body", "text.primary");
         label.setWrap(true);
         dialog.body().add(label).growX().left();

@@ -113,9 +113,9 @@ class LobbyBoardPreviewSmokeTest {
                       "replacing a preview releases its listeners and LOS model"));
                 assertTrue(loading.isVisible());
                 assertNull(image.getDrawable(), "the previous map must disappear as soon as another is requested");
-                var terrainField = LobbyBoardPreview.class.getDeclaredField("terrain");
-                terrainField.setAccessible(true);
-                GpuTerrain terrain = (GpuTerrain) terrainField.get(preview);
+                var terrainMember = LobbyBoardPreview.class.getDeclaredField("terrain");
+                terrainMember.setAccessible(true);
+                GpuTerrain terrain = (GpuTerrain) terrainMember.get(preview);
                 assertFalse(terrain.ready(replacement), "same-sized maps are replacements, not edits shown over old terrain");
                 stage.act(1 / 60f);
                 assertTrue(loading.isVisible(), "the loading screen must get a frame before the new build starts");

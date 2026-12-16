@@ -18,12 +18,15 @@ final class GpuIceShader extends FloatAttribute {
     @Override public GpuIceShader copy() { return new GpuIceShader(value); }
 
     static Material ground(Material material, BoardScene scene, BoardScene.Tile tile) {
-        boolean paved = tile.surface() == BoardScene.Surface.CONCRETE;
-        return apply(material, tile.frozen() ? 1 : tile.blackIce() && paved ? 2 : fringe(scene, tile, paved));
+        return apply(material, coat(scene, tile, tile.surface() == BoardScene.Surface.CONCRETE));
     }
 
     static Material road(Material material, BoardScene scene, BoardScene.Tile tile) {
-        return apply(material, tile.frozen() ? 1 : tile.blackIce() ? 2 : fringe(scene, tile, true));
+        return apply(material, coat(scene, tile, true));
+    }
+
+    static int coat(BoardScene scene, BoardScene.Tile tile, boolean paved) {
+        return tile.frozen() ? 1 : tile.blackIce() && paved ? 2 : fringe(scene, tile, paved);
     }
 
     /**
@@ -32,13 +35,12 @@ final class GpuIceShader extends FloatAttribute {
      */
     private static int fringe(BoardScene scene, BoardScene.Tile tile, boolean paved) {
         if (scene == null || tile.frozen() || tile.blackIce() || tile.liquid().present()) { return 0; }
-        int mode = 0;
         for (int direction = 0; direction < 6; direction++) {
-            var other = scene.tile(tile.coords().translated(direction));
+            var other = scene.neighbor(tile, direction);
             if (other == null || other.liquid().present() || other.elevation() != tile.elevation()) { continue; }
-            if (other.frozen() || paved && other.blackIce()) { mode = paved ? 5 : 4; }
+            if (other.frozen() || paved && other.blackIce()) { return paved ? 5 : 4; }
         }
-        return mode;
+        return 0;
     }
 
     /** Land ice on a surface that belongs to another tile, such as a frozen lake's bank below frozen land. */

@@ -42,13 +42,10 @@ import java.awt.event.WindowEvent;
 import java.io.File;
 import java.io.FileReader;
 import java.io.IOException;
-import java.net.MalformedURLException;
-import java.net.URL;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Properties;
 import javax.swing.JFrame;
-import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import javax.swing.ToolTipManager;
 import javax.swing.UIManager;
@@ -69,25 +66,16 @@ import megamek.client.generator.RandomNameGenerator;
 import megamek.client.ui.BugReportMessages;
 import megamek.client.ui.CopySystemDataAction;
 import megamek.client.ui.Messages;
+import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuErrorPresenter;
+import megamek.client.ui.clientGUI.boardview.gpu.GpuLobbyWindow;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuStartWindow;
 import megamek.client.ui.clientGUI.tooltip.PilotToolTip;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.DesignTokens.Palette;
 import megamek.client.ui.design.swing.TokenMotion;
 import megamek.client.ui.dialogs.LicensingDialog;
-import megamek.client.ui.dialogs.MMAboutDialog;
-import megamek.client.ui.dialogs.UnitLoadingDialog;
-import megamek.client.ui.dialogs.buttonDialogs.BotConfigDialog;
-import megamek.client.ui.dialogs.buttonDialogs.CommonSettingsDialog;
-import megamek.client.ui.dialogs.helpDialogs.HelpDialog;
-import megamek.client.ui.dialogs.helpDialogs.MMReadMeHelpDialog;
-import megamek.client.ui.dialogs.randomArmy.AbstractRandomArmyDialog;
-import megamek.client.ui.dialogs.randomArmy.MMMainMenuRandomArmyDialog;
 import megamek.client.ui.dialogs.releaseNotes.ReleaseNotes;
-import megamek.client.ui.dialogs.unitSelectorDialogs.MainMenuUnitBrowserDialog;
-import megamek.client.ui.enums.DialogResult;
-import megamek.client.ui.panels.skinEditor.SkinEditorMainGUIPanel;
 import megamek.client.ui.util.MegaMekController;
 import megamek.client.ui.util.UIUtil;
 import megamek.codeUtilities.StringUtility;
@@ -127,8 +115,6 @@ public class MegaMekGUI implements IPreferenceChangeListener {
     private IClient client;
     private Server server;
     private IGameManager gameManager;
-    private CommonSettingsDialog settingsDialog;
-    private AbstractRandomArmyDialog randomArmyDialog;
 
     private static MegaMekController controller;
 
@@ -210,8 +196,16 @@ public class MegaMekGUI implements IPreferenceChangeListener {
         MMLogger.setErrorDialogButton(new MMLogger.ErrorDialogButton(
               new BugReportMessages().get("package.reportBug"),
               Messages.getString("Okay"),
-              () -> BugReportDialog.showWithGameTools(frame, this::currentTotalWarfareClient)));
+              this::reportBug));
         GpuErrorPresenter.install();
+    }
+
+    private void reportBug() {
+        Client running = currentTotalWarfareClient();
+        if (!GpuBoardWindow.showBugReport(running) && !GpuLobbyWindow.showBugReport(running)
+              && !GpuStartWindow.showBugReport(this::currentTotalWarfareClient)) {
+            BugReportDialog.showWithGameTools(frame, this::currentTotalWarfareClient);
+        }
     }
 
     /**
@@ -245,21 +239,6 @@ public class MegaMekGUI implements IPreferenceChangeListener {
      */
     void showEditor() {
         megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.openEditor(frame, null, false);
-    }
-
-    void showSkinEditor() {
-        int response = JOptionPane.showConfirmDialog(frame,
-              "The skin editor is currently " +
-                    "in beta and is a work in progress.  There are likely to " +
-                    "be issues. \nContinue?",
-              "Continue?",
-              JOptionPane.OK_CANCEL_OPTION);
-        if (response == JOptionPane.CANCEL_OPTION) {
-            return;
-        }
-        SkinEditorMainGUIPanel skinEditor = new SkinEditorMainGUIPanel();
-        skinEditor.initialize();
-        launch(skinEditor.getFrame());
     }
 
     /**
@@ -485,17 +464,7 @@ public class MegaMekGUI implements IPreferenceChangeListener {
      * Developer Utility: Loads "quicksave.sav.gz" with the last used connection settings.
      */
     public void quickLoadGame() {
-        File file = MegaMek.getQuickSaveFile();
-        if (!file.exists() || !file.canRead()) {
-            JOptionPane.showMessageDialog(frame,
-                  Messages.getFormattedString("MegaMek.LoadGameAlert.message", file.getAbsolutePath()),
-                  Messages.getString("MegaMek.LoadGameAlert.title"),
-                  JOptionPane.ERROR_MESSAGE);
-            GpuStartWindow.reopen();
-            return;
-        }
-
-        startHost("", 0, false, "", null, file, PreferenceManager.getClientPreferences().getLastPlayerName());
+        loadGameFile(MegaMek.getQuickSaveFile());
     }
 
     /**
@@ -506,11 +475,9 @@ public class MegaMekGUI implements IPreferenceChangeListener {
      */
     public void loadGameFile(File file) {
         if (file == null || !file.exists() || !file.canRead()) {
-            JOptionPane.showMessageDialog(frame,
+            LOGGER.errorDialog(Messages.getString("MegaMek.LoadGameAlert.title"),
                   Messages.getFormattedString("MegaMek.LoadGameAlert.message",
-                        file != null ? file.getAbsolutePath() : "null"),
-                  Messages.getString("MegaMek.LoadGameAlert.title"),
-                  JOptionPane.ERROR_MESSAGE);
+                        file != null ? file.getAbsolutePath() : "null"));
             GpuStartWindow.reopen();
             return;
         }
@@ -595,34 +562,27 @@ public class MegaMekGUI implements IPreferenceChangeListener {
         }
         request.remember();
         if (request.bot()) {
-            connectBot(request.playerName(), request.serverAddress(), request.port());
+            GpuStartWindow.configureBot(request.playerName(),
+                  (type, settings) -> connectBot(request, type, settings));
         } else {
             startClient(request.playerName(), request.serverAddress(), request.port(),
                   request.sbf() ? GameType.SBF : GameType.TW);
         }
     }
 
-    /** Sets up a bot in the bot dialog, starting from {@code botName}, and has it join the game. */
-    private void connectBot(String botName, String serverAddress, int port) {
-        var bcd = new BotConfigDialog(frame, botName);
-        bcd.setVisible(true);
-        if (bcd.getResult() == DialogResult.CANCELLED) {
+    /** Joins using the settings confirmed on the Connect page. */
+    private void connectBot(GpuStartWindow.ConnectRequest request, AIType type, BehaviorSettings settings) {
+        if (client != null) {
             return;
         }
-        client = BotFactory.createBot(bcd.getSelectedAIType(),
-              bcd.getBotName(),
-              serverAddress,
-              port,
-              bcd.getBehaviorSettings());
+        client = BotFactory.createBot(type, request.playerName(), request.serverAddress(), request.port(), settings);
         client.getGame().addGameListener(new BotGUI(frame, (BotClient) client));
         ClientGUI gui = new ClientGUI((Client) client, controller);
         controller.clientGUI = gui;
         gui.initialize();
         if (!client.connect()) {
-            JOptionPane.showMessageDialog(frame,
-                  Messages.getFormattedString("MegaMek.ServerConnectionError", serverAddress, port),
-                  Messages.getString("MegaMek.ConnectDialog.title"),
-                  JOptionPane.ERROR_MESSAGE);
+            LOGGER.errorDialog(Messages.getString("MegaMek.ConnectDialog.title"),
+                  Messages.getFormattedString("MegaMek.ServerConnectionError", request.serverAddress(), request.port()));
             client.die();
             gui.die();
             // The start screen stays open, so the player can correct the address and try again
@@ -630,40 +590,6 @@ public class MegaMekGUI implements IPreferenceChangeListener {
             return;
         }
         launch(gui.getFrame());
-    }
-
-    private void showSkinningHowTo() {
-        try {
-            // Get the correct help file.
-            StringBuilder helpPath = new StringBuilder("file:///");
-            helpPath.append(System.getProperty("user.dir"));
-            if (!helpPath.toString().endsWith(File.separator)) {
-                helpPath.append(File.separator);
-            }
-            helpPath.append(Messages.getString("ClientGUI.skinningHelpPath"));
-            URL helpUrl = new URL(helpPath.toString());
-
-            // Launch the help dialog.
-            HelpDialog helpDialog = new HelpDialog(Messages.getString("ClientGUI.skinningHelpPath.title"),
-                  helpUrl,
-                  frame);
-            helpDialog.setVisible(true);
-        } catch (MalformedURLException e) {
-            LOGGER.error(e);
-        }
-    }
-
-    /**
-     * Called when the user selects the "View->Client Settings" menu item.
-     */
-    void showSettings() {
-        // Do we need to create the "settings" dialog?
-        if (settingsDialog == null) {
-            settingsDialog = new CommonSettingsDialog(frame);
-        }
-
-        // Show the settings dialog.
-        settingsDialog.setVisible(true);
     }
 
     /**
@@ -691,12 +617,6 @@ public class MegaMekGUI implements IPreferenceChangeListener {
      * Suspends the start screen while {@code launched} is open, then calls unlaunch() once it closes.
      */
     private void launch(JFrame launched) {
-        // clean up disposable things
-        if (randomArmyDialog != null) {
-            randomArmyDialog.dispose();
-            randomArmyDialog = null;
-        }
-        // listen to new frame
         GpuStartWindow.suspendWhile(launched, this::unlaunch);
         if (!launched.isDisplayable()) {
             // A frame closes with windowClosed only once it has a native peer; the native lobby and board keep the
@@ -746,47 +666,15 @@ public class MegaMekGUI implements IPreferenceChangeListener {
             case QUICK_LOAD -> quickLoadGame();
             case MAP_EDITOR -> showEditor();
             case OPEN_MAP -> showEditorOpen();
-            case SKIN_EDITOR -> showSkinEditor();
-            case UNIT_BROWSER -> {
-                UnitLoadingDialog unitLoadingDialog = new UnitLoadingDialog(frame);
-                if (!MekSummaryCache.getInstance().isInitialized()) {
-                    unitLoadingDialog.setVisible(true);
-                }
-                MainMenuUnitBrowserDialog unitSelectorDialog = new MainMenuUnitBrowserDialog(frame, unitLoadingDialog);
-                new Thread(unitSelectorDialog, "Mek Selector Dialog").start();
-                unitSelectorDialog.setVisible(true);
-            }
-            case RANDOM_ARMY -> {
-                if (randomArmyDialog == null) {
-                    randomArmyDialog = new MMMainMenuRandomArmyDialog(frame);
-                }
-                randomArmyDialog.setVisible(true);
-            }
-            case SETTINGS -> showSettings();
-            case HELP_CONTENTS -> {
-                if (!GpuStartWindow.showHelp(Messages.getString("CommonMenuBar.HelpMenu"),
-                      new File(MMConstants.MEGAMEK_README_FILE_PATH))) {
-                    new MMReadMeHelpDialog(frame).setVisible(true);
-                }
-            }
-            case HELP_SKINNING -> {
-                if (!GpuStartWindow.showHelp(Messages.getString("ClientGUI.skinningHelpPath.title"),
-                      new File(Messages.getString("ClientGUI.skinningHelpPath")))) {
-                    showSkinningHowTo();
-                }
-            }
-            case REPORT_BUG -> {
-                if (!GpuStartWindow.showBugReport(this::currentTotalWarfareClient)) {
-                    BugReportDialog.showWithGameTools(frame, this::currentTotalWarfareClient);
-                }
-            }
+            case SETTINGS -> GpuStartWindow.showClientSettings();
+            case HELP_CONTENTS -> GpuStartWindow.showHelp(Messages.getString("CommonMenuBar.HelpMenu"),
+                  new File(MMConstants.MEGAMEK_README_FILE_PATH));
+            case HELP_SKINNING -> GpuStartWindow.showHelp(Messages.getString("ClientGUI.skinningHelpPath.title"),
+                  new File(Messages.getString("ClientGUI.skinningHelpPath")));
+            case REPORT_BUG -> reportBug();
             case COPY_SYSTEM_DATA -> new CopySystemDataAction().actionPerformed(null);
             case RESET_PROMPTS -> MegaMek.getMMOptions().setNagDialogIgnore(MMConstants.NAG_BOT_README, false);
-            case ABOUT -> {
-                if (!GpuStartWindow.showAbout()) {
-                    new MMAboutDialog(frame).show();
-                }
-            }
+            case ABOUT -> GpuStartWindow.showAbout();
             case QUIT -> quit();
         }
     }

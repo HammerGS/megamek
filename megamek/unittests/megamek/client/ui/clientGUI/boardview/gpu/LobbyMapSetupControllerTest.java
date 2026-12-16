@@ -11,6 +11,7 @@ import static org.mockito.Mockito.mock;
 
 import java.awt.image.BufferedImage;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -18,6 +19,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.swing.SwingUtilities;
 
+import megamek.client.Client;
+import megamek.client.lobby.LobbyCommands;
 import megamek.client.lobby.MapSetupForm;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.common.Configuration;
@@ -37,6 +40,39 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class LobbyMapSetupControllerTest {
+    @Test
+    void previewOpensOnceOnTheLastSelectedBoardSize() throws Exception {
+        Game game = new Game();
+        game.getMapSettings().setBoardsSelectedVector(List.of(MapSettings.BOARD_GENERATED));
+        Client client = mock(Client.class);
+        var commands = MapSetupForm.Commands.of(new LobbyCommands(() -> client, null), () -> { });
+        var form = new MapSetupForm(game::getMapSettings, Set::of, commands, name -> "", List::of);
+        var controller = new LobbyMapSetupController(form, () -> game, (setup, themes) -> { }, (key, image) -> { });
+        List<Integer> widths = new ArrayList<>();
+        Runnable open = () -> widths.add(game.getMapSettings().getBoardWidth());
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                controller.act(setup -> setup.boardWidth(24));
+                MapSettings first = MapSettings.getInstance(form.settings());
+                controller.act(setup -> setup.boardWidth(32));
+                MapSettings last = MapSettings.getInstance(form.settings());
+                controller.preview(open);
+                game.setMapSettings(first);
+                controller.refresh();
+                assertTrue(widths.isEmpty(), "The previous map and intermediate server replies must be skipped");
+                game.setMapSettings(last);
+                controller.refresh();
+                controller.refresh();
+                assertEquals(List.of(32), widths);
+
+                controller.preview(open);
+                assertEquals(List.of(32, 32), widths, "With no outstanding edits another preview opens immediately");
+            });
+        } finally {
+            SwingUtilities.invokeAndWait(controller::dispose);
+        }
+    }
+
     @Test
     void inspectionUsesLiveLobbyConditionsAndReleasesItsSource(@TempDir Path directory) throws Exception {
         var boards = Configuration.boardsDir();

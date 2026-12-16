@@ -9,12 +9,16 @@ layout(location = 13) in vec4 a_instance2;
 // x: its run's piece record (GpuIndirectInstances#Pieces): what moves it, 0 for nothing (a standing prop); y, z, w
 // unused.
 layout(location = 12) in vec4 a_instance3;
+#if defined(treeWindFlag) && defined(textureFlag)
+uniform float u_foliageProxy;
+uniform float u_foliage;
+#endif
 #ifdef levelDissolveFlag
 // When the tree or kit structure began dissolving between detail levels: positive at the level it takes, negative at
 // the one it leaves, 0 at rest (GpuTreeInstances.Stand#detail, GpuTerrain.Prop#dissolve).
 flat out float v_levelDissolve;
 // A plant's shade from its turn (#instanceTint), for its fragment's colour (terrain-foliage.frag).
-flat out float v_instanceTint;
+flat out vec3 v_instanceTint;
 // Its amplitude: a scatter plant's (GpuTerrain#SCATTER_TINT), 0 for a tree, whose colour is its own.
 uniform float u_instanceTint;
 #endif
@@ -38,8 +42,15 @@ vec3 instanceScale() {
 #ifdef levelDissolveFlag
 // The shade a scatter bush took by its turn when it was baked: 1 + amplitude * (2 * turn / 360 degrees - 1), so 0.88
 // to 1.12 at an amplitude of 0.12, read from the instance's turn (its cosine and sine).
-float instanceTint() {
-    return 1.0 + u_instanceTint * (2.0 * fract(atan(a_instance1.y, a_instance1.x) * 0.15915494) - 1.0);
+vec3 instanceTint() {
+#ifdef treeWindFlag
+#ifdef impostorFlag
+    return crownPigment(a_instance1.xy);
+#elif defined(textureFlag) && defined(alphaTestFlag)
+    if (u_foliageProxy > .5 && u_foliage == 1.0) { return crownPigment(a_instance1.xy); }
+#endif
+#endif
+    return vec3(1.0 + u_instanceTint * (2.0 * fract(atan(a_instance1.y, a_instance1.x) * 0.15915494) - 1.0));
 }
 #endif
 
@@ -51,7 +62,7 @@ float instanceTint() {
 // landed as a body, or names the slot whose closed form still moves it (poseRow). Every pass, colour, depth and shadow,
 // poses alike from the same inputs.
 // LAVA_LIGHTS
-// SHOCKS
+// TREE_MOTION
 uniform vec4 u_destruct;       // the falls' clock in playback seconds, gravity, a level's height, a hex's reach
 uniform ivec2 u_destructSlots; // the first slot's texel, and 1 while anything falls
 uniform vec4 u_destructBoard;  // the board's columns and rows, a hex's width and height
@@ -73,6 +84,7 @@ uniform samplerBuffer u_pieceRecords;
 // copy holds them, among the pose texture's table rows (GpuPoses#table: [2k] a fragment box's centre and its first
 // vertex, [2k + 1] its half size and its turn about the vertical, in radians; a vertex belongs to the last fragment
 // whose first vertex it has reached); and its run's first vertex.
+// Standing trees reuse piece.x for their species' ambient wind flag.
 vec4 piece = vec4(0.0), pieceHalf = vec4(0.0);
 int pieceTable = 0, pieceBase = 0;
 
@@ -105,12 +117,36 @@ vec3 instancePlace(vec3 p) {
     return placePoint(a_instance0, a_instance1, p);
 }
 
+#ifdef treeWindFlag
+vec2 crownLean = vec2(0.0);
+vec2 crownShear = vec2(0.0);
+vec4 crownWavesData = vec4(0.0);
+#endif
+
 vec3 instancePosition(vec3 p) {
-    return falling ? fallShift + fallScale * (fallTurn * (instancePlace(p) - fallPivot)) : instancePlace(p);
+    vec3 placed = instancePlace(p);
+#ifdef treeWindFlag
+#ifdef impostorFlag
+    float height = max(p.z * a_instance1.z, 0.0);
+    placed.xy += crownLean * (height * trunkBend(height * crownWavesData.w));
+#else
+    if (crownWavesData.z > 0.0) {
+        float tip = 0.0;
+#ifdef textureFlag
+        if (u_foliageProxy > .5) { tip = branchTip(a_texCoord0.y, u_foliage == 2.0); }
+#endif
+        placed += crownOffset(instanceTurn(p * instanceScale()), crownLean, crownWavesData, tip, crownShear);
+    }
+#endif
+#endif
+    return falling ? fallShift + fallScale * (fallTurn * (placed - fallPivot)) : placed;
 }
 
 vec3 instanceNormal(vec3 n) {
     vec3 placed = instanceTurn(n / instanceScale());
+#ifdef treeWindFlag
+    placed.z -= dot(placed.xy, crownShear);
+#endif
     return normalize(falling ? fallTurn * placed : placed);
 }
 
@@ -154,9 +190,16 @@ mat3 fallRotation(vec3 axis, float angle) {
 // The crushed foot bursts out, the storeys above spill outward onto its wreck and tumble the more the higher they stood,
 // a strong hit pushes them away from it, a unit's weight drives them down. A piece flies, lands on the pile at its
 // lowest corner, skids and stops turning, and from its slot's sink time sinks into the rubble the hex shows.
-// A standing tree leans in a blast's wind about its foot and springs back (terrain-shocks.glsl): some 17 degrees near
-// ground zero, where trees the blast does not fell stand.
+// Sample the same front at the root of every part, independently of LOD. The blast rotation about
+// the foot is applied after ambient wind and can also move otherwise rigid stands.
 void swayBegin() {
+#ifdef treeWindFlag
+    if (piece.x > .5 && u_wind.z > 0.0) {
+        vec2 bearing = u_prevailingDirection / u_metre;
+        crownLean = treeLean(a_instance0.xy, bearing, u_vegetationPhase, u_wind.xy * u_wind.z);
+        crownWavesData = crownWaves(a_instance0.xy, bearing, u_vegetationPhase, u_wind.z);
+    }
+#endif
     vec2 wind = shockWind(a_instance0.xy);
     float strength = length(wind);
     if (strength < 1e-4) { return; }
@@ -404,6 +447,11 @@ vec3 impostorPosition(vec3 corner) {
     v_impostorFrame = vec3(impostorPlace(view), abs(corner.x));
     v_impostorTree = vec4(a_instance1.xy, a_instance0.w, a_instance1.z);
     vec3 placed = instanceTurn((vec3(0.0, 0.0, corner.z) + v_impostorPoint) * scale) + a_instance0.xyz;
+#ifdef treeWindFlag
+    // Move the baked frame intact by the offset at the centre of the crown.
+    float height = max(corner.z * scale.z, 0.0);
+    placed.xy += crownLean * (height * trunkBend(height * crownWavesData.w));
+#endif
     // A far tree leans or falls with its quad: its frames, made from above its horizon, still read at a few pixels.
     return falling ? fallShift + fallTurn * (placed - fallPivot) : placed;
 }

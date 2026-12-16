@@ -53,9 +53,12 @@ class UnitScreenScaleTest {
         camera.resize(1920, 1080, null, 1);
         camera.zoom(BoardGeometry.WIDTH / 60 / camera.camera.zoom);
         assertEquals(60, UnitScreenScale.hexPixels(camera.camera.zoom, 1), .001f);
+        float growth = camera.unitGrowth();
+        assertTrue(growth > 1);
         // On a monitor of twice the density the window has twice the pixels; the hex keeps its HUD pixels.
         camera.resize(3840, 2160, null, 2);
         assertEquals(60, UnitScreenScale.hexPixels(camera.camera.zoom, 2), .001f);
+        assertEquals(growth, camera.unitGrowth(), NEAR);
     }
 
     @Test

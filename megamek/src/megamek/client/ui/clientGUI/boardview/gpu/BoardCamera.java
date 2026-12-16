@@ -15,6 +15,7 @@ import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.math.Interpolation;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.math.collision.Ray;
@@ -25,13 +26,13 @@ import megamek.logging.MMLogger;
 final class BoardCamera {
     private static final MMLogger LOGGER = MMLogger.create(BoardCamera.class);
     static final float ISOMETRIC_TILT = 54.73561f;
-    // Manual zoom limits: smaller values zoom in, larger values zoom out. The height field draws whole boards far out
-    // (TerrainLod's HEXFAN), so it zooms out further.
+    // Manual zoom limits, with larger values showing more of the board.
     private static final float MIN_ZOOM = 0.05f;
-    private static final float MAX_ZOOM = TerrainField.ON ? 50f : 20f;
+    private static final float MAX_ZOOM = 20f;
     static final float ENTRANCE_SECONDS = 1.2f;
     private static final float ENTRANCE_ZOOM = 1.35f;
-    static final float MAX_TILT = 80;
+    // Four degrees above the horizon leaves a sightline through two hexes of tunnel without going horizontal.
+    static final float MAX_TILT = 86;
     static final float DEFAULT_FIELD_OF_VIEW = 45;
     static final float MIN_FIELD_OF_VIEW = 1;
     static final float MAX_FIELD_OF_VIEW = 100;
@@ -128,6 +129,14 @@ final class BoardCamera {
      */
     static float renderScale = 1;
 
+    /** Viewport pixels, y up. Anchors behind the near plane have no visible label or marker. */
+    static Vector2 project(Camera camera, Vector3 anchor) {
+        var point = new Vector3(anchor);
+        if (point.sub(camera.position).dot(camera.direction) < camera.near) { return null; }
+        camera.project(point.set(anchor), 0, 0, camera.viewportWidth, camera.viewportHeight);
+        return new Vector2(point.x, point.y);
+    }
+
     /** Projected size at the orbit pivot in scene pixels, including framebuffer/display scaling. */
     static float pixelsPerUnit(Camera camera) {
         return scenePixelScale() / worldUnitsPerPixel(camera);
@@ -149,13 +158,28 @@ final class BoardCamera {
         return scenePixelScale() / worldUnitsPerPixel(camera, point);
     }
 
+    /** Use the nearest corner along the view direction so every part of a chunk has sufficient detail. */
+    static float pixelsPerUnit(Camera camera, BoundingBox box) {
+        return scenePixelScale() / worldUnitsPerPixel(camera, box);
+    }
+
+    static float worldUnitsPerPixel(Camera camera, BoundingBox box) {
+        Vector3 direction = camera.direction;
+        return worldUnitsPerPixel(camera, direction.x >= 0 ? box.min.x : box.max.x,
+              direction.y >= 0 ? box.min.y : box.max.y, direction.z >= 0 ? box.min.z : box.max.z);
+    }
+
     /** World distance corresponding to one logical screen pixel at the supplied point's camera depth. */
     static float worldUnitsPerPixel(Camera camera, Vector3 point) {
+        return worldUnitsPerPixel(camera, point.x, point.y, point.z);
+    }
+
+    private static float worldUnitsPerPixel(Camera camera, float x, float y, float z) {
         if (camera instanceof OrthographicCamera orthographic) { return orthographic.zoom; }
         if (camera instanceof BoardProjectionCamera board && !board.perspective) { return board.zoom; }
         float fieldOfView = camera instanceof BoardProjectionCamera board ? board.fieldOfView
               : camera instanceof PerspectiveCamera perspective ? perspective.fieldOfView : DEFAULT_FIELD_OF_VIEW;
-        float depth = new Vector3(point).sub(camera.position).dot(camera.direction);
+        float depth = camera.direction.dot(x - camera.position.x, y - camera.position.y, z - camera.position.z);
         return 2 * Math.max(camera.near, depth) * (float) Math.tan(Math.toRadians(fieldOfView / 2))
               / Math.max(1, camera.viewportHeight);
     }
@@ -289,6 +313,8 @@ final class BoardCamera {
         return camera.fieldOfView;
     }
 
+    float displayScale() { return displayScale; }
+
     void resize(int width, int height) {
         resize(width, height, null, 1);
     }
@@ -379,6 +405,11 @@ final class BoardCamera {
         azimuth = value ? 45 : 0;
         tilt = value ? ISOMETRIC_TILT : 0;
         updateCamera();
+    }
+
+    /** Keep units readable in logical pixels across displays. Tactical icons retain their size in the hex. */
+    float unitGrowth() {
+        return tactical() ? 1 : UnitScreenScale.factor(UnitScreenScale.hexPixels(camera.zoom, displayScale));
     }
 
     boolean tactical() {
@@ -529,25 +560,24 @@ final class BoardCamera {
     }
 
     void orbit(float rotation, float inclination) {
-        if (firstPerson) {
-            look(rotation, -inclination);
-            return;
-        }
         stopRotation();
-        anchorOrbit();
-        azimuth = wrapDegrees(azimuth + rotation);
-        tilt(inclination);
+        turn(rotation, inclination);
     }
 
     /** Changes only the tilt, keeping Tactical View overhead without interrupting a keyboard turn in progress. */
     void tilt(float inclination) {
+        turn(0, inclination);
+    }
+
+    private void turn(float rotation, float inclination) {
         if (firstPerson) {
-            look(0, -inclination);
+            look(rotation, -inclination);
             return;
         }
         stopFraming();
         fitToWindow = false;
         anchorOrbit();
+        azimuth = wrapDegrees(azimuth + rotation);
         tilt = tactical() ? 0 : MathUtils.clamp(tilt + inclination, 0, MAX_TILT);
         updateCamera();
     }
@@ -613,7 +643,7 @@ final class BoardCamera {
         updateCamera();
     }
 
-    /** Keep the visible center fixed through orbit/tilt until a pan, zoom, framing or terrain change. */
+    /** Keep the visible center fixed through orbit, tilt and centered zoom until the focus or terrain changes. */
     private void anchorOrbit() {
         if (orbitAnchored || terrainHit == null) { return; }
         Vector3 origin = camera.position.cpy();
@@ -908,6 +938,9 @@ final class BoardCamera {
         return interval[0] <= interval[1];
     }
 
+    /** Whether the point is on screen within the viewable area last set ({@link #viewableArea}). */
+    boolean shows(Vector3 point, float width) { return insideView(point, width); }
+
     private boolean insideView(Vector3 point, float width) {
         if (new Vector3(point).sub(camera.position).dot(camera.direction) <= camera.near) { return false; }
         Vector3 screen = camera.project(new Vector3(point), 0, 0, camera.viewportWidth, camera.viewportHeight);
@@ -1004,7 +1037,8 @@ final class BoardCamera {
         stopFraming();
         fitToWindow = false;
         camera.zoom = MathUtils.clamp(camera.zoom * factor, MIN_ZOOM, MAX_ZOOM);
-        update();
+        // A centered zoom keeps the orbit pivot. zoomAt invalidates it after moving the focus.
+        updateCamera();
     }
 
     /** Zoom around the pointer's position on the focus plane. Coordinates are local to the board viewport. */
@@ -1295,13 +1329,15 @@ final class BoardCamera {
     }
 
     /** Screen coordinates use the bottom-left origin, without relying on a global graphics viewport. */
+    /** Exact perspective direction at an NDC position. Inverting a deep frustum loses anchor precision.
+     * Keep it unnormalised so a drag along the board edge cannot round sideways. */
+    Vector3 perspectiveDirection(float x, float y) {
+        return new Vector3(camera.direction).crs(camera.up).nor().scl(x / camera.projection.val[Matrix4.M00])
+              .add(camera.direction).mulAdd(camera.up, y / camera.projection.val[Matrix4.M11]);
+    }
+
     private Vector3 pointOnPlane(float x, float y, float plane) {
-        Vector3 right = new Vector3(camera.direction).crs(camera.up).nor();
-        // The perspective ray uses the exact camera basis; inverting a very deep frustum loses anchor precision.
-        // Keep it unnormalized: normalization can add sideways rounding error that blocks a drag along an edge.
-        Vector3 direction = new Vector3(camera.direction)
-              .mulAdd(right, (2 * x / camera.viewportWidth - 1) / camera.projection.val[Matrix4.M00])
-              .mulAdd(camera.up, (2 * y / camera.viewportHeight - 1) / camera.projection.val[Matrix4.M11]);
+        var direction = perspectiveDirection(2 * x / camera.viewportWidth - 1, 2 * y / camera.viewportHeight - 1);
         if (direction.z >= -.00001f) { return null; }
         float distance = (plane - camera.position.z) / direction.z;
         return distance >= 0 ? new Vector3(camera.position).mulAdd(direction, distance) : null;
@@ -1389,34 +1425,41 @@ final class BoardCamera {
         updateCamera();
     }
 
-    /** Angle changes retain the terrain pivot; changes to framing invalidate it through update(). */
+    /** Update the pose without discarding the terrain pivot. */
     private void updateCamera() {
         orientation(azimuth, tilt, camera.direction, camera.up);
         camera.direction.scl(-1);
-        // Parallel rays still need their origins in front of all visible ground. At a tilted, zoomed-out view,
-        // the viewport spans depth as well as width; a fixed eye distance clips its lower half when panning.
-        float distance = camera.perspective ? camera.distance() : 10000
-              + camera.viewportHeight * camera.zoom * .5f * camera.up.z / Math.max(.01f, -camera.direction.z);
+        float distance;
+        if (camera.perspective) {
+            distance = camera.distance();
+            // Keep the near plane a fiftieth of the way to the pivot for depth precision during orbit.
+            camera.near = firstPerson ? 1 : Math.max(1, distance / 50);
+            camera.far = firstPerson ? 100000 : Math.max(100000, distance * 4);
+        } else {
+            // A tilted viewport spans ground on both sides of the pivot. Give both halves the same clearance.
+            // A much farther clip plane rounds the asphalt and concrete of a bridge ramp to the same depth.
+            float halfHeight = (camera.viewportHeight * .5f + Math.abs(viewVerticalOffset)) * camera.zoom;
+            distance = 10000 + halfHeight * camera.up.z / Math.max(.01f, -camera.direction.z);
+            camera.near = 1;
+            camera.far = 2 * distance;
+        }
         camera.pivotDepth = distance;
         if (!firstPerson) {
             camera.position.set(camera.direction).scl(-distance).add(focus);
             camera.position.mulAdd(new Vector3(camera.direction).crs(camera.up).nor(), viewOffsetPixels * camera.zoom);
             camera.position.mulAdd(camera.up, viewVerticalOffset * camera.zoom);
         }
-        // Perspective depth precision falls with the square of distance over the near plane: keep the near plane a
-        // fiftieth of the way to the pivot, so depth comparisons (occluded outlines, text, fog edges) stay exact there
-        // while terrain rising close to a low camera is not clipped.
-        camera.near = camera.perspective && !firstPerson ? Math.max(1, distance / 50) : 1;
-        camera.far = firstPerson ? 100000 : Math.max(100000, distance * 4);
         camera.update();
         revision++;
     }
 
     private static void orientation(float azimuth, float tilt, Vector3 outward, Vector3 up) {
-        float sin = MathUtils.sinDeg(azimuth);
-        float cos = MathUtils.cosDeg(azimuth);
-        float horizontal = MathUtils.sinDeg(tilt);
-        float vertical = MathUtils.cosDeg(tilt);
+        // The lookup table in MathUtils rounds small camera turns to the same orientation for several frames.
+        double bearing = Math.toRadians(azimuth), inclination = Math.toRadians(tilt);
+        float sin = (float) Math.sin(bearing);
+        float cos = (float) Math.cos(bearing);
+        float horizontal = (float) Math.sin(inclination);
+        float vertical = (float) Math.cos(inclination);
         outward.set(sin * horizontal, -cos * horizontal, vertical);
         // An explicit up vector also defines a stable bearing at the directly overhead pole.
         up.set(-sin * vertical, cos * vertical, horizontal);

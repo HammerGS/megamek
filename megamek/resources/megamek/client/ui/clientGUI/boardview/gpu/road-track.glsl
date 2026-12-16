@@ -24,3 +24,11 @@ float dirtSoil(float rut, vec2 clump, vec2 tuft, float grain) {
 // A track's fringe: 1 where its stone or soil lies (`inside` metres within its edge) and it has not ended (`ends` 1 or
 // more), thinning out into the grass over most of a metre past its edge, and with its end.
 float trackFringe(float inside, float ends) { return smoothstep(-.8, 0.0, min(inside, ends - 1.0)); }
+
+// Use the mean grain for vegetation density so the ground map follows the shoulder even at lower resolution.
+float trackClearing(float across, float coverage, bool gravel) {
+    float ends = 2.0 * coverage - .5;
+    float rut = across * RUT_RANGE - RUT_OFFSET;
+    return gravel ? trackFringe(GRAVEL_EDGE - across * TRACK_HALF, ends)
+          : max(rutPressed(abs(rut)) * step(1.0, ends), trackFringe(dirtSoil(rut, vec2(.5), vec2(.5), .5), ends));
+}

@@ -82,7 +82,7 @@ final class GpuRoutePulse implements Disposable {
     /** Where the ripple starts, a fraction of the hex radius just inside the destination ring. */
     private static final float RING_START = .9f;
     /** The glow texture's side in texels and its falloff: exp(-falloff r^2), shifted to reach 0 at the edge. */
-    private static final int GLOW_TEXELS = 64;
+    static final int GLOW_TEXELS = 64;
     private static final float GLOW_FALLOFF = 4.5f;
     /** One route sample: x, y, z, the ground under it, its distance along the route, red, green, blue. */
     private static final int SAMPLE = 8;
@@ -116,6 +116,7 @@ final class GpuRoutePulse implements Disposable {
     private float[] vertices;
     private int quads;
     private int vertex;
+    private boolean sprites;
     // Per-frame scratch: a frame allocates nothing.
     private final Vector3 point = new Vector3();
     private final Color pointColour = new Color();
@@ -271,14 +272,21 @@ final class GpuRoutePulse implements Disposable {
      * the destination's flash and two ripples.
      */
     Renderable renderable(Camera camera) {
+        frame(camera, false);
+        if (quads == 0) { return null; }
+        if (mesh == null) { create(); }
+        mesh.setVertices(vertices, 0, vertex);
+        renderable.meshPart.size = quads * 6;
+        return renderable;
+    }
+
+    /** Both views consume the same world-space geometry, including the trail, rising motes and arrival ripple. */
+    private void frame(Camera camera, boolean sprites) {
         quads = 0;
         vertex = 0;
-        if (!shows()) {
-            return null;
-        }
-        if (mesh == null) {
-            create();
-        }
+        if (!shows()) { return; }
+        if (vertices == null) { vertices = new float[QUADS * 4 * VERTEX]; }
+        this.sprites = sprites;
         face(camera);
         float strength = Math.min(intensity, 2) * share;
         float travel = travel();
@@ -307,13 +315,38 @@ final class GpuRoutePulse implements Disposable {
             ripple(since, strength);
             ripple(since - ECHO, strength * ECHO_STRENGTH);
         }
-        if (quads == 0) {
-            return null;
-        }
-        mesh.setVertices(vertices, 0, vertex);
-        renderable.meshPart.size = quads * 6;
-        return renderable;
     }
+
+    /**
+     * Project the over-scene pulse into the HUD's packed sprite layout in place. No mesh or texture is required.
+     * Drop complete quads crossing the camera's near plane so a vertex behind the eye never streaks across the map.
+     * Returns the number of floats to consume from {@link #spriteVertices()} before the next frame.
+     */
+    int project(Camera camera, int width, int height) {
+        frame(camera, true);
+        if (vertex == 0) { return 0; }
+        float near = camera.position.dot(camera.direction) + camera.near;
+        int output = 0;
+        for (int quad = 0; quad < vertex; quad += 4 * VERTEX) {
+            int start = output;
+            for (int i = quad; i < quad + 4 * VERTEX; i += VERTEX) {
+                point.set(vertices[i], vertices[i + 1], vertices[i + 2]);
+                if (point.dot(camera.direction) < near) {
+                    output = start;
+                    break;
+                }
+                camera.project(point, 0, 0, width, height);
+                vertices[output++] = point.x;
+                vertices[output++] = point.y;
+                vertices[output++] = vertices[i + 3];
+                vertices[output++] = vertices[i + 4];
+                vertices[output++] = vertices[i + 5];
+            }
+        }
+        return output;
+    }
+
+    float[] spriteVertices() { return vertices; }
 
     /**
      * Lights the marks about the head: from a little ahead of it, brightest at it, fading over the trail behind. In 3D
@@ -577,8 +610,13 @@ final class GpuRoutePulse implements Disposable {
      * off {@code light} (added to what lies under it) and covers {@code cover} of it, which keeps the colour in sight
      * on bright ground.
      */
-    private static float glow(Color colour, float light, float cover) {
+    private float glow(Color colour, float light, float cover) {
         float shine = MathUtils.clamp(light, 0, 1);
+        // The sprite target blends linear light. Keep emission independent of background attenuation.
+        if (sprites) {
+            return Color.toFloatBits(GpuColor.linear(colour.r) * shine, GpuColor.linear(colour.g) * shine,
+                  GpuColor.linear(colour.b) * shine, MathUtils.clamp(cover, 0, 1));
+        }
         return Color.toFloatBits(colour.r * shine, colour.g * shine, colour.b * shine,
               MathUtils.clamp(cover, 0, 1));
     }
@@ -590,20 +628,30 @@ final class GpuRoutePulse implements Disposable {
     private void create() {
         Pixmap pixmap = new Pixmap(GLOW_TEXELS, GLOW_TEXELS, Pixmap.Format.RGBA8888);
         pixmap.setBlending(Pixmap.Blending.None);
-        float edge = (float) Math.exp(-GLOW_FALLOFF);
-        for (int y = 0; y < GLOW_TEXELS; y++) {
-            for (int x = 0; x < GLOW_TEXELS; x++) {
-                float dx = (x + .5f) * 2 / GLOW_TEXELS - 1;
-                float dy = (y + .5f) * 2 / GLOW_TEXELS - 1;
-                float squared = dx * dx + dy * dy;
-                float alpha = squared >= 1 ? 0 : ((float) Math.exp(-GLOW_FALLOFF * squared) - edge) / (1 - edge);
-                pixmap.drawPixel(x, y, Color.rgba8888(alpha, alpha, alpha, alpha));
+        try {
+            for (int y = 0; y < GLOW_TEXELS; y++) {
+                for (int x = 0; x < GLOW_TEXELS; x++) {
+                    float alpha = glowAlpha(x, y);
+                    pixmap.drawPixel(x, y, Color.rgba8888(alpha, alpha, alpha, alpha));
+                }
             }
+            glow = new Texture(pixmap);
+            glow.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        } finally {
+            pixmap.dispose();
         }
-        glow = new Texture(pixmap);
-        glow.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-        pixmap.dispose();
-        vertices = new float[QUADS * 4 * VERTEX];
+        createMesh();
+    }
+
+    static float glowAlpha(int x, int y) {
+        float edge = (float) Math.exp(-GLOW_FALLOFF);
+        float dx = (x + .5f) * 2 / GLOW_TEXELS - 1;
+        float dy = (y + .5f) * 2 / GLOW_TEXELS - 1;
+        float squared = dx * dx + dy * dy;
+        return squared >= 1 ? 0 : ((float) Math.exp(-GLOW_FALLOFF * squared) - edge) / (1 - edge);
+    }
+
+    private void createMesh() {
         short[] indices = new short[QUADS * 6];
         for (int quad = 0; quad < QUADS; quad++) {
             int first = quad * 4;

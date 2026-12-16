@@ -280,6 +280,20 @@ class BoardBridgeTest {
         assertTrue(longest * .25f < 4, "The taper must keep open Warren panels rather than a dense steel wall");
     }
 
+    @Test
+    void paintedSteelKeepsTheSpanColourAtEveryCorner() {
+        var steel = shape(-1, RailRoute.Corridor.NONE, true).facets().stream()
+              .filter(face -> face.part() == BoardBridge.Part.STEEL).toList();
+        assertFalse(steel.isEmpty());
+        for (var face : steel) {
+            var corners = GpuTerrain.steelPanel(face);
+            for (var corner : corners) {
+                assertEquals(face.colour(), corner.color);
+                assertTrue(corner.normal.epsilonEquals(face.normal(), .0001f));
+            }
+        }
+    }
+
     private static BoardBridge.Shape shape(int railExits, RailRoute.Corridor corridor, boolean truss) {
         Hex hex = new Hex(0);
         hex.addTerrain(new Terrain(Terrains.BRIDGE, 2, true, 9));

@@ -75,18 +75,46 @@ final class GpuTextureCompression {
     private static final int GL_RED = 0x1903, GL_RG = 0x8227, GL_RGB = 0x1907, GL_RGBA = 0x1908;
     private static final int GL_UNSIGNED_BYTE = 0x1401;
     /** The key of a cooked file's one key/value pair: the files it was made from ({@link #recording}). */
+    // A terrain load verifies many cached layers on each worker. Reuse its read buffer across files.
+    private static final ThreadLocal<byte[]> SOURCE_BUFFER = ThreadLocal.withInitial(() -> new byte[64 * 1024]);
     private static final String SOURCES = "megamek.sources";
+    private static final byte[] CHANNEL = "megamek.channel\0".getBytes(StandardCharsets.UTF_8);
     private static final byte[] IDENTIFIER = { (byte) 0xAB, 'K', 'T', 'X', ' ', '1', '1', (byte) 0xBB, '\r', '\n', 0x1A, '\n' };
 
     /** How a model image's role is stored: its colour (sRGB) with alpha as coverage or paint, a normal, finish data, height. */
     enum Kind {
-        COLOR(BC1_SRGB, BC3_SRGB), PAINT(BC3_SRGB, BC3_SRGB), NORMAL(BC5, 0), DATA(BC1, BC3), HEIGHT(BC4, BC4);
+        COLOR(BC1_SRGB, BC3_SRGB), CANOPY(BC1_SRGB, BC3_SRGB), CONIFER(BC1_SRGB, BC3_SRGB),
+        FROND(BC1_SRGB, BC3_SRGB), PAINT(BC3_SRGB, BC3_SRGB),
+        NORMAL(BC5, 0), DATA(BC1, BC3), HEIGHT(BC4, BC4);
 
         final int opaqueFormat, alphaFormat;
 
         Kind(int opaqueFormat, int alphaFormat) {
             this.opaqueFormat = opaqueFormat;
             this.alphaFormat = alphaFormat;
+        }
+
+        /** GL and Vulkan must choose the same coverage when the card shrinks to a few texels. */
+        static Kind albedo(String material, float cutoff, RigidGlb.Image image) {
+            boolean canopy = "canopy-cutout".equals(material);
+            if (canopy && cutoff == .30f) { return CANOPY; }
+            if (cutoff != .5f || image == null || image.file() == null
+                  || !(canopy || "canopy-snow-cutout".equals(material))) { return COLOR; }
+            return switch (new File(image.file()).getName()) {
+                case "conifer-cutout_albedo.png", "conifer-snow-cutout_albedo.png" -> CONIFER;
+                case "palm-frond-cutout_albedo.png", "date-palm-frond-cutout_albedo.png" -> canopy ? FROND : COLOR;
+                default -> COLOR;
+            };
+        }
+
+        GpuColorTexture.Cutout colorLevels(Pixmap image) {
+            return switch (this) {
+                case CANOPY -> GpuColorTexture.canopyLevels(image);
+                case CONIFER -> GpuColorTexture.coniferLevels(image);
+                case FROND -> GpuColorTexture.frondLevels(image);
+                case COLOR, PAINT -> GpuColorTexture.allLevels(image, this == PAINT);
+                default -> throw new IllegalArgumentException("Expected a colour texture");
+            };
         }
     }
 
@@ -181,7 +209,7 @@ final class GpuTextureCompression {
         }
         long start = System.nanoTime();
         byte[][] levels = switch (kind) {
-            case COLOR, PAINT -> colorLevels(image, rgba, kind == Kind.PAINT);
+            case COLOR, CANOPY, CONIFER, FROND, PAINT -> colorLevels(image, rgba, kind);
             case NORMAL -> unit(dataLevels(image, rgba));
             case DATA, HEIGHT -> dataLevels(image, rgba);
         };
@@ -192,7 +220,7 @@ final class GpuTextureCompression {
         ENCODING.addAndGet(System.nanoTime() - start);
         ENCODED.incrementAndGet();
         var result = new Levels(format, width, height, data);
-        write(key, new Levels[] { result }, false, sources);
+        write(key, new Levels[] { result }, false, sources, null);
         return new Prepared(result, null);
     }
 
@@ -271,7 +299,10 @@ final class GpuTextureCompression {
      * null where the code cannot be named, and then nothing is kept.
      */
     static String cookKey(List<String> parts) {
-        String code = code();
+        return cookKey(code(), parts);
+    }
+
+    static String cookKey(String code, List<String> parts) {
         if (code == null) { return null; }
         var digest = sha256();
         digest.update(code.getBytes(StandardCharsets.UTF_8));
@@ -301,15 +332,48 @@ final class GpuTextureCompression {
      * that does not match, or one whose sources changed since.
      */
     static Levels[] readArray(String key, int format, int width, int height, int levels, int count) {
-        var kept = read(key, null, new Layout(format, width, height, levels, count));
+        return readArray(key, format, width, height, levels, count, null);
+    }
+
+    /** One reader's bounded scratch storage. Cache misses without a file allocate no native memory. */
+    static final class ReadBuffer {
+        private final int capacity;
+        private ByteBuffer bytes;
+        private ByteBuffer channel;
+
+        /** Optional single-channel mip data, borrowed for the same lifetime as the array levels. */
+        ByteBuffer channel() { return channel; }
+
+        ReadBuffer(int capacity) {
+            if (capacity <= 0) { throw new IllegalArgumentException("Empty texture read buffer"); }
+            this.capacity = capacity;
+        }
+
+        private ByteBuffer borrow(int size) {
+            if (size > capacity) { return null; }
+            if (bytes == null) { bytes = ByteBuffer.allocateDirect(capacity); }
+            return bytes.clear().limit(size);
+        }
+    }
+
+    /** With scratch, consume all returned levels before reading another file into it. */
+    static Levels[] readArray(String key, int format, int width, int height, int levels, int count,
+          ReadBuffer scratch) {
+        if (scratch != null) { scratch.channel = null; }
+        var kept = read(key, null, new Layout(format, width, height, levels, count), scratch, null);
         if (kept != null) { COOKED_HITS.incrementAndGet(); }
         return kept;
     }
 
     /** Keeps {@code layers} under {@code key} as one file, made from {@code sources}. */
     static void writeArray(String key, Levels[] layers, Collection<Source> sources) {
+        writeArray(key, layers, sources, null);
+    }
+
+    /** Store auxiliary material data with the same source fingerprints and atomic replacement as the RGBA layers. */
+    static void writeArray(String key, Levels[] layers, Collection<Source> sources, byte[] auxiliary) {
         COOKED.incrementAndGet();
-        write(key, layers, true, sources);
+        write(key, layers, true, sources, auxiliary);
     }
 
     /**
@@ -346,11 +410,40 @@ final class GpuTextureCompression {
         }
     }
 
+    /** Hash only the classes involved in a fixed cooking pipeline. JAR and loose classes share the same keys. */
+    static String cookingCode(Class<?>... classes) {
+        var hash = sha256();
+        hash.update(libraryVersions().getBytes(StandardCharsets.UTF_8));
+        var names = new java.util.TreeSet<String>();
+        try {
+            for (var type : classes) {
+                for (var member : type.getNestMembers()) {
+                    names.add("/" + member.getName().replace('.', '/') + ".class");
+                }
+            }
+            byte[] buffer = new byte[16384];
+            for (String path : names) {
+                try (var input = GpuTextureCompression.class.getResourceAsStream(path)) {
+                    if (input == null) { return null; }
+                    for (int n; (n = input.read(buffer)) > 0;) { hash.update(buffer, 0, n); }
+                }
+            }
+        } catch (IOException | RuntimeException | LinkageError failure) {
+            LOGGER.info("Cannot fingerprint material classes: {}", failure.toString());
+            return null;
+        }
+        return HexFormat.of().formatHex(hash.digest());
+    }
+
+    private static String libraryVersions() {
+        return "libGDX " + com.badlogic.gdx.Version.VERSION + " LWJGL " + org.lwjgl.Version.getVersion();
+    }
+
     private static String code;
     private static boolean codeRead;
 
     /**
-     * The code that cooks, for every {@link #cookKey}: a digest of the libraries' versions and of each place on the
+     * The code for OpenGL arrays with arbitrary layer suppliers: a digest of the libraries' versions and of each place on the
      * class path that holds this package, a folder by its class files' names, lengths and times, a jar by its path,
      * length and time. A build that changes how a layer is made therefore never reads one an older build made. Null
      * where a place is neither.
@@ -359,7 +452,7 @@ final class GpuTextureCompression {
         if (codeRead) { return code; }
         codeRead = true;
         var lines = new java.util.TreeSet<String>();
-        lines.add("libGDX " + com.badlogic.gdx.Version.VERSION + " LWJGL " + org.lwjgl.Version.getVersion());
+        lines.add(libraryVersions());
         try {
             var loader = GpuTextureCompression.class.getClassLoader();
             String folder = GpuTextureCompression.class.getPackageName().replace('.', '/');
@@ -463,8 +556,8 @@ final class GpuTextureCompression {
     }
 
     /** Level 0 and the colour levels below it as today's texture makes them (GpuColorTexture#allLevels); takes the image. */
-    private static byte[][] colorLevels(Pixmap image, byte[] rgba, boolean paint) {
-        var cutout = GpuColorTexture.allLevels(image, paint);
+    private static byte[][] colorLevels(Pixmap image, byte[] rgba, Kind kind) {
+        var cutout = kind.colorLevels(image);
         try {
             byte[][] levels = new byte[cutout.levels().length + 1][];
             levels[0] = rgba;
@@ -485,7 +578,7 @@ final class GpuTextureCompression {
     }
 
     /** Level 0 and box-filtered levels below it; {@code srgb}: RGB averaged in linear light. */
-    private static byte[][] boxLevels(byte[] rgba, int width, int height, boolean srgb) {
+    static byte[][] boxLevels(byte[] rgba, int width, int height, boolean srgb) {
         var levels = new ArrayList<byte[]>();
         levels.add(rgba);
         while (width > 1 || height > 1) {
@@ -574,7 +667,7 @@ final class GpuTextureCompression {
      * A KTX 1.1 file (Khronos): its 64-byte header, the {@link #SOURCES} pair where there are sources, then each
      * level's size and data, every layer's in turn where {@code array}. One texture is a file of no array elements.
      */
-    private static void write(String key, Levels[] layers, boolean array, Collection<Source> sources) {
+    private static void write(String key, Levels[] layers, boolean array, Collection<Source> sources, byte[] auxiliary) {
         Path temporary = null;
         try {
             Path directory = directory();
@@ -582,6 +675,8 @@ final class GpuTextureCompression {
             Levels first = layers[0];
             int format = first.format(), count = first.data().length;
             byte[] keyValue = keyValue(sources);
+            int payload = auxiliary == null ? 0 : CHANNEL.length + auxiliary.length;
+            int extra = payload == 0 ? 0 : 4 + (payload + 3) / 4 * 4;
             int base = switch (format) {
                 case BC1, BC1_SRGB -> GL_RGB;
                 case BC4 -> GL_RED;
@@ -589,11 +684,15 @@ final class GpuTextureCompression {
                 default -> GL_RGBA;
             };
             boolean raw = raw(format);
-            ByteBuffer header = ByteBuffer.allocate(64 + keyValue.length).order(ByteOrder.LITTLE_ENDIAN);
+            ByteBuffer header = ByteBuffer.allocate(64 + keyValue.length + extra).order(ByteOrder.LITTLE_ENDIAN);
             header.put(IDENTIFIER).putInt(0x04030201).putInt(raw ? GL_UNSIGNED_BYTE : 0).putInt(1)
                   .putInt(raw ? GL_RGBA : 0).putInt(format).putInt(base).putInt(first.width()).putInt(first.height())
                   .putInt(0)
-                  .putInt(array ? layers.length : 0).putInt(1).putInt(count).putInt(keyValue.length).put(keyValue);
+                  .putInt(array ? layers.length : 0).putInt(1).putInt(count).putInt(keyValue.length + extra);
+            if (auxiliary != null) {
+                header.putInt(payload).put(CHANNEL).put(auxiliary).position(64 + extra);
+            }
+            header.put(keyValue);
             // Gather the existing upload buffers without copying an entire mip chain onto the heap.
             ByteBuffer[] parts = new ByteBuffer[1 + count * (1 + layers.length)];
             int next = 0;
@@ -670,14 +769,65 @@ final class GpuTextureCompression {
 
     /** Validate against a model's role before decoding, or an exact layout when known. A miss is rebuilt. */
     private static Levels[] read(String key, Kind model, Layout expected) {
+        return read(key, model, expected, null, null);
+    }
+
+    /**
+     * Read a cached array directly into caller-owned upload slices in mip order. All slices retain
+     * their positions. On a miss the caller must refill them, including after a stale source check.
+     */
+    static boolean readInto(String key, Levels[] destination) {
+        var first = destination[0];
+        var layout = new Layout(first.format(), first.width(), first.height(), first.data().length, destination.length);
+        var kept = read(key, null, layout, null, destination);
+        if (kept == null) { return false; }
+        COOKED_HITS.incrementAndGet();
+        return true;
+    }
+
+    /** Reverse the gathering write. Only header, source fingerprints and mip lengths need temporary storage. */
+    private static ByteBuffer scatter(FileChannel file, int length, Levels[] destination) throws IOException {
+        var first = destination[0];
+        int levels = first.data().length;
+        for (int i = 0; i < levels; i++) {
+            int bytes = size(Math.max(1, first.width() >> i), Math.max(1, first.height() >> i), first.format());
+            for (var layer : destination) {
+                if (layer.data()[i].remaining() != bytes) { throw new IOException("Wrong upload slice size"); }
+                length -= bytes;
+            }
+        }
+        int header = length - Integer.BYTES * levels;
+        if (header < 64) { throw new IOException("Truncated KTX array"); }
+        var metadata = ByteBuffer.allocateDirect(length);
+        var buffers = new ByteBuffer[1 + levels * (destination.length + 1)];
+        int next = 0;
+        buffers[next++] = metadata.slice(0, header);
+        for (int i = 0; i < levels; i++) {
+            buffers[next++] = metadata.slice(header + i * Integer.BYTES, Integer.BYTES);
+            for (var layer : destination) { buffers[next++] = layer.data()[i].duplicate(); }
+        }
+        for (int start = 0; start < next;) {
+            if (file.read(buffers, start, next - start) <= 0) { throw new IOException("Incomplete KTX read"); }
+            while (start < next && !buffers[start].hasRemaining()) { start++; }
+        }
+        return metadata;
+    }
+
+    private static Levels[] read(String key, Kind model, Layout expected, ReadBuffer scratch, Levels[] destination) {
         Path file = directory().resolve(key + ".ktx");
         ByteBuffer in;
         try (var channel = FileChannel.open(file)) {
             long length = channel.size();
             if (length > Integer.MAX_VALUE) { return damaged(file); }
-            in = ByteBuffer.allocateDirect((int) length);
-            while (in.hasRemaining() && channel.read(in) >= 0) { }
-            in.flip().order(ByteOrder.LITTLE_ENDIAN);
+            if (destination != null) {
+                in = scatter(channel, (int) length, destination);
+            } else {
+                in = scratch == null ? ByteBuffer.allocateDirect((int) length) : scratch.borrow((int) length);
+                if (in == null) { return null; }
+                while (in.hasRemaining() && channel.read(in) >= 0) { }
+                in.flip();
+            }
+            in.order(ByteOrder.LITTLE_ENDIAN);
         } catch (NoSuchFileException absent) {
             return null;
         } catch (IOException | RuntimeException unreadable) {
@@ -711,13 +861,24 @@ final class GpuTextureCompression {
             int keyValues = in.getInt();
             if (keyValues < 0 || (model != null && keyValues == 0)) { return damaged(file); }
             int end = in.position() + keyValues;
-            if (!unchanged(in.slice(in.position(), keyValues).order(ByteOrder.LITTLE_ENDIAN))) { return null; }
+            ByteBuffer auxiliary = null;
+            var metadata = in.slice(in.position(), keyValues).order(ByteOrder.LITTLE_ENDIAN);
+            if (metadata.remaining() >= 4 + CHANNEL.length
+                  && metadata.slice(4, CHANNEL.length).equals(ByteBuffer.wrap(CHANNEL))) {
+                int size = metadata.getInt();
+                if (size < CHANNEL.length || size > metadata.remaining()) { return damaged(file); }
+                auxiliary = metadata.slice(4 + CHANNEL.length, size - CHANNEL.length);
+                metadata.position(4 + (size + 3) / 4 * 4);
+            }
+            if (!unchanged(metadata)) { return null; }
             in.position(end);
             int layers = Math.max(1, count);
-            var data = new ByteBuffer[layers][levels];
+            if (destination != null && in.remaining() != Integer.BYTES * levels) { return damaged(file); }
+            var data = destination == null ? new ByteBuffer[layers][levels] : null;
             for (int level = 0; level < levels; level++) {
                 int size = size(Math.max(1, width >> level), Math.max(1, height >> level), format);
                 if (in.getInt() != size * layers) { return damaged(file); }
+                if (destination != null) { continue; }
                 for (int layer = 0; layer < layers; layer++) {
                     data[layer][level] = in.slice(in.position(), size);
                     in.position(in.position() + size);
@@ -728,10 +889,12 @@ final class GpuTextureCompression {
             } catch (IOException ignored) {
                 // Only its pruning order changes.
             }
+            if (destination != null) { return destination; }
             var result = new Levels[layers];
             for (int layer = 0; layer < layers; layer++) {
                 result[layer] = new Levels(format, width, height, data[layer]);
             }
+            if (scratch != null) { scratch.channel = auxiliary; }
             return result;
         } catch (BufferUnderflowException | IllegalArgumentException | IndexOutOfBoundsException truncated) {
             return damaged(file);
@@ -741,7 +904,7 @@ final class GpuTextureCompression {
     /** Whether every source the key/value data lists holds what it held when the file was made. */
     private static boolean unchanged(ByteBuffer keyValues) {
         if (!keyValues.hasRemaining()) { return true; }
-        byte[] buffer = new byte[64 * 1024];
+        byte[] buffer = SOURCE_BUFFER.get();
         boolean checked = false;
         while (keyValues.remaining() >= 4) {
             int size = keyValues.getInt();

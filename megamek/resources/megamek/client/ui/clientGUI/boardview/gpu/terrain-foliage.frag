@@ -56,17 +56,18 @@ coverageIn float v_alphaTest;
 #endif
 uniform float u_foliage; // 0 solid, 1 canopy, 2 snow, 3 fungal tissue
 #ifdef levelDissolveFlag
-flat in float v_instanceTint;
+flat in vec3 v_instanceTint;
 #endif
 uniform float u_metre; // world units per metre
 uniform float u_foliageProxy; // Exact authored branch-card roles, not all thin tissue.
 // 1 for a mirror image drawn as it is, whose reversed winding turns its visible faces into back faces (GpuTerrain);
 // an instanced one's batch flips the front face instead.
 uniform float u_mirrored;
-// How far a crown's leaf normals spread about its envelope normal, as the GGX alpha^2 it adds (twice the projected
-// normal variance, as antialiasedRoughness adds it). Leaves facing every way over the outward hemisphere are the
-// cosine-weighted facet distribution, which is GGX at alpha^2 = 1 (projected variance 1/2).
-const float CROWN_NORMAL_VARIANCE = 1.0;
+// Only masked sprays use the stem-to-tip UV convention. A solid proxy's carrier never defines its lighting.
+#if defined(alphaTestFlag) && defined(diffuseTextureFlag) && !defined(impostorFlag)
+#define branchCardFlag
+// CANOPY_LIGHT
+#endif
 // LEVEL_DISSOLVE
 #ifdef impostorFlag
 // IMPOSTOR_SAMPLE
@@ -115,6 +116,9 @@ void main() {
 #endif
     // How much of the surface is leaves, which scatter light around, rather than bark, cactus or snow.
     float leaves = abs(u_foliage - 1.0) < .5 ? 1.0 : 0.0;
+#ifdef branchCardFlag
+    bool branch = u_foliageProxy > .5 && leaves > .5;
+#endif
 #ifdef impostorFlag
     // An impostor's colour describes the surface its texels show (prepare_tree_lods.py): red, their mean occlusion;
     // green, the share of them that is bark, cactus or snow; blue and alpha, the mean roughness and scatter of the rest,
@@ -150,8 +154,11 @@ void main() {
     diffuse *= u_diffuseColor;
 #endif
 #ifdef levelDissolveFlag
-    // A stand's plant in its own shade (tree-instances.glsl's instanceTint): a scatter bush's by its turn, 1 for a tree.
+#ifdef impostorFlag
+    diffuse.rgb *= mix(vec3(1.0), v_instanceTint, leaves);
+#else
     diffuse.rgb *= v_instanceTint;
+#endif
 #endif
 #ifdef blendedFlag
     float opacity = diffuse.a * v_opacity;
@@ -204,9 +211,16 @@ void main() {
             tangent = normalize(tangent);
             vec3 perpendicular = cross(face, tangent);
             bitangent = dot(perpendicular, bitangent) < 0.0 ? -perpendicular : perpendicular;
-            vec3 detail = (textureGrad(u_normalTexture, v_diffuseUV, du, dv).rgb * 255.0 - 128.0) / 127.0;
+            float scale = 1.0;
+#ifdef branchCardFlag
+            if (branch) { scale = exp2(BRANCH_DETAIL_BIAS); }
+#endif
+            vec3 detail = (textureGrad(u_normalTexture, v_diffuseUV, du * scale, dv * scale).rgb * 255.0 - 128.0) / 127.0;
             // A two-channel (BC5) normal map reads blue 0: z from x and y (GpuTextureCompression).
             detail.z = detail.z < -.99 ? sqrt(max(0.0, 1.0 - dot(detail.xy, detail.xy))) : detail.z;
+#ifdef branchCardFlag
+            if (branch) { detail = branchRelief(detail.xy, uv, du, dv); }
+#endif
             face = normalize(tangent * detail.x + bitangent * detail.y + face * detail.z);
         }
     }
@@ -265,16 +279,18 @@ void main() {
     roughness = clamp(roughness, MIN_ROUGHNESS, 1.0);
     metallic = clamp(metallic, 0.0, 1.0);
     scatter = clamp(scatter, 0.0, 1.0);
-    // A branch card or impostor carries its crown's envelope normal, about which the leaves it stands for face every
-    // way: widen the authored lobe by that spread, as specular antialiasing widens it by a pixel's normal variance.
-    // Real leaf geometry keeps its authored roughness.
-    if (proxy) roughness = sqrt(sqrt(min(pow(roughness, 4.0) + CROWN_NORMAL_VARIANCE, 1.0)));
+#ifdef branchCardFlag
+    if (branch) {
+        branchSurface(uv, uvDx, uvDy, diffuse.a, scatter, albedo, roughness);
+        albedo = materialReflectance(albedo);
+    } else
+#endif
+    if (proxy) { roughness = 1.0; }
     float film = (1.0 - snow) * u_wetness * .15;
     vec3 view = -viewDirection();
     // Both real surfaces and proxies use their own visible material frame for every repaired lobe.
     face = shadingNormal(face, geometric, view);
-    // Bark and snow scatter a broad reflection, as does a crown's card (widened above); real leaves keep their
-    // authored lobe. Rain smooths bark and leaves; separately marked snow keeps its dry response like the ground.
+    // Rain smooths bark and leaves. Snow keeps its dry response like the ground.
     Surface plant = opaqueSurface(albedo, face, geometric, roughness, film, visibility);
     metallicShare(plant, metallic);
     plant.scatter = wrap;

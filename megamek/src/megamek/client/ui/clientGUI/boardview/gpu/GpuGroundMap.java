@@ -101,14 +101,36 @@ final class GpuGroundMap implements Disposable {
         }
     }
 
+    /** World-aligned map coverage shared by both backends. The origin and texel are in world units. */
+    static final class Window {
+        float originX, originY, texel;
+
+        float side() { return SIZE * texel; }
+
+        /** Returns true when the caller must refill the entire map, including after a reset. */
+        boolean fit(float minX, float minY, float maxX, float maxY, boolean reset) {
+            float extent = Math.max(maxX - minX, maxY - minY), side = side(), finest = BoardRelief.metres(FINEST);
+            if (!reset && texel > 0 && minX >= originX && maxX <= originX + side && minY >= originY
+                  && maxY <= originY + side && (side <= extent * WIDEST || texel <= finest)) { return false; }
+            texel = finest;
+            while (SIZE * texel < extent * MARGIN) { texel *= 2; }
+            side = side();
+            // Texel centres stay where they are in the world when the map moves.
+            originX = (float) Math.floor(((minX + maxX) / 2 - side / 2) / texel) * texel;
+            originY = (float) Math.floor(((minY + maxY) / 2 - side / 2) / texel) * texel;
+            return true;
+        }
+    }
+
+    private final Window window = new Window();
     private final Draws draws = new Draws();
     /** Made with the first map: a terrain that never shows a blade holds none. */
     private Texture cover, height;
     private int framebuffer;
     private ShaderProgram ground, covers;
     private final Matrix4 projection = new Matrix4();
-    /** The map's lower left corner and texel, in world units; the height of its depth 0 and the range down to depth 1. */
-    private float originX, originY, texel, top, range;
+    /** The height of depth 0 and the range down to depth 1. */
+    private float top, range;
     /** Whether the whole map is to be drawn again, and the rectangle (world units) of what was installed since it was. */
     private boolean stale = true;
     private float changedMinX = Float.POSITIVE_INFINITY, changedMinY = Float.POSITIVE_INFINITY;
@@ -147,33 +169,8 @@ final class GpuGroundMap implements Disposable {
         String fragment = ground ? GpuShaderSource.replaceOnce(GpuShaderSource.read("ground-map.frag"),
               "// ground-map-functions", GpuShaderSource.read("terrain-hexes.glsl")
                     + GpuShaderSource.read("terrain-biome-mask.glsl"), "ground map") : GpuShaderSource.read("ground-map-cover.frag");
-        String vertex = GpuShaderSource.read("ground-map.vert");
-        // With the height field's switch off the program is today's, to the byte.
-        if (ground && TerrainField.ON) {
-            vertex = fieldVertex(vertex);
-            fragment = fieldFragment(fragment);
-        }
         return GpuGlsl.compile(ground ? "GPU ground map" : "GPU ground map cover", ground ? "#define groundFlag\n" : "",
-              vertex, fragment);
-    }
-
-    /**
-     * A height field's ground (TerrainField), only with its switch on. A hex with cover weights carries them in its own
-     * attribute (TerrainField#COVER_LAYOUT): u_fieldCover 1 for its draw. A field part (u_field 1) whose vertex colour's
-     * alpha is below a quarter lies under water (GpuTerrain#waterColor): nothing grows there.
-     */
-    private static String fieldVertex(String source) {
-        source = GpuShaderSource.replaceOnce(source, "out vec4 v_weights;", "out vec4 v_weights;\nin vec4 a_fieldCover;\n"
-              + "uniform float u_fieldCover;\nuniform float u_field;\nin vec4 a_color;\nout float v_wet;", "ground map");
-        return GpuShaderSource.replaceOnce(source, "v_weights = a_coverWeights;",
-              "v_weights = u_fieldCover > .5 ? a_fieldCover : a_coverWeights;\n"
-                    + "    v_wet = u_field > .5 && a_color.a < .25 ? 1.0 : 0.0;", "ground map");
-    }
-
-    private static String fieldFragment(String source) {
-        source = GpuShaderSource.replaceOnce(source, "in vec4 v_weights;", "in vec4 v_weights;\nin float v_wet;", "ground map");
-        return GpuShaderSource.replaceOnce(source, "cover.x * smoothstep(.90, .94, up));",
-              "cover.x * smoothstep(.90, .94, up)) * (1.0 - v_wet);", "ground map");
+              GpuShaderSource.read("ground-map.vert"), fragment);
     }
 
     /** The cover's shares, then the ground's height as depth: what the blades' vertex stage samples. */
@@ -188,7 +185,7 @@ final class GpuGroundMap implements Disposable {
     }
 
     /** The map's lower left corner in the world, one over its width, and its texel, in world units. */
-    float[] frame() { return new float[] { originX, originY, 1 / (SIZE * texel), texel }; }
+    float[] frame() { return new float[] { window.originX, window.originY, 1 / window.side(), window.texel }; }
 
     /** The height of the map's depth 0, and the range down to its depth 1. */
     float[] levels() { return new float[] { top, range }; }
@@ -198,7 +195,7 @@ final class GpuGroundMap implements Disposable {
         return String.format(java.util.Locale.ROOT, "whole renders %d, %.2f ms each; partial %d, %.2f ms each (last %.2f ms, "
               + "%s; slowest %s), texel %.3f m, %d B", renders, renders == 0 ? 0 : renderNanos / 1e6 / renders, partials,
               partials == 0 ? 0 : partialNanos / 1e6 / partials, lastNanos / 1e6, lastParts, slowest,
-              texel / BoardRelief.metres(1), SIZE * SIZE * 6);
+              window.texel / BoardRelief.metres(1), SIZE * SIZE * 6);
     }
 
     /** How often it was drawn again, whole or in part. */
@@ -218,19 +215,11 @@ final class GpuGroundMap implements Disposable {
      * on a board of meadows alone, those with grass. Returns whether it drew any of the map again.
      */
     boolean update(float minX, float minY, float maxX, float maxY, boolean every, Terrain terrain) {
-        float extent = Math.max(maxX - minX, maxY - minY), side = SIZE * texel, finest = BoardRelief.metres(FINEST);
-        boolean whole = stale || every != draws.every || minX < originX || maxX > originX + side || minY < originY
-              || maxY > originY + side || side > extent * WIDEST && texel > finest;
+        boolean whole = window.fit(minX, minY, maxX, maxY, stale || every != draws.every);
         // The texels a changed rectangle reaches, one more all round: a blade reads between texels.
         int left = 0, bottom = 0, right = SIZE, upper = SIZE;
-        if (whole) {
-            texel = finest;
-            while (SIZE * texel < extent * MARGIN) { texel *= 2; }
-            side = SIZE * texel;
-            // Texel centres stay where they are in the world when the map moves.
-            originX = (float) Math.floor(((minX + maxX) / 2 - side / 2) / texel) * texel;
-            originY = (float) Math.floor(((minY + maxY) / 2 - side / 2) / texel) * texel;
-        } else {
+        if (!whole) {
+            float originX = window.originX, originY = window.originY, texel = window.texel;
             left = Math.max(0, (int) Math.floor((changedMinX - originX) / texel) - 1);
             bottom = Math.max(0, (int) Math.floor((changedMinY - originY) / texel) - 1);
             right = Math.min(SIZE, (int) Math.ceil((changedMaxX - originX) / texel) + 1);
@@ -266,7 +255,8 @@ final class GpuGroundMap implements Disposable {
      */
     private boolean render(Terrain terrain, int left, int bottom, int right, int upper, boolean whole) {
         draws.clear();
-        float side = SIZE * texel, metre = BoardRelief.metres(1);
+        float originX = window.originX, originY = window.originY, texel = window.texel;
+        float side = window.side(), metre = BoardRelief.metres(1);
         long began = System.nanoTime();
         terrain.gather(originX + left * texel, originY + bottom * texel, originX + right * texel, originY + upper * texel, draws);
         java.util.Arrays.fill(stage, 0);
@@ -353,18 +343,10 @@ final class GpuGroundMap implements Disposable {
         if (weights >= 0) { Gdx.gl.glVertexAttrib4f(weights, 1, 0, 0, 0); }
         int[] families = { uniform(ground, "u_grass"), uniform(ground, "u_earth"), uniform(ground, "u_snow") };
         int world = uniform(ground, "u_worldTrans");
-        // Only a height field's program has these (fieldVertex).
-        int fieldCover = TerrainField.ON ? uniform(ground, "u_fieldCover") : -1;
-        int field = TerrainField.ON ? uniform(ground, "u_field") : -1;
         // A beach's shoreline (GpuTerrain's beach mark): no meadow on its sand.
         int beachCount = uniform(ground, "u_beachShoreCount"), beachShore = uniform(ground, "u_beachShore[0]");
         try {
             for (Renderable part : draws.ground) {
-                if (TerrainField.ON) {
-                    boolean fielded = TerrainField.isField(part.material);
-                    ground.setUniformf(fieldCover, fielded && part.material.has(GpuSurfaceBlend.TYPE) ? 1 : 0);
-                    ground.setUniformf(field, fielded ? 1 : 0);
-                }
                 for (int kind = 0; kind < families.length; kind++) {
                     float[] slots = slots(part.material, kind == 0 ? GRASS : kind == 1 ? EARTH : SNOW);
                     ground.setUniformf(families[kind], slots[0], slots[1], slots[2], slots[3]);
@@ -471,8 +453,8 @@ final class GpuGroundMap implements Disposable {
      * Surface families as bits by ordinal: grass; the grounds earth tundra's sward grows on (GpuGroundCover's old
      * earthShare, less pavement); and snow, whose remnants it leaves.
      */
-    private static final int GRASS = 1 << BoardScene.Surface.GRASS.ordinal(), SNOW = 1 << BoardScene.Surface.SNOW.ordinal();
-    private static final int EARTH = GRASS | SNOW | 1 << BoardScene.Surface.DIRT.ordinal() | 1 << BoardScene.Surface.SAND.ordinal()
+    static final int GRASS = 1 << BoardScene.Surface.GRASS.ordinal(), SNOW = 1 << BoardScene.Surface.SNOW.ordinal();
+    static final int EARTH = GRASS | SNOW | 1 << BoardScene.Surface.DIRT.ordinal() | 1 << BoardScene.Surface.SAND.ordinal()
           | 1 << BoardScene.Surface.ROCK.ordinal() | 1 << BoardScene.Surface.DESERT.ordinal()
           | 1 << BoardScene.Surface.TROPICAL.ordinal();
 

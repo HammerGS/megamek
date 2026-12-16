@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import java.util.Collections;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -21,9 +20,15 @@ final class GpuLoadingPanel extends Table {
     private final Label details;
     private final GpuLoadingGrid grid;
     private final Label waiting, active, ready;
-    private final UiKit.Progress shaders;
+    private final UiKit.Progress meter;
+    private TerrainLoadProgress.Sections shown;
+    private int percent = -1;
 
     GpuLoadingPanel(Skin skin, String text) {
+        this(skin, text, GpuGlsl.intelCacheFull());
+    }
+
+    GpuLoadingPanel(Skin skin, String text, boolean intelCacheFull) {
         setName("board-loading-panel");
         setTouchable(Touchable.disabled);
         Value edge = Value.percentHeight(.06f, this);
@@ -51,13 +56,13 @@ final class GpuLoadingPanel extends Table {
             legend.add(entry).padLeft(12).padRight(12);
         }
         // Keep the row when hidden, so tasks never jump as programs finish linking.
-        shaders = new UiKit(skin).progress(Messages.getString("GpuBoard.loadingShaders"));
-        shaders.setName("board-loading-shaders");
-        shaders.setVisible(false);
+        meter = new UiKit(skin).progress(Messages.getString("GpuBoard.loadingShaders"));
+        meter.setName("board-loading-shaders");
+        meter.setVisible(false);
         add(new Label("MEGAMEK", skin, "hud-small")).padBottom(12).row();
         add(message).width(Value.percentWidth(.9f, this)).maxWidth(900)
               .height(message.getStyle().font.getLineHeight() * 2).row();
-        if (GpuGlsl.intelCacheFull()) {
+        if (intelCacheFull) {
             var notice = new Label(Messages.getString("GpuBoard.intelShaderCacheFull", GpuProgramCache.INTEL_CACHE),
                   skin, "hud-body");
             notice.setName("board-loading-notice");
@@ -68,7 +73,7 @@ final class GpuLoadingPanel extends Table {
         }
         add(grid).width(Value.percentWidth(.9f, this)).growY().padTop(14).row();
         add(legend).padTop(10).row();
-        add(shaders).width(Value.percentWidth(.9f, this)).maxWidth(420).padTop(14).row();
+        add(meter).width(Value.percentWidth(.9f, this)).maxWidth(420).padTop(14).row();
         add(details).width(Value.percentWidth(.9f, this)).maxWidth(900)
               .height(details.getStyle().font.getLineHeight() * GpuTerrain.BUILD_JOBS).padTop(14);
     }
@@ -77,29 +82,50 @@ final class GpuLoadingPanel extends Table {
 
     void reset(String text) {
         message(text);
+        shown = null;
+        percent = -1;
         details.setText("");
         grid.update(TerrainLoadProgress.Sections.EMPTY);
         waiting.setText("");
         active.setText("");
         ready.setText("");
-        shaders.setVisible(false);
+        meter.setVisible(false);
     }
 
     void update(GpuTerrain terrain) {
         // A finished build still installing (-1) is complete, not 0%.
-        int built = terrain.buildProgress();
-        message(Messages.getString("GpuBoard.loadingOverall", built < 0 ? 100 : built));
-        var sections = terrain.buildSections();
-        grid.update(sections);
-        waiting.setText(Messages.getString("GpuBoard.loadingLegend.waiting",
-              Collections.frequency(sections.states(), TerrainLoadProgress.SectionState.WAITING)));
-        active.setText(Messages.getString("GpuBoard.loadingLegend.active",
-              Collections.frequency(sections.states(), TerrainLoadProgress.SectionState.LOADING)));
-        ready.setText(Messages.getString("GpuBoard.loadingLegend.ready",
-              Collections.frequency(sections.states(), TerrainLoadProgress.SectionState.READY), sections.states().size()));
-        showShaders(shaders, terrain.shaderProgress());
-        details.setText(terrain.buildDetails().stream().map(TerrainLoadProgress.Status::text)
-              .collect(Collectors.joining("\n")));
+        update(terrain.buildProgress(), terrain.buildSections(), terrain.buildDetails());
+        showShaders(meter, terrain.shaderProgress());
+    }
+
+    void update(int built, TerrainLoadProgress.Sections sections, List<TerrainLoadProgress.Status> tasks) {
+        int next = built < 0 ? 100 : built;
+        if (percent != next) {
+            percent = next;
+            message(Messages.getString("GpuBoard.loadingOverall", percent));
+        }
+        if (!sections.equals(shown)) {
+            shown = sections;
+            grid.update(sections);
+            int queued = 0, loading = 0;
+            for (var state : sections.states()) {
+                if (state == TerrainLoadProgress.SectionState.WAITING) { queued++; }
+                if (state == TerrainLoadProgress.SectionState.LOADING) { loading++; }
+            }
+            int total = sections.states().size();
+            waiting.setText(Messages.getString("GpuBoard.loadingLegend.waiting", queued));
+            active.setText(Messages.getString("GpuBoard.loadingLegend.active", loading));
+            ready.setText(Messages.getString("GpuBoard.loadingLegend.ready", total - queued - loading, total));
+        }
+        details.setText(tasks.stream().map(TerrainLoadProgress.Status::text).collect(Collectors.joining("\n")));
+    }
+
+    /** Backends with precompiled shaders can show measured work in the same fixed row. */
+    void task(TerrainLoadProgress.Step step) {
+        meter.setVisible(step.total() > 1);
+        if (meter.isVisible()) {
+            meter.caption(Messages.getString("GpuBoard.loading." + step.task())).set((float) step.completed() / step.total());
+        }
     }
 
     static void showShaders(UiKit.Progress bar, TerrainLoadProgress.Shaders progress) {

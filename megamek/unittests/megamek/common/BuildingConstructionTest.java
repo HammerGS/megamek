@@ -40,6 +40,8 @@ import java.util.Map;
 
 import megamek.common.bays.FirstClassQuartersCargoBay;
 import megamek.common.bays.LiquidCargoBay;
+import megamek.common.board.Board;
+import megamek.common.board.Coords;
 import megamek.common.board.CubeCoords;
 import megamek.common.compute.Compute;
 import megamek.common.enums.BuildingType;
@@ -47,6 +49,7 @@ import megamek.common.equipment.BuildingEquipmentType;
 import megamek.common.equipment.Engine;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.equipment.enums.StructureEngine;
+import megamek.common.game.Game;
 import megamek.common.loaders.BLKFile;
 import megamek.common.loaders.BLKStructureFile;
 import megamek.common.loaders.BuildingDesignCodec;
@@ -114,6 +117,31 @@ class BuildingConstructionTest {
         building.setYear(3145);
         building.configureConstruction(BuildingType.HEAVY, IBuilding.FORTRESS, height, 80, 0, List.of(CubeCoords.ZERO, EAST));
         return building;
+    }
+
+    @Test
+    void onlyNearbyHeavyMetalStructuresInterfereWithTheLine() {
+        Game game = new Game();
+        Board board = new Board(20, 20);
+        game.setBoard(board);
+        Coords from = new Coords(5, 2);
+        Coords to = new Coords(5, 12);
+        BuildingEntity source = building(1);
+        source.setGame(game);
+        source.setPosition(from, false);
+        source.getDesign().setHeavyMetal(true);
+        board.getBuildingsVector().add(source);
+        BuildingEntity distant = building(1);
+        distant.setPosition(new Coords(15, 7));
+        distant.getDesign().setHeavyMetal(true);
+        board.getBuildingsVector().add(distant);
+        BuildingEntity nearby = building(1);
+        nearby.setPosition(new Coords(6, 7));
+        board.getBuildingsVector().add(nearby);
+
+        assertFalse(BuildingConstruction.hasHeavyMetalInterference(source, from, to));
+        nearby.getDesign().setHeavyMetal(true);
+        assertTrue(BuildingConstruction.hasHeavyMetalInterference(source, from, to));
     }
 
     private TestBuilding verifier(BuildingEntity building) {

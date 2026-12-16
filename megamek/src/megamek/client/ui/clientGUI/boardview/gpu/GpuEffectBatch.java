@@ -1,6 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.util.Arrays;
+
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
@@ -14,11 +16,12 @@ import com.badlogic.gdx.utils.Disposable;
 /** Shared bounded quad batching; particle and beam shaders own their distinct appearances. At most two draws. */
 final class GpuEffectBatch implements Disposable {
     private static final int STRIDE = 8;
+    private static final float[] EMPTY = new float[0];
     private final int capacity;
     private final String fragment;
     private final Color smokeLight = new Color(Color.WHITE);
     private final Vector3 quadWidth = new Vector3(), quadLength = new Vector3(), quadOrigin = new Vector3();
-    private float[] vertices;
+    private float[] vertices = EMPTY;
     private Mesh mesh;
     private GpuShaderManager.Shared program;
     private int offset;
@@ -68,7 +71,11 @@ final class GpuEffectBatch implements Disposable {
 
     private void quad(Vector3 origin, Vector3 width, Vector3 length, float from, float kind, float alpha, float tint) {
         if (alpha <= 0 || offset == capacity * 4 * STRIDE) { return; }
-        if (mesh == null) { create(); }
+        if (offset == vertices.length) {
+            // A few visible streaks need only a few KiB. Bound growth by the existing batch limit.
+            int next = Math.min(capacity * 4 * STRIDE, offset == 0 ? 32 * 4 * STRIDE : 2 * offset);
+            vertices = Arrays.copyOf(vertices, next);
+        }
         for (int corner = 0; corner < 4; corner++) {
             float x = corner == 1 || corner == 2 ? 1 : -1;
             float y = corner < 2 ? from : 1;
@@ -85,11 +92,15 @@ final class GpuEffectBatch implements Disposable {
 
     int size() { return offset / (4 * STRIDE); }
 
+    /** Borrowed until the next begin. Each quad uses four vertices of xyz, uv, kind, alpha and packed tint. */
+    float[] vertices() { return vertices; }
+
     /** Linear light on smoke; flames and jets stay emissive. White draws smoke as authored. */
     void setSmokeLight(Color light) { smokeLight.set(light); }
 
     void render(Camera camera, int smokeCount) {
         if (offset == 0) { return; }
+        prepare();
         mesh.setVertices(vertices, 0, offset);
         Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
         Gdx.gl.glDepthFunc(GL20.GL_LEQUAL);
@@ -120,14 +131,10 @@ final class GpuEffectBatch implements Disposable {
 
     /** Links its program now (GpuBattleView's warm-up), not at its first quad in play. */
     void prepare() {
-        if (mesh == null) { create(); }
-    }
-
-    private void create() {
+        if (mesh != null) { return; }
         // One program a fragment for the view's batches (particles: flames, jets, missile exhaust, pilots; beams).
         program = GpuShaderManager.shared("effects.vert+" + fragment + ".frag", () -> GpuGlsl.compile(fragment,
               GpuShaderSource.read("effects.vert"), fragment(fragment + ".frag")));
-        vertices = new float[capacity * 4 * STRIDE];
         short[] indices = new short[capacity * 6];
         int[] corners = { 0, 1, 2, 2, 3, 0 };
         for (int quad = 0; quad < capacity; quad++) {
@@ -146,7 +153,7 @@ final class GpuEffectBatch implements Disposable {
     public void dispose() {
         if (mesh != null) { mesh.dispose(); mesh = null; }
         if (program != null) { program.dispose(); program = null; }
-        vertices = null;
+        vertices = EMPTY;
         offset = 0;
     }
 }

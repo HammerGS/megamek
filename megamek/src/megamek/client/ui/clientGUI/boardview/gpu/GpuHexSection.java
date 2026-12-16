@@ -77,6 +77,30 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
     private BoardEditorSession.Snapshot snapshot, laidOut;
     private long generation;
     private List<GpuTerrain.EditorObject> objects = List.of();
+    interface SideView {
+        GpuTerrain.EditorSectionHit hit(Coords at, com.badlogic.gdx.math.collision.Ray ray, String isolate);
+        com.badlogic.gdx.math.collision.BoundingBox roof(Coords at);
+        void draw(Batch batch, OrthographicCamera camera, Coords at, String isolate, boolean changed,
+              float left, float bottom, float width, float height);
+        boolean bed(Batch batch, List<Vector2> cut, float left, float bottom, float margin, float pixelsPerLevel, float alpha);
+    }
+
+    record Installed(BoardScene scene, TerrainSettings settings,
+          java.util.Map<Coords, BoardTacticalGeometry.Surface> surfaces,
+          Function<Coords, List<GpuTerrain.EditorObject>> objects, SideView view) { }
+    private Installed installed;
+    List<BoardConcrete.Cut> cuts() {
+        return installed == null ? List.of() : BoardConcrete.of(installed.scene()).cuts();
+    }
+
+    void install(Installed next) {
+        installed = next;
+        stale = true;
+    }
+
+    List<GpuTerrain.EditorObject> placed(Coords at) {
+        return installed == null || at == null ? List.of() : installed.objects().apply(at);
+    }
     private FrameBuffer buffer, sceneBuffer;
     private GpuSceneDisplay display;
     // View-owned scalar copies: the cached image belongs to the last successful lighting draw.
@@ -248,8 +272,10 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
 
     /** The level of the geometry under the pointer: a placed object, a picked structure, or the ground cut. */
     private String geometryKey(float x, float y) {
-        if (x > plotRight() || terrain.get() == null) { return null; }
-        var hit = terrain.get().editorSectionHit(shown(), camera.getPickRay(x, Gdx.graphics.getHeight() - y, 0, 0, getWidth(), getHeight()));
+        if (x > plotRight()) { return null; }
+        var ray = camera.getPickRay(x, Gdx.graphics.getHeight() - y, 0, 0, getWidth(), getHeight());
+        var hit = installed != null ? installed.view().hit(shown(), ray, reveal ? snapshot.object() : "")
+              : terrain.get() == null ? null : terrain.get().editorSectionHit(shown(), ray);
         if (hit != null) { return hit.object().isEmpty() ? hit.component() : hit.object(); }
         return groundAt(x, y) ? "ground" : null;
     }
@@ -376,7 +402,7 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
             for (var object : objects) {
                 low = Math.min(low, object.bounds().min.z / level); top = Math.max(top, object.bounds().max.z / level);
             }
-            var roof = terrain.get().roofBounds(shown());
+            var roof = installed == null ? terrain.get().roofBounds(shown()) : installed.view().roof(shown());
             if (roof != null) { top = Math.max(top, roof.max.z / level); }
             var selected = reveal ? objects.stream().filter(o -> o.id().equals(snapshot.object())).findFirst().orElse(null) : null;
             centreOffset = 0;
@@ -498,14 +524,27 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
 
     @Override public void draw(Batch batch, float parentAlpha) {
         if (getWidth() < 1 || getHeight() < 1) { return; }
-        if (snapshot == null || shown() == null || terrain.get() == null) {
+        if (snapshot == null || shown() == null || terrain.get() == null
+              && (installed == null || !installed.surfaces().containsKey(shown()))) {
             hint.setText(UiKit.text("BoardEditor.section.empty"));
             hint.setBounds(getX(), getY() + getHeight() / 2 - 8, getWidth(), 16); hint.draw(batch, parentAlpha);
             laidOut = null; return;
         }
-        try (TerrainSettings.Scope ignored = TerrainSettings.use(terrain.get().settings())) {
+        try (TerrainSettings.Scope ignored = TerrainSettings.use(installed == null ? terrain.get().settings() : installed.settings())) {
             if (stale || laidOut != snapshot || laidWidth != (int) getWidth() || laidHeight != (int) getHeight()
                   || laidDirection != direction) { layoutView(); }
+            if (installed != null) {
+                boolean changed = render;
+                if (changed) {
+                    aim((int) getWidth(), (int) getHeight());
+                    projectSection();
+                    renders++;
+                }
+                installed.view().draw(batch, camera, shown(), reveal ? snapshot.object() : "", changed,
+                      getX(), getY(), getWidth(), getHeight());
+                drawOverlay(batch, parentAlpha);
+                return;
+            }
             boolean busy = terrain.get().busy();
             boolean lightChanged = lightingChanged();
             if (render || busy || wasBusy || lightChanged) {
@@ -516,6 +555,24 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
             wasBusy = busy;
             drawOverlay(batch, parentAlpha);
         }
+    }
+
+    /** Project the picked geometry once per edit, rotation or resize. The ruler and dragging use these same axes. */
+    private void projectSection() {
+        render = false;
+        profile = reveal ? List.of() : projectCut(false);
+        solid = reveal ? List.of() : projectCut(true);
+    }
+
+    private List<Vector2> projectCut(boolean bed) {
+        var at = shown();
+        var points = GpuTerrain.editorGroundProfile(installed.scene(), installed.surfaces().get(at), at, right.x, right.y, bed);
+        List<Vector2> cut = new ArrayList<>(points.size());
+        for (var point : points) {
+            float offset = (point.x - BoardGeometry.centerX(at)) * right.x + (point.y - BoardGeometry.centerY(at)) * right.y;
+            cut.add(new Vector2(x(offset), y(point.z / BoardGeometry.level())));
+        }
+        return cut;
     }
 
     /** Copy the published uniforms, not Color.equals (which quantizes RGB) or mutable light references. */
@@ -540,11 +597,21 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
         return !lighting.equals(renderedLighting);
     }
 
+    private void aim(int width, int height) {
+        float level = BoardGeometry.level();
+        camera.viewportHeight = height / ppl * level; camera.viewportWidth = width / ppl * level;
+        // The widget's centre: the plot's hex centre lies at cx, the plot's levels from its bottom margin.
+        float offset = centreOffset + (width / 2f - cx) * level / ppl;
+        Vector3 centre = new Vector3(BoardGeometry.centerX(shown()), BoardGeometry.centerY(shown()),
+              (lo + (height / 2f - BOTTOM) / ppl) * level).mulAdd(right, offset);
+        camera.position.set(centre).mulAdd(look, -10000);
+        camera.up.set(Vector3.Z); camera.lookAt(centre); camera.near = 1; camera.far = 20000; camera.update();
+    }
+
     /** Renders the hex into the framebuffer and projects the ground cut. */
     private void renderImage(Batch batch) {
         render = false;
         int width = Math.max(1, (int) getWidth()), height = Math.max(1, (int) getHeight());
-        float level = BoardGeometry.level();
         batch.end();
         // Scene2D owns clipping here. Querying GL synchronously waits for the entire board render on some drivers.
         boolean scissor = ScissorStack.peekScissors() != null;
@@ -559,13 +626,7 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
                 image = new TextureRegion(buffer.getColorBufferTexture()); image.flip(false, true);
             }
             if (display == null) { display = new GpuSceneDisplay(); }
-            camera.viewportHeight = height / ppl * level; camera.viewportWidth = width / ppl * level;
-            // The widget's centre: the plot's hex centre lies at cx, the plot's levels from its bottom margin.
-            float offset = centreOffset + (width / 2f - cx) * level / ppl;
-            Vector3 centre = new Vector3(BoardGeometry.centerX(shown()), BoardGeometry.centerY(shown()),
-                  (lo + (height / 2f - BOTTOM) / ppl) * level).mulAdd(right, offset);
-            camera.position.set(centre).mulAdd(look, -10000);
-            camera.up.set(Vector3.Z); camera.lookAt(centre); camera.near = 1; camera.far = 20000; camera.update();
+            aim(width, height);
             float exposure = terrain.get().lightAdaptation();
             float backdropScale = GpuSceneRadiance.SCALE / exposure;
             sceneBuffer.begin();
@@ -601,7 +662,7 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
     private void fill(Batch batch, List<Vector2> cut, Color colour, float alpha) {
         for (int i = 1; i < cut.size(); i++) {
             Vector2 a = cut.get(i - 1), b = cut.get(i);
-            ui.fill(batch, colour, alpha, getX() + Math.min(a.x, b.x), getY() + BOTTOM, Math.abs(b.x - a.x) + 1,
+            ui.fill(batch, colour, alpha, getX() + Math.min(a.x, b.x), getY() + BOTTOM, Math.abs(b.x - a.x),
                   Math.max(0, Math.min(a.y, b.y) - BOTTOM));
         }
     }
@@ -610,13 +671,17 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
         float colour = batch.getPackedColor();
         float left = getX(), bottom = getY(), plotRight = plotRight(), pillLeft = left + getWidth() - PILLS;
         batch.setColor(1, 1, 1, parentAlpha);
-        batch.draw(image, left, bottom, getWidth(), getHeight());
+        if (installed == null) {
+            batch.draw(image, left, bottom, getWidth(), getHeight());
+        }
         // The hint line keeps a plain backdrop; geometry below the plot would run through its text.
         ui.fill(batch, BACKDROP, parentAlpha, left, bottom, getWidth(), BOTTOM);
         // The ground cut: a see-through liquid tinted down to its bed, so what stands in it shows; the solid ground filled
         // below; the line on top.
         fill(batch, profile, WATER, .25f * parentAlpha);
-        fill(batch, solid, UiTheme.POP, parentAlpha);
+        if (installed == null || !installed.view().bed(batch, solid, left, bottom, BOTTOM, ppl, parentAlpha)) {
+            fill(batch, solid, UiTheme.POP, parentAlpha);
+        }
         for (int i = 1; i < profile.size(); i++) {
             Vector2 a = profile.get(i - 1), b = profile.get(i);
             ui.fill(batch, UiTheme.MINT, .6f * parentAlpha, left + Math.min(a.x, b.x), bottom + Math.min(a.y, b.y),

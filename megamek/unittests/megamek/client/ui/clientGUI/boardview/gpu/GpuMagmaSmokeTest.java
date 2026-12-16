@@ -1466,6 +1466,13 @@ class GpuMagmaSmokeTest {
                     length(vec3(0.0, 0.0, -1.0) + face * face.z), .25);
               """);
         var overrides = new HashMap<>(sources);
+        // A hanging sheet uses its travel time, a moving pool traces a parcel, a still pool uses neither.
+        String flow = sources.getOrDefault("magma-flow.glsl", GpuShaderSource.readDisk("magma-flow.glsl"));
+        String fall = "Volcanic falling = magmaFall(";
+        flow = flow.replace(fall, "magmaSheetWeight = max(magmaSheetWeight, weight);\n    " + fall);
+        String transport = "Volcanic melt = magmaParcel(";
+        overrides.put("magma-flow.glsl", "float magmaSheetWeight = 0.0;\n"
+              + GpuShaderSource.replaceOnce(flow, transport, "magmaSheetWeight = 1.0;\n    " + transport, "lava"));
         overrides.put("terrain-magma-flow.frag", probe);
         var change = manager.apply(overrides);
         assertTrue(change.success(), change.message());
@@ -1540,14 +1547,17 @@ class GpuMagmaSmokeTest {
         BoardSurface surface = new BoardSurface(scene, scene.tile(upper));
         BoardSurface.Side drop = surface.waterfalls.stream().filter(side ->
               upper.translated(BoardGeometry.edgeDirection(side.edge())).equals(lower)).findFirst().orElseThrow();
-        Vector3[][] grid = GpuWaterfall.grid(surface, drop);
+        var streams = GpuWaterfall.streams(surface, drop);
         List<Vector3> points = new ArrayList<>();
-        for (Vector3[] column : grid) { points.addAll(List.of(column)); }
+        for (var stream : streams) {
+            for (Vector3[] column : stream.columns()) { points.addAll(List.of(column)); }
+        }
         points.add(BoardGeometry.center(upper, scene.tile(upper).elevation()));
         points.add(BoardGeometry.center(lower, scene.tile(lower).elevation()));
         Vector3 downstream = surface.crest(drop).normal(.5f);
         float azimuth = (float) Math.toDegrees(Math.atan2(downstream.x, -downstream.y)) + 20;
         BoardCamera result = motionCamera(scene, points, azimuth, 62, "full-fall", report);
+        var grid = streams.get(streams.size() / 2).columns();
         Vector3[] middle = grid[grid.length / 2];
         Vector3 lip = result.camera.project(middle[1].cpy());
         Vector3 foot = result.camera.project(middle[middle.length - 1].cpy());

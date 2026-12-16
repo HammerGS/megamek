@@ -6,7 +6,6 @@ in vec3 v_thermalPosition;
 uniform vec3 u_thermal; // captured heat intensity, bottom, inverse height
 uniform vec4 u_thermalShape; // horizontal center and inverse half-extents; zero scale for formations
 uniform vec4 u_cameraPosition;
-// LIGHT_MODEL
 #ifdef normalFlag
 in vec3 v_normal;
 #endif
@@ -27,17 +26,15 @@ in float v_alphaTest;
 #endif
 #endif
 
-vec3 thermalPalette(float heat) {
-    // Constant authored endpoints decode before interpolation; the compiler folds these conversions.
-    vec3 colors[7] = vec3[7](toLinear(vec3(.025, .055, .85)), toLinear(vec3(.32, .015, 1.0)),
-          toLinear(vec3(.85, .015, .58)), toLinear(vec3(1.0, .035, .06)), toLinear(vec3(1.0, .40, .015)),
-          toLinear(vec3(1.0, .90, .12)), toLinear(vec3(1.0, 1.0, .94)));
-    float index = clamp(heat, 0.0, 1.0) * 6.0;
-    int low = min(int(index), 5);
-    return mix(colors[low], colors[low + 1], smoothstep(0.0, 1.0, index - float(low)));
-}
+// UNIT_THERMAL
 
 void main() {
+    #ifdef normalFlag
+        vec3 normal = normalize(v_normal);
+    #else
+        vec3 normal = normalize(cross(dFdx(v_thermalPosition), dFdy(v_thermalPosition)));
+    #endif
+
     // Preserve the ordinary shader's silhouette, including sprite cutouts and translucent model parts.
     float alpha = 1.0;
     #ifdef blendedFlag
@@ -56,21 +53,8 @@ void main() {
         #endif
     #endif
 
-    // Broad body variation is visual styling, not simulated per-location heat. The warm upper mass and cool feet
-    // also keep individual troopers readable. Normals provide gentle facets without sunlight or shadow sampling.
-    float height = clamp((v_thermalPosition.z - u_thermal.y) * u_thermal.z, 0.0, 1.0);
-    float core = smoothstep(.08, .65, height) * (1.0 - .18 * smoothstep(.82, 1.0, height));
-    // A flat sprite has no vertical body extent; its silhouette still uses the full captured heat range.
-    if (u_thermal.z == 0.0) { core = 1.0; }
     vec2 radial = (v_thermalPosition.xy - u_thermalShape.xy) * u_thermalShape.zw;
-    core *= mix(.45, 1.0, exp(-1.4 * dot(radial, radial)));
-    #ifdef normalFlag
-        vec3 normal = normalize(v_normal);
-    #else
-        vec3 normal = normalize(cross(dFdx(v_thermalPosition), dFdy(v_thermalPosition)));
-    #endif
+    float height = u_thermal.z == 0.0 ? -1.0 : clamp((v_thermalPosition.z - u_thermal.y) * u_thermal.z, 0.0, 1.0);
     float facing = abs(dot(normal, normalize(u_cameraPosition.xyz - v_thermalPosition)));
-    float heat = u_thermal.x * mix(.28, 1.0, core) + .035 * facing;
-    // Palette interpolation, facet gain, scene blending and grading all consume linear radiance.
-    fragColor = vec4(thermalPalette(heat) * mix(.78, 1.0, facing), alpha);
+    fragColor = vec4(thermalColor(u_thermal.x, vec3(radial, height), facing), alpha);
 }

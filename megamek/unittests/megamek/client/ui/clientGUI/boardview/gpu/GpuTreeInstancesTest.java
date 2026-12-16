@@ -79,6 +79,28 @@ class GpuTreeInstancesTest {
     }
 
     @Test
+    void hiddenCalibrationFrameInvalidatesThePreviousDrawList() {
+        var stand = stand(30, 1, 0);
+        int before = stand.runs;
+        assertTrue(stand.visible());
+        try {
+            GpuTreeInstances.Stand.forced = TreeLod.LEVELS - 1;
+            stand.detail(30, 1, 0);
+            assertFalse(stand.visible());
+            assertTrue(stand.runs > before);
+            int hidden = stand.runs;
+            stand.detail(30, 1, 0);
+            assertEquals(hidden, stand.runs);
+            GpuTreeInstances.Stand.forced = TreeLod.IMPOSTOR;
+            stand.detail(30, 1, 0);
+            assertTrue(stand.visible());
+            assertTrue(stand.runs > hidden);
+        } finally {
+            GpuTreeInstances.Stand.forced = -1;
+        }
+    }
+
+    @Test
     void aTreeDrawsAtBothLevelsWhileItDissolvesThenAtItsNewOne() {
         var stand = stand(100, 1, DURATION);
         assertArrayEquals(new float[] { 0 }, dissolves(stand, 0));
@@ -90,6 +112,80 @@ class GpuTreeInstancesTest {
         assertEquals(0, stand.detail(60, 1.25f, DURATION));
         assertArrayEquals(new float[0], dissolves(stand, 0));
         assertArrayEquals(new float[] { 0 }, dissolves(stand, 1));
+    }
+
+    @Test
+    void packedTreesKeepTheirPickingIdsWhenSortedAndDissolvingInBothDirections() {
+        var stand = new GpuTreeInstances.Stand(16);
+        float[] records = new float[32];
+        records[13] = 17;
+        records[16 + 13] = 42;
+        stand.add("tree", .9f, records, 0);
+        stand.add("tree", 1, records, 16);
+        records[13] = records[16 + 13] = 0;
+
+        stand.detail(100, 1, DURATION);
+        assertPackedTree(stand.levels("tree")[0], 0, 42, 0);
+        assertPackedTree(stand.levels("tree")[0], 1, 17, 0);
+
+        // Only the smaller tree changes level. Reverse the zoom before its first dissolve ends.
+        stand.detail(75, 2, DURATION);
+        assertPackedTree(stand.levels("tree")[0], 0, 42, 0);
+        assertPackedTree(stand.levels("tree")[0], 1, 17, -2);
+        assertPackedTree(stand.levels("tree")[1], 0, 17, 2);
+        stand.detail(100, 2.1f, DURATION);
+        stand.detail(100, 2.25f, DURATION);
+        assertPackedTree(stand.levels("tree")[0], 1, 17, 2.25f);
+        assertPackedTree(stand.levels("tree")[1], 0, 17, -2.25f);
+
+        assertEquals(0, stand.detail(100, 2.5f, DURATION));
+        assertEquals(0, stand.levels("tree")[1].size);
+        assertPackedTree(stand.levels("tree")[0], 0, 42, 0);
+        assertPackedTree(stand.levels("tree")[0], 1, 17, 0);
+    }
+
+    @Test
+    void denseStandsMatchIndividualTreeLevelsThroughZoomReversals() {
+        for (String species : new String[] { "vegetation/pine", "vegetation/tree", "scatter/bush" }) {
+            var stand = new GpuTreeInstances.Stand(16);
+            float[] record = new float[16];
+            int[] levels = new int[128];
+            for (int i = 1; i <= levels.length; i++) {
+                record[13] = i;
+                stand.add(species, i / 64f, record, 0);
+            }
+            for (int step = 1; step < 240; step++) {
+                float scale = 120 - Math.abs(120 - step);
+                stand.detail(scale, step, 0);
+                int[] counts = new int[TreeLod.LEVELS];
+                var runs = stand.levels(species);
+                for (int i = levels.length; i > 0; i--) {
+                    int level = TreeLod.level(TreeLod.pixels(species), i / 64f * scale, levels[i - 1]);
+                    levels[i - 1] = level;
+                    assertPackedTree(runs[level], counts[level]++, i, 0);
+                }
+                for (int level = 0; level < counts.length; level++) {
+                    assertEquals(counts[level] * 16, runs[level].size);
+                }
+            }
+        }
+    }
+
+    @Test
+    void replayStartsWithFreshLevelsEvenInsideTheHysteresisBand() {
+        var stand = new GpuTreeInstances.Stand();
+        stand.add("tree", new Matrix4(), 1);
+        stand.detail(100, 1, DURATION);
+        stand.detail(64, 2, DURATION);
+        stand.resetLevels();
+        stand.detail(80, 0, 0);
+        assertArrayEquals(new float[] { 0 }, dissolves(stand, 0));
+        assertEquals(0, stand.levels("tree")[1].size);
+    }
+
+    private static void assertPackedTree(FloatArray run, int index, float owner, float began) {
+        assertEquals(owner, run.get(index * 16 + 13));
+        assertEquals(began, run.get(index * 16 + 7));
     }
 
     @Test

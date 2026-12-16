@@ -26,6 +26,300 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class BoardWaterfallTest {
+    private static final Coords LIP = new Coords(4, 3);
+
+    /** Keep a deep lip and change just the water feeding it or the basin it drains into. */
+    private static BoardScene feeder(int upstream, int rapids, int basin, int height, boolean split) {
+        List<BoardScene.Tile> tiles = new ArrayList<>();
+        for (int x = 0; x < 9; x++) {
+            for (int y = 0; y < 8; y++) {
+                var at = new Coords(x, y);
+                boolean branch = split && at.equals(LIP.translated(2));
+                boolean above = y <= LIP.getY() && !branch;
+                int depth = x != LIP.getX() && !branch ? -1 : !above ? basin : at.equals(LIP) ? 2 : upstream;
+                var liquid = depth < 0 ? BoardLiquid.NONE : new BoardLiquid(BoardLiquid.Kind.WATER, "", above ? rapids : 0);
+                tiles.add(BoardScenes.newTile(at, above ? height : 0, depth, false, 0, BoardScene.Surface.ROCK,
+                      List.of(), List.of(), liquid));
+            }
+        }
+        return new BoardScene(0, 9, 8, tiles, List.of(), List.of(), -1, "", List.of());
+    }
+
+    private static List<GpuWaterfall.Sheet> sheets(BoardScene scene) {
+        var surface = new BoardSurface(scene, scene.tile(LIP));
+        var pools = new GpuWaterShader.Pools(scene, BoardFlow.calculate(scene), Map.of(LIP, surface));
+        return surface.waterfalls.stream().map(side -> pools.sheet(surface, side)).toList();
+    }
+
+    @Test
+    void upstreamWaterSetsTheWidthAndSpeedAndSplitsBetweenOutlets() {
+        var trickle = sheets(feeder(0, 0, 2, 4, false)).getFirst();
+        var full = sheets(feeder(2, 0, 2, 4, false)).getFirst();
+        var rapid = sheets(feeder(2, 2, 2, 4, false)).getFirst();
+        assertTrue(trickle.rate() < full.rate() && full.rate() < rapid.rate());
+        assertTrue(trickle.start() > full.start() && full.start() > rapid.start());
+        var slow = trickle.streams().getFirst().columns();
+        var fast = rapid.streams().getFirst().columns();
+        int mid = slow.length / 2;
+        assertEquals(slow[mid][1], fast[mid][1]);
+        assertTrue(slow[mid][1].dst(slow[mid][2]) < fast[mid][1].dst(fast[mid][2]),
+              "A faster river carries farther out over the same crest");
+        assertEquals(trickle.at(.5f).point(), rapid.at(.5f).point());
+        assertTrue(trickle.times()[mid][0] < full.times()[mid][0] && full.times()[mid][0] < rapid.times()[mid][0],
+              "Faster water spends less time approaching the crest");
+        assertEquals(trickle.at(.5f).delay(), rapid.at(.5f).delay(), .0001f,
+              "Horizontal current cannot shorten a vertical fall");
+        assertEquals(full.rate(), sheets(feeder(2, 0, 5, 4, false)).getFirst().rate(), .0001f);
+        assertTrue(sheets(feeder(2, 0, 2, 7, false)).getFirst().at(.5f).delay() > full.at(.5f).delay() + .5f);
+        var fork = sheets(feeder(2, 0, 2, 4, true));
+        assertEquals(2, fork.size());
+        for (var arm : fork) {
+            assertTrue(arm.rate() > 0 && arm.rate() < full.rate(), "A fork shares its supply");
+        }
+        assertTrue(sheets(feeder(2, 0, 2, 2, false)).isEmpty(), "A grade cannot launch cliff spray");
+    }
+
+    @Test
+    void waterDropsSixMetresPerLevelRegardlessOfDisplayScale() {
+        var original = BoardGeometry.tuning();
+        try {
+            for (int height : new int[] { 12, 18, 24 }) {
+                BoardGeometry.tune(new BoardGeometry.Tuning(1, 1, 1, height, .8f));
+                for (int levels : new int[] { 3, 4, 7 }) {
+                    var sheet = sheets(feeder(2, 0, 2, levels, false)).getFirst();
+                    double seconds = Math.sqrt(2 * 6.0 * levels / BoardAtmosphere.STANDARD_GRAVITY);
+                    assertEquals(seconds, sheet.at(.5f).delay(), .0001);
+                    var columns = sheet.streams().getFirst().columns();
+                    int mid = columns.length / 2;
+                    for (int row = 1; row < columns[mid].length; row++) {
+                        double time = sheet.times()[mid][row];
+                        double fallen = (columns[mid][1].z - columns[mid][row].z) * 6.0 / height;
+                        assertEquals(fallen, .5 * BoardAtmosphere.STANDARD_GRAVITY * time * time, .0001);
+                    }
+                }
+            }
+        } finally {
+            BoardGeometry.tune(original);
+        }
+    }
+
+    @Test
+    void shallowStreamPassesBetweenExposedShouldersAtTheCrest() {
+        for (int direction = 0; direction < 6; direction++) {
+            var scene = scene(direction, 0);
+            var upper = new BoardSurface(scene, scene.tile(new Coords(3, 3)));
+            var drop = upper.waterfalls.getFirst();
+            var crest = upper.crest(drop);
+            var bed = upper.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.BED).toList();
+            var sheet = GpuWaterfall.sheet(upper, drop, 1);
+            for (float s : new float[] { 1f / 6, 5f / 6 }) {
+                var p = crest.point(s);
+                assertTrue(BoardSurface.sampleHeight(bed, p.x, p.y, Float.NaN) > p.z,
+                      "Beside the stream, the ledge has to rise above the waterline");
+                assertEquals(0, sheet.at(s).thickness(), .001f, "Even rapids cannot pour through rock");
+            }
+            var middle = crest.point(.5f);
+            assertTrue(BoardSurface.sampleHeight(bed, middle.x, middle.y, Float.NaN) < middle.z);
+            assertTrue(sheet.at(.5f).thickness() > 0);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TerrainLod.class, mode = EnumSource.Mode.EXCLUDE, names = "FAR")
+    void cliffHidesTheBedBetweenStreamsAtJoinedFalls(TerrainLod lod) throws Exception {
+        var scene = BoardScenes.installedScene("unofficial/Lanceman/16x17 Waterfall.board");
+        var upper = new BoardSurface(scene, scene.tile(new Coords(6, 4)), lod);
+        var walls = upper.walls(scene, BoardGeometry.floor(scene));
+        var bed = upper.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.BED).toList();
+        var pools = new GpuWaterShader.Pools(scene, BoardFlow.calculate(scene), Map.of(upper.tile.coords(), upper));
+        float metre = BoardRelief.metres(1);
+        int contacts = 0;
+        for (var drop : upper.waterfalls) {
+            var sheet = pools.sheet(upper, drop);
+            var columns = sheet.streams().getFirst().columns();
+            for (int i = 1; i < columns.length - 1; i++) {
+                if (sheet.landings()[i].thickness() > 0) { continue; }
+                float s = i / (columns.length - 1f);
+                assertTrue(columns[i][1].z <= upper.sill(drop, s).z + .001f, "Dry shoulder suspended above rock");
+                contacts++;
+            }
+            // Look into each curved cliff just below the lip. A recessed wall can close the
+            // cliff yet still show the underside of the sloping bed in front of that wall.
+            for (int column = 1; column < 20; column++) {
+                float s = column / 20f;
+                var outward = upper.crest(drop).normal(s);
+                var start = upper.sill(drop, s).mulAdd(outward, 3 * metre);
+                for (int row = 1; row <= 8; row++) {
+                    start.z -= .5f * metre;
+                    var ray = new Ray(start, new Vector3(outward).scl(-1));
+                    assertTrue(firstHit(ray, walls) < firstHit(ray, bed), "Exposed riverbed at " + start);
+                }
+            }
+        }
+        assertTrue(contacts > 0, "Exercise an interrupted stream beside a bank");
+    }
+
+    private static float firstHit(Ray ray, List<BoardSurface.Face> faces) {
+        float nearest = Float.POSITIVE_INFINITY;
+        var hit = new Vector3();
+        for (var face : faces) {
+            if (Intersector.intersectRayTriangle(ray, face.a(), face.b(), face.c(), hit)) {
+                nearest = Math.min(nearest, ray.origin.dst2(hit));
+            }
+        }
+        return nearest;
+    }
+
+    @Test
+    void streamsLandOnTheGradedPoolAtTheirFinalHorizontalPosition() throws Exception {
+        var scene = BoardScenes.installedScene("buildingsnobasement/lagomortis.board");
+        var upper = new BoardSurface(scene, scene.tile(new Coords(42, 35)));
+        var pools = new GpuWaterShader.Pools(scene, BoardFlow.calculate(scene), Map.of(upper.tile.coords(), upper));
+        int sloped = 0;
+        for (var drop : upper.waterfalls) {
+            var below = upper.tile.coords().translated(BoardGeometry.edgeDirection(drop.edge()));
+            var receiving = new BoardSurface(scene, scene.tile(below));
+            for (var landing : pools.sheet(upper, drop).landings()) {
+                if (landing.thickness() == 0) { continue; }
+                var p = landing.point();
+                float z = BoardSurface.sampleHeight(receiving.waterFaces, p.x, p.y, Float.NaN);
+                assertEquals(z, p.z, .001f, "Stream and spray must meet the visible surface at " + p);
+                if (Math.abs(z - drop.lowA()) > .1f) { sloped++; }
+            }
+        }
+        assertTrue(sloped > 5, "Exercise the steep transitions between pools around Lagomortis 4336");
+    }
+
+    @Test
+    void sprayAndFoamSampleTheActualLandingLine() {
+        int previous = 0;
+        for (int depth : new int[] { 0, 1, 2 }) {
+            var scene = feeder(depth, 0, 1, 5, false);
+            var surface = new BoardSurface(scene, scene.tile(LIP));
+            var drop = surface.waterfalls.getFirst();
+            var pools = new GpuWaterShader.Pools(scene, BoardFlow.calculate(scene), Map.of(LIP, surface));
+            var sheet = pools.sheet(surface, drop);
+            var impacts = GpuWaterShader.impacts(scene, scene.tile(LIP.translated(3)), pools);
+            assertEquals(2, impacts.size());
+            for (var hit : impacts) {
+                assertEquals(sheet.rate(), hit.rate());
+                assertTrue(hit.start().equals(sheet.at(sheet.start())) || hit.end().equals(sheet.at(sheet.end())));
+            }
+            List<GpuWaterfall.Landing> launches = new ArrayList<>();
+            GpuWaterfall.spray(surface, drop, sheet, (hit, direction, data) -> {
+                launches.add(hit);
+                assertEquals(hit.thickness(), data.g);
+                int i = 1;
+                while (hit.across() > sheet.across()[i]) { i++; }
+                float t = (hit.across() - sheet.across()[i - 1]) / (sheet.across()[i] - sheet.across()[i - 1]);
+                var columns = sheet.streams().getFirst().columns();
+                int last = columns[i].length - 1;
+                assertTrue(columns[i - 1][last].cpy().lerp(columns[i][last], t).epsilonEquals(hit.point(), .0001f));
+                assertEquals(BoardRelief.lerp(sheet.times()[i - 1][last], sheet.times()[i][last], t), hit.delay(), .0001f);
+            });
+            assertTrue(launches.size() > previous && launches.size() <= 156);
+            previous = launches.size();
+        }
+    }
+
+    @Test
+    void moltenFlowAcrossTheCrestIsClearOfTheWallInTheLowerPool() {
+        var scene = GpuMagmaSmokeTest.scene(false);
+        var surface = new BoardSurface(scene, scene.tile(new Coords(6, 3)));
+        var drop = surface.waterfalls.getFirst();
+        var field = new GpuWaterShader.Pools(scene, BoardFlow.calculate(scene), Map.of(), true);
+        var mouth = surface.waterBoundary(drop.edge());
+        var center = new Vector3(mouth.getFirst()).lerp(mouth.getLast(), .5f);
+        var sample = new float[4];
+        field.sample(center.x, center.y, sample);
+        assertTrue(sample[0] > .1f, "A cliff below an open lip cannot be a cooling bank across it");
+        var below = surface.tile.coords().translated(BoardGeometry.edgeDirection(drop.edge()));
+        var pool = new BoardSurface(scene, scene.tile(below));
+        assertEquals(0f, pool.lavaWallDistance(center), .001f, "The wall still cools its own pool");
+        assertTrue(surface.lavaWallDistance(center) > .1f);
+    }
+
+    @Test
+    void moltenSheetTracksTravelTimeFromTheCrestAndRejoinsBothPools() {
+        var scene = GpuMagmaSmokeTest.scene(false);
+        var surface = new BoardSurface(scene, scene.tile(new Coords(6, 3)));
+        var drop = surface.waterfalls.getFirst();
+        var streams = GpuWaterfall.streams(surface, drop);
+        assertTrue(streams.size() >= 2);
+        List<Vector3[]> paths = new ArrayList<>();
+        for (var stream : streams) {
+            var columns = stream.columns();
+            if (!paths.isEmpty()) {
+                var previous = paths.getLast();
+                assertEquals(previous[0], columns[0][0]);
+                assertEquals(previous[1], columns[0][1], "The entire crest is fed by the same pool");
+                for (int row = 2; row < previous.length; row++) {
+                    assertEquals(previous[row], columns[0][row], "Adjacent flows must meet when a split closes");
+                }
+            }
+            paths.addAll(List.of(columns));
+        }
+        var flight = new ArrayList<Float>();
+        var weight = new ArrayList<Float>();
+        var thickness = new ArrayList<Float>();
+        MeshPartBuilder mesh = mock(MeshPartBuilder.class);
+        when(mesh.vertex(any(MeshPartBuilder.VertexInfo.class))).thenAnswer(call -> {
+            MeshPartBuilder.VertexInfo vertex = call.getArgument(0);
+            flight.add(vertex.uv.y);
+            weight.add(vertex.color.r);
+            thickness.add(vertex.color.g);
+            return (short) (flight.size() - 1);
+        });
+        GpuWaterfall.sheet(surface, drop, 0).draw(mesh, surface, drop, null);
+        int rows = paths.getFirst().length;
+        assertEquals(paths.size() * rows, weight.size());
+        for (int i = 0; i < paths.size(); i++) {
+            Vector3[] path = paths.get(i);
+            int start = i * rows;
+            assertEquals(0, weight.get(start));
+            assertEquals(0, weight.get(start + rows - 1));
+            assertEquals(1, weight.get(start + rows / 2));
+            assertEquals(0, flight.get(start + 1), .0001);
+            assertEquals(1, thickness.get(start + 1), "Splits must start below the lip");
+            if (i > 0 && path[1].equals(paths.get(i - 1)[1])) {
+                assertEquals(0, thickness.get(start + rows / 2), "The two banks of a split must be able to open");
+                assertEquals(0, thickness.get(start - rows + rows / 2));
+            }
+            float previous = 0;
+            for (int r = 2; r < rows; r++) {
+                float dt = flight.get(start + r) - flight.get(start + r - 1);
+                assertTrue(dt > 0, "Travel time must increase all the way around the bend");
+                float speed = path[r].dst(path[r - 1]) / dt;
+                assertTrue(speed >= previous - .01f, "The molten sheet must accelerate down the face");
+                previous = speed;
+            }
+            assertTrue(previous > BoardRelief.metres(8));
+        }
+    }
+
+    @Test
+    void everyMoltenStreamLandsOnTheDrawnPoolEvenAtTheEdges() {
+        var scene = BoardScenes.scene(new File("data/boards/Map Pack Volcanic/16x17 Dome Vent 2.board"));
+        int checked = 0;
+        for (var tile : scene.tiles()) {
+            if (!tile.liquid().molten()) { continue; }
+            var surface = new BoardSurface(scene, tile);
+            for (var drop : surface.waterfalls) {
+                var below = tile.coords().translated(BoardGeometry.edgeDirection(drop.edge()));
+                var pool = new BoardSurface(scene, scene.tile(below));
+                for (var stream : GpuWaterfall.streams(surface, drop)) {
+                    for (var path : stream.columns()) {
+                        Vector3 p = path[path.length - 1];
+                        float z = BoardSurface.sampleHeight(pool.waterFaces, p.x, p.y, Float.NaN);
+                        assertEquals(z, p.z, .001f, "Stream must meet the pool at " + below + " near " + p);
+                    }
+                    checked++;
+                }
+            }
+        }
+        assertTrue(checked > 0);
+    }
+
     @ParameterizedTest
     @EnumSource(TerrainLod.class)
     void collapsedFreeBankLipKeepsFiniteSheetNormals(TerrainLod lod) {
@@ -47,7 +341,9 @@ class BoardWaterfallTest {
                 normals.add(new Vector3(vertex.normal));
                 return (short) (normals.size() - 1);
             });
-            GpuWaterfall.sheet(mesh, surface, drop, null);
+            var sheet = GpuWaterfall.sheet(surface, drop, 1);
+            assertEquals(1, sheet.streams().size());
+            sheet.draw(mesh, surface, drop, null);
             assertEquals(grid.length * rows, normals.size());
             for (int column : new int[] { 0, columns }) {
                 assertEquals(grid[column][0], grid[column][1], "Exercise the collapsed free-bank lip");
@@ -121,6 +417,30 @@ class BoardWaterfallTest {
             }
         }
         assertTrue(checked > 10, "Exercise the exposed cliff joins behind the Dome Vent falls");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TerrainLod.class, names = "FAR", mode = EnumSource.Mode.EXCLUDE)
+    void raisedBankKeepsItsSlopeBetweenTwoWaterfalls(TerrainLod lod) {
+        // Lagomortis 4036. A short descent to the upper pool ends in a tall cliff on either side.
+        for (int direction = 0; direction < 6; direction++) {
+            Coords bank = LIP.translated(direction);
+            var scene = BoardScenes.scene(at -> at.equals(bank) ? tile(at, 4, -1) : tile(at, at.equals(LIP) ? 3 : 0, 1));
+            var land = new BoardSurface(scene, scene.tile(bank), lod);
+            var center = BoardGeometry.center(bank, 0);
+            var toward = BoardGeometry.center(LIP, 0).sub(center);
+            float rim = toward.len() * .5f;
+            toward.nor();
+            var top = land.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.TOP).toList();
+            assertFalse(top.isEmpty());
+            for (var f : top) {
+                for (var p : List.of(f.a(), f.b(), f.c())) {
+                    float reach = new Vector3(p).sub(center).dot(toward);
+                    assertTrue(reach < rim - BoardRelief.metres(1),
+                          "A dry tip projects over the bank at " + p + ", direction " + direction);
+                }
+            }
+        }
     }
 
     @ParameterizedTest
@@ -274,7 +594,7 @@ class BoardWaterfallTest {
             var solid = new ArrayList<>(upper.groundFaces().stream()
                   .filter(f -> f.finish() != BoardSurface.Finish.OUTCROP && f.finish() != BoardSurface.Finish.DRESSING).toList());
             solid.addAll(upper.walls(scene, BoardGeometry.floor(scene)));
-            Vector3[][] sheet = GpuWaterfall.grid(upper, upper.waterfalls.getFirst());
+            var sheet = GpuWaterfall.sheet(upper, upper.waterfalls.getFirst(), 1).streams().getFirst().columns();
             // Exercise the actual triangles as the sheet turns over the ledge, inside its frayed free sides.
             // Vertex-only checks miss the rock cutting through between consecutive water rows.
             for (int column = 3; column + 3 < sheet.length; column++) {
@@ -505,6 +825,32 @@ class BoardWaterfallTest {
     }
 
     @Test
+    void curvedWaterfallBanksCarryTheCliffFootOntoTheLowerGround() throws Exception {
+        var scene = BoardScenes.installedScene("Battle of Tukayyid Pack/32x17 Kozice Valley (CDS).board");
+        // The two dry banks beside the 2404 waterfall turn down towards the receiving pool at 2505.
+        for (var coords : List.of(new Coords(23, 4), new Coords(24, 3))) {
+            var bank = new BoardSurface(scene, scene.tile(coords));
+            int checked = 0;
+            for (var face : bank.faces) {
+                if (face.finish() != BoardSurface.Finish.TOP) { continue; }
+                var points = List.of(face.a(), face.b(), face.c());
+                for (var toe : points) {
+                    var shade = bank.relief.shade(toe);
+                    if (shade.foot() != 0 || shade.normal().z >= .9f) { continue; }
+                    for (var p : points) {
+                        if (p == toe || bank.relief.shade(p).foot() == 0) { continue; }
+                        double distance = Math.hypot(p.x - toe.x, p.y - toe.y) / BoardRelief.metres(1);
+                        assertTrue(bank.relief.shade(p).foot() <= distance + .001,
+                              "Cliff foot cannot be farther than the adjacent bank vertex at " + coords);
+                        checked++;
+                    }
+                }
+            }
+            assertTrue(checked > 0, "Expected a sloping bank at " + coords);
+        }
+    }
+
+    @Test
     void fallsThatShareACornerTurnItTogetherWithoutAGap() {
         Coords high = new Coords(3, 3);
         // One pool falling over two neighbouring edges, then two pools side by side falling into one pool.
@@ -630,17 +976,12 @@ class BoardWaterfallTest {
             levels.put(new Coords(x, 4), 0);
         }
         BoardScene scene = BoardScenes.riverScene(levels, false);
-        Map<Coords, BoardSurface> surfaces = new HashMap<>();
-        java.util.function.Function<Coords, BoardSurface> lookup = coords -> {
-            BoardScene.Tile tile = scene.tile(coords);
-            return tile == null || !tile.liquid().present() ? null
-                  : surfaces.computeIfAbsent(coords, key -> new BoardSurface(scene, tile));
-        };
+        var pools = new GpuWaterShader.Pools(scene, BoardFlow.calculate(scene), Map.of());
         Map<Coords, List<GpuWaterShader.Impact>> impacts = new HashMap<>();
         for (int x = 1; x <= 7; x++) {
             for (int y = 3; y <= 4; y++) {
                 Coords coords = new Coords(x, y);
-                impacts.put(coords, GpuWaterShader.impacts(scene, scene.tile(coords), lookup));
+                impacts.put(coords, GpuWaterShader.impacts(scene, scene.tile(coords), pools));
             }
         }
         assertFalse(impacts.get(new Coords(4, 3)).isEmpty(), "A pool below falls churns");

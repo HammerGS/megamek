@@ -1,0 +1,129 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import static org.lwjgl.vulkan.VK11.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+
+import java.io.IOException;
+import java.util.List;
+
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.Ray;
+import megamek.common.Hex;
+import megamek.common.board.Board;
+import megamek.common.board.BoardDecoration;
+import megamek.common.board.Coords;
+import org.megamek.render.vulkan.VulkanBuffer;
+import org.megamek.render.vulkan.VulkanTarget;
+
+/** Compare the editor support and actual rendered height at every structure detail level. */
+final class VulkanStructureCheck {
+    private static final int SIZE = 448;
+    private static final Coords TANK = new Coords(2, 2), REPEAT = new Coords(2, 3);
+    private static final Coords WALL = new Coords(3, 2), HIGH = new Coords(3, 1);
+    private static final Coords ORE = new Coords(1, 2), SALVAGE = new Coords(1, 1);
+
+    private static BoardScene scene() {
+        var board = Board.createEmptyBoard(5, 5);
+        var tank = "pavement:1;fuel_tank:1;fuel_tank_elev:2;fuel_tank_cf:50;fuel_tank_magn:100";
+        var painted = new Hex(0, tank, "");
+        painted.setDecorations(List.of(new BoardDecoration("mark", "decal", "decal/emblems/red-cross",
+              null, 0, 0, 0, false, .15, BoardDecoration.Placement.on("fuelTank", 0), 0, true)));
+        board.setHex(TANK, painted);
+        board.setHex(REPEAT, new Hex(0, tank, ""));
+        board.setHex(WALL, new Hex(0, "building:5:9;bldg_elev:2;bldg_cf:120", ""));
+        board.setHex(HIGH, new Hex(0, "building:5:12;bldg_elev:3;bldg_cf:120", ""));
+        board.setHex(ORE, new Hex(0, "metal_deposit:5", ""));
+        board.setHex(SALVAGE, new Hex(0, "arms:1;legs:1", ""));
+        return GpuEditorTerrainPreviews.scene(board);
+    }
+
+    private static Ray ray(Coords at) { return new Ray(BoardGeometry.center(at, 20), new Vector3(0, 0, -1)); }
+
+    static void verify(String device, boolean offsets) throws IOException {
+        var camera = new BoardCamera();
+        camera.resize(SIZE, SIZE);
+        camera.setPerspective(false);
+        camera.setIsometric(false);
+        camera.camera.zoom = BoardGeometry.width() / 138;
+        camera.center(BoardGeometry.center(TANK, 0));
+        var scene = scene();
+        VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, camera,
+              ignored -> new VulkanScene.Load(scene, camera, BoardAtmosphere.DEFAULTS).build(new VulkanScene.EditCache()),
+              false, offsets, null, view -> {
+                  var picking = view.board().picking();
+                  var mark = picking.decoration(ray(TANK));
+                  if (mark == null || !"mark".equals(mark.object().id()) || Math.abs(mark.geometry().anchorLevel() - 2) > .01f
+                        || !"fuelTank".equals(picking.placement(ray(TANK)).receiver())
+                        || !"building".equals(picking.placement(ray(WALL)).receiver())
+                        || !"ground".equals(picking.placement(ray(ORE)).receiver())) {
+                      throw new AssertionError("Structure, artwork or ground support mismatch");
+                  }
+                  for (var at : List.of(TANK, REPEAT)) {
+                      var parts = picking.buildings().stream().filter(p -> p.owner().equals(at)).toList();
+                      if (parts.size() != 1 || Math.abs(parts.getFirst().bounds().max.z / BoardGeometry.level() - 2) > .001f) {
+                          throw new AssertionError("Incorrect near mesh for tank at " + at);
+                      }
+                  }
+                  checkLevels(view, camera);
+                  return false;
+              });
+        System.out.println("Verified Vulkan walls, repeated tanks, deposits and salvage at all structure levels");
+    }
+
+    private static void checkLevels(VulkanBoardSession view, BoardCamera camera) {
+        var board = view.board();
+        board.setGrass(false, 1);
+        var point = new Vector3();
+        var inverse = new Matrix4();
+        var heights = new float[board.scene().tiles().size() + 1];
+        int tank = VulkanScene.id(board.scene(), TANK), repeat = VulkanScene.id(board.scene(), REPEAT);
+        var first = BoardGeometry.center(TANK, 0);
+        var second = BoardGeometry.center(REPEAT, 0);
+        float radius = BoardGeometry.width() * .13f;
+        int bytes = SIZE * SIZE * Integer.BYTES;
+        try (var readback = new VulkanBuffer(view.gpu(), view.target().readbackBytes(),
+              VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
+            for (int width : new int[] { 320, 138, 45, 21, 13 }) {
+                camera.camera.zoom = BoardGeometry.width() / width;
+                camera.center(BoardGeometry.center(TANK, 0));
+                var pixels = VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 0);
+                VulkanCamera.pixelToWorld(inverse, board.projection(), SIZE, SIZE);
+                java.util.Arrays.fill(heights, 0);
+                for (int i = 0; i < SIZE * SIZE; i++) {
+                    int id = pixels.getInt(bytes + i * Integer.BYTES);
+                    if (id == 0) { continue; }
+                    float depth = pixels.getFloat(2 * bytes + i * Float.BYTES);
+                    float z = point.set(i % SIZE + .5f, i / SIZE + .5f, depth).prj(inverse).z;
+                    // Measure the roof itself. Edge-on side fittings can extrapolate depth at subpixel coverage.
+                    if (id == tank || id == repeat) {
+                        var center = id == tank ? first : second;
+                        float dx = center.x - point.x, dy = center.y - point.y;
+                        if (dx * dx + dy * dy > radius * radius) { continue; }
+                    }
+                    heights[id] = Math.max(heights[id], z / BoardGeometry.level());
+                }
+                expect(board.scene(), heights, TANK, 1.8f, 2.01f, width);
+                if (width > 138) { continue; }
+                expect(board.scene(), heights, REPEAT, 1.8f, 2.01f, width);
+                expect(board.scene(), heights, WALL, 1.8f, 2.5f, width);
+                expect(board.scene(), heights, HIGH, 2.8f, 3.5f, width);
+                if (width == 138) {
+                    int center = (SIZE * SIZE / 2 + SIZE / 2) * Integer.BYTES;
+                    if ((pixels.get(center) & 255) <= (pixels.get(center + 1) & 255) + 35) {
+                        throw new AssertionError("Tank roof lost its painted mark");
+                    }
+                    expect(board.scene(), heights, SALVAGE, .1f, 2, width);
+                    expect(board.scene(), heights, ORE, .1f, 1, width);
+                }
+            }
+        }
+    }
+
+    private static void expect(BoardScene scene, float[] heights, Coords at, float low, float high, int width) {
+        float height = heights[VulkanScene.id(scene, at)];
+        if (!(height >= low && height <= high)) {
+            throw new AssertionError("Incorrect height at " + at + " with " + width + " px hexes: " + height);
+        }
+    }
+}

@@ -38,7 +38,8 @@ public final class ConcreteFit {
           boolean ultraSublevel, boolean fixed, int wayExits, int ramps, int separated) { }
 
     /** A move on the board plane: how far a lattice corner moved, or how far an object must move ({@link #clearance}). */
-    public record Shift(float x, float y) {
+    public record Shift(float x, float y, boolean retaining) {
+        public Shift(float x, float y) { this(x, y, false); }
         public static final Shift ZERO = new Shift(0, 0);
     }
 
@@ -73,8 +74,8 @@ public final class ConcreteFit {
     }
 
     /**
-     * The carriageways a straightened quay keeps off: how far a point on the board plane lies inside one's reserved
-     * ground (its course with its shoulder), zero or less outside; and the farthest a quay run moves toward the water,
+     * The carriageways a straightened wall keeps off: how far a point on the board plane lies inside one's reserved
+     * ground (its course with its shoulder), zero or less outside; and the farthest a wall moves outward,
      * as one straight line, to keep off it ({@link #clearWays}).
      */
     public interface Ways {
@@ -172,16 +173,97 @@ public final class ConcreteFit {
         fit();
         if (plateau == null && everywhere) {
             fitLevels();
+            terraces();
             fitSeparated();
         }
     }
 
     /** Reuse the same contour fitter for each plateau, with one owner for every height boundary. */
+    private Cell at(int x, int y) {
+        int i = index(x, y);
+        return i < 0 ? null : cells.get(i);
+    }
+
+    private static boolean concrete(Cell tile) { return tile != null && paved(tile); }
+
+    private void terraces() {
+        Set<Coords> fitted = new HashSet<>();
+        for (Cell cell : cells) {
+            if (!paved(cell)) { continue; }
+            int left = cell.coords().getX(), top = cell.coords().getY();
+            if (concrete(at(left - 1, top)) || concrete(at(left, top - 1))) { continue; }
+            int right = left, bottom = top;
+            while (concrete(at(right + 1, top))) { right++; }
+            while (concrete(at(left, bottom + 1))) { bottom++; }
+            if (left == 0 || right == width - 1 || top == 0 && bottom == height - 1 || right <= left || bottom <= top || !terrace(left, top, right, bottom)) { continue; }
+            for (int x = left - 1; x <= right + 1; x++) {
+                for (int y = top - 1; y <= bottom + 1; y++) {
+                    Cell near = at(x, y);
+                    if (near != null) { fitted.add(near.coords()); }
+                }
+            }
+            for (int x = left; x <= right; x++) {
+                for (int y = top; y <= bottom; y++) {
+                    Cell t = at(x,y);
+                    Coords c = t.coords();
+                    for (int k = 0; k < 6; k++) {
+                        boolean west = x == left && k >= 2 && k <= 4;
+                        boolean east = x == right && (k <= 1 || k == 5);
+                        boolean north = (k == 1 || k == 2) && (y == top || t.level() != at(x, y-1).level());
+                        boolean south = (k == 4 || k == 5) && (y == bottom || t.level() != at(x, y+1).level());
+                        if (!west && !east && !north && !south) {continue;}
+                        if (cell(c.translated(HexTile.edgeDirection(k))) == null
+                              || cell(c.translated(HexTile.edgeDirection((k + 5) % 6))) == null) { continue; }
+                        Point p = original(c,k);
+                        float dx = west || east ? center(c).x() + (west ? -1 : 1) * .375f * hexWidth - p.x() : 0;
+                        if (west || east) {
+                            if (top == 0) { dx += (west == ((x&1)==0) ? -1 : 1) * hexWidth / 8; }
+                            else if (bottom == height-1) { dx -= (west == ((x&1)==0) ? -1 : 1) * hexWidth / 8; }
+                        }
+                        float dy = north || south ? ((x&1) == 1 ? .25f : -.25f) * hexHeight : 0;
+                        if ((east && k == 0 || west && k == 3)) {
+                            int q = (x&1)==1 ? 1 : -1;
+                            int side=x+(east?1:-1);
+                            if (y+q >= top && y+q<=bottom && at(x,y+q).level()!=t.level()
+                                  && (at(side,y).level()-at(side,y+q).level()) * Integer.signum(t.level()-at(x,y+q).level())>=3 && at(x,y+q).level() - t.level()>=3) {
+                                dy -= q*.1875f*hexHeight;
+                            }
+                        }
+                        shifts[slot(key(p))] = new Shift(dx,dy, west || east || north && y == top || south && y == bottom);
+                    }
+                }
+            }
+        }
+        footprints(fitted);
+    }
+
+    private boolean terrace(int left, int top, int right, int bottom) {
+        boolean stepped = false;
+        for (int row = top + 1; row <= bottom; row++) {
+            stepped |= at(left, top).level() != at(left, row).level();
+        }
+        if (!stepped) { return false; }
+        for (int x=left-1;x<=right+1;x++) {
+            for (int y=top-1;y<=bottom+1;y++) {
+                Cell t=at(x,y);
+                if (t==null) { continue; }
+                boolean inside=x>=left && x<=right && y>=top && y<=bottom;
+                if (inside && !held.isEmpty()) {
+                    for (int k = 0; k < 6; k++) {
+                        if (held.contains(cornerKey(t.coords(), k))) { return false; }
+                    }
+                }
+                if (inside!=paved(t) || t.liquid() || t.molten() || t.frozen() || t.ultraSublevel()
+                      || fixedFootprint(t) || t.separated()!=0 || t.ramps()!=0 || t.wayExits()!=0
+                      || standing.containsKey(t.coords()) || inside && t.level()!=at(left,y).level()) {return false;}
+            }
+        }
+        return true;
+    }
+
     private void fitLevels() {
-        Set<Coords> levelPins = new HashSet<>(pinned);
         Set<Integer> elevations = new TreeSet<>();
         for (Cell tile : cells) {
-            if (footprint(tile.coords()) != null) { levelPins.add(tile.coords()); }
             if (tile.concrete() && !tile.liquid()) { elevations.add(tile.level()); }
         }
         if (elevations.size() < 2) { return; }
@@ -191,7 +273,7 @@ public final class ConcreteFit {
         // level runs cannot compete for a lattice corner.
         Set<Coords> fitted = new HashSet<>();
         for (int elevation : elevations) {
-            adopt(new ConcreteFit(width, height, cells, scale, everywhere, levelPins, elevation, this), fitted);
+            adopt(new ConcreteFit(width, height, cells, scale, everywhere, pinned, elevation, this), fitted);
         }
         footprints(fitted);
     }
@@ -545,15 +627,16 @@ public final class ConcreteFit {
                     dryLevel = tile.level();
                 }
             }
-            if (hands != null) {
-                // A run's end stays where an earlier fit put it.
+            if (previous != null) {
+                // Keep the actual junction with an earlier outline. The other corners of a waterfront hex can
+                // still follow a straight retaining wall inland. clearFootprints checks the combined outline.
                 Shift moved = previous.shift(key(corner.original));
                 if (!moved.equals(Shift.ZERO)) {
                     corner.point = corner.original.add(new Point(moved.x(), moved.y()));
                     corner.pinned = true;
                 }
                 // A fixed hex keeps its corners, so an end beside one moves nowhere.
-                if ((corner.previous == null || corner.next == null)
+                if (hands != null && (corner.previous == null || corner.next == null)
                       && corner.tiles.stream().noneMatch(tile -> fixedBoundary(corner, tile))) {
                     corner.outline = outlineAt(corner);
                     Cell third = third(corner);
@@ -587,17 +670,58 @@ public final class ConcreteFit {
         }
         Set<Coords> fitted = new HashSet<>();
         corners.forEach((key, corner) -> {
-            float dx = corner.point.x - corner.original.x, dy = corner.point.y - corner.original.y;
-            // A corner on the board's edge keeps its place, or one of its hexes' edges would leave the board's hex
-            // outline: the side fitted through it there turns back to it after the last corner before the edge.
+            Point point = corner.border ? onBoardEdge(corner) : corner.point;
+            float dx = point.x - corner.original.x, dy = point.y - corner.original.y;
             // A held corner goes back on its hex; the run it lies on stays as fitted.
-            if (Math.hypot(dx, dy) > .001f && !corner.border && !held.contains(key(corner.original))) {
+            if (Math.hypot(dx, dy) > .001f && !held.contains(key(corner.original))) {
                 shifts[slot(key)] = new Shift(dx, dy);
                 corner.tiles.forEach(tile -> fitted.add(tile.coords()));
             }
         });
         // Surface blending asks for this polygon repeatedly per vertex: derive it once from the same corner shifts.
         footprints(fitted);
+    }
+
+    /**
+     * Where the side fitted through a run's end on the board's edge meets that edge. Only two of the corner's three hexes
+     * lie on the board, so the board's outline turns inward there: each one's edge on the outline, carried on past the
+     * corner, runs into the other hex. The end slides along one of those onto the fitted side, so the side runs straight
+     * on to the edge, the hex it moves into loses the sliver beyond, and no hex reaches past the board's outline. The
+     * corner keeps its place where the side meets neither within {@link #maxMove}, where its last edge would not clear
+     * the hexes' centres, and where the side is not between dry ground at one level (water, a step, a level wall or a
+     * separated side), whose board cut stands on the hex corner.
+     */
+    private Point onBoardEdge(Corner corner) {
+        Corner inland = corner.next != null ? corner.next : corner.previous;
+        if (plateau != null || hands != null || inland == null || corner.point.dst(corner.original) < .001f * scale
+              || corner.tiles.stream().anyMatch(Cell::liquid)
+              || corner.tiles.stream().mapToInt(Cell::level).distinct().count() > 1) {
+            return corner.original;
+        }
+        Point along = corner.point.sub(inland.point);
+        if (along.len2() < 1e-6f * scale * scale) { return corner.original; }
+        along = along.nor();
+        Line side = new Line(-along.y, along.x, -along.y * inland.point.x + along.x * inland.point.y);
+        Point best = corner.original;
+        float nearest = maxMove;
+        for (Cell tile : corner.tiles) {
+            int k = cornerOf(tile, corner);
+            for (int e : new int[] { k, (k + 5) % 6 }) {
+                if (cell(tile.coords().translated(HexTile.edgeDirection(e))) != null) { continue; }
+                Point far = original(tile.coords(), e == k ? (k + 1) % 6 : (k + 5) % 6);
+                Point out = corner.original.sub(far).nor();
+                Point joint = new Line(-out.y, out.x, -out.y * far.x + out.x * far.y).intersection(side);
+                if (joint == null) { continue; }
+                float distance = joint.sub(corner.original).dot(out);
+                if (distance > .001f * scale && distance < nearest) {
+                    best = joint;
+                    nearest = distance;
+                }
+            }
+        }
+        if (best == corner.original) { return best; }
+        boolean clear = corner.next == inland ? clearEdge(corner, best, inland.point) : clearEdge(inland, inland.point, best);
+        return clear ? best : corner.original;
     }
 
     private void footprints(Set<Coords> fitted) {
@@ -944,7 +1068,7 @@ public final class ConcreteFit {
         Point[] points = new Point[last - first + 1];
         points[0] = chain.get(first).point;
         points[points.length - 1] = chain.get(last).point;
-        // A run ends where the map ends: fit it on to the map's edge, whose corner itself keeps its place (#fit).
+        // A run ends where the map ends: fit it on to the map's edge, whose corner then slides along it (#onBoardEdge).
         if (!runs.isEmpty()) {
             if (chain.get(first).border && !chain.get(first).pinned) {
                 points[0] = runs.getFirst().line.project(chain.get(first).point);
@@ -1041,8 +1165,18 @@ public final class ConcreteFit {
         for (int i = begin; i <= end; i++) {
             for (Cell tile : chain.get(i).tiles) {
                 float at = nx * HexTile.centerX(tile.coords(), hexWidth) + ny * HexTile.centerY(tile.coords(), hexHeight);
-                if (outside(tile)) { low = Math.max(low, at + margin(tile, 18)); }
-                else { high = Math.min(high, at - margin(tile, 16)); }
+                if (outside(tile)) {
+                    low = Math.max(low, at + margin(tile, 18));
+                } else {
+                    high = Math.min(high, at - margin(tile, 16));
+                    // Keep the whole quay or retaining wall clear of the foundations and walkways. Otherwise
+                    // each side under a connected building can grow an extension over the same stretch of wall.
+                    if (hands == null) {
+                        for (Point p : standing.getOrDefault(tile.coords(), List.of())) {
+                            high = Math.min(high, nx * p.x + ny * p.y);
+                        }
+                    }
+                }
             }
         }
         if (low <= high) { offset = Math.clamp(offset, low, high); }
@@ -1148,15 +1282,16 @@ public final class ConcreteFit {
     }
 
     /**
-     * Moves each straight quay run whose line reaches into a carriageway's reserved ground ({@link #ways}) toward the
-     * water, as one straight line, just far enough to keep off it: where that is no farther than ways.shift(), none
-     * of its corners is fixed or already moved by another run, and each stays within maxMove of its place. A run that
-     * would need more stays as straightened; the caller holds its corners in the way, and the run bends there.
+     * Moves each straight quay or retaining wall that reaches into a carriageway's reserved ground ({@link #ways})
+     * outward as one line, just far enough to keep off it. Fixed corners and the limits on wall and corner
+     * movement still apply. The caller can hold individual quay corners where a run cannot move clear.
      */
     private void clearWays(Map<Long, Corner> corners) {
         if (ways == null) { return; }
         float sample = hexWidth / 120, step = hexWidth / 300, slack = hexWidth / 600;
-        Set<Corner> moved = new HashSet<>();
+        // Measure all runs before moving any joint. Moving one end early can split the next straight
+        // run and leave a piece of the shoulder on the low side of its wall.
+        Map<Corner, Point> offsets = new HashMap<>();
         for (Corner start : corners.values()) {
             if (start.next == null || !joint(start)) { continue; }
             List<Corner> run = new ArrayList<>(List.of(start));
@@ -1166,16 +1301,14 @@ public final class ConcreteFit {
             }
             Point first = run.get(0).point, along = run.get(run.size() - 1).point.sub(first);
             if (along.len2() < 1e-6f * scale * scale) { continue; }
-            Cell water = null;
-            boolean quay = true;
+            Cell outside = null;
             for (int i = 0; i + 1 < run.size(); i++) {
-                Cell side = outsideOf(run.get(i), run.get(i + 1));
-                quay &= side != null && side.liquid();
-                if (water == null) { water = side; }
+                outside = wallFoot(run.get(i), run.get(i + 1));
+                if (outside == null) { break; }
             }
-            if (!quay) { continue; }
+            if (outside == null) { continue; }
             Point normal = new Point(-along.y, along.x).nor();
-            if (center(water.coords()).sub(first).dot(normal) < 0) { normal = normal.scl(-1); }
+            if (center(outside.coords()).sub(first).dot(normal) < 0) { normal = normal.scl(-1); }
             float needed = 0;
             for (int i = 0; i + 1 < run.size(); i++) {
                 Point a = run.get(i).point, b = run.get(i + 1).point;
@@ -1190,13 +1323,13 @@ public final class ConcreteFit {
             }
             if (needed == 0 || needed > ways.shift()) { continue; }
             Point offset = normal.scl(needed + slack);
-            if (run.stream().anyMatch(corner -> fixed(corner) || moved.contains(corner)
+            if (run.stream().anyMatch(corner -> fixed(corner)
                   || corner.point.add(offset).dst(corner.original) > maxMove)) { continue; }
             for (Corner corner : run) {
-                corner.point = corner.point.add(offset);
-                moved.add(corner);
+                offsets.merge(corner, offset, (a, b) -> a.len2() >= b.len2() ? a : b);
             }
         }
+        offsets.forEach((corner, offset) -> corner.point = corner.point.add(offset));
     }
 
     /** Where a straight run of the outline ends: a chain's end, a fixed corner, or a turn of more than a degree. */
@@ -1213,12 +1346,17 @@ public final class ConcreteFit {
               || corner.tiles.stream().anyMatch(this::fixedFootprint);
     }
 
-    /** The ground across the outline's side from a to b: the hex both corners share that lies outside the pavement. */
-    private Cell outsideOf(Corner a, Corner b) {
+    /** A quay can move into water, a raised road's wall onto lower ground. Leave roads below and ramp openings alone. */
+    private Cell wallFoot(Corner a, Corner b) {
+        Cell land = null, foot = null;
         for (Cell tile : a.tiles) {
-            if (b.tiles.contains(tile) && outside(tile)) { return tile; }
+            if (!b.tiles.contains(tile)) { continue; }
+            if (tile.liquid()) { return tile; }
+            if (outside(tile)) { foot = tile; } else { land = tile; }
         }
-        return null;
+        return land != null && foot != null && land.wayExits() != 0 && foot.wayExits() == 0
+              && land.level() > foot.level() && (land.ramps() & 1 << land.coords().direction(foot.coords())) == 0
+              ? foot : null;
     }
 
     /**

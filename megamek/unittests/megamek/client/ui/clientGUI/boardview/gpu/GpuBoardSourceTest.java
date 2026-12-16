@@ -67,6 +67,29 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class GpuBoardSourceTest {
+    @Test
+    void standaloneAmmoIgnitionCreatesOneLocalBlastWithoutAShooter() throws Exception {
+        Board board = new Board(8, 8, Stream.generate(Hex::new).limit(64).toArray(Hex[]::new));
+        try (GpuBoardFixture fixture = GpuBoardFixture.create(board)) {
+            var unit = fixture.entity;
+            var at = new UnitLocation(unit.getId(), unit.getPosition(), 0, 0, 0);
+            var blast = new ResolvedAttack(UUID.randomUUID(), ResolvedAttack.Kind.AMMO_EXPLOSION, at, at,
+                  Targetable.TYPE_ENTITY, -1, "", Entity.LOC_NONE, true).withInternalBlast(new ResolvedAttack.InternalBlast(false, 30));
+            fixture.source.takeFrame();
+            SwingUtilities.invokeAndWait(() -> {
+                fixture.game.fireGameEvent(new GameAttackResolvedEvent(fixture.game, blast, unit, unit));
+                fixture.game.fireGameEvent(new GameAttackResolvedEvent(fixture.game, blast, unit, unit));
+            });
+            var events = fixture.source.takeFrame().timeline();
+            assertTrue(events.stream().noneMatch(BoardScene.Combat.class::isInstance));
+            var blasts = events.stream().filter(BoardScene.Detonation.class::isInstance).map(BoardScene.Detonation.class::cast).toList();
+            assertEquals(1, blasts.size());
+            assertEquals(NuclearDetonation.Kind.EXPLOSION, blasts.getFirst().result().kind());
+            assertEquals(unit.getPosition(), blasts.getFirst().result().coords());
+            assertEquals(30, blasts.getFirst().result().baseDamage());
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = { false, true })
     void scheduledStrikePublishesOnlyItsCompleteTerrainAndPreservesPublicFlashAcrossConcealment(boolean concealed)

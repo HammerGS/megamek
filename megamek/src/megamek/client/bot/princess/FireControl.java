@@ -34,8 +34,8 @@
 package megamek.client.bot.princess;
 
 import java.text.DecimalFormat;
-import java.text.NumberFormat;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 import jakarta.annotation.Nullable;
 import megamek.client.bot.princess.coverage.Builder;
@@ -290,6 +290,84 @@ public class FireControl {
     private GamePhase threatCachePhase;
     private double highestThreatCache = 1.0;
 
+    // Only the current mover's ranking pass shares estimates. Another unit can move or take damage before
+    // the next pass, and the real firing phase must always build its own attacks.
+    private @Nullable RankingEstimates rankingEstimates;
+
+    private record CurrentShot(WeaponMounted weapon, Entity target, int secondaryFacing, boolean armsFlipped) {}
+
+    private record UnitPair(Entity shooter, Entity target) {}
+
+    private record ProjectedLine(Entity shooter, Entity target, Coords from, Coords to) {}
+
+    private static class RankingEstimates {
+        final Set<Entity> prepared = Collections.newSetFromMap(new IdentityHashMap<>());
+        final Map<CurrentShot, WeaponFireInfo> shots = new ConcurrentHashMap<>();
+        final Map<Entity, Double> threatMultipliers = new ConcurrentHashMap<>();
+        final Map<Entity, Integer> heatTolerances = new ConcurrentHashMap<>();
+        // The current-position overload may choose among several occupied hexes. A projected shot specifies
+        // both endpoints, so the two calculations aren't interchangeable, even at the same coordinates.
+        final Map<UnitPair, LosEffects> currentLines = new ConcurrentHashMap<>();
+        final Map<ProjectedLine, LosEffects> projectedLines = new ConcurrentHashMap<>();
+    }
+
+    /** Both movement estimates and exact shots can change modes or consult other units for these weapons. */
+    private static boolean requiresSerialEvaluation(WeaponMounted weapon, Game game) {
+        WeaponType type = weapon.getType();
+        return Compute.canSpinUpCannon(game, type) || type.hasFlag(WeaponType.F_TAG)
+              || type.hasFlag(WeaponType.F_ARTILLERY) || !weapon.getBayWeapons().isEmpty();
+    }
+
+    boolean canProjectInParallel(Entity entity) {
+        if (!PrincessWorkers.supports(entity)
+              || entity.getGame() == null || entity.getGame().getPhase() != GamePhase.MOVEMENT
+              || entity.getAlreadyTwisted() || entity.getArmsFlipped() || owner.getFireControl(entity) != this) {
+            return false;
+        }
+        // A path can come from precognition's copy of the game. spinUpCannon resolves the mount by
+        // index on the live unit, so both must still describe the same equipment.
+        Game game = owner.getGame();
+        Entity live = game.getEntity(entity.getId());
+        if (live == null) {
+            return false;
+        }
+        for (WeaponMounted weapon : entity.getWeaponList()) {
+            WeaponType type = weapon.getType();
+            if (live != entity && (!(live.getEquipment(entity.getEquipmentNum(weapon)) instanceof WeaponMounted mount)
+                  || mount.getType() != type)) {
+                return false;
+            }
+            // Leave guesses that change a mount's mode or ammo selection, or consult other units, in order.
+            AmmoMounted ammo = weapon.getLinkedAmmo();
+            if (requiresSerialEvaluation(weapon, game) || considersAlternateAmmo(type)
+                  || (ammo != null && ammo.getSwitchedReason() != 0)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Populate the lazy unit-level caches before any worker reads them. */
+    void prepareProjection(Entity entity) {
+        owner.getMaxWeaponRange(entity, false);
+        calcCommandUtility(entity);
+        calcThreatMultiplier(entity);
+        calcHeatTolerance(entity, null);
+        rankingEstimates.prepared.add(entity);
+    }
+
+    void finishProjections() {
+        rankingEstimates.prepared.clear();
+    }
+
+    void beginPathRanking() {
+        rankingEstimates = new RankingEstimates();
+    }
+
+    void endPathRanking() {
+        rankingEstimates = null;
+    }
+
     /**
      * Constructor
      *
@@ -438,7 +516,10 @@ public class FireControl {
         }
 
         // terrain modifiers, since "compute" won't let me do these remotely
-        LosEffects los = LosEffects.calculateLOS(game, shooter, target);
+        LosEffects los = (rankingEstimates != null && target instanceof Entity entity)
+              ? rankingEstimates.currentLines.computeIfAbsent(new UnitPair(shooter, entity),
+                    pair -> LosEffects.calculateLOS(game, shooter, target))
+              : LosEffects.calculateLOS(game, shooter, target);
 
         // We want to check the target hex _and_ the intervening hexes for woods, smoke, etc.
         final Hex targetHex = game.getBoard(target.getBoardId()).getHex(targetState.getPosition());
@@ -757,11 +838,15 @@ public class FireControl {
      *
      * @return The resulting {@link LosEffects}.
      */
-    @StaticWrapper
     LosEffects getLosEffects(final Game game, final @Nullable Entity shooter,
           final @Nullable Targetable target,
           final @Nullable Coords shooterPosition,
           final @Nullable Coords targetPosition, final boolean spotting) {
+        if (rankingEstimates != null && !spotting && target instanceof Entity entity) {
+            ProjectedLine line = new ProjectedLine(shooter, entity, shooterPosition, targetPosition);
+            return rankingEstimates.projectedLines.computeIfAbsent(line,
+                  key -> LosEffects.calculateLOS(game, shooter, target, shooterPosition, targetPosition, false));
+        }
         return LosEffects.calculateLOS(game, shooter, target, shooterPosition, targetPosition, spotting);
     }
 
@@ -946,17 +1031,19 @@ public class FireControl {
             }
         }
 
-        final boolean bayWeapon = (!(weapon.getBayWeapons() == null || weapon.getBayWeapons().isEmpty()));
+        final List<WeaponMounted> bayWeapons = weapon.getBayWeapons();
         // Check if torso twists affect weapon
-        int shooterFacing = shooterState.getFacing();
-        if (shooter.isSecondaryArcWeapon(shooter.getEquipmentNum(weapon))) {
-            shooterFacing = shooterState.getSecondaryFacing();
+        final boolean inArc;
+        if (bayWeapons.isEmpty()) {
+            int weaponId = shooter.getEquipmentNum(weapon);
+            int facing = shooter.isSecondaryArcWeapon(weaponId)
+                  ? shooterState.getSecondaryFacing() : shooterState.getFacing();
+            int arc = shooterState.isArmsFlipped() && shooter instanceof Mek mek
+                  ? mek.getWeaponArc(weaponId, true) : shooter.getWeaponArc(weaponId);
+            inArc = isInArc(shooterState.getPosition(), facing, targetState.getPosition(), arc);
+        } else {
+            inArc = ComputeArc.isInArc(game, shooter.getId(), bayWeapons.getFirst().getEquipmentNum(), target);
         }
-        // Bays compute arc differently
-        final boolean inArc = (bayWeapon)
-              ? ComputeArc.isInArc(game, shooter.getId(), weapon.getBayWeapons().getFirst().getEquipmentNum(), target)
-              : isInArc(shooterState.getPosition(), shooterFacing, targetState.getPosition(),
-              shooter.getWeaponArc(shooter.getEquipmentNum(weapon)));
         if (!inArc) {
             return new ToHitData(TH_WEAPON_NO_ARC);
         }
@@ -1035,19 +1122,22 @@ public class FireControl {
         // Water is a separate los effect. Use the same predicate the server does, so the shot Princess rates is the
         // shot she gets. The elevation comes from the state being evaluated, so a target guessed onto a bridge is
         // scored there; the height comes from the entity, matching what the predicate itself measures against.
-        Entity targetEntity = null;
-        if (target instanceof Entity) {
-            targetEntity = (Entity) target;
-        }
-        if (targetEntity != null) {
-            int targetRelativeHeight = targetState.getElevation() + targetEntity.height();
-            if (PartialCover.isInPartialWater(targetEntity, targetHex, targetRelativeHeight)) {
-                losEffects.setTargetCover(losEffects.getTargetCover() | LosEffects.COVER_HORIZONTAL);
+        Entity targetEntity = target instanceof Entity entity ? entity : null;
+        if (targetEntity != null && PartialCover.isInPartialWater(targetEntity, targetHex,
+              targetState.getElevation() + targetEntity.height())) {
+            // A later path to the same hex may end on a bridge. Keep the shared sight line free of water cover.
+            int originalCover = losEffects.getTargetCover();
+            losEffects.setTargetCover(originalCover | LosEffects.COVER_HORIZONTAL);
+            try {
+                toHit.append(losEffects.losModifiers(game));
+            } finally {
+                losEffects.setTargetCover(originalCover);
             }
+        } else {
+            toHit.append(losEffects.losModifiers(game));
         }
 
         // Can we still hit after taking into account LoS?
-        toHit.append(losEffects.losModifiers(game));
         if ((TargetRoll.IMPOSSIBLE == toHit.getValue()) || (TargetRoll.AUTOMATIC_FAIL == toHit.getValue())) {
             return toHit; // you can't hit what you can't see
         }
@@ -1659,7 +1749,9 @@ public class FireControl {
      * @return The multiplier, 1 for a target that deals no damage
      */
     double calcThreatMultiplier(final Targetable target) {
-        double ownThreat = calcTargetPotentialDamageMultiplier(target);
+        double ownThreat = (rankingEstimates != null && target instanceof Entity entity)
+              ? rankingEstimates.threatMultipliers.computeIfAbsent(entity, this::calcTargetPotentialDamageMultiplier)
+              : calcTargetPotentialDamageMultiplier(target);
         if (!isPriorityUnitTarget(target)) {
             return ownThreat;
         }
@@ -1977,6 +2069,53 @@ public class FireControl {
     }
 
     /**
+     * The ammo-independent branch of guessFullFiringPlan uses the units' current states. Only the shooter's
+     * torso twist and arm flip vary while ranking moves. Keep the estimates read-only and local to that pass.
+     * Ammo choices use the projected states and must still be evaluated for each path.
+     */
+    private WeaponFireInfo guessCurrentShot(Entity shooter, Targetable target, WeaponMounted weapon, Game game,
+          @Nullable MovementGuess projection, boolean flipped) {
+        if (rankingEstimates == null || !(target instanceof Entity entity)) {
+            return buildWeaponFireInfo(shooter, target, weapon, null, game, true);
+        }
+        if (projection == null) {
+            CurrentShot shot = new CurrentShot(weapon, entity, shooter.getSecondaryFacing(), shooter.getArmsFlipped());
+            return rankingEstimates.shots.computeIfAbsent(shot,
+                  key -> buildWeaponFireInfo(shooter, target, weapon, null, game, true));
+        }
+        CurrentShot shot = new CurrentShot(weapon, entity, projection.facing, flipped);
+        return rankingEstimates.shots.computeIfAbsent(shot, key -> {
+            EntityState state = new EntityState(shooter);
+            state.setSecondaryFacing(key.secondaryFacing());
+            state.setArmsFlipped(key.armsFlipped());
+            return buildWeaponFireInfo(shooter, state, target, null, weapon, null, game, true);
+        });
+    }
+
+    private static boolean considersAlternateAmmo(WeaponType weaponType) {
+        return switch (weaponType.getAmmoType()) {
+            case ATM, IATM, MML -> true;
+            default -> false;
+        };
+    }
+
+    // One shooter, target and route. Current-state shots follow the twist. Ammo-dependent shots
+    // use the supplied projected state, so only the arm position can change them between twists.
+    private static final class MovementGuess {
+        int facing;
+        final List<WeaponMounted> weapons;
+        final WeaponFireInfo[] forward;
+        final @Nullable WeaponFireInfo[] flipped;
+
+        MovementGuess(Entity shooter) {
+            facing = shooter.getSecondaryFacing();
+            weapons = shooter.getWeaponList();
+            forward = new WeaponFireInfo[weapons.size()];
+            flipped = shooter.canFlipArms() ? new WeaponFireInfo[forward.length] : null;
+        }
+    }
+
+    /**
      * Creates a firing plan that fires all weapons with nonzero to hit value at a target ignoring heat, and using best
      * guess from different states. Does not change facing.
      *
@@ -1993,6 +2132,11 @@ public class FireControl {
           final Targetable target,
           @Nullable EntityState targetState,
           final Game game) {
+        return guessFullFiringPlan(shooter, shooterState, target, targetState, game, null);
+    }
+
+    private FiringPlan guessFullFiringPlan(Entity shooter, @Nullable EntityState shooterState,
+          Targetable target, @Nullable EntityState targetState, Game game, @Nullable MovementGuess projection) {
         if (shooterState == null) {
             shooterState = new EntityState(shooter);
         }
@@ -2003,13 +2147,11 @@ public class FireControl {
         final FiringPlan myPlan = new FiringPlan(target);
 
         // Shooting isn't possible if one of us isn't on the board.
-        if ((shooter.getPosition() == null) || shooter.isOffBoard() ||
-              !game.getBoard(shooter).contains(shooter.getPosition())) {
+        if (!hasBoardPosition(shooter, game)) {
             LOGGER.error("Shooter's position is NULL/Off Board!");
             return myPlan;
         }
-        if ((target.getPosition() == null) || target.isOffBoard() || !game.getBoard(target)
-              .contains(target.getPosition())) {
+        if (!hasBoardPosition(target, game)) {
             LOGGER.error("Target's position is NULL/Off Board!");
             return myPlan;
         }
@@ -2031,7 +2173,11 @@ public class FireControl {
         }
 
         // cycle through my weapons
-        for (final WeaponMounted weapon : shooter.getWeaponList()) {
+        WeaponFireInfo[] previous = projection == null ? null
+              : (shooterState.isArmsFlipped() ? projection.flipped : projection.forward);
+        List<WeaponMounted> weapons = projection == null ? shooter.getWeaponList() : projection.weapons;
+        for (int index = 0; index < weapons.size(); index++) {
+            WeaponMounted weapon = weapons.get(index);
             // respect restriction on manual AMS firing.
             if (weapon.getType().hasFlag(WeaponType.F_AMS) &&
                   (!game.getOptions().booleanOption(OptionsConstants.ADVANCED_COMBAT_TAC_OPS_MANUAL_AMS) ||
@@ -2045,12 +2191,13 @@ public class FireControl {
 
             // Energy / ammo-independent weapons
             if (effectivelyAmmoless(weaponType)) {
-                bestShoot = buildWeaponFireInfo(shooter, target, weapon, null, game, true);
+                bestShoot = guessCurrentShot(shooter, target, weapon, game, projection, shooterState.isArmsFlipped());
+            } else if (previous != null && previous[index] != null) {
+                bestShoot = previous[index];
             } else {
                 // For certain weapon types, look over all their loaded ammunition
                 List<AmmoMounted> ammos;
-                if (List.of(AmmoType.AmmoTypeEnum.ATM, AmmoType.AmmoTypeEnum.IATM, AmmoType.AmmoTypeEnum.MML)
-                      .contains(weaponType.getAmmoType())) {
+                if (considersAlternateAmmo(weaponType)) {
                     ammos = shooter.getAmmo(weapon);
                 } else {
                     // Otherwise assume the current loaded ammo is suitable representative
@@ -2085,11 +2232,14 @@ public class FireControl {
 
                         bestShoot = shoot;
 
-                        if (shoot.getAmmo() != null) {
+                        if (projection == null && shoot.getAmmo() != null) {
                             bestShoot.getAmmo().setSwitchedReason(
                                   (bestShoot.getAmmo() == weapon.getLinkedAmmo()) ? 0 : switchedReason);
                         }
                     }
+                }
+                if (previous != null) {
+                    previous[index] = bestShoot;
                 }
             }
 
@@ -2148,14 +2298,12 @@ public class FireControl {
         final FiringPlan myPlan = new FiringPlan(target);
 
         // Shooting isn't possible if one of us isn't on the board.
-        if ((shooter.getPosition() == null) || shooter.isOffBoard() ||
-              !game.getBoard(shooter).contains(shooter.getPosition())) {
+        if (!hasBoardPosition(shooter, game)) {
             LOGGER.error("Shooter's position is NULL/Off Board!");
             return myPlan;
         }
 
-        if ((target.getPosition() == null) || target.isOffBoard() || !game.getBoard(target)
-              .contains(target.getPosition())) {
+        if (!hasBoardPosition(target, game)) {
             LOGGER.error("Target's position is NULL/Off Board!");
             return myPlan;
         }
@@ -2364,36 +2512,13 @@ public class FireControl {
         return diveBombPlan;
     }
 
-    /**
-     * Creates a firing plan that fires all weapons with nonzero to hit value at a target ignoring heat, and using
-     * actual game rules from different states
-     *
-     * @param shooter The unit doing the shooting.
-     * @param target  The unit being fired on.
-     * @param game    The current {@link Game}
-     *
-     * @return The {@link FiringPlan} containing all weapons to be fired.
-     */
-    FiringPlan getFullFiringPlan(final Entity shooter,
-          final Targetable target,
-          final Map<WeaponMounted, Double> ammoConservation,
-          final Game game) {
-        final NumberFormat decimalFormatter = new DecimalFormat("0.000");
-        final FiringPlan myPlan = new FiringPlan(target);
+    private static boolean hasBoardPosition(Targetable unit, Game game) {
+        return unit.getPosition() != null && !unit.isOffBoard() && game.getBoard(unit).contains(unit.getPosition());
+    }
 
-        // Shooting isn't possible if one of us isn't on the board.
-        if ((shooter.getPosition() == null) || shooter.isOffBoard() ||
-              !game.getBoard(shooter).contains(shooter.getPosition())) {
-            LOGGER.error("Shooter's position is NULL/Off Board!");
-            return myPlan;
-        }
-        if ((target.getPosition() == null) || target.isOffBoard() || !game.getBoard(target)
-              .contains(target.getPosition())) {
-            LOGGER.error("Target's position is NULL/Off Board!");
-            return myPlan;
-        }
-
-        // cycle through my weapons; should probably filter out already-fired / IDF arty
+    private void addShots(FiringPlan myPlan, Entity shooter, Map<WeaponMounted, Double> ammoConservation, Game game) {
+        Targetable target = myPlan.getTarget();
+        DecimalFormat decimalFormatter = LOGGER.isDebugEnabled() ? new DecimalFormat("0.000") : null;
         for (final WeaponMounted weapon : shooter.getWeaponList()) {
             if (!weapon.canFire()) {
                 continue;
@@ -2455,13 +2580,42 @@ public class FireControl {
                     myPlan.add(bestShoot);
                     continue;
                 }
-                LOGGER
-                      .debug("\nTo Hit Chance ({}) for {} is less than threshold ({})",
-                            decimalFormatter.format(bestShoot.getProbabilityToHit()),
-                            weapon.getName(),
-                            decimalFormatter.format(toHitThreshold));
+                if (decimalFormatter != null) {
+                    LOGGER.debug("To Hit Chance ({}) for {} is less than threshold ({})",
+                          decimalFormatter.format(bestShoot.getProbabilityToHit()), weapon.getName(),
+                          decimalFormatter.format(toHitThreshold));
+                }
             }
         }
+    }
+
+    /**
+     * Creates a firing plan that fires all weapons with nonzero to hit value at a target ignoring heat, and using
+     * actual game rules from different states
+     *
+     * @param shooter The unit doing the shooting.
+     * @param target  The unit being fired on.
+     * @param game    The current {@link Game}
+     *
+     * @return The {@link FiringPlan} containing all weapons to be fired.
+     */
+    FiringPlan getFullFiringPlan(final Entity shooter,
+          final Targetable target,
+          final Map<WeaponMounted, Double> ammoConservation,
+          final Game game) {
+        final FiringPlan myPlan = new FiringPlan(target);
+
+        // Shooting isn't possible if one of us isn't on the board.
+        if (!hasBoardPosition(shooter, game)) {
+            LOGGER.error("Shooter's position is NULL/Off Board!");
+            return myPlan;
+        }
+        if (!hasBoardPosition(target, game)) {
+            LOGGER.error("Target's position is NULL/Off Board!");
+            return myPlan;
+        }
+
+        addShots(myPlan, shooter, ammoConservation, game);
 
         // Rank how useful this plan is.
         calculateUtility(myPlan, calcHeatTolerance(shooter, null), shooter.isAero());
@@ -2483,6 +2637,9 @@ public class FireControl {
 
     protected int calcHeatTolerance(final Entity entity,
           @Nullable Boolean isAero) {
+        if (rankingEstimates != null && isAero == null) {
+            return rankingEstimates.heatTolerances.computeIfAbsent(entity, e -> calcHeatTolerance(e, null, 0));
+        }
         return calcHeatTolerance(entity, isAero, 0);
     }
 
@@ -2510,7 +2667,8 @@ public class FireControl {
           final int predictedMovementHeat) {
 
         // If the unit doesn't track heat, we won't worry about it.
-        if (Entity.DOES_NOT_TRACK_HEAT == entity.getHeatCapacity()) {
+        final int heatCapacity = entity.getHeatCapacity();
+        if (Entity.DOES_NOT_TRACK_HEAT == heatCapacity) {
             return Entity.DOES_NOT_TRACK_HEAT;
         }
 
@@ -2518,7 +2676,7 @@ public class FireControl {
         // still being evaluated.
         int projectedHeat = predictUnavoidableHeat(entity) + predictedMovementHeat;
 
-        int baseTolerance = entity.getHeatCapacity() - projectedHeat;
+        int baseTolerance = heatCapacity - projectedHeat;
 
         // if we've got a combat computer, we get an automatic
         if (entity.hasQuirk(OptionsConstants.QUIRK_POS_COMBAT_COMPUTER)) {
@@ -2538,17 +2696,16 @@ public class FireControl {
         // not treated as overheating. This lets it both reach and hold the threshold, while heat that would
         // push past the ceiling is still penalised. Applies whether or not TSM is active yet.
         if ((entity instanceof Mek mek) && mek.hasTSM(false)) {
-            int tsmTolerance = (entity.getHeatCapacity() - projectedHeat) + TSM_HEAT_CEILING;
+            int tsmTolerance = (heatCapacity - projectedHeat) + TSM_HEAT_CEILING;
             tolerance = Math.max(tolerance, tsmTolerance);
         }
 
-        // Log only the low-frequency firing-phase calls (predictedMovementHeat == 0). The path-ranker
-        // calls this once per candidate path (a loop), so logging those would flood the log. MMLogger
-        // checks the DEBUG level itself, so no explicit level guard is needed here.
-        if (predictedMovementHeat == 0) {
+        // Movement ranking also passes zero for every enemy's return fire, often thousands of times per move.
+        if (LOGGER.isDebugEnabled() && (predictedMovementHeat == 0) && (entity.getGame() != null)
+              && (entity.getGame().getPhase() == GamePhase.FIRING)) {
             LOGGER.debug("[HeatEnv] {}: tolerance={} (capacity={}, heat={}, committedMove={}, "
                         + "environmental={}, stealth={}, engineCrits={})",
-                  entity.getShortName(), tolerance, entity.getHeatCapacity(), entity.getHeat(),
+                  entity.getShortName(), tolerance, heatCapacity, entity.getHeat(),
                   entity.heatBuildup, predictEnvironmentalHeat(entity), stealthHeat(entity),
                   entity.getEngineCritHeat());
         }
@@ -2789,15 +2946,25 @@ public class FireControl {
         FiringPlan alphaStrike = getFullFiringPlan(shooter, target,
               ammoConservation, game);
 
+        FiringPlan betaStrike = null;
         if (shooter.canFlipArms()) {
             shooter.setArmsFlipped(true, false);
-            FiringPlan betaStrike = getFullFiringPlan(shooter, target, ammoConservation, game);
+            try {
+                betaStrike = getFullFiringPlan(shooter, target, ammoConservation, game);
+            } finally {
+                shooter.setArmsFlipped(false, false);
+            }
+        }
+        return selectFiringPlan(shooter, target, alphaStrike, betaStrike);
+    }
+
+    private FiringPlan selectFiringPlan(Entity shooter, Targetable target, FiringPlan alphaStrike,
+          @Nullable FiringPlan betaStrike) {
+        if (betaStrike != null) {
             betaStrike.setFlipArms(true);
             if (betaStrike.getUtility() > alphaStrike.getUtility()) {
                 alphaStrike = betaStrike;
             }
-
-            shooter.setArmsFlipped(false, false);
         }
 
         // Although they don't track heat, infantry/BA do need to make tradeoffs
@@ -2836,26 +3003,35 @@ public class FireControl {
           @Nullable final EntityState targetState,
           int maxHeat,
           final Game game) {
+        return guessBestFiringPlanUnderHeat(shooter, shooterState, target, targetState, maxHeat, game, null);
+    }
 
-        // can't have less than zero heat
-        if (0 > maxHeat) {
-            maxHeat = 0;
-        }
-
-        // Start with an alpha strike. If it falls under our heat limit, use it.
-        FiringPlan alphaStrike = guessFullFiringPlan(shooter, shooterState,
-              target, targetState, game);
+    private FiringPlan guessBestFiringPlanUnderHeat(Entity shooter, @Nullable EntityState shooterState,
+          Targetable target, @Nullable EntityState targetState, int maxHeat, Game game,
+          @Nullable MovementGuess projection) {
+        maxHeat = Math.max(0, maxHeat);
+        FiringPlan alphaStrike = guessFullFiringPlan(shooter, shooterState, target, targetState, game, projection);
 
         if (shooter.canFlipArms()) {
-            shooter.setArmsFlipped(true, false);
-            FiringPlan betaStrike = guessFullFiringPlan(shooter, shooterState,
-                  target, targetState, game);
-            betaStrike.setFlipArms(true);
-            if (betaStrike.getUtility() > alphaStrike.getUtility()) {
-                alphaStrike = betaStrike;
+            // Each parallel guess has its own shooter state. Other callers may not supply a state.
+            if (projection == null) {
+                shooter.setArmsFlipped(true, false);
+            } else {
+                shooterState.setArmsFlipped(true);
             }
-
-            shooter.setArmsFlipped(false, false);
+            try {
+                FiringPlan betaStrike = guessFullFiringPlan(shooter, shooterState, target, targetState, game, projection);
+                betaStrike.setFlipArms(true);
+                if (betaStrike.getUtility() > alphaStrike.getUtility()) {
+                    alphaStrike = betaStrike;
+                }
+            } finally {
+                if (projection == null) {
+                    shooter.setArmsFlipped(false, false);
+                } else {
+                    shooterState.setArmsFlipped(false);
+                }
+            }
         }
 
         // Infantry and BA may have alternative options, so we need to consider
@@ -3073,10 +3249,10 @@ public class FireControl {
         // unpack parameters for easier reference
         final Entity shooter = params.getShooter();
         final Targetable target = params.getTarget();
-        final EntityState shooterState = params.getShooterState();
-        final EntityState targetState = params.getTargetState();
-        final int maxHeat = params.getMaxHeat();
-        final Map<WeaponMounted, Double> ammoConservation = params.getAmmoConservation();
+        MovementGuess projection = rankingEstimates != null && params.getShooterState() != null
+              && params.getCalculationType() == FiringPlanCalculationParameters.FiringPlanCalculationType.GUESS
+              && rankingEstimates.prepared.contains(shooter) && rankingEstimates.prepared.contains(target)
+              ? new MovementGuess(shooter) : null;
 
         // Directional Torso Mounts (BMM p.83) are oriented toward the target during real fire planning
         // (the GET path); the mount flags are mutated in place and restored when planning finishes.
@@ -3089,15 +3265,7 @@ public class FireControl {
         // Get the best plan without any twists.
         Map<Integer, Boolean> noTwistMountFlips =
               orientMounts ? orientDirectionalMountsAtTarget(shooter, target, originalMountFacings) : Map.of();
-        FiringPlan noTwistPlan = switch (params.getCalculationType()) {
-            case GET -> getBestFiringPlan(shooter, target, owner.getGame(), ammoConservation);
-            case GUESS -> guessBestFiringPlanUnderHeat(shooter,
-                  shooterState,
-                  target,
-                  targetState,
-                  maxHeat,
-                  owner.getGame());
-        };
+        FiringPlan noTwistPlan = planForFacing(params, projection);
         noTwistPlan.setDirectionalMountFacings(noTwistMountFlips);
 
         // If we can't change facing, we're done.
@@ -3119,19 +3287,16 @@ public class FireControl {
         // twist" as default.
         FiringPlan bestFiringPlan = noTwistPlan;
         for (final int currentTwist : validFacingChanges) {
-            shooter.setSecondaryFacing(correctFacing(originalFacing + currentTwist), false);
+            int facing = correctFacing(originalFacing + currentTwist);
+            if (projection == null) {
+                shooter.setSecondaryFacing(facing, false);
+            } else {
+                projection.facing = facing;
+            }
 
             Map<Integer, Boolean> twistMountFlips = orientMounts
                   ? orientDirectionalMountsAtTarget(shooter, target, originalMountFacings) : Map.of();
-            FiringPlan twistPlan = switch (params.getCalculationType()) {
-                case GET -> getBestFiringPlan(shooter, target, owner.getGame(), ammoConservation);
-                case GUESS -> guessBestFiringPlanUnderHeat(shooter,
-                      shooterState,
-                      target,
-                      targetState,
-                      maxHeat,
-                      owner.getGame());
-            };
+            FiringPlan twistPlan = planForFacing(params, projection);
             twistPlan.setTwist(currentTwist);
             twistPlan.setDirectionalMountFacings(twistMountFlips);
 
@@ -3141,12 +3306,27 @@ public class FireControl {
         }
 
         // Back to where we started.
-        shooter.setSecondaryFacing(originalFacing, false);
+        if (projection == null) {
+            shooter.setSecondaryFacing(originalFacing, false);
+        }
         if (orientMounts) {
             restoreDirectionalMountFacings(shooter, originalMountFacings);
         }
 
         return bestFiringPlan;
+    }
+
+    private FiringPlan planForFacing(FiringPlanCalculationParameters params, @Nullable MovementGuess projection) {
+        Game game = owner.getGame();
+        if (projection != null) {
+            return guessBestFiringPlanUnderHeat(params.getShooter(), params.getShooterState(), params.getTarget(),
+                  params.getTargetState(), params.getMaxHeat(), game, projection);
+        }
+        return switch (params.getCalculationType()) {
+            case GET -> getBestFiringPlan(params.getShooter(), params.getTarget(), game, params.getAmmoConservation());
+            case GUESS -> guessBestFiringPlanUnderHeat(params.getShooter(), params.getShooterState(), params.getTarget(),
+                  params.getTargetState(), params.getMaxHeat(), game);
+        };
     }
 
     /**
@@ -3329,6 +3509,93 @@ public class FireControl {
         return targetableEnemyList;
     }
 
+    private static boolean isLiveGroundUnit(Entity unit, Game game) {
+        return PrincessWorkers.supports(unit) && unit.isDeployed() && game.getEntity(unit.getId()) == unit
+              && hasBoardPosition(unit, game) && game.getBoard(unit).isGround();
+    }
+
+    boolean canParallelizeShots(Entity shooter, List<Targetable> targets, Game game) {
+        if (PrincessWorkers.parallelism() < 2 || targets.size() < 3 || game.getPhase() != GamePhase.FIRING
+              || game != owner.getGame() || !isLiveGroundUnit(shooter, game) || shooter.getAttackingEntity() != shooter
+              || shooter.getArmsFlipped() || shooter.getAlreadyTwisted() || shooter.getElevation() < 0
+              || usesDirectionalTorsoMounts(shooter) || shooter.getAmmo().stream().anyMatch(AmmoMounted::isDumping)) {
+            return false;
+        }
+        for (WeaponMounted weapon : shooter.getWeaponList()) {
+            if (requiresSerialEvaluation(weapon, game) || canSwitchMissileMode(weapon)) {
+                return false;
+            }
+        }
+        return targets.stream().allMatch(t -> t instanceof Entity enemy && isLiveGroundUnit(enemy, game));
+    }
+
+    /** Evaluate one fixed facing. Each worker owns its plan and visits weapons and ammo in the usual order. */
+    private @Nullable FiringPlan[] shotsForFacing(Entity shooter, List<Targetable> targets,
+          Map<WeaponMounted, Double> ammoConservation, Game game) {
+        FiringPlan[] plans = new FiringPlan[targets.size()];
+        if (!PrincessWorkers.calculate(plans.length, i -> {
+            plans[i] = new FiringPlan(targets.get(i));
+            addShots(plans[i], shooter, ammoConservation, game);
+        })) {
+            return null;
+        }
+        // Scoring reads and populates Princess's shared target caches. Keep it on the caller.
+        for (FiringPlan plan : plans) {
+            calculateUtility(plan, calcHeatTolerance(shooter, null), shooter.isAero());
+        }
+        return plans;
+    }
+
+    /** Change facing only between completed batches. A failed batch leaves the serial planner a clean shooter. */
+    private @Nullable FiringPlan[] parallelFiringPlans(Entity shooter, List<Targetable> targets, Game game,
+          Map<WeaponMounted, Double> ammoConservation) {
+        // WeaponFireInfo reads this lazily initialized setting on every shot.
+        owner.getSpinUpThreshold();
+        int originalFacing = shooter.getSecondaryFacing();
+        List<Integer> twists = new ArrayList<>();
+        twists.add(0);
+        if (shooter.canChangeSecondaryFacing()) {
+            twists.addAll(getValidFacingChanges(shooter));
+        }
+        FiringPlan[] best = new FiringPlan[targets.size()];
+        try {
+            for (int twist : twists) {
+                if (twist != 0) {
+                    shooter.setSecondaryFacing(correctFacing(originalFacing + twist), false);
+                }
+                FiringPlan[] forward = shotsForFacing(shooter, targets, ammoConservation, game);
+                if (forward == null) {
+                    return null;
+                }
+                FiringPlan[] flipped = null;
+                if (shooter.canFlipArms()) {
+                    shooter.setArmsFlipped(true, false);
+                    flipped = shotsForFacing(shooter, targets, ammoConservation, game);
+                    shooter.setArmsFlipped(false, false);
+                    if (flipped == null) {
+                        return null;
+                    }
+                }
+                for (int i = 0; i < best.length; i++) {
+                    FiringPlan plan = selectFiringPlan(shooter, targets.get(i), forward[i],
+                          flipped == null ? null : flipped[i]);
+                    plan.setTwist(twist);
+                    if (best[i] == null || plan.getUtility() > best[i].getUtility()) {
+                        best[i] = plan;
+                    }
+                }
+            }
+            return best;
+        } finally {
+            if (shooter.getArmsFlipped()) {
+                shooter.setArmsFlipped(false, false);
+            }
+            if (shooter.getSecondaryFacing() != originalFacing) {
+                shooter.setSecondaryFacing(originalFacing, false);
+            }
+        }
+    }
+
     /**
      * This is it. Calculate the 'best' possible firing plan for this entity. Overload this function if you think you
      * can do better.
@@ -3347,7 +3614,8 @@ public class FireControl {
         // Get a list of potential targets.
         final List<Targetable> enemies = getTargetableEnemyEntities(shooter, game, owner.getFireControlState());
 
-        // Loop through each enemy and find the best plan for attacking them.
+        Set<Integer> priorityTargets = owner.getPriorityUnitTargets();
+        List<Targetable> targets = new ArrayList<>();
         for (final Targetable enemy : enemies) {
             if (owner.getBehaviorSettings().getIgnoredUnitTargets().contains(enemy.getId())) {
                 LOGGER.info("{} is being explicitly ignored", enemy.getDisplayName());
@@ -3355,20 +3623,23 @@ public class FireControl {
             }
 
             final int playerId = enemy.getOwnerId();
-            final boolean priorityTarget = owner.getPriorityUnitTargets().contains(enemy.getId());
+            final boolean priorityTarget = priorityTargets.contains(enemy.getId());
             final boolean isEnemyBroken = honorUtil.isEnemyBroken(enemy.getId(), playerId, owner.getForcedWithdrawal());
             // Only skip retreating enemies that are not priority targets so long as they haven't fired on me while retreating.
             if (!priorityTarget && isEnemyBroken) {
                 LOGGER.info("{} is broken and not priority - ignoring", enemy.getDisplayName());
                 continue;
             }
+            targets.add(enemy);
+        }
 
-            final FiringPlanCalculationParameters parameters = new Builder().buildExact(
-                  shooter,
-                  enemy,
-                  ammoConservation);
-            final FiringPlan plan = determineBestFiringPlan(parameters);
-            logTargetScore(shooter, enemy, plan, priorityTarget);
+        FiringPlan[] plans = canParallelizeShots(shooter, targets, game)
+              ? parallelFiringPlans(shooter, targets, game, ammoConservation) : null;
+        for (int i = 0; i < targets.size(); i++) {
+            Targetable enemy = targets.get(i);
+            FiringPlan plan = plans == null
+                  ? determineBestFiringPlan(new Builder().buildExact(shooter, enemy, ammoConservation)) : plans[i];
+            logTargetScore(shooter, enemy, plan, priorityTargets.contains(enemy.getId()));
 
             if ((bestPlan == null)
                   || (plan.getUtility() > bestPlan.getUtility())) {
@@ -4494,18 +4765,14 @@ public class FireControl {
         return null;
     }
 
-    /**
-     * Attempts to switch the current weapon's firing mode between direct and indirect or vice versa. Returns -1 if the
-     * mode switch fails, or the weapon mode index if it succeeds.
-     *
-     * @return Mode switch result.
-     */
+    private static boolean canSwitchMissileMode(Mounted<?> weapon) {
+        return weapon.getType().hasFlag(Weapon.F_MISSILE)
+              && (weapon.hasModeType(Weapon.MODE_MISSILE_INDIRECT) || weapon.hasModeType(Weapon.MODE_INDIRECT_HEAT));
+    }
+
+    /** Switch between direct and indirect fire. Returns the new mode index, or -1 if switching failed. */
     int switchMissileMode(Mounted<?> weapon) {
-        // check that we're operating a missile weapon that can switch direct/indirect
-        // modes
-        // don't bother checking non-missile weapons
-        if (weapon.getType().hasFlag(Weapon.F_MISSILE) &&
-              (weapon.hasModeType(Weapon.MODE_MISSILE_INDIRECT) || weapon.hasModeType(Weapon.MODE_INDIRECT_HEAT))) {
+        if (canSwitchMissileMode(weapon)) {
 
             // if we are able to switch the weapon to indirect fire mode, do so and try
             // again
@@ -4525,9 +4792,7 @@ public class FireControl {
      * @return true if weaponType doesn't actually track ammo
      */
     protected static boolean effectivelyAmmoless(WeaponType weaponType) {
-        List<AmmoType.AmmoTypeEnum> ammoTypes = Arrays.asList(
-              AmmoType.AmmoTypeEnum.NA,
-              AmmoType.AmmoTypeEnum.INFANTRY);
-        return ammoTypes.contains(weaponType.getAmmoType());
+        AmmoType.AmmoTypeEnum ammo = weaponType.getAmmoType();
+        return ammo == AmmoType.AmmoTypeEnum.NA || ammo == AmmoType.AmmoTypeEnum.INFANTRY;
     }
 }

@@ -2,6 +2,7 @@
 // After terrain-damage-mask.glsl, in the sculpt and the terrain's model programs. A scar patch (GpuSurfaceScars) draws
 // with its receiver's program: u_surfaceScar is 1 for the patch's draws and 0 for the receiver's own, and v_scarUV holds
 // the patch's page UV and image layer. SURFACE_SCARS tells later code (terrain-ice.glsl) the helpers are here.
+#ifndef VK_BOARD
 #define SURFACE_SCARS
 in vec3 v_scarUV;
 uniform float u_surfaceScar;
@@ -17,6 +18,8 @@ void readSurfaceScar() {
 void maskSurfaceScar(inout vec4 color) {
     if (u_surfaceScar > .5 && surfaceScarMask.r <= 0.0) color = vec4(0.0);
 }
+
+#endif
 
 // Both ground and projected surfaces keep the receiving material's grain and lighting.
 void scarMaterial(vec4 scar, vec3 face, vec3 substrate, float normalMaps,

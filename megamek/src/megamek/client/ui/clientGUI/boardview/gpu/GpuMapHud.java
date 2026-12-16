@@ -3,9 +3,13 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.gdx.UiKit.onChange;
 
+import java.awt.EventQueue;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
@@ -21,6 +25,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import jakarta.annotation.Nullable;
+import megamek.client.lobby.RandomMapForm;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.Dialog;
@@ -45,6 +50,12 @@ final class GpuMapHud implements GpuBoardHud {
 
     private final Stage stage;
     private final GpuBoardEditor editor;
+
+    void previews(GpuEditorPreviews previews) { editor.renderer = previews; }
+
+    void editing(boolean pending) { if (editor != null) { editor.pendingEdit = pending; } }
+
+    void install(GpuHexSection.Installed geometry) { editor.install(geometry); }
     private final GpuEditorNorth north;
     /** Below the editor's panels, as the north marker is: a panel over the building covers its handles. */
     private final GpuBuildingDesigner designer;
@@ -225,7 +236,7 @@ final class GpuMapHud implements GpuBoardHud {
         if (!contextMenu.isVisible() && frame.context() != null) { source.inspect(null); }
         isometric.setDisabled(camera.tactical());
         tactical.pressed(camera.tactical());
-        wireframe.pressed(tuningModel.wireframe()).setDisabled(!GpuWireframe.supported());
+        wireframe.pressed(tuningModel.wireframe()).setDisabled(!tuningModel.supportsWireframe());
         menu.pressed(state.dialog == Dialog.MENU);
         tuning.update(new GpuHud.Inputs(frame, view, dialog, preferences, metrics, List.of()));
         if (state.dialog == Dialog.TUNING && UiModal.active(stage) == null) { tuningSlot.toFront(); }
@@ -395,9 +406,84 @@ final class GpuMapHud implements GpuBoardHud {
         contextMenu.cancel();
         if (next.file() != null) {
             files.show(stage, next.file(), path -> source.answerEditorFile(next, path, -1));
+        } else if (next.random() != null) {
+            new RandomBoard(next).show();
         } else {
             fileQuestion = UiMessageDialog.show(kit.ui, stage, next.title(), next.message(), next.answers(),
                   answer -> source.answerEditorFile(next, null, answer));
+        }
+    }
+
+    /** The lobby's generator controls, with local presets and no server-side settings to send. */
+    private final class RandomBoard implements LobbyRandomMapView.Host {
+        private final GpuEditorFiles.Prompt prompt;
+        private final UiDialog dialog;
+
+        RandomBoard(GpuEditorFiles.Prompt prompt) {
+            this.prompt = prompt;
+            dialog = new UiDialog(kit.ui, prompt.title(), () -> finish(-1)).width("dialog.lg");
+        }
+
+        void show() {
+            new LobbyRandomMapView(kit.ui, dialog, prompt.random(), source.editorThemes(), this, () -> finish(0));
+            dialog.show(stage, !GUIPreferences.getInstance().getReduceMotion());
+        }
+
+        private void finish(int answer) {
+            dialog.close();
+            source.answerEditorFile(prompt, null, answer);
+        }
+
+        @Override
+        public void advanced(boolean advanced) {
+            GUIPreferences.getInstance().setValue(GUIPreferences.RND_MAP_ADVANCED, advanced);
+        }
+
+        @Override
+        public void load(RandomMapForm form, Runnable then) {
+            preset(false, form, loaded -> then.run());
+        }
+
+        @Override
+        public void save(RandomMapForm form, Consumer<Boolean> then) {
+            preset(true, form, then);
+        }
+
+        private void preset(boolean save, RandomMapForm form, Consumer<Boolean> then) {
+            String title = prompt.title() + " - " + UiKit.text(save ? "RandomMapDialog.Save" : "RandomMapDialog.Load");
+            var options = new UiFileDialog.Options(title, save ? UiFileDialog.Mode.SAVE : UiFileDialog.Mode.OPEN,
+                  "random-maps", RandomMapForm.settingsFolder().toPath(), "",
+                  new UiFileDialog.Filter(UiKit.text("ChatLounge.map.SetupXMLfiles"), "xml"));
+            files.show(stage, options, path -> {
+                if (path == null) { then.accept(false); return; }
+                boolean[] done = new boolean[1];
+                edt(() -> {
+                    try {
+                        if (save) { done[0] = form.applyAndSave(path.toFile()); }
+                        else { form.load(path.toFile()); done[0] = true; }
+                    } catch (IOException failure) { throw new UncheckedIOException(failure); }
+                }, () -> then.accept(done[0]));
+            });
+        }
+
+        @Override
+        public void edt(Runnable work, Runnable then) {
+            var app = Gdx.app;
+            EventQueue.invokeLater(() -> {
+                if (source.editorFilePrompt() != prompt) { return; }
+                try {
+                    work.run();
+                } catch (RuntimeException failure) {
+                    app.postRunnable(() -> {
+                        if (dialog.isOpen()) {
+                            UiMessageDialog.show(kit.ui, stage, UiKit.text("FileDialog.errorTitle"),
+                                  String.valueOf(failure.getMessage()), List.of(UiKit.text("Okay")), answer -> then.run());
+                        }
+                    });
+                    return;
+                }
+                app.postRunnable(() -> { if (dialog.isOpen()) { then.run(); } });
+            });
         }
     }
 

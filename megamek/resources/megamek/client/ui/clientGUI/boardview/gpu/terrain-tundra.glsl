@@ -1,10 +1,12 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 // Reference-authored lichen/tussocks, fungal colonies and barren mineral crust in the shared texture array.
 // Preserve actual image pigments and internal detail instead of thresholding them into flat coloured spots.
+#ifndef SOIL_PASS
 // earth (dry fell-field), fungus, mineral, wet earth (autumn sedge); normal/AO at colour layer + 1
 uniform vec4 u_tundraLayers, u_tundraTiles;
 // The earth carpets at their own full size: colour/height and normal/AO, dry layer 0 and wet layer 1.
 // FULL_SIZE_MAPS
+#endif
 
 // The ground's distance in metres to the nearest drop (x) and rise (y), set by the sculpt before biomeSurface.
 vec2 tundraLandform = vec2(99.0);
@@ -18,15 +20,6 @@ float tundraWetness() {
     return hollow * .85 * (1.0 - .8 * dry);
 }
 
-// BoardBiome.sward: earth tundra's grass covers most of its carpet and leaves openings of lichen, moss and gravel some
-// metres across. The CPU plants the sward's roots by this field, and their ground takes its colour (tundraSurface).
-float tundraSward(vec2 metres) {
-    vec2 p = metres + 6.0 * (vec2(biomeNoise(metres / 19.0 + vec2(7.0, -3.0)),
-          biomeNoise(metres / 19.0 + vec2(-13.0, 5.0))) - .5);
-    float field = .65 * biomeNoise(p / 13.0 + vec2(3.0, 11.0)) + .35 * biomeNoise(p / 4.1 + vec2(-17.0, 23.0));
-    return smoothstep(.18, .50, field);
-}
-
 vec3 tundraFamily(float f) {
     if (abs(f - FUNGUS_FAMILY) < .5) return vec3(0.0, 1.0, 0.0);
     if (abs(f - MARS_FAMILY) < .5 || abs(f - LUNAR_FAMILY) < .5 || abs(f - VOLCANO_FAMILY) < .5) {
@@ -35,6 +28,7 @@ vec3 tundraFamily(float f) {
     return vec3(1.0, 0.0, 0.0);
 }
 
+#ifndef SOIL_PASS
 // Tundra mats: the top projection's two reads (topCoordinates), two offsets of one repeat, or for the earth carpets
 // (scales) the ground's two repeats, the second 2.37 times larger and turned. Volcanic programs, whose natural
 // material draws every face, add the steep sides with one read per projection.
@@ -175,3 +169,4 @@ void tundraSurface(vec3 world, vec3 face, float amount, inout vec3 color, inout 
     grass *= 1.0 - amount * (1.0 - sward);
     bounce = mix(bounce, treated * .25, amount);
 }
+#endif

@@ -13,10 +13,16 @@ import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.util.List;
+import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 
 import megamek.client.SBFClient;
+import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow;
+import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogAnswer;
+import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogKind;
+import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogRequest;
 import megamek.client.ui.panels.phaseDisplay.SBFFiringDisplay;
 import megamek.client.ui.panels.phaseDisplay.SBFMovementDisplay;
 import megamek.client.ui.panels.phaseDisplay.SBFReportDisplay;
@@ -30,6 +36,35 @@ import megamek.common.strategicBattleSystems.SBFGame;
 import org.junit.jupiter.api.Test;
 
 class SBFClientGUIPhaseTest {
+    @Test
+    void onlyExplicitLeaveExitsWithoutSavingOnTheBoardOrBeforeItOpens() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            var gui = mock(SBFClientGUI.class);
+            when(gui.askSaveFirst()).thenCallRealMethod();
+            when(gui.saveGame()).thenCallRealMethod();
+            assertFalse(gui.saveGame());
+            String title = Messages.getString("SBFClientGUI.exit.title");
+            String message = Messages.getString("SBFClientGUI.exit.message");
+            var buttons = List.of(Messages.getString("SBFClientGUI.exit.stay"), Messages.getString("SBFClientGUI.exit.leave"));
+            var prompt = new DialogRequest(0, DialogKind.MESSAGE, title, message, false, buttons, 0, 0,
+                  List.of(), List.of(), "", false, null, null, null, List.of());
+            try (var window = mockStatic(GpuBoardWindow.class); var swing = mockStatic(JOptionPane.class)) {
+                window.when(() -> GpuBoardWindow.route(gui, prompt)).thenReturn(DialogAnswer.cancelled(prompt),
+                      new DialogAnswer(1, List.of(), null, false, List.of()), null);
+                assertEquals(JOptionPane.CANCEL_OPTION, gui.askSaveFirst());
+                assertEquals(JOptionPane.NO_OPTION, gui.askSaveFirst());
+                swing.verifyNoInteractions();
+
+                swing.when(() -> JOptionPane.showOptionDialog(null, message, title, JOptionPane.DEFAULT_OPTION,
+                      JOptionPane.WARNING_MESSAGE, null, buttons.toArray(), buttons.getFirst()))
+                      .thenReturn(JOptionPane.CLOSED_OPTION, 0, 1);
+                assertEquals(JOptionPane.CANCEL_OPTION, gui.askSaveFirst());
+                assertEquals(JOptionPane.CANCEL_OPTION, gui.askSaveFirst());
+                assertEquals(JOptionPane.NO_OPTION, gui.askSaveFirst());
+            }
+        });
+    }
+
     @Test
     void firstTurnsExposeTheirRealControllersAndRejoiningAppliesLaterWeather() throws Exception {
         SwingUtilities.invokeAndWait(() -> {

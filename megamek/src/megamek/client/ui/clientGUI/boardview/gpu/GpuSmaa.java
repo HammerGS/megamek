@@ -52,15 +52,18 @@ final class GpuSmaa implements Disposable {
         }
     }
 
-    /** A reference table as numerical unsigned-normalized data, never sRGB decoded; filtered linearly and clamped. */
-    private static Texture table(String name, int width, int height, int internalFormat, int format, int channels) {
-        byte[] bytes;
+    static byte[] tableBytes(String name) {
         try (var resource = GpuSmaa.class.getResourceAsStream(name)) {
             if (resource == null) { throw new IllegalStateException("Missing " + name); }
-            bytes = resource.readAllBytes();
+            return resource.readAllBytes();
         } catch (IOException failure) {
             throw new IllegalStateException("Cannot load " + name, failure);
         }
+    }
+
+    /** A reference table as numerical unsigned-normalized data, never sRGB decoded; filtered linearly and clamped. */
+    private static Texture table(String name, int width, int height, int internalFormat, int format, int channels) {
+        byte[] bytes = tableBytes(name);
         if (bytes.length != width * height * channels) {
             throw new IllegalStateException(name + " holds " + bytes.length + " bytes, not a " + width + "x" + height + " table");
         }

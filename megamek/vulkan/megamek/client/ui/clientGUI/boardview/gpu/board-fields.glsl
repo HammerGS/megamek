@@ -1,0 +1,517 @@
+// Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
+layout(location=8) in vec4 profileData; // rim or water distance, wall/shore tag, distance to foot, authored blend
+vec4 bankProfile;
+layout(location=10) in vec4 lowerCover;
+layout(binding=7) uniform sampler2DArray u_detail;
+
+// Read the second layer only where its tallest grains can reach the surface. At lower quality the board
+// has no mantle slot and the entire draw skips this work. Both layers use the same world-space projection.
+float wornSoil(vec3 worldMetres, mat2 grad, vec3 fields, float weight, vec3 face, inout vec4 base,
+      inout vec3 orm, inout vec3 N, inout vec3 color) {
+    float soil = wornTurf(fields.x, fields.y, fields.z, face.z);
+    // Expose earth where the lower floor rolls into a bank. Fade into the same soil on a wet slope.
+    float slope = 1.0 - smoothstep(.68, .96, face.z + .18 * (fields.y - .5));
+    float reach = 1.0 - smoothstep(.2, 3.0 + 4.0 * fields.x, bankProfile.z);
+    soil = max(soil, slope * (.64 + .36 * reach));
+    float best = 2.0 * soil - 1.0 + 1.52 * soil * (1.0 - soil) * (1.0 - base.a);
+    if (soil <= .02 || best <= -materialBlendWidth() - 1e-4) { return 0.0; }
+    vec4 entry = u_terrain[int(u_mantleSlot)];
+    vec3 uv = vec3(worldMetres.xy * vec2(entry.y, -entry.y), entry.x);
+    mat2 soilGrad = grad * entry.y;
+    vec4 ground = textureGrad(u_groundAlbedo, uv, soilGrad[0], soilGrad[1]);
+    float share = materialWeights(vec4(1.0 - soil, soil, 0.0, 0.0), vec4(base.a, ground.a, 0.0, 0.0)).y;
+    if (share > 0.0) {
+        color = mix(color, ground.rgb * weight, share);
+        float amount = share * weight;
+        base.a = mix(base.a, ground.a, amount);
+        vec2 xy;
+        orm = mix(orm, groundFinish(uv, soilGrad, xy) * vec3(1.0, entry.zw), amount);
+        if (u_normalMaps > .5) {
+            xy = xy * 2.0 - 1.0;
+            vec3 soilNormal = vec3(face.x + xy.x, face.y - xy.y, face.z * sqrt(max(0.0, 1.0 - dot(xy, xy))));
+            N = normalize(mix(N, normalize(soilNormal), amount));
+        }
+    }
+    return share;
+}
+
+// Per-family fraction of loose sand exposing the base material. Compute once for all projections.
+vec4 scour = vec4(0.0);
+vec4 coverShares = vec4(0.0);
+vec3 groundFields = vec3(.5);
+
+// Colour, relief, roughness and normals must agree on both projections, including along
+// mixed edges. Evaluate the dry earth once, before the palette competes by height.
+struct DesertSample {
+    vec4 pigment;
+    vec4 finish;
+};
+DesertSample desertSample;
+vec4 phaseOffset = vec4(0.0);
+
+void sampleDesert(vec4 ground, vec3 fields, mat2 metres) {
+    vec2 p = world.xy * vec2(1, -1) / u_metre;
+    mat2 grad = metres * ground.y;
+    vec3 uv = vec3(p * ground.y + phaseOffset.xy, ground.x);
+    vec4 fine = textureGrad(u_groundAlbedo, uv, grad[0], grad[1]);
+    vec4 grain = textureGrad(u_groundFinish, uv, grad[0], grad[1]);
+    // Gently veil the fine grains in dust. Retain the high frequency grit in the roughness map.
+    fine.rgb = mix(fine.rgb, vec3(.453, .236, .104), .079);
+    fine.rgb *= authoredPigmentGain(vec3(.956, .952, .941));
+    float grit = grain.g - .91;
+    fine.rgb *= clamp(1.0 + grit * 1.38, .84, 1.16);
+    desertSample.pigment = fine;
+    desertSample.finish = grain;
+    if (desertLayers < 2) { return; }
+
+    // Expose the basin floor in shallow drifts on the plateau. Where the bed is
+    // completely buried in dust, skip both of its texture reads.
+    float low = 1.0 - smoothstep(-u_levelHeight, 0.0, world.z);
+    float cover = dot(fields, vec3(.37, .17, .46));
+    float share = mix(.70 * (1.0 - smoothstep(.316, .67, cover)), .75, low);
+    vec4 wide = u_terrain[int(u_hardpanSlot)];
+    if (share >= .01) {
+        float frequency = wide.y / 3.26;
+        mat2 footprint = TURN * metres * frequency;
+        vec3 b = vec3(TURN * p * frequency + .31 + phaseOffset.zw, wide.x);
+        vec4 plate = textureGrad(u_groundAlbedo, b, footprint[0], footprint[1]);
+        vec4 crust = textureGrad(u_groundFinish, b, footprint[0], footprint[1]);
+        plate.rgb *= authoredPigmentGain(mix(vec3(1.042, 1.045, 1.060), vec3(1.0), low));
+        // Retain fractures in the thin dust and rotate the plate slopes back to the ground basis.
+        share = clamp(share + (fine.a - plate.a + .115) * (1.78 * share * (1.0 - share)), 0.0, 1.0);
+        vec2 slope = crust.ba * 2.0 - 1.0;
+        float z = sqrt(max(1e-5, 1.0 - dot(slope, slope)));
+        crust.ba = .5 + .5 * normalize(vec3((slope * TURN) * .67, z)).xy;
+        desertSample.pigment = mix(fine, plate, share);
+        float pores = desertSample.pigment.a - mix(.41, .50, share);
+        desertSample.pigment.rgb *= 1.0 + pores * (.69 * share * (1.0 - share));
+        desertSample.finish = mix(grain, crust, share);
+    }
+
+    // A thin scattering of gravel survives on the dust and the exposed plates. Use the authored
+    // hardpan occlusion and normals together, fading the smaller grains before they become subpixel.
+    if (pixelMetres < .081) {
+        float strength = 1.0 - smoothstep(.025, .081, pixelMetres);
+        const float gritPeriod = 10.3;
+        vec3 gritUV = vec3(p / gritPeriod + phaseOffset.xy, wide.x);
+        vec4 gritFinish = textureGrad(u_groundFinish, gritUV, metres[0] / gritPeriod, metres[1] / gritPeriod);
+        desertSample.pigment.rgb *= 1.0 + max(gritFinish.r - .903, -.46) * (.84 * strength);
+        desertSample.finish.ba += (gritFinish.ba - .5) * (.425 * strength);
+        desertSample.finish.g += (gritFinish.g - .9) * (.4 * strength);
+    }
+}
+
+vec3 desertFinish(out vec2 xy) {
+    xy = desertSample.finish.ba;
+    return vec3(mix(.55, 1.0, desertSample.finish.r), desertSample.finish.g, 0.0);
+}
+
+// A bank can carry two adjacent ground families. Keep their two strongest layers each,
+// and track how much bare rock each contributes after competing with the cover.
+struct Cliff {
+    ivec2 indices;
+    float share;
+    float gradient;
+    float contactNoise;
+    vec4 rock;
+    vec2 exposed;
+    vec3 faults;
+    vec2 first;
+    vec2 second;
+    float blend;
+};
+Cliff cliff;
+
+ivec2 dominantPair(vec4 shares) {
+    int ab = shares.x >= shares.y ? 0 : 1;
+    int cd = shares.z >= shares.w ? 2 : 3;
+    if (max(shares.x, shares.y) >= max(shares.z, shares.w)) {
+        return ivec2(ab, min(shares.x, shares.y) >= max(shares.z, shares.w) ? 1 - ab : cd);
+    }
+    return ivec2(cd, max(shares.x, shares.y) >= min(shares.z, shares.w) ? ab : 5 - cd);
+}
+
+float coverGradient(vec4 shares, ivec4 ids) {
+    float tropical = dot(shares, vec4(equal(ids, ivec4(int(TROPICAL_FAMILY)))));
+    return mix(.55, 1.0, bankProfile.w) * (1.0 - bankProfile.w * smoothstep(0.0, .15, tropical));
+}
+
+void prepareCliff(ivec4 ids, vec3 n, vec4 raw) {
+    vec3 p = world / u_metre;
+    if (dot(lowerCover, vec4(1.0)) > 0.0) {
+        float tongue = .7 * biomeNoise(p.xy / 5.3 + vec2(37, -23)) + .3 * biomeNoise(p.xy / 1.7 + vec2(-11, 29));
+        raw -= min(raw, lowerCover) * smoothstep(0.0, FOOT_METRES * (.2 + .8 * tongue), bankProfile.z);
+    }
+    cliff.indices = dominantPair(raw);
+    cliff.rock = vec4(0.0);
+    int a = cliff.indices.x, b = cliff.indices.y;
+    cliff.share = raw[b] / max(raw[a] + raw[b], .00001);
+    paletteSlots = ivec4(0);
+    paletteCoverage = vec4(0.0);
+    if (cliff.share < .02) {
+        cliff.share = 0.0;
+        // Below the lip, a fully exposed upright face has no cover, soil or debris.
+        if (texCoord.x <= -2.0 && n.z <= .1 && bankProfile.x >= 3.0 && ids[a] != 4
+#ifdef CRUST_PASS
+              && ids[a] < int(u_magmaParams.x)
+#endif
+        ) {
+            paletteCoverage.x = 1.0;
+            cliff.rock.x = 1.0;
+            paletteSlots.x = int(u_cliffLayers[ids[a]].w);
+            return;
+        }
+    } else {
+        cliff.gradient = coverGradient(raw / max(dot(raw, vec4(1.0)), .00001), ids);
+        // Orient the contact by family so swapping the leading cover does not invert its noise.
+        float noise = GROUND_NOISE((p.xy + p.z * vec2(.47, .29)) / 9.5).b;
+        cliff.contactNoise = (noise - .5) * (ids[a] < ids[b] ? .3 : -.3);
+    }
+    groundFields = groundPatches(p, phaseOffset);
+    float rock = clamp(-1.0 - texCoord.x, 0.0, 1.0);
+    for (int i = 0; i < 2; i++) {
+        if (i == 1 && cliff.share == 0.0) { break; }
+        int id = ids[cliff.indices[i]];
+#ifdef CRUST_PASS
+        if (id >= int(u_magmaParams.x)) {
+            paletteCoverage[i * 2] = 1.0;
+            continue;
+        }
+#endif
+        float variation, foot, rim, sod, plates;
+        vec4 roles = cliffRoles(float(id), hasFungus && id == int(FUNGUS_FAMILY), p,
+              clamp(n.z, 0.0, 1.0), bankProfile.z, bankProfile.x, rock,
+              groundFields, 0.0, 0.0, true, 0.0, world.z, variation, foot, rim, sod, plates);
+        // The lip and plateau share one fractured cap. Mars and volcano also use their
+        // ground material for the debris. Resolve each role only once on the upper slope.
+        if (id == int(DESERT_FAMILY) || id == int(MARS_FAMILY) || id == int(VOLCANO_FAMILY)) {
+            roles.x += roles.y;
+            roles.y = 0.0;
+            if (id != int(DESERT_FAMILY)) {
+                roles.x += roles.z;
+                roles.z = 0.0;
+            }
+        }
+        ivec2 pair = dominantPair(roles);
+        vec4 layers = u_cliffLayers[id];
+        int j = i * 2;
+        cliff.rock[j] = float(pair.x == 3);
+        cliff.rock[j + 1] = float(pair.y == 3);
+        paletteSlots[j] = int(layers[pair.x]);
+        paletteSlots[j + 1] = int(layers[pair.y]);
+        float first = roles[pair.x], second = roles[pair.y];
+        paletteCoverage[j] = first;
+        // The weaker role can only reach the contact if its tallest grains clear this threshold.
+        if (second > .02 && second + 1.52 * second * (1.0 - second) > first - materialBlendWidth() - .0001) {
+            paletteCoverage[j + 1] = second;
+        }
+    }
+}
+
+vec4 cliffWeights(vec4 height, float axisWeight) {
+    vec4 raw = paletteCoverage;
+    vec4 score = raw + height * 1.52 * raw * (1.0 - raw);
+    vec4 weights = max(score - max(score.xxzz, score.yyww) + materialBlendWidth(), vec4(0.0))
+          * step(vec4(.0001), raw);
+    weights /= max(weights.xxzz + weights.yyww, vec4(.00001));
+    float t = 0.0;
+    if (cliff.share > 0.0) {
+        float relief = dot(weights.zw, height.zw) - dot(weights.xy, height.xy);
+        float contact = smoothstep(.4, .6, cliff.share + relief * .45 + cliff.contactNoise);
+        t = mix(contact, cliff.share, cliff.gradient);
+        // Continue the same openings across the rounded lip into the cut.
+        if (cliff.indices.y == 0) { t += (1.0 - t) * scour[cliff.indices.x]; }
+        if (cliff.indices.x == 0) { t *= 1.0 - scour[cliff.indices.y]; }
+    }
+    coverShares[cliff.indices.x] += axisWeight * (1.0 - t);
+    coverShares[cliff.indices.y] += axisWeight * t;
+    weights *= vec4(1.0 - t, 1.0 - t, t, t);
+    cliff.exposed += axisWeight * vec2(dot(weights.xy, cliff.rock.xy), dot(weights.zw, cliff.rock.zw));
+    return weights;
+}
+
+void cliffStone(vec3 p) {
+    cliff.faults = cliffFaults(p);
+    cliffOffsets(p, cliff.faults, cliff.first, cliff.second, cliff.blend);
+}
+
+vec4 cliffPigment(vec3 uv, mat2 grad, out float blend) {
+    vec4 a = textureGrad(u_groundAlbedo, vec3(uv.xy + cliff.first, uv.z), grad[0], grad[1]);
+    blend = cliff.blend;
+    if (blend == 0.0) { return a; }
+    vec4 b = textureGrad(u_groundAlbedo, vec3(uv.xy + cliff.second, uv.z), grad[0], grad[1]);
+    // Let raised plates win the contact. Apply their share to every channel of the finish.
+    blend = smoothstep(.15, .85, blend + (b.a - a.a) * 1.65 * blend * (1.0 - blend));
+    return mix(a, b, blend);
+}
+
+vec3 cliffFinish(vec3 uv, mat2 grad, float blend, out vec2 normal) {
+    vec3 a = groundFinish(vec3(uv.xy + cliff.first, uv.z), grad, normal);
+    if (blend > 0.0) {
+        vec2 other;
+        vec3 b = groundFinish(vec3(uv.xy + cliff.second, uv.z), grad, other);
+        normal = mix(normal, other, blend);
+        a = mix(a, b, blend);
+    }
+    // Resolve small chips within the larger plates only when close enough to see them.
+    float grain = 1.0 - smoothstep(.026, .105, pixelMetres);
+    if (grain > 0.0) {
+        vec3 at = vec3(uv.xy * 3.4 + cliff.faults.rg * .31, uv.z);
+        vec4 detail = textureGrad(u_groundFinish, at, grad[0] * 3.4, grad[1] * 3.4);
+        normal += (detail.ba - .5) * (.38 * grain);
+        a.r *= 1.0 - .18 * grain * (1.0 - detail.r);
+    }
+    return a;
+}
+
+void grassSurface(vec3 worldMetres, mat2 grad, vec4 turf, vec3 face, vec3 fields, float foot,
+      inout vec4 base, inout vec3 orm, inout vec3 N) {
+    vec3 color = turf.rgb;
+    float share = 0.0;
+    if (texCoord.x >= 0.0 && u_mantleSlot >= 0.0 && (bankProfile.y >= 0.0 || bankProfile.x > 0.0)) {
+        share = wornSoil(worldMetres, grad, fields, turf.a, face, base, orm, N, color);
+    }
+    float rim = bankProfile.y < 0.0 ? 0.0 : 1.0 - smoothstep(.1, 1.0 + 2.0 * fields.x, bankProfile.x);
+    vec3 tone = groundToneOf(bvec4(false, false, false, true), color, worldMetres,
+          fields.x, fields.y, fields.z, rim, foot);
+    color = mix(tone, color, share);
+    if (bankProfile.y == 0.0) {
+        N = meadowNormal(N, worldMetres.xy, pixelMetres, turf.a * (1.0 - share));
+    }
+    base.rgb += color - turf.rgb;
+}
+
+// Compute relief wear once. Mix the pigment response of the families that survived the height blend.
+void naturalGround(vec3 p, vec3 fields, vec3 face, vec3 normal, ivec4 family, int count, float fungus,
+      inout vec4 base, inout vec3 orm) {
+    float amount = bankProfile.y > 0.0 ? smoothstep(.75, .97, face.z) : 1.0;
+    if (bankProfile.y < 0.0) { amount *= 1.0 - smoothstep(0.0, 1.0, -bankProfile.x); }
+    if (amount <= 0.0) { return; }
+    vec4 wear = terrainWear(fields, base.a, orm.r, face, normal);
+    // Group common families by their surviving shares, even when the first layer has no coverage.
+    // Only the remaining covers need the loop. Turf already received its color patches in grassSurface.
+    vec3 snow = vec3(0.0), tone = vec3(0.0);
+    vec4 grass = vec4(equal(family, ivec4(0))) * coverShares;
+    vec4 other = coverShares - grass;
+    vec3 pigment = dot(grass, vec4(1.0)) * grassWeathering(wear);
+    if (hasDesert) {
+        vec4 dry = vec4(equal(family, ivec4(int(DESERT_FAMILY)))) * coverShares;
+        float desert = dot(dry, vec4(1.0));
+        pigment += desert * desertWeathering(wear);
+        const bvec4 arid = bvec4(false, true, false, false);
+        tone = desert * (groundToneOf(arid, vec3(1.0), p, fields.x, fields.y, fields.z, 0.0, 0.0) - 1.0);
+        other -= dry;
+    }
+    if (hasFungus) {
+        // The same colony share also controls the raised crust and emissive veins.
+        pigment += fungus * fungalWeathering(wear);
+        tone += fungus * (groundToneOf(bvec4(false), vec3(1.0), p, fields.x, fields.y, fields.z, 0.0, 0.0) - 1.0);
+        other *= vec4(notEqual(family, ivec4(int(FUNGUS_FAMILY))));
+    }
+    if (any(greaterThan(other, vec4(0.0)))) {
+        for (int i = 0; i < count; i++) {
+            float share = other[i];
+            if (share <= 0.0) { continue; }
+            int id = family[i];
+            vec3 response = share * materialWeathering(float(id), wear, fields, orm.r);
+            if (id == 5) { snow += response; continue; }
+            // A raised lip exposes fresh regolith. Only the relief of the actual top drives this
+            // response, so the light ejecta and recessed fines follow the same profile as shadows.
+            if (id == int(LUNAR_FAMILY) && bankProfile.y == 0.0) {
+                float h = (world.z - u_levelHeight * round(world.z / u_levelHeight)) / u_metre;
+                float lip = smoothstep(.0, .146, h);
+                float bed = smoothstep(.003, .248, -h);
+                response += share * vec3(.160 * lip - .086 * bed) * (.21 + fields.x + .57 * fields.z);
+            }
+            pigment += response;
+            bvec4 tests = bvec4(id == 2, id == int(DESERT_FAMILY), id == int(MARS_FAMILY), false);
+            tone += share * (groundToneOf(tests, vec3(1.0), p, fields.x, fields.y, fields.z, 0.0, 0.0) - 1.0);
+        }
+    }
+    base.rgb *= (1.0 + tone * amount) * authoredPigmentGain(vec3(1.0) + amount * pigment);
+    pigment += snow;
+    vec3 strength = abs(pigment) * amount;
+    orm.g = mix(orm.g, .98, max(max(strength.r, strength.g), strength.b));
+}
+
+// The sward and the blades sample the same stands and openings in metres. As the blades
+// thin, their tones are left over the local lichen and sedge, even without a planting map.
+void tundraGround(vec2 p, vec2 dx, vec2 dy, vec3 face, ivec4 families, float amount,
+      inout vec4 base, inout vec3 orm, inout vec3 N) {
+    amount *= smoothstep(.08, .65, face.z);
+    if (amount < .0001) { return; }
+    vec3 kinds = vec3(0.0);
+    for (int i = 0; i < 4; i++) {
+        kinds += tundraFamily(float(families[i])) * coverShares[i];
+    }
+    float concrete = dot(coverShares, vec4(equal(families, ivec4(4))));
+    float snow = dot(coverShares, vec4(equal(families, ivec4(5))));
+    float earth = kinds.x;
+    float sward = 0.0;
+    if (earth > .0001) {
+        amount *= 1.0 - snow * smoothstep(.55, .72, biomeNoise(p / 8.0 + 29.0));
+        float pixels = u_bladePixels * gl_FragCoord.w;
+        amount *= 1.0 - max(earth - concrete, 0.0) * sqrt(u_coverParams.x)
+              * smoothstep(SWARD_START, SWARD_FULL, pixels);
+        if (amount < .0001) { return; }
+        sward = max(earth - concrete, 0.0) * tundraSward(p);
+    }
+    tundraLandform = bankProfile.xz;
+    float wet = earth * tundraWetness();
+    vec4 shares = vec4(earth - wet, kinds.yz, wet);
+    vec3 pigment = vec3(0.0), finish = vec3(0.0);
+    vec2 relief = vec2(0.0);
+    const vec3 luma = vec3(.2126, .7152, .0722);
+    float light = dot(base.rgb, luma);
+    float lichen = 0.0;
+    for (int i = 0; i < 4; i++) {
+        if (shares[i] < .0001) { continue; }
+        vec4 mat = u_tundraLayers[i];
+        if (mat.x < 0.0) { return; }
+        vec2 scale = vec2(mat.y, -mat.y);
+        vec3 uv = vec3(p * scale, mat.x);
+        mat2 grad = mat2(dx * scale, dy * scale);
+        vec3 color = textureGrad(u_groundAlbedo, uv, grad[0], grad[1]).rgb;
+        vec2 xy;
+        finish += groundFinish(uv, grad, xy) * vec3(1.0, mat.zw) * shares[i];
+        relief += (xy * 2.0 - 1.0) * shares[i];
+        if (i == 1) {
+            color = mix(base.rgb, color, .88);
+        } else if (i == 2) {
+            vec3 tint = clamp(base.rgb / max(light, .02), vec3(.65), vec3(1.35));
+            color = mix(base.rgb, color * tint * 1.12, .75);
+        } else {
+            mat2 turned = TURN * grad / 2.37;
+            vec3 wide = vec3(TURN * uv.xy / 2.37 + .31, uv.z);
+            color = mix(color, textureGrad(u_groundAlbedo, wide, turned[0], turned[1]).rgb, .5 * groundFields.x);
+            if (concrete > 0.0) {
+                float warmth = (color.r - color.b) / max(color.r + color.b, .001);
+                lichen += smoothstep(.073, .196, dot(color, luma)) * (1.0 - smoothstep(.25, .55, warmth)) * shares[i];
+                color = mix(color, color * toLinear(vec3(.72, .82, .64)), concrete);
+            }
+        }
+        pigment += color * shares[i];
+    }
+    amount *= mix(1.0, lichen / max(earth, .0001), concrete);
+    if (sward > .0001) {
+        vec3 stands = tundraSwardStands(p) * vec3(.85, .85, 1.0);
+        float grain = clamp(dot(pigment, luma) / .21, .45, 1.7);
+        vec3 thatch = tundraSwardColor(stands, .59, .5) * mix(1.0, grain, .49);
+        pigment = mix(pigment, thatch, sward * .9);
+    }
+    base.rgb = mix(base.rgb, pigment, amount);
+    float carpet = amount * (1.0 - .8 * sward);
+    orm = mix(orm, finish, carpet);
+    if (u_normalMaps > .5) {
+        float z = sqrt(max(.001, 1.0 - dot(relief, relief)));
+        vec3 detail = normalize(vec3(face.x + relief.x, face.y - relief.y, face.z * z));
+        N = normalize(mix(N, detail, carpet));
+    }
+}
+
+// Match the packed top projection in terrain-biome.glsl. Mud carries its own puddle heights,
+// including the unbroken walking surface on a muddy natural bridge.
+void mudSurface(vec2 p, vec2 dx, vec2 dy, vec3 face, float cover, inout vec4 base,
+      inout vec3 orm, inout vec3 N, inout vec2 wet) {
+    vec2 scale = vec2(1.0, -1.0) * u_mudMaterial.y;
+    mat2 grad = mat2(dx * scale, dy * scale);
+    vec2 a, b;
+    float blend;
+    translatedTop(p * scale, groundFields.z, a, b, blend);
+    vec3 first = vec3(a, u_mudMaterial.x), second = vec3(b, u_mudMaterial.x);
+    vec4 mud = mix(textureGrad(u_groundAlbedo, first, grad[0], grad[1]),
+          textureGrad(u_groundAlbedo, second, grad[0], grad[1]), blend);
+    float amount = materialWeights(vec4(1.0 - cover, cover, 0.0, 0.0), vec4(base.a, mud.a, 0.0, 0.0)).y;
+    if (amount <= 0.0) { return; }
+    vec2 na, nb;
+    vec3 fa = materialAt(first, 0.0, grad, true, na), fb = materialAt(second, 0.0, grad, true, nb);
+    vec3 finish = mix(fa, fb, blend) * vec3(1.0, u_mudMaterial.zw);
+    float rough2 = mix(fa.y * fa.y, fb.y * fb.y, blend) * u_mudMaterial.z * u_mudMaterial.z;
+    finish.y = sqrt(mix(orm.y * orm.y, rough2, amount));
+    orm = vec3(mix(orm.x, finish.x, amount), finish.y, mix(orm.z, finish.z, amount));
+    if (u_normalMaps > .5) {
+        vec2 xy = (mix(na, nb, blend) * 2.0 - 1.0) * vec2(1.0, -1.0);
+        vec3 detail = normalize(vec3(face.xy + xy, face.z * sqrt(max(.001, 1.0 - dot(xy, xy)))));
+        N = normalize(mix(N, detail, amount));
+    }
+    base = mix(base, mud, amount);
+    float puddle = (1.0 - smoothstep(.14, .20, mud.a)) * smoothstep(.94, .995, face.z);
+    wet = vec2(mix(wet.x, puddle, amount), max(wet.y, amount));
+}
+
+// Return permanent pool coverage and soil moisture separately for the transient rain film.
+vec2 soilSurface(vec3 worldMetres, vec3 dx, vec3 dy, vec3 face, vec3 V, float sand,
+      ivec4 families, inout float mud, inout vec4 base, inout vec3 orm, inout vec3 N) {
+    vec4 cover, fringe;
+    float tundra;
+    bool shore = bankProfile.y < 0.0;
+    float above = shore ? bankProfile.x : 99.0;
+    float rim = shore ? 99.0 : bankProfile.x;
+    biomeCover(worldMetres, face, shore, above, bankProfile.y > 0.0 ? bankProfile.z : 0.0,
+          length(abs(dx.xy) + abs(dy.xy)), cover, fringe, tundra);
+    if (hasTundra && !shore && tundra > .0001) {
+        tundraGround(worldMetres.xy, dx.xy, dy.xy, face, families, tundra, base, orm, N);
+    }
+    mud = u_mudMaterial.x >= 0.0 && (!shore || above > -1.1) ? max(fringe.w, mud) : 0.0;
+    if (!hasBiomes || max(fringe.x, fringe.y + fringe.z) < .0001) { return vec2(0.0); }
+
+    pixelMetres = max(max(length(dx), length(dy)), 1e-4);
+    float broad, grain;
+    fieldNoise(worldMetres.xy, pixelMetres, broad, grain);
+
+    // Match biomePlanar and planarFinish. Height and finish share two rotated repeats and their mip levels.
+    vec4 soil = u_terrain[int(u_soilSlot)];
+    vec2 scale = vec2(soil.y, -soil.y);
+    vec3 uv = vec3(worldMetres.xy * scale, soil.x);
+    vec3 wide = vec3(TURN * uv.xy / 2.37 + .31, soil.x);
+    mat2 grad = mat2(dx.xy * scale, dy.xy * scale);
+    mat2 wideGrad = TURN * grad / 2.37;
+    float height = mix(textureGrad(u_groundAlbedo, uv, grad[0], grad[1]).a,
+          textureGrad(u_groundAlbedo, wide, wideGrad[0], wideGrad[1]).a, broad);
+    // Each material uses the same first repeat for relief, with world +X and -Y as tangent axes.
+    vec2 xy;
+    vec3 finish = groundFinish(uv, grad, xy);
+    vec3 soilNormal = face;
+    if (u_normalMaps > .5) {
+        xy = xy * 2.0 - 1.0;
+        float z = sqrt(max(0.0, 1.0 - dot(xy, xy)));
+        soilNormal = normalize(vec3(face.x + xy.x, face.y - xy.y, face.z * z));
+    }
+    if (fringe.x > 0.0) {
+        FieldFloor field = fieldFloor(worldMetres.xy, dx.xy, dy.xy, pixelMetres, V.z,
+              cover.x, fringe.x, broad, grain, base.a, height);
+        if (field.amount > 0.0) {
+            base.rgb = mix(base.rgb, field.color, field.amount);
+            vec2 unused;
+            finish = mix(finish, groundFinish(wide, wideGrad, unused), broad);
+            orm = mix(orm, finish * vec3(1.0, soil.zw), field.amount);
+            if (u_normalMaps > .5) { N = normalize(mix(N, soilNormal, field.amount)); }
+        }
+        N = normalize(N + vec3(field.slope, 0.0));
+        orm.r *= field.cavity;
+    }
+    if (fringe.y + fringe.z <= 0.0) { return vec2(0.0); }
+    WetlandFloor wet = wetlandFloor(worldMetres, dx, dy, face, shore, above, rim, sand, cover, fringe,
+          broad, grain, base.a, height, base.rgb, orm.g, orm.r);
+    orm.b *= 1.0 - wet.amount;
+    if (wet.pool < 1.0) {
+        if (u_normalMaps > .5) { N = normalize(mix(N, soilNormal, wet.amount * (1.0 - sand))); }
+        N = normalize(N - wet.slope);
+    }
+    if (wet.pool > 0.0) {
+        vec2 ripple = vec2(0.0);
+        float visible = 1.0 - smoothstep(.15, .55, pixelMetres);
+        if (visible > 0.0) {
+            vec2 drift = wetlandDrift(u_waterDrift, u_levelClock);
+            vec2 detail = textureGrad(u_detail, vec3(worldMetres.xy * .20 - drift, 0.0), dx.xy * .20, dy.xy * .20).rg - .5;
+            ripple = wetlandRipple(worldMetres.xy, wet.bare, max(CALM_BREEZE, u_wind.z), u_levelClock, detail);
+            if (u_wetness > 0.0) {
+                float ringDetail = rainRippleDetail(dx.xy * .03, dy.xy * .03);
+                ripple += rainRippleField(worldMetres.xy * .03, ringDetail).xy * .035;
+            }
+            ripple *= visible;
+        }
+        N = normalize(mix(N, normalize(vec3(-ripple, 1.0)), wet.pool));
+    }
+    return vec2(wet.pool, wet.damp);
+}

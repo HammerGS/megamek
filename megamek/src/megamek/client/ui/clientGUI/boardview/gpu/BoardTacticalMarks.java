@@ -49,8 +49,11 @@ final class BoardTacticalMarks {
     /** A movement vector starts and ends this far from the hex centres, clear of the unit standing there. */
     private static final float VECTOR_CLEARANCE = 18;
     private static final float VECTOR_WIDTH = 4, VECTOR_HEAD_WIDTH = 8, VECTOR_HEAD_LENGTH = 30;
-    /** Upright visual-range boundary, half a level, 0 transparent to 1 opaque. */
-    private static final float VISUAL_RANGE_HEIGHT = .5f, VISUAL_RANGE_OPACITY = .75f;
+    /**
+     * The visual range's band, as opaque as the sensor range's. It lies on the ground: an upright curtain rose and
+     * fell with every hex's elevation along its run (the user's report of 2026-12-15).
+     */
+    private static final float VISUAL_RANGE_OPACITY = TacticalStyle.RANGE_BAND_OPACITY / 255f;
     /** Include the map perimeter in sensor/visual ranges; false keeps only boundaries within the map. */
     private static final boolean RANGE_SHOWS_MAP_BORDER = false;
     /** The crane countdown's camera-facing label. */
@@ -64,9 +67,19 @@ final class BoardTacticalMarks {
 
     /**
      * The markings now, without the path's own steps when the move plan draws its route, and without the bot routes'
-     * dots, which the overlay draws as lines ({@link GpuBoardOverlay}); equal captures keep one.
+     * dots, which the overlay draws as lines ({@link GpuBoardOverlay}); equal captures keep one. A {@code flight}
+     * leaves out MegaMek's movement envelope: a flight flies its whole velocity, so the thrust bands MegaMek searches
+     * after each velocity change only add stray borders.
      */
     BoardTactical capture(BoardClientState view, boolean planner) {
+        return capture(view, planner, false, List.of());
+    }
+
+    /**
+     * As {@link #capture(BoardClientState, boolean)}, leaving out the movement envelope for a {@code flight}; a
+     * spheroid's {@code reach} (its own envelope marks, else empty) takes its place.
+     */
+    BoardTactical capture(BoardClientState view, boolean planner, boolean flight, List<TacticalMark> reach) {
         Board board = view.getBoard();
         Game game = view.getGame();
         List<TacticalMark> marks = view.getMarks();
@@ -78,7 +91,9 @@ final class BoardTacticalMarks {
             altitudeBands(graphics, view);
             heatMap(graphics, view);
             // Areas lie under the other markings, as on the 2D board.
-            marks(graphics, view, marks.stream().filter(BoardTacticalMarks::isArea).toList());
+            marks(graphics, view, marks.stream().filter(BoardTacticalMarks::isArea)
+                  .filter(mark -> !flight || !(mark instanceof TacticalMark.Envelope)).toList());
+            marks(graphics, view, reach);
             orbitalBombardment(graphics, view);
             BoardTacticalGraphics.draw(graphics, BoardTactical.Playback.HIDE_DURING_MOVEMENT,
                   local -> hexes(local, view.getHighlightedEntityHexes(), hex -> outline(hex, UIUtil.uiGreen(), 2)));
@@ -556,8 +571,8 @@ final class BoardTacticalMarks {
     }
 
     /**
-     * A sensor range's flat band, or a visual range's half-level curtain, along its outside sides; the map edge itself
-     * is a range boundary only with {@code includeMapBorder}.
+     * A sensor range's band with its dashed line, or a visual range's band with a running dashed outline, along its
+     * outside sides; the map edge itself is a range boundary only with {@code includeMapBorder}.
      */
     static void sensorRange(BoardTacticalGraphics graphics, Board board, TacticalMark.SensorRange range,
           boolean includeMapBorder) {
@@ -569,7 +584,7 @@ final class BoardTacticalMarks {
         int bracket = range.bracket();
         Color color = TacticalStyle.sensorColor(bracket);
         BoardRangeBorder wall = bracket == TacticalStyle.VISUAL || bracket == TacticalStyle.VISUAL_DARK
-              ? new BoardRangeBorder(VISUAL_RANGE_HEIGHT, color.getRGB(), VISUAL_RANGE_OPACITY,
+              ? new BoardRangeBorder(0, color.getRGB(), VISUAL_RANGE_OPACITY,
                     new BoardTactical.Outline(TacticalStyle.ZONE_LINE_COLOR.getRGB(), TacticalStyle.ZONE_LINE_STROKE))
               : null;
         zone(graphics, coords, borders, TacticalStyle.withAlpha(color, TacticalStyle.RANGE_BAND_OPACITY),

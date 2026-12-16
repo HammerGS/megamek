@@ -185,9 +185,8 @@ class GpuTerrainLodSmokeTest {
                     assertNotSame(distant, terrain.tacticalSurface(at));
                     assertEquals(distant, terrain.tacticalSurface(at), "Rebuilt distant geometry remains deterministic");
 
-                    // Request an uncached tier, then edit before that CPU preparation is installed: COARSE, or with
-                    // the height field, whose far level is the COARSE chunk, FULL once the cached MEDIUM is back.
-                    view(camera, TerrainField.ON ? .6f : 8);
+                    // Start preparing the uncached COARSE tier, then edit before it installs.
+                    view(camera, 8);
                     for (int i = 0; i < 16 && GpuTestSupport.field(terrain, "detailJob") == null; i++) {
                         terrain.refine(camera.camera);
                     }
@@ -347,15 +346,12 @@ class GpuTerrainLodSmokeTest {
         } finally { field.dispose(); }
     }
 
-    /**
-     * The level a frame draws the first chunk at. The height field builds no chunk at the far level: its COARSE chunk
-     * carries the far ground too, and each frame picks one of the two (GpuTerrain#fieldWeights).
-     */
+    /** The detail level the first chunk draws at this frame. */
     private static TerrainLod firstLod(GpuTerrain terrain, BoardCamera camera) throws Exception {
         terrain.renderShadows(camera.camera, List.of());
         terrain.render(camera.camera);
         Object chunk = ((List<?>) GpuTestSupport.field(terrain, "chunks")).getFirst();
-        return (boolean) GpuTestSupport.field(chunk, "far") ? TerrainLod.DISTANT : (TerrainLod) GpuTestSupport.field(chunk, "lod");
+        return GpuTestSupport.field(chunk, "lod");
     }
 
     private static ModelInstance propAt(GpuTerrain terrain, Coords at) throws Exception {

@@ -42,6 +42,13 @@ final class GpuShaderSource {
 
     static String read(String name) { return read(name, Map.of()); }
 
+    /** The plain frame has no sand pass. Omit its include before tracking hot-reload dependencies. */
+    static String plainComposite() {
+        String file = "atmosphere-composite.frag";
+        String source = replaceOnce(currentSource(file), "// WEATHER_SAND", "", file);
+        return expand(source, Map.of(), new LinkedHashSet<>(Set.of(file)));
+    }
+
     /** File choices belong to the shader variant; recursive dependencies retain the same manager/draft owner. */
     static String read(String name, Map<String, String> choices) {
         String source = currentSource(name);
@@ -96,34 +103,58 @@ final class GpuShaderSource {
     private static String include(String marker, Map<String, String> choices, Set<String> path) {
         String file = switch (marker) {
             case "COLOR_SPACE" -> "color-space.glsl";
+            case "TONE_CURVE" -> "tone-curve.glsl";
+            case "BACKDROP_COLOR" -> "backdrop-color.glsl";
+            case "BACKDROP_CLOUDS" -> "backdrop-clouds.glsl";
+            case "EFFECT_NOISE" -> "effect-noise.glsl";
             case "CUTOUT_FADE" -> "cutout-fade.glsl";
             case "LEVEL_DISSOLVE" -> "level-dissolve.glsl";
             case "IMPOSTOR_FRAMES" -> "impostor-frames.glsl";
+            case "CANOPY_LIGHT" -> "canopy-light.glsl";
             case "IMPOSTOR_SAMPLE" -> "impostor-sample.glsl";
             case "SCENE_RADIANCE" -> "scene-radiance.glsl";
             case "OVERLAY_CONTRAST" -> "overlay-contrast.glsl";
             case "LIGHT_MODEL" -> "light-model.glsl";
+            case "MODEL_FRAME" -> "model-frame.glsl";
+            case "MODEL_PARALLAX" -> "model-parallax.glsl";
+            case "UNIT_THERMAL" -> "unit-thermal.glsl";
             case "FULL_SIZE_MAPS" -> "full-size-maps.glsl";
             case "SURFACE_NOISE" -> "surface-noise.glsl";
             case "LAVA_LIGHTS" -> "lava-lights.glsl";
             case "SHOCKS" -> "terrain-shocks.glsl";
             case "ENVIRONMENT_LIGHTING" -> "environment-lighting.glsl";
             case "TERRAIN_PATTERNS" -> "terrain-patterns.glsl";
+            case "FIELD_FLOOR" -> "terrain-field-floor.glsl";
+            case "WETLAND_FLOOR" -> "terrain-wetland.glsl";
+            case "CLIFF_ROLES" -> "terrain-cliff.glsl";
             case "BEACH_SHORE" -> "terrain-beach.glsl";
             case "COAST_FIELD" -> "coast-field.glsl";
+            case "COAST_TIMING" -> "coast-timing.glsl";
+            case "CLOUD_INTEGRATION" -> "cloud-integration.glsl";
             case "CLOUD_SHADOW" -> "cloud-shadow.glsl";
             case "SCATTERING_PHASE" -> "scattering-phase.glsl";
             case "GROUND_LAYER" -> "ground-layer.glsl";
             case "CAMERA_DEPTH" -> "camera-depth.glsl";
+            case "WEATHER_FOG" -> "weather-fog.glsl";
             case "WEATHER_SAND" -> "weather-sand.glsl";
             case "ATMOSPHERE_FOV" -> "atmosphere-fov.glsl";
             case "ATMOSPHERE_GRADE" -> "atmosphere-grade.glsl";
+            case "LENS_VIGNETTE" -> "lens-vignette.glsl";
             case "ATMOSPHERE_GLARE" -> "atmosphere-glare.glsl";
             case "SPACE_SKY" -> "space-sky.glsl";
             case "HEAT_RADIANCE" -> "heat-radiance.glsl";
+            case "OCEAN_INITIAL" -> "ocean-initial.glsl";
+            case "OCEAN_SPECTRUM" -> "ocean-spectrum.glsl";
+            case "OCEAN_CREST" -> "ocean-crest.glsl";
             case "OCEAN_FINISH" -> "ocean-finish.glsl";
             case "ROAD_TRACK" -> "road-track.glsl";
+            case "ROAD_WEAR" -> "road-wear.glsl";
             case "terrain-ground-color-functions" -> "terrain-ground-color.glsl";
+            case "WATER_COLUMN" -> "water-column.glsl";
+            case "WATER_BED" -> "water-bed.glsl";
+            case "WATER_CURRENT" -> "water-current.glsl";
+            case "MAGMA_CURRENT" -> "magma-current.glsl";
+            case "WATER_DISCHARGE" -> "water-discharge.glsl";
             case "water-uniforms" -> "water-uniforms.glsl";
             case "water-wave-functions" -> "water-wave.glsl";
             default -> null;
@@ -134,6 +165,7 @@ final class GpuShaderSource {
                   + read("particles-fire.glsl", choices, path) + "\n" + read("particles-jet.glsl", choices, path);
             case "terrain-projection-functions" -> read("terrain-projection.glsl", choices, path);
             case "BOARD_HEX" -> BOARD_HEX;
+            case "LAVA_DISCHARGE" -> GpuWaterfall.LAVA_DISCHARGE;
             case "SHOCK_SECONDS" -> "const float SHOCK_SECONDS = " + GpuArtilleryBlast.SHOCK_SECONDS + ";";
             case "FULL_SIZE_LAYERS" -> GpuAssets.carpetLayers();
             case "FULL_SIZE_ICE_LAYERS" -> GpuAssets.iceLayers(false);
@@ -144,7 +176,7 @@ final class GpuShaderSource {
     }
 
     static String magma(boolean flowing) {
-        return (flowing ? "#define magmaEmissionMapFlag\n" + read("liquid-flow.glsl") : "") + read("terrain-magma.glsl",
+        return (flowing ? "#define magmaEmissionMapFlag\n" : "") + read("terrain-magma.glsl",
               Map.of("MAGMA_CONDITION", flowing ? "magma-flow.glsl" : "magma-solid.glsl"));
     }
 
@@ -161,7 +193,7 @@ final class GpuShaderSource {
     /** Imported models (model.frag) share the terrain's lighting and its one entry, without its material libraries. */
     static String modelLighting(String source) {
         String functions = sharedLighting() + read("water-optics.glsl") + read("surface-shading.glsl")
-              + read("model-surface.glsl");
+              + read("model-surface.glsl").replace("// RUBY_TRANSPORT", read("ruby-transport.glsl"));
         return replaceOnce(source, "void main() {", "// model-lighting-functions\n" + functions + "\nvoid main() {",
               "model");
     }
@@ -228,13 +260,16 @@ final class GpuShaderSource {
             functions += read("terrain-rockiness.glsl");
             functions += read("terrain-concrete.glsl");
             functions += "\n#ifdef volcanicFlag\n" + magma(false) + "\n#endif\n";
+            functions += read("material-weights.glsl");
+            functions += read("terrain-weathering.glsl");
             functions += read("terrain-materials.glsl");
-            // The ground's path: one file or the other, never both.
-            functions += read(GroundFamilies.ON ? "ground-material.glsl" : "old-ground-material.glsl");
+            functions += read("ground-material.glsl");
             functions += read("scar-material.glsl");
             functions += read("terrain-damage.glsl");
             functions += read("terrain-tundra-sward.glsl");
             functions += read("terrain-tundra.glsl");
+            functions += "#define MEADOW_SURFACE\n#define CALM_BREEZE " + GpuOcean.CALM_BREEZE + "\n";
+            functions += read("terrain-vegetation-wind.glsl");
             functions += read("terrain-biome.glsl");
         }
         if (source.contains("// magma-solid-functions") || source.contains("// magma-flow-functions")) {
@@ -248,7 +283,9 @@ final class GpuShaderSource {
         if (source.contains("// water-pool-functions")) {
             functions += read("liquid-flow.glsl");
             functions += read("water-interactions.glsl");
+            functions += read("water-river.glsl");
             functions += read("water-pool.glsl");
+            if (source.contains("// water-sheet-functions")) { functions += read("water-sheet.glsl"); }
         }
         return source.replace("void main() {", "// terrain-lighting-functions\n" + functions + "\nvoid main() {");
     }

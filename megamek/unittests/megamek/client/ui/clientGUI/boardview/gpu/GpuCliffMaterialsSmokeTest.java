@@ -7,10 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.awt.image.BufferedImage;
 import java.io.File;
 import java.nio.file.Files;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.SwingUtilities;
@@ -258,34 +256,10 @@ class GpuCliffMaterialsSmokeTest {
     }
 
     private static BoardScene scene(BoardScene.Surface family, boolean road) {
-        BufferedImage image = new BufferedImage(84, 72, BufferedImage.TYPE_INT_ARGB);
-        int color = switch (family) {
-            case GRASS -> 0xff7c9262;
-            case TROPICAL -> 0xff555b36;
-            case DIRT -> 0xff9a8065;
-            case SAND, DESERT -> 0xffcdb18a;
-            case MARS -> 0xff97684f;
-            case VOLCANO -> 0xff777d86;
-            case ROCK, LUNAR -> 0xff9a9992;
-            case FUNGUS -> 0xff827589;
-            case CONCRETE -> 0xff999996;
-            case SNOW -> 0xffdedee0;
-        };
-        for (int y = 0; y < image.getHeight(); y++) {
-            for (int x = 0; x < image.getWidth(); x++) { image.setRGB(x, y, color); }
-        }
-        BoardScene.Pixels pixels = new BoardScene.Pixels(image);
-        List<BoardScene.Tile> tiles = new ArrayList<>();
-        for (int y = 0; y < 7; y++) {
-            for (int x = 0; x < 7; x++) {
-                Coords coords = new Coords(x, y);
-                // End the artwork road on the plateau so a connected ramp cannot cover the wall being sampled.
-                tiles.add(BoardScenes.newTile(coords, coords.equals(RAISED) ? 6 : 0, -1, false,
-                      road && coords.equals(RAISED) ? 18 : 0,
-                      family, List.of(), List.of()));
-            }
-        }
-        return new BoardScene(0, 7, 7, tiles, List.of(), List.of(), -1, "", List.of());
+        // Use the board's column order so each wall faces its actual neighbour. End the road on the plateau
+        // so a connected ramp cannot cover the wall being sampled.
+        return BoardScenes.scene(coords -> BoardScenes.tile(coords, family, coords.equals(RAISED) ? 6 : 0,
+              -1, road && coords.equals(RAISED) ? 18 : 0));
     }
 
     private static final int PERIOD = 64;
@@ -314,15 +288,15 @@ class GpuCliffMaterialsSmokeTest {
         var assets = new GpuAssets();
         var quad = new Mesh(true, 4, 0, new VertexAttribute(VertexAttributes.Usage.Position, 2, "a_position"));
         quad.setVertices(new float[] { -1, -1, 1, -1, -1, 1, 1, 1 });
-        // The reads every ground program holds, then the compact ground's wall reads (groundWallRead and its spread).
+        // Use the production projection helpers and the actual cliff and fungal samples.
         String materials = GpuShaderSource.read("terrain-materials.glsl");
         int start = materials.indexOf("vec4 materialTexel(");
-        String sampling = materials.substring(start, materials.indexOf("// Direct sunlight on flattened relief", start));
+        // The translated cliff and fungus reads share their source offsets with the ground shader.
+        String sampling = "float pixelMetres;\n" + GpuShaderSource.read("material-weights.glsl")
+              + materials.substring(start, materials.indexOf("// Direct sunlight on flattened relief", start));
         String ground = GpuShaderSource.read("ground-material.glsl");
-        start = ground.indexOf("float groundSpread(");
-        sampling += ground.substring(start, ground.indexOf('\n', start) + 1);
-        start = ground.indexOf("// A side projection's reads on a wall");
-        sampling += ground.substring(start, ground.indexOf("// One role's colour/height", start));
+        start = ground.indexOf("vec4 fungusTexel(");
+        sampling += ground.substring(start, ground.indexOf("#ifdef volcanicFlag", start));
         // The projection the reads take (enlargedShare reads it): its type, before them.
         start = materials.indexOf("struct MaterialProjection {");
         sampling = materials.substring(start, materials.indexOf("};", start) + 2) + "\n" + sampling;
@@ -336,22 +310,16 @@ class GpuCliffMaterialsSmokeTest {
               """, """
               out vec4 fragColor;
               uniform sampler2DArray u_terrainLayers;
-              uniform sampler2DArray u_terrainData;
-              #define GROUND_COLOUR u_terrainLayers
-              #define GROUND_DATA u_terrainData
-              #define groundWallReadsRule
-              #define groundWallCellsRule
               uniform float u_layer;
               uniform int u_mode;
               """ + sampling + """
               void main() {
                   vec2 uv = gl_FragCoord.xy / 64.0;
                   mat2 gradient = mat2(dFdx(uv), dFdy(uv));
-                  // Mode 0: one repeat as it is (the source's period); 1: a wall's reads; 2: a wall's in cells
-                  // (fungus).
-                  vec4 color = textureGrad(GROUND_COLOUR, vec3(uv, u_layer), gradient[0], gradient[1]), data;
-                  float spread;
-                  if (u_mode > 0) groundWallRead(uv, gradient, u_layer, .37, u_mode == 2, false, color, data, spread);
+                  vec4 color;
+                  if (u_mode == 2) color = fungusTexel(u_terrainLayers, u_layer, uv, gradient);
+                  else if (u_mode == 1) color = cliffTexel(u_terrainLayers, u_layer, uv, gradient, .37);
+                  else color = materialTexel(u_terrainLayers, u_layer, uv, gradient);
                   fragColor = vec4(color.rgb, 1.0);
               }
               """);

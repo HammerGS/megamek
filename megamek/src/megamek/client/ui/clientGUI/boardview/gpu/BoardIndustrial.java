@@ -4,7 +4,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -489,6 +488,12 @@ final class BoardIndustrial {
     static int level(int tree, int current, float pxHex) {
         return tree == 2 && pxHex < (current == 3 ? PIPES_OFF * 1.1f : PIPES_OFF) ? 3 : tree;
     }
+    /** Plant detail follows the projected width of a hex, with a fourth level for the machines alone. */
+    static int level(float pixelsPerUnit, int current) {
+        float width = BoardGeometry.width();
+        return level(TreeLod.prop(width, pixelsPerUnit, Math.min(current, KIT_FAR), false), current, width * pixelsPerUnit);
+    }
+
     private static final float LEVEL = BoardGeometry.MODEL_LEVEL_HEIGHT;
     /** The kit: every machine's base, course (a level) and top, and the pipes' parts, at each of its three levels (lod0 near, lod1 middle, lod2 far). */
     private static final String PIECES = "buildings/industrial/plant-pieces.glb";
@@ -999,6 +1004,10 @@ final class BoardIndustrial {
     /** Px a hex from which a near plant's pipework is the fine one (12 sides); under it the coarse one (6). */
     static final float NEAR_FINE = 300;
 
+    static boolean finePipes(float pxHex, boolean wasFine) {
+        return pxHex >= (wasFine ? NEAR_FINE * .9f : NEAR_FINE);
+    }
+
     /** As {@link #pipes(Layout, int)}; {@code fine} false: the near level's coarse pipework (the kit's far sections). */
     static Drawn pipes(Layout layout, int lod, boolean fine) {
         if (lod < 0 || lod >= LODS) { throw new IllegalArgumentException("Invalid industrial LOD: " + lod); }
@@ -1013,25 +1022,25 @@ final class BoardIndustrial {
                 strip(mesh, pieces, mesh.lod, ends(run), main.radius(), main.clad(), false);
             }
         } else {
-            for (Run run : runs(layout)) { draw(mesh, pieces, mesh.lod, run); }
+            for (Run run : cachedRuns(layout)) { draw(mesh, pieces, mesh.lod, run); }
         }
         return mesh;
     }
 
     /**
      * A plant's own mesh as model data, its vertices welded (one where triangles share position, normal, colour and
-     * texture coordinates: GeneratedMesh#weld) and indexed; null when it has none.
+     * texture coordinates: GeneratedMesh.Welder) and indexed; null when it has none.
      */
     static RigidGlb.Data welded(GeneratedMesh mesh, String id) {
         if (mesh.parts.isEmpty()) { return null; }
         RigidGlb.Data data = mesh.data(id, false);
         for (var modelMesh : data.meshes) {
             var vertices = new FloatArray();
-            Map<GeneratedMesh.Weld, Integer> welded = new HashMap<>();
+            var welded = new GeneratedMesh.Welder(vertices, RigidGlb.STRIDE);
             for (var part : modelMesh.parts) {
                 for (int i = 0; i < part.indices.length; i++) {
                     int at = Short.toUnsignedInt(part.indices[i]) * RigidGlb.STRIDE;
-                    part.indices[i] = (short) GeneratedMesh.weld(modelMesh.vertices, at, RigidGlb.STRIDE, vertices, welded);
+                    part.indices[i] = (short) welded.add(modelMesh.vertices, at);
                 }
             }
             modelMesh.vertices = vertices.toArray();
@@ -1131,7 +1140,7 @@ final class BoardIndustrial {
         return copy;
     }
 
-    /** Shared across workers. The strips only read these paths. Callers that may change a vector use #runs. */
+    /** Shared read-only across workers at every level. Callers that may change a vector use #runs. */
     private static List<Run> cachedRuns(Layout layout) {
         List<Run> kept;
         synchronized (RUNS) { kept = RUNS.get(layout); }
@@ -1768,11 +1777,14 @@ final class BoardIndustrial {
     private static void draw(Drawn mesh, List<ModelData> pieces, int lod, Run run) {
         List<Pipe> pipes = pipes(run);
         for (Pipe pipe : pipes) {
-            List<Vector3> path = new ArrayList<>(pipe.path());
+            List<Vector3> path = pipe.path();
             if (pipe.joint()) {
                 Vector3 end = path.getLast(), along = new Vector3(end).sub(path.get(path.size() - 2)).nor();
-                ring(mesh, pieces, lod, new Vector3(end).mulAdd(along, -FLANGE_T), along, pipe.radius(), pipe.radius() + JOINT_RIM, FLANGE_T);
-                path.set(path.size() - 1, new Vector3(end).mulAdd(along, -FLANGE_T));
+                Vector3 joint = new Vector3(end).mulAdd(along, -FLANGE_T);
+                ring(mesh, pieces, lod, joint, along, pipe.radius(), pipe.radius() + JOINT_RIM, FLANGE_T);
+                // Only a joint shortens its leg. Keep the shared path and its points intact.
+                path = new ArrayList<>(path);
+                path.set(path.size() - 1, joint);
             }
             if (pipe.radius() == PIPE_R) { legs(mesh, pieces, lod, path, pipe.clad()); } else { tube(mesh, pieces, lod, path, pipe.radius(), pipe.clad()); }
         }
@@ -1788,13 +1800,13 @@ final class BoardIndustrial {
             Vector3 end = path.getLast();
             flange(mesh, pieces, lod, new Vector3(end.x, end.y, end.z - FLANGE_T), new Vector3(0, 0, 1));
         }
-        // The bundle's lateral reach (left of the run, signed) for its stands and manifolds.
-        float lo = -PIPE_R, hi = PIPE_R;
-        for (Member member : run.bundle()) {
-            lo = Math.min(lo, member.offset() * run.sign() - member.radius());
-            hi = Math.max(hi, member.offset() * run.sign() + member.radius());
-        }
         if (lod == 0 && run.bundle().size() > 1) {
+            // The manifold spans the bundle's lateral reach (left of the run, signed).
+            float lo = -PIPE_R, hi = PIPE_R;
+            for (Member member : run.bundle()) {
+                lo = Math.min(lo, member.offset() * run.sign() - member.radius());
+                hi = Math.max(hi, member.offset() * run.sign() + member.radius());
+            }
             int first = -1, last = -1;
             for (int i = 0; i < path.size(); i++) { if (Math.abs(path.get(i).z - RUN_Z) < .01f) { if (first < 0) { first = i; } last = i; } }
             Vector3 d0 = plan(path, first, 1);
@@ -1809,10 +1821,13 @@ final class BoardIndustrial {
             boolean level = Math.abs(a.z - b.z) < .01f;
             float length = a.dst(b);
             if (!level || length < 1e-3f || run.climb()) { continue; }
-            float heading = (float) Math.atan2(b.y - a.y, b.x - a.x);
-            Vector3 d = new Vector3(b).sub(a).nor(), left = new Vector3(-d.y, d.x, 0);
             if (a.z - RUN_Z > .01f) { continue; }      // a hop's raised span rests on its risers
+            float fitting = lod == 0 ? fitting(run, i) : -1;
+            if (length <= STAND_SPACING && fitting < 0) { continue; }
+            Vector3 d = new Vector3(b).sub(a).nor();
             if (length > STAND_SPACING) {
+                float heading = (float) Math.atan2(b.y - a.y, b.x - a.x);
+                Vector3 left = new Vector3(-d.y, d.x, 0);
                 int count = (int) (length / STAND_SPACING);
                 for (int j = 1; j <= count; j++) {
                     for (int m = 0; m < run.bundle().size(); m++) {
@@ -1822,8 +1837,7 @@ final class BoardIndustrial {
                     }
                 }
             }
-            float fitting = fitting(run, i);
-            if (lod == 0 && fitting >= 0) {         // a valve or a flange pair on the main pipe
+            if (fitting >= 0) {         // a valve or a flange pair on the main pipe
                 Vector3 at = new Vector3(a).mulAdd(d, fitting);
                 if ((mix(run.seed() * 7 + i) >>> 4 & 1) == 0) { valve(mesh, pieces, lod, at, d); }
                 else {
@@ -2253,8 +2267,14 @@ final class BoardIndustrial {
     /** The near machines' triangles alone (#machines: no routing), as #triangles gives them. */
     static List<Vector3> machineTriangles(Layout layout) {
         Drawn drawn = machines(layout, 0);
-        for (Piece piece : drawn.pieces) { GeneratedKit.piece(drawn.mesh, kit.get(), drawn.lod, piece.name(), piece.frame(), 0); }
-        return drawn.mesh.opaqueTriangles();
+        var positions = drawn.mesh.opaquePositions();
+        var level = kit.get().getFirst();
+        for (Piece piece : drawn.pieces) {
+            drawn.mesh.piece(level, GeneratedKit.pieceId(level, piece.name()), piece.frame(), 0, positions);
+        }
+        var points = new ArrayList<Vector3>(positions.values().stream().mapToInt(List::size).sum());
+        positions.values().forEach(points::addAll);
+        return points;
     }
 
     private static List<Vector3> points(RigidGlb.Data data) {

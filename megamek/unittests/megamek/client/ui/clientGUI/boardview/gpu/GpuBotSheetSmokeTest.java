@@ -110,6 +110,7 @@ class GpuBotSheetSmokeTest {
         }
 
         void show(GpuHudTestStage hud, GpuBots.Snapshot snapshot, GpuPlayers.Snapshot players) {
+            sheet.updateState(snapshot);
             sheet.update(inputs(hud, snapshot, players));
             float width = Math.min(DesignTokens.shipped().size().get("dialog.sm"), hud.width() - 32);
             root.setBounds(hud.width() - 16 - width, 16, width, hud.height() - 72);
@@ -460,6 +461,34 @@ class GpuBotSheetSmokeTest {
                     UiTestStage.assertTexts(sheet);
                     harness.capture("hud-bot-sheet-" + size[0]).dispose();
                 }
+
+                // Vulkan takes its ground orders here, before the component update and draw.
+                var guns = GpuHudFixtures.frame(frame.status(), frame.panels()
+                      .withBots(snapshot(gunner(BotStatus.Artillery.NONE))));
+                var aim = new Coords(6, 8);
+                hud.state.fireMissionAt(BOT, aim);
+                hud.updateState(guns, false, null);
+                assertEquals(List.of(aim), hud.state.plannedFire.hexes());
+                hud.update(guns, GpuHud.HudView.EMPTY, null, preferences);
+                UiTabs tabs = hud.stage.getRoot().findActor("bot-sheet-tabs");
+                tabs.select(0);
+                tabs.fire(Pools.obtain(ChangeEvent.class));
+                hud.updateState(guns, false, null);
+                assertNull(hud.state.plannedFire, "a tab change clears the reticle before layout");
+                tabs.select(2);
+                tabs.fire(Pools.obtain(ChangeEvent.class));
+                hud.updateState(guns, false, null);
+                assertNotNull(hud.state.plannedFire);
+                hud.state.toggleBot(BOT);
+                hud.updateState(guns, false, null);
+                assertNull(hud.state.plannedFire, "a closed sheet cannot retain a mission");
+                hud.state.toggleBot(BOT);
+                hud.updateState(guns, false, null);
+                assertNotNull(hud.state.plannedFire);
+                hud.updateState(GpuHudFixtures.frame(frame.status(), frame.panels().withBots(GpuBots.Snapshot.EMPTY)),
+                      false, null);
+                assertNull(hud.state.plannedFire, "lost access takes effect in the same board frame");
+                assertEquals(Dialog.NONE, hud.state.dialog);
             } finally {
                 hud.dispose();
                 batch.dispose();

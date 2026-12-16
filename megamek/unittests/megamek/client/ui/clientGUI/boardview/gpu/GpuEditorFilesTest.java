@@ -104,6 +104,105 @@ class GpuEditorFilesTest {
         });
     }
 
+    @Test void startScreenOpenReturnsOnlyOnCancelOrDismissedError() throws Exception {
+        edt(() -> {
+            try (var recent = mockStatic(RecentBoardList.class)) {
+                var editor = new BoardEditorSession();
+                var files = new GpuEditorFiles(editor);
+                int[] returns = { 0 };
+                files.openInitialBoard(() -> returns[0]++);
+                assertEquals(UiFileDialog.Mode.OPEN, files.prompt().file().mode());
+                files.answer(files.prompt(), null, -1);
+                assertEquals(1, returns[0]);
+                files.openInitialBoard(() -> returns[0]++);
+                files.answer(files.prompt(), directory.resolve("missing.board2"), -1);
+                assertEquals(1, returns[0]);
+                assertEquals(1, files.prompt().answers().size());
+                files.answer(files.prompt(), null, 0);
+                assertEquals(2, returns[0]);
+                Path selected = directory.resolve("opened.board2");
+                BoardFile.save(Board.createEmptyBoard(4, 5), selected);
+                files.openInitialBoard(() -> returns[0]++);
+                files.answer(files.prompt(), selected, -1);
+                assertNull(files.prompt());
+                assertEquals(2, returns[0]);
+                assertEquals(selected, editor.path());
+                recent.verify(() -> RecentBoardList.addBoard(selected.toAbsolutePath().normalize().toString()));
+            }
+        });
+    }
+
+    @Test void closeWaitsForSuccessfulSaveAndIgnoresDuplicateRequests() throws Exception {
+        edt(() -> {
+            try (var recent = mockStatic(RecentBoardList.class)) {
+                var editor = new BoardEditorSession();
+                var files = new GpuEditorFiles(editor);
+                editor.board().addTag("retain through failed save");
+                int[] closed = { 0 };
+                Runnable close = () -> closed[0]++;
+                files.closeEditor(close);
+                files.answer(files.prompt(), null, -1);
+                assertNull(files.prompt());
+                files.closeEditor(close);
+                files.answer(files.prompt(), null, 0);
+                var picker = files.prompt();
+                files.closeEditor(close);
+                assertSame(picker, files.prompt());
+                files.answer(picker, null, -1);
+                assertNull(files.prompt());
+                files.closeEditor(close);
+                files.answer(files.prompt(), null, 0);
+                files.answer(files.prompt(), directory.resolve("missing/failed.board2"), -1);
+                assertEquals(1, files.prompt().answers().size());
+                files.answer(files.prompt(), null, 0);
+                assertEquals(0, closed[0]);
+                assertTrue(editor.dirty());
+                recent.verifyNoInteractions();
+                files.closeEditor(close);
+                files.answer(files.prompt(), null, 0);
+                Path saved = directory.resolve("close.board2");
+                files.answer(files.prompt(), saved, -1);
+                assertTrue(BoardFile.read(saved).getTags().contains("retain through failed save"));
+                assertEquals(1, closed[0]);
+                assertNull(files.prompt());
+            }
+        });
+    }
+
+    @Test void newAndRandomKeepTheDocumentUntilConfirmed() throws Exception {
+        edt(() -> {
+            var editor = new BoardEditorSession();
+            var files = new GpuEditorFiles(editor);
+            var original = editor.board();
+            original.addTag("keep");
+            var blank = new Command(Action.NEW, "4x5");
+            var random = new Command(Action.NEW, "random", "12x14");
+            assertTrue(files.command(blank));
+            files.answer(files.prompt(), null, -1);
+            assertSame(original, editor.board());
+            assertTrue(files.command(random));
+            files.answer(files.prompt(), null, 1); // Discard, then cancel the random settings.
+            assertEquals(12, files.prompt().random().boardWidth());
+            assertEquals(14, files.prompt().random().boardHeight());
+            assertThrows(java.io.IOException.class, () -> files.prompt().random().applyAndSave(directory.toFile()));
+            files.answer(files.prompt(), null, -1);
+            assertSame(original, editor.board());
+            assertTrue(editor.dirty());
+            files.command(blank);
+            files.answer(files.prompt(), null, 1);
+            assertEquals(4, editor.board().getWidth());
+            assertEquals(5, editor.board().getHeight());
+            assertFalse(editor.dirty());
+            files.command(random);
+            assertTrue(files.prompt().random().apply());
+            files.answer(files.prompt(), null, 0);
+            assertNull(files.prompt());
+            assertEquals(12, editor.board().getWidth());
+            assertEquals(14, editor.board().getHeight());
+            assertFalse(editor.dirty());
+        });
+    }
+
     private static void edt(Checked action) throws Exception {
         FutureTask<Void> task = new FutureTask<>(() -> { action.run(); return null; });
         SwingUtilities.invokeAndWait(task);

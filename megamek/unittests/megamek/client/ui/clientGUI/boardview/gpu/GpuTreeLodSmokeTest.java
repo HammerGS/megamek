@@ -322,9 +322,9 @@ class GpuTreeLodSmokeTest {
             try { return (Model) prepare.invoke(null, assets.lodModel(name, level)); }
             catch (ReflectiveOperationException error) { throw new IllegalStateException(error); }
         }, false);
-        String[] labels = { "Near / 150px", "Medium / 150px", "Near / 88px", "Medium / 88px", "Far / 52px", "Far / 26px", "Impostor / 26px", "Impostor / 12px" };
+        String[] labels = { "Near / 150px", "Medium / 150px", "Near at switch", "Medium at switch",
+              "Far at switch", "Far / 26px", "Impostor / 26px", "Impostor / 12px" };
         int[] levels = { 0, 1, 0, 1, 2, 2, 3, 3 };
-        float[] sizes = { 150, 150, 88, 88, 52.8f, 26.4f, 26.4f, 12 };
         BufferedImage sheet = new BufferedImage(192 + labels.length * 128, names.size() * 132 + 32, BufferedImage.TYPE_INT_RGB);
         var continuityErrors = new ArrayList<String>();
         var graphics = sheet.createGraphics();
@@ -344,20 +344,27 @@ class GpuTreeLodSmokeTest {
                 camera.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
                 camera.setIsometric(true);
                 camera.center(new Vector3(0, 0, 18));
+                var thresholds = TreeLod.pixels(name);
+                float near = thresholds[0] * (1 + TreeLod.HYSTERESIS);
+                float middle = thresholds[1] * (1 + TreeLod.HYSTERESIS);
+                float[] sizes = { 150, 150, near, near, middle, 26.4f, 26.4f, 12 };
                 int farCoverage = 0;
                 int nearCoverage = 0;
                 for (int column = 0; column < labels.length; column++) {
                     camera.camera.zoom = zoomForSize(diameter, sizes[column]);
                     camera.update();
                     BufferedImage frame = foliageFrame(output, preview, instances, stand, levels[column], batch, environment, camera);
-                    if (authoredForest(name)) {
+                    if (authoredForest(name) || name.startsWith("vegetation/pine")
+                          || name.startsWith("vegetation/palm")) {
                         if (column == 2) { nearCoverage = coverage(frame); }
                         if (column == 3) {
-                            checkCoverageContinuity(continuityErrors, name, "near/medium at 88px", nearCoverage, coverage(frame));
+                            checkCoverageContinuity(continuityErrors, name, "near/medium at " + near + "px",
+                                  nearCoverage, coverage(frame));
                         }
                         if (column == 4) {
                             var medium = foliageFrame(output, preview, instances, stand, 1, batch, environment, camera);
-                            checkCoverageContinuity(continuityErrors, name, "medium/far at 52px", coverage(medium), coverage(frame));
+                            checkCoverageContinuity(continuityErrors, name, "medium/far at " + middle + "px",
+                                  coverage(medium), coverage(frame));
                         }
                         if (column == 5) { farCoverage = coverage(frame); }
                         if (column == 6) {

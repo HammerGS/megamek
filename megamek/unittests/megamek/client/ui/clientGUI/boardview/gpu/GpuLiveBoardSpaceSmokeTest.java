@@ -12,6 +12,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.awt.Rectangle;
@@ -52,6 +53,7 @@ import megamek.client.ui.clientGUI.boardview.UnitAnnotations;
 import megamek.client.ui.gdx.DisplayScale;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.common.ManeuverType;
 import megamek.common.Player;
 import megamek.common.ResolvedAttack;
 import megamek.common.actions.WeaponAttackAction;
@@ -250,6 +252,133 @@ class GpuLiveBoardSpaceSmokeTest {
                 live.draw(5, .1f);
                 live.zoom(new Coords(4, 5), 70);
                 live.capture("i1b-movement-flight-tactical.png");
+            });
+        }
+    }
+
+    /**
+     * An Immelmann turns and climbs in the fighter's own hex: its ghost hangs over the unit, so the plate steps back
+     * where it covers it and the Move chip, naming the thrust, stands on the ghost rather than on the plate.
+     */
+    @Test
+    void anImmelmannGhostOverItsUnitFadesThePlate() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            GpuBoardFixture board = moving.board;
+            int fighterId = 5;
+            Coords at = new Coords(8, 10);
+            onSwing(() -> {
+                board.entity.setDone(true);
+                Entity fighter = new MekFileParser(new File("testresources/megamek/common/units/Cheetah F-11.blk"))
+                      .getEntity();
+                ((IAero) fighter).setCurrentVelocity(3);
+                ((IAero) fighter).setNextVelocity(3);
+                fighter.setAltitude(5);
+                fighter.setId(fighterId);
+                fighter.setOwner(board.player);
+                fighter.setPosition(at);
+                fighter.setFacing(0);
+                fighter.setDeployed(true);
+                board.game.addEntity(fighter, false);
+                board.panel = moving.display;
+                moving.display.selectEntity(fighterId);
+                board.source.setVisibleArea(new Rectangle(0, 0, 16, 17));
+                board.source.refresh();
+                return null;
+            });
+            settle();
+            board.source.moves().maneuver(ManeuverType.MAN_IMMELMAN);
+            settle();
+            run(board.source, live -> {
+                live.publish();
+                live.draw(20, .1f);
+                GpuMovePlan.Snapshot move = live.frame.get().panels().move();
+                GpuFlight flight = move.traits().flight();
+                assertNotNull(flight, "The fighter's flight");
+                assertEquals(at, move.route().getLast().coords(), "The Immelmann stays in its hex");
+                live.zoom(at, 120);
+                live.draw(5, .1f);
+                live.capture("i1b-movement-flight-immelmann.png");
+                UiButton done = (UiButton) live.actor("move-confirm-done");
+                assertEquals(UiTheme.upper(Messages.getString("GpuBoard.hud.move.confirmFlight", flight.thrust(),
+                      flight.safe())), done.getText().toString());
+                Actor plate = live.actor("nameplate-" + fighterId);
+                assertEquals(0, plate.getColor().a, .01f, "The plate hides under the ghost over its own hex");
+                String stats = ((Label) live.actor("move-confirm-stats")).getText().toString();
+                assertFalse(stats.contains("TMM"), "Aero earn no target movement modifier: " + stats);
+                verifyGhostDrag(live, at);
+            });
+        }
+    }
+
+    /**
+     * The ghost hangs high over its hex, with other hexes behind it on the screen: a drag from it turns the flight
+     * toward the pointer around the model, whichever hex lies under the pointer.
+     */
+    private static void verifyGhostDrag(Live live, Coords at) throws Exception {
+        Vector3 ghost = live.overlay.ghostInstance().transform.getTranslation(new Vector3());
+        var input = Gdx.input.getInputProcessor();
+        Vector2 press = screen(live, ghost);
+        assertFalse(live.hud.hit((int) press.x, (int) press.y), "The ghost is clear of the HUD");
+        input.touchDown((int) press.x, (int) press.y, 0, Input.Buttons.LEFT);
+        for (int side = 0; side < 6; side++) {
+            Coords next = at.translated(side);
+            Vector3 toward = BoardGeometry.center(next, 0).sub(BoardGeometry.center(at, 0));
+            // Past the dead zone, and beyond the Move chip and turn arrows that stand around the ghost.
+            float reach = .5f;
+            Vector2 aim = screen(live, new Vector3(ghost).mulAdd(toward, reach));
+            while (live.hud.hit((int) aim.x, (int) aim.y)) {
+                reach += .25f;
+                aim = screen(live, new Vector3(ghost).mulAdd(toward, reach));
+            }
+            input.touchDragged((int) aim.x, (int) aim.y, 0);
+            verify(live.source.moves()).faceToward(at, next, live.scene().boardId());
+        }
+        input.touchUp((int) press.x, (int) press.y, 0, Input.Buttons.LEFT);
+    }
+
+    /** The window point (y down) of a world point. */
+    private static Vector2 screen(Live live, Vector3 world) {
+        Vector2 point = BoardCamera.project(live.camera().camera, world);
+        return point.set(point.x, Gdx.graphics.getHeight() - point.y);
+    }
+
+    /**
+     * A spheroid DropShip in atmosphere flies no velocity: the hexes a click reaches for 1 thrust are marked on the
+     * board around it, and the dock says to click one.
+     */
+    @Test
+    void aSpheroidInAtmosphereMarksItsReach() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            GpuBoardFixture board = moving.board;
+            int dropShipId = 5;
+            Coords at = new Coords(8, 10);
+            onSwing(() -> {
+                board.entity.setDone(true);
+                Entity dropShip = new MekFileParser(new File("testresources/megamek/common/units/Union (3055).blk"))
+                      .getEntity();
+                dropShip.setAltitude(3);
+                dropShip.setId(dropShipId);
+                dropShip.setOwner(board.player);
+                dropShip.setPosition(at);
+                dropShip.setFacing(0);
+                dropShip.setDeployed(true);
+                board.game.addEntity(dropShip, false);
+                board.panel = moving.display;
+                moving.display.selectEntity(dropShipId);
+                board.source.setVisibleArea(new Rectangle(0, 0, 16, 17));
+                board.source.refresh();
+                return null;
+            });
+            settle();
+            run(board.source, live -> {
+                live.publish();
+                live.draw(20, .1f);
+                GpuFlight flight = live.frame.get().panels().move().traits().flight();
+                assertNotNull(flight, "The DropShip's flight");
+                assertNotNull(flight.spheroid(), "It moves as a spheroid in atmosphere");
+                live.zoom(at, 40);
+                live.draw(5, .1f);
+                live.capture("i1b-movement-flight-spheroid.png");
             });
         }
     }

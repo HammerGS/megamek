@@ -10,11 +10,16 @@ import java.util.Set;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelNode;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelNodePart;
+import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.board.TilesetScenery;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 class GpuBuildingTest {
     static final String ASSET = "buildings/standard/building-light@battlements";
+
+    @BeforeAll
+    static void natives() { GdxNativesLoader.load(); }
 
     /** A fresh copy of {@code asset}'s generated kit's levels of detail, which a test may change; none kept cached. */
     static List<ModelData> lods(String asset) {

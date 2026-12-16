@@ -136,7 +136,11 @@ final class GpuEquipmentAssemblyReview {
             var club = visual.equipment().stream().filter(binding -> binding.location().equals("LA")).findFirst().orElseThrow();
             assertEquals("contact", club.emitters().getFirst().role());
             assertTrue(parts(visual.instance.getNode(club.node())).stream().anyMatch(part ->
-                  part.material.id.equals("bark") && part.material.has(TextureAttribute.Diffuse)));
+                  part.material.id.equals("bark") && part.material.has(TextureAttribute.Diffuse)
+                        && part.material.has(TextureAttribute.Normal)));
+            if (form.equals("hand")) {
+                assertSame(visual.instance.getNode("LA@hand"), visual.instance.getNode(club.node()).getParent());
+            }
             assertEquals(form.equals("hand"), visual.instance.getNode("LA@hand") != null);
             assertEquals(!form.equals("elbow"), visual.instance.getNode("LA@forearm") != null);
             if (form.equals("elbow")) {

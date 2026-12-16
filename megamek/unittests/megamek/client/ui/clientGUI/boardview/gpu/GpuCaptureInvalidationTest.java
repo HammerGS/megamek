@@ -2,7 +2,9 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Rectangle;
 import java.util.Arrays;
@@ -16,6 +18,28 @@ import megamek.common.board.Coords;
 import org.junit.jupiter.api.Test;
 
 class GpuCaptureInvalidationTest {
+    @Test
+    void aPlaceholderBoardBreaksContinuityUntilTheNextPublication() throws Exception {
+        try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
+            SwingUtilities.invokeAndWait(() -> {
+                Board saved = fixture.game.getBoard();
+                var before = fixture.source.takeFrame();
+                fixture.game.setBoard(new Board());
+                fixture.source.refresh();
+                var waiting = fixture.source.takeFrame();
+                assertNull(waiting.scene());
+                assertTrue(waiting.timeline().isEmpty());
+                fixture.game.setBoard(saved);
+                fixture.source.refresh();
+                var restored = fixture.source.takeFrame();
+                assertTrue(restored.boardGeneration() > waiting.boardGeneration());
+                assertTrue(waiting.boardGeneration() > before.boardGeneration());
+                assertEquals(before.scene().units(), restored.scene().units());
+                assertCompleteCapture(fixture);
+            });
+        }
+    }
+
     @Test
     void panningRetainsTheUnchangedOverlap() throws Exception {
         Hex[] hexes = new Hex[40 * 40];
@@ -33,6 +57,7 @@ class GpuCaptureInvalidationTest {
                     fixture.source.setVisibleArea(next);
                     fixture.source.refresh();
                     BoardScene after = fixture.source.takeFrame().scene();
+                    assertSame(before.units(), after.units(), "Panning must not rebuild the unit poses");
                     Rectangle overlap = previous.intersection(next);
                     for (int x = overlap.x; x < overlap.x + overlap.width; x++) {
                         for (int y = overlap.y; y < overlap.y + overlap.height; y++) {

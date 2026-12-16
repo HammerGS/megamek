@@ -69,6 +69,11 @@ final class BoardGeometry {
         boolean stepsBetweenTops() {
             return transitions || padding > 0;
         }
+
+        Tuning withGridShade(float shade) {
+            return new Tuning(hexScale, unitScale, unitHeightScale, levelHeight, shade, multiHexUnitScale, transitions,
+                  padding);
+        }
     }
 
     static final Tuning DEFAULTS = new Tuning(1, 1.0f, 1.0f, MODEL_LEVEL_HEIGHT, 0.8f);
@@ -112,10 +117,18 @@ final class BoardGeometry {
     static float multiHexUnitScale() { return tuning().multiHexUnitScale(); }
     static float unitHeightScale() { return tuning().unitHeightScale(); }
 
+    /**
+     * The hex frame shade the board draws with now. Unlike {@link #tuning()} it ignores a build's captured settings:
+     * the shade only darkens drawn surfaces, so changing it rebuilds nothing.
+     */
+    static float gridShade() { return tuning.gridShade(); }
+
     static void tune(Tuning next) {
         if (next.equals(tuning)) {
             return;
         }
+        // A new frame shade alone keeps the revision: nothing built from the geometry changes.
+        boolean shadeOnly = tuning != null && tuning.withGridShade(next.gridShade()).equals(next);
         tuning = next;
         HEX_SCALE = next.hexScale();
         WIDTH = TILE_WIDTH * HEX_SCALE;
@@ -124,8 +137,11 @@ final class BoardGeometry {
         UNIT_SCALE = next.unitScale();
         MULTI_HEX_UNIT_SCALE = next.multiHexUnitScale();
         UNIT_HEIGHT_SCALE = next.unitHeightScale();
-        revision++;
+        if (!shadeOnly) { revision++; }
     }
+
+    /** Current controls even inside the scope of a previously installed terrain build. */
+    static int liveRevision() { return revision; }
 
     static int revision() {
         TerrainSettings settings = TerrainSettings.current();
@@ -296,6 +312,37 @@ final class BoardGeometry {
         return hit == null ? null : hit.coords();
     }
 
+    /**
+     * Traverse the ray's projection one column at a time, retaining scene order for equal-depth hits.
+     * Clip only in XY against the same expanded footprints as nearest(). This also covers raised roads,
+     * shorelines and cliffs without having to predict their height or keep a second spatial index.
+     */
+    static List<BoardScene.Tile> rayCandidates(BoardScene scene, Ray ray) {
+        double w = width(), h = height(), pitch = w * .75;
+        double ox = ray.origin.x, oy = ray.origin.y, dx = ray.direction.x, dy = ray.direction.y;
+        // Include the seam retry in hit() and roundoff when intersecting from a distant camera.
+        float extent = Math.max(Math.max(Math.abs(ray.origin.x), Math.abs(ray.origin.y)),
+              Math.max(scene.width() * width(), scene.height() * height()));
+        double margin = BoardRelief.overhang() + .002 * hexScale() + 16 * Math.ulp(extent);
+        int left = dx < 0 ? 0 : Math.max(0, (int) Math.ceil((ox - w - margin) / pitch));
+        int right = dx > 0 ? scene.width() - 1 : Math.min(scene.width() - 1, (int) Math.floor((ox + margin) / pitch));
+        var result = new ArrayList<BoardScene.Tile>();
+        for (int x = left; x <= right; x++) {
+            double enter = 0, leave = Double.POSITIVE_INFINITY;
+            if (dx != 0) {
+                double a = (x * pitch - margin - ox) / dx, b = (x * pitch + w + margin - ox) / dx;
+                enter = Math.max(0, Math.min(a, b));
+                leave = Math.max(a, b);
+            }
+            double from = oy + enter * dy, to = dy == 0 ? oy : oy + leave * dy;
+            double stagger = (x & 1) * h * .5;
+            int top = Math.max(0, (int) Math.ceil((-Math.max(from, to) - h - stagger - margin) / h));
+            int bottom = Math.min(scene.height() - 1, (int) Math.floor((-Math.min(from, to) - stagger + margin) / h));
+            for (int y = top; y <= bottom; y++) { result.add(scene.tile(x, y)); }
+        }
+        return result;
+    }
+
     /** Intersect the same triangles used to draw carved roads, banks, beds and exposed sides. */
     static Hit hit(BoardScene scene, Ray ray) {
         return hit(scene, ray, scene.tiles(), floor(scene));
@@ -383,8 +430,9 @@ final class BoardGeometry {
             float x = centerX(tile.coords()), y = centerY(tile.coords());
             // Whether the ray passes over the footprint at all before its top, which takes the neighbours: a ray straight
             // down passes over a hex and its neighbours only.
-            bounds.set(new Vector3(x - halfWidth, y - halfHeight, floor - .005f),
-                  new Vector3(x + halfWidth, y + halfHeight, 1e9f));
+            bounds.min.set(x - halfWidth, y - halfHeight, floor - .005f);
+            bounds.max.set(x + halfWidth, y + halfHeight, 1e9f);
+            bounds.update();
             if (!Intersector.intersectRayBounds(ray, bounds, hit)) {
                 order++;
                 continue;
@@ -502,13 +550,17 @@ final class BoardGeometry {
               || y < Math.min(a.y, Math.min(b.y, c.y)) || y > Math.max(a.y, Math.max(b.y, c.y)))) {
             return false;
         }
-        // A triangle of no area (two corners at one point; the height field's walls hold many) has nothing to hit, but
+        // A degenerate triangle with coincident corners has nothing to hit, but
         // libGDX takes any ray as meeting it at the ray's own origin (its plane has no normal), so the pick would return
         // its hex at distance 0 whatever lies under the pointer.
         float ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
         float nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
         if (nx * nx + ny * ny + nz * nz <= 1e-10f) { return false; }
-        return Intersector.intersectRayTriangle(ray, a, b, c, hit);
+        if (!Intersector.intersectRayTriangle(ray, a, b, c, hit)) { return false; }
+        // On long, thin triangles the ray distance can lose precision through cancellation. A vertical
+        // ray already fixes XY, and a horizontal triangle gives us its exact height.
+        if (vertical && a.z == b.z && a.z == c.z) { hit.z = a.z; }
+        return true;
     }
 
     /** Preserve the original candidate order when shared-edge triangles have exactly the same hit distance. */

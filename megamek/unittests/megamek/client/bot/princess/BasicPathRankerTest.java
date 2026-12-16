@@ -37,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
@@ -47,9 +48,11 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.text.DecimalFormat;
@@ -123,6 +126,7 @@ class BasicPathRankerTest {
 
 
         mockFireControl = mock(FireControl.class);
+        when(mockFireControl.getLosEffects(any(), any(), any(), any(), any(), anyBoolean())).thenCallRealMethod();
 
         final IHonorUtil mockHonorUtil = mock(IHonorUtil.class);
         when(mockHonorUtil.isEnemyBroken(anyInt(), anyInt(), anyBoolean())).thenReturn(false);
@@ -199,6 +203,60 @@ class BasicPathRankerTest {
 
         double actual = testRanker.getMovePathSuccessProbability(mockPath);
         assertEquals(0.346, actual, TOLERANCE);
+    }
+
+    @Test
+    void rankingReusesEnemyWalkMpOnlyUntilTheNextMove() {
+        Entity mover = MockGenerators.generateMockBipedMek(0, 0);
+        Entity enemy = mock(BipedMek.class);
+        when(enemy.isSelectableThisTurn()).thenReturn(true);
+        when(enemy.getWalkMP()).thenReturn(6);
+        Game game = mock(Game.class);
+        List<MovePath> paths = List.of(MockGenerators.generateMockPath(0, 1, mover));
+        BasicPathRanker ranker = spy(new BasicPathRanker(mockPrincess));
+        List<Integer> allowances = new ArrayList<>();
+        doAnswer(call -> {
+            allowances.add(ranker.enemyMovementAllowance(enemy));
+            allowances.add(ranker.enemyMovementAllowance(enemy));
+            return List.of();
+        }).when(ranker).validatePaths(paths, game, 10, 0.5);
+
+        ranker.rankPaths(paths, game, 10, 0.5, List.of(), List.of(mover));
+        when(enemy.isSelectableThisTurn()).thenReturn(false);
+        ranker.rankPaths(paths, game, 10, 0.5, List.of(), List.of(mover));
+
+        assertEquals(List.of(6, 6, 0, 0), allowances);
+        verify(enemy).getWalkMP();
+    }
+
+    @Test
+    void rankingReusesRollsOnlyForTheSameRouteAndClearsThemIfValidationFails() {
+        Entity mek = MockGenerators.generateMockBipedMek(0, 0);
+        MovePath safe = MockGenerators.generateMockPath(1, 1, mek);
+        MovePath risky = MockGenerators.generateMockPath(1, 1, mek);
+        Key destination = new Key(new Coords(1, 1), 0, 0);
+        when(safe.getKey()).thenReturn(destination);
+        when(risky.getKey()).thenReturn(destination);
+        TargetRoll roll = MockGenerators.mockTargetRoll(8);
+        BasicPathRanker ranker = spy(new BasicPathRanker(mockPrincess));
+        doReturn(List.of()).when(ranker).getPSRList(safe);
+        doReturn(List.of(roll)).when(ranker).getPSRList(risky);
+        Game game = mock(Game.class);
+        List<MovePath> paths = List.of(safe, risky);
+        doAnswer(call -> {
+            ranker.getMovePathSuccessProbability(safe);
+            ranker.getMovePathSuccessProbability(risky);
+            assertTrue(ranker.getPilotingChecks(safe).rolls().isEmpty());
+            assertEquals(List.of(roll), ranker.getPilotingChecks(risky).rolls());
+            verify(ranker).getPSRList(safe);
+            throw new IllegalStateException("Validation interrupted");
+        }).when(ranker).validatePaths(paths, game, 10, 0.5);
+
+        assertThrows(IllegalStateException.class, () ->
+              ranker.rankPaths(paths, game, 10, 0.5, List.of(), List.of(mek)));
+        verify(mockFireControl).endPathRanking();
+        doReturn(List.of(roll)).when(ranker).getPSRList(safe);
+        assertEquals(List.of(roll), ranker.getPilotingChecks(safe).rolls());
     }
 
     @Test
@@ -331,14 +389,13 @@ class BasicPathRankerTest {
         final TargetRoll gravityRoll = MockGenerators.mockTargetRoll(8);
         when(gravityRoll.getLastPlainDesc()).thenReturn("used more MPs than at 1G possible");
 
-        final BasicPathRanker testRanker = spy(new BasicPathRanker(mockPrincess));
-        doReturn(List.of(gravityRoll)).when(testRanker).getPSRList(eq(mockPath));
+        final BasicPathRanker testRanker = new BasicPathRanker(mockPrincess);
 
         // 2 excess MP -> 2 points of leg internal structure, weighted by the chance of failing the roll.
         final double failureProbability = 1.0 - (Compute.oddsAbove(8, false) / 100.0);
         final double expected = 2 * failureProbability;
 
-        assertEquals(expected, testRanker.calculateMovePathPSRDamage(mockMek, mockPath), TOLERANCE);
+        assertEquals(expected, testRanker.calculateMovePathPSRDamage(mockPath, List.of(gravityRoll)), TOLERANCE);
     }
 
     @Test
@@ -357,13 +414,12 @@ class BasicPathRankerTest {
         final TargetRoll gravityRoll = MockGenerators.mockTargetRoll(8);
         when(gravityRoll.getLastPlainDesc()).thenReturn("used more MPs than at 1G possible");
 
-        final BasicPathRanker testRanker = spy(new BasicPathRanker(mockPrincess));
-        doReturn(List.of(gravityRoll)).when(testRanker).getPSRList(eq(mockPath));
+        final BasicPathRanker testRanker = new BasicPathRanker(mockPrincess);
 
         final double failureProbability = 1.0 - (Compute.oddsAbove(8, false) / 100.0);
         final double expected = 2 * failureProbability;
 
-        assertEquals(expected, testRanker.calculateMovePathPSRDamage(mockMek, mockPath), TOLERANCE);
+        assertEquals(expected, testRanker.calculateMovePathPSRDamage(mockPath, List.of(gravityRoll)), TOLERANCE);
     }
 
     @Test
@@ -385,14 +441,13 @@ class BasicPathRankerTest {
         final TargetRoll gravityRoll = MockGenerators.mockTargetRoll(8);
         when(gravityRoll.getLastPlainDesc()).thenReturn("used more MPs than at 1G possible");
 
-        final BasicPathRanker testRanker = spy(new BasicPathRanker(mockPrincess));
-        doReturn(List.of(gravityRoll)).when(testRanker).getPSRList(eq(mockPath));
+        final BasicPathRanker testRanker = new BasicPathRanker(mockPrincess);
 
         // Overspeed is measured against the booster's no-gravity rating: 7 - 5 = 2 excess MP.
         final double failureProbability = 1.0 - (Compute.oddsAbove(8, false) / 100.0);
         final double expected = 2 * failureProbability;
 
-        assertEquals(expected, testRanker.calculateMovePathPSRDamage(mockMek, mockPath), TOLERANCE);
+        assertEquals(expected, testRanker.calculateMovePathPSRDamage(mockPath, List.of(gravityRoll)), TOLERANCE);
     }
 
     @Test
@@ -408,13 +463,12 @@ class BasicPathRankerTest {
         final TargetRoll gravityRoll = MockGenerators.mockTargetRoll(9);
         when(gravityRoll.getLastPlainDesc()).thenReturn("jumped in high gravity");
 
-        final BasicPathRanker testRanker = spy(new BasicPathRanker(mockPrincess));
-        doReturn(List.of(gravityRoll)).when(testRanker).getPSRList(eq(mockPath));
+        final BasicPathRanker testRanker = new BasicPathRanker(mockPrincess);
 
         final double failureProbability = 1.0 - (Compute.oddsAbove(9, false) / 100.0);
         final double expected = 1 * failureProbability;
 
-        assertEquals(expected, testRanker.calculateMovePathPSRDamage(mockMek, mockPath), TOLERANCE);
+        assertEquals(expected, testRanker.calculateMovePathPSRDamage(mockPath, List.of(gravityRoll)), TOLERANCE);
     }
 
     @Test
@@ -426,10 +480,9 @@ class BasicPathRankerTest {
 
         final TargetRoll unrelatedRoll = MockGenerators.mockTargetRoll(8); // getLastPlainDesc() == "mock"
 
-        final BasicPathRanker testRanker = spy(new BasicPathRanker(mockPrincess));
-        doReturn(List.of(unrelatedRoll)).when(testRanker).getPSRList(eq(mockPath));
+        final BasicPathRanker testRanker = new BasicPathRanker(mockPrincess);
 
-        assertEquals(0.0, testRanker.calculateMovePathPSRDamage(mockMek, mockPath), TOLERANCE);
+        assertEquals(0.0, testRanker.calculateMovePathPSRDamage(mockPath, List.of(unrelatedRoll)), TOLERANCE);
     }
 
     @Test
@@ -608,9 +661,6 @@ class BasicPathRankerTest {
               .calculateMyDamagePotential(any(MovePath.class), eq(mockEnemyMek), anyInt(), any(Game.class));
         doReturn(8.0).when(testRanker)
               .calculateMyPhysicalDamagePotential(any(MovePath.class), eq(mockEnemyMek), any(Game.class));
-        final Map<Integer, Double> testBestDamageByEnemies = new TreeMap<>();
-        testBestDamageByEnemies.put(mockEnemyMekId, 0.0);
-        doReturn(testBestDamageByEnemies).when(testRanker).getBestDamageByEnemies();
         final EntityEvaluationResponse expected = new EntityEvaluationResponse();
         expected.setMyEstimatedDamage(14.5);
         expected.setMyEstimatedPhysicalDamage(8.0);
@@ -705,9 +755,6 @@ class BasicPathRankerTest {
               .calculateMyDamagePotential(any(MovePath.class), eq(mockEnemyMek), anyInt(), any(Game.class));
         doReturn(8.0).when(testRanker)
               .calculateMyPhysicalDamagePotential(any(MovePath.class), eq(mockEnemyMek), any(Game.class));
-        final Map<Integer, Double> testBestDamageByEnemies = new TreeMap<>();
-        testBestDamageByEnemies.put(mockEnemyMekId, 0.0);
-        doReturn(testBestDamageByEnemies).when(testRanker).getBestDamageByEnemies();
 
         // The enemy still threatens me, but my sprinting path contributes no weapon or kick damage.
         final EntityEvaluationResponse expected = new EntityEvaluationResponse();
@@ -1076,9 +1123,6 @@ class BasicPathRankerTest {
         when(mockGame.onTheSameBoard(any(Targetable.class), any(Targetable.class))).thenCallRealMethod();
 
         final List<Entity> testEnemies = new ArrayList<>();
-
-        final Map<Integer, Double> bestDamageByEnemies = new TreeMap<>();
-        when(testRanker.getBestDamageByEnemies()).thenReturn(bestDamageByEnemies);
 
         final Coords enemyMek1Position = spy(new Coords(10, 10));
         doReturn(3).when(enemyMek1Position).direction(nullable(Coords.class));

@@ -337,10 +337,22 @@ class RigidGlbTest {
         textured.putArray("textures").addObject().put("source", 0);
         ((ObjectNode) textured.get("materials").get(0).get("pbrMetallicRoughness"))
               .putObject("baseColorTexture").put("index", 0);
-        Files.write(directory.resolve("foliage.png"), encodedImage("png"));
-        var data = RigidGlb.load(file(textured, false));
-        assertEquals(directory.resolve("foliage.png").toString(), data.materials.first().textures.first().fileName);
-        ((ObjectNode) textured.get("images").get(0)).put("uri", "https://invalid.example/foliage.png");
+        var image = (ObjectNode) textured.get("images").get(0);
+        for (String format : new String[] { "png", "jpg" }) {
+            var path = directory.resolve("foliage." + format);
+            image.put("uri", path.getFileName().toString());
+            var model = file(textured, false);
+            assertThrows(IllegalArgumentException.class, () -> RigidGlb.load(model));
+            Files.write(path, new byte[16]);
+            assertThrows(IllegalArgumentException.class, () -> RigidGlb.load(model));
+            Files.write(path, encodedImage(format));
+            var data = (RigidGlb.Data) RigidGlb.load(model);
+            var key = data.materials.first().textures.first().fileName;
+            assertEquals(path.toString(), key);
+            assertEquals(key, data.images.get(key).file());
+            assertNull(data.images.get(key).encoded());
+        }
+        image.put("uri", "https://invalid.example/foliage.png");
         var remote = file(textured, false);
         assertThrows(IllegalArgumentException.class, () -> RigidGlb.load(remote));
     }
@@ -531,7 +543,7 @@ class RigidGlbTest {
     private List<RigidGlb.Data> kit(ObjectNode document) throws Exception {
         var modelled = RigidGlb.loadLods(file(document, false));
         return GeneratedKit.lods("kit", true, modelled, List.of("wall"), List.of(new KitOutline.Piece("", null, List.of(), List.of())),
-              java.util.Map.of(), (role, piece, lod) -> {
+              java.util.Map.of(), (role, piece, lod, node) -> {
                   var mesh = new GeneratedMesh();
                   mesh.piece(modelled.get(lod), "arm", new com.badlogic.gdx.math.Matrix4(), 0);
                   return java.util.Map.of("", mesh);
@@ -723,23 +735,22 @@ class RigidGlbTest {
         }
     }
 
-    /**
-     * The level count a placed object's level choice reads from the JSON alone (b10-f1) is the decoder's: each counted
-     * level its own mesh, every further level the last one again.
-     */
+    /** The JSON count includes gaps. The decoder fills them and the remaining slots with the preceding mesh. */
     @Test
     void theJsonLevelCountIsTheDecodedLevels() {
         var root = megamek.common.Configuration.dataDir().toPath().resolve("models/board");
-        var expected = java.util.Map.of("scenery/roofs/ledge", 1, "scenery/maglev/cab", 2, "fungus/cliff-cups", 3,
-              "vegetation/tree-broad", 4, "mars/brain-lobes", 4);
+        var expected = java.util.Map.of(
+              "scenery/roofs/skylight", List.of(0, 0, 0, 0),
+              "scenery/maglev/cab", List.of(0, 1, 1, 1),
+              "scenery/roofs/ledge", List.of(0, 0, 2, 2),
+              "fungus/cliff-cups", List.of(0, 1, 2, 2),
+              "vegetation/tree-broad", List.of(0, 1, 2, 3),
+              "mars/brain-lobes", List.of(0, 1, 2, 3));
         for (var entry : expected.entrySet()) {
             var file = megamek.common.board.BoardModelBounds.file(root.toFile(), entry.getKey());
-            int levels = RigidGlb.levels(file);
-            assertEquals((int) entry.getValue(), levels, entry.getKey());
+            assertEquals(entry.getValue().getLast() + 1, RigidGlb.levels(file), entry.getKey());
             var data = RigidGlb.loadLods(new FileHandle(file), root);
-            for (int level = 0; level < data.size(); level++) {
-                assertEquals(Math.min(level, levels - 1), data.indexOf(data.get(level)), entry.getKey() + " level " + level);
-            }
+            assertEquals(entry.getValue(), data.stream().map(data::indexOf).toList(), entry.getKey());
         }
     }
 

@@ -794,12 +794,12 @@ class GpuTerrainRealismSmokeTest {
                         "return vec3(0.0);"))));
         }
         if (all || diagnostics.contains("materials")) {
-            String materials = GpuShaderSource.readDisk("old-ground-material.glsl");
+            String materials = GpuShaderSource.readDisk("ground-material.glsl");
             String prepared = "TerrainMaterial naturalMaterialFor(MaterialProjection projection, vec2 noise, vec3 world, vec3 face,";
             String evaluator = materials.contains(prepared) ? prepared
                   : "TerrainMaterial naturalMaterialFor(vec3 world, vec3 face, float aboveFoot, float belowRim, float rock,";
             result.add(new Variant("diagnostic-no-material-maps", null, Map.of(
-                  "old-ground-material.glsl", functionBody(materials, evaluator,
+                  "ground-material.glsl", functionBody(materials, evaluator,
                         "return TerrainMaterial(vec3(.2), face, 1.0, .5, Finish(.85, 0.0, 0.0, vec3(0.0)), 0.0, 1.0);"),
                   "terrain-magma.glsl", functionBody(GpuShaderSource.readDisk("terrain-magma.glsl"),
                         "vec4 magmaTexel(float layer, vec2 uv, vec2 dx, vec2 dy)", """
@@ -859,8 +859,8 @@ class GpuTerrainRealismSmokeTest {
     private static void materialDiagnostics(List<Variant> result, List<String> diagnostics, StringBuilder report) {
         boolean detail = diagnostics.contains("materialDetail");
         if (detail || diagnostics.contains("ordinaryMaterial")) {
-            materialProbe(result, "ordinary-material", Map.of("old-ground-material.glsl",
-                  functionBody(GpuShaderSource.readDisk("old-ground-material.glsl"),
+            materialProbe(result, "ordinary-material", Map.of("ground-material.glsl",
+                  functionBody(GpuShaderSource.readDisk("ground-material.glsl"),
                         "TerrainMaterial naturalMaterialFor(MaterialProjection projection, vec2 noise, vec3 world, vec3 face,",
                         "return TerrainMaterial(vec3(.2), face, 1.0, .5, Finish(.92, 0.0, 0.0, vec3(0.0)), 0.0, 1.0);")));
             report.append("Ordinary-material bypasses the full ordinary evaluator, retaining volcanic evaluation. ")
@@ -868,16 +868,16 @@ class GpuTerrainRealismSmokeTest {
                   .append("this is a family-work ablation, not isolated texture bandwidth.\n");
         }
         if (detail || diagnostics.contains("ordinaryNormals")) {
-            materialProbe(result, "ordinary-normals", Map.of("old-ground-material.glsl",
-                  functionBody(GpuShaderSource.readDisk("old-ground-material.glsl"),
+            materialProbe(result, "ordinary-normals", Map.of("ground-material.glsl",
+                  functionBody(GpuShaderSource.readDisk("ground-material.glsl"),
                         "vec4 materialNormal(float normalMap, float tile, float weight, MaterialProjection p, vec3 face,",
                         "return vec4(face, 1.0);")));
             report.append("Ordinary-normals removes ordinary normal/AO reads and reconstruction; ")
                   .append("color/height and material coverage remain, normal-dependent lighting changes.\n");
         }
         if (detail || diagnostics.contains("ordinaryColors")) {
-            materialProbe(result, "ordinary-colors", Map.of("old-ground-material.glsl",
-                  functionBody(GpuShaderSource.readDisk("old-ground-material.glsl"),
+            materialProbe(result, "ordinary-colors", Map.of("ground-material.glsl",
+                  functionBody(GpuShaderSource.readDisk("ground-material.glsl"),
                         "vec4 sampleMaterial(float colorMap, float tile, float amount, MaterialProjection p,",
                         "return amount < .0001 ? vec4(0.0) : vec4(.2, .2, .2, .5);")));
             report.append("Ordinary-colors removes color/height sampling and pigment treatment. ")
@@ -886,7 +886,7 @@ class GpuTerrainRealismSmokeTest {
         if (detail || diagnostics.contains("solidRelief")) {
             materialProbe(result, "solid-relief", Map.of("magma-solid.glsl",
                   functionBody(GpuShaderSource.readDisk("magma-solid.glsl"),
-                        "Volcanic magmaPhaseSample(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec2 downhill, vec3 random)",
+                        "Volcanic magmaLayer(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec3 skin)",
                         "return magmaSample(uv, dx, dy, eye, false);")));
             report.append("Solid-relief removes crust/bank relief tracing and displaced surface reread. ")
                   .append("All four material maps and flowing lava remain; displaced texture values/coverage change.\n");
@@ -894,25 +894,21 @@ class GpuTerrainRealismSmokeTest {
         if (detail || diagnostics.contains("solidMaterial")) {
             materialProbe(result, "solid-material", Map.of("magma-solid.glsl",
                   functionBody(GpuShaderSource.readDisk("magma-solid.glsl"),
-                        "Volcanic magmaPhaseSample(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec2 downhill, vec3 random)",
+                        "Volcanic magmaLayer(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec3 skin)",
                         "return Volcanic(vec3(.2), vec3(0.0, 0.0, 1.0), vec4(.5, .92, 1.0, 0.0), vec2(.1, .1), vec3(0.0));")));
             report.append("Solid-material neutralizes static volcanic sampling/relief, keeping volcanic identity ")
                   .append("and the flowing shader. Constant-dependent projection work can fold; height/lighting change.\n");
         }
         if (detail || diagnostics.contains("lavaPhase")) {
             String flow = GpuShaderSource.readDisk("magma-flow.glsl");
-            String phase = "Volcanic magmaPhaseSample(vec2 uv, vec2 dx, vec2 dy, vec3 eye, vec2 velocity, vec3 random)";
-            int start = flow.indexOf('{', flow.indexOf(phase)) + 1;
-            int second = flow.indexOf("    Volcanic b =", start);
-            assertTrue(start > 0 && second > start, "Expected the first complete advected phase before the second");
             materialProbe(result, "lava-phase", Map.of("magma-flow.glsl",
-                  functionBody(flow, phase, flow.substring(start, second) + "return a;")));
-            report.append("Lava-phase retains the first advected complete material and its cooling response. ")
-                  .append("It removes the second phase and plate contact; the visible combined pattern changes.\n");
+                  GpuShaderSource.replaceOnce(flow, "if (fade > 1.0 - overlap)", "if (false)", "lava-phase")));
+            report.append("Lava-phase times one midpoint trace per moving surface. ")
+                  .append("Skipping the overlap exposes the change of reference material.\n");
         }
         if (detail || diagnostics.contains("contactNoise")) {
-            materialProbe(result, "contact-noise", Map.of("old-ground-material.glsl",
-                  functionBody(GpuShaderSource.readDisk("old-ground-material.glsl"),
+            materialProbe(result, "contact-noise", Map.of("ground-material.glsl",
+                  functionBody(GpuShaderSource.readDisk("ground-material.glsl"),
                         "float coverPatch(vec3 world, float familyId)", "return .5;")));
             report.append("Contact-noise replaces two contact-field reads per evaluated palette slot with .5. ")
                   .append("Raw coverage/material evaluations remain; final height-competition weights change.\n");

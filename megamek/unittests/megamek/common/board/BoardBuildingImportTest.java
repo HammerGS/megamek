@@ -14,6 +14,7 @@ import java.util.Map;
 
 import megamek.common.Configuration;
 import megamek.common.Hex;
+import megamek.common.units.IBuilding;
 import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
 
@@ -98,7 +99,12 @@ class BoardBuildingImportTest {
             assertEquals(theme.equals("lunar") ? "building/lunar-habitat" : "building/glass-dome",
                   hex.getAppearance().get("building").variant());
             if (!theme.equals("lunar")) { assertEquals(BuildingInteriors.NO, BuildingInteriors.resolve(hex)); }
-            for (int buildingClass = 1; buildingClass <= 3; buildingClass++) {
+            Hex fortress = roundTrip(convert("building:2:0;bldg_class:" + IBuilding.FORTRESS
+                  + ";bldg_cf:40;bldg_elev:2", theme)).getHex(AT);
+            assertEquals(IBuilding.FORTRESS, fortress.terrainLevel(Terrains.BLDG_CLASS));
+            assertEquals(hex.getAppearance().get("building").variant(), fortress.getAppearance().get("building").variant());
+            assertEquals(kit(hex), kit(fortress));
+            for (int buildingClass : List.of(IBuilding.HANGAR, IBuilding.GUN_EMPLACEMENT)) {
                 Hex special = roundTrip(convert("building:2:0;bldg_class:" + buildingClass + ";bldg_cf:40;bldg_elev:2", theme)).getHex(AT);
                 assertEquals(square(TilesetScenery.genericBuilding(special)), kit(special));
             }
