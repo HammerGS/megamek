@@ -36,6 +36,7 @@ final class VulkanRoads {
     private final BoardScene scene;
     private final BoardScene original;
     private final Map<Coords, Section> previous = new ConcurrentHashMap<>();
+    private Map<BoardScene.Pixels, Encoded> previousMasks = Map.of();
     private final Map<BoardScene.Pixels, Cell> cells = new LinkedHashMap<>();
     private final List<Coat> coats = new ArrayList<>();
     private final BitSet slots;
@@ -74,8 +75,8 @@ final class VulkanRoads {
             return bytes;
         }
 
-        void count(Set<BoardScene.Pixels> counted) {
-            for (var mask : masks) { counted.add(mask.pixels()); }
+        void index(Map<BoardScene.Pixels, Encoded> counted) {
+            for (var mask : masks) { counted.putIfAbsent(mask.pixels(), mask); }
         }
     }
 
@@ -128,7 +129,9 @@ final class VulkanRoads {
         return !BoardTunnel.entrances(before, was).equals(BoardTunnel.entrances(scene, tile));
     }
 
-    void retain(BoardScene before, Map<Coords, Section> streets, Set<Coords> changed) {
+    void retain(BoardScene before, Map<Coords, Section> streets, Map<BoardScene.Pixels, Encoded> masks,
+          Set<Coords> changed) {
+        previousMasks = masks;
         streets.forEach((at, road) -> {
             // A bore can reach a third hex, beyond an ordinary road edit. Refit its mask and support together.
             if (!changed.isEmpty() && tunnelChanged(before, at)) { changed.add(at); }
@@ -182,7 +185,11 @@ final class VulkanRoads {
             patches.sort(Comparator.comparingDouble(p -> p.patch().lift()));
             sorted.add(new Run(owner, prepared.surfaces().get(owner), patches, null));
             for (var p : patches) {
-                cells.computeIfAbsent(p.mask().pixels(), pixels -> new Cell(pixels, workers, slots != null));
+                // A refitted coat can reach a shared mask before its retained neighbour. Keep discovery order.
+                cells.computeIfAbsent(p.mask().pixels(), pixels -> {
+                    var found = previousMasks.get(pixels);
+                    return found == null ? new Cell(pixels, workers, slots != null) : new Cell(found);
+                });
             }
         }
         return sorted;
@@ -251,7 +258,7 @@ final class VulkanRoads {
               compact.toArray(), indices));
     }
 
-    private record Encoded(BoardScene.Pixels pixels, GpuRoadMaskAtlas.Cell mask, GpuRoadMaskAtlas.Coverage coverage,
+    record Encoded(BoardScene.Pixels pixels, GpuRoadMaskAtlas.Cell mask, GpuRoadMaskAtlas.Coverage coverage,
           byte[] digest) { }
 
     /** Compress each unique mask once while later terrain sections are preparing. */

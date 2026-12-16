@@ -362,7 +362,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         private final Map<Coords, VulkanRoads.Section> streets = new HashMap<>();
         private final BitSet streetSlots = new BitSet();
         private int keptRoads;
-        private final Set<BoardScene.Pixels> masks = new HashSet<>();
+        private final Map<BoardScene.Pixels, VulkanRoads.Encoded> masks = new HashMap<>();
         private final BoardScene scene;
         private final TerrainSettings settings;
         private final TerrainLod lod;
@@ -400,7 +400,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             if (changed == null) { return Map.of(); }
             if (playing) {
                 streetSlots.or(previous.streetSlots);
-                roads.retain(previous.scene, previous.streets, changed);
+                roads.retain(previous.scene, previous.streets, previous.masks, changed);
             }
             // Classic art pages are packed afresh. Their layout and the enhanced soil palette do not affect roads.
             if (classic || profile != previous.profile || riverbed != previous.riverbed) { return Map.of(); }
@@ -422,10 +422,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
 
         boolean keepRoad(Coords at, VulkanRoads.Section road) {
-            long size = 128L + road.bytes(masks);
+            long size = 128L + road.bytes(masks.keySet());
             if (bytes + size > LIMIT) { return false; }
             bytes += size;
-            road.count(masks);
+            road.index(masks);
             streets.put(at, road);
             return true;
         }
