@@ -11,7 +11,6 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import javax.imageio.ImageIO;
 
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.util.ScreenFit;
 import megamek.common.Configuration;
 import megamek.logging.MMLogger;
@@ -60,7 +59,6 @@ public final class VulkanClient implements GpuHost.DesktopRenderer {
             glfwSetWindowShouldClose(window.handle(), false);
             return;
         }
-        GdxNativesLoader.load();
         var bounds = GpuHost.loadBounds();
         window = VulkanWindow.standalone(title, bounds.width(), bounds.height(), false);
         try {
