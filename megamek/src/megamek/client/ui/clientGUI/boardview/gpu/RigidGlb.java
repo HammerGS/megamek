@@ -120,12 +120,14 @@ final class RigidGlb {
      * A material's finish: roughness, metallic and subsurface scattering factors over its optional finish map (an image
      * key, {@link GpuMaterialMaps.Layout#METALLIC_ROUGHNESS}), its emission map's tint and its constant glow (both
      * linear), its heightmap parallax, or null, and the name of the board material whose .tres gave it, or null.
+     * On a mapped surface the scatter multiplier is one even for a black channel. Keep whether the dielectric
+     * actually uses it while the material is open, so a packed renderer can reuse the metal channel.
      */
     record Surface(float roughness, float metallic, float scatter, String map, float[] tint, float[] glow, Relief relief,
-          String board) {
+          String board, boolean dielectricScatter) {
         /** glTF's own metallic-roughness: no scattering, emission as glTF's factor and texture give it, no relief. */
         Surface(float roughness, float metallic, String map) {
-            this(roughness, metallic, 0, map, new float[] { 1, 1, 1 }, new float[3], null, null);
+            this(roughness, metallic, 0, map, new float[] { 1, 1, 1 }, new float[3], null, null, false);
         }
     }
 
@@ -801,7 +803,8 @@ final class RigidGlb {
         }
         var surface = result.surfaces.get(id);
         result.surfaces.put(id, new Surface(surface.roughness(), surface.metallic(), surface.scatter(), surface.map(),
-              mapped ? colour : surface.tint(), mapped ? surface.glow() : colour, surface.relief(), surface.board()));
+              mapped ? colour : surface.tint(), mapped ? surface.glow() : colour, surface.relief(), surface.board(),
+              surface.dielectricScatter()));
     }
 
     /** Material {@code id}'s own emission in place of its board material's, as {@link #boardSurface} leaves it: an even glow. */
@@ -870,7 +873,8 @@ final class RigidGlb {
         // library's default window glow to that explicit glTF emission (e.g. a cool stadium floodlight lens).
         return new Surface(finish.roughness(), finish.metallic(), finish.scatter(),
               finish.map() == null ? null : image.apply(finish.map()), finish.tint(), ownGlow ? new float[3] : finish.glow(), relief,
-              GpuMaterialMaps.name(board, GpuMaterialMaps.boardTextures()));
+              GpuMaterialMaps.name(board, GpuMaterialMaps.boardTextures()),
+              board.subsurfaceEnabled() && board.subsurfaceStrength() > 0 && board.metallic() == 0);
     }
 
     private static Path imagePath(FileHandle file, Path root, String value) throws IOException {

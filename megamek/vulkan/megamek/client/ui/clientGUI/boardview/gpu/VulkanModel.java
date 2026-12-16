@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelMaterial;
@@ -92,7 +93,8 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                 relief = null;
             }
             var height = relief == null ? null : Objects.requireNonNull(source.images.get(relief.map()), relief.map());
-            float scatter = scatter(id, surface);
+            float scatter = surface.dielectricScatter() && !GpuTerrain.canopyCard(id) && !"crystal".equals(id)
+                  ? surface.scatter() : 0;
             return new Material(id, new float[] { c.r, c.g, c.b, c.a }, surface.roughness(),
                   scatter > 0 ? 0 : surface.metallic(),
                   source.alphaTests.getOrDefault(id, 0f), image(source, model, ModelTexture.USAGE_DIFFUSE),
@@ -100,16 +102,6 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                   image(source, model, ModelTexture.USAGE_AMBIENT), source.boardUVs.getOrDefault(id, 0f),
                   blended, paint, relief, height, Light.read(source, model, surface),
                   source.buildingPaint.contains(id) && !AuthoredBoardClip.CAP.equals(id), scatter, source.fades.contains(id));
-        }
-
-        // Board finishes bake the scatter factor into red. For a mapped material the factor alone is 1
-        // even when scattering is disabled. Only dielectrics can lend their spare metal channel to it.
-        private static float scatter(String id, RigidGlb.Surface surface) {
-            if (surface.board() == null || surface.scatter() <= 0 || GpuTerrain.canopyCard(id)
-                  || "crystal".equals(id)) { return 0; }
-            var board = GpuMaterialMaps.board(surface.board());
-            return board.subsurfaceEnabled() && board.subsurfaceStrength() > 0 && board.metallic() == 0
-                  ? surface.scatter() : 0;
         }
 
         boolean fungal() { return "fungus".equals(id) || "mycelium".equals(id); }
@@ -156,7 +148,8 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
             }
         };
         for (var node : data.nodes) { GeneratedMesh.visit(data, node, parent, collect); }
-        var materials = materials(data);
+        // A modular node borrows a full kit. Resolve only the finishes touched by its visible triangles.
+        var materials = materials(data, groups.keySet());
         var builder = new Builder();
         // A modular wall borrows the meshes of the entire kit. Reserve only its visited parts. Each
         // placement can use at most one vertex per index, even when several parts share a vertex buffer.
@@ -193,9 +186,11 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
 
     private record Part(float[] vertices, short[] indices, Matrix4 frame, Matrix3 normals, boolean mirror) { }
 
-    private static Map<String, Material> materials(RigidGlb.Data source) {
+    private static Map<String, Material> materials(RigidGlb.Data source, Set<String> used) {
         var materials = new HashMap<String, Material>();
-        for (var model : source.materials) { materials.put(model.id, Material.read(source, model)); }
+        for (var model : source.materials) {
+            if (used == null || used.contains(model.id)) { materials.put(model.id, Material.read(source, model)); }
+        }
         return materials;
     }
 
@@ -217,7 +212,7 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
         }
 
         void add(RigidGlb.Data source, Vector3 offset, Builder glass) {
-            var materials = materials(source);
+            var materials = materials(source, null);
             var parts = new HashMap<String, Material>();
             for (var node : source.nodes) {
                 for (var part : node.parts) {

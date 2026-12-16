@@ -412,6 +412,7 @@ class RigidGlbTest {
             assertEquals(1, surface.roughness());
             assertEquals(1, surface.metallic());
             assertEquals(1, surface.scatter(), "The finish map's red channel holds the (disabled, so zero) scattering");
+            assertFalse(surface.dielectricScatter());
             assertEquals(folder.resolve("panel_orm.png").toString(), surface.map());
             assertArrayEquals(new float[] { 3, 3, 3 }, surface.tint(), "Godot's add operator: the map times the energy");
             assertArrayEquals(new float[] { 3, 3 * GpuColor.linear(.5f), 0 }, surface.glow(), 1e-6f,
@@ -463,6 +464,21 @@ class RigidGlbTest {
 
     private RigidGlb.Data level(ObjectNode document) throws Exception {
         return (RigidGlb.Data) RigidGlb.loadLods(file(document, false)).getFirst();
+    }
+
+    @Test
+    void packedScatterChannelBelongsOnlyToScatteringDielectrics() throws Exception {
+        com.badlogic.gdx.utils.GdxNativesLoader.load();
+        var previous = megamek.common.Configuration.dataDir();
+        megamek.common.Configuration.setDataDir(directory.resolve("data").toFile());
+        try {
+            var data = level(onBoardMaterial("subsurf_scatter_enabled=true", "subsurf_scatter_strength=0.3"));
+            assertTrue(data.surfaces.get("paint").dielectricScatter());
+            RigidGlb.glow(data, "paint", 1, 0, 0);
+            assertTrue(data.surfaces.get("paint").dielectricScatter());
+            var metal = level(onBoardMaterial("subsurf_scatter_enabled=true", "subsurf_scatter_strength=0.3", "metallic=0.5"));
+            assertFalse(metal.surfaces.get("paint").dielectricScatter());
+        } finally { megamek.common.Configuration.setDataDir(previous); }
     }
 
     @Test
