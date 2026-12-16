@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
 import java.util.function.BiConsumer;
@@ -285,7 +286,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     /** One board window owns this snapshot. A cancelled build never publishes partial geometry. */
     static final class EditCache {
         private Snapshot last;
+        private final GpuRoads.Masks masks = new GpuRoads.Masks();
         int reused() { return last == null ? 0 : last.reused; }
+        int keptRoads() { return last == null ? 0 : last.keptRoads; }
     }
 
     private record Range(Coords owner, int count, BoundingBox box, float diameter, boolean crust, int levelCount) { }
@@ -301,12 +304,12 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
           Map<Coords, BoardTacticalGeometry.Surface> picking, List<String> slots, int firstSlot, int terrainSlots,
           int cliffFamilies,
           VulkanWater.Section water, VulkanReeds.Section reeds, List<VulkanIce.Patch> ice,
-          VulkanProps.Section structures, VulkanRoads.Section roads) {
-        long bytes(Set<BoardScene.Pixels> masks) {
+          VulkanProps.Section structures) {
+        long bytes() {
             return 448L + mesh.bytes() + ice.stream().mapToLong(VulkanIce.Patch::bytes).sum()
                   + 192L * (ranges.size() + plants.size()) + 128L * picking.size()
                   + 96L * stones.size() + (water == null ? 0 : water.bytes()) + (reeds == null ? 0 : reeds.bytes())
-                  + structures.bytes() + (roads == null ? 0 : roads.bytes(masks));
+                  + structures.bytes();
         }
 
         void ground(VulkanScene builder, Map<Coords, BoardTacticalGeometry.Surface> hits) {
@@ -340,6 +343,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         // The picking faces already belong to the installed board. Never retain a Prepared or its scene-backed relief.
         private static final long LIMIT = Math.min(192L << 20, Runtime.getRuntime().maxMemory() / 16);
         private final Map<Coords, Section> sections = new HashMap<>();
+        private final Map<Coords, VulkanRoads.Section> streets = new HashMap<>();
+        private int keptRoads;
         private final Set<BoardScene.Pixels> masks = new HashSet<>();
         private final BoardScene scene;
         private final TerrainSettings settings;
@@ -364,15 +369,20 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             playing = load.playing;
         }
 
-        Map<Coords, Section> candidates(Snapshot previous) {
+        Map<Coords, Section> candidates(Snapshot previous, Map<Coords, VulkanRoads.Section> roads) {
             if (previous == null || lod != previous.lod || profile != previous.profile || riverbed != previous.riverbed
                   || playing != previous.playing || !settings.equals(previous.settings)) { return Map.of(); }
-            var changed = playing ? TerrainEdits.gameTiles(previous.scene, scene, previous.floor, floor)
+            var changed = playing ? TerrainEdits.gameTiles(previous.scene, scene)
                   : TerrainEdits.changedChunks(previous.scene, scene, previous.floor, floor);
             if (changed == null) { return Map.of(); }
             var result = new HashMap<>(previous.sections);
             if (playing) {
-                result.values().removeIf(s -> !Collections.disjoint(s.picking().keySet(), changed));
+                // A lower outside wall or a rebuilt bridge chunk leaves its other streets in place.
+                previous.streets.forEach((at, road) -> {
+                    if (!changed.contains(at)) { roads.put(at, road); }
+                });
+                result.values().removeIf(s -> !Collections.disjoint(s.picking().keySet(), changed)
+                      || floor != previous.floor && s.picking().keySet().stream().anyMatch(at -> TerrainEdits.boundary(scene, at)));
             } else {
                 changed.forEach(key -> result.remove(new Coords(key.getX() * GpuTerrain.CHUNK_SIZE,
                       key.getY() * GpuTerrain.CHUNK_SIZE)));
@@ -380,11 +390,19 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             return result;
         }
 
+        boolean keepRoad(Coords at, VulkanRoads.Section road) {
+            long size = 128L + road.bytes(masks);
+            if (bytes + size > LIMIT) { return false; }
+            bytes += size;
+            road.count(masks);
+            streets.put(at, road);
+            return true;
+        }
+
         void keep(Coords key, Section section) {
-            long size = section.bytes(masks);
+            long size = section.bytes();
             if (bytes + size <= LIMIT) {
                 bytes += size;
-                if (section.roads() != null) { section.roads().count(masks); }
                 sections.put(key, section);
             }
         }
@@ -400,7 +418,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         final List<CachedStone> stones = new ArrayList<>();
         VulkanReeds.Section reedSection;
         final VulkanProps.Section structures = new VulkanProps.Section();
-        VulkanRoads.Section roads;
         VulkanWater.Section waterSection;
         List<VulkanIce.Patch> iceSection = List.of();
 
@@ -411,7 +428,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             if (next.bytes + mesh.bytes() > Snapshot.LIMIT) { return; }
             next.keep(first, new Section(mesh, ranges, plants, stones,
                   hits, names, slotCount, slots, cliffs, waterSection, reedSection, iceSection,
-                  structures, roads));
+                  structures));
         }
     }
 
@@ -576,7 +593,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         float floor = BoardGeometry.floor(scene);
         var snapshot = cache == null ? null : new Snapshot(builder, load, floor);
         var classic = builder.classic;
-        var candidates = snapshot == null || load.classic ? Map.<Coords, Section>of() : snapshot.candidates(cache.last);
+        var streets = new ConcurrentHashMap<Coords, VulkanRoads.Section>();
+        var candidates = snapshot == null || load.classic ? Map.<Coords, Section>of()
+              : snapshot.candidates(cache.last, streets);
         var props = new VulkanProps(builder, candidates.isEmpty() ? Map.of() : cache.last.plants);
         if (snapshot != null) { builder.geometry = snapshot.geometry; }
         // Map viewers use the same fingerprints, with one dense section and no editor CPU cache.
@@ -586,8 +605,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var currents = GpuWaterShader.surfaceCurrents(scene, BoardFlow.calculate(scene));
         var water = new VulkanWater(false, cache != null);
         var magma = new VulkanWater(true, false);
-        var masks = new GpuRoads.Masks();
-        var roads = new VulkanRoads(builder.assets);
+        var masks = cache == null ? new GpuRoads.Masks() : cache.masks;
+        var roads = new VulkanRoads(builder.assets, scene, streets);
         // Coords hashes cluster on tall maps. Keep the private chained map when publishing
         // the revision to avoid quadratic probes in Map.copyOf's linear-probing table.
         var picking = HashMap.<Coords, BoardTacticalGeometry.Surface>newHashMap(scene.tiles().size());
@@ -603,8 +622,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             var packing = load.progress.packing();
             packing.begin("meshes", 4);
             for (var slice : job.slices()) {
-                if (slice.kept != null) { roads.reuseMasks(slice.kept.roads()); }
-                else { slice.runs = roads.queueMasks(prepared, slice.owners, workers); }
+                slice.runs = roads.queueMasks(prepared, slice.owners, workers);
             }
             // Ground and then props in the same order for both a cold build and a partially retained chunk.
             for (var slice : job.slices()) {
@@ -649,14 +667,21 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             if (builder.chunk.box.isValid()) { builder.groups.add(builder.chunk); }
             packing.advance();
             for (var slice : job.slices()) {
+                boolean saved = true;
+                for (var run : slice.runs) {
+                    // The bridge deck and its paint travel together. The remaining road coats are independent.
+                    boolean retain = snapshot != null && load.playing && classic == null
+                          && BoardBridge.feature(scene.tile(run.owner())) == null;
+                    var coat = roads.collect(run, retain);
+                    saved &= retain && snapshot.keepRoad(run.owner(), coat);
+                }
+                // Never cache the ground of a street dropped by the byte budget. It needs its support next build.
+                if (!saved) { slice.record = null; }
                 if (slice.kept != null) {
-                    roads.append(slice.kept.roads());
                     water.append(slice.kept.water());
-                    snapshot.keep(slice.owners.getFirst(), slice.kept);
+                    if (saved) { snapshot.keep(slice.owners.getFirst(), slice.kept); }
                     continue;
                 }
-                var coats = roads.collect(slice.runs, slice.record != null);
-                if (slice.record != null) { slice.record.roads = coats; }
                 if (builder.ice != null) {
                     var sheets = builder.ice.collect(prepared, slice.owners);
                     if (slice.record != null) { slice.record.iceSection = sheets; }
@@ -731,7 +756,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                           ? GpuTerrain.prepareColumns(scene, column, row, floor, currents, java.util.Set.of(),
                                 Map.of(), paint, load::check, section)
                           : GpuTerrain.preparePersistent(scene, column, row, endX, endY, floor, load.lod, currents, settings,
-                                paint, load::check, section, masks, load.roots, kept)));
+                                paint, load::check, section, masks, load.roots, kept, roads::kept)));
                     if (previous != null) { emit.accept(previous, workers); }
                     previous = new Packing(slices, next);
                 }
@@ -754,6 +779,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             // Terrain takes priority. Retain only models actually used here, within the existing editor budget.
             snapshot.plants = props.retainTrees(Snapshot.LIMIT - snapshot.bytes);
             snapshot.water = water.layout;
+            snapshot.keptRoads = streets.size();
             cache.last = snapshot;
         }
         return revision;

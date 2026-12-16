@@ -228,6 +228,9 @@ final class VulkanEditorCheck {
         var cache = new VulkanScene.EditCache();
         var original = GpuEditorTerrainPreviews.scene(board);
         var before = new VulkanScene.Load(original, camera, BoardAtmosphere.DEFAULTS, state, false).build(cache);
+        new VulkanScene.Load(original, camera, BoardAtmosphere.DEFAULTS, state, false).build(cache);
+        int streets = cache.keptRoads();
+        if (streets < 15) { throw new AssertionError("Missing original street coats " + streets); }
         board.setHex(falling, new Hex(-3, "rough:1", ""));
         var lost = board.getHex(crossing);
         lost.destroyRoad(board::getHex);
@@ -242,7 +245,9 @@ final class VulkanEditorCheck {
         var load = new VulkanScene.Load(changed, camera, BoardAtmosphere.DEFAULTS, state, false);
         var cached = load.build(cache);
         var fresh = new VulkanScene.Load(changed, camera, BoardAtmosphere.DEFAULTS, state, false).build();
-        if (cache.reused() == 0 || cached.picking().surfaces().get(remote) != before.picking().surfaces().get(remote)
+        // Both outside walls get deeper, but the two whole streets still keep their end hexes.
+        if (cache.reused() == 0 || cache.keptRoads() < 10 || cache.keptRoads() >= streets
+              || cached.picking().surfaces().get(remote) != before.picking().surfaces().get(remote)
               || cached.picking().surfaces().get(street) != before.picking().surfaces().get(street)
               || cached.picking().floor() >= before.picking().floor()
               || cached.picking().buildings().stream().noneMatch(p -> p.owner().equals(remote))

@@ -34,6 +34,8 @@ final class VulkanRoads {
 
     private final MeshBuilder mesh = new MeshBuilder();
     private final GpuAssets assets;
+    private final BoardScene scene;
+    private final Map<Coords, Section> previous;
     private final Map<BoardScene.Pixels, Cell> cells = new LinkedHashMap<>();
     private final List<Coat> coats = new ArrayList<>();
     private final FloatArray compact = new FloatArray();
@@ -46,9 +48,9 @@ final class VulkanRoads {
     }
 
     /** Keep the fitted, clipped coats. Atlas positions belong to the next board, even for a reused road. */
-    record Section(List<Coat> coats, List<Encoded> masks) {
+    record Section(List<Coat> coats, List<Encoded> masks, List<BoardSurface.Face> rim) {
         long bytes(Set<BoardScene.Pixels> counted) {
-            long bytes = 0;
+            long bytes = rim == null ? 0 : 48L + rim.size() * 8L;
             for (var coat : coats) { bytes += 96L + 4L * coat.data().length + 2L * coat.indices().length; }
             for (var mask : masks) {
                 if (!counted.contains(mask.pixels())) {
@@ -67,23 +69,44 @@ final class VulkanRoads {
     int vertexFloats() { return coats.stream().mapToInt(coat -> coat.vertexCount() * 16).reduce(0, Math::addExact); }
     int indexCount() { return coats.stream().mapToInt(coat -> coat.indices().length).reduce(0, Math::addExact); }
 
-    VulkanRoads(GpuAssets assets) {
+    VulkanRoads(GpuAssets assets, BoardScene scene, Map<Coords, Section> previous) {
         this.assets = assets;
+        this.scene = scene;
+        this.previous = previous;
         mesh.begin(GpuRoads.VERTICES, GL20.GL_TRIANGLES);
     }
 
-    record Run(Coords owner, BoardSurface surface, List<GpuTerrain.RoadPatch> patches) { }
+    /** A deeper outside wall can move its walkable rim even if the street itself did not change. */
+    boolean kept(BoardSurface surface) {
+        var at = surface.tile.coords();
+        var street = previous.get(at);
+        if (street == null) { return false; }
+        if (street.rim() == null || street.rim().equals(surface.coatingFaces())) { return true; }
+        previous.remove(at);
+        return false;
+    }
+
+    record Run(Coords owner, BoardSurface surface, List<GpuTerrain.RoadPatch> patches, Section kept) { }
 
     /** Let the workers encode coverage while the caller packs the ground and buildings of this chunk. */
     List<Run> queueMasks(GpuTerrain.Prepared prepared, List<Coords> owners, ForkJoinPool workers) {
-        if (prepared.roads().isEmpty()) { return List.of(); }
-        var sorted = new ArrayList<Run>(Math.min(owners.size(), prepared.roads().size()));
+        if (previous.isEmpty() && (prepared == null || prepared.roads().isEmpty())) { return List.of(); }
+        var sorted = new ArrayList<Run>();
         for (Coords owner : owners) {
+            var cached = previous.get(owner);
+            if (cached != null) {
+                for (var mask : cached.masks()) {
+                    cells.computeIfAbsent(mask.pixels(), pixels -> new Cell(mask));
+                }
+                sorted.add(new Run(owner, null, List.of(), cached));
+                continue;
+            }
+            if (prepared == null) { continue; }
             var source = prepared.roads().get(owner);
             if (source == null) { continue; }
             var patches = new ArrayList<>(source);
             patches.sort(Comparator.comparingDouble(p -> p.patch().lift()));
-            sorted.add(new Run(owner, prepared.surfaces().get(owner), patches));
+            sorted.add(new Run(owner, prepared.surfaces().get(owner), patches, null));
             for (var p : patches) {
                 cells.computeIfAbsent(p.mask().pixels(), pixels -> new Cell(pixels, workers));
             }
@@ -91,39 +114,33 @@ final class VulkanRoads {
         return sorted;
     }
 
-    Section collect(List<Run> runs, boolean retain) {
-        int first = coats.size();
-        for (var run : runs) {
-            Coords owner = run.owner();
-            for (var p : run.patches()) {
-                String texture = p.patch().texture();
-                String road = GpuRoads.material(p.source(), p.flat(), texture);
-                String material = road == null ? "terrain/surfaces/" + texture : "roads/" + road;
-                float coverage = road == null ? assets.sculptCoverage(texture) : assets.roadCoverage(material);
-                var mask = new GpuRoads.Mask(LOCAL, p.mask());
-                var cell = cells.get(p.mask().pixels());
-                // Prepared triangles already carry the lift. A slab side can append four vertices per request.
-                GpuRoads.write(() -> {
-                    if (mesh.getNumVertices() + 4 > 65536) { save(owner, material, p, cell); }
-                    return mesh;
-                }, p.triangles(), p.patch(), mask, run.surface(), p.source().coords(), p.flat(), 0, coverage, false, null);
-                save(owner, material, p, cell);
-            }
+    Section collect(Run run, boolean retain) {
+        if (run.kept() != null) {
+            coats.addAll(run.kept().coats());
+            return run.kept();
         }
-        if (!retain || runs.isEmpty()) { return null; }
+        int first = coats.size();
+        Coords owner = run.owner();
+        for (var p : run.patches()) {
+            String texture = p.patch().texture();
+            String road = GpuRoads.material(p.source(), p.flat(), texture);
+            String material = road == null ? "terrain/surfaces/" + texture : "roads/" + road;
+            float coverage = road == null ? assets.sculptCoverage(texture) : assets.roadCoverage(material);
+            var mask = new GpuRoads.Mask(LOCAL, p.mask());
+            var cell = cells.get(p.mask().pixels());
+            // Prepared triangles already carry the lift. A slab side can append four vertices per request.
+            GpuRoads.write(() -> {
+                if (mesh.getNumVertices() + 4 > 65536) { save(owner, material, p, cell); }
+                return mesh;
+            }, p.triangles(), p.patch(), mask, run.surface(), p.source().coords(), p.flat(), 0, coverage, false, null);
+            save(owner, material, p, cell);
+        }
+        if (!retain) { return null; }
         // Keep mask discovery order, including a patch clipped away completely.
-        var masks = runs.stream().flatMap(run -> run.patches().stream())
-              .map(p -> p.mask().pixels()).distinct().map(key -> cells.get(key).task.join()).toList();
-        return new Section(List.copyOf(coats.subList(first, coats.size())), masks);
-    }
-
-    void reuseMasks(Section section) {
-        if (section == null) { return; }
-        for (var mask : section.masks()) { cells.computeIfAbsent(mask.pixels(), pixels -> new Cell(mask)); }
-    }
-
-    void append(Section section) {
-        if (section != null) { coats.addAll(section.coats()); }
+        var masks = run.patches().stream().map(p -> p.mask().pixels()).distinct()
+              .map(key -> cells.get(key).task.join()).toList();
+        var rim = TerrainEdits.boundary(scene, owner) ? run.surface().coatingFaces() : null;
+        return new Section(List.copyOf(coats.subList(first, coats.size())), masks, rim);
     }
 
     private void save(Coords owner, String material, GpuTerrain.RoadPatch patch, Cell cell) {

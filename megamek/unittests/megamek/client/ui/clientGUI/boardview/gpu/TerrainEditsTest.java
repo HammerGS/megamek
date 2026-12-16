@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -117,7 +118,7 @@ class TerrainEditsTest {
     }
 
     @Test
-    void gameKeepsRemoteCityBlocksAndInvalidatesOnlyTheRimForALowerFloor() {
+    void gameKeepsRemoteStreetsWhenACraterLowersTheFloor() {
         var avenue = BoardScenes.tile(new Coords(3, 4), BoardRoad.Kind.PAVED, 9, 0, BoardScene.Surface.CONCRETE);
         var next = CENTER.translated(2);
         var street = BoardScenes.tile(CENTER.translated(4), BoardRoad.Kind.PAVED, 9, 0, BoardScene.Surface.CONCRETE);
@@ -125,16 +126,14 @@ class TerrainEditsTest {
               feature(next, "buildings/standard/building-medium", BoardScene.FeatureKind.BUILDING));
         var before = replace(flat, feature(CENTER, "buildings/standard/building-medium", BoardScene.FeatureKind.BUILDING));
         var after = replace(before, flat.tile(CENTER).since(before.tile(CENTER))).withGround(before.ground());
-        var changed = TerrainEdits.gameTiles(before, after, -1, -1);
+        var changed = TerrainEdits.gameTiles(before, after);
         assertEquals(Set.of(CENTER, next), changed);
         var crater = replace(before, raised(CENTER));
-        assertTrue(TerrainEdits.gameTiles(before, crater, -1, -1).contains(street.coords()));
-        assertTrue(TerrainEdits.gameTiles(after, after, -1, -1).isEmpty());
-        var lower = TerrainEdits.gameTiles(before, after, -1, -3);
-        assertTrue(lower.removeAll(changed));
-        assertEquals(4 * (24 - 1), lower.size());
-        assertTrue(lower.stream().allMatch(at -> TerrainEdits.boundary(after, at)));
-        assertNull(TerrainEdits.gameTiles(before, board(23), -1, -1));
+        var reshaped = TerrainEdits.gameTiles(before, crater);
+        assertTrue(reshaped.contains(street.coords()));
+        assertFalse(reshaped.contains(avenue.coords()));
+        assertTrue(TerrainEdits.gameTiles(after, after).isEmpty());
+        assertNull(TerrainEdits.gameTiles(before, board(23)));
     }
 
     @Test
@@ -144,7 +143,7 @@ class TerrainEditsTest {
         var before = replace(board(24), BoardScenes.tile(mouth, BoardScene.Surface.GRASS, 0, 1, 0),
               BoardScenes.tile(upstream, BoardScene.Surface.GRASS, 0, 1, 0));
         var after = replace(before, raised(mouth.translated(2)));
-        var affected = TerrainEdits.gameTiles(before, after, -1, -1);
+        var affected = TerrainEdits.gameTiles(before, after);
         assertTrue(affected.contains(upstream));
         assertTrue(affected.contains(mouth));
     }

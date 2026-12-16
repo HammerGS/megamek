@@ -4168,7 +4168,7 @@ final class GpuTerrain implements Disposable {
                           : prepare(scene, chunkTiles(scene, x, y, x + CHUNK_SIZE, y + CHUNK_SIZE, reuse),
                           bottom, buildLod, flow, settings, reuse, waterShapes,
                           () -> checkBuild(generation, stale), progress, roadMaskData, paint, paintSurfaces, plants,
-                          keptPlants, buildLod)))), detailWorker),
+                          keptPlants, buildLod, surface -> false)))), detailWorker),
               null, null, progress, stale);
         // The job in a render-thread stage keeps it; this one waits its turn (advanceBuild).
         if (detailJob == null) { detailJob = job; } else { pending.add(job); }
@@ -4273,7 +4273,8 @@ final class GpuTerrain implements Disposable {
             columns.put(tile.coords(), GpuTilesetTerrain.column(scene, tile, floor, surfaces.get(tile.coords()), surfaces));
             progress.advance();
         }
-        Infrastructure infrastructure = prepareInfrastructure(scene, chunkTiles, lod, settings, surfaces, check, progress, masks, true);
+        Infrastructure infrastructure = prepareInfrastructure(scene, chunkTiles, lod, settings, surfaces, check,
+              progress, masks, true, surface -> false);
         return new Prepared(surfaces, null, null, columns, Map.of(), Map.of(), currents, infrastructure.roads(),
               infrastructure.bridges(), infrastructure.bridgeShapes(), Map.of(), reused, paint, false, infrastructure.authored(),
               Map.of());
@@ -4791,15 +4792,16 @@ final class GpuTerrain implements Disposable {
           Runnable check, TerrainLoadProgress progress, GpuRoads.Masks masks) {
         return prepare(scene, chunkTiles(scene, startX, startY, startX + CHUNK_SIZE, startY + CHUNK_SIZE, Set.of()),
               floor, lod, currents, settings, Set.of(), Map.of(), check, progress, masks, paint, Map.of(), null,
-              Map.of(), lod);
+              Map.of(), lod, surface -> false);
     }
 
     /** One installation serves all zoom levels. Keep the full reed lattice for camera-selected density prefixes. */
     static Prepared preparePersistent(BoardScene scene, int startX, int startY, int endX, int endY, float floor, TerrainLod lod,
           Map<Coords, BoardFlow.Current> currents, TerrainSettings settings, Map<Coords, List<BoardDecals.Stamp>> paint,
-          Runnable check, TerrainLoadProgress progress, GpuRoads.Masks masks, BoardPlanting planting, Set<Coords> retained) {
+          Runnable check, TerrainLoadProgress progress, GpuRoads.Masks masks, BoardPlanting planting, Set<Coords> retained,
+          Predicate<BoardSurface> keptRoads) {
         return prepare(scene, chunkTiles(scene, startX, startY, endX, endY, retained), floor, lod, currents, settings,
-              Set.of(), Map.of(), check, progress, masks, paint, Map.of(), planting, Map.of(), TerrainLod.FULL);
+              Set.of(), Map.of(), check, progress, masks, paint, Map.of(), planting, Map.of(), TerrainLod.FULL, keptRoads);
     }
 
     private static List<BoardScene.Tile> chunkTiles(BoardScene scene, int startX, int startY, int endX, int endY,
@@ -4819,7 +4821,7 @@ final class GpuTerrain implements Disposable {
           Map<Coords, BoardSurface.WaterGeometry> waterShapes, Runnable check, TerrainLoadProgress progress,
           GpuRoads.Masks masks, Map<Coords, List<BoardDecals.Stamp>> paint,
           Map<Coords, BoardTacticalGeometry.Surface> paintSurfaces, BoardPlanting planting,
-          Map<Coords, BoardPlants> keptPlants, TerrainLod reedLod) {
+          Map<Coords, BoardPlants> keptPlants, TerrainLod reedLod, Predicate<BoardSurface> keptRoads) {
         var obstacles = new BoardObstacles.Cache(scene.groundScene());
         check.run();
         // Sculpting is pure CPU work per hex: prepare the chunk's surfaces and cliffs in parallel, then build meshes.
@@ -4884,7 +4886,8 @@ final class GpuTerrain implements Disposable {
                 progress.advance();
             })));
         }
-        Infrastructure infrastructure = prepareInfrastructure(scene, chunkTiles, lod, settings, surfaces, check, progress, masks, false);
+        Infrastructure infrastructure = prepareInfrastructure(scene, chunkTiles, lod, settings, surfaces, check,
+              progress, masks, false, keptRoads);
         progress.begin("water", 2);
         var water = obstacles.call(() -> GpuWaterShader.Field.prepare(scene, currents, surfaces, false));
         progress.advance();
@@ -4996,7 +4999,7 @@ final class GpuTerrain implements Disposable {
 
     private static Infrastructure prepareInfrastructure(BoardScene scene, List<BoardScene.Tile> chunkTiles,
           TerrainLod lod, TerrainSettings settings, Map<Coords, BoardSurface> surfaces, Runnable check,
-          TerrainLoadProgress progress, GpuRoads.Masks masks, boolean columns) {
+          TerrainLoadProgress progress, GpuRoads.Masks masks, boolean columns, Predicate<BoardSurface> keptRoads) {
         Map<Coords, List<RoadPatch>> roads = new java.util.concurrent.ConcurrentHashMap<>();
         Map<Coords, BoardBridge.Deck> bridges = new java.util.concurrent.ConcurrentHashMap<>();
         Map<Coords, BoardBridge.Shape> bridgeShapes = new java.util.concurrent.ConcurrentHashMap<>();
@@ -5009,6 +5012,10 @@ final class GpuTerrain implements Disposable {
         chunkTiles.parallelStream().forEach(tile -> settings.run(() -> {
             check.run();
             BoardSurface surface = surfaces.get(tile.coords());
+            if (surface != null && keptRoads.test(surface)) {
+                progress.advance();
+                return;
+            }
             List<RoadPatch> patches = new ArrayList<>();
             var mineralGround = columns ? null : GpuMineralGround.prepare(scene, tile, surface);
             if (mineralGround != null) {
@@ -9241,7 +9248,7 @@ final class GpuTerrain implements Disposable {
             tiles.parallelStream().forEach(tile -> settings.run(() -> surfaces.put(tile.coords(),
                   columns ? BoardSurface.columns(scene, tile, lod) : new BoardSurface(scene, tile, lod))));
             return new RouteSide(scene, surfaces, prepareInfrastructure(scene, tiles, lod, settings, surfaces, () -> { },
-                  new TerrainLoadProgress(), new GpuRoads.Masks(), columns));
+                  new TerrainLoadProgress(), new GpuRoads.Masks(), columns, surface -> false));
         }
     }
 

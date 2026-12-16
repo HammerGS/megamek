@@ -57,10 +57,9 @@ final class TerrainEdits {
      * scenery. A new crater can also displace a distant pavement corner or change a bridge approach or outlet.
      * The emitting backend decides which sections it can retain.
      */
-    static Set<Coords> gameTiles(BoardScene before, BoardScene after, float previousFloor, float nextFloor) {
+    static Set<Coords> gameTiles(BoardScene before, BoardScene after) {
         if (!GpuTerrain.sameBoard(before, after) || before.environment() != after.environment()) { return null; }
-        boolean floorChanged = previousFloor != nextFloor;
-        if (!floorChanged && before.tiles() == after.tiles() && before.ground() == after.ground()) { return Set.of(); }
+        if (before.tiles() == after.tiles() && before.ground() == after.ground()) { return Set.of(); }
         var from = before.groundScene();
         var to = after.groundScene();
         boolean sameGround = before.ground() == after.ground();
@@ -74,7 +73,6 @@ final class TerrainEdits {
             var tile = after.tiles().get(i);
             var at = tile.coords();
             if (!at.equals(was.coords())) { return null; }
-            if (floorChanged && boundary(after, at)) { affected.add(at); }
             boolean fit = oldFit != newFit && !newFit.sameCorners(oldFit, at);
             boolean formed = !sameGround && !BoardGround.sameInputs(from.tiles().get(i), to.tiles().get(i));
             boolean bridge = (BoardBridge.feature(was) != null || BoardBridge.feature(tile) != null)
