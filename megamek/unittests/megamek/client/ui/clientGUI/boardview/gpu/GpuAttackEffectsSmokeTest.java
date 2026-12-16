@@ -125,8 +125,8 @@ class GpuAttackEffectsSmokeTest {
             camera.center(origin.cpy().lerp(finish, death ? 1 : melee ? .77f : .5f).add(0, 0, 16));
             camera.update();
             var animator = new UnitAnimator();
-            model.place(target, camera.camera, finish, 240, victim);
             var victimPose = GpuUnitInstance.pose(target);
+            model.place(victimPose, camera.camera.up, finish, 240, victim);
             var source = new UnitLocation(1, from, 1, 0, 0);
             var destination = new UnitLocation(2, TO, 4, 0, 0);
             var shot = new ResolvedAttack.Shot("", Set.of(), artillery, false, 1, missiles ? 6 : 0, artillery,
@@ -156,7 +156,7 @@ class GpuAttackEffectsSmokeTest {
                 attack.seconds = time;
                 animator.apply(model, shooter.pose(), unit, UnitMotion.Sample.STILL, time, STEP, false, 0);
                 animator.attack(model, unit, attack);
-                model.place(shooter, camera.camera, origin, 60, unit);
+                model.place(shooter.pose(), camera.camera.up, origin, 60, unit);
                 animator.aim(model, unit, attack, aim, victimPose);
                 effects.update(attack, library, instances);
                 effects.advance(STEP * GpuArtilleryBlast.SECONDS_PER_PLAYBACK);

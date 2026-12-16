@@ -262,7 +262,7 @@ final class GpuFamilyAssemblyReview {
                     camera.fit(scene);
                     camera.zoom(.72f);
                     camera.center(BoardGeometry.center(unit.location().coords(), 2));
-                    model.place(model.instance, camera.camera, ground, 0, unit);
+                    model.place(model.restPose(), camera.camera.up, ground, 0, unit);
                     var bounds = bounds(model.instance);
                     assertTrue(bounds.min.z >= 3 * BoardGeometry.LEVEL, "Hull clears the highest occupied hex");
                     assertTrue(bounds.getWidth() > BoardGeometry.WIDTH * 1.8f, "The ship spans multiple hexes");
@@ -293,11 +293,11 @@ final class GpuFamilyAssemblyReview {
                     assertNotNull(largeScale);
                     assertEquals(BoardGeometry.DEFAULT_MULTI_HEX_UNIT_SCALE, largeScale.getValue(), .001f);
                     normalScale.setValue(.3f);
-                    model.place(model.instance, camera.camera, ground, 0, unit);
+                    model.place(model.restPose(), camera.camera.up, ground, 0, unit);
                     assertEquals(original.getWidth(), bounds(model.instance).getWidth(), .001f);
                     largeScale.setValue(.7f);
                     assertEquals(.3f, BoardGeometry.UNIT_SCALE, .001f);
-                    model.place(model.instance, camera.camera, ground, 0, unit);
+                    model.place(model.restPose(), camera.camera.up, ground, 0, unit);
                     assertEquals(original.getWidth() * .7f / base.multiHexUnitScale(), bounds(model.instance).getWidth(), .001f);
                     tuning.defaults().fire(new ChangeListener.ChangeEvent());
                     assertEquals(BoardGeometry.DEFAULTS.unitScale(), normalScale.getValue(), .001f);
@@ -309,7 +309,7 @@ final class GpuFamilyAssemblyReview {
                 // The same footprint with a different gameplay height must keep its resting proportions.
                 var low = new BoardScene.Unit(unit.id(), unit.part(), unit.name(), unit.location(), unit.image(), false,
                       unit.annotations(), 1, false, unit.model(), unit.outlineRgb(), unit.footprint());
-                model.place(model.instance, camera.camera, ground, 0, low);
+                model.place(model.restPose(), camera.camera.up, ground, 0, low);
                 assertEquals(original.getDepth(), bounds(model.instance).getDepth(), .001f);
                 terrain.renderShadows(camera.camera, List.of(model.instance));
                 long restShadow = shadowChecksum(terrain);

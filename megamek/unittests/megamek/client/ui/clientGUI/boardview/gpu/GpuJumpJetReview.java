@@ -93,7 +93,7 @@ final class GpuJumpJetReview {
                     }
                     animator.apply(model, instance.pose(), unit, motion.sample(),
                           (float) (frame * step), (float) step, false, 0);
-                    model.place(instance, camera, motion.position(), 0, unit);
+                    model.place(instance.pose(), camera.up, motion.position(), 0, unit);
                     if (frame == 10) {
                         assertThrustFollowsTravel(model, instance.pose());
                     }

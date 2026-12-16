@@ -51,7 +51,8 @@ final class GpuFamilyMotionReview {
             for (int frame = 0; frame <= 120; frame++) {
                 motion.advance(frame == 0 ? 0 : seconds, 1);
                 animator.apply(model, instance.pose(), unit, motion.sample(), frame * seconds, seconds, false, 0);
-                model.place(instance, camera, airborne ? motion.position() : motion.surfacePosition(scene), motion.facing(), unit);
+                model.place(instance.pose(), camera.up,
+                      airborne ? motion.position() : motion.surfacePosition(scene), motion.facing(), unit);
                 contact |= animator.groundSupports(scene, unit, motion.sample());
                 var bounds = UnitBounds.world(instance);
                 assertTrue(bounds.isValid() && Float.isFinite(bounds.min.len2() + bounds.max.len2()), family + " finite posed bounds");
@@ -145,7 +146,7 @@ final class GpuFamilyMotionReview {
                               transition.seconds, 1f / 30, true, 0);
                         animator.conversion(transition, unit);
                         var origin = BoardGeometry.center(unit.location().coords(), 0);
-                        model.place(instance, renderer.camera, origin, 0, unit);
+                        model.place(instance.pose(), renderer.camera.up, origin, 0, unit);
                         assertTrue(UnitBounds.world(instance).isValid(), "Conversion bounds");
                         for (boolean top : List.of(false, true)) {
                             renderer.topView = top;

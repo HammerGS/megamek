@@ -234,7 +234,7 @@ class GpuInfantryMeepleSmokeTest {
     private static Map<String, Float> hoverFrame(UnitAnimator animator, GpuUnitModel model, GpuUnitInstance placed,
           BoardScene.Unit unit, float clock, float verticalScale) {
         animator.apply(model, placed.pose(), unit, UnitMotion.Sample.STILL, clock, 0, true, 0);
-        model.place(placed, new OrthographicCamera(), new Vector3(0, 0, 90), 0, unit);
+        model.place(placed.pose(), new OrthographicCamera().up, new Vector3(0, 0, 90), 0, unit);
         placed.transform.scale(1, 1, verticalScale);
         var tile = BoardScenes.newTile(new Coords(0, 0), 0, -1, false, 0, BoardScene.Surface.GRASS, List.of(),
               List.of());

@@ -226,7 +226,7 @@ class UnitLegBendTest {
 
         void apply(UnitMotion.Sample motion, Vector3 ground) {
             animator.apply(model, instance.pose(), unit, motion, motion.steps(), 0, true, 0);
-            model.place(instance, camera, ground, 0, unit);
+            model.place(instance.pose(), camera.up, ground, 0, unit);
         }
 
         Vector3 sole(String side) {

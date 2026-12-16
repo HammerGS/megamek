@@ -79,7 +79,8 @@ class GpuPhysicalContactSmokeTest {
                                 var origin = BoardGeometry.center(start, 0);
                                 var toward = BoardGeometry.center(end, 0).sub(origin).nor();
                                 var originalForward = Vector3.Y.cpy().rotate(Vector3.Z, -facing * 60);
-                                model.place(target, renderer.camera, BoardGeometry.center(end, 0), (targetFacing + 3) * 60, victim);
+                                model.place(silhouette, renderer.camera.up,
+                                      BoardGeometry.center(end, 0), (targetFacing + 3) * 60, victim);
                                 var kinds = entity instanceof QuadMek ? List.of(ResolvedAttack.Kind.KICK)
                                       : List.of(ResolvedAttack.Kind.PUNCH, ResolvedAttack.Kind.KICK, ResolvedAttack.Kind.PUSH, ResolvedAttack.Kind.CLUB);
                                 for (var kind : kinds) {
@@ -106,10 +107,11 @@ class GpuPhysicalContactSmokeTest {
                                             animator.apply(model, startPose, attacker, UnitMotion.Sample.STILL,
                                                   0, 0, true, 0);
                                             animator.attack(model, attacker, attack);
-                                            model.place(source, renderer.camera, origin, facing * 60, attacker);
+                                            model.place(startPose, renderer.camera.up, origin, facing * 60, attacker);
                                             defender.apply(model, silhouette, victim, UnitMotion.Sample.STILL, 0, 0, true, 0);
                                             defender.attack(model, victim, attack);
-                                            model.place(target, renderer.camera, BoardGeometry.center(end, 0), (targetFacing + 3) * 60, victim);
+                                            model.place(silhouette, renderer.camera.up,
+                                                  BoardGeometry.center(end, 0), (targetFacing + 3) * 60, victim);
                                             var targetCenter = silhouette.world().getCenter(new Vector3());
                                             if (frame == 0) { restTarget = targetCenter; }
                                             var center = UnitAttack.center(startPose, attacker.location(), new Vector3());
@@ -197,7 +199,7 @@ class GpuPhysicalContactSmokeTest {
                 attack.seconds = returning ? attack.contactSeconds + UnitAttack.RECOVERY_SECONDS + t * UnitAttack.MELEE_RUN_SECONDS
                       : t * attack.approachSeconds;
                 animator.apply(model, startPose, unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
-                model.place(source, renderer.camera, origin, 0, unit);
+                model.place(startPose, renderer.camera.up, origin, 0, unit);
                 var center = UnitAttack.center(startPose, unit.location(), new Vector3());
                 var contact = attack.contact(silhouette, center, picking, new Vector3());
                 animator.aim(model, unit, attack, contact, silhouette);

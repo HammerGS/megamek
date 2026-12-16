@@ -349,7 +349,7 @@ class GpuMeepleAnimationSmokeTest {
                 if (!wholeToken) { animator.apply(visual, ba.pose(), passenger, UnitMotion.Sample.STILL,
                       0, 0, true, 0); }
                 if (wholeToken) { MeepleAnimator.place(visual, ba, passenger, UnitMotion.Sample.STILL, renderer.camera, ground, 0); }
-                else { visual.place(ba, renderer.camera, ground, 0, passenger); }
+                else { visual.place(ba.pose(), renderer.camera.up, ground, 0, passenger); }
                 controller.place(scene, library, instances, wholeToken ? Map.of() : Map.of("2:-1", animator),
                       null, renderer.camera, new HashMap<>(), 0);
                 var world = ba.transform.cpy().mul(ba.getNode(member).globalTransform);
@@ -369,7 +369,7 @@ class GpuMeepleAnimationSmokeTest {
             if (wholeToken) { MeepleAnimator.place(visual, ba, landed, UnitMotion.Sample.STILL, renderer.camera, ground, 0); }
             else {
                 animator.apply(visual, ba.pose(), landed, UnitMotion.Sample.STILL, 0, 0, true, 0);
-                visual.place(ba, renderer.camera, ground, 0, landed);
+                visual.place(ba.pose(), renderer.camera.up, ground, 0, landed);
             }
             var resting = ba.transform.cpy().mul(ba.getNode(member).globalTransform);
             controller.place(UnitPlaybackFixture.scene(unit, landed), library, instances, Map.of(), release, renderer.camera, new HashMap<>(), 0);

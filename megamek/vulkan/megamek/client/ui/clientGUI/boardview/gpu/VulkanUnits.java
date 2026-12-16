@@ -1228,7 +1228,7 @@ final class VulkanUnits implements AutoCloseable {
             float size = sensorSize(camera, unit);
             return GpuMarkers.center(position, size, .5f * BoardGeometry.hexScale()).mulAdd(camera.camera.up, size / 2);
         }
-        return instance.visual().anchor(instance, camera.camera);
+        return instance.visual().anchor(instance.pose(), camera.camera.up);
     }
 
     int poseRevision() { return poseRevision; }

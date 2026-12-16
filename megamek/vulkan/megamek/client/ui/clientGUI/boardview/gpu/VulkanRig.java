@@ -57,9 +57,10 @@ final class VulkanRig {
         var pose = unit.model().state().pose();
         if (visual.flipsArms()) {
             flip.advance(pose != null && pose.armsFlipped(), duration);
-            if (flip.degrees() != 0) { visual.flipArms(instance, flip.degrees()); }
+            if (flip.degrees() != 0) { visual.flipArms(instance.pose(), flip.degrees()); }
         }
-        var anchor = visual.place(instance, camera.camera, travel.position(), travel.facing() - turn.targetDegrees(), placement);
+        var anchor = visual.place(instance.pose(), camera.camera.up,
+              travel.position(), travel.facing() - turn.targetDegrees(), placement);
         UnitScreenScale.grow(placement, instance, anchor, growth);
         var board = scene.get();
         focused = board.selectedId() == unit.id();

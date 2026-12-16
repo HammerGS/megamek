@@ -133,7 +133,7 @@ final class GpuPlaybackReview {
                 for (int frame = 0; frame <= 8; frame++) {
                     motion.advance(frame == 0 ? 0 : UnitMotion.POSTURE_SECONDS / 8, 1);
                     animator.apply(model, instance.pose(), unit, motion.sample(), 0, 0, false, 0);
-                    model.place(instance, renderer.camera, motion.position(), 0, unit);
+                    model.place(instance.pose(), renderer.camera.up, motion.position(), 0, unit);
                     renderer.frame(List.of(instance), motion.position(), null);
                 }
                 assertEquals(cause, motion.sample().proneCause());
@@ -158,7 +158,7 @@ final class GpuPlaybackReview {
                 motion.advance(frame == 0 ? 0 : 1.0 / 24, UnitMotion.Speed.NORMAL.rate);
                 var sample = motion.sample();
                 animator.apply(model, instance.pose(), unit, sample, frame / 48f, 1f / 48, false, 0);
-                model.place(instance, renderer.camera, motion.position(), 0, unit);
+                model.place(instance.pose(), renderer.camera.up, motion.position(), 0, unit);
                 jets.beginFrame();
                 jets.update("stagger-review", model, instance.pose(), unit, sample);
                 jets.endFrame();
@@ -221,7 +221,7 @@ final class GpuPlaybackReview {
                 motion.advance(frame == 0 ? 0 : dt, 1);
                 var sample = motion.sample();
                 animator.apply(model, instance.pose(), unit, sample, frame * dt, dt, false, 0);
-                model.place(instance, camera, motion.position(), 0, unit);
+                model.place(instance.pose(), camera.up, motion.position(), 0, unit);
                 for (var rig : model.rigs()) {
                     var container = instance.getNode(rig.container());
                     if (rig.trooper()) {
@@ -278,7 +278,7 @@ final class GpuPlaybackReview {
             var camera = new OrthographicCamera();
             // Strides and foot lift follow the body's size, which unit, family and level tuning all change: sample
             // every body height of the route 40 times, and count a foot as still relative to that height.
-            model.place(instance, camera, motion.position(), 0, unit);
+            model.place(instance.pose(), camera.up, motion.position(), 0, unit);
             float height = (rig.container() == null ? UnitBounds.world(instance)
                   : UnitBounds.subtree(instance.getNode(rig.container())).mul(instance.transform)).getDepth();
             float route = BoardGeometry.center(start.coords(), 0)
@@ -293,7 +293,7 @@ final class GpuPlaybackReview {
             for (int frame = 0; frame < frames; frame++) {
                 motion.advance(dt, 1);
                 animator.apply(model, instance.pose(), unit, motion.sample(), frame * dt, dt, false, 0);
-                model.place(instance, camera, motion.position(), 0, unit);
+                model.place(instance.pose(), camera.up, motion.position(), 0, unit);
                 var container = rig.container() == null ? instance.nodes : instance.getNode(rig.container()).getChildren();
                 Vector3 planted = null;
                 String supporting = "";
@@ -333,7 +333,7 @@ final class GpuPlaybackReview {
             for (int frame = 0; frame <= 48; frame++) {
                 motion.advance(frame == 0 ? 0 : dt, 1);
                 animator.apply(model, instance.pose(), unit, motion.sample(), frame * dt, dt, false, 0);
-                model.place(instance, renderer.camera, motion.position(), motion.facing(), unit);
+                model.place(instance.pose(), renderer.camera.up, motion.position(), motion.facing(), unit);
                 jets.beginFrame();
                 jets.update(name, model, instance.pose(), unit, motion.sample());
                 assertTrue(instance.calculateBoundingBox(new com.badlogic.gdx.math.collision.BoundingBox()).isValid());
@@ -369,7 +369,7 @@ final class GpuPlaybackReview {
         for (int frame = 0; frame <= frames; frame++) {
             motion.advance(frame == 0 ? 0 : 1.0 / 24, UnitMotion.Speed.NORMAL.rate);
             animator.apply(model, instance.pose(), unit, motion.sample(), frame / 48f, 1f / 48, false, 0);
-            model.place(instance, renderer.camera, motion.position(), motion.facing(), unit);
+            model.place(instance.pose(), renderer.camera.up, motion.position(), motion.facing(), unit);
             renderer.frame(List.of(instance), motion.position(), null);
         }
     }
@@ -382,7 +382,7 @@ final class GpuPlaybackReview {
         var victim = new BoardScene.Unit(unit.id() + 1, -1, "Target", new BoardScene.Waypoint(new Coords(2, 0), 0, 3),
               null, false, null, 3, false, unit.model(), 0);
         var origin = BoardGeometry.center(unit.location().coords(), 0);
-        model.place(target, renderer.camera, BoardGeometry.center(victim.location().coords(), 0), 180, victim);
+        model.place(victimPose, renderer.camera.up, BoardGeometry.center(victim.location().coords(), 0), 180, victim);
         var effects = new GpuAttackEffects();
         try {
             int index = model.equipment().stream().filter(binding -> binding.emitters().stream()
@@ -401,7 +401,7 @@ final class GpuPlaybackReview {
                     animator.apply(model, attacker.pose(), unit, UnitMotion.Sample.STILL,
                           frame / 48f, 1f / 48, false, 0);
                     animator.attack(model, unit, attack);
-                    model.place(attacker, renderer.camera, origin, 0, unit);
+                    model.place(attacker.pose(), renderer.camera.up, origin, 0, unit);
                     var center = UnitAttack.center(victimPose, victim.location(), new Vector3());
                     animator.aim(model, unit, attack, center, victimPose);
                     effects.update(attack, library, Map.of(unit.id() + ":-1", attacker, victim.id() + ":-1", target));
@@ -410,7 +410,7 @@ final class GpuPlaybackReview {
                 if (kind == ResolvedAttack.Kind.SHOT) {
                     attack.seconds = UnitAttack.ANTICIPATION_SECONDS;
                     animator.apply(model, attacker.pose(), unit, UnitMotion.Sample.STILL, 2, 0, true, 0);
-                    model.place(attacker, renderer.camera, origin, 0, unit);
+                    model.place(attacker.pose(), renderer.camera.up, origin, 0, unit);
                     var binding = model.equipment().stream().filter(attack::fires).findFirst().orElseThrow();
                     var emitter = binding.emitters().getFirst();
                     var muzzle = new Vector3();

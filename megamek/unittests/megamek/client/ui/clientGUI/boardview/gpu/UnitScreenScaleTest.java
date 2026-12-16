@@ -135,7 +135,7 @@ class UnitScreenScaleTest {
                       ProneCause.NONE);
                 fixture.animator.apply(fixture.model, fixture.instance.pose(), fixture.unit, walk, steps, 0, true, 0,
                       gaitGrowth);
-                Vector3 anchor = fixture.model.place(fixture.instance, fixture.camera,
+                Vector3 anchor = fixture.model.place(fixture.instance.pose(), fixture.camera.up,
                       new Vector3(0, steps * BoardGeometry.HEIGHT, 0), 0, fixture.unit);
                 UnitScreenScale.grow(fixture.unit, fixture.instance, anchor, growth);
                 Vector3[] soles = { fixture.sole("L"), fixture.sole("R") };
@@ -161,6 +161,6 @@ class UnitScreenScaleTest {
     }
 
     private static Vector3 place(GpuUnitModel model, BoardScene.Unit unit, OrthographicCamera camera) {
-        return model.place(model.instance, camera, BoardGeometry.center(unit.location().coords(), 2), 0, unit);
+        return model.place(model.restPose(), camera.up, BoardGeometry.center(unit.location().coords(), 2), 0, unit);
     }
 }

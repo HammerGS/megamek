@@ -98,7 +98,7 @@ class GpuPolishSmokeTest {
                 }
             }
             var origin = BoardGeometry.center(unit.location().coords(), 0);
-            model.place(instance, renderer.camera, origin, 180, unit);
+            model.place(GpuUnitInstance.pose(instance), renderer.camera.up, origin, 180, unit);
             renderer.frame(List.of(instance), origin, null);
         }
     }
@@ -119,7 +119,7 @@ class GpuPolishSmokeTest {
                 motion.advance(frame == 0 ? 0 : UnitMotion.POSTURE_SECONDS / 32, 1);
                 animator.apply(model, instance.pose(), unit, motion.sample(),
                       0, (float) UnitMotion.POSTURE_SECONDS / 32, false, 0);
-                model.place(instance, renderer.camera, motion.position(), motion.facing(), unit);
+                model.place(instance.pose(), renderer.camera.up, motion.position(), motion.facing(), unit);
                 var bounds = UnitBounds.world(instance);
                 assertEquals(.5f, bounds.min.z, .02f);
                 var current = bounds.getCenter(new Vector3());
@@ -167,7 +167,7 @@ class GpuPolishSmokeTest {
                     animator.apply(model, instance.pose(), shown, UnitMotion.Sample.STILL, 0, 0, true, 0);
                     animator.conversion(conversion, shown);
                     var origin = BoardGeometry.center(shown.location().coords(), 0);
-                    model.place(instance, renderer.camera, origin, 180, shown);
+                    model.place(instance.pose(), renderer.camera.up, origin, 180, shown);
                     renderer.frame(List.of(instance), origin, null);
                 }
                 before = after;
@@ -194,7 +194,8 @@ class GpuPolishSmokeTest {
             var b = new ModelInstance(model.instance.model);
             var victimPose = GpuUnitInstance.pose(b);
             var origin = BoardGeometry.center(unit.location().coords(), 0);
-            model.place(b, renderer.camera, BoardGeometry.center(target.location().coords(), 1), 180, target);
+            model.place(victimPose, renderer.camera.up,
+                  BoardGeometry.center(target.location().coords(), 1), 180, target);
             for (int hits : "LRM 20".equals(weapon) ? new int[] { 0, 20, 10 } : new int[] { 0, 1 }) {
                 boolean hit = hits > 0;
                 var shot = ResolvedAttack.Shot.capture(mount);
@@ -228,7 +229,7 @@ class GpuPolishSmokeTest {
                         attack.seconds = attack.duration * frame / 32;
                         animator.apply(model, a.pose(), unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
                         animator.attack(model, unit, attack);
-                        model.place(a, renderer.camera, origin, 0, unit);
+                        model.place(a.pose(), renderer.camera.up, origin, 0, unit);
                         animator.aim(model, unit, attack, attack.endpoint(victimPose, origin, new Vector3()), victimPose);
                         effects.update(attack, library, Map.of(unit.id() + ":-1", a, target.id() + ":-1", b));
                         renderer.frame(List.of(terrain, a, b), origin.cpy().lerp(BoardGeometry.center(target.location().coords(), 1), .5f), effects);
@@ -323,7 +324,7 @@ class GpuPolishSmokeTest {
                 previousWidth = dimensions.x;
                 var origin = BoardGeometry.center(unit.location().coords(), 0);
                 var instance = new ModelInstance(model.instance.model);
-                model.place(instance, renderer.camera, origin, 180, unit);
+                model.place(GpuUnitInstance.pose(instance), renderer.camera.up, origin, 180, unit);
                 renderer.frame(List.of(instance), origin, null);
                 entity.setProne(ProneCause.VOLUNTARY);
                 var crouch = new GpuUnitInstance(model.instance.model);

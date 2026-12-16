@@ -60,7 +60,8 @@ class GpuVolleySmokeTest {
                     var target = new ModelInstance(body.instance.model);
                     var victimPose = GpuUnitInstance.pose(target);
                     var position = BoardGeometry.center(attacker.location().coords(), 0);
-                    body.place(target, renderer.camera, BoardGeometry.center(victim.location().coords(), 0), 180, victim);
+                    body.place(victimPose, renderer.camera.up,
+                          BoardGeometry.center(victim.location().coords(), 0), 180, victim);
                     var weapon = atlas.getWeaponList().stream().filter(mount -> mount.getType().getAmmoType() == AmmoType.AmmoTypeEnum.LRM)
                           .findFirst().orElseThrow();
                     int index = weapon.getEquipmentNum();
@@ -78,7 +79,7 @@ class GpuVolleySmokeTest {
                             animator.apply(body, source.pose(), attacker, UnitMotion.Sample.STILL,
                                   frame / 60f, 1f / 60, false, 0);
                             animator.attacks(body, attacker, List.of(attack));
-                            body.place(source, renderer.camera, position, 0, attacker);
+                            body.place(source.pose(), renderer.camera.up, position, 0, attacker);
                             var center = UnitAttack.center(victimPose, victim.location(), new Vector3());
                             animator.aim(body, attacker, attack, center, victimPose);
                             effects.update(List.of(attack), library, Map.of("9300:-1", source, "9301:-1", target));
@@ -160,7 +161,7 @@ class GpuVolleySmokeTest {
                         animator.apply(body, source.pose(), attacker, UnitMotion.Sample.STILL,
                               frame / 60f, 1f / 60, false, 0);
                         animator.attacks(body, attacker, playback.attacks());
-                        body.place(source, renderer.camera, position, 0, attacker);
+                        body.place(source.pose(), renderer.camera.up, position, 0, attacker);
                         animator.aimShots(body, attacker, playback.attacks(), ignored -> victimPose);
                         effects.update(playback.attacks(), library, Map.of("9300:-1", source, "9301:-1", target));
                         renderer.frame(List.of(source, target), position.cpy().lerp(BoardGeometry.center(victim.location().coords(), 0), .5f),

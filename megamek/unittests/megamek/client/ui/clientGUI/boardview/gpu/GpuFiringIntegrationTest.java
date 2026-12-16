@@ -89,7 +89,8 @@ class GpuFiringIntegrationTest {
         for (int i = 0; i < 5; i++) {
             var target = unit(atlas.getId() + 1 + i, new Coords(2 + i, 1), selection);
             var victim = new GpuUnitInstance(model.instance.model);
-            model.place(victim, renderer.camera, BoardGeometry.center(target.location().coords(), 0), 180, target);
+            model.place(victim.pose(), renderer.camera.up,
+                  BoardGeometry.center(target.location().coords(), 0), 180, target);
             instances.put(target.id() + ":-1", victim);
             models.add(victim);
             targets.add(target);
@@ -111,7 +112,8 @@ class GpuFiringIntegrationTest {
                 playback.advance(1.0 / 30, UnitMotion.Speed.DOUBLE);
                 animator.apply(model, placed.pose(), source, UnitMotion.Sample.STILL, 0, 0, true, 0);
                 animator.attacks(model, source, playback.attacks());
-                model.place(placed, renderer.camera, BoardGeometry.center(source.location().coords(), 0), 0, source);
+                model.place(placed.pose(), renderer.camera.up,
+                      BoardGeometry.center(source.location().coords(), 0), 0, source);
                 animator.aimShots(model, source, playback.attacks(),
                       shot -> GpuUnitInstance.pose(instances, shot.event.target()));
                 var rotation = placed.getNode(turret ? "turret" : "LA").rotation.cpy();
@@ -148,7 +150,7 @@ class GpuFiringIntegrationTest {
         shot.seconds = .24f;
         var animator = new UnitAnimator();
         animator.apply(model, placed.pose(), source, UnitMotion.Sample.STILL, 0, 0, true, 0);
-        model.place(placed, renderer.camera, BoardGeometry.center(source.location().coords(), 0), 0, source);
+        model.place(placed.pose(), renderer.camera.up, BoardGeometry.center(source.location().coords(), 0), 0, source);
         animator.aim(model, source, shot, new Vector3(), null);
         assertTrue(placed.getNode("turret2").rotation.getAngle() > 30, "Second turret must rotate, rather than bending just the gun");
         var origin = new Vector3();
@@ -170,8 +172,10 @@ class GpuFiringIntegrationTest {
         var target = unit(9701, new Coords(2, 1), selection);
         var placed = new ModelInstance(model.instance.model);
         var victim = new ModelInstance(model.instance.model);
-        model.place(placed, renderer.camera, BoardGeometry.center(source.location().coords(), 0), 0, source);
-        model.place(victim, renderer.camera, BoardGeometry.center(target.location().coords(), 0), 180, target);
+        model.place(GpuUnitInstance.pose(placed), renderer.camera.up,
+              BoardGeometry.center(source.location().coords(), 0), 0, source);
+        model.place(GpuUnitInstance.pose(victim), renderer.camera.up,
+              BoardGeometry.center(target.location().coords(), 0), 180, target);
         var shot = new UnitAttack(combat(source, target, gun, true));
         assertEquals(6, shot.event.result().shot().shots());
         var effects = new GpuAttackEffects();

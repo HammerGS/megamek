@@ -70,7 +70,7 @@ class UnitFamilyScaleTest {
         GdxNativesLoader.load();
         var model = model(family);
         try {
-            model.place(model.instance, new OrthographicCamera(), new Vector3(), 180, unit(false));
+            model.place(model.restPose(), new OrthographicCamera().up, new Vector3(), 180, unit(false));
             assertEquals(north, new Vector3(Vector3.Y).rot(model.instance.transform).nor().y, .0001f);
         } finally {
             model.dispose();
@@ -218,7 +218,8 @@ class UnitFamilyScaleTest {
     }
 
     private static Vector3 place(GpuUnitModel model, BoardScene.Unit unit) {
-        model.place(model.instance, new OrthographicCamera(), BoardGeometry.center(unit.location().coords(), 2), 0, unit);
+        model.place(model.restPose(), new OrthographicCamera().up,
+              BoardGeometry.center(unit.location().coords(), 2), 0, unit);
         return model.instance.transform.getScale(new Vector3());
     }
 

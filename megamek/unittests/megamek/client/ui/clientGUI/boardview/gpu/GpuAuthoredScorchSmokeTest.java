@@ -256,7 +256,8 @@ class GpuAuthoredScorchSmokeTest {
                 camera.setIsometric(true);
                 camera.tilt(45 - camera.tilt());
                 camera.fit(scene, scene.tiles().stream().filter(tile -> tile.coords().getY() < 2).toList());
-                visual.place(unit, camera.camera, BoardGeometry.center(new Coords(4, 1), 0), 0, 2, false);
+                visual.place(GpuUnitInstance.pose(unit), camera.camera.up,
+                      BoardGeometry.center(new Coords(4, 1), 0), 0, 2, false);
                 frame.render(terrain, camera, scene, List.of(unit), unitBatch);
                 GpuReviewFrame.save(new File(output, "game-angled-unit-scale.png"));
             } finally { unitBatch.dispose(); units.dispose(); }

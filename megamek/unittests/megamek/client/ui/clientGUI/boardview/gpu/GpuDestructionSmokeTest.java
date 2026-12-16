@@ -71,7 +71,7 @@ class GpuDestructionSmokeTest {
                                 death.seconds = UnitAttack.DEATH_SECONDS * frame / 3;
                                 animator.apply(model, instance.pose(), unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
                                 animator.attack(model, unit, death);
-                                model.place(instance, renderer.camera, origin, 0, unit);
+                                model.place(instance.pose(), renderer.camera.up, origin, 0, unit);
                                 assertTrue(UnitBounds.world(instance).isValid(), selection.asset());
                                 effects.update(death, library, Map.of(id + ":-1", instance));
                                 renderer.frame(List.of(instance), origin, effects);

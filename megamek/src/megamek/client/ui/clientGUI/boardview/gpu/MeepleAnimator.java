@@ -159,7 +159,7 @@ final class MeepleAnimator {
         instance.transform.set(position, orientation)
               .rotate(Vector3.X, pitch).rotate(Vector3.Y, bank).scale(horizontal, horizontal, vertical);
         support(instance, position.z + .5f + lift);
-        return model.anchor(instance, camera);
+        return model.anchor(GpuUnitInstance.pose(instance), camera.up);
     }
 
     /**

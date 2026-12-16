@@ -173,7 +173,8 @@ final class GpuLandingSupportReview {
           BoardScene.Unit unit, BoardCamera camera, float facing, UnitMotion.Sample sample) {
         animator.apply(model, placed.pose(), unit, sample, 0, 0, true, 0);
         var placement = sample.placement(unit);
-        model.place(placed, camera.camera, BoardGeometry.center(unit.location().coords(), unit.location().elevation()), facing, placement);
+        model.place(placed.pose(), camera.camera.up,
+              BoardGeometry.center(unit.location().coords(), unit.location().elevation()), facing, placement);
         var hull = new Matrix4(placed.getNode("hull").globalTransform);
         var root = new Matrix4(placed.transform);
         assertTrue(animator.groundSupports(scene, placement, sample));

@@ -150,7 +150,8 @@ final class GpuBoardSpaceHarness implements Disposable {
                     anchor = MeepleAnimator.place(visual(unit, true), instance, unit, UnitMotion.Sample.STILL,
                           camera.camera, position, facing, null, true);
                 } else {
-                    anchor = visual(unit, false).place(instance, camera.camera, position, facing, unit);
+                    anchor = visual(unit, false).place(GpuUnitInstance.pose(instance), camera.camera.up,
+                          position, facing, unit);
                 }
                 anchors.put(unit, tactical ? poses.get(unit).position().cpy().add(0, north, 0)
                       : UnitScreenScale.grow(unit, instance, anchor, growth));

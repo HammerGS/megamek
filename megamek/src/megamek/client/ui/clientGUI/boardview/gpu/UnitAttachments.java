@@ -140,7 +140,9 @@ final class UnitAttachments {
                 previous.put(memberKey, destination.cpy());
                 index++;
             }
-            if (binding != null && host != null) { anchors.put(unit, model.anchor(instance, camera)); }
+            if (binding != null && host != null) {
+                anchors.put(unit, model.anchor(GpuUnitInstance.pose(instance), camera.up));
+            }
         }
         previous.keySet().retainAll(retained);
     }

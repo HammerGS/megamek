@@ -200,7 +200,7 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
     private void verifyHead(VulkanBoardSession view, BoardCamera camera) {
         var units = view.units();
         var shown = (GpuUnitInstance) units.posed(squad);
-        var projected = GpuNameplates.project(camera.camera, shown.visual().anchor(shown, camera.camera));
+        var projected = GpuNameplates.project(camera.camera, shown.visual().anchor(shown.pose(), camera.camera.up));
         var hud = units.hudView(camera, camera.camera.viewportWidth, 1, true, GpuBoardClicks.Pick.NONE,
               Entity.NONE, GpuFireOrders.Snapshot.EMPTY);
         var anchor = hud.unitHeads().get(squad);

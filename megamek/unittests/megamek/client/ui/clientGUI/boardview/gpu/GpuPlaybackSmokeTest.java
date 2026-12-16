@@ -101,7 +101,8 @@ class GpuPlaybackSmokeTest {
                                         motion.advance(dt, 1);
                                         animator.apply(model, instance.pose(), unit, motion.sample(),
                                               frame * dt, dt, false, 0);
-                                        model.place(instance, camera, motion.position(), motion.facing(), unit);
+                                        model.place(instance.pose(), camera.up,
+                                              motion.position(), motion.facing(), unit);
                                         int support = 0;
                                         var planted = foot(instance, feet.getFirst());
                                         for (int index = 1; index < feet.size(); index++) {

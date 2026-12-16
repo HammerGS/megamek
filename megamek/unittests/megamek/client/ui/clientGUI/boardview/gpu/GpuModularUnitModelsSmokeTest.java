@@ -266,7 +266,7 @@ class GpuModularUnitModelsSmokeTest {
             BoardGeometry.tune(original);
         }
         animator.apply(model, instance.pose(), unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
-        model.place(instance, new OrthographicCamera(), Vector3.Zero, 0, unit);
+        model.place(instance.pose(), new OrthographicCamera().up, Vector3.Zero, 0, unit);
         return instance;
     }
 

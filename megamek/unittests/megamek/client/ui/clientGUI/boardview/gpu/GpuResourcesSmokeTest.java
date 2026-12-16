@@ -425,6 +425,7 @@ class GpuResourcesSmokeTest {
               new Material(ColorAttribute.createDiffuse(Color.WHITE))).box(0, 0, .5f, 24, 24, 1);
         GpuUnitModel visual = new GpuUnitModel(builder.end());
         ModelInstance unit = new ModelInstance(visual.instance.model);
+        var joints = GpuUnitInstance.pose(unit);
         BoardCamera camera = new BoardCamera();
         camera.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
         BoardScene.Pixels floor = new BoardScene.Pixels(ground);
@@ -435,7 +436,7 @@ class GpuResourcesSmokeTest {
                 terrain.update(scene);
                 camera.setIsometric(false);
                 camera.fit(scene);
-                visual.place(unit, camera.camera, position, 0, 2, false);
+                visual.place(joints, camera.camera.up, position, 0, 2, false);
                 BoundingBox bounds = unit.calculateBoundingBox(new BoundingBox()).mul(unit.transform);
                 assertEquals(2 * BoardGeometry.LEVEL * BoardGeometry.UNIT_HEIGHT_SCALE, bounds.getDepth(), 0.001f);
                 assertEquals(0.5f, bounds.min.z, 0.001f);
@@ -455,13 +456,13 @@ class GpuResourcesSmokeTest {
                     for (float heightScale : new float[] { 0.4f, 1.3f }) {
                         BoardGeometry.tune(new BoardGeometry.Tuning(original.hexScale(), scale, heightScale,
                               original.levelHeight(), original.gridShade()));
-                        visual.place(unit, camera.camera, position, 0, 2, false);
+                        visual.place(joints, camera.camera.up, position, 0, 2, false);
                         BoundingBox bounds = unit.calculateBoundingBox(new BoundingBox()).mul(unit.transform);
                         assertEquals(24 * scale, bounds.getWidth(), 0.01f,
                               "The unit scale must size a single-hex token footprint");
                         assertEquals(2 * BoardGeometry.LEVEL * heightScale, bounds.getDepth(), 0.001f);
 
-                        visual.place(unit, camera.camera, position, 0, 2, true);
+                        visual.place(joints, camera.camera.up, position, 0, 2, true);
                         bounds = unit.calculateBoundingBox(new BoundingBox()).mul(unit.transform);
                         assertEquals(24, bounds.getWidth(), 0.01f,
                               "Multi-hex sections must keep their full artwork width at unit scale " + scale);
@@ -474,10 +475,11 @@ class GpuResourcesSmokeTest {
             } finally {
                 BoardGeometry.tune(original);
             }
-            visual.place(unit, camera.camera, position, 0, 1, false);
+            visual.place(joints, camera.camera.up, position, 0, 1, false);
             assertEquals(BoardGeometry.LEVEL * BoardGeometry.UNIT_HEIGHT_SCALE,
                   unit.calculateBoundingBox(new BoundingBox()).mul(unit.transform).getDepth(), 0.001f);
-            visual.place(unit, camera.camera, new Vector3(position).add(0, -100, 0), 0, 2, false);
+            visual.place(joints, camera.camera.up,
+                  new Vector3(position).add(0, -100, 0), 0, 2, false);
             terrain.renderShadows(camera.camera, List.of(unit));
             drawModel(frame, terrain, camera, batch, unit, false);
             assertEquals(brightness(camera, -35), brightness(camera, 35), 3,
@@ -486,7 +488,7 @@ class GpuResourcesSmokeTest {
             camera.setIsometric(true);
             camera.center(position);
             camera.zoom(0.4f);
-            visual.place(unit, camera.camera, position, 0, 2, false);
+            visual.place(joints, camera.camera.up, position, 0, 2, false);
             int[] sideBrightness = new int[2];
             int index = 0;
             for (float direction : new float[] { 38, -38 }) {

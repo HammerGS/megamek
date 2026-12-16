@@ -586,7 +586,7 @@ class GpuBuildingTurretSmokeTest {
         var animator = new UnitAnimator();
         animator.apply(model, placed.pose(), unit, new UnitMotion(unit.location()).sample(), 0, 0, false, 0);
         var ground = BoardGeometry.center(unit.location().coords(), 0);
-        model.place(placed, new OrthographicCamera(), ground, 0, 1, false);
+        model.place(placed.pose(), new OrthographicCamera().up, ground, 0, 1, false);
         int casemates = 0;
         for (var node : placed.nodes) {
             if (!node.id.startsWith("wall-")) { continue; }

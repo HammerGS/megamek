@@ -52,7 +52,7 @@ class GpuUnitInstanceSmokeTest {
                                 merged.materials.first().set(new BlendingAttribute(.7f));
                             }
                             for (float twist : new float[] { 0, 60 }) {
-                                model.turnUpperBody(merged, twist);
+                                model.turnUpperBody(merged.pose(), twist);
                                 merged.transform.setToRotation(Vector3.Z, 20).scale(.8f, .8f, .9f);
                                 var normal = new ModelInstance(merged);
                                 for (boolean top : List.of(false, true)) {

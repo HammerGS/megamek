@@ -86,7 +86,7 @@ class GpuAttachmentSmokeTest {
             var controller = new UnitAttachments();
             var attachedScene = scene(hostUnit, passenger);
             hostAnimator.apply(hostModel, host.pose(), hostUnit, UnitMotion.Sample.STILL, 0, 0, true, 0);
-            hostModel.place(host, camera, Vector3.Zero, 0, hostUnit);
+            hostModel.place(host.pose(), camera.up, Vector3.Zero, 0, hostUnit);
             reset(baAnimator, baModel, ba, passenger, camera, Vector3.Zero, 0);
             controller.place(attachedScene, library, instances, animators, null, camera, new HashMap<>(), 0);
             var initial = world(ba, "trooper-1");
@@ -147,7 +147,7 @@ class GpuAttachmentSmokeTest {
                       List.of(), List.of());
                 var waterScene = new BoardScene(0, 1, 1, List.of(water), List.of(hostUnit, passenger), List.of(), -1, "MOVEMENT", List.of());
                 var center = BoardGeometry.center(new Coords(0, 0), -2);
-                hostModel.place(host, camera, center, 0, hostUnit);
+                hostModel.place(host.pose(), camera.up, center, 0, hostUnit);
                 reset(baAnimator, baModel, ba, passenger, camera, center, 0);
                 controller.clear();
                 controller.place(waterScene, library, instances, animators, null, camera, new HashMap<>(), 0);
@@ -342,7 +342,7 @@ class GpuAttachmentSmokeTest {
     private static void reset(UnitAnimator animator, GpuUnitModel model, GpuUnitInstance instance, BoardScene.Unit unit,
           OrthographicCamera camera, Vector3 position, float clock) {
         animator.apply(model, instance.pose(), unit, UnitMotion.Sample.STILL, clock, 0, true, 0);
-        model.place(instance, camera, position, 0, unit);
+        model.place(instance.pose(), camera.up, position, 0, unit);
     }
 
     private static Matrix4 world(ModelInstance model, String node) { return model.transform.cpy().mul(model.getNode(node).globalTransform); }

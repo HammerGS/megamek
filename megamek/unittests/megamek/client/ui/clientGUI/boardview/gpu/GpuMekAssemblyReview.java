@@ -134,7 +134,7 @@ final class GpuMekAssemblyReview {
                 var direction = new Vector3();
                 binding.emitters().getFirst().world(posed.pose(), before, direction);
                 assertTrue(direction.y < -.99f, direction.toString());
-                refit.turnUpperBody(posed, 60);
+                refit.turnUpperBody(posed.pose(), 60);
                 posed.getNode("LA-forearm").rotation.set(Vector3.X, 20);
                 posed.calculateTransforms();
                 binding.emitters().getFirst().world(posed.pose(), after, direction);
@@ -192,12 +192,12 @@ final class GpuMekAssemblyReview {
         GpuUnitModel visual = library.get(selected, mek.getId());
         assertTrue(visual.flipsArms(), "the authored body must carry LA and RA nodes");
 
-        var posed = new ModelInstance(visual.instance.model);
+        var posed = new GpuUnitInstance(visual.instance.model);
         visual.showEquipment(posed, selected.state().appearance());
         Vector3 forward = armReach(posed, "RA");
         float restWidth = armSpan(posed, "RA");
 
-        visual.flipArms(posed, 180);
+        visual.flipArms(posed.pose(), 180);
         Vector3 flipped = armReach(posed, "RA");
         assertTrue(flipped.y < forward.y, "flipped arms must reach behind where they reached in front: "
               + forward + " -> " + flipped);
@@ -205,24 +205,24 @@ final class GpuMekAssemblyReview {
               "a turn about the shoulder's own left-right axis must not move the arm sideways");
 
         // Half way over is the moment the arm is clear of its housing; it must still be the same arm.
-        visual.flipArms(posed, 90);
+        visual.flipArms(posed.pose(), 90);
         assertEquals(restWidth, armSpan(posed, "RA"), .01f);
 
         // The board view poses this every frame, after the animator has reset each joint to its rest
         // pose. Asking for the same angle twice must land in the same place: an arm built from the
         // previous frame's rotation rather than from the rest pose winds further round every frame.
-        visual.flipArms(posed, 180);
+        visual.flipArms(posed.pose(), 180);
         Vector3 once = armReach(posed, "RA");
-        visual.flipArms(posed, 180);
+        visual.flipArms(posed.pose(), 180);
         assertEquals(once.y, armReach(posed, "RA").y, .01f, "posing the same angle twice must not accumulate");
         assertEquals(flipped.y, once.y, .01f, "and must match the pose reached by way of 90 degrees");
 
         // Zero is deliberately a no-op: forward arms belong to the animator's walk cycle, and pinning
         // them to the rest pose here would flatten it on every unflipped unit on the board.
-        visual.flipArms(posed, 0);
+        visual.flipArms(posed.pose(), 0);
         assertEquals(once.y, armReach(posed, "RA").y, .01f, "zero must leave the arms to the animator");
 
-        visual.flipArms(posed, 180);
+        visual.flipArms(posed.pose(), 180);
         GpuModularUnitModelsSmokeTest.renderFullReview(batch, List.of(posed), "runtime-flip-Rifleman",
               "Rifleman RFL-3N arms flipped", 78, 25);
 
@@ -230,12 +230,12 @@ final class GpuMekAssemblyReview {
         // This is where a clash would show: the arm leaves its housing around half way over.
         for (int step = 0; step <= FLIP_FRAMES; step++) {
             float degrees = step * 180f / FLIP_FRAMES;
-            visual.flipArms(posed, degrees);
+            visual.flipArms(posed.pose(), degrees);
             // Wide enough to hold the whole sweep: half way over, the arms stand above the antenna.
             GpuModularUnitModelsSmokeTest.renderReview(batch, List.of(posed),
                   String.format("flip-frame-%02d", step), 135, 28);
         }
-        visual.flipArms(posed, 0);
+        visual.flipArms(posed.pose(), 0);
     }
 
     /** @return the furthest point the named arm reaches, in the model's own coordinates */

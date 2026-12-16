@@ -56,8 +56,10 @@ class GpuDefensePlaybackSmokeTest {
                         var target = withModel(UnitDefensePlaybackTest.unit(2, 0, 0, ProneCause.NONE), selection);
                         var sourceModel = new ModelInstance(model.instance.model);
                         var targetModel = new ModelInstance(model.instance.model);
-                        model.place(sourceModel, renderer.camera, BoardGeometry.center(source.location().coords(), 0), 0, source);
-                        model.place(targetModel, renderer.camera, BoardGeometry.center(target.location().coords(), 0), 180, target);
+                        model.place(GpuUnitInstance.pose(sourceModel), renderer.camera.up,
+                              BoardGeometry.center(source.location().coords(), 0), 0, source);
+                        model.place(GpuUnitInstance.pose(targetModel), renderer.camera.up,
+                              BoardGeometry.center(target.location().coords(), 0), 180, target);
                         for (boolean fallback : List.of(false, true)) {
                             var id = UUID.randomUUID();
                             var incoming = combat(source, target, launcher, ResolvedAttack.Shot.capture(launcher).withResolution(null, 8).withInterception(id, 6));
@@ -114,7 +116,7 @@ class GpuDefensePlaybackSmokeTest {
                     for (int frame = 0; frame < 100; frame++) {
                         motion.advance(1.0 / 60, 1);
                         animator.apply(model, instance.pose(), after, motion.sample(), frame / 60f, 1f / 60, false, 0);
-                        model.place(instance, renderer.camera, motion.position(), motion.facing(), after);
+                        model.place(instance.pose(), renderer.camera.up, motion.position(), motion.facing(), after);
                         for (boolean top : List.of(false, true)) {
                             renderer.topView = top;
                             waterFrame(renderer, scene, instance, splash, Map.of(1, motion));

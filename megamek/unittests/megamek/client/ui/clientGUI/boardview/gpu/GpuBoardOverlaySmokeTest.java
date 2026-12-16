@@ -181,7 +181,8 @@ class GpuBoardOverlaySmokeTest {
                     frame(board, false, origin, 230, 850, 600);
                     board.camera.setPerspective(perspective);
                     board.camera.center(BoardGeometry.center(origin, 5.5f));
-                    meeple.place(model, board.camera.camera, BoardGeometry.center(origin, 5), 0, moving);
+                    meeple.place(GpuUnitInstance.pose(model), board.camera.camera.up,
+                          BoardGeometry.center(origin, 5), 0, moving);
                     board.draw(camera -> { });
                     Pixmap bare = hud.captureBackBuffer("floor-route-bare-" + perspective);
                     images.add(bare);
@@ -1113,7 +1114,8 @@ class GpuBoardOverlaySmokeTest {
         BoardScene.Unit shown = new BoardScene.Unit(unit.id(), unit.part(), unit.name(), unit.location(), unit.image(),
               false, null, unit.height(), false, selection, 0xFFC0C0C0);
         ModelInstance instance = new ModelInstance(model.instance.model);
-        model.place(instance, board.camera.camera, BoardGeometry.center(unit.location().coords(),
+        model.place(GpuUnitInstance.pose(instance), board.camera.camera.up,
+              BoardGeometry.center(unit.location().coords(),
               unit.location().elevation()), unit.location().facing() * 60, shown);
         return instance;
     }

@@ -443,8 +443,9 @@ class GpuTerrainEffectsSmokeTest {
                   "units/modular/meks/fallback-biped-heavy.json", "Atlas AS7-D", 1, 0, BoardScene.LocationDamage.NONE,
                   UnitModelState.capture(new megamek.common.units.BipedMek())));
             var unit = new ModelInstance(atlas.instance.model);
+            var joints = GpuUnitInstance.pose(unit);
             unit.userData = new Color(.1f, .6f, 1, GpuUnitVisibility.ownHex(smoke.tile(new Coords(0, 0))));
-            atlas.place(unit, camera, centre.cpy().add(0, 25, 0), 0, 2, false);
+            atlas.place(joints, camera.up, centre.cpy().add(0, 25, 0), 0, 2, false);
             for (BoardFireSmoke source : List.of(new BoardFireSmoke(0, 2), new BoardFireSmoke(1, 0))) {
                 var scene = scene(1, 1, source, false);
                 var off = drawOutlined(terrain, atmosphere, visibility, effects, depth, surfaces, batch, scene, camera, List.of(unit), 0);
@@ -452,7 +453,7 @@ class GpuTerrainEffectsSmokeTest {
                 assertTrue(different(off, on) > 100, "A unit behind dense smoke/flame keeps its outline");
                 save(on, source.fire() > 0 ? "unit-behind-fire" : "unit-behind-smoke");
             }
-            atlas.place(unit, camera, centre.cpy().add(0, -100, 0), 0, 2, false);
+            atlas.place(joints, camera.up, centre.cpy().add(0, -100, 0), 0, 2, false);
             var absentOff = drawOutlined(terrain, atmosphere, visibility, effects, depth, surfaces, batch, smoke, camera, List.of(), 0);
             var absentOn = drawOutlined(terrain, atmosphere, visibility, effects, depth, surfaces, batch, smoke, camera, List.of(), .75f);
             assertEquals(0, different(absentOff, absentOn), "A unit absent from the visible snapshot must not be revealed");
@@ -468,7 +469,7 @@ class GpuTerrainEffectsSmokeTest {
             camera.viewportHeight = Gdx.graphics.getHeight();
             camera.position.x += 40;
             camera.update();
-            atlas.place(unit, camera, centre.cpy().add(0, 25, 0), 0, 2, false);
+            atlas.place(joints, camera.up, centre.cpy().add(0, 25, 0), 0, 2, false);
             var wind = BoardFireSmokeTest.wind(.7f, 90);
             for (int frame = 0; frame < 30; frame++) { effects.update(burning, surfaces, wind, .1f); }
             var writer = ImageIO.getImageWritersByFormatName("gif").next();

@@ -85,13 +85,15 @@ class GpuUnitVisibilitySmokeTest {
                   UnitModelState.capture(new megamek.common.units.BipedMek())));
             assertNotNull(atlas);
             ModelInstance unit = new ModelInstance(atlas.instance.model);
+            var joints = GpuUnitInstance.pose(unit);
             var entity = new megamek.common.units.BipedMek();
             entity.setCamouflage(new megamek.common.icons.Camouflage("Word of Blake/", "TerraSec (Camo).png"));
             var paint = camoSource.resolve(UnitCamouflageTest.selection(entity)).state().appearance();
             camouflage.apply(unit, atlas.instance, paint);
             // Alpha 0: no own-hex exemption, as for markers; the own-hex cases below set it as the board does.
             unit.userData = new Color(0.1f, 0.45f, 1, 0);
-            atlas.place(unit, camera.camera, BoardGeometry.center(new Coords(3, 2), 1), 0, 2, false);
+            atlas.place(joints, camera.camera.up,
+                  BoardGeometry.center(new Coords(3, 2), 1), 0, 2, false);
             List<ModelInstance> units = List.of(unit);
 
             Pixmap off = draw(terrain, atmosphere, visibility, batch, camera, scene, units, 0, captures);
@@ -111,7 +113,8 @@ class GpuUnitVisibilitySmokeTest {
             ModelInstance opponent = new ModelInstance(atlas.instance.model);
             camouflage.apply(opponent, atlas.instance, paint);
             opponent.userData = new Color(0.9f, 0.15f, 0.1f, 0);
-            atlas.place(opponent, camera.camera, BoardGeometry.center(new Coords(1, 2), 1), 0, 2, false);
+            atlas.place(GpuUnitInstance.pose(opponent), camera.camera.up,
+                  BoardGeometry.center(new Coords(1, 2), 1), 0, 2, false);
             List<ModelInstance> teams = List.of(unit, opponent);
             Pixmap teamsOff = draw(terrain, atmosphere, visibility, batch, camera, scene, teams, 0, captures);
             Pixmap teamsOn = draw(terrain, atmosphere, visibility, batch, camera, scene, teams, 0.75f, captures);
@@ -131,7 +134,8 @@ class GpuUnitVisibilitySmokeTest {
                   captures, true, 1)), "The bounds must include the halo around articulated, partially hidden geometry");
 
             // Nearest-surface depth must suppress self-occlusion between the Atlas's arms, torso and legs.
-            atlas.place(unit, camera.camera, BoardGeometry.center(new Coords(3, 4), 4), 0, 2, false);
+            atlas.place(joints, camera.camera.up,
+                  BoardGeometry.center(new Coords(3, 4), 4), 0, 2, false);
             for (boolean top : new boolean[] { false, true }) {
                 camera.setIsometric(!top);
                 camera.fit(scene);
@@ -178,7 +182,8 @@ class GpuUnitVisibilitySmokeTest {
             camera.setIsometric(true);
             camera.orbit(-45, 20);
             camera.fit(scene);
-            atlas.place(unit, camera.camera, BoardGeometry.center(new Coords(3, 2), 1), 0, 2, false);
+            atlas.place(joints, camera.camera.up,
+                  BoardGeometry.center(new Coords(3, 2), 1), 0, 2, false);
             for (float fog : new float[] { 0.3f, 0 }) {
                 atmosphere.configure(new BoardAtmosphere.Settings(13, 0, fog, 2.5f, 0, 0));
                 Pixmap before = draw(terrain, atmosphere, visibility, batch, camera, scene, units, 0, captures);
@@ -209,7 +214,7 @@ class GpuUnitVisibilitySmokeTest {
             for (boolean top : new boolean[] { false, true }) {
                 camera.setIsometric(!top);
                 camera.fit(grove);
-                atlas.place(unit, camera.camera, BoardGeometry.center(wooded, 0), 0, 2, false);
+                atlas.place(joints, camera.camera.up, BoardGeometry.center(wooded, 0), 0, 2, false);
                 Pixmap opaque = draw(terrain, atmosphere, visibility, batch, camera, grove, units, 0, captures);
                 Pixmap outlined = draw(terrain, atmosphere, visibility, batch, camera, grove, units, .75f, captures);
                 assertTrue(difference(opaque, outlined) > 1000, "Opaque canopies must allow unit outlines in both views");
@@ -232,7 +237,8 @@ class GpuUnitVisibilitySmokeTest {
                 camera.setIsometric(!top);
                 camera.fit(city);
                 for (int floor : new int[] { 0, 2 }) {
-                    atlas.place(unit, camera.camera, BoardGeometry.center(indoors, floor), 0, 2, false);
+                    atlas.place(joints, camera.camera.up,
+                          BoardGeometry.center(indoors, floor), 0, 2, false);
                     for (float fog : new float[] { 0, .3f }) {
                         atmosphere.configure(new BoardAtmosphere.Settings(13, 0, fog, 2.5f, 0, 0));
                         Pixmap hidden = draw(terrain, atmosphere, visibility, batch, camera, city, units, 0, captures);
@@ -244,7 +250,8 @@ class GpuUnitVisibilitySmokeTest {
                     }
                 }
                 float aboveRoof = terrain.roofBounds(indoors).max.z / BoardGeometry.level() + .5f;
-                atlas.place(unit, camera.camera, BoardGeometry.center(indoors, aboveRoof), 0, 2, false);
+                atlas.place(joints, camera.camera.up,
+                      BoardGeometry.center(indoors, aboveRoof), 0, 2, false);
                 Pixmap roof = draw(terrain, atmosphere, visibility, batch, camera, city, units, 0, captures);
                 assertEquals(0, difference(roof, draw(terrain, atmosphere, visibility, batch, camera, city, units, .75f,
                       captures)), "A unit standing above the roof remains exposed");
@@ -264,7 +271,8 @@ class GpuUnitVisibilitySmokeTest {
             camera.setIsometric(true);
             camera.camera.zoom = .1f;
             camera.center(BoardGeometry.center(meadowHex, 0));
-            atlas.place(unit, camera.camera, BoardGeometry.center(meadowHex, 0).sub(0, 0, BoardGeometry.LEVEL * .05f), 0, 2,
+            atlas.place(joints, camera.camera.up,
+                  BoardGeometry.center(meadowHex, 0).sub(0, 0, BoardGeometry.LEVEL * .05f), 0, 2,
                   false);
             unit.userData = new Color(0.1f, 0.45f, 1, GpuUnitVisibility.ownHex(meadow.tile(meadowHex)));
             Pixmap standing = draw(terrain, atmosphere, visibility, batch, camera, meadow, units, 0, captures);

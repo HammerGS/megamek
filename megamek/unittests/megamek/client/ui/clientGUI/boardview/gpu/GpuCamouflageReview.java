@@ -81,7 +81,7 @@ final class GpuCamouflageReview {
             assertTrue(difference(rest, frame(output, batch, first, 75)) < 300,
                   "Moving unit and camera together must not make paint swim");
             first.transform.idt();
-            model.turnUpperBody(first, 35);
+            model.turnUpperBody(GpuUnitInstance.pose(first), 35);
             first.getNode("LA-forearm").rotation.set(Vector3.X, 20);
             first.calculateTransforms();
             assertTrue(difference(rest, frame(output, batch, first, 0)) > 1000);

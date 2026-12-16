@@ -1011,7 +1011,7 @@ class GpuBattleView extends ApplicationAdapter {
             if (MeepleVisual.isMeeple(instance)) {
                 MeepleAnimator.attacks(unit, instance, playback.attacks(), unitInstances, unitGhosts.containsKey(instance));
                 var visual = ((GpuUnitInstance) instance).visual();
-                unitAnchors.put(unit, visual.anchor(instance, boardCamera.camera));
+                unitAnchors.put(unit, visual.anchor(GpuUnitInstance.pose(instance), boardCamera.camera.up));
             }
         }
         var completedAttacks = playback.takeCompletedAttacks();
@@ -1990,7 +1990,7 @@ class GpuBattleView extends ApplicationAdapter {
                 if (appearance != null) { equipmentAppearance.put(key, appearance); }
                 if (previousTurn != null) {
                     upperBodyTurns.put(key, previousTurn);
-                    visual.turnUpperBody(instance, previousTurn.degrees());
+                    visual.turnUpperBody(GpuUnitInstance.pose(instance), previousTurn.degrees());
                 }
             }
             if (dead && authored) { damageDisplay.wreck(instance, visual, unit.id()); }
@@ -2017,10 +2017,11 @@ class GpuBattleView extends ApplicationAdapter {
                 }
                 unitTints.put(key, unit.image());
             }
+            var joints = GpuUnitInstance.pose(instance);
             if (authored && visual.turnsUpperBody()) {
                 // A movement replay already follows the legs, so only a unit standing still shows its twist.
                 boolean isMoving = (motion != null) && motion.isMoving();
-                facing -= turnUpperBody(visual, instance, key, unit, isMoving ? 0 : unit.model().twist());
+                facing -= turnUpperBody(visual, joints, key, unit, isMoving ? 0 : unit.model().twist());
             }
             var bayMotion = playback.bay(unit);
             var door = bayDoor(bayMotion);
@@ -2030,7 +2031,7 @@ class GpuBattleView extends ApplicationAdapter {
                 var posed = animators.computeIfAbsent(key, ignored -> newAnimator());
                 posed.bay(door, bayMotion == null ? 0 : bayMotion.progress(),
                       bayMotion != null && bayMotion.embarking());
-                posed.apply(visual, GpuUnitInstance.pose(instance), unit,
+                posed.apply(visual, joints, unit,
                       sample, hoverClock, animationSeconds(),
                       history.speed() == UnitMotion.Speed.INSTANT, turn == null ? 0 : turn.degrees(),
                       UnitScreenScale.growth(placement, growth));
@@ -2043,13 +2044,13 @@ class GpuBattleView extends ApplicationAdapter {
             // each frame and then poses leftArm and rightArm itself, which are the same nodes a flip
             // turns. Setting the flip first meant it was overwritten before anything was drawn.
             if (authored && visual.flipsArms()) {
-                flipArms(visual, instance, key, unit);
+                flipArms(visual, joints, key, unit);
             }
             Vector3 anchor = unit.sensorContact()
                   ? markers.placeSensor(unit.location().coords(), instance, boardCamera.camera, position)
                   : visual.meeple() ? MeepleAnimator.place(visual, instance, placement, sample, boardCamera.camera, position, facing,
                         playback.conversion(), boardCamera.isTopDown())
-                  : visual.place(instance, boardCamera.camera, position, facing, placement);
+                  : visual.place(joints, boardCamera.camera.up, position, facing, placement);
             anchor = UnitScreenScale.grow(placement, instance, anchor, growth);
             if (door != null && !walkedBay) { anchor.add(bayMotion.slide(instance.transform, door)); }
             if (waiting) {
@@ -2058,12 +2059,12 @@ class GpuBattleView extends ApplicationAdapter {
             }
             UnitAnimator animator = animators.get(key);
             if (authored && animator != null && unit.attachment() == null && animator.groundSupports(scene, placement, sample)) {
-                anchor = visual.anchor(instance, boardCamera.camera);
+                anchor = visual.anchor(joints, boardCamera.camera.up);
             }
             var shove = playback.pushedOff(unit);
             if (shove != null) {
-                shown.opacity = shove.posePushedOff(GpuUnitInstance.pose(instance));
-                anchor = visual.anchor(instance, boardCamera.camera);
+                shown.opacity = shove.posePushedOff(joints);
+                anchor = visual.anchor(joints, boardCamera.camera.up);
             }
             float hoverLift = 0;
             long arrivalStart = placing ? 0 : cues.materializeStart(unit.id());
@@ -2180,7 +2181,8 @@ class GpuBattleView extends ApplicationAdapter {
                   shot -> GpuUnitInstance.pose(unitInstances, shot.event.target()), unitPicking);
             for (var displayed : scene.units()) {
                 if (displayed.id() == unit.id()) {
-                    unitAnchors.put(displayed, model.anchor(unitInstances.get(key), boardCamera.camera));
+                    var pose = GpuUnitInstance.pose(unitInstances.get(key));
+                    unitAnchors.put(displayed, model.anchor(pose, boardCamera.camera.up));
                     break;
                 }
             }
@@ -2440,7 +2442,7 @@ class GpuBattleView extends ApplicationAdapter {
      * Swings one unit's arms toward the pose its firing arc calls for, a step at a time, and poses the model again
      * when the shown angle moves. The game state holds the arc; this only shows it.
      */
-    private void flipArms(GpuUnitModel visual, ModelInstance instance, String key, BoardScene.Unit unit) {
+    private void flipArms(GpuUnitModel visual, UnitPose instance, String key, BoardScene.Unit unit) {
         var state = unit.model().state();
         boolean wanted = (state != null) && (state.pose() != null) && state.pose().armsFlipped();
         ArmFlip flip = armFlips.computeIfAbsent(key, ignored -> new ArmFlip());
@@ -2453,7 +2455,7 @@ class GpuBattleView extends ApplicationAdapter {
         }
     }
 
-    private float turnUpperBody(GpuUnitModel visual, ModelInstance instance, String key, BoardScene.Unit unit, int twist) {
+    private float turnUpperBody(GpuUnitModel visual, UnitPose instance, String key, BoardScene.Unit unit, int twist) {
         UpperBodyTurn turn = upperBodyTurns.get(key);
         if (turn == null) {
             turn = new UpperBodyTurn();

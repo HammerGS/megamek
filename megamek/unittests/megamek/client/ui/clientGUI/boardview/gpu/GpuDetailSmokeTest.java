@@ -312,7 +312,7 @@ class GpuDetailSmokeTest {
             for (boolean top : new boolean[] { true, false }) {
                 camera.setIsometric(!top);
                 camera.fit(scene);
-                model.place(instance, camera.camera, BoardGeometry.center(new Coords(7, 7), 2), 60, 2, false);
+                model.place(instance.pose(), camera.camera.up, BoardGeometry.center(new Coords(7, 7), 2), 60, 2, false);
                 atmosphere.begin(width, height, 0);
                 terrain.render(camera.camera);
                 colors.begin(camera.camera);

@@ -61,7 +61,7 @@ class UnitAnimatorTest {
                     var animator = new UnitAnimator();
                     var camera = new OrthographicCamera();
                     animator.apply(model, joints, unit, motion.sample(), 0, 0, false, 0);
-                    model.place(instance, camera, motion.position(), motion.facing(), unit);
+                    model.place(joints, camera.up, motion.position(), motion.facing(), unit);
                     var exhaust = new Vector3();
                     emitter.world(joints, new Vector3(), exhaust);
                     var travel = BoardGeometry.center(end.coords(), 0).sub(BoardGeometry.center(start.coords(), 0)).nor();
@@ -73,7 +73,7 @@ class UnitAnimatorTest {
                     assertTrue(rotation.equals(instance.getNode("root").rotation), "Paused frames cannot accumulate lean");
                     motion.advance(duration * .6, 1);
                     animator.apply(model, joints, unit, motion.sample(), 0, 0, false, 0);
-                    model.place(instance, camera, motion.position(), motion.facing(), unit);
+                    model.place(joints, camera.up, motion.position(), motion.facing(), unit);
                     emitter.world(joints, new Vector3(), exhaust);
                     assertTrue(exhaust.epsilonEquals(new Vector3(0, 0, -1), .001f), "The pack is upright for landing");
                     motion.finish();
