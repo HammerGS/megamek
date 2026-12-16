@@ -6,15 +6,15 @@ import java.util.List;
 
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.model.Node;
-import com.badlogic.gdx.utils.JsonValue;
+import com.fasterxml.jackson.databind.JsonNode;
 
 /** A small shared fighter body per actual squadron member, each with its own live equipment bindings. */
 final class SquadronVisual {
     private SquadronVisual() { }
 
-    static GpuUnitModel assemble(GpuUnitModels library, JsonValue descriptor, UnitModelState.Structure structure) {
+    static GpuUnitModel assemble(GpuUnitModels library, JsonNode descriptor, UnitModelState.Structure structure) {
         var members = structure.bodyForm().fighters();
-        var body = library.modular(descriptor.getString("body"));
+        var body = library.modular(descriptor.required("body").asText());
         if (body == null || body.triangles() * members.size() > UnitModelDescriptor.MAX_TRIANGLES) {
             throw new IllegalArgumentException("Missing or over-budget squadron body");
         }
@@ -39,7 +39,7 @@ final class SquadronVisual {
             }
             assembled.calculateTransforms();
             return new GpuUnitModel(assembled, null, true, bindings, null, rigs,
-                  UnitFamilyScale.forFamily(descriptor.getString("family")));
+                  UnitFamilyScale.forFamily(descriptor.required("family").asText()));
         } catch (RuntimeException error) {
             assembled.dispose();
             throw error;

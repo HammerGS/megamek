@@ -1,14 +1,13 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 
-import com.badlogic.gdx.files.FileHandle;
-import com.badlogic.gdx.utils.JsonReader;
-import com.badlogic.gdx.utils.JsonValue;
+import com.fasterxml.jackson.databind.JsonNode;
 import megamek.common.Configuration;
 import megamek.common.units.EntityMovementMode;
 import org.junit.jupiter.api.Test;
@@ -19,9 +18,9 @@ import org.junit.jupiter.params.provider.EnumSource;
 class InfantryVisualTest {
     private static final String MEEPLES = "units/modular/meeples/";
 
-    private static JsonValue descriptor(String family) {
-        return new JsonReader().parse(new FileHandle(Configuration.dataDir().toPath()
-              .resolve("models/units/modular/" + family + ".json").toFile()));
+    private static JsonNode descriptor(String family) {
+        var file = Configuration.dataDir().toPath().resolve("models/units/modular/" + family + ".json");
+        return assertDoesNotThrow(() -> UnitModelDescriptor.RECIPES.readValue(file.toFile()));
     }
 
     private static UnitModelState.Structure state(EntityMovementMode movement, int alive, List<Integer> members) {

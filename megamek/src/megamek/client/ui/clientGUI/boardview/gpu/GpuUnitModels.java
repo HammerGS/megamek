@@ -30,8 +30,7 @@ import com.badlogic.gdx.graphics.g3d.model.data.ModelMesh;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Disposable;
-import com.badlogic.gdx.utils.JsonReader;
-import com.badlogic.gdx.utils.JsonValue;
+import com.fasterxml.jackson.databind.JsonNode;
 import megamek.common.Configuration;
 import megamek.logging.MMLogger;
 
@@ -51,7 +50,7 @@ final class GpuUnitModels implements Disposable {
     private final Path root;
     private final boolean cpuOnly;
     /** Recipes and catalogs, parsed on the pool (a unit's hint) or here; read from both. */
-    private final Map<Path, CompletableFuture<JsonValue>> descriptors = new ConcurrentHashMap<>();
+    private final Map<Path, CompletableFuture<JsonNode>> descriptors = new ConcurrentHashMap<>();
     private final Map<Path, ModularAsset> modular = new HashMap<>();
     /** Each asset's decode on the pool, until its Models are made; in request order. */
     private final Map<Path, CompletableFuture<Decoded>> decoding = new LinkedHashMap<>();
@@ -179,7 +178,7 @@ final class GpuUnitModels implements Disposable {
         }
     }
 
-    JsonValue descriptor(String asset) {
+    JsonNode descriptor(String asset) {
         Path file = root.resolve(asset).normalize();
         var parsed = descriptors.computeIfAbsent(file, path -> GpuAssets.pooled(() -> parse(path, asset)));
         if (attempting && !parsed.isDone()) {
@@ -190,12 +189,9 @@ final class GpuUnitModels implements Disposable {
     }
 
     /** {@code file} ({@code asset}) read once, its path checked then; GL-free, on the pool or here. */
-    private JsonValue parse(Path file, String asset) {
+    private JsonNode parse(Path file, String asset) {
         try {
-            UnitModelDescriptor.contained(root, file);
-            try (var reader = Files.newBufferedReader(file)) {
-                return new JsonReader().parse(reader);
-            }
+            return UnitModelDescriptor.RECIPES.readValue(UnitModelDescriptor.contained(root, file).toFile());
         } catch (IOException error) {
             throw new IllegalArgumentException("Cannot read model descriptor: " + asset, error);
         }
@@ -532,13 +528,13 @@ final class GpuUnitModels implements Disposable {
         List<Path> assets = new java.util.ArrayList<>();
         try {
             if (meeple || selection.asset() == null) { return assets; }
-            JsonValue recipe = GpuAssets.joined(descriptors.computeIfAbsent(root.resolve(selection.asset()).normalize(),
+            JsonNode recipe = GpuAssets.joined(descriptors.computeIfAbsent(root.resolve(selection.asset()).normalize(),
                   path -> GpuAssets.pooled(() -> parse(path, selection.asset()))));
             for (String key : new String[] { "body", "bodyLod1", "farBody", "trooper", "trooperLod1", "farTrooper" }) {
-                String asset = recipe.getString(key, null);
+                String asset = recipe.path(key).asText(null);
                 if (asset != null) { assets.add(root.resolve(asset).normalize()); }
             }
-            String catalog = recipe.getString("equipment", null);
+            String catalog = recipe.path("equipment").asText(null);
             if (catalog != null) {
                 var equipment = new UnitEquipmentModels(GpuAssets.joined(descriptors.computeIfAbsent(
                       root.resolve(catalog).normalize(), path -> GpuAssets.pooled(() -> parse(path, catalog)))));
@@ -561,7 +557,7 @@ final class GpuUnitModels implements Disposable {
         Path path = root.resolve(catalog);
         if (failed.contains(path) || !Files.isRegularFile(path)) { return null; }
         try {
-            String component = descriptor(catalog).getString(state.structure().iconKey(), null);
+            String component = descriptor(catalog).path(state.structure().iconKey()).asText(null);
             if (component == null) { return null; }
             List<InfantryVisual.Part> parts = selection.figures() == 0 ? List.of()
                   : List.of(new InfantryVisual.Part("vehicle-0", component, 0, 0, 0, 1));
@@ -584,12 +580,12 @@ final class GpuUnitModels implements Disposable {
         if (!descriptor.startsWith(root) || failed.contains(descriptor)) {
             return null;
         }
-        JsonValue value;
+        JsonNode value;
         try {
             value = descriptor(asset);
             // Only modular (schema 2) descriptors exist; the older pre-built variant format is no longer read.
-            if (value.getInt("schema", 0) != 2) {
-                throw new IllegalArgumentException("Unsupported unit-model schema " + value.getInt("schema", 0));
+            if (value.path("schema").asInt() != 2) {
+                throw new IllegalArgumentException("Unsupported unit-model schema " + value.path("schema").asInt());
             }
         } catch (Pending pending) {
             throw pending;
@@ -599,40 +595,36 @@ final class GpuUnitModels implements Disposable {
             return null;
         }
         // A turret always shows its weapons, whatever the display mode.
-        if (meeple && !"building-turret".equals(value.getString("kind", null))) {
+        if (meeple && !"building-turret".equals(value.path("kind").asText(null))) {
             // Troops stand as their recipe's meeple formation; every other unit is its artwork token.
-            String figures = value.getString("meeple", null);
+            String figures = value.path("meeple").asText(null);
             return figures == null ? null : load(figures, selection, false);
         }
         if (selection.state() == null) {
             return null;
         }
         try {
-            String compatibility = value.getString("compatibility", null);
+            String compatibility = value.path("compatibility").asText(null);
             if (compatibility != null && !compatibility.equals(selection.variant())) {
                 return null;
             }
-            if ("mek".equals(value.getString("kind"))) {
-                return MekVisual.assemble(this, value, selection.state().structure());
-            }
-            if ("building-turret".equals(value.getString("kind"))) {
-                return BuildingTurretVisual.assemble(this, value, selection.state().structure());
-            }
-            if ("family".equals(value.getString("kind"))) {
-                return FamilyVisual.assemble(this, value, selection.state().structure());
-            }
-            if ("squadron".equals(value.getString("kind"))) {
-                return SquadronVisual.assemble(this, value, selection.state().structure());
-            }
-            if (!"formation".equals(value.getString("kind"))) {
-                throw new IllegalArgumentException("Unknown assembly kind");
-            }
-            List<InfantryVisual.Part> parts = switch (value.getString("family")) {
-                case "infantry" -> InfantryVisual.parts(selection.state().structure(), value, selection.figures());
-                case "battle-armor" -> BattleArmorVisual.parts(selection.state().structure(), value);
-                default -> throw new IllegalArgumentException("Unknown formation family");
+            var structure = selection.state().structure();
+            return switch (value.required("kind").asText()) {
+                case "mek" -> MekVisual.assemble(this, value, structure);
+                case "building-turret" -> BuildingTurretVisual.assemble(this, value, structure);
+                case "family" -> FamilyVisual.assemble(this, value, structure);
+                case "squadron" -> SquadronVisual.assemble(this, value, structure);
+                case "formation" -> {
+                    String family = value.required("family").asText();
+                    var parts = switch (family) {
+                        case "infantry" -> InfantryVisual.parts(structure, value, selection.figures());
+                        case "battle-armor" -> BattleArmorVisual.parts(structure, value);
+                        default -> throw new IllegalArgumentException("Unknown formation family");
+                    };
+                    yield formation(parts, lod1Suits(value), UnitFamilyScale.forFamily(family));
+                }
+                default -> throw new IllegalArgumentException("Unknown assembly kind");
             };
-            return formation(parts, lod1Suits(value), UnitFamilyScale.forFamily(value.getString("family")));
         } catch (Pending pending) {
             throw pending;
         } catch (RuntimeException error) {
@@ -643,9 +635,9 @@ final class GpuUnitModels implements Disposable {
     }
 
     /** A formation's optional LOD1 suit, keyed by its LOD0 trooper. Older custom field names remain readable. */
-    private static Map<String, String> lod1Suits(JsonValue descriptor) {
-        String trooper = descriptor.getString("trooper", null);
-        String trooperLod1 = descriptor.getString("trooperLod1", descriptor.getString("farTrooper", null));
+    private static Map<String, String> lod1Suits(JsonNode descriptor) {
+        String trooper = descriptor.path("trooper").asText(null);
+        String trooperLod1 = descriptor.path("trooperLod1").asText(descriptor.path("farTrooper").asText(null));
         return (trooper == null || trooperLod1 == null) ? Map.of() : Map.of(trooper, trooperLod1);
     }
 

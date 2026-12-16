@@ -4,7 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.utils.JsonValue;
+import com.fasterxml.jackson.databind.JsonNode;
 import megamek.common.units.EntityMovementMode;
 
 /** Runtime composition of conventional infantry. Each part remains a separate rigid subtree for animation. */
@@ -18,19 +18,20 @@ final class InfantryVisual {
 
     record Part(String id, String asset, float x, float y, float heading, float scale) { }
 
-    static List<Part> parts(UnitModelState.Structure state, JsonValue components) {
+    static List<Part> parts(UnitModelState.Structure state, JsonNode components) {
         return parts(state, components, UnitModelSelection.figures(state.activeTroopers(), 6));
     }
 
-    static List<Part> parts(UnitModelState.Structure state, JsonValue components, int count) {
-        JsonValue icons = components.get("troopersByIcon");
-        String iconTrooper = icons == null || state.iconKey() == null ? null : icons.getString(state.iconKey(), null);
-        JsonValue vehicles = components.get("vehicles");
+    static List<Part> parts(UnitModelState.Structure state, JsonNode components, int count) {
+        String iconTrooper = state.iconKey() == null ? null
+              : components.path("troopersByIcon").path(state.iconKey()).asText(null);
         // A mounted figure already includes its transport; e.g. a cycle must not also acquire a buggy.
-        String vehicle = vehicles == null || iconTrooper != null ? null : vehicles.getString(state.movement().name(), null);
-        String trooper = iconTrooper != null ? iconTrooper : state.movement() == EntityMovementMode.INF_JUMP
-              ? components.getString("jumpTrooper", components.getString("trooper")) : components.getString("trooper");
-        String fieldGun = components.getString("fieldGun", null);
+        String vehicle = iconTrooper == null ? components.path("vehicles").path(state.movement().name()).asText(null) : null;
+        String trooper = iconTrooper == null ? components.required("trooper").asText() : iconTrooper;
+        if (iconTrooper == null && state.movement() == EntityMovementMode.INF_JUMP) {
+            trooper = components.path("jumpTrooper").asText(trooper);
+        }
+        String fieldGun = components.path("fieldGun").asText(null);
         int guns = fieldGun == null ? 0 : Math.min(state.fieldGuns(), state.activeTroopers());
         count = Math.max(count, guns);
         if (vehicle == null) {

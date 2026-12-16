@@ -16,7 +16,10 @@ import com.badlogic.gdx.graphics.g3d.model.data.ModelNode;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
+import com.fasterxml.jackson.core.json.JsonReadFeature;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import jakarta.annotation.Nullable;
 
 /** Schema 2: independent rigid assets, +Y forward / +Z up, with no legacy Z compression. No GL resources. */
@@ -24,6 +27,12 @@ record UnitModelDescriptor(int schema, String kind, String family, String mesh, 
           Map<String, String> joints, Map<String, String> locations, List<Hardpoint> hardpoints, List<Emitter> emitters,
           List<LandingSupport> landingSupports, Map<String, String> legBends, @Nullable String detail) {
     private static final ObjectMapper JSON = new ObjectMapper();
+    /** Custom assembly recipes accept decimal shorthand. The rigid asset schema stays strict. */
+    static final ObjectReader RECIPES = JSON.readerFor(JsonNode.class).withFeatures(
+          JsonReadFeature.ALLOW_LEADING_DECIMAL_POINT_FOR_NUMBERS,
+          JsonReadFeature.ALLOW_TRAILING_DECIMAL_POINT_FOR_NUMBERS,
+          JsonReadFeature.ALLOW_LEADING_PLUS_SIGN_FOR_NUMBERS,
+          JsonReadFeature.ALLOW_LEADING_ZEROS_FOR_NUMBERS);
     /**
      * A sanity ceiling for one asset level, not an art budget. With LOD levels the engine has no triangle budget of
      * its own; the art budget per level ({@link #UNIT_TRIANGLE_BUDGETS}) is enforced for bodies and equipment pieces

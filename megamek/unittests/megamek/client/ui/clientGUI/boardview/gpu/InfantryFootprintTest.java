@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -8,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.MathUtils;
@@ -17,8 +17,6 @@ import com.badlogic.gdx.math.Polygon;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.GdxNativesLoader;
-import com.badlogic.gdx.utils.JsonReader;
-import com.badlogic.gdx.utils.JsonValue;
 import megamek.common.Configuration;
 import megamek.common.board.Coords;
 import megamek.common.units.EntityMovementMode;
@@ -218,7 +216,9 @@ class InfantryFootprintTest {
           boolean[] troops) {
         static Formation tracked() {
             var structure = new UnitModelState.Structure(EntityMovementMode.TRACKED, List.of(), List.of(), 28, false);
-            var parts = InfantryVisual.parts(structure, json("units/modular/infantry.json"));
+            var root = Configuration.dataDir().toPath().resolve("models");
+            var parts = InfantryVisual.parts(structure, assertDoesNotThrow(() ->
+                  UnitModelDescriptor.RECIPES.readValue(root.resolve("units/modular/infantry.json").toFile())));
             assertEquals(2, parts.stream().filter(part -> part.id().startsWith("vehicle")).count());
             List<Vector3> positions = new ArrayList<>();
             List<BoundingBox> footprints = new ArrayList<>();
@@ -228,9 +228,9 @@ class InfantryFootprintTest {
                 headings[positions.size()] = part.heading() * MathUtils.radiansToDegrees;
                 troops[positions.size()] = part.id().startsWith("trooper");
                 positions.add(new Vector3(part.x(), part.y(), 0));
-                var bounds = json(part.asset()).get("bounds");
-                footprints.add(new BoundingBox(new Vector3(bounds.get("min").asFloatArray()),
-                      new Vector3(bounds.get("max").asFloatArray())).mul(new Matrix4().scl(part.scale())));
+                var bounds = assertDoesNotThrow(() -> UnitModelDescriptor.read(root.resolve(part.asset()))).bounds();
+                var box = new BoundingBox(UnitModelDescriptor.vector(bounds.min()), UnitModelDescriptor.vector(bounds.max()));
+                footprints.add(box.mul(new Matrix4().scl(part.scale())));
             }
             return new Formation(positions, footprints, headings, troops);
         }
@@ -272,11 +272,6 @@ class InfantryFootprintTest {
             }
             return true;
         }
-    }
-
-    private static JsonValue json(String asset) {
-        var file = Configuration.dataDir().toPath().resolve("models/" + asset).toFile();
-        return new JsonReader().parse(new FileHandle(file));
     }
 
     /** Whether a footprint at this heading stands inside the hex, clear of the room each edge's step takes. */

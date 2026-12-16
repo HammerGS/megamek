@@ -29,6 +29,7 @@ import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import megamek.common.Configuration;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
@@ -95,7 +96,7 @@ class GpuBuildingTurretSmokeTest {
                     fixtures.add(example("MML 9 + ATM 12", "ISMML9", "CLATM12"));
                     fixtures.add(example("MRM 40 + Arrow IV", "MRM 40", "ISArrowIV"));
                     fixtures.add(example("Thunderbolt 20 + mortar 8", "Thunderbolt 20", "ISMekMortar8"));
-                    var recipe = library.descriptor(BuildingTurretVisual.ROOT + "turret.json");
+                    var recipe = (ObjectNode) library.descriptor(BuildingTurretVisual.ROOT + "turret.json");
                     var unsupported = UnitModelState.capture(example("Screen launcher", "Screen Launcher").entity());
                     assertThrows(IllegalArgumentException.class,
                           () -> BuildingTurretVisual.assemble(library, recipe, unsupported.structure()),
@@ -120,16 +121,19 @@ class GpuBuildingTurretSmokeTest {
                     assertEquals(1, roofMounted(overflow), "The pillar roof takes one launcher");
                     assertEquals(2, overflow.equipment().size() - 4 - roofMounted(overflow),
                           "A launcher beyond the pillar's mounts sits encased in the front bay with the cannon");
-                    var exposedBank = new com.badlogic.gdx.utils.JsonReader().parse(recipe.toString());
-                    exposedBank.addChild("installations", new com.badlogic.gdx.utils.JsonReader().parse(
-                          "{\"center\":{\"encased\":false},\"left-1\":{\"encased\":false},\"right-1\":{\"encased\":false}}"));
+                    var exposedBank = recipe.deepCopy();
+                    var exposed = exposedBank.putObject("installations");
+                    for (var socket : List.of("center", "left-1", "right-1")) {
+                        exposed.putObject(socket).put("encased", false);
+                    }
                     var threeGuns = BuildingTurretVisual.assemble(library, exposedBank, UnitModelState.capture(
                           example("Three external guns", "Autocannon/5", "Autocannon/5", "Autocannon/5").entity()).structure());
                     models.add(threeGuns);
                     assertEquals(2, roofMounted(threeGuns), "Two roof guns; the third exposed gun moves into a front bay");
-                    var mixedGuns = new com.badlogic.gdx.utils.JsonReader().parse(recipe.toString());
-                    mixedGuns.addChild("installations", new com.badlogic.gdx.utils.JsonReader().parse(
-                          "{\"left\":{\"encased\":false},\"right\":{\"encased\":true}}"));
+                    var mixedGuns = recipe.deepCopy();
+                    var mixed = mixedGuns.putObject("installations");
+                    mixed.putObject("left").put("encased", false);
+                    mixed.putObject("right").put("encased", true);
                     var exposedAndFront = BuildingTurretVisual.assemble(library, mixedGuns, UnitModelState.capture(
                           example("Mixed cannon installation", "Autocannon/5", "Autocannon/5").entity()).structure());
                     models.add(exposedAndFront);
@@ -222,10 +226,11 @@ class GpuBuildingTurretSmokeTest {
                           example("Plasma cannon", "CLPlasmaCannon"), example("Flamer", "Flamer"),
                           example("Twin AC", "Autocannon/5", "Autocannon/5"), example("AC + PPC", "Autocannon/5", "PPC"))) {
                         for (boolean encased : new boolean[] { false, true }) {
-                            var spec = new com.badlogic.gdx.utils.JsonReader().parse(recipe.toString());
-                            spec.addChild("installations", new com.badlogic.gdx.utils.JsonReader().parse(
-                                  "{\"center\":{\"encased\":" + encased + "},\"left\":{\"encased\":" + encased
-                                        + "},\"right\":{\"encased\":" + encased + "}}"));
+                            var spec = recipe.deepCopy();
+                            var bank = spec.putObject("installations");
+                            for (var socket : List.of("center", "left", "right")) {
+                                bank.putObject(socket).put("encased", encased);
+                            }
                             var state = UnitModelState.capture(fixture.entity());
                             var model = BuildingTurretVisual.assemble(library, spec, state.structure()); models.add(model);
                             checkRecoil(model); checkRetainedYaw(model, state);
@@ -283,11 +288,10 @@ class GpuBuildingTurretSmokeTest {
                           example("AC + PPC + 4 SRM 6", "Autocannon/5", "PPC", "SRM 6", "SRM 6", "SRM 6", "SRM 6"),
                           example("Arrow IV", "ISArrowIV"))) {
                         for (String style : List.of("posts", "post", "pedestal")) {
-                            var spec = new com.badlogic.gdx.utils.JsonReader().parse(recipe.toString());
-                            spec.addChild("roofMount", new com.badlogic.gdx.utils.JsonValue(style));
+                            var spec = recipe.deepCopy();
+                            spec.put("roofMount", style);
                             if (fixture.label().endsWith("exposed")) {
-                                spec.addChild("installations", new com.badlogic.gdx.utils.JsonReader().parse(
-                                      "{\"center\":{\"encased\":false}}"));
+                                spec.putObject("installations").putObject("center").put("encased", false);
                             }
                             var model = BuildingTurretVisual.assemble(library, spec,
                                   UnitModelState.capture(fixture.entity()).structure()); models.add(model);
@@ -323,9 +327,8 @@ class GpuBuildingTurretSmokeTest {
                         var module = library.modular(full.equipment().getFirst().asset());
                         boolean launcher = module.descriptor().family().equals("missile");
                         if (launcher) {
-                            var invalid = new com.badlogic.gdx.utils.JsonReader().parse(recipe.toString());
-                            invalid.addChild("installations", new com.badlogic.gdx.utils.JsonReader()
-                                  .parse("{\"center\":{\"insertion\":1.5}}"));
+                            var invalid = recipe.deepCopy();
+                            invalid.putObject("installations").putObject("center").put("insertion", 1.5);
                             var error = assertThrows(IllegalArgumentException.class,
                                   () -> BuildingTurretVisual.assemble(library, invalid, state.structure()));
                             assertTrue(error.getMessage().contains("encased true/false"));
@@ -334,12 +337,10 @@ class GpuBuildingTurretSmokeTest {
                         var initial = new Vector3();
                         UnitModelAttachment.emitter(full.instance, emitter, initial, new Vector3());
                         for (float fraction : launcher ? new float[] { 0, .75f } : new float[] { 0, .4f, .7f, .88f }) {
-                            var spec = new com.badlogic.gdx.utils.JsonReader().parse(recipe.toString());
-                            var installations = new com.badlogic.gdx.utils.JsonValue(com.badlogic.gdx.utils.JsonValue.ValueType.object);
-                            var center = new com.badlogic.gdx.utils.JsonValue(com.badlogic.gdx.utils.JsonValue.ValueType.object);
-                            if (launcher) { center.addChild("encased", new com.badlogic.gdx.utils.JsonValue(fraction > 0)); }
-                            else { center.addChild("insertion", new com.badlogic.gdx.utils.JsonValue(length * fraction)); }
-                            installations.addChild("center", center); spec.addChild("installations", installations);
+                            var spec = recipe.deepCopy();
+                            var center = spec.putObject("installations").putObject("center");
+                            if (launcher) { center.put("encased", fraction > 0); }
+                            else { center.put("insertion", length * fraction); }
                             var model = BuildingTurretVisual.assemble(library, spec, state.structure()); models.add(model);
                             var tip = new Vector3();
                             UnitModelAttachment.emitter(model.instance, model.equipment().getFirst().emitters().getFirst(), tip, new Vector3());

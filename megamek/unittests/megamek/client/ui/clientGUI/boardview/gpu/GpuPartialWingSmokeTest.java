@@ -76,7 +76,7 @@ class GpuPartialWingSmokeTest {
             for (var path : paths.filter(file -> file.toString().endsWith(".json")).sorted().toList()) {
                 String asset = ROOT + "meks/" + path.getFileName();
                 var recipe = library.descriptor(asset);
-                Supplier<Mek> factory = switch (recipe.getString("configuration")) {
+                Supplier<Mek> factory = switch (recipe.required("configuration").asText()) {
                     case "quad" -> QuadMek::new;
                     case "tripod" -> TripodMek::new;
                     default -> BipedMek::new;
@@ -100,7 +100,7 @@ class GpuPartialWingSmokeTest {
                         assertEquals(wing.getEquipmentNum(), binding.index());
                         assertEquals(mek.getLocationAbbr(location), binding.location());
                         Node node = visual.instance.getNode(binding.node());
-                        String torso = library.modular(recipe.getString("body")).descriptor().joints().get("torso");
+                        String torso = library.modular(recipe.required("body").asText()).descriptor().joints().get("torso");
                         assertEquals(torso, node.getParent().id, asset);
                         var position = node.globalTransform.getTranslation(new Vector3());
                         var probe = new Ray(new Vector3(position).add(0, -1, 0), Vector3.Y);

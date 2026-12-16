@@ -18,7 +18,8 @@ import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.JsonValue;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import megamek.client.ui.tileset.EquipmentModelPolicy;
 import megamek.client.ui.tileset.UnitModelEquipment;
 import megamek.logging.MMLogger;
@@ -28,7 +29,7 @@ final class UnitEquipmentAssembly {
     /** Above a family's own spot (10), so a weapon the fist can hold as a gun stays in the fist. */
     private static final int HELD_PRIORITY = 20;
     private static final MMLogger LOGGER = MMLogger.create(UnitEquipmentAssembly.class);
-    private static final JsonValue DEFAULT_PLACEMENT = new JsonValue(JsonValue.ValueType.object);
+    private static final JsonNode DEFAULT_PLACEMENT = JsonNodeFactory.instance.objectNode();
     private static final Pattern HEAT_SINK = Pattern.compile("(?i)heat ?sink");
     private static final List<String> TORSO = List.of("CT", "LT", "RT");
     private static final String JUMP_JET = "jump-jet";
@@ -111,16 +112,16 @@ final class UnitEquipmentAssembly {
     }
 
     private record Pending(UnitModelEquipment.Mount mount, UnitModelDescriptor.Hardpoint point,
-          JsonValue placement, UnitEquipmentModels.Visual visual, GpuUnitModels.ModularAsset module,
+          JsonNode placement, UnitEquipmentModels.Visual visual, GpuUnitModels.ModularAsset module,
           float scale, float offsetX, float offsetZ) {
         /**
          * A planned mount's {@code offsetX} and {@code offsetZ} move it along its socket's x and z, as a launcher hangs
          * off its arm bracket or stands on its roof posts.
          */
-        Pending(UnitModelEquipment.Mount mount, UnitModelDescriptor.Hardpoint point, JsonValue placement,
+        Pending(UnitModelEquipment.Mount mount, UnitModelDescriptor.Hardpoint point, JsonNode placement,
               UnitEquipmentModels.Visual visual, GpuUnitModels.ModularAsset module) {
-            this(mount, point, placement, visual, module, placement.getFloat("scale", 1), placement.getFloat("offsetX", 0),
-                  placement.getFloat("offsetZ", 0));
+            this(mount, point, placement, visual, module, (float) placement.path("scale").asDouble(1),
+                  (float) placement.path("offsetX").asDouble(), (float) placement.path("offsetZ").asDouble());
         }
     }
 
@@ -129,9 +130,9 @@ final class UnitEquipmentAssembly {
 
     private UnitEquipmentAssembly() { }
 
-    static List<Binding> attachAll(GpuUnitModels library, JsonValue descriptor, GpuUnitModels.ModularAsset body,
+    static List<Binding> attachAll(GpuUnitModels library, JsonNode descriptor, GpuUnitModels.ModularAsset body,
           UnitModelState.Structure structure, Model assembled) {
-        var catalog = new UnitEquipmentModels(library.descriptor(descriptor.getString("equipment")));
+        var catalog = new UnitEquipmentModels(library.descriptor(descriptor.required("equipment").asText()));
         // House rule: one jump jet graphic shows that a location has jump jets, however many its unit file lists.
         // The first jet in each location is drawn; the others share its nozzle (see shareJumpJets).
         Map<String, Integer> drawnJets = new HashMap<>();
@@ -148,8 +149,8 @@ final class UnitEquipmentAssembly {
         // Two held weapons in one hand share its hard point, so the stacking below sets them over-under like a
         // double-barrelled gun, the larger on top, both leaving from the front of the one gun body.
         List<Pending> pending = centreStacks(arrangeBays(library, drawn));
-        pending.sort(Comparator.<Pending, Boolean>comparing(item -> !item.placement().getBoolean("bay", false))
-              .thenComparing(item -> item.placement().getString("family", "").isEmpty())
+        pending.sort(Comparator.<Pending, Boolean>comparing(item -> !item.placement().path("bay").asBoolean())
+              .thenComparing(item -> item.placement().path("family").asText("").isEmpty())
               .thenComparingDouble(item -> -area(item.module().descriptor().bounds()))
               .thenComparingInt(item -> item.mount().index()));
         Map<String, MountFrame> areas = new HashMap<>();
@@ -188,7 +189,7 @@ final class UnitEquipmentAssembly {
      * @param body       the bare body
      * @param drawn      the equipment modules attached to the unit
      */
-    private static void warnOverUnitBudget(JsonValue descriptor, GpuUnitModels.ModularAsset body, List<Pending> drawn) {
+    private static void warnOverUnitBudget(JsonNode descriptor, GpuUnitModels.ModularAsset body, List<Pending> drawn) {
         List<Integer> budgets = UnitModelDescriptor.UNIT_TRIANGLE_BUDGETS;
         for (int level = 0; level < budgets.size(); level++) {
             boolean isAuthoredLevel = (level == 0) || (body.model(level) != body.model(level - 1));
@@ -202,7 +203,7 @@ final class UnitEquipmentAssembly {
             int total = body.triangles(level) + equipment;
             if (total > budgets.get(level)) {
                 LOGGER.warn("[UnitBudget] {}: LOD{} draws {} triangles (body {} + {} fitted modules {}), over the"
-                            + " {} budget; drawn anyway", descriptor.getString("body", "?"), level, total,
+                            + " {} budget; drawn anyway", descriptor.path("body").asText("?"), level, total,
                       body.triangles(level), drawn.size(), equipment, budgets.get(level));
             }
         }
@@ -217,9 +218,9 @@ final class UnitEquipmentAssembly {
      * no other vent has taken. A vent with no free spot is left off, and every unused spot is removed. An arm holding
      * heat sinks keeps every uncovered vent spot the body offers on it, outside that count (see ARMS).
      */
-    private static void chooseVents(JsonValue descriptor, UnitModelState.Structure structure, Model assembled,
+    private static void chooseVents(JsonNode descriptor, UnitModelState.Structure structure, Model assembled,
           List<Binding> bindings) {
-        JsonValue vents = descriptor.get("vents");
+        JsonNode vents = descriptor.get("vents");
         if (vents == null) {
             return;
         }
@@ -253,9 +254,9 @@ final class UnitEquipmentAssembly {
             List<BoundingBox> placed = new ArrayList<>();
             for (String location : ventLocations(descriptor, vents, side, sinks)) {
                 boolean found = false;
-                for (JsonValue vent : vents) {
-                    String name = vent.getString("node");
-                    if (!side.equals(vent.getString("side")) || !location.equals(vent.getString("location"))
+                for (JsonNode vent : vents) {
+                    String name = vent.required("node").asText();
+                    if (!side.equals(vent.required("side").asText()) || !location.equals(vent.required("location").asText())
                           || kept.contains(name)) {
                         continue;
                     }
@@ -272,7 +273,7 @@ final class UnitEquipmentAssembly {
                     placed.add(box);
                     found = true;
                     LOGGER.debug("Vent kept at {} ({} {}, {})", name, location, side,
-                          vent.getBoolean("authored", false) ? "authored spot" : "spare spot");
+                          vent.path("authored").asBoolean() ? "authored spot" : "spare spot");
                     break;
                 }
                 if (!found) {
@@ -280,12 +281,12 @@ final class UnitEquipmentAssembly {
                 }
             }
         }
-        for (JsonValue vent : vents) {
-            String location = vent.getString("location");
+        for (JsonNode vent : vents) {
+            String location = vent.required("location").asText();
             if (!ARMS.contains(location)) {
                 continue;
             }
-            String name = vent.getString("node");
+            String name = vent.required("node").asText();
             if (!sinkArms.contains(location)) {
                 LOGGER.debug("Arm vent spot {} left off: {} slots no heat sinks", name, location);
                 continue;
@@ -296,10 +297,10 @@ final class UnitEquipmentAssembly {
                 continue;
             }
             kept.add(name);
-            LOGGER.debug("Vent kept at {} ({} arm, {})", name, location, vent.getString("side"));
+            LOGGER.debug("Vent kept at {} ({} arm, {})", name, location, vent.required("side").asText());
         }
-        for (JsonValue vent : vents) {
-            String name = vent.getString("node");
+        for (JsonNode vent : vents) {
+            String name = vent.required("node").asText();
             Node node = assembled.getNode(name, true);
             if (node != null && !kept.contains(name)) {
                 node.detach();
@@ -311,20 +312,20 @@ final class UnitEquipmentAssembly {
      * The torso each vent on this face belongs in, one entry per vent. The torsos with the most slotted heat sinks
      * win; with none slotted, the author's own vents keep their places.
      */
-    static List<String> ventLocations(JsonValue descriptor, JsonValue vents, String side,
+    static List<String> ventLocations(JsonNode descriptor, JsonNode vents, String side,
           Map<String, Integer> sinks) {
         List<String> wanted = new ArrayList<>();
         if (sinks.isEmpty()) {
             // A chassis can keep its author's vents to some faces only, as the Panther keeps them to its back.
-            JsonValue defaults = descriptor.get("ventDefaultSides");
-            if (defaults != null && !List.of(defaults.asStringArray()).contains(side)) {
+            JsonNode defaults = descriptor.get("ventDefaultSides");
+            if (defaults != null && defaults.valueStream().noneMatch(item -> side.equals(item.asText()))) {
                 return wanted;
             }
-            for (JsonValue vent : vents) {
+            for (JsonNode vent : vents) {
                 // An arm's vents show only for the heat sinks in that arm (see ARMS), never as a default.
-                if (side.equals(vent.getString("side")) && vent.getBoolean("authored", false)
-                      && !ARMS.contains(vent.getString("location")) && wanted.size() < VENTS_PER_FACE) {
-                    wanted.add(vent.getString("location"));
+                if (side.equals(vent.required("side").asText()) && vent.path("authored").asBoolean()
+                      && !ARMS.contains(vent.required("location").asText()) && wanted.size() < VENTS_PER_FACE) {
+                    wanted.add(vent.required("location").asText());
                 }
             }
             return wanted;
@@ -380,24 +381,27 @@ final class UnitEquipmentAssembly {
         }
     }
 
-    private static boolean hasSpot(JsonValue vents, String side, String location) {
-        for (JsonValue vent : vents) {
-            if (side.equals(vent.getString("side")) && location.equals(vent.getString("location"))) {
+    private static boolean hasSpot(JsonNode vents, String side, String location) {
+        for (JsonNode vent : vents) {
+            if (side.equals(vent.required("side").asText()) && location.equals(vent.required("location").asText())) {
                 return true;
             }
         }
         return false;
     }
 
-    private static BoundingBox ventBox(Model assembled, JsonValue vent) {
-        Node node = assembled.getNode(vent.getString("node"), true);
+    private static BoundingBox ventBox(Model assembled, JsonNode vent) {
+        Node node = assembled.getNode(vent.required("node").asText(), true);
         if (node == null) {
             return null;
         }
-        float[] low = vent.get("min").asFloatArray();
-        float[] high = vent.get("max").asFloatArray();
-        return new BoundingBox(new Vector3(low[0] - VENT_MARGIN, low[1], low[2] - VENT_MARGIN),
-              new Vector3(high[0] + VENT_MARGIN, high[1], high[2] + VENT_MARGIN)).mul(node.globalTransform);
+        return new BoundingBox(vector(vent.required("min")).sub(VENT_MARGIN, 0, VENT_MARGIN),
+              vector(vent.required("max")).add(VENT_MARGIN, 0, VENT_MARGIN)).mul(node.globalTransform);
+    }
+
+    private static Vector3 vector(JsonNode values) {
+        return new Vector3((float) values.required(0).asDouble(), (float) values.required(1).asDouble(),
+              (float) values.required(2).asDouble());
     }
 
     private static boolean overlapsAny(BoundingBox box, List<BoundingBox> others) {
@@ -410,7 +414,7 @@ final class UnitEquipmentAssembly {
     }
 
 
-    private static List<Pending> prepare(GpuUnitModels library, JsonValue descriptor, GpuUnitModels.ModularAsset body,
+    private static List<Pending> prepare(GpuUnitModels library, JsonNode descriptor, GpuUnitModels.ModularAsset body,
           UnitEquipmentModels catalog, UnitModelState.Structure structure) {
         Map<String, UnitModelDescriptor.Hardpoint> points = new HashMap<>();
         body.descriptor().hardpoints().forEach(point -> points.put(point.id(), point));
@@ -446,18 +450,18 @@ final class UnitEquipmentAssembly {
             }
             String location = attachmentLocation(structure.anatomy(), mount);
             String form = armForm(structure.anatomy(), location);
-            List<JsonValue> candidates = new ArrayList<>();
+            List<JsonNode> candidates = new ArrayList<>();
             int best = Integer.MIN_VALUE;
-            for (JsonValue settings : descriptor.get("mounts")) {
-                if (settings.has("equipmentIndex") && settings.getInt("equipmentIndex") != mount.index()) {
+            for (JsonNode settings : descriptor.get("mounts")) {
+                if (settings.has("equipmentIndex") && settings.required("equipmentIndex").asInt() != mount.index()) {
                     continue;
                 }
-                var point = points.get(settings.getString("hardpoint"));
+                var point = points.get(settings.required("hardpoint").asText());
                 if (point == null) {
                     throw new IllegalArgumentException("Mount preference references a missing hardpoint");
                 }
-                String family = settings.getString("family", "");
-                String requiredForm = settings.getString("form", "");
+                String family = settings.path("family").asText("");
+                String requiredForm = settings.path("form").asText("");
                 String role = switch (mount.policy()) {
                     case PHYSICAL_WEAPON -> "physical";
                     case OPTIONAL_MISC -> "misc";
@@ -489,7 +493,7 @@ final class UnitEquipmentAssembly {
             }
             String bank = location + ":" + mount.rear() + ":" + visual.family() + ":" + form;
             int slot = counters.merge(bank, 1, Integer::sum) - 1;
-            JsonValue settings = candidates.get(Math.min(slot, candidates.size() - 1));
+            JsonNode settings = candidates.get(Math.min(slot, candidates.size() - 1));
             visual = catalog.resolve(mount, settings);
             GpuUnitModels.ModularAsset module = library.modular(visual.asset());
             if (!validModule(module, mount)) {
@@ -507,7 +511,7 @@ final class UnitEquipmentAssembly {
             if (visual.fallback()) {
                 LOGGER.warn("Using equipment fallback for {} at {}", mount.internalName(), mount.location());
             }
-            var point = points.get(settings.getString("hardpoint"));
+            var point = points.get(settings.required("hardpoint").asText());
             if (point.location().equals("*")) {
                 point = new UnitModelDescriptor.Hardpoint(point.id() + ":" + location, location, point.side(),
                       point.node(), point.position(), point.rotation(), point.size(), point.minScale(), point.maxScale(), point.roles());
@@ -524,8 +528,8 @@ final class UnitEquipmentAssembly {
      *
      * @return {@link #HELD_PRIORITY} for a held-gun mount that draws this weapon as a held gun, otherwise {@code 0}
      */
-    private static int heldPriority(UnitEquipmentModels catalog, UnitModelEquipment.Mount mount, JsonValue settings) {
-        if (!UnitEquipmentModels.HELD.equals(settings.getString("profile", ""))) {
+    private static int heldPriority(UnitEquipmentModels catalog, UnitModelEquipment.Mount mount, JsonNode settings) {
+        if (!UnitEquipmentModels.HELD.equals(settings.path("profile").asText(""))) {
             return 0;
         }
         var held = catalog.resolve(mount, settings);
@@ -539,30 +543,30 @@ final class UnitEquipmentAssembly {
      *
      * @return the placed weapon, or {@code null} when no rule of this chassis covers it
      */
-    private static Pending ruled(GpuUnitModels library, JsonValue descriptor,
+    private static Pending ruled(GpuUnitModels library, JsonNode descriptor,
           Map<String, UnitModelDescriptor.Hardpoint> points, UnitEquipmentModels catalog, UnitModelEquipment.Mount mount) {
-        JsonValue rules = descriptor.get("rules");
+        JsonNode rules = descriptor.get("rules");
         if (rules == null || mount.rear()) {
             return null;
         }
-        for (JsonValue rule : rules) {
-            String exclude = rule.getString("exclude", "");
-            if (!Pattern.compile(rule.getString("match")).matcher(mount.internalName()).find()
+        for (JsonNode rule : rules) {
+            String exclude = rule.path("exclude").asText("");
+            if (!Pattern.compile(rule.required("match").asText()).matcher(mount.internalName()).find()
                   || (!exclude.isEmpty() && Pattern.compile(exclude).matcher(mount.internalName()).find())) {
                 continue;
             }
-            JsonValue placement = rule.get("placement");
-            var drawnAs = new UnitModelEquipment.Mount(mount.index(), rule.getString("drawAs"), mount.location(),
+            JsonNode placement = rule.get("placement");
+            var drawnAs = new UnitModelEquipment.Mount(mount.index(), rule.required("drawAs").asText(), mount.location(),
                   mount.secondLocation(), mount.rear(), mount.omniPod(), mount.size(), mount.policy(), mount.family(),
                   mount.members(), mount.guided());
             var visual = catalog.resolve(drawnAs, placement);
             GpuUnitModels.ModularAsset module = visual == null ? null : library.modular(visual.asset());
-            var point = points.get(placement.getString("hardpoint"));
+            var point = points.get(placement.required("hardpoint").asText());
             if (point == null || !validModule(module, mount)) {
                 LOGGER.warn("Chassis rule for {} has no usable art or spot; placing it normally", mount.internalName());
                 return null;
             }
-            LOGGER.debug("Chassis rule draws {} at {} as {}", mount.internalName(), point.id(), rule.getString("drawAs"));
+            LOGGER.debug("Chassis rule draws {} at {} as {}", mount.internalName(), point.id(), drawnAs.internalName());
             return new Pending(mount, point, placement, visual, module);
         }
         return null;
@@ -609,10 +613,9 @@ final class UnitEquipmentAssembly {
             // the fist: the held barrel, and any other weapon in that hand, which would otherwise sit buried inside
             // the body. Weapons on the arm's other sockets carry no step and stay put. The step is in the arm's own
             // frame, before the socket's aim is applied.
-            JsonValue step = item.placement().get("heldOffset");
+            JsonNode step = item.placement().get("heldOffset");
             if (step != null) {
-                float[] offset = step.asFloatArray();
-                socket.translate(offset[0], offset[1], offset[2]);
+                socket.translate(vector(step));
             }
         }
         if (hand != null) {
@@ -628,7 +631,7 @@ final class UnitEquipmentAssembly {
         } else {
             socket.mul(point.transform());
             // The packer steps x and z. A planned offsetY aligns a module's rear face.
-            socket.translate(item.offsetX(), item.placement().getFloat("offsetY", 0), item.offsetZ());
+            socket.translate(item.offsetX(), (float) item.placement().path("offsetY").asDouble(), item.offsetZ());
         }
         float scale = item.scale();
         if (!Float.isFinite(scale) || scale <= 0 || scale > point.maxScale()) {
@@ -639,13 +642,13 @@ final class UnitEquipmentAssembly {
         // A held gun's barrel leaves the gun body's own face, ahead of the arm, so the weapons on the forearm behind
         // it cannot crowd it off that face (or out of sight).
         boolean isPartialWing = point.id().equals("partial-wing");
-        boolean isChassisRule = item.placement().getBoolean("rule", false);
+        boolean isChassisRule = item.placement().path("rule").asBoolean();
         boolean isHeldBarrel = item.visual().held();
         var area = (hand != null || isPartialWing || isChassisRule || isHeldBarrel)
               ? new MountFrame(socket)
               // Two locations can share one face, as a Locust's head and centre weapons share its chin turret; the
               // packer then keeps them apart instead of drawing one over the other.
-              : areas.computeIfAbsent(item.placement().getString("area", point.location()) + ":" + point.side(),
+              : areas.computeIfAbsent(item.placement().path("area").asText(point.location()) + ":" + point.side(),
                     ignored -> new MountFrame(socket));
         var module = item.module();
         String moduleAsset = item.visual().asset();
@@ -711,7 +714,7 @@ final class UnitEquipmentAssembly {
               articulated && joints.containsKey("aim") ? prefix + "-" + joints.get("aim") : null,
               articulated && joints.containsKey("recoil") ? prefix + "-" + joints.get("recoil") : null,
               articulated && joints.containsKey("elevation"),
-              item.placement().getFloat("depression", Binding.DEPRESSION),
+              (float) item.placement().path("depression").asDouble(Binding.DEPRESSION),
               articulated && joints.containsKey("spin") ? prefix + "-" + joints.get("spin") : null));
     }
 
@@ -726,7 +729,7 @@ final class UnitEquipmentAssembly {
         List<Pending> result = new ArrayList<>();
         for (Pending item : pending) {
             // A bay already arranged its own rows and carries the offsets for them.
-            if (item.placement().getBoolean("bay", false)) {
+            if (item.placement().path("bay").asBoolean()) {
                 result.add(item);
             } else {
                 stacks.computeIfAbsent(item.point().id(), ignored -> new ArrayList<>()).add(item);
@@ -739,7 +742,7 @@ final class UnitEquipmentAssembly {
             }
             stack.sort(Comparator.comparingDouble((Pending item) -> -area(item.module().descriptor().bounds()))
                   .thenComparingInt(item -> item.mount().index()));
-            if ("rows".equals(stack.getFirst().placement().getString("stack", ""))) {
+            if ("rows".equals(stack.getFirst().placement().path("stack").asText(""))) {
                 result.addAll(inRows(stack));
                 continue;
             }
@@ -764,8 +767,8 @@ final class UnitEquipmentAssembly {
      * The room between weapons sharing a hard point. A chassis can set its own for a location (stackGap), so a group
      * on a small pod packs tighter; a negative gap lets rounded weapons nest into each other's bounding boxes.
      */
-    static float stackGap(JsonValue placement) {
-        return placement.getFloat("stackGap", STACK_GAP);
+    static float stackGap(JsonNode placement) {
+        return (float) placement.path("stackGap").asDouble(STACK_GAP);
     }
 
     /**
@@ -773,8 +776,8 @@ final class UnitEquipmentAssembly {
      * chassis can set its own (rowWidth) to shape a group, such as a large laser alone over a pair, without narrowing
      * the face every weapon is fitted to.
      */
-    static float rowWidth(JsonValue placement, float faceWidth) {
-        return placement.getFloat("rowWidth", faceWidth);
+    static float rowWidth(JsonNode placement, float faceWidth) {
+        return (float) placement.path("rowWidth").asDouble(faceWidth);
     }
 
     /**
@@ -841,14 +844,15 @@ final class UnitEquipmentAssembly {
         Map<String, List<Pending>> bays = new java.util.LinkedHashMap<>();
         List<Pending> result = new ArrayList<>();
         for (var item : pending) {
-            if (item.placement().getBoolean("bay", false)) {
+            if (item.placement().path("bay").asBoolean()) {
                 bays.computeIfAbsent(item.point().id(), ignored -> new ArrayList<>()).add(item);
             } else {
                 result.add(item);
             }
         }
         for (var bay : bays.values()) {
-            int columns = bay.size() <= 2 ? 1 : Math.min(bay.size(), bay.getFirst().placement().getInt("bayColumns", 1));
+            int columns = bay.size() <= 2 ? 1
+                  : Math.min(bay.size(), bay.getFirst().placement().path("bayColumns").asInt(1));
             float fit = bayFit(bay, columns);
             float initialFit = fit;
             if (bay.stream().anyMatch(item -> item.scale() * initialFit < item.point().minScale())) {
@@ -873,7 +877,7 @@ final class UnitEquipmentAssembly {
             }
             // A standing bay rests on its socket, as a Griffin's launcher drum sits on its shoulder: the stack builds
             // upward from the socket, so a launcher of any size touches the surface. Otherwise it is centred on it.
-            boolean standing = bay.getFirst().placement().getBoolean("stand", false);
+            boolean standing = bay.getFirst().placement().path("stand").asBoolean();
             float z = standing ? 0 : -totalHeight / 2;
             for (int row = 0; row < heights.length; row++) {
                 int count = Math.min(columns, bay.size() - row * columns);
@@ -932,7 +936,7 @@ final class UnitEquipmentAssembly {
             size.z = Math.min(size.z, 3 * scale);
         }
         float z = center.z;
-        if (item.placement().getBoolean("hang", false)) {
+        if (item.placement().path("hang").asBoolean()) {
             // A hanging socket marks an underside: the weapon hangs from it, its top against the surface above,
             // however tall it is, instead of being centred on the socket.
             z = transform.getTranslation(new Vector3()).mul(frame.inverse()).z - size.z / 2;
@@ -957,14 +961,14 @@ final class UnitEquipmentAssembly {
 
     private static Matrix4 moduleTransform(Matrix4 socket, Pending item, GpuUnitModels.ModularAsset module, float scale) {
         // A held gun is authored at its finished size; a barrel-length override would crush it front to back.
-        float length = item.visual().held() ? 0 : item.placement().getFloat("length", 0);
+        float length = item.visual().held() ? 0 : (float) item.placement().path("length").asDouble();
         float depthScale = length > 0 ? length / module.descriptor().bounds().max().get(1) : scale;
         float insertion = insertion(item.placement(), module.descriptor());
         return new Matrix4(socket).scale(scale, depthScale, scale).translate(0, -insertion, 0);
     }
 
     /** Authored launchers have two installations; other weapons retain adjustable insertion. */
-    private static float insertion(JsonValue placement, UnitModelDescriptor module) {
+    private static float insertion(JsonNode placement, UnitModelDescriptor module) {
         boolean launcher = "equipment-v1".equals(module.rig()) && "missile".equals(module.family());
         if (launcher && placement.has("insertion")) {
             throw new IllegalArgumentException("Authored launchers use encased true/false, not numeric insertion");
@@ -972,17 +976,17 @@ final class UnitEquipmentAssembly {
         if (launcher) {
             // One launcher serves bay, arm and roof: encased, only its front quarter stands out of the bay face.
             var bounds = module.bounds();
-            return placement.getBoolean("encased", false)
+            return placement.path("encased").asBoolean()
                   ? bounds.max().get(1) - .25f * (bounds.max().get(1) - bounds.min().get(1)) : 0;
         }
         // An exposed weapon rides its roof mount whole: it is inserted nowhere.
-        if (module.joints().containsKey("elevation") && !placement.getBoolean("encased", true)) {
+        if (module.joints().containsKey("elevation") && !placement.path("encased").asBoolean(true)) {
             return 0;
         }
-        if (placement.has("encased") && (!"equipment-v1".equals(module.rig()) || !placement.getBoolean("encased"))) {
+        if (placement.has("encased") && (!"equipment-v1".equals(module.rig()) || !placement.get("encased").asBoolean())) {
             throw new IllegalArgumentException("Only turret weapon modules are encased, and exposed ones pitch on a trunnion");
         }
-        float insertion = placement.getFloat("insertion", 0);
+        float insertion = (float) placement.path("insertion").asDouble();
         if (!Float.isFinite(insertion) || insertion < 0
               || (insertion > 0 && insertion >= module.bounds().max().get(1))) {
             throw new IllegalArgumentException("Invalid weapon insertion depth: " + insertion);
@@ -995,14 +999,14 @@ final class UnitEquipmentAssembly {
      * installation leaves out (a turret gun's receiver in a front bay, its mantlet on the roof). The fitter sizes a
      * module by them; the turret assembly removes those nodes once their detail levels are attached.
      */
-    static BoundingBox restBounds(GpuUnitModels.ModularAsset module, JsonValue omit) {
+    static BoundingBox restBounds(GpuUnitModels.ModularAsset module, JsonNode omit) {
         if (omit == null) {
             var bounds = module.descriptor().bounds();
             return new BoundingBox(UnitModelDescriptor.vector(bounds.min()), UnitModelDescriptor.vector(bounds.max()));
         }
         var instance = new ModelInstance(module.model());
-        for (String id : omit.asStringArray()) {
-            var node = instance.getNode(id, true);
+        for (var id : omit) {
+            var node = instance.getNode(id.asText(), true);
             if (node != null) { node.detach(); }
         }
         instance.calculateTransforms();

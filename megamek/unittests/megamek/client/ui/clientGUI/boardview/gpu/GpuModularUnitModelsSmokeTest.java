@@ -34,7 +34,6 @@ import com.badlogic.gdx.graphics.g3d.environment.DirectionalLight;
 import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.JsonReader;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.tileset.EquipmentModelPolicy;
@@ -228,8 +227,7 @@ class GpuModularUnitModelsSmokeTest {
             assertTrue(triangles(group.instance.nodes) <= UnitModelDescriptor.MAX_TRIANGLES);
             assertDeferredEquipment(library, groupSelection, triangles(group.instance.nodes));
             instances.add(formationInstance(group, infantry, groupSelection));
-            var descriptor = new JsonReader().parse(new FileHandle(new File(Configuration.dataDir(),
-                  "models/units/modular/infantry.json")));
+            var descriptor = library.descriptor("units/modular/infantry.json");
             review.add(java.util.Map.of("movement", movement.name(), "parts",
                   InfantryVisual.parts(groupSelection.state().structure(), descriptor)));
         }
