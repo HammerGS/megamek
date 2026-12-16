@@ -4,10 +4,12 @@ The 3D battle view ([GPU battle view](gpu-board.md)) draws a native HUD over the
 libGDX Scene2D. The Swing client underneath keeps the game, every rule, the selection and the command availability.
 The HUD shows immutable snapshots of them and calls MegaMek's existing commands; it decides no rule.
 
-The lobby and battle HUD share Scene2D widgets and text layout across renderers. On Vulkan, `VulkanHudBatch`
-passes their quads to `VulkanSprites`. Board labels, measurements and the map card use a separate text path
-through `VulkanUi` and `GlyphAtlas`. The Vulkan desktop queues input from macOS AppKit for the GPU thread so
-pointer callbacks and frame rendering can safely use the same widget tree.
+The lobby and battle HUD share Scene2D widgets across renderers. On Vulkan, `VulkanHudBatch` passes their
+quads to `VulkanSprites`. Board labels, measurements, map cards and the loading screen use `VulkanUi` and
+`GlyphAtlas` directly. The map card and loading screen compose widgets from `org.megamek.render.ui`.
+Loading can run before any Scene2D host starts. A pending game dialog can still appear above the loading screen.
+The Vulkan desktop queues input from macOS AppKit for the GPU thread so pointer callbacks and frame rendering
+can safely use the same widget tree.
 
 | Code | Where |
 | --- | --- |

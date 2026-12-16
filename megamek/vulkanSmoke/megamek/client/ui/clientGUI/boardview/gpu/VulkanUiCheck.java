@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Set;
 import javax.swing.SwingUtilities;
 
+import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
@@ -46,7 +47,9 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         var check = new VulkanUiCheck(view, readback, clean);
         check.loading();
         check.hover(output);
+        var beforePulse = Gdx.app;
         check.pulse();
+        if (Gdx.app != beforePulse) { throw new AssertionError("Route pulse started a Scene2D host"); }
         view.ui().update(view.board(), false, false, card, 1, RulerModel.Snapshot.NONE);
         var first = check.draw();
         VulkanBoardPreview.save(first, output);
@@ -115,6 +118,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
     }
 
     private void loading() throws IOException {
+        var application = Gdx.app;
         int w = view.target().width(), h = view.target().height();
         int bytes = w * h * Integer.BYTES;
         var progress = new VulkanLoadProgress(4, 3);
@@ -125,6 +129,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         nextJob.advance();
         view.ui().loading(progress, null, 1);
         var first = ByteBuffer.allocate(bytes).order(clean.order()).put(0, draw(), 0, bytes);
+        if (Gdx.app != application) { throw new AssertionError("Loading the board started a Scene2D host"); }
         progress.finish();
         var state = progress.snapshot();
         var status = state.details().getFirst();

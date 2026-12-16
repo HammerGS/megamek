@@ -5,6 +5,8 @@ import java.awt.Font;
 import java.awt.FontFormatException;
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
@@ -14,6 +16,7 @@ import java.util.Set;
 import com.badlogic.gdx.graphics.Color;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
+import megamek.client.ui.design.HudFonts;
 import megamek.client.ui.gdx.UiDefaults;
 import megamek.common.Configuration;
 import megamek.common.board.Coords;
@@ -30,7 +33,14 @@ final class VulkanBoardUi implements AutoCloseable {
     private final VulkanPipelineCache cache;
     private final VulkanTarget target;
     private final VulkanWindow window;
+    // The route glow and interactive HUD share one ordered sprite pass. Skin page handles are positive.
+    private static final int PULSE = -1;
+    private VulkanSprites sprites;
+    private boolean pulseReady;
     private VulkanHudRenderer renderer;
+    private final HudFonts fonts = new HudFonts(Configuration.fontsDir());
+    private VulkanLoadingPanel loading;
+    private long lastLoadingFrame;
     private final BoardCamera camera;
     final VulkanAssetReload reload = new VulkanAssetReload();
     private final UnitDisplayMode initialMode;
@@ -85,6 +95,8 @@ final class VulkanBoardUi implements AutoCloseable {
 
     void clear() {
         if (ghosts != null) { ghosts.clear(); }
+        loading = null;
+        lastLoadingFrame = 0;
         if (renderer != null) { renderer.clear(); }
         if (battle != null) { battle.clear(); }
         if (outline != null) { outline.clear(); }
@@ -146,7 +158,7 @@ final class VulkanBoardUi implements AutoCloseable {
 
     private void initialize() throws IOException {
         if (batch != null) { return; }
-        atlas = new GlyphAtlas(face("Noto Symbols 2/NotoSansSymbols2-Regular.ttf"), face("Bitter/Bitter-Bold.ttf"));
+        atlas = new GlyphAtlas(fonts.face(HudFonts.SYMBOLS), fonts.face(HudFonts.BITTER));
         batch = new VulkanUi(gpu, cache.handle(), target, atlas);
         projected = batch.addLayer();
         annotations = new VulkanTacticalLabels(batch.addLayer());
@@ -154,14 +166,44 @@ final class VulkanBoardUi implements AutoCloseable {
         panel = batch.addLayer();
     }
 
-    private VulkanHudRenderer renderer() throws IOException {
-        if (renderer == null) { renderer = new VulkanHudRenderer(gpu, cache.handle(), target, window); }
+    private VulkanSprites sprites() {
+        if (sprites == null) {
+            try {
+                sprites = new VulkanSprites(gpu, cache.handle(), target);
+            } catch (IOException failure) {
+                throw new UncheckedIOException(failure);
+            }
+        }
+        return sprites;
+    }
+
+    private VulkanHudRenderer renderer() {
+        if (renderer == null) {
+            renderer = new VulkanHudRenderer(sprites(), target, window);
+            if (loading != null) { renderer.loading(0, loading.scale, null); }
+        }
         return renderer;
     }
 
     void loading(VulkanLoadProgress progress, String message, float factor) throws IOException {
-        renderer().loading(progress, message == null ? Messages.getString("GpuBoard.previewLoading") : message,
-              factor, battle == null ? null : battle.stage());
+        initialize();
+        if (loading == null || loading.scale != factor) {
+            panel.projection(null);
+            loading = new VulkanLoadingPanel(panel, atlas, fonts, factor);
+        }
+        long now = System.nanoTime();
+        float elapsed = lastLoadingFrame == 0 ? 0 : Math.min(.1f, (now - lastLoadingFrame) * 1e-9f);
+        lastLoadingFrame = now;
+        if (renderer != null) { renderer.loading(elapsed, factor, battle == null ? null : battle.stage()); }
+        var state = progress == null ? null : progress.snapshot();
+        if (state == null && message == null) { message = Messages.getString("GpuBoard.previewLoading"); }
+        try {
+            loading.update(target.width(), target.height(), elapsed, message, state);
+        } catch (GlyphAtlas.Full full) {
+            clearText();
+            atlas.reset();
+            loading.update(target.width(), target.height(), 0, message, state);
+        }
     }
 
     private void layout(VulkanBoardRenderer board, BoardScene scene, boolean types, boolean outlines, String text,
@@ -401,6 +443,23 @@ final class VulkanBoardUi implements AutoCloseable {
         }
     }
 
+    /** Project straight to output pixels, even when the 3D view uses a lower resolution. */
+    private void drawPulse(GpuRoutePulse pulse) {
+        int width = target.width(), height = target.height();
+        int count = pulse.project(camera.camera, width, height);
+        if (count == 0) { return; }
+        if (!pulseReady) {
+            int side = GpuRoutePulse.GLOW_TEXELS;
+            var mask = ByteBuffer.allocate(side * side);
+            for (int y = 0; y < side; y++) {
+                for (int x = 0; x < side; x++) { mask.put((byte) (255 * GpuRoutePulse.glowAlpha(x, y))); }
+            }
+            sprites.upload(PULSE, side, side, VulkanSprites.Format.LIGHT8, mask.flip(), 0, true, false, false, 1);
+            pulseReady = true;
+        }
+        sprites.quads(PULSE, pulse.spriteVertices(), 0, count, 0, 0, width, height);
+    }
+
     void draw(VkCommandBuffer cmd, VulkanBoardSession view, GpuRoutePulse pulse) {
         if (mapTerrain != null && view.board() != null) {
             mapTerrain.draw(cmd, target, view.board().camera(), camera.tactical());
@@ -431,18 +490,26 @@ final class VulkanBoardUi implements AutoCloseable {
             outline.draw(cmd, target, projection, 1, 1, 1, GpuBattleView.HOVER_OCCLUDED_ALPHA);
         }
         if (batch != null) { batch.draw(cmd, target, view.board() == null ? null : view.board().ink().inverse()); }
-        if (battle != null) { battle.preview = preview; }
-        if (renderer != null) {
+        VulkanUnits badges = null;
+        if (loading == null) {
             if (pulse == null) { pulse = plottedPulse(); }
-            renderer.draw(cmd, battle, camera.camera, pulse, camera.tactical() ? view.units() : null);
+            if (renderer != null && camera.tactical()) { badges = view.units(); }
+        } else {
+            pulse = null;
         }
+        if (pulse == null && battle == null && badges == null) { return; }
+        sprites().clear();
+        if (pulse != null) { drawPulse(pulse); }
+        if (battle != null) { battle.preview = preview; }
+        if (renderer != null) { renderer.append(cmd, battle, camera.camera, badges); }
+        sprites.draw(cmd, target);
     }
 
     @Override
     public void close() {
         // Release the shared Scene2D host even if a dialog fails to dispose.
         try (var text = batch; var hover = outline; var ranges = bands; var ecm = fields; var previews = ghosts;
-              var hud = renderer; var gridLayer = grid; var walls = dashes; reload) {
+              var overlay = sprites; var hud = renderer; var gridLayer = grid; var walls = dashes; reload) {
             if (battle != null) { battle.close(); }
         }
     }

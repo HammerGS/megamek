@@ -107,15 +107,10 @@ final class GpuLoadingPanel extends Table {
         if (!sections.equals(shown)) {
             shown = sections;
             grid.update(sections);
-            int queued = 0, loading = 0;
-            for (var state : sections.states()) {
-                if (state == TerrainLoadProgress.SectionState.WAITING) { queued++; }
-                if (state == TerrainLoadProgress.SectionState.LOADING) { loading++; }
-            }
-            int total = sections.states().size();
-            waiting.setText(Messages.getString("GpuBoard.loadingLegend.waiting", queued));
-            active.setText(Messages.getString("GpuBoard.loadingLegend.active", loading));
-            ready.setText(Messages.getString("GpuBoard.loadingLegend.ready", total - queued - loading, total));
+            var legend = sections.legend();
+            waiting.setText(legend.waiting());
+            active.setText(legend.active());
+            ready.setText(legend.ready());
         }
         details.setText(tasks.stream().map(TerrainLoadProgress.Status::text).collect(Collectors.joining("\n")));
     }

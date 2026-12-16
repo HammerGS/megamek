@@ -9,13 +9,18 @@ import megamek.client.ui.design.HudPalette;
 
 /** Shared card colours and typography available without a graphics context. */
 public final class UiDefaults {
-    public static final Color TEXT = new Color(Integer.rotateLeft(HudPalette.TEXT, 8));
-    public static final Color MUTED = new Color(Integer.rotateLeft(HudPalette.MUTED, 8));
-    public static final Color PANEL = new Color(Integer.rotateLeft(HudPalette.PANEL, 8));
-    public static final Color LINE = new Color(Integer.rotateLeft(HudPalette.LINE, 8));
+    public static final Color TEXT = color(HudPalette.TEXT);
+    public static final Color MUTED = color(HudPalette.MUTED);
+    public static final Color PANEL = color(HudPalette.PANEL);
+    public static final Color LINE = color(HudPalette.LINE);
+    public static final Color AMBER = color(HudPalette.AMBER);
+    public static final Color MINT = color(HudPalette.MINT);
+    public static final Color TRACK = color(HudPalette.TRACK);
     public static final String ROBOTO = HudFonts.Face.REGULAR.path;
 
     private UiDefaults() { }
+
+    public static Color color(int argb) { return new Color(Integer.rotateLeft(argb, 8)); }
 
     public static Color alpha(Color token, float opacity) {
         return new Color(token.r, token.g, token.b, opacity);

@@ -55,4 +55,36 @@ class PanelTest {
         new Label(text, -1, -4).draw(surface, 0, 0);
         assertEquals(List.of(), surface.draws);
     }
+
+    @Test
+    void wrappedLinesCenterWithinTheWidestLineAndKeepEmptyRows() {
+        var atlas = new GlyphAtlas();
+        var font = new Font(Font.MONOSPACED, Font.PLAIN, 18);
+        float row = font.getLineMetrics("H", GlyphAtlas.CONTEXT).getHeight();
+        float maxWidth = atlas.layout(font, "Wide ").width() + 1;
+        var block = new TextBlock(atlas, font, "Wide it\r\n\r\nend", maxWidth, -1, true);
+        var wide = new Label(atlas.layout(font, "Wide"), -1, maxWidth);
+        var it = new Label(atlas.layout(font, "it"), -1, maxWidth);
+        var end = new Label(atlas.layout(font, "end"), -1, maxWidth);
+        assertEquals(wide.width(), block.width());
+        assertEquals(4 * row, block.height());
+        var expected = new Surface();
+        wide.draw(expected, 5, 6);
+        it.draw(expected, Math.round(5 + (wide.width() - it.width()) / 2), 6 + row);
+        end.draw(expected, Math.round(5 + (wide.width() - end.width()) / 2), 6 + 3 * row);
+        var actual = new Surface();
+        block.draw(actual, 5, 6);
+        assertEquals(expected.draws, actual.draws);
+    }
+
+    @Test
+    void progressStaysWithinTheTrack() {
+        var surface = new Surface();
+        new ProgressBar(80, 4, -.1f, 1, 2).draw(surface, 10, 5);
+        new ProgressBar(80, 4, .25f, 1, 2).draw(surface, 10, 10);
+        new ProgressBar(80, 4, 1.1f, 1, 2).draw(surface, 10, 15);
+        assertEquals(List.of(new Box(10, 5, 80, 4, 1),
+              new Box(10, 10, 80, 4, 1), new Box(10, 10, 20, 4, 2),
+              new Box(10, 15, 80, 4, 1), new Box(10, 15, 80, 4, 2)), surface.draws);
+    }
 }

@@ -63,9 +63,9 @@ public final class UiTheme implements Disposable {
     public static final Color RAIL = rgba(158, 170, 164, .6f);
     public static final Color CORNER = Color.valueOf("EEF5EF");
     public static final Color TICK = Color.valueOf("75817C");
-    public static final Color MINT = Color.valueOf("82E2CE");
+    public static final Color MINT = UiDefaults.MINT;
     public static final Color CORAL = Color.valueOf("EC9189");
-    public static final Color AMBER = Color.valueOf("E6C991");
+    public static final Color AMBER = UiDefaults.AMBER;
     public static final Color VIOLET = Color.valueOf("B9A8FF");
     public static final Color BLIP = Color.valueOf("FFAE66");
     public static final Color FILL = Color.valueOf("F0F2EE");
@@ -76,10 +76,14 @@ public final class UiTheme implements Disposable {
     public static final Color QUIET = rgba(174, 187, 180, .24f);
     public static final Color HOVER = Color.valueOf("E8F1EB");
     /** A bar's track. */
-    public static final Color TRACK = new Color(1, 1, 1, .1f);
+    public static final Color TRACK = UiDefaults.TRACK;
 
     /** One step of the type scale: Roboto face, size in stage units, CSS tracking (em), label color. */
-    public record HudFont(String name, Face face, float size, float tracking, Color color) { }
+    public record HudFont(String name, Face face, float size, float tracking, Color color) {
+        private HudFont(String name, HudFonts.Style style, Color color) {
+            this(name, style.face(), style.size(), style.tracking(), color);
+        }
+    }
 
     /**
      * The label style upper-cased and condensed: the font of the token buttons' and tabs' labels in game mode
@@ -90,18 +94,18 @@ public final class UiTheme implements Disposable {
 
     /** The single font table; each entry is also registered as a Label style of the same name. */
     public static final List<HudFont> HUD_FONTS = List.of(
-          new HudFont("hud-body", Face.REGULAR, 13, 0, TEXT),
-          new HudFont("hud-small", Face.REGULAR, 11.5f, 0, MUTED),
+          new HudFont("hud-body", HudFonts.BODY, TEXT),
+          new HudFont("hud-small", HudFonts.SMALL, MUTED),
           new HudFont("hud-medium", Face.MEDIUM, 12.5f, 0, TEXT),
           new HudFont("hud-utility", Face.MEDIUM, 10.5f, .02f, ACCENT),
           new HudFont("hud-sub", Face.CONDENSED_MEDIUM, 10, .04f, MUTED),
-          new HudFont("hud-caption", Face.CONDENSED_SEMIBOLD, 10.5f, .14f, MUTED),
+          new HudFont("hud-caption", HudFonts.CAPTION, MUTED),
           new HudFont("hud-mini", Face.CONDENSED_SEMIBOLD, 11, .06f, ACCENT),
-          new HudFont("hud-button", Face.CONDENSED_SEMIBOLD, 12.5f, .08f, ACCENT),
+          new HudFont("hud-button", HudFonts.BUTTON, ACCENT),
           new HudFont("hud-name", Face.CONDENSED_BOLD, 13.5f, .05f, TEXT),
-          new HudFont("hud-title", Face.CONDENSED_BOLD, 16, .07f, TEXT),
+          new HudFont("hud-title", HudFonts.TITLE, TEXT),
           new HudFont("hud-heading", Face.CONDENSED_BOLD, 20, .04f, TEXT),
-          new HudFont("hud-phase", Face.CONDENSED_BOLD, 23, .02f, TEXT),
+          new HudFont("hud-phase", HudFonts.PHASE, TEXT),
           new HudFont("hud-main", Face.CONDENSED_BOLD, 17, .1f, TEXT),
           // The token buttons' and tabs' label in game mode: upper case and condensed at the label style's caps tracking
           new HudFont(CAPS_FONT, Face.CONDENSED_MEDIUM, 12.5f, DesignTokens.shipped().roleStyle("button").tracking(true),

@@ -186,11 +186,16 @@ public final class VulkanUi implements AutoCloseable {
 
         /** A solid segment in layer coordinates. Reuse the UV slot for its perpendicular and white texel. */
         public void line(float x, float y, float endX, float endY, float width, int argb) {
+            line(x, y, endX, endY, width, width, argb);
+        }
+
+        /** A tapered segment. A negative first UV distinguishes the end/start width ratio from a texture lookup. */
+        public void line(float x, float y, float endX, float endY, float width, float endWidth, int argb) {
             float dx = endX - x, dy = endY - y;
             float length = (float) Math.hypot(dx, dy);
-            if (!(length > 0 && width > 0)) { return; }
+            if (!(length > 0 && width > 0 && endWidth > 0)) { return; }
             float scale = width / length;
-            quad(x, y, dx, dy, -1, -dy * scale, dx * scale, WHITE, argb);
+            quad(x, y, dx, dy, -endWidth / width, -dy * scale, dx * scale, WHITE, argb);
         }
 
         @Override

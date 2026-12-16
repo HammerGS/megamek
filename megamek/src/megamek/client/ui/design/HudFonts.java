@@ -4,6 +4,7 @@ package megamek.client.ui.design;
 import java.awt.Font;
 import java.awt.FontFormatException;
 import java.awt.Shape;
+import java.awt.font.TextAttribute;
 import java.io.File;
 import java.io.IOException;
 import java.util.HashMap;
@@ -15,6 +16,16 @@ import org.megamek.render.GlyphAtlas;
 public final class HudFonts {
     public static final String SYMBOLS = "Noto Symbols 2/NotoSansSymbols2-Regular.ttf";
     public static final String BITTER = "Bitter/Bitter-Bold.ttf";
+
+    /** A type role in stage units. Letter spacing is expressed in em. */
+    public record Style(Face face, float size, float tracking) { }
+
+    public static final Style BODY = new Style(Face.REGULAR, 13, 0);
+    public static final Style SMALL = new Style(Face.REGULAR, 11.5f, 0);
+    public static final Style CAPTION = new Style(Face.CONDENSED_SEMIBOLD, 10.5f, .14f);
+    public static final Style BUTTON = new Style(Face.CONDENSED_SEMIBOLD, 12.5f, .08f);
+    public static final Style TITLE = new Style(Face.CONDENSED_BOLD, 16, .07f);
+    public static final Style PHASE = new Style(Face.CONDENSED_BOLD, 23, .02f);
 
     /** The default cuts of both variable files are regular. The other cuts are made from the same outlines. */
     public enum Face {
@@ -55,6 +66,11 @@ public final class HudFonts {
 
     public Font face(String path) {
         return faces.computeIfAbsent(path, this::read);
+    }
+
+    public Font at(Style style, float scale) {
+        Font font = face(style.face.path).deriveFont(style.size * scale);
+        return style.tracking == 0 ? font : font.deriveFont(Map.of(TextAttribute.TRACKING, style.tracking));
     }
 
     /** Resolve the same glyph for measurement and drawing. Bitter's arrows match the HUD at 80% of the em. */
