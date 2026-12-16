@@ -1,26 +1,27 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.zip.Deflater;
+import javax.imageio.ImageIO;
 
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
-import com.badlogic.gdx.files.FileHandle;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.ui.Image;
+import com.badlogic.gdx.utils.ScreenUtils;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.client.ui.clientGUI.boardview.BoardArtwork;
 import megamek.common.Configuration;
@@ -96,18 +97,8 @@ record GpuEditorThumbnail(String id, String asset) {
 
     /** Vulkan readbacks already run top to bottom. Publish only complete PNGs to the palette. */
     private static void cache(String id, byte[] rgba, int width, int height) {
-        var file = file(cache(), id).toPath();
         try {
-            Files.createDirectories(file.getParent());
-            var temporary = Files.createTempFile(file.getParent(), "card-", ".tmp");
-            try {
-                var image = new Pixmap(width, height, Pixmap.Format.RGBA8888);
-                try {
-                    image.getPixels().put(rgba).flip();
-                    PixmapIO.writePNG(new FileHandle(temporary.toFile()), image, Deflater.BEST_SPEED, false);
-                } finally { image.dispose(); }
-                Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
-            } finally { Files.deleteIfExists(temporary); }
+            write(file(cache(), id), rgba, width, height);
         } catch (IOException | RuntimeException failure) {
             LOGGER.warn(failure, "No kept editor picture of {}", id);
         }
@@ -197,38 +188,42 @@ record GpuEditorThumbnail(String id, String asset) {
         Runtime.getRuntime().halt(complete[0] ? 0 : 1);
     }
 
-    /** Writes the picture unless the file holds the same one already; whether it wrote. */
     private static boolean write(FrameBuffer drawn, File file) {
         int width = drawn.getWidth(), height = drawn.getHeight();
-        Pixmap picture = new Pixmap(width, height, Pixmap.Format.RGBA8888);
+        byte[] rgba;
         drawn.bind();
-        Gdx.gl.glPixelStorei(GL20.GL_PACK_ALIGNMENT, 1);
-        Gdx.gl.glReadPixels(0, 0, width, height, GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE, picture.getPixels());
-        FrameBuffer.unbind();
-        try {
-            if (file.isFile() && same(picture, file)) { return false; }
-            file.getParentFile().mkdirs();
-            // A framebuffer's rows run upward, a file's downward.
-            PixmapIO.writePNG(new FileHandle(file), picture, Deflater.BEST_COMPRESSION, true);
-            return true;
-        } finally { picture.dispose(); }
+        try { rgba = ScreenUtils.getFrameBufferPixels(0, 0, width, height, true); }
+        finally { FrameBuffer.unbind(); }
+        try { return write(file, rgba, width, height); }
+        catch (IOException failure) { throw new UncheckedIOException(failure); }
     }
 
-    private static boolean same(Pixmap picture, File file) {
-        Pixmap stored = new Pixmap(new FileHandle(file));
+    /** Publish a complete, upright RGBA card only when its pixels changed. */
+    static boolean write(File file, byte[] rgba, int width, int height) throws IOException {
+        var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        int[] pixels = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
+        ByteBuffer.wrap(rgba).asIntBuffer().get(pixels);
+        for (int i = 0; i < pixels.length; i++) { pixels[i] = Integer.rotateRight(pixels[i], 8); }
+        if (file.isFile() && same(file, pixels, width, height)) { return false; }
+        var folder = Files.createDirectories(file.toPath().getParent());
+        var temporary = Files.createTempFile(folder, "card-", ".tmp");
         try {
-            int width = picture.getWidth(), height = picture.getHeight();
-            if (stored.getWidth() != width || stored.getHeight() != height) { return false; }
-            for (int y = 0; y < height; y++) {
-                for (int x = 0; x < width; x++) {
-                    int now = picture.getPixel(x, height - 1 - y), before = stored.getPixel(x, y);
-                    for (int shift = 0; shift < 32; shift += 8) {
-                        if (Math.abs((now >>> shift & 0xff) - (before >>> shift & 0xff)) > SAME) { return false; }
-                    }
-                }
+            if (!ImageIO.write(image, "png", temporary.toFile())) { throw new IOException("No PNG writer"); }
+            Files.move(temporary, file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        } finally { Files.deleteIfExists(temporary); }
+        return true;
+    }
+
+    private static boolean same(File file, int[] pixels, int width, int height) throws IOException {
+        var stored = ImageIO.read(file);
+        if (stored == null || stored.getWidth() != width || stored.getHeight() != height) { return false; }
+        int[] before = stored.getRGB(0, 0, width, height, null, 0, width);
+        for (int i = 0; i < pixels.length; i++) {
+            for (int shift = 0; shift < 32; shift += 8) {
+                if (Math.abs((pixels[i] >>> shift & 255) - (before[i] >>> shift & 255)) > SAME) { return false; }
             }
-            return true;
-        } finally { stored.dispose(); }
+        }
+        return true;
     }
 
     /** Removes the pictures under {@code folder} that are none of {@code kept}, and the folders this empties; their number. */
