@@ -86,11 +86,9 @@ final class VulkanRoads {
         this.assets = assets;
         this.scene = scene;
         this.slots = slots;
-        // The game's first terrain is already retained for planting. A crater can retessellate a
-        // whole concrete block and lower the board's outside rim, well beyond the destroyed road.
-        original = roots != null && roots.scene.ground() != scene.ground() && roots.scene.tiles().stream()
-              .anyMatch(was -> BoardRoad.rendered(was) && !BoardRoad.rendered(scene.tile(was.coords())))
-              ? roots.scene : scene;
+        // A crater can retessellate a concrete block far beyond the missing road. Use the same
+        // snapshot for the fitted paint as the terrain uses for the severed ramp.
+        original = roots != null && scene.ground().roadbed != null ? scene.ground().roadbed : scene;
     }
 
     /** Edits to the course, grade, bridge approaches or rail bed still need a fresh fit. */

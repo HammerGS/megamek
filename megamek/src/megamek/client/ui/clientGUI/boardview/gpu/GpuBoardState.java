@@ -19,7 +19,7 @@ public final class GpuBoardState {
     BoardScene update(BoardScene scene, TerrainSettings settings) {
         boolean other = previous == null || previous.boardId() != scene.boardId() || previous.width() != scene.width()
               || previous.height() != scene.height();
-        ground = BoardGround.since(other ? null : ground, scene.tiles());
+        ground = BoardGround.since(other ? null : ground, scene.tiles(), other ? null : planting.scene);
         if (other) {
             planting = new BoardPlanting(scene.withGround(ground));
         } else if (previous.tiles() != scene.tiles()) {

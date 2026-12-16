@@ -87,8 +87,11 @@ final class BoardRoadGrade {
         cx = BoardGeometry.centerX(tile.coords());
         cy = BoardGeometry.centerY(tile.coords());
         level = ground(tile) * BoardGeometry.level();
+        var original = cutRoadbed(scene, tile);
+        var built = original == null ? null : of(original, original.tile(tile.coords()), eased);
+        int cuts = built == null ? 0 : tile.roadCuts() & arms;
         for (int d = 0; d < 6; d++) {
-            edges[d] = (arms & 1 << d) == 0 ? level
+            edges[d] = (cuts & 1 << d) != 0 ? built.edges[d] : (arms & 1 << d) == 0 ? level
                   : edgeLevel(tile, scene.neighbor(tile, d), d) * BoardGeometry.level();
         }
         BoardRoad road = carriageway ? BoardRoad.way(scene, tile) : null;
@@ -110,8 +113,9 @@ final class BoardRoadGrade {
         lastStation = sb;
         boolean concrete = tile.surface() == BoardScene.Surface.CONCRETE, crossing = false, natural = false;
         for (int d = 0; d < 6; d++) {
-            starts[d] = (arms & 1 << d) == 0 ? 1 : rampStart(scene, tile, d);
-            var next = scene.neighbor(tile, d);
+            boolean cut = (cuts & 1 << d) != 0;
+            starts[d] = cut ? built.starts[d] : (arms & 1 << d) == 0 ? 1 : rampStart(scene, tile, d);
+            var next = (cut ? original : scene).neighbor(tile, d);
             if ((arms & 1 << d) != 0 && next != null && BoardSurface.connectingBridge(tile, next, d) != null) {
                 planar |= 1 << d;
             } else if (edges[d] != level) {
@@ -136,6 +140,10 @@ final class BoardRoadGrade {
         low = bottom;
         high = top;
         for (int d = 0; eased && d < 6; d++) {
+            if ((cuts & 1 << d) != 0) {
+                slopes[d] = built.slopes[d];
+                continue;
+            }
             var next = scene.neighbor(tile, d);
             float rise = edges[d] - level;
             if (rise == 0 || next == null) { continue; }
@@ -261,6 +269,17 @@ final class BoardRoadGrade {
         return arms;
     }
 
+    /** Only the broken arm keeps its half of the original ramp. A rebuilt or regraded street uses its own bed. */
+    private static BoardScene cutRoadbed(BoardScene scene, BoardScene.Tile tile) {
+        if (tile.roadCuts() == 0 || tile.railExits() != 0 || tile.liquid().present()) { return null; }
+        var original = scene.ground().roadbed;
+        if (original == null) { return null; }
+        var was = original.tile(tile.coords());
+        return was.road() == tile.road() && was.roadExits() == tile.roadExits()
+              && was.floor() == tile.floor() && was.surface() == tile.surface()
+              && was.railExits() == 0 && !was.liquid().present() ? original : null;
+    }
+
     /** A burned end on a level arm need not displace the other arms. Compare the actual ramp profiles. */
     static boolean sameRamps(BoardScene before, BoardScene.Tile was, BoardScene scene, BoardScene.Tile tile) {
         int mask = ramps(before, was);
@@ -279,6 +298,12 @@ final class BoardRoadGrade {
     /** The edges a hex's carriageway ramps to: it meets them away from the hex's level; a ford's dip is no ramp. */
     static int ramps(BoardScene scene, BoardScene.Tile tile) {
         int arms = arms(scene, tile), result = 0;
+        if (arms == 0) { return 0; }
+        var original = cutRoadbed(scene, tile);
+        if (original != null) {
+            result = ramps(original, original.tile(tile.coords())) & tile.roadCuts() & arms;
+            arms &= ~tile.roadCuts();
+        }
         for (int d = 0; d < 6; d++) {
             var next = scene.neighbor(tile, d);
             if ((arms & 1 << d) != 0 && next != null && next.floor() != tile.floor() && edgeLevel(tile, next, d) != ground(tile)) {

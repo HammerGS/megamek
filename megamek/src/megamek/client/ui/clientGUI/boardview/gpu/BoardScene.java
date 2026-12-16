@@ -1071,7 +1071,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
                 lunar.add(same ? last.shown.tiles().get(i) : tile.lunar(weightless));
             }
             var shown = List.copyOf(lunar);
-            return new Landscape(source, source.withTerrain(shown, BoardGround.since(null, shown)));
+            return new Landscape(source, source.withTerrain(shown, BoardGround.since(null, shown, null)));
         }
 
         boolean airless() { return shown.environment() != Environment.NORMAL; }

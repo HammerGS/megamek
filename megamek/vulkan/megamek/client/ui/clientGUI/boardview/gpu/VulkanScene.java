@@ -573,6 +573,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             settings = TerrainSettings.capture(switches);
             // Record real losses even during a lunar preview. Never seed the airless ground with the game's reeds.
             var live = state == null || reviewing ? landscape.source() : state.update(landscape.source(), settings);
+            roots = state == null || landscape.airless() ? null : state.planting();
+            if (reviewing && roots != null && GpuTerrain.sameBoard(roots.scene, live)) {
+                // Reconstruct the recorded road cuts without advancing live damage or plant history.
+                live = live.withGround(BoardGround.since(null, live.tiles(), roots.scene));
+            }
             playing = state != null || !live.units().isEmpty();
             scene = landscape.airless() ? landscape.shown() : live;
             hasLimbs = scene.tiles().stream().anyMatch(BoardScene.Tile::hasLimb);
@@ -580,7 +585,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             columns = divisions(scene.width(), splitRim);
             rows = divisions(scene.height(), splitRim);
             progress = new VulkanLoadProgress(columns.length - 1, rows.length - 1);
-            roots = state == null || landscape.airless() ? null : state.planting();
             planting = new VulkanProps.Planting(scene, roots);
             lod = detail(camera, switches.get(BoardSwitch.DETAIL_SCALE));
             this.atmosphere = atmosphere;

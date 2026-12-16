@@ -45,7 +45,7 @@ final class VulkanElevators {
                     ground = last.source().ground();
                 } else {
                     raised = List.copyOf(mixed);
-                    ground = BoardGround.since(null, raised);
+                    ground = BoardGround.since(null, raised, null);
                 }
             }
             return scene.withTerrain(raised, ground);

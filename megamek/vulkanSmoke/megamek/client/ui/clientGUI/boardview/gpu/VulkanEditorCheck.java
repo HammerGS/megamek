@@ -240,8 +240,8 @@ final class VulkanEditorCheck {
         }
         for (int x : new int[] { 5, street.getX(), crossing.getX() }) {
             for (int y = 0; y < board.getHeight(); y++) {
-                // The burn is at the flat end of a ramp whose other end stays at its original height.
-                int level = x == crossing.getX() && y == 0 ? 1 : 0;
+                // One burn is at the flat end of a ramp. The other severs a ramp halfway down.
+                int level = x == crossing.getX() && (y == 0 || y > crossing.getY()) ? 1 : 0;
                 board.setHex(new Coords(x, y), new Hex(level, "pavement:1;road:1:9", ""));
             }
         }
@@ -303,6 +303,7 @@ final class VulkanEditorCheck {
                   + cached.picking().buildings().size() + " building parts");
         }
         compareBatch(cached, fresh);
+        compareBatch(cached, new VulkanScene.Load(changed, camera, BoardAtmosphere.DEFAULTS, state, true).build());
     }
 
     /** A wet chunk meets a dry street through two high hexes. The far exit controls both halves of the bore. */
