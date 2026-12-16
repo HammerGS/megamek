@@ -683,6 +683,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             light[15] = weather.surfaceWind.travel.y;
         }
         float gravity = atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY;
+        float flowTime = magmaSeconds(liquidSeconds);
+        boolean waveMotion = !eid && !board.tactical() && gravity > 0;
+        // Scenery collection reads this frame's ejecta. Advance them with the same pulse as the molten surface.
+        if (melt != null && waveMotion) { melt.update(flowTime); }
         units.waves(prevailing, surfaceBreeze, gravity, liquidSeconds, waterEffects);
         boolean rebuild = units.prepare(cmd, board, eid, flags != null || board.tactical() && cutaways.present());
         if (rebuild || !board.tactical() || units.occupants().isEmpty()) {
@@ -739,9 +743,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (pointer != null && flags != null && flags.changed && Intersector.intersectRayBoundsFast(pointer, flags.bounds)) {
             pointer = null;
         }
-        float flowTime = magmaSeconds(liquidSeconds);
-        float wavePixels = tacticalShadow || eid || atmosphere.gravity() <= 0 ? 0 : hexPixels;
-        if (melt != null && wavePixels > 0) { melt.update(flowTime); }
+        float wavePixels = waveMotion ? hexPixels : 0;
         damage.bind(cmd, materials, fronts, shocks);
         snapshot.setBounds(0, 0, 0, 0);
         // The tactical visibility mask is applied after water. Never mirror an unmasked neighbour through it.
