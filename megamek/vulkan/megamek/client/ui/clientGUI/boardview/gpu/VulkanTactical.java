@@ -2,20 +2,33 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.FloatArray;
+import com.badlogic.gdx.utils.IntArray;
 import megamek.client.ui.clientGUI.boardview.BoardRangeBorder;
 import megamek.client.ui.clientGUI.boardview.BoardTactical;
 import megamek.common.board.Coords;
+import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.vulkan.VulkanCellDrape;
 import org.megamek.render.vulkan.VulkanShapes;
+import org.megamek.render.vulkan.VulkanTarget;
 
 /** Tactical commands for one installed board. The client owns the choice of visible hexes and contours. */
 final class VulkanTactical {
     private final VulkanScene.Picking ground;
     private final VulkanShapes batch;
-    private final float[] biased = new float[16];
+    private final float[] biased = new float[VulkanCellDrape.CONSTANTS];
+    private final VulkanHexGrid grid;
+    private final VulkanCellDrape dashes;
+    private final FloatArray ribbons = new FloatArray();
+    private final IntArray patterns = new IntArray();
+    private final Map<BoardTactical.Outline, Integer> styles = new HashMap<>();
+    private float scroll;
     private BoardTactical captured;
     private Coords restriction;
     private boolean plotting;
@@ -23,12 +36,21 @@ final class VulkanTactical {
     private int previous;
     private float red, green, blue;
 
-    VulkanTactical(VulkanShapes batch, VulkanScene.Picking ground) {
+    VulkanTactical(VulkanShapes batch, VulkanScene.Picking ground, VulkanCellDrape dashes, VulkanCellDrape grid) {
         this.ground = ground;
         this.batch = batch;
+        this.dashes = dashes;
+        this.grid = new VulkanHexGrid(grid);
     }
 
-    void update(BoardScene scene, Coords hover, boolean planning) {
+    void advance(float elapsed) {
+        // A common multiple of the deployment (5+3) and visual range (2+2) patterns.
+        scroll = (scroll + BoardTacticalGeometry.OUTLINE_SCROLL_SPEED * elapsed) % 8;
+    }
+
+    void update(BoardScene scene, Coords hover, boolean planning, boolean tactical, GpuBattleStatus.Arc arc,
+          boolean shading) {
+        if (tactical && scene != null) { grid.update(scene, arc, shading); }
         var next = scene == null ? BoardTactical.EMPTY : scene.tactical();
         Coords highlighted = !planning && hover != null && scene != null && scene.tile(hover) != null
               && scene.tile(hover).impassable() ? hover : null;
@@ -42,8 +64,14 @@ final class VulkanTactical {
         restriction = highlighted;
         plotting = planning;
         batch.clear();
+        ribbons.clear();
+        patterns.clear();
+        styles.clear();
         commonStart = commonEnd = planes = 0;
-        if (scene == null) { return; }
+        if (scene == null) {
+            dashes.geometry(ribbons.items, 0);
+            return;
+        }
         var zone = BoardDeploymentGeometry.zoneFills(scene);
         var perimeter = BoardDeploymentGeometry.perimeter(scene, zone);
         var edges = new ArrayList<>(next.walls());
@@ -62,6 +90,8 @@ final class VulkanTactical {
         walls(scene, walls, true, true, clipper);
         commonEnd = batch.triangleCount();
         walls(scene, walls, false, false, clipper);
+        dashes.geometry(ribbons.items, ribbons.size);
+        dashes.cells(patterns.toArray());
 
         // These markings share a flat annotation plane across each hex, including sloped ground.
         planes = batch.triangleCount();
@@ -74,9 +104,31 @@ final class VulkanTactical {
           BoardTacticalGeometry.Clipper clipper) {
         for (var wall : list) {
             if (wall.border().lying() != lying) { continue; }
+            int style = wall.outline() == null ? -1 : styles.computeIfAbsent(wall.outline(), this::pattern);
+            int key = style * 3 + (lying ? 0 : flat ? 2 : 1);
             BoardTacticalGeometry.wall(scene, wall, flat, this::triangle,
-                  (edge, ribbon) -> triangle(ribbon), ground.surfaces()::get, clipper);
+                  (edge, ribbon) -> {
+                      if (style < 0) { triangle(ribbon); }
+                      else {
+                          dash(edge, ribbon.a(), key);
+                          dash(edge, ribbon.b(), key);
+                          dash(edge, ribbon.c(), key);
+                      }
+                  }, ground.surfaces()::get, clipper);
         }
+    }
+
+    private int pattern(BoardTactical.Outline ink) {
+        var pair = ink.stroke().getDashArray();
+        if (pair == null) { return -1; }
+        int style = patterns.size / 3;
+        patterns.add(ink.argb(), Float.floatToRawIntBits(pair[0]), Float.floatToRawIntBits(pair[0] + pair[1]));
+        return style;
+    }
+
+    private void dash(BoardTactical.Wall wall, Vector3 point, int key) {
+        ribbons.add(point.x, point.y, point.z);
+        ribbons.add(BoardTacticalGeometry.dashCoordinate(wall, point), key);
     }
 
     private void fills(BoardScene scene, List<BoardTactical.Fill> list, BoardTacticalGeometry.Clipper clipper,
@@ -125,7 +177,23 @@ final class VulkanTactical {
         for (int i = 2; i < 16; i += 4) { biased[i] = view[i] * far + view[i + 1] * (1 - far); }
     }
 
-    int draw(VulkanShapes.Pass pass, VulkanCamera camera, boolean tactical) {
+    int draw(VkCommandBuffer cmd, VulkanTarget target, VulkanCamera camera, boolean tactical) {
+        if (captured == null) { return 0; }
+        int calls = 0;
+        if (batch.triangleCount() != 0) {
+            try (var pass = batch.begin(cmd, target)) { calls = draw(pass, camera, tactical); }
+        }
+        if (dashes.triangleCount() != 0) {
+            coplanar(camera.camera, biased);
+            biased[16] = scroll;
+            biased[17] = Float.intBitsToFloat(tactical ? 2 : 1);
+            calls += dashes.draw(cmd, target, biased, 1);
+        }
+        if (tactical) { calls += grid.draw(cmd, target, camera); }
+        return calls;
+    }
+
+    private int draw(VulkanShapes.Pass pass, VulkanCamera camera, boolean tactical) {
         if (batch.triangleCount() == 0) { return 0; }
         coplanar(camera.camera, biased);
         int start = tactical ? 0 : commonStart;

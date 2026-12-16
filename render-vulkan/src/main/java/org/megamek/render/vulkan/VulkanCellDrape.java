@@ -13,7 +13,7 @@ import org.lwjgl.vulkan.*;
 
 /**
  * World triangles over the finished scene, each vertex tagged with the cell whose pattern its triangle carries. The
- * caller's shaders draw the pattern from a table of one 32-bit word per cell (set 0, binding 0, fragment stage) and
+ * caller's shaders draw the pattern from a table of 32-bit words (set 0, binding 0, both stages) and
  * {@link #CONSTANTS} push-constant floats shared by both stages. Tested against the scene's reversed depth, never
  * writing it; the fragment stage outputs premultiplied linear colour. Vertices are x, y, z, cell x, cell y.
  */
@@ -37,7 +37,7 @@ public final class VulkanCellDrape implements AutoCloseable {
             var result = stack.mallocLong(1);
             var binding = VkDescriptorSetLayoutBinding.calloc(1, stack).binding(0)
                   .descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1)
-                  .stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT);
+                  .stageFlags(STAGES);
             check(vkCreateDescriptorSetLayout(device, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
                   .pBindings(binding), null, result), "Create drape descriptors");
             descriptors = result.get(0);
@@ -77,7 +77,7 @@ public final class VulkanCellDrape implements AutoCloseable {
         geometryRevision++;
     }
 
-    /** Replaces the table of one word per cell; the array is copied. */
+    /** Replaces the table of cell data. The array is copied. */
     public void cells(int[] words) {
         cells = words.clone();
         cellRevision++;
@@ -88,9 +88,9 @@ public final class VulkanCellDrape implements AutoCloseable {
     }
 
     /** Opens its own attachment pass; call outside any other. Returns the draw calls recorded. */
-    public int draw(VkCommandBuffer cmd, VulkanTarget target, float[] constants) {
+    public int draw(VkCommandBuffer cmd, VulkanTarget target, float[] constants, int instances) {
         if (constants.length != CONSTANTS) { throw new IllegalArgumentException("Invalid drape constants"); }
-        if (vertices.position() == 0 || cells.length == 0) { return 0; }
+        if (vertices.position() == 0 || cells.length == 0 || instances == 0) { return 0; }
         try (var stack = MemoryStack.stackPush()) {
             var slot = slots.computeIfAbsent(cmd, ignored -> new Slot());
             long buffer = slot.update(stack);
@@ -100,7 +100,7 @@ public final class VulkanCellDrape implements AutoCloseable {
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, stack.longs(slot.set), null);
             vkCmdPushConstants(cmd, layout, STAGES, 0, stack.floats(constants));
             vkCmdBindVertexBuffers(cmd, 0, stack.longs(buffer), stack.longs(0));
-            vkCmdDraw(cmd, vertices.position() / STRIDE, 1, 0, 0);
+            vkCmdDraw(cmd, vertices.position() / STRIDE, instances, 0, 0);
             target.end(cmd);
         }
         return 1;

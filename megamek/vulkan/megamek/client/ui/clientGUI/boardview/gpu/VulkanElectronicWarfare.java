@@ -105,6 +105,6 @@ final class VulkanElectronicWarfare {
         int flags = (tactical ? 1 : 0) | (fields ? 2 : 0) | (hatch ? 4 : 0) | state.openKinds() << 4
               | (state.ownPulse() ? 256 : 0);
         constants[28] = Float.intBitsToFloat(flags);
-        return drape.draw(cmd, target, constants);
+        return drape.draw(cmd, target, constants, 1);
     }
 }

@@ -34,7 +34,8 @@ final class VulkanBoardUi implements AutoCloseable {
     private final UnitDisplayMode initialMode;
     private VulkanUi batch;
     private VulkanShapes outline, stems, bands;
-    private VulkanCellDrape fields;
+    private VulkanCellDrape fields, dashes, grid;
+    private VulkanTactical mapTerrain;
     private float[] projection;
     private Coords hovered;
     private List<Coords> footprint;
@@ -85,6 +86,7 @@ final class VulkanBoardUi implements AutoCloseable {
         if (battle != null) { battle.clear(); }
         if (outline != null) { outline.clear(); }
         active = null;
+        mapTerrain = null;
         hovered = null;
         footprint = null;
         preview = null;
@@ -238,18 +240,25 @@ final class VulkanBoardUi implements AutoCloseable {
 
     void mapMarks(VulkanBoardRenderer board, BoardSource.Frame frame, BoardSource.UiPreferences.Overlays overlays,
           float elapsed) throws IOException {
-        annotations.update(atlas, camera, frame.scene(), target.width(), target.height());
+        annotations(frame.scene());
+        if (mapTerrain == null) { mapTerrain = tactical(board.picking()); }
+        mapTerrain.update(frame.scene(), hovered, false, camera.tactical(), frame.status().arc(), overlays.levelShading());
+        mapTerrain.advance(elapsed);
     }
 
-    GpuMoveRoute.Ghost route(BoardSource.Frame frame, GpuBoardSource game) throws IOException {
+    private void annotations(BoardScene scene) throws IOException {
         initialize();
         try {
-            annotations.update(atlas, camera, frame.scene(), target.width(), target.height());
+            annotations.update(atlas, camera, scene, target.width(), target.height());
         } catch (GlyphAtlas.Full full) {
             clearText();
             atlas.reset();
-            annotations.update(atlas, camera, frame.scene(), target.width(), target.height());
+            annotations.update(atlas, camera, scene, target.width(), target.height());
         }
+    }
+
+    GpuMoveRoute.Ghost route(BoardSource.Frame frame, GpuBoardSource game) throws IOException {
+        annotations(frame.scene());
         return active.route(game.uiPreferences().movementColors());
     }
 
@@ -259,13 +268,21 @@ final class VulkanBoardUi implements AutoCloseable {
         return bands;
     }
 
-    /** The window owns both pipelines and the skin. Each board gets fresh marks for its own terrain. */
+    private VulkanCellDrape drape(String shader) throws IOException {
+        return new VulkanCellDrape(gpu, cache.handle(), target, VulkanSpirv.shader(shader + ".vert"),
+              VulkanSpirv.shader(shader + ".frag"));
+    }
+
+    private VulkanTactical tactical(VulkanScene.Picking ground) throws IOException {
+        if (grid == null) { grid = drape("hex-grid"); }
+        if (dashes == null) { dashes = drape("wall-dash"); }
+        return new VulkanTactical(bands().retained(0), ground, dashes, grid);
+    }
+
+    /** The window owns the pipelines and the skin. Each board gets fresh marks for its own terrain. */
     VulkanMarks marks(VulkanScene.Picking ground) throws IOException {
-        if (fields == null) {
-            fields = new VulkanCellDrape(gpu, cache.handle(), target, VulkanSpirv.shader("ecm-field.vert"),
-                  VulkanSpirv.shader("ecm-field.frag"));
-        }
-        active = new VulkanMarks(bands(), fields, ground, camera, renderer().theme.skin);
+        if (fields == null) { fields = drape("ecm-field"); }
+        active = new VulkanMarks(bands(), fields, ground, tactical(ground), camera, renderer().theme.skin);
         return active;
     }
 
@@ -354,6 +371,9 @@ final class VulkanBoardUi implements AutoCloseable {
     }
 
     void draw(VkCommandBuffer cmd, VulkanBoardSession view, GpuRoutePulse pulse) {
+        if (mapTerrain != null && view.board() != null) {
+            mapTerrain.draw(cmd, target, view.board().camera(), camera.tactical());
+        }
         // World-space lines let the terrain and units hide both kinds of stem. The ruler itself stays on top.
         if (stems != null && view.board() != null) {
             stems.clear();
@@ -385,7 +405,7 @@ final class VulkanBoardUi implements AutoCloseable {
     public void close() {
         // Release the shared Scene2D host even if a dialog fails to dispose.
         try (var text = batch; var hover = outline; var ranges = bands; var ecm = fields; var previews = ghosts;
-              var hud = renderer) {
+              var hud = renderer; var gridLayer = grid; var walls = dashes) {
             if (battle != null) { battle.close(); }
         }
     }

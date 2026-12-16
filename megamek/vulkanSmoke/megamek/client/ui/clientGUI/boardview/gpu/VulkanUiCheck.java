@@ -21,10 +21,12 @@ import com.badlogic.gdx.math.Vector3;
 import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
 import megamek.client.ui.clientGUI.boardview.BoardElectronicWarfare;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
+import megamek.client.ui.clientGUI.boardview.BoardTactical;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.common.ManeuverType;
+import megamek.common.ToHitData;
 import megamek.common.board.Coords;
 import megamek.common.enums.MoveStepType;
 import megamek.common.units.Entity;
@@ -308,6 +310,11 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
                 throw new AssertionError("Tactical label redraw was not stable");
             }
             System.out.printf("Verified tactical text at %d degrees with %d water labels%n", turn * 60, chips);
+            if (turn == 0) {
+                view.ui().clear();
+                check.ground(scene);
+                view.ui().clear();
+            }
         }
         camera.orbit(-60, 0);
         camera.fit(scene);
@@ -335,6 +342,51 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
             count++;
         }
         return count;
+    }
+
+    /** Real ground shaders, changing only board commands. draw() also checks the two unchanged picking planes. */
+    private void ground(BoardScene scene) throws IOException {
+        var hex = new Coords(scene.width() / 2, scene.height() / 2);
+        var tile = scene.tile(hex);
+        if (tile == null || scene.tiles().size() < 7) { return; }
+        var ui = view.ui();
+        var board = view.board();
+        var plain = new BoardSource.Frame(scene, List.of(), null, List.of(), "", null, 0, "", board.atmosphere());
+        var overlays = BoardSource.UiPreferences.Overlays.DEFAULTS;
+        int bytes = clean.remaining() / 3;
+        ui.mapMarks(board, plain, overlays, 0);
+        var grid = ByteBuffer.allocate(bytes).put(0, draw(), 0, bytes);
+        if (!grid.equals(draw().slice(0, bytes))) { throw new AssertionError("Tactical grid changed on redraw"); }
+        int lowest = scene.tiles().stream().mapToInt(BoardScene.Tile::elevation).min().orElseThrow();
+        if (scene.tiles().stream().anyMatch(t -> !t.liquid().present() && t.elevation() > lowest)) {
+            ui.mapMarks(board, plain, new BoardSource.UiPreferences.Overlays(true, true, true, true, true, true,
+                  false, false, true, true), 0);
+            if (grid.equals(draw().slice(0, bytes))) { throw new AssertionError("No tactical level shading"); }
+        }
+        var arc = new GpuBattleStatus.Arc(1, hex, Map.of(hex.translated(0), ToHitData.SIDE_REAR,
+              hex.translated(1), ToHitData.SIDE_LEFT, hex.translated(2), ToHitData.SIDE_FRONT));
+        var status = new GpuBattleStatus.Snapshot(1, plain.status().phase(), true, 1, 1, List.of(), -1,
+              List.of(), List.of(), false, List.of(), arc, List.of());
+        var sides = new BoardSource.Frame(scene, List.of(), null, List.of(), "", null, 0, "", board.atmosphere(),
+              plain.reports(), status, plain.panels());
+        ui.mapMarks(board, sides, overlays, 0);
+        if (grid.equals(draw().slice(0, bytes))) { throw new AssertionError("No rear or side arc shading"); }
+        ui.mapMarks(board, plain, overlays, 0);
+        if (!grid.equals(draw().slice(0, bytes))) { throw new AssertionError("Stale rear arc"); }
+
+        var center = BoardTacticalGeometry.centre(hex);
+        var fill = BoardTacticalGeometry.fill(BoardTacticalGeometry.ring(0, 2), center, 0xffd0c048,
+              BoardTactical.Playback.HIDE_DURING_MOVEMENT, new BoardTactical.HexBorder(center, 0, 2, 1, true), center);
+        var zone = plain.withScene(new BoardScene(scene.boardId(), scene.width(), scene.height(), scene.tiles(),
+              scene.units(), scene.plannedPath(), scene.selectedId(), scene.phase(), scene.commands(), scene.light(),
+              List.of(), List.of(), List.of(), new BoardTactical(List.of(fill), List.of())));
+        ui.mapMarks(board, zone, overlays, 0);
+        var first = ByteBuffer.allocate(bytes).put(0, draw(), 0, bytes);
+        ui.mapMarks(board, zone, overlays, .5f);
+        if (first.equals(draw().slice(0, bytes))) { throw new AssertionError("Static deployment dashes"); }
+        ui.mapMarks(board, plain, overlays, 0);
+        if (!grid.equals(draw().slice(0, bytes))) { throw new AssertionError("Stale deployment border"); }
+        System.out.println("Verified ground marks, level shading, arcs, scrolling deployment dashes and clear");
     }
 
     /** Vary only the board drawing commands over the same settled actors, lighting, camera and clock. */
