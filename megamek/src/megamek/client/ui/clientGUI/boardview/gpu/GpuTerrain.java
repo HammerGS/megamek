@@ -8265,20 +8265,31 @@ final class GpuTerrain implements Disposable {
 
     /**
      * A frozen lake as drawn. Vertex alpha is zero on the broken pieces except where they share the slab's own
-     * vertices, so the ragged margin fades into broken ice across its width; red is zero on open leads.
+     * vertices, so the ragged margin fades into broken ice across its width. Red is zero on open leads,
+     * green allows snow cover and blue is the quiet fraction of a sheet frozen in vacuum.
      */
-
     private static void drawnIce(Supplier<MeshPartBuilder> meshes, BoardSurface surface) {
         Set<Vector3> slab = Collections.newSetFromMap(new IdentityHashMap<>());
+        var stream = surface.frozenStream();
+        Color sheet = surface.tile.vacuumIce() ? Color.MAGENTA : Color.WHITE;
         for (var face : surface.iceSlab) {
             slab.addAll(List.of(face.a(), face.b(), face.c()));
-            iceTriangle(meshes.get(), face, point -> Color.WHITE);
+            if (stream.isEmpty()) { iceTriangle(meshes.get(), face, point -> sheet); }
+            else {
+                meshes.get().triangle(frozenVertex(face.a(), stream), frozenVertex(face.b(), stream),
+                      frozenVertex(face.c(), stream));
+            }
         }
         Color broken = new Color(1, 1, 1, 0), lead = new Color(0, 1, 1, 0);
         for (var face : surface.iceBroken) {
-            iceTriangle(meshes.get(), face, point -> slab.contains(point) ? Color.WHITE : broken);
+            iceTriangle(meshes.get(), face, point -> slab.contains(point) ? sheet : broken);
         }
         for (var face : surface.iceLeads) { iceTriangle(meshes.get(), face, point -> lead); }
+    }
+
+    private static MeshPartBuilder.VertexInfo frozenVertex(Vector3 p, Map<Vector3, BoardSurface.FrozenStream> stream) {
+        var current = stream.get(p);
+        return vertex(p, current.normal(), current.across(), current.along(), new Color(1, 0, 1 - current.flow(), 1));
     }
 
     private static void iceTriangle(MeshPartBuilder mesh, BoardSurface.Face face, Function<Vector3, Color> colors) {

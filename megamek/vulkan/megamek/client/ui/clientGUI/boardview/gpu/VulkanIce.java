@@ -114,8 +114,12 @@ final class VulkanIce {
         private final IntArray order = new IntArray();
         private final Map<Vector3, Integer> slab = new IdentityHashMap<>();
         private final Vector3 normal = new Vector3(), edge = new Vector3();
+        private Map<Vector3, BoardSurface.FrozenStream> stream;
+        private boolean vacuum;
 
         Patch build(BoardSurface surface) {
+            stream = surface.frozenStream();
+            vacuum = surface.tile.vacuumIce();
             if (surface.farHex() || surface.columns()) {
                 // The distant fan is also the support plane. Classic keeps its own liquid artwork just below it.
                 for (var f : surface.faces) {
@@ -126,7 +130,7 @@ final class VulkanIce {
                 for (var f : surface.iceBroken) { triangle(f, 1, 0, false); }
                 for (var f : surface.iceLeads) { triangle(f, 0, 0, false); }
                 for (var fall : surface.frozenFalls()) {
-                    var normals = BoardSurface.vertexNormals(fall.faces());
+                    var fallNormals = BoardSurface.vertexNormals(fall.faces());
                     var corners = new HashMap<Corner, Integer>();
                     int offset = 0;
                     for (var f : fall.faces()) {
@@ -134,7 +138,7 @@ final class VulkanIce {
                             var corner = new Corner(point, fall.uv()[offset++], fall.uv()[offset++]);
                             var index = corners.putIfAbsent(corner, vertices.size / 16);
                             if (index != null) { order.add(index); }
-                            else { vertex(point, normals.get(point), corner.u, corner.v, 1, 1, 6, 0); }
+                            else { vertex(point, fallNormals.get(point), corner.u, corner.v, 1, 1, 6, 0, 0); }
                         }
                     }
                 }
@@ -147,21 +151,25 @@ final class VulkanIce {
             float offset = lift ? GpuTilesetTerrain.LIQUID_LIFT * BoardGeometry.hexScale() : 0;
             for (var point : List.of(f.a(), f.b(), f.c())) {
                 Integer previous = solid == 0 ? null : slab.get(point);
-                if (previous != null && normal.z > .9999f) {
+                if (previous != null && (normal.z > .9999f || interior == 1 && !stream.isEmpty())) {
                     order.add(previous);
                     continue;
                 }
-                if (interior == 1 && normal.z > .9999f) { slab.put(point, vertices.size / 16); }
-                vertex(point, normal, 0, 0, solid, previous == null ? interior : 1, 3, offset);
+                if (interior == 1) { slab.put(point, vertices.size / 16); }
+                var current = interior == 1 ? stream.get(point) : null;
+                if (current != null) {
+                    vertex(point, current.normal(), current.across(), current.along(), 1, 1, 3, offset, current.flow());
+                } else { vertex(point, normal, 0, 0, solid, previous == null ? interior : 1, 3, offset, 0); }
             }
         }
 
-        private void vertex(Vector3 p, Vector3 n, float u, float v, float solid, float weight, float mode, float lift) {
+        private void vertex(Vector3 p, Vector3 n, float u, float v, float solid, float weight, float mode, float lift,
+              float flow) {
             order.add(vertices.size / 16);
             vertices.add(p.x, p.y, p.z + lift);
             vertices.add(n.x, n.y, n.z);
             vertices.add(u, v);
-            vertices.add(solid, 1, 1, weight);
+            vertices.add(solid, vacuum ? 0 : 1, 1 - flow, weight);
             vertices.add(mode, 0, 0, 0);
         }
     }
