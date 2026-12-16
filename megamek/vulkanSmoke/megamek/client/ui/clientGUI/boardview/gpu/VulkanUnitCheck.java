@@ -743,7 +743,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
                 var center = center(unit.location());
                 var tile = scene.tile(unit.location().coords());
                 UnitPlacement.ground(scene, tile, tile, center, false, board.picking().bridges()::get);
-                MeepleAnimator.place(icon, icon.instance, unit, UnitMotion.Sample.STILL, camera.camera,
+                MeepleAnimator.place(icon, icon.restPose(), unit, UnitMotion.Sample.STILL, camera.camera.up,
                       center, 60 * unit.location().facing(), null, true);
                 var oval = GpuUnitBases.oval(scene, unit);
                 for (int angle = 0; angle < 360; angle += 15) {

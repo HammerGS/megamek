@@ -10,7 +10,6 @@ import java.util.Map;
 import java.util.Set;
 
 import com.badlogic.gdx.graphics.Camera;
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
@@ -148,11 +147,11 @@ final class GpuNetworkLinks {
     }
 
     /** Where a unit's link leaves it, high on its {@code posed} model; false without one. */
-    static boolean anchor(ModelInstance posed, Vector3 result) {
+    static boolean anchor(UnitPose posed, Vector3 result) {
         if (posed == null) {
             return false;
         }
-        BoundingBox bounds = UnitBounds.world(posed);
+        BoundingBox bounds = posed.world();
         bounds.getCenter(result);
         result.z = bounds.min.z + MOUNT * bounds.getHeight();
         return true;

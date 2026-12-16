@@ -78,7 +78,7 @@ class UnitScreenScaleTest {
             Vector3 anchor = place(model, unit, camera).add(0, 0, 10);
             Vector3 feet = model.instance.transform.getTranslation(new Vector3());
             Vector3 placed = model.instance.transform.getScale(new Vector3());
-            Vector3 head = UnitScreenScale.grow(unit, model.instance, anchor, 1.5f);
+            Vector3 head = UnitScreenScale.grow(unit, model.instance.transform, anchor, 1.5f);
             assertEquals(15, head.z - feet.z, .001f, "An anchor 10 above the feet rises with the unit");
             assertEquals(feet.x, head.x, .001f);
             assertEquals(feet.y, head.y, .001f);
@@ -94,7 +94,7 @@ class UnitScreenScaleTest {
                   unit(coords, -1, false, List.of(coords, coords.translated(0))))) {
                 Vector3 own = place(model, kept, camera);
                 Vector3 keptSize = model.instance.transform.getScale(new Vector3());
-                assertSame(own, UnitScreenScale.grow(kept, model.instance, own, 1.5f));
+                assertSame(own, UnitScreenScale.grow(kept, model.instance.transform, own, 1.5f));
                 assertEquals(keptSize, model.instance.transform.getScale(new Vector3()));
             }
         } finally {
@@ -137,7 +137,7 @@ class UnitScreenScaleTest {
                       gaitGrowth);
                 Vector3 anchor = fixture.model.place(fixture.instance.pose(), fixture.camera.up,
                       new Vector3(0, steps * BoardGeometry.HEIGHT, 0), 0, fixture.unit);
-                UnitScreenScale.grow(fixture.unit, fixture.instance, anchor, growth);
+                UnitScreenScale.grow(fixture.unit, fixture.instance.transform, anchor, growth);
                 Vector3[] soles = { fixture.sole("L"), fixture.sole("R") };
                 for (int leg = 0; previous != null && leg < soles.length; leg++) {
                     if (grounded(soles[leg], growth) && grounded(previous[leg], growth)) {

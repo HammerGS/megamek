@@ -9,7 +9,6 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
@@ -102,14 +101,13 @@ record UnitPlacement(Vector3 position, float facing, UnitMotion.Sample sample, U
     }
 
     /** A vehicle waiting outside a strongpoint's pit makes room for its whole turned footprint. */
-    static Vector3 hide(BoardScene scene, BoardScene.Tile tile, BoardSurface.Cache surfaces, ModelInstance instance,
+    static Vector3 hide(BoardScene scene, BoardScene.Tile tile, BoardSurface.Cache surfaces, UnitPose instance,
           Vector3 position) {
-        var box = UnitBounds.local(instance);
+        var box = instance.local();
         List<Vector3> hull = new ArrayList<>(4);
-        for (float x : new float[] { box.min.x, box.max.x }) {
-            for (float y : new float[] { box.min.y, box.max.y }) {
-                hull.add(new Vector3(x, y, box.min.z).mul(instance.transform));
-            }
+        for (int corner = 0; corner < 4; corner++) {
+            hull.add(new Vector3((corner & 2) == 0 ? box.min.x : box.max.x, (corner & 1) == 0 ? box.min.y : box.max.y,
+                  box.min.z).mul(instance.transform));
         }
         Vector3 hide = BoardGroundCut.hide(tile, surfaces.get(scene, tile).stands(), hull);
         if (hide != null) {

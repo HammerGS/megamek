@@ -76,6 +76,7 @@ final class VulkanUnits implements AutoCloseable {
     private final List<VulkanUnitRun> runs = new ArrayList<>();
     private final List<CombatPose> pending = new ArrayList<>();
     private final Map<String, ModelInstance> combat = new HashMap<>();
+    private final Function<BoardScene.Unit, UnitPose> combatPose = unit -> GpuUnitInstance.pose(combat, unit);
     private final VulkanUnitLosses losses;
     private VulkanCasualtyPass fragments;
     private final BoardSurface.Cache surfaces = new BoardSurface.Cache();
@@ -265,7 +266,7 @@ final class VulkanUnits implements AutoCloseable {
             }
             var release = playback.attachment();
             if (splashes != null && release != null && !release.bay() && !release.boarding()) {
-                splashes.suits(scene, release, GpuUnitInstance.pose(combat, release.event.before()));
+                splashes.suits(scene, release, combatPose.apply(release.event.before()));
             }
             if (splashes != null) {
                 for (var casualty : casualties()) { splashes.debris(scene, casualty); }
@@ -697,7 +698,7 @@ final class VulkanUnits implements AutoCloseable {
                 if (markPoses && unit != placing && !destroyed) { marks.pose(unit, travel, shift); }
                 visible |= unit != placing;
             }
-            crowds.pack(scene, combat);
+            crowds.pack(scene, combatPose);
             if (!pending.isEmpty()) { finishPoses(camera, attacks); }
             if (clearing || transitioning) {
                 for (var page : pages) {
@@ -889,12 +890,12 @@ final class VulkanUnits implements AutoCloseable {
             }
             var placement = travel.placement();
             if (resting && !waiting) { UnitPlacement.pit(scene, tile, surfaces, position); }
-            var anchor = MeepleAnimator.place(group.model, instance, placement, travel.sample(), camera.camera, position,
-                  travel.facing(), playback.conversion(), overhead);
-            UnitScreenScale.grow(placement, instance, anchor, growth);
+            var anchor = MeepleAnimator.place(group.model, instance.pose(), placement, travel.sample(),
+                  camera.camera.up, position, travel.facing(), playback.conversion(), overhead);
+            UnitScreenScale.grow(placement, instance.transform, anchor, growth);
         }
         if (door != null && (assembly == null || !assembly.rig().walkedBay())) { bay.slide(instance.transform, door); }
-        if (waiting) { UnitPlacement.hide(scene, tile, surfaces, instance, position); }
+        if (waiting) { UnitPlacement.hide(scene, tile, surfaces, instance.pose(), position); }
         if (assembly != null && unit.attachment() == null) {
             assembly.rig().animator.groundSupports(scene, travel.placement(), travel.sample());
         }
@@ -945,12 +946,12 @@ final class VulkanUnits implements AutoCloseable {
     private void finishPoses(BoardCamera camera, List<UnitAttack> attacks) {
         for (var pose : pending) {
             if (pose.assembly() == null) {
-                MeepleAnimator.attacks(pose.unit(), pose.instance(), attacks, combat, false);
+                MeepleAnimator.attacks(pose.unit(), pose.instance().pose(), attacks, combatPose, false);
             }
         }
         for (var pose : pending) {
             if (pose.assembly() != null) {
-                pose.assembly().rig().aim(pose.unit(), attacks, combat, picking);
+                pose.assembly().rig().aim(pose.unit(), attacks, combatPose, picking);
             }
         }
         if (riders) {

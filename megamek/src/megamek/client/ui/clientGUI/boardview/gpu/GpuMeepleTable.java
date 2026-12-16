@@ -62,7 +62,6 @@ public final class GpuMeepleTable implements Disposable {
         GpuUnitModel model;
         @Nullable GpuTextures<BoardScene.Pixels> textures;
         final Vector3 scale = new Vector3();
-        float lift;
     }
 
     /** A piece as drawn: its hex and, once built, its token. */
@@ -326,11 +325,7 @@ public final class GpuMeepleTable implements Disposable {
                 visual.textures = new GpuTextures<>(false, true);
                 visual.textures.update(Map.of(token.pixels, token.pixels));
                 visual.model = GpuUnitModel.meeple(token.pixels, visual.textures.region(token.pixels));
-                var probe = new ModelInstance(visual.model.instance.model);
                 visual.scale.set(MeepleAnimator.restScale(token.state, token.height));
-                probe.transform.setToScaling(visual.scale);
-                MeepleAnimator.stand(probe, 0);
-                visual.lift = probe.transform.getTranslation(new Vector3()).z;
             }
             var instance = new ModelInstance(visual.model.instance.model);
             MeepleVisual.appearance(instance, visual.model, token.state.appearance(), -1, index, camouflage, null);
@@ -400,7 +395,7 @@ public final class GpuMeepleTable implements Disposable {
         Visual visual = visuals.get(piece.piece.token());
         Vector3 center = center(piece.piece.hex());
         // Facing south, toward the viewer, as the board turns a unit to face the bottom of the map
-        piece.token.transform.setToTranslation(center.x, center.y, center.z + visual.lift)
+        piece.token.transform.setToTranslation(center)
               .rotate(Vector3.Z, -GpuMeeplePreview.FACING_VIEWER).scale(visual.scale.x, visual.scale.y, visual.scale.z);
     }
 

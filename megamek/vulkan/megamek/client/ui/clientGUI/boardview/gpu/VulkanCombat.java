@@ -194,7 +194,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         var status = units.status();
         linkCount = unitLinks && status != null && quads != null && quads.ready(BEAM)
               ? network.collect(links, camera.camera, status,
-                    (id, at) -> GpuNetworkLinks.anchor(units.posed(id), at), windSeconds) : 0;
+                    (id, at) -> GpuNetworkLinks.anchor(GpuUnitInstance.pose(units.posed(id)), at), windSeconds) : 0;
         var scene = units.scene();
         designationCount = scene != null && quads != null && quads.ready(BEAM)
               ? designators.collect(camera.camera, scene.designations(), windSeconds) : 0;

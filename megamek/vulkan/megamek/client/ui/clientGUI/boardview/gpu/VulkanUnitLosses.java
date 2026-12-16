@@ -7,6 +7,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 /** Transfer the last visible pose to the casualty simulation before the next occupant reuses its slot. */
 final class VulkanUnitLosses implements AutoCloseable {
@@ -14,6 +15,7 @@ final class VulkanUnitLosses implements AutoCloseable {
     private final MeepleDebris.Ground ground;
     private final MeepleCasualties fallen = new MeepleCasualties(null);
     private final Map<String, GpuUnitInstance> standing = new HashMap<>();
+    private final Function<BoardScene.Unit, UnitPose> previousPose = unit -> GpuUnitInstance.pose(standing, unit);
     private final Map<String, UnitFootprint.Pose> footprints = new HashMap<>();
     private final Map<Integer, UnitHit> hits = new HashMap<>();
     private final List<GpuUnitModel> retired = new ArrayList<>();
@@ -74,7 +76,7 @@ final class VulkanUnitLosses implements AutoCloseable {
                 hits.remove(unit.id());
                 fallen.revived(unit);
             }
-            var recent = instant ? null : UnitHit.track(hits, playback, standing, unit, clock);
+            var recent = instant ? null : UnitHit.track(hits, playback, previousPose, unit, clock);
             var push = recent == null ? null : recent.push();
             var cause = recent == null ? null : recent.cause();
             if (destroyed) {

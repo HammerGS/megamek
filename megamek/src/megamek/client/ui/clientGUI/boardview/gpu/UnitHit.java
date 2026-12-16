@@ -2,8 +2,8 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.Map;
+import java.util.function.Function;
 
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.Vector3;
 
 /** The last hit's direction and cause, used by detached figures and the unit's death. */
@@ -17,7 +17,7 @@ record UnitHit(Vector3 push, float clock, UnitAttack cause) {
      * landing in its hex or from a nuclear blast's centre, each by the damage it dealt; null when none is playing.
      */
     static UnitHit track(Map<Integer, UnitHit> hits, UnitPlayback playback,
-          Map<String, ? extends ModelInstance> unitInstances, BoardScene.Unit unit, float clock) {
+          Function<BoardScene.Unit, UnitPose> poses, BoardScene.Unit unit, float clock) {
         var recent = hits.get(unit.id());
         if (recent != null && clock - recent.clock() > MEMORY_SECONDS) {
             hits.remove(unit.id());
@@ -37,7 +37,7 @@ record UnitHit(Vector3 push, float clock, UnitAttack cause) {
                 push.mulAdd(away(at, BoardGeometry.center(landing.coords(), landing.elevation())), attack.damage());
             } else if (affected) {
                 var attacker = attack.event.attacker();
-                var source = GpuUnitInstance.pose(unitInstances, attacker);
+                var source = poses.apply(attacker);
                 push.mulAdd(away(at, UnitAttack.center(source, attacker.location(), new Vector3())), attack.damage());
             }
             if (affected && !attack.death() && !attack.defensive() && attack.event.result().hit()

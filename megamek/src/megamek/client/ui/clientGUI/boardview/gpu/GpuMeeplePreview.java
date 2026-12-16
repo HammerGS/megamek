@@ -73,7 +73,6 @@ public final class GpuMeeplePreview implements Disposable {
     private GpuUnitModel visual;
     private ModelInstance token;
     private final Vector3 tokenScale = new Vector3();
-    private float tokenLift;
     private FrameBuffer scene;
     private FrameBuffer image;
     private TextureRegion picture;
@@ -123,11 +122,7 @@ public final class GpuMeeplePreview implements Disposable {
         visual = GpuUnitModel.meeple(shown.pixels, textures.region(shown.pixels));
         token = new ModelInstance(visual.instance.model);
         MeepleVisual.appearance(token, visual, shown.state.appearance(), -1, 0, camouflage, null);
-        var scale = MeepleAnimator.restScale(shown.state, shown.height);
-        token.transform.setToScaling(scale);
-        MeepleAnimator.stand(token, 0);
-        tokenScale.set(scale);
-        tokenLift = token.transform.getTranslation(new Vector3()).z;
+        tokenScale.set(MeepleAnimator.restScale(shown.state, shown.height));
     }
 
     /**
@@ -154,7 +149,7 @@ public final class GpuMeeplePreview implements Disposable {
         var lighting = BoardAtmosphere.lighting(BoardAtmosphere.DEFAULTS);
         float top = BASE_LEVELS * BoardGeometry.level();
         if (token != null) {
-            token.transform.setToTranslation(0, 0, top + tokenLift).rotate(Vector3.Z, -FACING_VIEWER - turn)
+            token.transform.setToTranslation(0, 0, top).rotate(Vector3.Z, -FACING_VIEWER - turn)
                   .scale(tokenScale.x, tokenScale.y, tokenScale.z);
         }
         var camera = camera(width, height);

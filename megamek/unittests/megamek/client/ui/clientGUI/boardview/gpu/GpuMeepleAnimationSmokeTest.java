@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.ApplicationAdapter;
@@ -102,18 +103,23 @@ class GpuMeepleAnimationSmokeTest {
         if (failure.get() != null) { throw new AssertionError("Meeple animation review failed", failure.get()); }
     }
 
-    private static void verifyPostures(GpuUnitModel model, ModelInstance instance, BoardScene.Unit unit,
+    private static void verifyPostures(GpuUnitModel model, GpuUnitInstance instance, BoardScene.Unit unit,
           GpuPlaybackReview.ReviewRenderer renderer) {
+        var scale = MeepleAnimator.restScale(unit.model().state(), unit.height());
+        instance.transform.setToRotation(Vector3.Z, 45).scale(scale.x, scale.y, scale.z);
+        assertEquals(0, UnitBounds.world(instance).min.z, .001f, "The preview token stands on the tabletop");
+
         var ground = BoardGeometry.center(unit.location().coords(), 0);
-        MeepleAnimator.place(model, instance, unit, UnitMotion.Sample.STILL, renderer.camera, ground, 0);
+        MeepleAnimator.place(model, instance.pose(), unit, UnitMotion.Sample.STILL, renderer.camera.up, ground, 0);
         float standing = UnitBounds.world(instance).getDepth(), volume = instance.transform.det();
         var voluntary = unit.at(unit.location().withProneCause(ProneCause.VOLUNTARY));
-        MeepleAnimator.place(model, instance, voluntary, UnitMotion.Sample.STILL, renderer.camera, ground, 0);
+        MeepleAnimator.place(model, instance.pose(), voluntary, UnitMotion.Sample.STILL, renderer.camera.up, ground, 0);
         assertEquals(standing / 2, UnitBounds.world(instance).getDepth(), .001f);
         assertEquals(1, new Vector3(Vector3.Z).rot(instance.transform).nor().z, .001f);
         renderer.frame(List.of(instance), ground, null);
         var shortened = instance.transform.cpy();
-        MeepleAnimator.place(model, instance, unit.at(unit.location().withHullDown(true)), UnitMotion.Sample.STILL, renderer.camera, ground, 0);
+        MeepleAnimator.place(model, instance.pose(), unit.at(unit.location().withHullDown(true)),
+              UnitMotion.Sample.STILL, renderer.camera.up, ground, 0);
         assertArrayEquals(shortened.val, instance.transform.val, .001f, "Hull-down shares the voluntary-prone pose");
         var rules = Game.rulesManager;
         try {
@@ -128,10 +134,12 @@ class GpuMeepleAnimationSmokeTest {
         boolean bounced = false;
         while (motion.isMoving()) {
             motion.advance(.035, 1);
-            MeepleAnimator.place(model, instance, unit, motion.sample(), renderer.camera, motion.position(), motion.facing());
+            MeepleAnimator.place(model, instance.pose(), unit, motion.sample(),
+                  renderer.camera.up, motion.position(), motion.facing());
             bounced |= UnitBounds.world(instance).min.z > 1;
             var paused = instance.transform.cpy();
-            MeepleAnimator.place(model, instance, unit, motion.sample(), renderer.camera, motion.position(), motion.facing());
+            MeepleAnimator.place(model, instance.pose(), unit, motion.sample(),
+                  renderer.camera.up, motion.position(), motion.facing());
             assertArrayEquals(paused.val, instance.transform.val, .0001f, "Paused movement has no separate animation clock");
         }
         assertTrue(bounced);
@@ -143,7 +151,7 @@ class GpuMeepleAnimationSmokeTest {
      * Total Warfare turns a fallen unit's facing to where it fell: the token's top points along it. Core keeps the
      * facing: the top comes down on the side the unit fell on.
      */
-    private static void verifyFalls(GpuUnitModel model, ModelInstance instance, BoardScene.Unit unit,
+    private static void verifyFalls(GpuUnitModel model, GpuUnitInstance instance, BoardScene.Unit unit,
           GpuPlaybackReview.ReviewRenderer renderer, Vector3 ground, float standing, float volume, boolean totalWarfare) {
         for (var side : FallSide.values()) {
             float fell = totalWarfare ? 0 : switch (side) {
@@ -154,7 +162,8 @@ class GpuMeepleAnimationSmokeTest {
             };
             for (int facing = 0; facing < 6; facing++) {
                 var point = new BoardScene.Waypoint(unit.location().coords(), 0, facing, ProneCause.FORCED).withFallSide(side);
-                MeepleAnimator.place(model, instance, unit.at(point), UnitMotion.Sample.STILL, renderer.camera, ground, facing * 60);
+                MeepleAnimator.place(model, instance.pose(), unit.at(point), UnitMotion.Sample.STILL,
+                      renderer.camera.up, ground, facing * 60);
                 assertEquals(volume, instance.transform.det(), .001f, "A fall rotates the entire solid without squashing it");
                 var upper = new Vector3(Vector3.Z).rot(instance.transform).nor();
                 var heading = new Vector3(Vector3.Y).rotate(Vector3.Z, -facing * 60);
@@ -165,7 +174,8 @@ class GpuMeepleAnimationSmokeTest {
                     renderer.frame(List.of(instance), ground, null);
                 }
                 var toppled = instance.transform.cpy();
-                MeepleAnimator.place(model, instance, unit.at(point), UnitMotion.Sample.STILL, renderer.camera, ground, facing * 60, null, true);
+                MeepleAnimator.place(model, instance.pose(), unit.at(point), UnitMotion.Sample.STILL,
+                      renderer.camera.up, ground, facing * 60, null, true);
                 assertEquals(1, new Vector3(Vector3.Z).rot(instance.transform).nor().z, .001f,
                       "Top view presents a readable upright token for either fall outcome");
                 assertEquals(1, new Vector3(Vector3.Y).rot(instance.transform).nor().dot(heading), .001f,
@@ -174,7 +184,8 @@ class GpuMeepleAnimationSmokeTest {
                 renderer.topView = true;
                 renderer.frame(List.of(instance), ground, null);
                 renderer.topView = false;
-                MeepleAnimator.place(model, instance, unit.at(point), UnitMotion.Sample.STILL, renderer.camera, ground, facing * 60);
+                MeepleAnimator.place(model, instance.pose(), unit.at(point), UnitMotion.Sample.STILL,
+                      renderer.camera.up, ground, facing * 60);
                 assertArrayEquals(toppled.val, instance.transform.val, .001f, "Switching back restores the same toppled pose");
             }
         }
@@ -193,19 +204,20 @@ class GpuMeepleAnimationSmokeTest {
               airborne, model, unit.outlineRgb(), unit.footprint());
     }
 
-    private static void verifyFormsAndSupports(GpuUnitModel model, ModelInstance instance, BoardScene.Unit unit,
+    private static void verifyFormsAndSupports(GpuUnitModel model, GpuUnitInstance instance, BoardScene.Unit unit,
           GpuPlaybackReview.ReviewRenderer renderer) {
         var ground = BoardGeometry.center(unit.location().coords(), 0);
-        MeepleAnimator.place(model, instance, unit, UnitMotion.Sample.STILL, renderer.camera, ground, 0);
+        MeepleAnimator.place(model, instance.pose(), unit, UnitMotion.Sample.STILL, renderer.camera.up, ground, 0);
         float standingHeight = UnitBounds.world(instance).getDepth();
         var moving = new UnitMotion.Sample(true, EntityMovementType.MOVE_RUN, .5f, .125f, 10, 1, 0, 0, ProneCause.NONE);
         var vehicle = form(unit, EntityMovementMode.TRACKED, 1, false);
         var fighter = form(unit, EntityMovementMode.AERODYNE, 2, true);
         var airMek = form(unit, EntityMovementMode.WIGE, 1, true);
         for (var converted : List.of(vehicle, fighter, airMek)) {
-            MeepleAnimator.place(model, instance, converted, UnitMotion.Sample.STILL, renderer.camera, ground, 0);
+            MeepleAnimator.place(model, instance.pose(), converted, UnitMotion.Sample.STILL,
+                  renderer.camera.up, ground, 0);
             assertEquals(standingHeight / 2, UnitBounds.world(instance).getDepth(), .001f);
-            MeepleAnimator.place(model, instance, converted, moving, renderer.camera, ground, 0);
+            MeepleAnimator.place(model, instance.pose(), converted, moving, renderer.camera.up, ground, 0);
             assertEquals(.5f, UnitBounds.world(instance).min.z, .001f, "Vehicles and aircraft do not step-bounce");
             float bank = Math.abs(new Vector3(Vector3.Z).rot(instance.transform).nor().x);
             assertTrue(bank > (converted.airborne() ? .1f : .005f));
@@ -214,7 +226,8 @@ class GpuMeepleAnimationSmokeTest {
         var conversion = new UnitConversion(new BoardScene.Conversion(0, unit, fighter));
         for (float t : new float[] { 0, .499f, .501f, 1 }) {
             conversion.seconds = UnitConversion.DURATION_SECONDS * t;
-            MeepleAnimator.place(model, instance, conversion.displayed(), UnitMotion.Sample.STILL, renderer.camera, ground, 0, conversion, false);
+            MeepleAnimator.place(model, instance.pose(), conversion.displayed(), UnitMotion.Sample.STILL,
+                  renderer.camera.up, ground, 0, conversion, false);
             float height = new Vector3(Vector3.Z).rot(instance.transform).len() * MeepleVisual.HEIGHT;
             assertEquals((2 - conversion.progress()) * standingHeight / 2, height, .001f);
             renderer.frame(List.of(instance), ground, null);
@@ -222,9 +235,9 @@ class GpuMeepleAnimationSmokeTest {
         var occupied = List.of(unit.location().coords(), unit.location().coords().translated(0), unit.location().coords().translated(3));
         var large = new BoardScene.Unit(unit.id(), -1, unit.name(), unit.location(), unit.image(), false, null, 4, false,
               unit.model(), 0, occupied);
-        MeepleAnimator.place(model, instance, unit, UnitMotion.Sample.STILL, renderer.camera, ground, 0);
+        MeepleAnimator.place(model, instance.pose(), unit, UnitMotion.Sample.STILL, renderer.camera.up, ground, 0);
         float width = UnitBounds.world(instance).getWidth();
-        MeepleAnimator.place(model, instance, large, UnitMotion.Sample.STILL, renderer.camera, ground, 0);
+        MeepleAnimator.place(model, instance.pose(), large, UnitMotion.Sample.STILL, renderer.camera.up, ground, 0);
         assertTrue(UnitBounds.world(instance).getWidth() > width, "One large token fits the occupied footprint");
 
         // The captured support plane also covers roofs/bridges; artwork must never move it up to clear scenery.
@@ -232,7 +245,8 @@ class GpuMeepleAnimationSmokeTest {
             var plane = BoardGeometry.center(unit.location().coords(), elevation);
             for (var cause : List.of(ProneCause.NONE, ProneCause.VOLUNTARY, ProneCause.FORCED)) {
                 var posed = unit.at(new BoardScene.Waypoint(unit.location().coords(), elevation, 0).withProneCause(cause));
-                MeepleAnimator.place(model, instance, posed, UnitMotion.Sample.STILL, renderer.camera, plane, 0);
+                MeepleAnimator.place(model, instance.pose(), posed, UnitMotion.Sample.STILL,
+                      renderer.camera.up, plane, 0);
                 assertEquals(plane.z + .5f, UnitBounds.world(instance).min.z, .001f,
                       "The token rests on its flat support plane, including when toppled");
                 if (cause != ProneCause.FORCED) {
@@ -258,13 +272,13 @@ class GpuMeepleAnimationSmokeTest {
             }
             assertFalse(model.instance.getNode(MeepleVisual.ROOT).parts.get(1).material.has(UnitDamageDisplay.Overlay.TYPE));
             var ground = BoardGeometry.center(unit.location().coords(), 0);
-            MeepleAnimator.place(model, instance, unit, UnitMotion.Sample.STILL, renderer.camera, ground, 0);
+            MeepleAnimator.place(model, instance.pose(), unit, UnitMotion.Sample.STILL, renderer.camera.up, ground, 0);
             renderer.frame(List.of(instance), ground, null);
         }
         assertEquals(4, textures.size(), "Each damage band uses its own existing overlay");
     }
 
-    private static void verifyJump(GpuUnitModel model, ModelInstance instance, BoardScene.Unit unit,
+    private static void verifyJump(GpuUnitModel model, GpuUnitInstance instance, BoardScene.Unit unit,
           GpuPlaybackReview.ReviewRenderer renderer, GpuJumpJets jets) {
         var motion = new UnitMotion(unit.location());
         motion.append(List.of(unit.location(), new BoardScene.Waypoint(unit.location().coords().translated(0, 2), 0, 0)),
@@ -274,7 +288,8 @@ class GpuMeepleAnimationSmokeTest {
         var pose = GpuUnitInstance.pose(instance);
         for (int frame = 0; frame <= 48; frame++) {
             if (frame > 0) { motion.advance(step, 1); }
-            MeepleAnimator.place(model, instance, unit, motion.sample(), renderer.camera, motion.position(), motion.facing());
+            MeepleAnimator.place(model, instance.pose(), unit, motion.sample(),
+                  renderer.camera.up, motion.position(), motion.facing());
             var localBounds = pose.local();
             var nozzle = MeepleVisual.nozzle(localBounds, pose.transform, 1);
             var localNozzle = nozzle.cpy().mul(instance.transform.cpy().inv());
@@ -282,7 +297,8 @@ class GpuMeepleAnimationSmokeTest {
             var turned = instance.transform.cpy().rotate(Vector3.Z, 60);
             instance.transform.set(turned);
             assertEquals(0, MeepleVisual.nozzle(localBounds, pose.transform, 1).dst(localNozzle.mul(turned)), .001f);
-            MeepleAnimator.place(model, instance, unit, motion.sample(), renderer.camera, motion.position(), motion.facing());
+            MeepleAnimator.place(model, instance.pose(), unit, motion.sample(),
+                  renderer.camera.up, motion.position(), motion.facing());
             jets.beginFrame(); jets.update("meeple", model, pose, unit, motion.sample()); jets.endFrame();
             assertEquals(frame == 48 ? 0 : 2, jets.emitterCount());
             smoke |= jets.smokeCount() > 0;
@@ -345,10 +361,14 @@ class GpuMeepleAnimationSmokeTest {
             Matrix4 previous = null;
             for (int frame = 0; frame < 3; frame++) {
                 var posture = frame == 2 ? unit.at(unit.location().withProneCause(ProneCause.FORCED).withFallSide(FallSide.FRONT)) : unit;
-                MeepleAnimator.place(model, host, posture, UnitMotion.Sample.STILL, renderer.camera, ground.cpy().add(0, 0, frame * 5), frame * 60);
+                MeepleAnimator.place(model, host.pose(), posture, UnitMotion.Sample.STILL,
+                      renderer.camera.up, ground.cpy().add(0, 0, frame * 5), frame * 60);
                 if (!wholeToken) { animator.apply(visual, ba.pose(), passenger, UnitMotion.Sample.STILL,
                       0, 0, true, 0); }
-                if (wholeToken) { MeepleAnimator.place(visual, ba, passenger, UnitMotion.Sample.STILL, renderer.camera, ground, 0); }
+                if (wholeToken) {
+                    MeepleAnimator.place(visual, ba.pose(), passenger, UnitMotion.Sample.STILL,
+                          renderer.camera.up, ground, 0);
+                }
                 else { visual.place(ba.pose(), renderer.camera.up, ground, 0, passenger); }
                 controller.place(scene, library, instances, wholeToken ? Map.of() : Map.of("2:-1", animator),
                       null, renderer.camera, new HashMap<>(), 0);
@@ -361,12 +381,16 @@ class GpuMeepleAnimationSmokeTest {
             var landed = passenger.withAttachment(null).at(new BoardScene.Waypoint(unit.location().coords().translated(3), 0, 0));
             var release = new UnitAttachmentMotion(new BoardScene.AttachmentChange(0, passenger, landed, unit, BoardScene.Release.THROWN));
             if (!wholeToken) { animator.apply(visual, ba.pose(), landed, UnitMotion.Sample.STILL, 0, 0, true, 0); }
-            else { MeepleAnimator.place(visual, ba, landed, UnitMotion.Sample.STILL, renderer.camera, ground, 0); }
+            else {
+                MeepleAnimator.place(visual, ba.pose(), landed, UnitMotion.Sample.STILL, renderer.camera.up, ground, 0);
+            }
             controller.place(UnitPlaybackFixture.scene(unit, landed), library, instances, Map.of(), release, renderer.camera, new HashMap<>(), 0);
             assertArrayEquals(previous.val, ba.transform.cpy().mul(ba.getNode(member).globalTransform).val, .002f,
                   "Release starts from the actual posed token surface");
             release.seconds = UnitAttachmentMotion.DURATION;
-            if (wholeToken) { MeepleAnimator.place(visual, ba, landed, UnitMotion.Sample.STILL, renderer.camera, ground, 0); }
+            if (wholeToken) {
+                MeepleAnimator.place(visual, ba.pose(), landed, UnitMotion.Sample.STILL, renderer.camera.up, ground, 0);
+            }
             else {
                 animator.apply(visual, ba.pose(), landed, UnitMotion.Sample.STILL, 0, 0, true, 0);
                 visual.place(ba.pose(), renderer.camera.up, ground, 0, landed);
@@ -386,7 +410,8 @@ class GpuMeepleAnimationSmokeTest {
                 Matrix4 first = null;
                 Vector3 firstGrip = null;
                 for (float clock : new float[] { 0, .4f, .4f }) {
-                    MeepleAnimator.place(visual, ba, passenger, UnitMotion.Sample.STILL, renderer.camera, ground, 0);
+                    MeepleAnimator.place(visual, ba.pose(), passenger, UnitMotion.Sample.STILL,
+                          renderer.camera.up, ground, 0);
                     controller.place(scene, library, instances, Map.of(), null, renderer.camera, new HashMap<>(), clock);
                     var local = UnitBounds.local(ba);
                     float height = local.getDepth() * UnitAttachments.scale(ba.transform).z;
@@ -408,17 +433,19 @@ class GpuMeepleAnimationSmokeTest {
               unit.image(), false, null, 2, false, unit.model(), 0);
         var target = new GpuUnitInstance(model);
         var origin = BoardGeometry.center(unit.location().coords(), 0);
-        MeepleAnimator.place(model, target, victim, UnitMotion.Sample.STILL, renderer.camera,
+        MeepleAnimator.place(model, target.pose(), victim, UnitMotion.Sample.STILL, renderer.camera.up,
               BoardGeometry.center(victim.location().coords(), 0), 180);
         Map<String, ModelInstance> instances = Map.of(unit.id() + ":-1", source, "3:-1", target);
+        Function<BoardScene.Unit, UnitPose> poses = actor -> GpuUnitInstance.pose(instances, actor);
         for (var kind : List.of(ResolvedAttack.Kind.PUSH, ResolvedAttack.Kind.CHARGE, ResolvedAttack.Kind.DFA,
               ResolvedAttack.Kind.RAM, ResolvedAttack.Kind.PUNCH, ResolvedAttack.Kind.KICK, ResolvedAttack.Kind.CLUB)) {
             var attack = new UnitAttack(UnitPlaybackFixture.attack(unit, victim, kind, true));
             for (float seconds : new float[] { 0, attack.approachSeconds * .5f, attack.contactSeconds, attack.duration }) {
                 attack.seconds = seconds;
-                MeepleAnimator.place(model, source, unit, UnitMotion.Sample.STILL, renderer.camera, origin, 0);
+                MeepleAnimator.place(model, source.pose(), unit, UnitMotion.Sample.STILL,
+                      renderer.camera.up, origin, 0);
                 var rest = source.transform.cpy();
-                MeepleAnimator.attacks(unit, source, List.of(attack), instances, false);
+                MeepleAnimator.attacks(unit, source.pose(), List.of(attack), poses, false);
                 if (seconds == 0 || seconds == attack.duration) { assertArrayEquals(rest.val, source.transform.val, .002f); }
                 else { assertTrue(source.transform.getTranslation(new Vector3()).dst(rest.getTranslation(new Vector3())) > .1f); }
                 renderer.frame(List.of(source, target), origin, null);
@@ -432,19 +459,19 @@ class GpuMeepleAnimationSmokeTest {
         var club = new UnitAttack(UnitPlaybackFixture.attack(unit, victim, ResolvedAttack.Kind.CLUB, true));
         lance.seconds = lance.contactSeconds;
         club.seconds = club.contactSeconds;
-        MeepleAnimator.place(model, source, unit, UnitMotion.Sample.STILL, renderer.camera, origin, 0);
-        MeepleAnimator.attacks(unit, source, List.of(club), instances, false);
+        MeepleAnimator.place(model, source.pose(), unit, UnitMotion.Sample.STILL, renderer.camera.up, origin, 0);
+        MeepleAnimator.attacks(unit, source.pose(), List.of(club), poses, false);
         var swing = source.transform.cpy();
-        MeepleAnimator.place(model, source, unit, UnitMotion.Sample.STILL, renderer.camera, origin, 0);
-        MeepleAnimator.attacks(unit, source, List.of(lance), instances, false);
+        MeepleAnimator.place(model, source.pose(), unit, UnitMotion.Sample.STILL, renderer.camera.up, origin, 0);
+        MeepleAnimator.attacks(unit, source.pose(), List.of(lance), poses, false);
         assertTrue(source.transform.getTranslation(new Vector3()).dst(swing.getTranslation(new Vector3())) > .1f,
               "A lance thrust uses forward reach instead of the club's sideways swing");
         renderer.frame(List.of(source, target), origin, null);
-        MeepleAnimator.place(model, source, prone, UnitMotion.Sample.STILL, renderer.camera, origin, 0);
+        MeepleAnimator.place(model, source.pose(), prone, UnitMotion.Sample.STILL, renderer.camera.up, origin, 0);
         var lowered = source.transform.cpy();
         var physical = new UnitAttack(UnitPlaybackFixture.attack(prone, victim, ResolvedAttack.Kind.PUNCH, true));
         physical.seconds = physical.contactSeconds;
-        MeepleAnimator.attacks(prone, source, List.of(physical), instances, false);
+        MeepleAnimator.attacks(prone, source.pose(), List.of(physical), poses, false);
         assertArrayEquals(lowered.val, source.transform.val, .001f, "Prone tokens cannot approach or swing for physical attacks");
         var volley = new ArrayList<UnitAttack>();
         for (var weapon : fixture.entity.getWeaponList()) {
@@ -459,7 +486,7 @@ class GpuMeepleAnimationSmokeTest {
             volley.add(attack);
         }
         effects.update(volley, library, instances);
-        MeepleAnimator.attacks(prone, source, volley, instances, false);
+        MeepleAnimator.attacks(prone, source.pose(), volley, poses, false);
         assertArrayEquals(lowered.val, source.transform.val, .001f, "Prone shooting retains its supported pose");
         renderer.camera.viewportWidth = 320;
         renderer.camera.viewportHeight = 240;

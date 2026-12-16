@@ -147,14 +147,14 @@ final class GpuBoardSpaceHarness implements Disposable {
                 if (unit.sensorContact()) {
                     anchor = markers.placeSensor(unit.location().coords(), instance, camera.camera, position);
                 } else if (tactical) {
-                    anchor = MeepleAnimator.place(visual(unit, true), instance, unit, UnitMotion.Sample.STILL,
-                          camera.camera, position, facing, null, true);
+                    anchor = MeepleAnimator.place(visual(unit, true), GpuUnitInstance.pose(instance), unit,
+                          UnitMotion.Sample.STILL, camera.camera.up, position, facing, null, true);
                 } else {
                     anchor = visual(unit, false).place(GpuUnitInstance.pose(instance), camera.camera.up,
                           position, facing, unit);
                 }
                 anchors.put(unit, tactical ? poses.get(unit).position().cpy().add(0, north, 0)
-                      : UnitScreenScale.grow(unit, instance, anchor, growth));
+                      : UnitScreenScale.grow(unit, instance.transform, anchor, growth));
                 shown.add(instance);
             }
             if (tactical && bases != null) {

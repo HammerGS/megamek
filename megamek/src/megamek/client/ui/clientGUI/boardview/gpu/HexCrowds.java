@@ -8,8 +8,8 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.ConvexHull;
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.MathUtils;
@@ -52,7 +52,7 @@ final class HexCrowds {
     }
 
     /** Once all poses are known, make room around vehicles standing in the registered hexes. */
-    void pack(BoardScene scene, Map<String, ModelInstance> instances) {
+    void pack(BoardScene scene, Function<BoardScene.Unit, UnitPose> poses) {
         if (registered.isEmpty()) {
             spots.clear();
             packedInputs.clear();
@@ -62,10 +62,10 @@ final class HexCrowds {
         for (var unit : scene.units()) {
             if (UnitAnimator.troops(unit) || unit.sensorContact() || unit.airborne() || unit.attachment() != null
                   || unit.footprint().stream().noneMatch(registered::containsKey)) { continue; }
-            var instance = instances.get(unit.id() + ":" + unit.part());
+            var instance = poses.apply(unit);
             if (instance == null) { continue; }
             // Whole world units keep small idle motions from nudging a neighbouring formation.
-            var box = UnitBounds.local(instance);
+            var box = instance.local();
             float[] corners = new float[16];
             var point = new Vector3();
             for (int corner = 0; corner < 8; corner++) {

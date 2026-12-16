@@ -2,10 +2,9 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.List;
-import java.util.Map;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.Vector3;
 
 /** One unit's pose and paint. The unit library owns the shared meshes, and the view owns the playback clock. */
@@ -61,7 +60,7 @@ final class VulkanRig {
         }
         var anchor = visual.place(instance.pose(), camera.camera.up,
               travel.position(), travel.facing() - turn.targetDegrees(), placement);
-        UnitScreenScale.grow(placement, instance, anchor, growth);
+        UnitScreenScale.grow(placement, instance.transform, anchor, growth);
         var board = scene.get();
         focused = board.selectedId() == unit.id();
         for (var attack : attacks) {
@@ -78,14 +77,15 @@ final class VulkanRig {
     boolean walkedBay() { return animator.walkedBay(); }
 
     /** One pass for all shots from this attacker, after every token has reacted to its hits. */
-    void aim(BoardScene.Unit unit, List<UnitAttack> attacks, Map<String, ModelInstance> instances, UnitPicking picking) {
+    void aim(BoardScene.Unit unit, List<UnitAttack> attacks, Function<BoardScene.Unit, UnitPose> poses,
+          UnitPicking picking) {
         if (!focused) { return; }
         for (var attack : attacks) {
             var source = attack.event.attacker();
             if (source.id() != unit.id() || !attack.shot() && attack.aimWeight() <= 0) { continue; }
             if (source.part() == unit.part() && source.model() != null) {
                 animator.aimAttack(instance.visual(), attack, attacks,
-                      shot -> GpuUnitInstance.pose(instances, shot.event.target()), picking);
+                      shot -> poses.apply(shot.event.target()), picking);
             }
             return;
         }

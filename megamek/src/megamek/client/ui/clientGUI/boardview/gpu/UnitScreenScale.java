@@ -1,7 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
+import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 
 /**
@@ -64,13 +64,13 @@ final class UnitScreenScale {
      * ground contact settles, and returns its anchor: the top of its posed bounds above that origin, {@code anchor} as
      * placed, grows with it; a unit that keeps its size keeps {@code anchor} itself.
      */
-    static Vector3 grow(BoardScene.Unit unit, ModelInstance instance, Vector3 anchor, float factor) {
+    static Vector3 grow(BoardScene.Unit unit, Matrix4 placement, Vector3 anchor, float factor) {
         float growth = growth(unit, factor);
         if (growth == 1) {
             return anchor;
         }
-        instance.transform.scale(growth, growth, growth);
-        Vector3 origin = instance.transform.getTranslation(new Vector3());
+        placement.scale(growth, growth, growth);
+        Vector3 origin = placement.getTranslation(new Vector3());
         return new Vector3(anchor).sub(origin).scl(growth).add(origin);
     }
 }

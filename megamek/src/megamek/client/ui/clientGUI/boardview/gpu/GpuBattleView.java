@@ -173,6 +173,7 @@ class GpuBattleView extends ApplicationAdapter {
     /** How far each unit sharing its hex stands off its centre this frame ({@link UnitPlacement#stackOffsets}). */
     private final Map<BoardScene.Unit, Vector2> stackShifts = new HashMap<>();
     private final Map<String, ModelInstance> unitInstances = new HashMap<>();
+    private final Function<BoardScene.Unit, UnitPose> currentPose = unit -> GpuUnitInstance.pose(unitInstances, unit);
     /** The instance the view shows for a scene unit: its 3D model or meeple. */
     private final Function<BoardScene.Unit, ModelInstance> shownUnit =
           unit -> unitInstances.get(unit.id() + ":" + unit.part());
@@ -1008,9 +1009,10 @@ class GpuBattleView extends ApplicationAdapter {
         for (var unit : scene.units()) {
             var instance = unitInstances.get(unit.id() + ":" + unit.part());
             if (MeepleVisual.isMeeple(instance)) {
-                MeepleAnimator.attacks(unit, instance, playback.attacks(), unitInstances, unitGhosts.containsKey(instance));
-                var visual = ((GpuUnitInstance) instance).visual();
-                unitAnchors.put(unit, visual.anchor(GpuUnitInstance.pose(instance), boardCamera.camera.up));
+                var token = (GpuUnitInstance) instance;
+                MeepleAnimator.attacks(unit, token.pose(), playback.attacks(), currentPose,
+                      unitGhosts.containsKey(token));
+                unitAnchors.put(unit, token.visual().anchor(token.pose(), boardCamera.camera.up));
             }
         }
         var completedAttacks = playback.takeCompletedAttacks();
@@ -1212,8 +1214,8 @@ class GpuBattleView extends ApplicationAdapter {
         networkSeconds += Gdx.graphics.getDeltaTime();
         // A whole unit's pose (part -1), or the first part's of one spread over several hexes.
         if (source.uiPreferences().overlays().unitLinks() && networkLinks.collect(networkBatch, boardCamera.camera,
-              frame.status(), (id, at) -> GpuNetworkLinks.anchor(unitInstances.getOrDefault(id + ":-1",
-                    unitInstances.get(id + ":0")), at), networkSeconds) > 0) {
+              frame.status(), (id, at) -> GpuNetworkLinks.anchor(GpuUnitInstance.pose(
+                    unitInstances.getOrDefault(id + ":-1", unitInstances.get(id + ":0"))), at), networkSeconds) > 0) {
             networkBatch.render(boardCamera.camera, 0);
         }
         starShells.renderFlares(boardCamera.camera, atmosphere.lighting().daylight());
@@ -1838,7 +1840,7 @@ class GpuBattleView extends ApplicationAdapter {
     /** The door of the carrier a unit goes into or comes out of; null for none, or without a drawn carrier. */
     private Vector3 bayDoor(UnitAttachmentMotion motion) {
         var carrier = motion == null ? null : motion.event.carrier();
-        var host = GpuUnitInstance.pose(unitInstances, carrier);
+        var host = currentPose.apply(carrier);
         return host == null ? null : UnitAttachmentMotion.door(host, host.transform);
     }
 
@@ -1874,7 +1876,7 @@ class GpuBattleView extends ApplicationAdapter {
         Map<Integer, Vector2> stackOffsets = UnitPlacement.stackOffsets(scene,
               unit -> UnitPlacement.placingPreview(unit, shownStatus));
         for (BoardScene.Unit unit : scene.units()) {
-            var recent = UnitHit.track(hits, playback, unitInstances, unit, hoverClock);
+            var recent = UnitHit.track(hits, playback, currentPose, unit, hoverClock);
             Vector2 stacked = stackOffsets.get(unit.id());
             var travel = cues.walkOn(scene, unit, UnitPlacement.travel(scene, unit, playback, stacked));
             Vector3 position = travel.position();
@@ -2047,13 +2049,13 @@ class GpuBattleView extends ApplicationAdapter {
             }
             Vector3 anchor = unit.sensorContact()
                   ? markers.placeSensor(unit.location().coords(), instance, boardCamera.camera, position)
-                  : visual.meeple() ? MeepleAnimator.place(visual, instance, placement, sample, boardCamera.camera, position, facing,
-                        playback.conversion(), boardCamera.isTopDown())
+                  : visual.meeple() ? MeepleAnimator.place(visual, joints, placement, sample, boardCamera.camera.up,
+                        position, facing, playback.conversion(), boardCamera.isTopDown())
                   : visual.place(joints, boardCamera.camera.up, position, facing, placement);
-            anchor = UnitScreenScale.grow(placement, instance, anchor, growth);
+            anchor = UnitScreenScale.grow(placement, instance.transform, anchor, growth);
             if (door != null && !walkedBay) { anchor.add(bayMotion.slide(instance.transform, door)); }
             if (waiting) {
-                Vector3 hide = UnitPlacement.hide(scene, tile, groundSurfaces, instance, position);
+                Vector3 hide = UnitPlacement.hide(scene, tile, groundSurfaces, joints, position);
                 if (hide != null) { anchor.add(hide); }
             }
             UnitAnimator animator = animators.get(key);
@@ -2105,7 +2107,7 @@ class GpuBattleView extends ApplicationAdapter {
                 placingHex = unit.location().coords();
             }
         }
-        crowds.pack(scene, unitInstances);
+        crowds.pack(scene, currentPose);
     }
 
 
@@ -2177,7 +2179,7 @@ class GpuBattleView extends ApplicationAdapter {
             var model = unitModels.loaded(unit.model(), unit.id(), unit.part());
             if (model == null) { continue; }
             animator.aimAttack(model, attack, playback.attacks(),
-                  shot -> GpuUnitInstance.pose(unitInstances, shot.event.target()), unitPicking);
+                  shot -> currentPose.apply(shot.event.target()), unitPicking);
             for (var displayed : scene.units()) {
                 if (displayed.id() == unit.id()) {
                     var pose = GpuUnitInstance.pose(unitInstances.get(key));
