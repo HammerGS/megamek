@@ -394,7 +394,7 @@ final class VulkanUnits implements AutoCloseable {
           List<BoardScene.Unit> roster) {
         var page = new VulkanUnitPage(new VulkanUnitParts(library, this::scene, surfaces, crowds));
         pages.add(page);
-        page.pack(counts, needed, symbols, contact, roster, scene.tiles().size() + 1, transitions.length / 4);
+        page.pack(counts, needed, symbols, contact, roster, scene.tiles().size() + 1, transitions.length / 4, pages);
         runs.addAll(page.runs);
         groups.addAll(page.groups.values());
         if (sensors == null) { sensors = page.groups.get(contact); }
@@ -585,7 +585,7 @@ final class VulkanUnits implements AutoCloseable {
         int bytes = Math.addExact(page.artwork.uploadBytes(), page.uploadBytes(gpu));
         var uploads = VulkanUploads.record(gpu, cmd, bytes);
         staging.put(cmd, uploads);
-        page.binding = materials.appendArtwork(uploads, page.artwork);
+        page.binding = materials.appendArtwork(uploads, page.artwork, page.sharedPaint);
         page.upload(gpu, visibility, uploads, offsets);
         uploads.finish();
         dirty = true;
@@ -712,7 +712,11 @@ final class VulkanUnits implements AutoCloseable {
             if (!pending.isEmpty()) { finishPoses(camera, attacks); }
             if (clearing || transitioning) {
                 for (var page : pages) {
-                    materials.unitEffects(cmd, page.binding, page.transitionOffset, transitions);
+                    if (page.effects || page.clearing) {
+                        materials.unitEffects(cmd, page.binding, page.transitionOffset, transitions);
+                        page.clearing = page.effects;
+                        page.effects = false;
+                    }
                 }
             }
             if (!riders) { attachments.clear(); }
@@ -895,6 +899,7 @@ final class VulkanUnits implements AutoCloseable {
             transitions[at + 1] = bounds.min.z;
             transitions[at + 2] = Math.max(.001f, bounds.getDepth());
             transitions[at + 3] = 1 - opacity;
+            group.run.page.effects = true;
             transitioning = true;
             if (built < 1) { holograms.add(new Hologram(new Drawn(group, assembly, instance.transform), 1 - built)); }
         }

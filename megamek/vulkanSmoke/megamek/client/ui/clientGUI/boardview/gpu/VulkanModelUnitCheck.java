@@ -100,8 +100,16 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
         units.streaming(true);
         try {
             apply(timeline);
-            if (tokens.mismatch(draw()) >= 0 || units.pages() != 2) {
-                throw new AssertionError("Adding two units rebuilt the roster or changed their token presentation");
+            var batch = draw();
+            if (units.pages() != 2) { throw new AssertionError("Expected two token batches, got " + units.pages()); }
+            int mismatch = tokens.mismatch(batch);
+            if (mismatch >= 0) {
+                int count = view.target().width() * view.target().height();
+                int pixel = mismatch / 4 % count;
+                int offset = mismatch & ~3;
+                throw new AssertionError("Streamed token pixel " + pixel + " in plane " + mismatch / (4 * count)
+                      + " at ID " + tokens.getInt(4 * (count + pixel)) + " changed "
+                      + Integer.toHexString(tokens.getInt(offset)) + " to " + Integer.toHexString(batch.getInt(offset)));
             }
             if (!units.display(UnitDisplayMode.MODELS)) {
                 throw new AssertionError("Switching to models requested a blocking upload");

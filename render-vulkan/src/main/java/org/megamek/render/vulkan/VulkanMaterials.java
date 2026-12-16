@@ -841,7 +841,9 @@ public final class VulkanMaterials implements AutoCloseable {
                         // Disabled inputs can use the albedo array without allocating an empty texture.
                         var texture = i == OVERLAY ? image : images[i];
                         if (i == HEXES && actors) { texture = art[ARTWORK]; }
-                        if (i == ATLAS && actors) { texture = art[PAINT]; }
+                        if (i == ATLAS && actors) {
+                            texture = page != null && page.sharedPaint != null ? page.sharedPaint : art[PAINT];
+                        }
                         if (actors && i < SHADOW) { texture = art[UNIT_COLOR + i]; }
                         if (i == FIELD && destination != water && images[MASK] != null) { texture = images[MASK]; }
                         boolean atlas = !actors && (i == ATLAS || i == SHAPE);
@@ -970,6 +972,7 @@ public final class VulkanMaterials implements AutoCloseable {
 
     private static final class UnitPage implements AutoCloseable {
         final VulkanImage[] images = new VulkanImage[UNIT_METAL + 1];
+        VulkanImage sharedPaint;
         VulkanBuffer params;
 
         @Override
@@ -980,7 +983,7 @@ public final class VulkanMaterials implements AutoCloseable {
     }
 
     /** Add only the new units. Their images and descriptor sets never overwrite an in-flight draw. */
-    public int appendArtwork(VulkanUploads uploads, Artwork artwork) {
+    public int appendArtwork(VulkanUploads uploads, Artwork artwork, int sharedPaint) {
         if (!acceptsArtwork || additions.size() == EXTRA_UNIT_PAGES) {
             throw new IllegalStateException("No additional artwork slots");
         }
@@ -988,6 +991,9 @@ public final class VulkanMaterials implements AutoCloseable {
         var next = new Plane[page.images.length];
         try {
             page.params = parameters(null, artwork);
+            if (sharedPaint >= 0) {
+                page.sharedPaint = (sharedPaint == 0 ? images : additions.get(sharedPaint - 1).images)[PAINT];
+            }
             for (int i = ARTWORK; i < next.length; i++) {
                 var plane = next[i] = artwork.plane(i);
                 if (plane == null) { continue; }

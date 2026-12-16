@@ -14,7 +14,7 @@ final class VulkanArtwork {
     private VulkanArtwork() { }
 
     static VulkanMaterials.Artwork pack(List<BoardScene.Pixels> tokens, List<BoardScene.Pixels> patterns,
-          VulkanMaterials.UnitSurfaces surfaces, int firstId, int slots) {
+          VulkanMaterials.UnitSurfaces surfaces, int firstId, int slots, float[] resident) {
         var icons = packLayers(tokens, List.of(), null);
         if (surfaces == null) {
             if (slots == 0) { return new VulkanMaterials.Artwork(icons, null, null); }
@@ -27,18 +27,22 @@ final class VulkanArtwork {
         var damage = new ArrayList<Pixmap>();
         try {
             // Count backward from the last layer. One is destroyed armor, then the ordinary damage stages.
-            var stages = UnitDamageDisplay.Stage.values();
-            for (int i = stages.length - 1; i >= -1; i--) {
-                damage.add(GpuColorTexture.decode(UnitDamageDisplay.artwork(i < 0 ? null : stages[i])));
+            if (resident == null) {
+                var stages = UnitDamageDisplay.Stage.values();
+                for (int i = stages.length - 1; i >= -1; i--) {
+                    damage.add(GpuColorTexture.decode(UnitDamageDisplay.artwork(i < 0 ? null : stages[i])));
+                }
             }
             int start = surfaces.parameters().length;
-            int effects = start + 4 * (patterns.size() + damage.size());
+            int effects = start + (resident == null ? 4 * (patterns.size() + damage.size()) : resident.length);
             float[] parameters = Arrays.copyOf(surfaces.parameters(), effects + 4 * slots);
             parameters[0] = start / 4;
             parameters[1] = effects / 4;
             parameters[2] = firstId;
             parameters[3] = slots;
-            var paint = packLayers(patterns, damage, parameters);
+            VulkanMaterials.Images paint = null;
+            if (resident == null) { paint = packLayers(patterns, damage, parameters); }
+            else { System.arraycopy(resident, 0, parameters, start, resident.length); }
             return new VulkanMaterials.Artwork(icons, paint, new VulkanMaterials.UnitSurfaces(surfaces.maps(),
                   surfaces.metalLayers(), surfaces.metal(), parameters));
         } finally { damage.forEach(Pixmap::dispose); }
@@ -46,7 +50,10 @@ final class VulkanArtwork {
 
     private static VulkanMaterials.Images packLayers(List<BoardScene.Pixels> images, List<Pixmap> damage,
           float[] parameters) {
-        int width = 0, height = 0;
+        // Only the first batch needs a sensor tile. Keep its padding on subsequent token images too,
+        // so the same token always samples identical mip levels and stays unchanged on a display switch.
+        int width = parameters == null ? GpuMarkers.ART_SIZE : 0;
+        int height = width;
         for (var image : images) {
             width = Math.max(width, image.width());
             height = Math.max(height, image.height());

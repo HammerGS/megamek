@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.megamek.render.InstancePass.*;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -50,19 +51,38 @@ final class VulkanUnitPage {
     VulkanIndexedBatch batch;
     private VulkanScene.Batch geometry;
     int binding, transitionOffset, symbolsAndTokens, draws;
+    private List<BoardScene.Pixels> paint;
+    private float[] extents;
+    int sharedPaint = -1;
+    boolean effects, clearing;
 
     VulkanUnitPage(VulkanUnitParts models) { this.models = models; }
 
     void pack(Map<BoardScene.Pixels, Integer> counts, Map<BoardMarker.Kind, Integer> needed,
           Map<BoardMarker.Kind, Symbol> symbols, BoardScene.Pixels contact,
-          List<BoardScene.Unit> roster, int firstId, int capacity) {
+          List<BoardScene.Unit> roster, int firstId, int capacity, List<VulkanUnitPage> installed) {
         var kinds = List.copyOf(needed.keySet());
         var images = new ArrayList<>(counts.keySet());
         for (var kind : kinds) { images.add(GpuMarkers.artwork(kind)); }
         var patterns = new ArrayList<BoardScene.Pixels>();
         var surfaces = models.prepare(patterns, roster);
-        artwork = VulkanArtwork.pack(images, patterns, surfaces, firstId, capacity);
+        // Existing paint arrays already include the complete damage mip chain. Only upload new combinations.
+        float[] resident = null;
+        if (surfaces != null) {
+            for (var page : installed) {
+                if (patterns.equals(page.paint)) {
+                    resident = page.extents;
+                    sharedPaint = page.binding;
+                    break;
+                }
+            }
+        }
+        artwork = VulkanArtwork.pack(images, patterns, surfaces, firstId, capacity, resident);
         transitionOffset = capacity == 0 ? 0 : (int) artwork.surfaces().parameters()[1] * 4;
+        if (artwork.paint() != null) {
+            paint = List.copyOf(patterns);
+            extents = Arrays.copyOfRange(artwork.surfaces().parameters(), surfaces.parameters().length, transitionOffset);
+        }
         var vertices = new FloatArray();
         var indices = new IntArray();
         for (int draw = 0; draw < images.size(); draw++) {

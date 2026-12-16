@@ -96,7 +96,7 @@ final class GpuMarkers implements Disposable {
     static final boolean DUG_IN_OUTLINE = true;
     static final boolean TAGGED_OUTLINE = true;
     static final int SENSOR_RGB = BoardMarker.Kind.SENSOR_CONTACT.rgb();
-    private static final int ART_SIZE = 96;
+    static final int ART_SIZE = 96;
     private static final Font LABEL_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 16);
     private static final Font TAG_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 26);
     private static final java.awt.Color TAG_AMBER = new java.awt.Color(240, 180, 60);
