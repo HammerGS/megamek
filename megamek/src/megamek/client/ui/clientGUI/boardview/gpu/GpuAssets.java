@@ -781,8 +781,13 @@ final class GpuAssets implements Disposable {
      * milliseconds of its own.
      */
     static <T> CompletableFuture<T> pooled(Supplier<T> work) {
+        return pooled(work, pool());
+    }
+
+    /** Queue in the owning pool while allowing a caller of {@link #joined} to claim pending work. */
+    static <T> CompletableFuture<T> pooled(Supplier<T> work, Executor executor) {
         Pooled<T> task = new Pooled<>(work);
-        pool().execute(task);
+        executor.execute(task);
         return task;
     }
 

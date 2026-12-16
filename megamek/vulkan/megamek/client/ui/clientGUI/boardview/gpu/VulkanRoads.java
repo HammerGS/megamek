@@ -224,7 +224,7 @@ final class VulkanRoads {
         if (!retain) { return null; }
         // Keep mask discovery order, including a patch clipped away completely.
         var masks = run.patches().stream().map(p -> p.mask().pixels()).distinct()
-              .map(key -> cells.get(key).task.join()).toList();
+              .map(key -> cells.get(key).encoded()).toList();
         // Classic paint stops at the column edge. Only sculpted streets can ride the upper rim of a wall.
         var rim = !run.surface().columns() && TerrainEdits.boundary(scene, owner) ? run.surface().coatingFaces() : null;
         return new Section(List.copyOf(coats.subList(first, coats.size())), masks, rim);
@@ -238,7 +238,8 @@ final class VulkanRoads {
         // Only equal corners of this coat share a vertex. Adjacent coats can have different masks.
         compact.clear();
         welded.clear();
-        var coverage = cell.task.join().coverage();
+        var encoded = cell.encoded();
+        var coverage = encoded.coverage();
         int kept = 0;
         for (int i = 0; i < indices.length; i += 3) {
             int a = mesh.indices.items[i] * stride;
@@ -254,7 +255,7 @@ final class VulkanRoads {
         if (kept != indices.length) { indices = Arrays.copyOf(indices, kept); }
         int metadata = GpuRoads.finish(patch.patch()) + 8;
         if ("roads/dirt".equals(material)) { metadata |= 16; }
-        coats.add(new Coat(owner, patch.source().coords(), material, metadata, cell.task.join().pixels(),
+        coats.add(new Coat(owner, patch.source().coords(), material, metadata, encoded.pixels(),
               compact.toArray(), indices));
     }
 
@@ -264,13 +265,13 @@ final class VulkanRoads {
     /** Compress each unique mask once while later terrain sections are preparing. */
     private static final class Cell {
         final int width, height;
-        final CompletableFuture<Encoded> task;
+        private final CompletableFuture<Encoded> task;
         Placement placement;
 
         Cell(BoardScene.Pixels pixels, ForkJoinPool workers, boolean retain) {
             width = pixels.width();
             height = pixels.height();
-            task = CompletableFuture.supplyAsync(() -> {
+            task = GpuAssets.pooled(() -> {
                 var mask = GpuRoadMaskAtlas.encode(pixels);
                 byte[] digest = null;
                 if (retain) {
@@ -287,6 +288,9 @@ final class VulkanRoads {
             height = ready.pixels().height();
             task = CompletableFuture.completedFuture(ready);
         }
+
+        // The next terrain chunk can occupy every worker. Finish an unclaimed mask here when needed.
+        Encoded encoded() { return GpuAssets.joined(task); }
     }
 
     /** A deferred upload retains only the encoded blocks and their placement. */
@@ -322,7 +326,7 @@ final class VulkanRoads {
                 var place = cell.placement;
                 hash.update(region.clear().putInt(place.layer()).putInt(place.x()).putInt(place.y())
                       .putInt(place.mask().width()).putInt(place.mask().height()).flip());
-                hash.update(cell.task.join().digest());
+                hash.update(cell.encoded().digest());
             }
             digest = hash.digest();
         }
@@ -373,10 +377,10 @@ final class VulkanRoads {
     VulkanMaterials.Masks pack(Sink sink, Map<Coords, List<BoardTunnel>> entrances) {
         if (coats.isEmpty()) { return null; }
         var ordered = new ArrayList<>(cells.values());
-        ordered.sort(Comparator.comparingInt((Cell c) -> c.task.join().mask().height()).reversed());
+        ordered.sort(Comparator.comparingInt((Cell c) -> c.encoded().mask().height()).reversed());
         int x = 0, y = 0, bottom = 0, width = 0, height = 0, layer = 0;
         for (Cell cell : ordered) {
-            var mask = cell.task.join().mask();
+            var mask = cell.encoded().mask();
             int w = mask.width(), h = mask.height();
             if (w > PAGE || h > PAGE) { throw new IllegalArgumentException("Road mask exceeds atlas page"); }
             if (x + w > PAGE) { x = 0; y = bottom; }
