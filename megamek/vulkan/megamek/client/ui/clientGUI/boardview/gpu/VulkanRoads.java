@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ForkJoinPool;
 
 import com.badlogic.gdx.utils.FloatArray;
@@ -31,7 +32,8 @@ final class VulkanRoads {
     private final VulkanMeshWriter mesh = new VulkanMeshWriter(COAT_FLOATS + 1);
     private final GpuAssets assets;
     private final BoardScene scene;
-    private final Map<Coords, Section> previous;
+    private final BoardScene original;
+    private final Map<Coords, Section> previous = new ConcurrentHashMap<>();
     private final Map<BoardScene.Pixels, Cell> cells = new LinkedHashMap<>();
     private final List<Coat> coats = new ArrayList<>();
     private final FloatArray compact = new FloatArray();
@@ -39,12 +41,23 @@ final class VulkanRoads {
     private float[] scratch = new float[0];
 
     // Keep just position, normal and the two UV pairs until the shared mask has a place.
-    private record Coat(Coords owner, String material, int metadata, BoardScene.Pixels mask, float[] data, short[] indices) {
+    private record Coat(Coords owner, Coords source, String material, int metadata, BoardScene.Pixels mask, float[] data,
+                        short[] indices) {
         int vertexCount() { return data.length / COAT_FLOATS; }
     }
 
     /** Keep the fitted, clipped coats. Atlas positions belong to the next board, even for a reused road. */
     record Section(List<Coat> coats, List<Encoded> masks, List<BoardSurface.Face> rim) {
+        /** A lane can spill onto the next hex. Drop that overlap with its source, keeping every other array. */
+        Section withoutLostRoads(BoardScene scene) {
+            if (coats.stream().allMatch(c -> BoardRoad.rendered(scene.tile(c.source())))) { return this; }
+            var left = coats.stream().filter(c -> BoardRoad.rendered(scene.tile(c.source()))).toList();
+            if (left.isEmpty()) { return null; }
+            var used = left.stream().map(Coat::mask).distinct()
+                  .map(key -> masks.stream().filter(m -> m.pixels().equals(key)).findFirst().orElseThrow()).toList();
+            return new Section(left, used, rim);
+        }
+
         long bytes(Set<BoardScene.Pixels> counted) {
             long bytes = rim == null ? 0 : 48L + rim.size() * 8L;
             for (var coat : coats) { bytes += 96L + 4L * coat.data().length + 2L * coat.indices().length; }
@@ -65,20 +78,57 @@ final class VulkanRoads {
     int vertexFloats() { return coats.stream().mapToInt(coat -> coat.vertexCount() * 16).reduce(0, Math::addExact); }
     int indexCount() { return coats.stream().mapToInt(coat -> coat.indices().length).reduce(0, Math::addExact); }
 
-    VulkanRoads(GpuAssets assets, BoardScene scene, Map<Coords, Section> previous) {
+    VulkanRoads(GpuAssets assets, BoardScene scene, BoardPlanting roots) {
         this.assets = assets;
         this.scene = scene;
-        this.previous = previous;
+        // The game's first terrain is already retained for planting. A crater can retessellate a
+        // whole concrete block and lower the board's outside rim, well beyond the destroyed road.
+        original = roots != null && roots.scene.ground() != scene.ground() && roots.scene.tiles().stream()
+              .anyMatch(was -> BoardRoad.rendered(was) && !BoardRoad.rendered(scene.tile(was.coords())))
+              ? roots.scene : scene;
     }
 
+    /** Edits to the course, grade, bridge approaches or rail bed still need a fresh fit. */
+    private boolean survives(BoardScene before, Coords at) {
+        if (!BoardRoad.rendered(scene.tile(at))) { return false; }
+        for (int d = -1; d < 6; d++) {
+            var point = d < 0 ? at : at.translated(d);
+            var was = before.tile(point);
+            if (was == null) { continue; }
+            var tile = scene.tile(point);
+            if (was.liquid().present() || tile.liquid().present() || was.railExits() != 0 || tile.railExits() != 0
+                  || BoardBridge.feature(was) != null || BoardBridge.feature(tile) != null) { return false; }
+            if (!BoardRoad.rendered(tile)) { continue; }
+            if (was.road() != tile.road() || was.roadExits() != tile.roadExits() || was.floor() != tile.floor()
+                  || was.surface() != tile.surface() || !was.appearance().equals(tile.appearance())
+                  || BoardRoadGrade.ramps(before, was) != 0 || BoardRoadGrade.ramps(scene, tile) != 0) { return false; }
+        }
+        return true;
+    }
+
+    void retain(BoardScene before, Map<Coords, Section> streets, Set<Coords> changed) {
+        streets.forEach((at, road) -> {
+            if (!changed.contains(at)) { previous.put(at, road); }
+            else if (original != scene && survives(original, at)
+                  && (before.ground() == original.ground() || survives(before, at))) {
+                var kept = road.withoutLostRoads(scene);
+                if (kept != null) { previous.put(at, kept); }
+            }
+        });
+    }
+
+    int retained() { return previous.size(); }
+
     /** A deeper outside wall can move its walkable rim even if the street itself did not change. */
-    boolean kept(BoardSurface surface) {
+    BoardScene roadbed(BoardSurface surface) {
         var at = surface.tile.coords();
         var street = previous.get(at);
-        if (street == null) { return false; }
-        if (street.rim() == null || street.rim().equals(surface.coatingFaces())) { return true; }
+        if (street != null && street.rim() == null) { return null; }
+        if (original != scene && survives(original, at)) { return street == null ? original : null; }
+        if (street == null) { return scene; }
+        if (street.rim().equals(surface.coatingFaces())) { return null; }
         previous.remove(at);
-        return false;
+        return scene;
     }
 
     record Run(Coords owner, BoardSurface surface, List<GpuTerrain.RoadPatch> patches, Section kept) { }
@@ -127,7 +177,7 @@ final class VulkanRoads {
             GpuRoads.write(() -> {
                 if (mesh.size() + 4 > 65536) { save(owner, material, p, cell); }
                 return mesh;
-            }, p.triangles(), p.patch(), mask, run.surface(), p.source().coords(), p.flat(), 0, coverage, false, null);
+            }, p.triangles(), p.patch(), mask, p.surface(), p.source().coords(), p.flat(), 0, coverage, false, null);
             save(owner, material, p, cell);
         }
         if (!retain) { return null; }
@@ -165,7 +215,8 @@ final class VulkanRoads {
         if (kept != indices.length) { indices = Arrays.copyOf(indices, kept); }
         int metadata = GpuRoads.finish(patch.patch()) + 8;
         if ("roads/dirt".equals(material)) { metadata |= 16; }
-        coats.add(new Coat(owner, material, metadata, cell.task.join().pixels(), compact.toArray(), indices));
+        coats.add(new Coat(owner, patch.source().coords(), material, metadata, cell.task.join().pixels(),
+              compact.toArray(), indices));
     }
 
     private record Encoded(BoardScene.Pixels pixels, GpuRoadMaskAtlas.Cell mask, GpuRoadMaskAtlas.Coverage coverage) { }

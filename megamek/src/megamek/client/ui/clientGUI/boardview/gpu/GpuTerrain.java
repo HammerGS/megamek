@@ -1363,7 +1363,7 @@ final class GpuTerrain implements Disposable {
         }
     }
     record RoadPatch(GpuRoads.Patch patch, GpuRoads.MaskData mask,
-          List<BoardTacticalGeometry.Triangle> triangles, boolean flat, BoardScene.Tile source) { }
+          List<BoardTacticalGeometry.Triangle> triangles, boolean flat, BoardScene.Tile source, BoardSurface surface) { }
     /** {@code columns}: the Classic graphics' build ({@link #setColumns}). */
     private record Request(long generation, BoardScene scene, TerrainSettings settings, boolean columns,
           boolean tessellated) { }
@@ -4799,7 +4799,7 @@ final class GpuTerrain implements Disposable {
     static Prepared preparePersistent(BoardScene scene, int startX, int startY, int endX, int endY, float floor, TerrainLod lod,
           Map<Coords, BoardFlow.Current> currents, TerrainSettings settings, Map<Coords, List<BoardDecals.Stamp>> paint,
           Runnable check, TerrainLoadProgress progress, GpuRoads.Masks masks, BoardPlanting planting, Set<Coords> retained,
-          Predicate<BoardSurface> keptRoads) {
+          Function<BoardSurface, BoardScene> keptRoads) {
         return prepare(scene, chunkTiles(scene, startX, startY, endX, endY, retained), floor, lod, currents, settings,
               Set.of(), Map.of(), check, progress, masks, paint, Map.of(), planting, Map.of(), TerrainLod.FULL, keptRoads);
     }
@@ -4821,7 +4821,7 @@ final class GpuTerrain implements Disposable {
           Map<Coords, BoardSurface.WaterGeometry> waterShapes, Runnable check, TerrainLoadProgress progress,
           GpuRoads.Masks masks, Map<Coords, List<BoardDecals.Stamp>> paint,
           Map<Coords, BoardTacticalGeometry.Surface> paintSurfaces, BoardPlanting planting,
-          Map<Coords, BoardPlants> keptPlants, TerrainLod reedLod, Predicate<BoardSurface> keptRoads) {
+          Map<Coords, BoardPlants> keptPlants, TerrainLod reedLod, Function<BoardSurface, BoardScene> keptRoads) {
         var obstacles = new BoardObstacles.Cache(scene.groundScene());
         check.run();
         // Sculpting is pure CPU work per hex: prepare the chunk's surfaces and cliffs in parallel, then build meshes.
@@ -4998,14 +4998,15 @@ final class GpuTerrain implements Disposable {
         return new RoadPaint(road, coats);
     }
 
-    /** Persistent road buffers can reuse a complete receiver and apply cut ends at draw time. Other
-     * builders pass no retention predicate and bake their damaged ends into the paint. */
+    /** Persistent roads select the scene supporting their paint, returning null for an already fitted
+     * receiver. Other builders provide no selector and bake the damaged ends into the paint. */
     private static Infrastructure prepareInfrastructure(BoardScene scene, List<BoardScene.Tile> chunkTiles,
           TerrainLod lod, TerrainSettings settings, Map<Coords, BoardSurface> surfaces, Runnable check,
-          TerrainLoadProgress progress, GpuRoads.Masks masks, boolean columns, Predicate<BoardSurface> keptRoads) {
+          TerrainLoadProgress progress, GpuRoads.Masks masks, boolean columns, Function<BoardSurface, BoardScene> keptRoads) {
         Map<Coords, List<RoadPatch>> roads = new java.util.concurrent.ConcurrentHashMap<>();
         Map<Coords, BoardBridge.Deck> bridges = new java.util.concurrent.ConcurrentHashMap<>();
         Map<Coords, BoardBridge.Shape> bridgeShapes = new java.util.concurrent.ConcurrentHashMap<>();
+        var originalPaint = new ConcurrentHashMap<Coords, RoadPaint>();
         Map<Coords, RoadPaint> paints = new java.util.concurrent.ConcurrentHashMap<>(2 * chunkTiles.size());
         // The deck and all its approaches use the same landing, even when the deck belongs to another chunk.
         var landings = new ConcurrentHashMap<Coords, BoardBridgeFooting>();
@@ -5015,7 +5016,8 @@ final class GpuTerrain implements Disposable {
         chunkTiles.parallelStream().forEach(tile -> settings.run(() -> {
             check.run();
             BoardSurface surface = surfaces.get(tile.coords());
-            if (keptRoads != null && surface != null && keptRoads.test(surface)) {
+            var streets = keptRoads == null || surface == null ? scene : keptRoads.apply(surface);
+            if (streets == null) {
                 progress.advance();
                 return;
             }
@@ -5023,22 +5025,29 @@ final class GpuTerrain implements Disposable {
             var mineralGround = columns ? null : GpuMineralGround.prepare(scene, tile, surface);
             if (mineralGround != null) {
                 patches.add(new RoadPatch(mineralGround.patch(), masks.share(mineralGround.mask()),
-                      mineralGround.triangles(), false, tile));
+                      mineralGround.triangles(), false, tile, surface));
             }
             BoardRoad groundRoad = null;
-            for (BoardRoad shared : surface == null ? List.<BoardRoad>of() : painting(scene, surface.tile, columns)) {
+            // On a cold rebuild, a surviving street still lies on its original roadbed. Its surroundings
+            // (crater walls, props and picking surface) always come from the live board.
+            BoardSurface bed = streets == scene ? surface : new BoardSurface(streets, streets.tile(tile.coords()), lod);
+            if (bed != surface) { bed.finishedWalls(); }
+            var batches = streets == scene ? paints : originalPaint;
+            for (BoardRoad shared : bed == null ? List.<BoardRoad>of() : painting(streets, bed.tile, columns)) {
                 // The far level paints a road on its own hex only: what spills past the hex's edge is under a pixel.
                 if (lod == TerrainLod.FAR && !shared.coords().equals(tile.coords())) { continue; }
-                var source = scene.tile(shared.coords());
+                var source = streets.tile(shared.coords());
+                var live = scene.tile(shared.coords());
+                if (streets != scene && !BoardRoad.rendered(live)) { continue; }
                 // No overlap from the surviving lane may bring paint back onto the destroyed side.
-                if (source != tile && source.roadCuts() != 0
-                      && (source.roadCuts() & 1 << source.coords().direction(tile.coords())) != 0) { continue; }
-                var paint = paints.computeIfAbsent(source.coords(), at -> roadPaint(scene, source, shared, lod, columns,
+                if (live != tile && live.roadCuts() != 0
+                      && (live.roadCuts() & 1 << live.coords().direction(tile.coords())) != 0) { continue; }
+                var paint = batches.computeIfAbsent(source.coords(), at -> roadPaint(streets, source, shared, lod, columns,
                       keptRoads == null ? source.roadCuts() : 0, footings));
                 for (var coat : paint.coats()) {
                     check.run();
                     var patch = coat.patch();
-                    var triangles = GpuRoads.drape(source, surface, patch);
+                    var triangles = GpuRoads.drape(source, bed, patch);
                     if (!triangles.isEmpty() && !patch.shape().isEmpty()) {
                         var mask = masks.mask(coat.maskKey(), () -> GpuRoads.mask(paint.road(), patch, coat.density()), check);
                         float scale = BoardGeometry.hexScale();
@@ -5046,10 +5055,10 @@ final class GpuTerrain implements Disposable {
                               mask.x() + (BoardGeometry.centerX(source.coords()) - BoardGeometry.centerX(tile.coords())) / scale,
                               mask.y() + (BoardGeometry.centerY(source.coords()) - BoardGeometry.centerY(tile.coords())) / scale,
                               mask.width(), mask.height());
-                        patches.add(new RoadPatch(patch, masks.share(mask), triangles, false, source));
+                        patches.add(new RoadPatch(patch, masks.share(mask), triangles, false, source, bed));
                     }
                 }
-                if (source == tile) { groundRoad = shared; }
+                if (live == tile) { groundRoad = shared; }
             }
             for (var feature : tile.features()) {
                 if (!feature.asset().equals("bridge")) { continue; }
@@ -5070,7 +5079,7 @@ final class GpuTerrain implements Disposable {
                         check.run();
                         if (patch.shape().isEmpty()) { continue; }
                         patches.add(new RoadPatch(patch, masks.share(GpuRoads.mask(road, patch)),
-                              GpuRoads.deck(patch, arch, 0), true, tile));
+                              GpuRoads.deck(patch, arch, 0), true, tile, surface));
                     }
                     continue;
                 }
@@ -5086,7 +5095,7 @@ final class GpuTerrain implements Disposable {
                     check.run();
                     if (patch.shape().isEmpty()) { continue; }
                     patches.add(new RoadPatch(patch, masks.share(GpuRoads.mask(road, patch)),
-                          GpuRoads.deck(tile, feature, patch, painted, surfaces, shape), true, tile));
+                          GpuRoads.deck(tile, feature, patch, painted, surfaces, shape), true, tile, surface));
                 }
             }
             // Continue each approach's own paint to the midpoint, including through tunnels on bridge decks.
@@ -5099,7 +5108,7 @@ final class GpuTerrain implements Disposable {
                     BoardRoad through = GpuRoads.through(approach, tunnel);
                     for (var patch : GpuRoads.tunnelPatches(tile, through, tunnel, deck, lod)) {
                         patches.add(new RoadPatch(patch, masks.share(GpuRoads.tunnelMask(tile, through, patch, tunnel)),
-                              GpuRoads.tunnelFloor(tunnel, patch), true, tile));
+                              GpuRoads.tunnelFloor(tunnel, patch), true, tile, surface));
                     }
                 }
             }

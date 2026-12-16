@@ -263,7 +263,7 @@ final class VulkanEditorCheck {
         }
         if (burned != 2) { throw new AssertionError("Expected two burned approaches, got " + burned); }
         // Both outside walls get deeper, but the two whole streets still keep their end hexes.
-        if (cache.reused() == 0 || cache.keptRoads() < 10 || cache.keptRoads() >= streets
+        if (cache.reused() == 0 || cache.keptRoads() != streets - 1
               || cached.picking().surfaces().get(remote) != before.picking().surfaces().get(remote)
               || cached.picking().surfaces().get(street) != before.picking().surfaces().get(street)
               || cached.picking().floor() >= before.picking().floor()
