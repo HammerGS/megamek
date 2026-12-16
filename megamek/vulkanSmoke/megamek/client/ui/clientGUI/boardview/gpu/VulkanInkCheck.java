@@ -5,6 +5,7 @@ import static org.lwjgl.vulkan.VK11.*;
 
 import java.awt.Font;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.util.List;
 
 import com.badlogic.gdx.math.Matrix4;
@@ -161,6 +162,16 @@ record VulkanInkCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffer 
         VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
         view.commands().submit();
         view.commands().await();
+    }
+
+    ByteBuffer grid(VulkanHexInk grid) {
+        var board = view.board();
+        var target = view.target();
+        var cmd = view.commands().begin();
+        board.render(cmd, target, 0, null);
+        grid.draw(cmd, target, target, camera, board.projection(), board.picking().scene(), false);
+        copy(cmd);
+        return readback.mapped();
     }
 
     private int lighter(VulkanHexInk ink, float level, float depth) {

@@ -97,9 +97,9 @@ final class VulkanMaterialCheck {
                 camera.camera.zoom = .27f;
                 camera.center(BoardGeometry.center(PLATFORM, 0));
                 checkElevator(view, buffer, scene);
-                camera.center(BoardGeometry.center(new Coords(5, 8), 0));
-                checkGrid(view, buffer);
                 checkRoof(view.units(), scene.tile(HANGAR));
+                camera.center(BoardGeometry.center(new Coords(5, 8), 0));
+                checkGrid(view, buffer, camera);
                 var pixels = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), buffer, 0);
                 // The mud patch has a dark wet finish. Exposed dry soil is much brighter.
                 float mud = mean(pixels, 60, 180, 200, 200);
@@ -203,22 +203,20 @@ final class VulkanMaterialCheck {
     }
 
     /** The live grid setting must reach the installed board without replacing its textures. */
-    private static void checkGrid(VulkanBoardSession view, VulkanBuffer buffer) {
-        var settings = TerrainSettings.current();
-        var tuning = settings.geometry();
-        float dark = 0;
-        for (int shade = 0; shade <= 1; shade++) {
-            var geometry = new BoardGeometry.Tuning(tuning.hexScale(), tuning.unitScale(), tuning.unitHeightScale(),
-                  tuning.levelHeight(), shade, tuning.multiHexUnitScale(), tuning.transitions(), tuning.padding());
-            try (var ignored = TerrainSettings.use(new TerrainSettings(geometry, settings.relief(), settings.revision(),
-                  settings.terrainRevision(), settings.switches()))) {
-                var pixels = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), buffer, 0);
-                float brightness = mean(pixels, 0, 0, WIDTH, HEIGHT);
-                if (shade == 0) { dark = brightness; }
-                else if (brightness <= dark + .1f) {
-                    throw new AssertionError("Board brightness with grid " + dark + ", without " + brightness);
-                }
+    private static void checkGrid(VulkanBoardSession view, VulkanBuffer buffer, BoardCamera camera) throws IOException {
+        // Offscreen boards leave the grid to the caller. Use the window's ink pass and the live shade slider.
+        var check = new VulkanInkCheck(view, camera, buffer);
+        var tuning = BoardGeometry.tuning().withGridShade(BoardGeometry.gridShade());
+        try (var grid = new VulkanHexInk(view.gpu(), view.filters().cache(), view.target(), true)) {
+            BoardGeometry.tune(tuning.withGridShade(0));
+            float dark = mean(check.grid(grid), 0, 0, WIDTH, HEIGHT);
+            BoardGeometry.tune(tuning.withGridShade(1));
+            float brightness = mean(check.grid(grid), 0, 0, WIDTH, HEIGHT);
+            if (brightness <= dark + .1f) {
+                throw new AssertionError("Board brightness with grid " + dark + ", without " + brightness);
             }
+        } finally {
+            BoardGeometry.tune(tuning);
         }
     }
 
