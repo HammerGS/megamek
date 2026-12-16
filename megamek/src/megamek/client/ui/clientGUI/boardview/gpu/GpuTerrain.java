@@ -8498,7 +8498,7 @@ final class GpuTerrain implements Disposable {
     record EditorObject(String id, BoundingBox bounds, OrientedBoundingBox outline, float anchorLevel, Vector3 anchor,
           megamek.common.board.BoardDecoration.Placement placement, boolean shown, boolean decal) { }
 
-    private record EditorPlacement(Coords coords, BoardScene.Feature feature) { }
+    record EditorPlacement(Coords coords, BoardScene.Feature feature) { }
 
     /** A copy of a placement's instance; a placed object's colours (its userData) travel with it. */
     private static ModelInstance copy(ModelInstance source) {
@@ -9519,7 +9519,7 @@ final class GpuTerrain implements Disposable {
      * the next ones: the new placement, or null for an object that left them. The map source keeps unchanged tile
      * objects, so an edit reads only the tiles it changed. Without earlier tiles every tile counts as changed.
      */
-    private static Map<String, EditorPlacement> changedPlacements(List<BoardScene.Tile> shown, List<BoardScene.Tile> next) {
+    static Map<String, EditorPlacement> changedPlacements(List<BoardScene.Tile> shown, List<BoardScene.Tile> next) {
         boolean all = shown == null || shown.size() != next.size();
         Map<String, EditorPlacement> result = new HashMap<>();
         for (int index = 0; index < next.size(); index++) {
