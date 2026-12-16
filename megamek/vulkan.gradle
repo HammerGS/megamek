@@ -125,6 +125,7 @@ def clientJar = vulkanPackage('Client', 'MegaMekVulkan.jar', clientMain, clientL
 def defaultsZip = layout.buildDirectory.file('vulkan/defaults.zip')
 def clientDefaults = tasks.register('vulkanClientDefaults', Exec) {
     workingDir projectDir
+    doFirst { defaultsZip.get().asFile.parentFile.mkdirs() }
     commandLine 'git', 'archive', '--format=zip', '--output=' + defaultsZip.get().asFile, 'HEAD', 'mmconf'
     outputs.file(defaultsZip)
     outputs.upToDateWhen { false }
@@ -155,7 +156,7 @@ def clientScripts = tasks.register('vulkanClientScripts') {
 tasks.register('vulkanClientZip', Zip) {
     group = 'distribution'
     description = 'Package a standalone MegaMek desktop with the Vulkan battle board and OpenGL fallback.'
-    dependsOn 'stageDataFiles', clientDefaults
+    dependsOn 'stageDataFiles', 'generateDynamicFiles', 'officialUnitList', clientDefaults
     destinationDirectory = layout.buildDirectory.dir('distributions')
     archiveBaseName = 'MegaMekVulkan'
     zip64 = true
@@ -169,7 +170,7 @@ tasks.register('vulkanClientZip', Zip) {
             filesMatching('*.sh') { permissions { unix('rwxr-xr-x') } }
         }
         from(projectDir) {
-            include 'data/**', 'SubmitBug.html'
+            include 'data/**', 'docs/**', 'SubmitBug.html'
             exclude 'data/**/*.cache', '**/.DS_Store', '**/Thumbs.db'
         }
     }
