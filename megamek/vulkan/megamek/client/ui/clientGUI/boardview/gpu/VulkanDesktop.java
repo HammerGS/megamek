@@ -101,6 +101,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
     }
 
     @Override public void close() {
+        batch.dispose();
         if (chart != null) { chart.close(); }
         if (command != null) { command.close(); }
         if (battle != null) { battle.close(); }
@@ -201,6 +202,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
             batch.resize(target.width(), target.height());
             if (size != window.metrics()) { root.resize(target.width(), target.height()); }
             sprites.clear();
+            batch.tooltips.begin();
             root.render();
             if (services.exiting) { break; }
             textures.upload();
@@ -209,6 +211,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
                 image.begin(cmd, red, green, blue);
                 image.end(cmd);
                 sprites.draw(cmd, image);
+                batch.tooltips.draw(cmd, gpu, cache.handle(), image);
             });
             if (presented) {
                 services.frameRate.presented(System.nanoTime());

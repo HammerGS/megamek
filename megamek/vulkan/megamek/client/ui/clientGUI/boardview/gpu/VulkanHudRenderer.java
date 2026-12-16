@@ -53,6 +53,7 @@ final class VulkanHudRenderer implements AutoCloseable {
 
     /** A pending game dialog can still draw over the native loading panel. */
     void append(VkCommandBuffer cmd, VulkanBattleHud battle, Camera camera, VulkanUnits tactical) {
+        batch.tooltips.begin();
         if (tactical != null) {
             batch.resize(target.width(), target.height());
             batch.beginPixels(camera);
@@ -69,7 +70,7 @@ final class VulkanHudRenderer implements AutoCloseable {
 
     @Override
     public void close() {
-        try (services) {
+        try (services; var tooltips = batch.tooltips) {
             clear();
             theme.release();
         }

@@ -13,12 +13,16 @@ import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.Affine2;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.scenes.scene2d.Stage;
+import com.badlogic.gdx.scenes.scene2d.ui.Widget;
+import megamek.client.ui.gdx.UiTip;
 import org.megamek.render.vulkan.VulkanSprites;
 
 /** Scene2D's orthographic stage, in painter's order. The window owns the sprite renderer and its textures. */
-final class VulkanHudBatch implements Batch {
+final class VulkanHudBatch implements Batch, UiTip.Renderer {
     private static final int QUAD = V4 + 1;
     private final VulkanSprites sprites;
+    final VulkanTooltips tooltips = new VulkanTooltips();
     VulkanSection section;
     private final float[] vertices = new float[256 * QUAD];
     private final Color color = new Color(Color.WHITE);
@@ -33,6 +37,10 @@ final class VulkanHudBatch implements Batch {
     private int textureId, used;
 
     VulkanHudBatch(VulkanSprites sprites) { this.sprites = sprites; }
+
+    @Override public Widget tooltip(UiTip tip, Stage stage) {
+        return tooltips.new Body(tip, stage, pixels);
+    }
 
     void resize(int width, int height) {
         if (this.width == width && this.height == height) { return; }
@@ -288,5 +296,5 @@ final class VulkanHudBatch implements Batch {
         }
     }
 
-    @Override public void dispose() { }
+    @Override public void dispose() { tooltips.close(); }
 }

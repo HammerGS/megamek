@@ -516,6 +516,7 @@ final class VulkanBoardUi implements AutoCloseable {
         if (pulse != null) { drawPulse(pulse); }
         if (renderer != null) { renderer.append(cmd, battle, camera.camera, badges); }
         sprites.draw(cmd, target);
+        if (renderer != null) { renderer.batch.tooltips.draw(cmd, gpu, cache.handle(), target); }
     }
 
     @Override

@@ -2,8 +2,10 @@
 package org.megamek.render.ui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Font;
 import java.util.ArrayList;
@@ -65,6 +67,8 @@ class PanelTest {
         float row = font.getLineMetrics("H", GlyphAtlas.CONTEXT).getHeight();
         float maxWidth = atlas.layout(font, "Wide ").width() + 1;
         var block = new TextBlock(atlas, font, "Wide it\r\n\r\nend", maxWidth, -1, true);
+        assertTrue(block.wrapped());
+        assertFalse(new TextBlock(atlas, font, "Wide\nit", maxWidth, -1, true).wrapped());
         var wide = new Label(atlas.layout(font, "Wide"), -1, maxWidth);
         var it = new Label(atlas.layout(font, "it"), -1, maxWidth);
         var end = new Label(atlas.layout(font, "end"), -1, maxWidth);

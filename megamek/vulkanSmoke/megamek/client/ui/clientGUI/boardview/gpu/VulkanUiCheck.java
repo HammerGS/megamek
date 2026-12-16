@@ -21,12 +21,14 @@ import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
+import megamek.client.lobby.LobbyGameMaster;
 import megamek.client.ui.clientGUI.boardview.BoardElectronicWarfare;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.client.ui.clientGUI.boardview.BoardTactical;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
 import megamek.common.ManeuverType;
 import megamek.common.ToHitData;
 import megamek.common.board.Coords;
@@ -297,11 +299,49 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
                 }
             }
             print(hud, frame, scale);
+            tooltip(hud);
         }
         source.inspect(null);
         ui.clear();
         System.out.println("Verified a single native hex card in the interactive map HUD at 1x and 1.5x");
         System.out.println("Verified native print cancellation, dragging out and losing focus at both scales");
+        System.out.println("Verified Vulkan text in the Game Master tooltip and macOS fallback at both scales");
+    }
+
+    private void tooltip(VulkanBattleHud hud) {
+        var stage = hud.stage();
+        var seat = new LobbyGameMasterSeat(hud.ui.uiKit(), new LobbyGameMasterSeat.SeatActions() {
+            @Override public void claim() { }
+            @Override public void vote(boolean allow) { }
+            @Override public void withdraw() { }
+        }, false);
+        seat.show(new LobbyGameMaster(LobbyGameMaster.Seat.HELD, "Alex⌃\uE000", "", List.of(), false));
+        stage.addActor(seat);
+        seat.pack();
+        seat.setPosition((stage.getWidth() - seat.getWidth()) / 2, stage.getHeight() / 2);
+        var button = seat.button();
+        UiTip tip = null;
+        for (var listener : button.getListeners()) {
+            if (listener instanceof UiTip help) { tip = help; }
+        }
+        if (tip == null) { throw new AssertionError("Missing Game Master tooltip"); }
+        tip.setInstant(true);
+        var point = button.localToScreenCoordinates(new Vector2(button.getWidth() / 2, button.getHeight() / 2));
+        stage.mouseMoved(Math.round(point.x), Math.round(point.y));
+        stage.act(0);
+        stage.act(1);
+        if (!tip.getContainer().hasParent() || !(tip.getActor() instanceof VulkanTooltips.Body)) {
+            throw new AssertionError("Hover did not create native tooltip text");
+        }
+        int bytes = view.target().width() * view.target().height() * 4;
+        var nativeText = ByteBuffer.allocate(bytes).put(0, draw(), 0, bytes);
+        tip.setText(tip.text().replace("⌃\uE000", "^?"));
+        if (!nativeText.equals(draw().slice(0, bytes))) { throw new AssertionError("Tooltip fallback changed the text"); }
+        tip.getActor().setVisible(false);
+        if (nativeText.equals(draw().slice(0, bytes))) { throw new AssertionError("Tooltip frame was empty"); }
+        tip.hide();
+        seat.remove();
+        stage.act(1);
     }
 
     private void print(VulkanBattleHud hud, BoardSource.Frame frame, float scale) throws IOException {

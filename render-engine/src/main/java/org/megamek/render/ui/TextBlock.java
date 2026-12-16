@@ -12,20 +12,28 @@ public final class TextBlock implements Widget {
     private final List<Label> lines = new ArrayList<>();
     private final float lineHeight, width;
     private final boolean centered;
+    private final boolean wrapped;
 
     public TextBlock(GlyphAtlas atlas, Font font, String text, float maxWidth, int color, boolean centered) {
         this.centered = centered;
         lineHeight = font.getLineMetrics("H", GlyphAtlas.CONTEXT).getHeight();
         float widest = 0;
+        boolean split = false;
         for (String paragraph : text.split("\\R", -1)) {
-            for (String line : atlas.wrap(font, paragraph, maxWidth)) {
+            var rows = atlas.wrap(font, paragraph, maxWidth);
+            split |= rows.size() > 1;
+            for (String line : rows) {
                 var label = new Label(atlas.layout(font, line), color, maxWidth);
                 widest = Math.max(widest, label.width());
                 lines.add(label);
             }
         }
         width = widest;
+        wrapped = split;
     }
+
+    /** True if any paragraph needed a soft break. Explicit newlines do not force the full column width. */
+    public boolean wrapped() { return wrapped; }
 
     @Override public float width() { return width; }
     @Override public float height() { return lines.size() * lineHeight; }
