@@ -7,6 +7,7 @@ layout(location=4) flat in vec4 surface;
 layout(location=5) flat in uint objectID;
 layout(location=6) in vec3 lightPosition;
 layout(location=11) in vec4 currentShape;
+layout(location=12) in float restHeight;
 layout(location=0) out vec4 outColor;
 layout(location=1) out uint outID;
 layout(constant_id=0) const bool blendStreams = false;
@@ -194,6 +195,17 @@ void main() {
         carried.ba = waterSigned(carried.ba);
         current += currentShape.zw * length(current);
     }
+    float paletteIndex = round(tint.w);
+    vec4 palette = waterPalette(fall ? surface.x - 1.0 : paletteIndex);
+    vec4 habitat = vec4(0.0);
+    if (!fall && waterHexes.x > 0) {
+        // The crest can cross the elevation threshold. Compare connected pools at their undisturbed heights.
+        float top = restHeight + (cut ? tint.y * WATER_LEVEL : 0.0);
+        vec4 fringe, connected;
+        terrainCoverage(vec3(world.xy, top) / u_metre, 14.0, (top + WATER_WIDTH / BOARD_HEX.x) / WATER_LEVEL,
+              habitat, fringe, connected);
+        if (dot(connected, vec4(1.0)) > .5) palette = connected;
+    }
     float flowing = waterFlowShare(current);
     float running = pool ? flowing * smoothstep(0.0, .04, depth) : 0.0;
     // The curved sheet normal would also trigger the river's sloping-bed rapids on the flat approach.
@@ -203,7 +215,6 @@ void main() {
     float descent = running * smoothstep(.025, .28, tilt);
     vec4 wake = vec4(0.0);
     if (pool && u_wakeEnabled > 0.0 && wakeMap.x > 0.0) { wake = waterContact(world.xy); }
-    float paletteIndex = round(tint.w);
     float quench = fall ? 0.0 : clamp(4.0 * (tint.w - paletteIndex), 0.0, 1.0);
     float agitation = pool ? max(fall ? tint.w : tint.z, .48 * wake.g) : 0.0;
     float detail = rainRippleDetail(dx, dy);
@@ -233,7 +244,6 @@ void main() {
     if (cut && !gl_FrontFacing) discard;
     waterCoast = (1.0 - spill) * (1.0 - flowing);
     waterOpen = spill < 1.0 ? waterOffshore(world.xy) : 0.0;
-    vec4 palette = waterPalette(fall ? surface.x - 1.0 : paletteIndex);
     vec3 sunlight = sunlightAt(world);
     vec3 sun = directLight(sunlight, dot(face, L));
     vec3 sky = u_illumination[1].rgb;

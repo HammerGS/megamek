@@ -3,6 +3,7 @@ layout(binding=6) uniform sampler2DArray u_field;
 layout(binding=8) uniform sampler2DArray u_ocean;
 
 layout(location=11) out vec4 currentShape; // surface slope, then fractional eddy velocity
+layout(location=12) out float restHeight;
 
 // Average the surface across a vertex footprint and slope it toward the lower side.
 // The signed height is in metres. Reconstructing the slope here keeps individual
@@ -21,6 +22,7 @@ float currentLift(vec2 uv, vec2 scale, float weight) {
 // Follow only wavelengths the triangulation can carry. The short ripples stay in the normal map.
 // Use the projected size at the shared vertex, independent of the chunk and its mesh LOD.
 float waveLift(vec4 p, vec4 patchData, vec4 contact) {
+    restHeight = p.z;
     currentShape = vec4(0.0);
     float pixels = u_wavePixels / max(abs((u_view * p).w), 1.0);
     float visible = smoothstep(40.0, 90.0, pixels);

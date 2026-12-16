@@ -205,13 +205,14 @@ public final class VulkanShaders {
                   + read("sky-visibility.glsl")
                   + "\n" + read("visibility.glsl");
             if (vulkan && (file.equals("mesh.frag") || soil || crust || file.equals("unit.frag")
-                  || file.equals("glass.frag"))) {
+                  || file.equals("glass.frag") || file.equals("water.frag"))) {
                 lighting += "\n#define LOCAL_LIGHTS\n" + read("lava-lighting.glsl");
             }
             lighting += "\n" + read("board-lighting.glsl");
             if (vulkan && (file.equals("cover.frag") || file.equals("water.frag") || file.equals("mesh.frag")
                   || crust && !soil)) {
-                lighting += "\n" + BOARD_HEX + "\n" + read("terrain-patterns.glsl");
+                lighting += "\n" + (file.equals("water.frag") ? biomes() : BOARD_HEX)
+                      + "\n" + read("terrain-patterns.glsl");
             }
             if (!road && file.equals("mesh.frag")) { lighting += "\n" + read("canopy-light.glsl"); }
             if (file.equals("cover.frag")) {

@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.nio.ByteBuffer;
+import java.nio.IntBuffer;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -160,6 +161,28 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
     int indexCount() { return ordered().mapToInt(p -> p.indices.length).reduce(0, Math::addExact); }
 
     boolean hasSurface() { return !patches.isEmpty() || !curtains.isEmpty(); }
+
+    /**
+     * The water pass borrows the ground's hex sampler for wakes. Append the same packed cells after the light lists
+     * and terminate the immutable data with a directory for board-biomes.glsl.
+     */
+    void habitat(BoardScene scene, VulkanTextures textures, VulkanMaterials.Cover cover) {
+        if (!hasSurface()) { return; }
+        if (!GpuBiomeSurface.active(scene)) {
+            textures.storage(4).add(0, 0, 0, 0);
+            return;
+        }
+        var cells = cover.hexes() == null ? IntBuffer.wrap(GpuBiomeSurface.table(scene).pixels())
+              : cover.hexes().asIntBuffer();
+        int count = scene.width() * scene.height();
+        int words = (count + 3) & ~3;
+        var data = textures.storage(words + 4);
+        int start = data.size;
+        data.setSize(start + words);
+        for (int i = 0; i < count; i++) { data.items[start + i] = Float.intBitsToFloat(cells.get(i)); }
+        data.add(Float.intBitsToFloat(scene.width()), Float.intBitsToFloat(scene.height()),
+              Float.intBitsToFloat(start), 0);
+    }
 
     VulkanMaterials.Water pack(Sink sink, boolean wetland, BoardScene scene) {
         if (!hasSurface()) {

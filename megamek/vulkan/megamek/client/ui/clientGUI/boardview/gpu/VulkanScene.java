@@ -1985,6 +1985,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int paintDraws = draws.size() - firstTranslucent;
         appendGroups(panes, textures);
         if (lights != null) { lights.pack(scene, textures, terrain.items); }
+        water.habitat(scene, textures, groundCover);
         int jobsCount = draws.size() + trees.casterCount();
         int[] jobs = new int[jobsCount * InstancePass.JOB_WORDS];
         int[] parts = new int[(draws.size() + trees.casterDraws()) * InstancePass.PART_WORDS];
