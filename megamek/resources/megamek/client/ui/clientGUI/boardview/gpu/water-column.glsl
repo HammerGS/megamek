@@ -38,6 +38,21 @@ float waterCoast = 1.0, waterOpen = 0.0;
 vec4 waterPalette(float palette) {
     return vec4(lessThan(abs(vec4(0.0, 1.0, 2.0, 3.0) - palette), vec4(.5)));
 }
+
+// Marsh, mud and quicksand affect only shallow margins. A coloured liquid retains more of its own hue.
+float waterWetShore(vec4 habitat, float depth, vec4 palette) {
+    return clamp(dot(habitat.yzw, vec3(3.0)), 0.0, 1.0)
+          * (1.0 - smoothstep(.12, .65, depth)) * mix(.45, 1.0, palette.x);
+}
+float waterSlopeScale(vec4 habitat, float wetShore) {
+    float marshShare = habitat.y / max(dot(habitat.yzw, vec3(1.0)), .0001);
+    return 1.0 - wetShore * mix(.75, .25, marshShare);
+}
+vec3 waterSediment(vec4 habitat) {
+    return mix(toLinear(vec3(.105, .14, .072)), toLinear(vec3(.24, .195, .105)),
+          clamp((habitat.z + habitat.w) / max(dot(habitat.yzw, vec3(1.0)), .0001), 0.0, 1.0));
+}
+
 vec3 waterAbsorption(vec4 weights) {
     return weights.x * mix(vec3(3.0, .66, .66), vec3(3.5, 1.05, 1.6), waterCoast) + weights.y * vec3(.75, 1.25, 2.4)
           + weights.z * vec3(.7, 1.4, 2.2) + weights.w * vec3(1.8, .82, 2.8);

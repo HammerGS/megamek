@@ -207,7 +207,8 @@ void main() {
         if (dot(connected, vec4(1.0)) > .5) palette = connected;
     }
     float flowing = waterFlowShare(current);
-    float running = pool ? flowing * smoothstep(0.0, .04, depth) : 0.0;
+    float wetShore = waterWetShore(habitat, depth, palette);
+    float running = pool ? flowing * smoothstep(0.0, .04, depth) * (1.0 - wetShore) : 0.0;
     // The curved sheet normal would also trigger the river's sloping-bed rapids on the flat approach.
     float tilt = fall ? 0.0 : length(N.xy);
     float steepBank = riverWall(depth, shore);
@@ -344,6 +345,9 @@ void main() {
             large -= bendSlope;
             slope += currentShape.xy;
             large += currentShape.xy;
+            float calmed = waterSlopeScale(habitat, wetShore);
+            slope *= calmed;
+            large *= calmed;
             crest = max(smoothstep(-.1, 1.0, elevation / (.25 + 1.6 * u_waterWind.z)),
                   smoothstep(.15, .55, compression));
             float channel = max(wall, running * smoothstep(.0, .055, shore));
@@ -380,7 +384,7 @@ void main() {
                 vec4 bank = coastBank(u_field, uv, fieldPerHex / HEX_METRES, field);
                 float exposure = level * mix(bank.z * sqrt(incoming) * (1.0 - flowing), 1.0, bankWash);
                 vec2 seaward = bank.xy / max(length(bank.xy), .45);
-                exposure *= coastBacking(u_field, uv, fieldPerHex / HEX_METRES, seaward, distance);
+                exposure *= (1.0 - wetShore) * coastBacking(u_field, uv, fieldPerHex / HEX_METRES, seaward, distance);
                 if (exposure > .001) {
                     float pixel = max(length(dx), length(dy)) * HEX_METRES;
                     ShoreWave wave = shoreWave(u_detail, p, seaward, distance, pixel, fetchEnergy.x, metresDeep);
@@ -533,6 +537,7 @@ void main() {
             whitecap = max(whitecap, .87 * carriedFoam);
             foam = max(max(river.rapids, river.drift), max(landing, whitecap)) * churn * wash;
             foam = max(foam, min(1.0, surf * churn));
+            foam *= 1.0 - wetShore * .94;
             froth = mix(.78 + .34 * (small.b + .5), 1.25 + small.b, boil);
             aerated = max(agitation * mix(.10, .35, river.rapids) + channel * (.023 + .13 * river.milk),
                   boil * boil * .5) * churn * wash;
@@ -617,9 +622,10 @@ void main() {
             vec3 kept = waterTransmission(palette, optical);
             waterBody(palette, optical, kept, waterScatter(palette), light, broad.r, crest, river.milk,
                   small.b, running, body, opacity);
+            body = mix(body, waterSediment(habitat) * light * opacity, wetShore);
             float behind = max(dot(normalize(-V.xy + 1e-5), normalize(L.xy + 1e-5)), 0.0);
             body += waterShallows(palette) * (sun * (.15 + .85 * behind * behind) * .6 + light * .25)
-                  * crest * max(opacity, .35);
+                  * crest * max(opacity, .35) * (1.0 - wetShore);
             // From directly above, alternating crests and troughs remain visible even with little reflection.
             body *= 1.0 + clamp(rainCrest, -1.0, 1.0) * .35;
             body = mix(body, white * .85, aerated);
