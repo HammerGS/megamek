@@ -75,11 +75,6 @@ final class GpuColorTexture {
         return levels(image, Kind.PAINT, false);
     }
 
-    /** {@link #cutoutLevels} or {@link #paintLevels}, with levels for an opaque image too. */
-    static Cutout allLevels(Pixmap image, boolean paint) {
-        return levels(image, paint ? Kind.PAINT : Kind.COLOR, true);
-    }
-
     static Cutout levels(Pixmap image, Kind kind, boolean always) {
         if (!always && (image.getFormat() == Pixmap.Format.RGB888 || opaque(image))) { return new Cutout(image, null); }
         if (image.getFormat() != Pixmap.Format.RGBA8888) {

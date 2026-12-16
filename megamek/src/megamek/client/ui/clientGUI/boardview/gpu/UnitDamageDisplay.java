@@ -158,9 +158,9 @@ final class UnitDamageDisplay implements Disposable {
               ((seed >>> 8) & 0xFFF) / 64f, (seed >>> 20) / 64f);
     }
 
-    static FileHandle artwork(Stage stage) {
+    static File artwork(Stage stage) {
         String name = stage == null ? "destroyed-armor" : stage.file;
-        return new FileHandle(new File(Configuration.dataDir(), "models/units/textures/" + name + ".png"));
+        return new File(Configuration.dataDir(), "models/units/textures/" + name + ".png");
     }
 
     /** Alpha is a paint mask, never mesh transparency. Instances borrow these view-owned textures. */
@@ -240,7 +240,7 @@ final class UnitDamageDisplay implements Disposable {
     Texture overlay(Stage stage) {
         if (attemptedOverlays.add(stage)) {
             try {
-                Texture loaded = GpuColorTexture.create(artwork(stage), true);
+                Texture loaded = GpuColorTexture.create(new FileHandle(artwork(stage)), true);
                 loaded.setWrap(Texture.TextureWrap.MirroredRepeat, Texture.TextureWrap.MirroredRepeat);
                 loaded.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
                 overlays.put(stage, loaded);
@@ -303,7 +303,7 @@ final class UnitDamageDisplay implements Disposable {
                 if (!attempted) {
                     attempted = true;
                     try {
-                        texture = GpuColorTexture.create(artwork(null), true);
+                        texture = GpuColorTexture.create(new FileHandle(artwork(null)), true);
                         texture.setWrap(Texture.TextureWrap.MirroredRepeat, Texture.TextureWrap.MirroredRepeat);
                         texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
                     } catch (RuntimeException error) {

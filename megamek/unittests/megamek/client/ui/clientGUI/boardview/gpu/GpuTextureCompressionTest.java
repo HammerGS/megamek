@@ -65,7 +65,7 @@ class GpuTextureCompressionTest {
 
         // Alternating three leaves and five holes per row. Plain averaging closes every gap at mip four.
         Texel leaf = i -> i % 8 < 3 ? new int[] { 10, 90, 15, 255 } : new int[] { 220, 0, 0, 0 };
-        var plain = GpuColorTexture.allLevels(image(128, 128, leaf), false);
+        var plain = Kind.COLOR.colorLevels(image(128, 128, leaf));
         var canopy = Kind.CANOPY.colorLevels(image(128, 128, leaf));
         try {
             assertEquals(plain.image().getPixels(), canopy.image().getPixels());
@@ -104,7 +104,7 @@ class GpuTextureCompressionTest {
         // More leaflets at the base than the tip. The higher coverage must survive in the 2x2 level alone.
         Texel frond = i -> i % 16 < (i < 128 * 64 ? 4 : 2)
               ? new int[] { 60, 95, 40, 255 } : new int[] { 200, 50, 0, 0 };
-        var plain = GpuColorTexture.allLevels(image(128, 128, frond), false);
+        var plain = Kind.COLOR.colorLevels(image(128, 128, frond));
         var chain = Kind.FROND.colorLevels(image(128, 128, frond));
         try {
             assertEquals(plain.image().getPixels(), chain.image().getPixels());
@@ -142,7 +142,7 @@ class GpuTextureCompressionTest {
         Texel needles = i -> i % 32 < 11
               ? new int[] { 20, 60, 10, 255 } : new int[] { 80, 0, 0, 0 };
         var chain = Kind.CONIFER.colorLevels(image(128, 128, needles));
-        var plain = GpuColorTexture.allLevels(image(128, 128, needles), false);
+        var plain = Kind.COLOR.colorLevels(image(128, 128, needles));
         try {
             assertEquals(plain.image().getPixels(), chain.image().getPixels());
             for (int i = 0; i < chain.levels().length; i++) {
