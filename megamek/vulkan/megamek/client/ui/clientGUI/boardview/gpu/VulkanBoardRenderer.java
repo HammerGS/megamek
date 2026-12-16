@@ -383,6 +383,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     /** Borrow the reversed-depth view matrix through this frame's overlay draws. */
     float[] projection() { return camera.camera; }
+    VulkanCamera camera() { return camera; }
 
     private static float[] palette(BoardAtmosphere.Settings settings, GpuAtmosphere.Options options) {
         var palette = BoardAtmosphere.skyPalette(settings, options.taintStrength(), false);
@@ -670,13 +671,6 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
                   opaqueDraws - firstMagma + waterDraws, phase, hexPixels);
         }
         detail(cmd, seconds, (float) target.height() / output.height());
-        if (grouped) {
-            batch.cullGroups(cmd, camera.planes, totalDraws, eid, wind, totalDraws);
-        } else if (eid) {
-            batch.cullWireframe(cmd, camera.planes, lod.current());
-        } else {
-            batch.cullRange(cmd, camera.planes, 0, totalDraws, lod.current(scatter), lod.previous(scatter), lod.began(), wind);
-        }
         if (flags != null && !eid && !board.tactical()) {
             flags.wind(phase, prevailing, breeze, atmosphere.pressure().isVacuum());
             flags.visibility(board.camera.frustum, worldSun, picking.floor());
@@ -756,9 +750,23 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
                 magma.materials().moltenContacts(melt.pulses.items, melt.pulses.size);
             }
         }
+        // Both views write the same indirect counts and wind poses. Cull the display last so its opaque
+        // leaves and their blended edges always use the same instances, including on a mirror refresh.
+        int calls = 0;
+        if (!snapshot.isEmpty() && reflection > 0 && mirror != null
+              && mirror.update(cmd, target, board, camera, atmosphere, units, materials)) {
+            calls += drawReflection(cmd);
+        }
+        if (grouped) {
+            batch.cullGroups(cmd, camera.planes, totalDraws, eid, wind, totalDraws);
+        } else if (eid) {
+            batch.cullWireframe(cmd, camera.planes, lod.current());
+        } else {
+            batch.cullRange(cmd, camera.planes, 0, totalDraws, lod.current(scatter), lod.previous(scatter), lod.began(), wind);
+        }
         VulkanInstancePass.beforeDraw(cmd);
         if (timings != null) { timings.mark(cmd); }
-        int calls = eid ? wireframe(cmd, target) : shaded(cmd, target, liquidSeconds, timings);
+        calls += eid ? wireframe(cmd, target) : shaded(cmd, target, liquidSeconds, timings);
         if (tokens != null) {
             tokens.bind(cmd, target.width(), target.height(), camera.camera);
             calls += units.draw(cmd, tokens);
@@ -784,10 +792,6 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             firstTranslucent += paintDraws;
         }
         if (!snapshot.isEmpty()) {
-            if (reflection > 0 && mirror != null
-                  && mirror.update(cmd, target, board, camera, atmosphere, units, materials)) {
-                calls += drawReflection(cmd);
-            }
             long set = target.beginOverlay(cmd, snapshot.x, snapshot.y, snapshot.width, snapshot.height);
             if (waterDraws > 0) {
                 camera.camera[19] = liquidSeconds;
@@ -915,7 +919,6 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         var target = mirror.target;
         var view = mirror.view;
 
-        // Only the opaque prefix is finished. Keep the water and translucent counts of the display view.
         VulkanInstancePass.beforeRewrite(cmd);
         int mask = VulkanLod.display(VulkanLod.FAR) | VulkanLod.STONES;
         batch.cullPrefix(cmd, view.planes, mirror.minimumRadius(), firstMagma, mask);
@@ -929,12 +932,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             calls += units.draw(cmd, tokens);
         }
         mirror.finish(cmd);
-        if (actors) {
-            // Unit outlines still use the main view later in the frame.
-            VulkanInstancePass.beforeRewrite(cmd);
-            units.cull(cmd, camera);
-            VulkanInstancePass.beforeDraw(cmd);
-        }
+        VulkanInstancePass.beforeRewrite(cmd);
+        if (actors) { units.cull(cmd, camera); }
         return calls;
     }
 
