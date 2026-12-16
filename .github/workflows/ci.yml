@@ -95,7 +95,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y mesa-vulkan-drivers libvulkan1 xvfb xauth
           xvfb-run -a ./gradlew :render-vulkan:uiSmoke :megamek:vulkanSmoke :megamek:vulkanWindow \
-            :megamek:vulkanBoard -PcheckClient=true -PvulkanDevice=llvmpipe
+            :megamek:vulkanBoard :megamek:vulkanPreview -PcheckClient=true -PpreviewFrames=2 -PvulkanDevice=llvmpipe
 
       - name: Upload Test Logs on Failure
         uses: actions/upload-artifact@v7
