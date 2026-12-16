@@ -19,11 +19,10 @@ import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
-import com.badlogic.gdx.utils.Os;
-import com.badlogic.gdx.utils.SharedLibraryLoader;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.LobbyFiles;
 import megamek.logging.MMLogger;
+import org.lwjgl.system.Platform;
 
 /**
  * The open and save file dialogs of the GPU windows, the start screen's and the lobby's alike. Each system gets its own
@@ -97,25 +96,31 @@ final class SystemFileDialog {
         if (GraphicsEnvironment.isHeadless()) {
             return Kind.SWING;
         }
-        return kind(SharedLibraryLoader.os, System.getProperty(SWITCH), Toolkit.getDefaultToolkit().getClass().getName(),
+        Platform os;
+        try {
+            os = Platform.get();
+        } catch (LinkageError unsupported) {
+            os = null;
+        }
+        return kind(os, System.getProperty(SWITCH), Toolkit.getDefaultToolkit().getClass().getName(),
               System.getProperty(GTK_OFF), NativeFileChooser.usable(), awtUsable);
     }
 
     /**
-     * The dialog to show on {@code os}, given the switch's value, the AWT toolkit's class name, AWT's GTK switch, and
-     * whether each system dialog still works in this session.
+     * The dialog to show on {@code os} (null for an unsupported host), given the switch's value, the AWT toolkit's
+     * class name, AWT's GTK switch, and whether each system dialog still works in this session.
      */
-    static Kind kind(Os os, @Nullable String switchValue, @Nullable String toolkit, @Nullable String gtkOff,
-          boolean nativeUsable, boolean awtWorks) {
+    static Kind kind(@Nullable Platform os, @Nullable String switchValue, @Nullable String toolkit,
+          @Nullable String gtkOff, boolean nativeUsable, boolean awtWorks) {
         if (switchValue != null && "false".equalsIgnoreCase(switchValue.trim())) {
             return Kind.SWING;
         }
         return switch (os) {
-            case Windows -> nativeUsable ? Kind.NATIVE : Kind.SWING;
-            case MacOsX -> awtWorks ? Kind.AWT : Kind.SWING;
-            case Linux -> awtWorks && X11_TOOLKIT.equals(toolkit) && !"true".equalsIgnoreCase(gtkOff)
+            case WINDOWS -> nativeUsable ? Kind.NATIVE : Kind.SWING;
+            case MACOSX -> awtWorks ? Kind.AWT : Kind.SWING;
+            case LINUX -> awtWorks && X11_TOOLKIT.equals(toolkit) && !"true".equalsIgnoreCase(gtkOff)
                   ? Kind.AWT : Kind.SWING;
-            default -> Kind.SWING;
+            case null, default -> Kind.SWING;
         };
     }
 
@@ -123,8 +128,8 @@ final class SystemFileDialog {
      * Whether AWT's save dialog on {@code os} has already had the player confirm replacing a file: macOS's save panel
      * always asks. GTK's does too, but AWT may draw its own dialog in its place, so on Linux the caller still asks.
      */
-    static boolean awtAsksReplace(Os os) {
-        return os == Os.MacOsX;
+    static boolean awtAsksReplace(Platform os) {
+        return os == Platform.MACOSX;
     }
 
     /** For the smoke tests: answers every request with {@code answer} instead of a dialog; null shows dialogs again. */
@@ -249,7 +254,7 @@ final class SystemFileDialog {
         if (failed) {
             swing(request, parent, chosen);
         } else {
-            chosen.accept(file == null ? null : choice(request, file, awtAsksReplace(SharedLibraryLoader.os)));
+            chosen.accept(file == null ? null : choice(request, file, awtAsksReplace(Platform.get())));
         }
     }
 

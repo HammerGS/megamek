@@ -16,8 +16,6 @@ import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
-import com.badlogic.gdx.utils.Os;
-import com.badlogic.gdx.utils.SharedLibraryLoader;
 import megamek.logging.MMLogger;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
@@ -37,7 +35,7 @@ final class NativeFileChooser {
         return thread;
     });
     /** Turns false for the session once the dialog fails to show. */
-    private static volatile boolean usable = SharedLibraryLoader.os == Os.Windows;
+    private static volatile boolean usable = true;
 
     private NativeFileChooser() {
     }
