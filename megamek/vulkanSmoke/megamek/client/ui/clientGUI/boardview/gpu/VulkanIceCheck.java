@@ -53,13 +53,19 @@ final class VulkanIceCheck {
         camera.setIsometric(false);
         var center = BoardGeometry.center(new Coords(5, 3), 0);
         var light = new BoardAtmosphere.Settings(13, 0, 0, 2, 0, 0);
-        VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, camera, ignored -> {
+        VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, camera, empty -> {
             camera.camera.zoom = BoardGeometry.width() / 94;
             camera.center(center);
-            var revision = new VulkanScene.Load(thawed ? edited : scene, camera, light).build(cache);
+            var load = new VulkanScene.Load(thawed ? edited : scene, camera, light);
+            load.palette = empty.assets().palette;
+            var revision = load.build(cache);
             verifyCoats(revision);
             var maps = revision.ice().maps();
-            mapBytes = (long) maps.color().remaining() + maps.data().remaining();
+            if (!thawed) {
+                mapBytes = (long) maps.color().remaining() + maps.data().remaining();
+            } else if (!maps.resident() || maps.palette() != load.palette.ice()) {
+                throw new AssertionError("Thawing one hex repacked the installed ice maps");
+            }
             return revision;
         }, false, offsets, null, view -> {
             // On this small edit the entire incremental upload fits within one copy of the ice textures.

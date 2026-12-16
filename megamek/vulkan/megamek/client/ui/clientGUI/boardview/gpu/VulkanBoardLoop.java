@@ -248,7 +248,7 @@ final class VulkanBoardLoop {
      * its replacement. A travel preview may finish early but must never be installed before the impact.
      */
     private final class TerrainLoad implements AutoCloseable {
-        private final VulkanTextures.Palette palette;
+        private final VulkanScene.Palettes palette;
         private final ExecutorService loader =
               Executors.newSingleThreadExecutor(Thread.ofPlatform().name("Vulkan terrain loader").factory());
         private VulkanScene.Load request;
@@ -257,7 +257,7 @@ final class VulkanBoardLoop {
         private BoardScene target;
         private boolean forecast;
 
-        TerrainLoad(VulkanTextures.Palette palette) { this.palette = palette; }
+        TerrainLoad(VulkanScene.Palettes palette) { this.palette = palette; }
 
         int percent() { return pending == null ? -1 : request.progress.percent(); }
 

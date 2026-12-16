@@ -157,6 +157,24 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
     }
 
+    /** The three installed palettes have independent inputs and can be replaced separately. */
+    record Palettes(VulkanTextures.Palette board, VulkanSurfaceMaps.Palette ice, VulkanSurfaceMaps.Palette lava) {
+        static final Palettes EMPTY = new Palettes(null, null, null);
+
+        Palettes(Revision revision) {
+            this(revision.textures().palette, revision.ice() == null ? null : revision.ice().maps().palette(),
+                  revision.magma() == null ? null : revision.magma().maps().palette());
+        }
+
+        boolean supports(Revision revision) {
+            var frozen = revision.ice() == null ? null : revision.ice().maps();
+            var molten = revision.magma() == null ? null : revision.magma().maps();
+            return (!revision.textures().resident() || revision.textures().palette == board)
+                  && (frozen == null || !frozen.resident() || frozen.palette() == ice)
+                  && (molten == null || !molten.resident() || molten.palette() == lava);
+        }
+    }
+
     record Revision(Picking picking, Batch batch, VulkanTextures textures, VulkanMaterials.Masks masks,
           float[] terrain, boolean terrainMetalMaps, int altitudeLayers, int scorchSlot, BoundingBox box, int firstRoad,
           int afterRoad, int[] plainGround,
@@ -528,7 +546,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         final VulkanProps.Planting planting;
         final BoardPlanting roots;
         VulkanFalls.Source fallSource;
-        VulkanTextures.Palette palette;
+        Palettes palette = Palettes.EMPTY;
         final TerrainLod lod;
         final boolean classic;
         private final boolean playing;
@@ -2117,7 +2135,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             }
         }
         var textures = new VulkanTextures(materials, load.progress.task, () -> load.cancelled,
-              flags == null ? Map.of() : flags.paints, load.palette, walls.values().stream().map(Surface::material).toList());
+              flags == null ? Map.of() : flags.paints, load.palette.board(),
+              walls.values().stream().map(Surface::material).toList());
         // Model vertices contain offsets into the data following the relief vectors. Keep those offsets stable
         // across small palette changes with at most 31 spare vectors, independent of board size.
         int reliefWords = textures.surfaceData().length;
@@ -2187,7 +2206,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int firstMagma = draws.size();
         firstIndex = indices.size;
         load.check();
-        var volcanic = magma.magma(this, assets, hasCrust);
+        var volcanic = magma.magma(this, assets, hasCrust, load.palette.lava());
         if (volcanic != null) {
             System.arraycopy(volcanic.parameters(), 0, terrain.items, 0, 8);
             // The ground pass uses family IDs in place of the molten sheet's repeat and emission.
@@ -2264,7 +2283,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int[] plain = VulkanGround.clusterTops(wire, levelDraws, firstRoad, commands, jobs,
               bounds.items, instances.items);
         var frozen = ice == null ? null : ice.prepare(scene, assets, groundCover, firstIce, firstRoad, afterRoad,
-              instances.items, commands, jobs);
+              instances.items, commands, jobs, load.palette.ice());
         commands = trees.appendCasters(jobs, parts, commands, instances, transmitting);
         var batch = new Batch(points, order, instances.shrink(), jobs, parts, bounds.shrink(), commands, wire, geometry);
         if (editor != null) {

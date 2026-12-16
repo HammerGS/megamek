@@ -205,10 +205,10 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
         return water(samples, exposure);
     }
 
-    VulkanMagma magma(Sink sink, GpuAssets assets, boolean crust) {
+    VulkanMagma magma(Sink sink, GpuAssets assets, boolean crust, VulkanSurfaceMaps.Palette previous) {
         var atlas = patches.isEmpty() ? null : join(fields);
         if (atlas != null) { emit(sink, null); }
-        return VulkanMagma.prepare(assets, atlas, crust, motion);
+        return VulkanMagma.prepare(assets, atlas, crust, motion, previous);
     }
 
     private static GpuWaterShader.Field.Prepared join(List<GpuWaterShader.Field.Prepared> sources) {

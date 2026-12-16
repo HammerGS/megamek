@@ -134,7 +134,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
         final VulkanPipelineCache cache;
         final VulkanVolumes.Noise noise;
         final VulkanMaterials.TextureCache textures, iceTextures, lavaTextures;
-        VulkanTextures.Palette palette;
+        VulkanScene.Palettes palette = VulkanScene.Palettes.EMPTY;
         final VulkanGeometry.Cache geometry;
         private long signature;
         private VulkanShared<VulkanMaterials.Sky> sky;
@@ -198,7 +198,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             models.dispose();
             geometry.close();
             textures.close();
-            palette = null;
+            palette = VulkanScene.Palettes.EMPTY;
             iceTextures.close();
             lavaTextures.close();
             releaseSky();
@@ -213,16 +213,25 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             return new VulkanBoardSession(gpu, commands, target, null, null, window, chain, input, ui, filters, assets, printer);
         }
 
+        private void prepareSurface(VulkanMaterials.TextureCache cache, VulkanSurfaceMaps maps,
+              VulkanMaterials.Water field, VulkanMaterials.Cover grid) {
+            if (maps.resident()) {
+                cache.reusePalette(gpu, null, field, grid);
+            } else {
+                cache.prepare(gpu, maps.layout(), maps.color(), maps.data(), null, null, field, null, grid);
+            }
+        }
+
         boolean install(VulkanScene.Revision revision, boolean wireframe, boolean offsets, UnitDisplayMode gameplay,
               Frames frames) throws IOException {
             // A retained revision shares unchanged textures and mesh pages across edits and combat impacts.
             boolean retain = revision != null && revision.retained();
-            if (revision != null && revision.textures().resident()
-                  && (!retain || revision.textures().palette != assets.palette)) {
+            var installed = retain ? assets.palette : VulkanScene.Palettes.EMPTY;
+            if (revision != null && !installed.supports(revision)) {
                 throw new IllegalStateException("Prepared terrain belongs to a different material palette");
             }
             // Only publish the next palette once all of its uploads have succeeded.
-            assets.palette = null;
+            assets.palette = VulkanScene.Palettes.EMPTY;
             if (!retain) {
                 assets.textures.close();
                 assets.geometry.close();
@@ -258,8 +267,6 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             boolean crust = revision.hasCrust();
             float anisotropy = revision.picking().settings().switches().get(BoardSwitch.TERRAIN_ANISOTROPY);
             var sky = assets.horizon(revision);
-            var molten = lava == null ? null
-                  : VulkanMaterials.Layers.triplets(lava.size(), lava.levels(), lava.layers());
             if (retain) {
                 var pixels = revision.textures();
                 var masks = revision.masks();
@@ -270,9 +277,9 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                     assets.textures.prepare(gpu, pixels.layout(), pixels.albedo(), pixels.finish(), pixels.metal(),
                           roads, revision.water(), pixels.atlas(), revision.cover());
                 }
-                if (lava != null) {
-                    assets.lavaTextures.prepare(gpu, molten, lava.color(), lava.data(), null, null, lava.field(),
-                          null, null);
+                if (lava != null) { prepareSurface(assets.lavaTextures, lava.maps(), lava.field(), null); }
+                if (revision.ice() != null) {
+                    prepareSurface(assets.iceTextures, revision.ice().maps(), null, revision.ice().grid());
                 }
                 assets.geometry.prepare(revision.batch().geometry(), revision.flags() != null);
             }
@@ -284,7 +291,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var units = new VulkanUnits(revision.picking(), ui.unitDisplayMode(), assets.models, window != null);
                   var shadow = new VulkanShadow(gpu, SHADOW_SIZE,
                         dynamic || revision.flags() != null || revision.trees().sways() || revision.falls().present());
-                  var volcanic = lava == null ? null : new VulkanMaterials(gpu, molten, shadow, sky,
+                  var volcanic = lava == null ? null : new VulkanMaterials(gpu, lava.maps().layout(), shadow, sky,
                         anisotropy, retain ? assets.lavaTextures : null, lava.field(), null,
                         VulkanMaterials.Terrain.NONE);
                   var ocean = refractive ? new VulkanWaveField(gpu, cache.handle(), shader("ocean-seed"),
@@ -344,7 +351,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                     if (ice != null) { assets.iceTextures.commit(); }
                     if (volcanic != null) { assets.lavaTextures.commit(); }
                     assets.geometry.commit();
-                    assets.palette = revision.textures().palette;
+                    assets.palette = new VulkanScene.Palettes(revision);
                 }
                 units.outlines = outlines;
                 units.wake = wake;

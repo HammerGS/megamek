@@ -168,7 +168,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
                   masks == null ? null : masks.pixels(), revision.water(), textures.atlas(), units.artwork(), revision.cover());
             if (volcanic != null) {
                 var lava = revision.magma();
-                volcanic.upload(uploads, lava.color(), lava.data(), null, null, lava.field(), null, null, null);
+                volcanic.upload(uploads, lava.maps().color(), lava.maps().data(), null, null, lava.field(), null, null, null);
             }
             if (ice != null) { ice.upload(uploads, revision.ice()); }
             // A closed basin can carry foam too. Its history sleeps until the first breaking waves.

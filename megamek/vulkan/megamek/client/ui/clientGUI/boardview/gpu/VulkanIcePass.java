@@ -28,12 +28,7 @@ final class VulkanIcePass implements AutoCloseable {
         first = plan.firstSheet();
         end = revision.opaqueDraws();
         ranges = plan.coats();
-        var maps = plan.maps();
-        var layout = VulkanMaterials.Layers.triplets(maps.size(), maps.levels(), 1);
-        if (textures != null) {
-            textures.prepare(gpu, layout, maps.color(), maps.data(), null, null, null, null, plan.grid());
-        }
-        materials = new VulkanMaterials(gpu, layout, shadow, sky, anisotropy, textures, null, plan.grid(),
+        materials = new VulkanMaterials(gpu, plan.maps().layout(), shadow, sky, anisotropy, textures, null, plan.grid(),
               VulkanMaterials.Terrain.NONE);
         try {
             var vertex = shader("ice.vert");

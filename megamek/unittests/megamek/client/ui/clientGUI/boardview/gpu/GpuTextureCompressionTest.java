@@ -283,7 +283,9 @@ class GpuTextureCompressionTest {
 
         var plane = ByteBuffer.allocateDirect(26);
         var upload = twoLayers(plane.slice(1, 24));
-        assertTrue(GpuTextureCompression.readInto(key, upload));
+        var verified = new HashSet<GpuTextureCompression.Source>();
+        assertTrue(GpuTextureCompression.recording(verified, () -> GpuTextureCompression.readInto(key, upload)));
+        assertEquals(sources, verified);
         assertEquals(bytes, plane.slice(1, 24));
         assertEquals(0, plane.get(0));
         assertEquals(0, plane.get(25));

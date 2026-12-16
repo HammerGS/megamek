@@ -11,7 +11,7 @@ import megamek.client.ui.clientGUI.boardview.gpu.VulkanSurfaceMaps.Surface;
 import org.megamek.render.vulkan.VulkanMaterials;
 
 /** Full-resolution repeating volcanic materials. When both are present, molten precedes crust in every mip. */
-record VulkanMagma(int size, int levels, int layers, ByteBuffer color, ByteBuffer data, float[] parameters,
+record VulkanMagma(VulkanSurfaceMaps maps, float[] parameters,
       VulkanMaterials.Water field, boolean crust, Heat heat, GpuLavaMotion motion) {
     /** Populated with the board lights. The projected bounds limit the scene colour copy. */
     static final class Heat {
@@ -33,7 +33,7 @@ record VulkanMagma(int size, int levels, int layers, ByteBuffer color, ByteBuffe
     }
 
     static VulkanMagma prepare(GpuAssets assets, GpuWaterShader.Field.Prepared atlas, boolean crust,
-          GpuLavaMotion motion) {
+          GpuLavaMotion motion, VulkanSurfaceMaps.Palette previous) {
         if (atlas == null && !crust) { return null; }
         var surfaces = new ArrayList<Surface>(2);
         var parameters = new float[8];
@@ -59,8 +59,7 @@ record VulkanMagma(int size, int levels, int layers, ByteBuffer color, ByteBuffe
         parameters[7] = surfaces.size();
         surfaces.add(solid);
 
-        var maps = VulkanSurfaceMaps.prepare(surfaces);
-        return new VulkanMagma(maps.size(), maps.levels(), maps.layers(), maps.color(), maps.data(), parameters, field,
-              crust, new Heat(), motion);
+        var maps = VulkanSurfaceMaps.prepare(surfaces, previous);
+        return new VulkanMagma(maps, parameters, field, crust, new Heat(), motion);
     }
 }

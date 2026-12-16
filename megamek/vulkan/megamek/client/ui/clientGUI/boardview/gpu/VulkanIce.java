@@ -49,7 +49,8 @@ final class VulkanIce {
 
     /** Once the plain tops are sorted, adjacent coats can share a single indexed indirect command range. */
     Plan prepare(BoardScene scene, GpuAssets assets, VulkanMaterials.Cover ground, int firstSheet,
-          int firstRoad, int afterRoad, float[] instances, int[] commands, int[] jobs) {
+          int firstRoad, int afterRoad, float[] instances, int[] commands, int[] jobs,
+          VulkanSurfaceMaps.Palette previous) {
         var ranges = new IntArray();
         int run = -1;
         for (int draw = 0; draw < afterRoad; draw++) {
@@ -74,7 +75,7 @@ final class VulkanIce {
 
         var surface = new VulkanSurfaceMaps.Surface(assets.definition(GpuAssets.ICE), assets.iceCoverage(), 24,
               Layout.ICE, Layout.FLOES);
-        var maps = VulkanSurfaceMaps.prepare(List.of(surface));
+        var maps = VulkanSurfaceMaps.prepare(List.of(surface), previous);
         var noise = ground.noise().duplicate();
         ByteBuffer cells = null;
         if (!ranges.isEmpty()) {

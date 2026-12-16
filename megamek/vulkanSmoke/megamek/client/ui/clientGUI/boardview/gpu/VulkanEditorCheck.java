@@ -178,7 +178,7 @@ final class VulkanEditorCheck {
         }
     }
 
-    private VulkanScene.Revision revision(VulkanTextures.Palette installed) throws IOException {
+    private VulkanScene.Revision revision(VulkanScene.Palettes installed) throws IOException {
         // Wait for the queued pointer and its release to finish before taking the next publication.
         try {
             SwingUtilities.invokeAndWait(source::refresh);
@@ -192,10 +192,14 @@ final class VulkanEditorCheck {
         var load = new VulkanScene.Load(timeline.scene(), camera, timeline.atmosphere());
         if (step == 9 || step == 12) { return load.build(); }
         if (step == 8) { load.palette = installed; }
-        if (step == 10 && installed != null) { throw new AssertionError("Fresh build kept a stale palette"); }
+        if (step == 10 && installed != VulkanScene.Palettes.EMPTY) {
+            throw new AssertionError("Fresh build kept a stale palette");
+        }
         var revision = load.build(cache);
-        if (step == 8 && (!revision.textures().resident() || revision.textures().palette != installed
-              || installed.beds().isEmpty() || revision.textures().metal() != null)) {
+        if (step == 8 && (!revision.textures().resident() || revision.textures().palette != installed.board()
+              || installed.board().beds().isEmpty() || revision.textures().metal() != null
+              || revision.magma() == null || !revision.magma().maps().resident()
+              || revision.magma().maps().palette() != installed.lava())) {
             throw new AssertionError("Repeated editor build repacked the installed materials or lost the section bed");
         }
         if ((step == 1 || step == 7) && cache.reused() <= 0) {
