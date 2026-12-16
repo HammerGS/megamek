@@ -621,7 +621,7 @@ final class VulkanUnits implements AutoCloseable {
             searchlights.clear();
             tactical = camera.tactical();
             if (marks != null) { marks.prepare(seconds, casualties(), cues == null ? List.of() : cues.notices()); }
-            boolean changed = flags != null && (flags.update(cmd, List.of(), thermal || tactical) || previous.isEmpty());
+            boolean changed = flags != null && (flags.update(cmd, List.of(), thermal) || previous.isEmpty());
             if (changed || trees.wide.changed || redraw) {
                 shadows(cmd, frame, shadow, previous, flags, trees.wide);
             }
@@ -744,7 +744,7 @@ final class VulkanUnits implements AutoCloseable {
             if (rebuild || changed) { poseRevision++; }
         }
         if (flags != null) {
-            relight |= flags.update(cmd, physical, thermal || tactical) || previous.isEmpty();
+            relight |= flags.update(cmd, physical, thermal) || previous.isEmpty();
         }
         boolean wideMoved = relight || trees.wide.changed;
         boolean nearMoved = near != null && (relight || nearRefit || trees.near.changed);
