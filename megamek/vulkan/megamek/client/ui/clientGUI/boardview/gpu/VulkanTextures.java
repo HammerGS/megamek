@@ -106,6 +106,7 @@ final class VulkanTextures {
             float mode = switch (light.mode()) {
                 case NIGHT -> 1;
                 case BLINK -> 2;
+                case TRAFFIC -> 3;
                 default -> 0;
             };
             data.add(tint[0], tint[1], tint[2], light.map() == null ? -1 : layer(material.emission()));

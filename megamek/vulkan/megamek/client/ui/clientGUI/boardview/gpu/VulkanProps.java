@@ -335,6 +335,7 @@ final class VulkanProps {
             previous = model;
             RigidGlb.recolour(model, asset.colours());
             recolourEmission((RigidGlb.Data) model, asset.colours());
+            GpuTrafficSignal.mark(asset.path(), (RigidGlb.Data) model);
             if (!asset.label().isEmpty()) { RigidGlb.label(model, asset.label()); }
             if (asset.parts() != 0) {
                 for (int i = model.nodes.size - 1; i >= 0; i--) {

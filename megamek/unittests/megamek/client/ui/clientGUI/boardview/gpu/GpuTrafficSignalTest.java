@@ -39,11 +39,11 @@ import org.mockito.ArgumentCaptor;
 class GpuTrafficSignalTest {
     @ParameterizedTest
     @ValueSource(strings = { "traffic-signal", "traffic-signal-gantry" })
-    void bothShippedSignalLevelsPreserveTheAmberMaterialAndTheirInstancedPulseMarker(String asset) {
+    void shippedSignalLevelsPreserveTheAmberMaterialAndTheirInstancedPulseMarker(String asset) {
         var root = Configuration.dataDir().toPath().resolve("models/board");
         var levels = RigidGlb.loadLods(new FileHandle(root.resolve("scenery/road/" + asset + ".glb").toFile()), root)
               .stream().distinct().toList();
-        assertEquals(2, levels.size(), "The existing GLB LOD groups supply separate near and far meshes");
+        assertEquals(3, levels.size(), "The shipped signals supply three distinct meshes");
         for (var data : levels) {
             ModelMaterial amber = null;
             for (ModelMaterial material : data.materials) {
@@ -53,21 +53,28 @@ class GpuTrafficSignalTest {
             assertEquals(1f, amber.diffuse.r, .000001f);
             assertEquals(.34239164f, amber.diffuse.g, .000001f);
             assertEquals(.003095975f, amber.diffuse.b, .000001f);
-            assertTrue(java.util.Arrays.stream(data.meshes.first().parts).anyMatch(part -> part.id.equals(asset + "/Amber")));
+            assertTrue(java.util.Arrays.stream(data.meshes.first().parts).anyMatch(part -> part.id.endsWith("/Amber")));
             var drawn = new Material(amber.id, ColorAttribute.createDiffuse(amber.diffuse));
             GpuTrafficSignal.mark("scenery/road/" + asset, drawn);
             assertTrue(GpuTreeInstances.instancedMaterial(drawn).has(GpuModelLight.TYPE), data.id);
+            var source = (RigidGlb.Data) data;
+            GpuTrafficSignal.mark("scenery/road/" + asset, source);
+            assertEquals(RigidGlb.Emission.TRAFFIC, source.emissions.get("Amber"));
+            assertEquals(1, source.emissions.values().stream().filter(e -> e == RigidGlb.Emission.TRAFFIC).count());
+            source.emissions.put("Amber", RigidGlb.Emission.OFF);
+            GpuTrafficSignal.mark("scenery/road/" + asset, source);
+            assertEquals(RigidGlb.Emission.OFF, source.emissions.get("Amber"));
         }
     }
 
     @ParameterizedTest
     @ValueSource(strings = { "traffic-signal", "traffic-signal-gantry" })
-    void existingPropDetailSwitchCopiesTheAmberMarkerToBothLoadedLevelsWithoutTouchingTheirModels(String asset) throws Exception {
+    void propDetailSwitchCopiesTheAmberMarkerToAllLevelsWithoutTouchingTheirModels(String asset) throws Exception {
         GdxNativesLoader.load();
         var root = Configuration.dataDir().toPath().resolve("models/board");
         var levels = RigidGlb.loadLods(new FileHandle(root.resolve("scenery/road/" + asset + ".glb").toFile()), root)
               .stream().distinct().map(GpuTrafficSignalTest::materialModel).toList();
-        assertEquals(2, levels.size());
+        assertEquals(3, levels.size());
         var initial = new ModelInstance(levels.getFirst());
         GpuTrafficSignal.mark("scenery/road/" + asset, initial.getMaterial("Amber"));
         // Exercise the real Prop.detail/level path without allocating any GPU geometry.
@@ -79,13 +86,14 @@ class GpuTrafficSignalTest {
               new BoundingBox(new Vector3(), new Vector3(1, 1, 3)), null, true);
         var instance = type.getDeclaredField("instance"); instance.setAccessible(true);
         var detail = type.getDeclaredMethod("detail", float.class); detail.setAccessible(true);
-        for (int level : new int[] { 1, 0, 1, 0 }) {
-            assertEquals(true, detail.invoke(prop, level == 0 ? 200f : 20f));
+        float[] pixels = { 200, 48, 10 };
+        for (int level : new int[] { 1, 2, 1, 0 }) {
+            assertEquals(true, detail.invoke(prop, pixels[level]));
             var selected = (ModelInstance) instance.get(prop);
             assertSame(levels.get(level), selected.model);
             assertTrue(GpuTreeInstances.instancedMaterial(selected.getMaterial("Amber")).has(GpuModelLight.TYPE));
             for (Model shared : levels) {
-                assertFalse(shared.getMaterial("Amber").has(GpuModelLight.TYPE), "Both asset models remain immutable");
+                assertFalse(shared.getMaterial("Amber").has(GpuModelLight.TYPE), "Asset models remain immutable");
             }
         }
     }

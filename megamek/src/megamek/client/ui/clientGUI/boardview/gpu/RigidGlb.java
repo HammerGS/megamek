@@ -141,7 +141,9 @@ final class RigidGlb {
      * {@code blink}: on and off, as an aviation obstruction light.
      */
     enum Emission {
-        ALWAYS, NIGHT, OFF, BLINK;
+        ALWAYS, NIGHT, OFF, BLINK,
+        /** Applied to installed traffic signals only, never read from a model file. */
+        TRAFFIC;
 
         static Emission of(Object mode) {
             return switch (String.valueOf(mode)) {

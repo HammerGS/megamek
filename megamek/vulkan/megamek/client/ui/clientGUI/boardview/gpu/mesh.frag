@@ -262,9 +262,14 @@ vec3 materialEmission(int at, vec2 uv, float lod, float facing, inout vec3 diffu
     finish = properties.xy;
     vec4 glow = materialVector(at + 4);
     float strength = glow.w == 1.0 ? 1.0 - u_daylight : 1.0;
-    if (glow.w == 2.0 && mod(u_levelClock, 1.5) >= .75) {
-        diffuse *= .3;
-        return vec3(0.0);
+    if (glow.w >= 2.0) {
+        // Amber signals flash once a second. Aviation lights retain their slower cycle.
+        bool traffic = glow.w == 3.0;
+        float period = traffic ? 1.0 : 1.5;
+        if (mod(u_levelClock, period) >= .5 * period) {
+            diffuse *= traffic ? .06 : .3;
+            return vec3(0.0);
+        }
     }
     if (strength <= 0.0) { return vec3(0.0); }
     if (properties.z > 0.0) { strength *= clamp(properties.z * (facing - properties.w), 0.0, 1.0); }
