@@ -16,6 +16,7 @@ import java.util.function.ToDoubleFunction;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 
@@ -476,21 +477,26 @@ final class KitDoors {
         int stride = RigidGlb.STRIDE;
         var triangle = List.of(new float[stride], new float[stride], new float[stride]);
         mesh.parts.forEach((material, part) -> {
-            var kept = new com.badlogic.gdx.utils.FloatArray(part.size);
-            result.parts.put(material, kept);
+            if (part.size == 0) { return; }
+            FloatArray kept = null;
+            int uncut = 0;
             triangles:
             for (int start = 0; start < part.size; start += 3 * stride) {
                 for (int k = 0; k < 3; k++) {
                     System.arraycopy(part.items, start + k * stride, triangle.get(k), 0, stride);
                 }
-                // Reject on the first separating plane without allocating a polygon per untouched triangle.
-                for (var side : inside) {
+                // A separating plane keeps the triangle in its original run.
+                for (int i = 0; i < inside.size(); i++) {
+                    var side = inside.get(i);
                     if (side.applyAsDouble(triangle.get(0)) <= 0 && side.applyAsDouble(triangle.get(1)) <= 0
-                          && side.applyAsDouble(triangle.get(2)) <= 0) {
-                        kept.addAll(part.items, start, 3 * stride);
-                        continue triangles;
-                    }
+                          && side.applyAsDouble(triangle.get(2)) <= 0) { continue triangles; }
                 }
+                if (kept == null) {
+                    kept = new FloatArray(part.size);
+                    result.parts.put(material, kept);
+                }
+                kept.addAll(part.items, uncut, start - uncut);
+                uncut = start + 3 * stride;
                 List<float[]> polygon = triangle;
                 // What lies outside each side in turn stays; what is left inside them all goes.
                 for (var side : inside) {
@@ -500,6 +506,12 @@ final class KitDoors {
                 }
                 if (removed != null && !polygon.isEmpty()) { removed.accept(polygon); }
             }
+            // Most finishes never met this opening. The input mesh is consumed, so keep their buffers intact.
+            if (kept == null) {
+                result.parts.put(material, part);
+                return;
+            }
+            kept.addAll(part.items, uncut, part.size - uncut);
             if (kept.size == 0) { result.parts.remove(material); }
         });
         return result;

@@ -24,6 +24,7 @@ record BuildingDamage(int pattern, int top, int links, int below, BoardScene.Rui
     }
 
     void apply(KitDoors.Frame frame, List<KitDoors.Cut> doors, Map<String, GeneratedMesh> nodes, String id, int lod) {
+        var walls = KitDoors.runs(frame, links);
         for (int level = top; level >= Math.max(0, top - 1); level--) {
             String name = id + "-storey" + level;
             var mesh = nodes.get(name);
@@ -32,7 +33,8 @@ record BuildingDamage(int pattern, int top, int links, int below, BoardScene.Rui
             double angle = random.nextDouble(2 * Math.PI);
             boolean upper = level == top;
             double ceiling = (level + 1) * LEVEL;
-            for (var span : KitDoors.runs(frame, upper ? links : below)) {
+            if (!upper && below != links) { walls = KitDoors.runs(frame, below); }
+            for (var span : walls) {
                 var wall = KitDoors.opening(span[0], span[1], 3, 3, ceiling);
                 if (wall.length() < 14) { continue; }
                 // Keep the same breaks at all detail levels, independent of neighbours' door fittings.
