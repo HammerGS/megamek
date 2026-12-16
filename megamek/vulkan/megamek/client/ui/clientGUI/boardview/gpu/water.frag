@@ -345,8 +345,14 @@ void main() {
                   && (bankWash > .001 || incoming * (1.0 - flowing) > .001)) {
                 vec4 bank = coastBank(u_field, uv, fieldPerHex / HEX_METRES, field);
                 float exposure = level * mix(bank.z * sqrt(incoming) * (1.0 - flowing), 1.0, bankWash);
+                vec2 seaward = bank.xy / max(length(bank.xy), .45);
+                // A tiny bar has water again just behind its edge. Keep a little
+                // windward chop there without focusing a breaker in from every side.
+                vec2 inland = uv - seaward * fieldPerHex * ((distance + 3.2) / HEX_METRES);
+                float backing = smoothstep(.18, 2.4, -riverShore(inland) * HEX_METRES);
+                float facing = max(0.0, -dot(u_waterWind.xy, seaward));
+                exposure *= mix(.22 * facing * facing, 1.0, backing);
                 if (exposure > .001) {
-                    vec2 seaward = bank.xy / max(length(bank.xy), .45);
                     float pixel = max(length(dx), length(dy)) * HEX_METRES;
                     ShoreWave wave = shoreWave(u_detail, p, seaward, distance, pixel, fetchEnergy.x);
                     surf = wave.foam * exposure;
