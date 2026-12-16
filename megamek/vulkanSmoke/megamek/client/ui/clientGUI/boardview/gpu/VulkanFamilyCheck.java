@@ -26,7 +26,8 @@ import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanShapes;
 
 /** Capture real display selections for an armed installation, tracked infantry and a two-colour flight. */
-record VulkanFamilyCheck(BoardScene.Unit turret, BoardScene.Unit unlit, BoardScene.Unit platoon, BoardScene.Unit flight) {
+record VulkanFamilyCheck(BoardScene.Unit turret, BoardScene.Unit unlit, BoardScene.Unit platoon,
+      BoardScene.Unit flight) {
     static VulkanFamilyCheck capture(Game game, Player owner, Coords at, Coords spot, GpuBoardSource source)
           throws IOException {
         var turret = new GunEmplacement();
@@ -67,7 +68,8 @@ record VulkanFamilyCheck(BoardScene.Unit turret, BoardScene.Unit unlit, BoardSce
               .orElseThrow(() -> new AssertionError("Missing captured unit " + id));
     }
 
-    void verify(VulkanBoardSession view, VulkanBuffer readback, BoardCamera camera, BoardScene parked) throws IOException {
+    void verify(VulkanBoardSession view, VulkanBuffer readback, BoardCamera camera, BoardScene parked)
+          throws IOException {
         var scene = parked.withUnits(List.of(turret, platoon));
         var units = view.units();
         view.replaceUnits(scene);

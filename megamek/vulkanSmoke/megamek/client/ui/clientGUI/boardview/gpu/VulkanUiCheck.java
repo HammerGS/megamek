@@ -117,7 +117,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
     private void loading() throws IOException {
         int w = view.target().width(), h = view.target().height();
         int bytes = w * h * Integer.BYTES;
-        var progress = new VulkanLoadProgress(4 * GpuTerrain.CHUNK_SIZE, 3 * GpuTerrain.CHUNK_SIZE);
+        var progress = new VulkanLoadProgress(4, 3);
         progress.task.begin("sections", progress.count());
         progress.start().begin("models", 64);
         var nextJob = progress.start();
@@ -431,6 +431,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
             System.out.printf("Verified %d range wall and %d firing arrow pixels, including combat suppression%n",
                   walls, arrows);
             plotted(clear, state, shot.attacker());
+            links(frame, timeline, shot);
             illumination(frame, timeline, to.coords());
         } finally {
             timeline.playback.review(null);
@@ -438,25 +439,71 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         }
     }
 
+    private static BoardSource.Frame effects(BoardSource.Frame frame, List<BoardScene.Designation> tags,
+          List<BoardScene.StarShell> shells) {
+        var s = frame.scene();
+        return frame.withScene(new BoardScene(s.boardId(), s.width(), s.height(), s.tiles(), s.units(),
+              s.plannedPath(), s.selectedId(), s.phase(), s.commands(), s.light(), s.firingLines(), s.rangeBorders(),
+              s.markers(), s.tactical(), s.rangeLabels(), s.fieldOfView(), s.electronicWarfare(), tags, shells,
+              s.ground()));
+    }
+
+    /** A master link and a peer network both follow the visibility switch. TAG remains until the scene drops it. */
+    private void links(BoardSource.Frame frame, VulkanPlayback timeline, BoardScene.Combat shot) {
+        var board = view.board();
+        var a = shot.attacker();
+        var b = shot.target();
+        var ally = frame.scene().units().stream().filter(unit -> unit.id() != a.id() && unit.id() != b.id())
+              .findFirst().orElseThrow();
+        var status = frame.status();
+        for (var kind : List.of(GpuBattleStatus.Link.Kind.C3, GpuBattleStatus.Link.Kind.C3_NETWORK)) {
+            var links = List.of(new GpuBattleStatus.Link(a.id(), ally.id(), kind));
+            board.status(new GpuBattleStatus.Snapshot(status.round(), status.phase(), status.myTurn(),
+                  status.localPlayerId(), status.actorId(), status.turns(), status.turnIndex(), status.units(),
+                  status.initiative(), status.turnOrderHidden(), links, status.arc(), status.incoming(),
+                  status.emplacementsOnly()));
+            board.unitLinks(true);
+            if (clean.equals(draw()) || board.combatDraws() == 0) { throw new AssertionError("Invisible " + kind); }
+            board.unitLinks(false);
+            if (!clean.equals(draw()) || board.combatDraws() != 0) { throw new AssertionError("Stale " + kind); }
+        }
+        board.status(status);
+        var tag = new BoardScene.Designation(a.id(), a.location(), b.id(), b.location());
+        var tagged = effects(frame, List.of(tag), frame.scene().starShells());
+        for (int hold = 0; hold < 2; hold++) {
+            timeline.accept(tagged, 0, false);
+            if (!timeline.apply(board, false) || clean.equals(draw()) || board.combatDraws() == 0) {
+                throw new AssertionError("Missing held designation");
+            }
+        }
+        timeline.accept(frame, 0, false);
+        board.unitLinks(true);
+        if (!timeline.apply(board, false) || !clean.equals(draw())) { throw new AssertionError("Stale designation"); }
+        System.out.println("Verified C3 and peer network links and persistent TAG with unit links off");
+    }
+
     /** No new unit pose accompanies a flare appearing, then burning out. Both changes must reach the renderer. */
     private void illumination(BoardSource.Frame frame, VulkanPlayback timeline, Coords hex) {
-        var s = frame.scene();
-        var lit = frame.withScene(new BoardScene(s.boardId(), s.width(), s.height(), s.tiles(), s.units(),
-              s.plannedPath(), s.selectedId(), s.phase(), s.commands(), s.light(), s.firingLines(), s.rangeBorders(),
-              s.markers(), s.tactical(), s.rangeLabels(), s.fieldOfView(), s.electronicWarfare(), s.designations(),
-              List.of(new BoardScene.StarShell(hex, 1, 3, true)), s.ground()));
+        var lit = effects(frame, frame.scene().designations(), List.of(new BoardScene.StarShell(hex, 1, 3, true)));
         var board = view.board();
         timeline.accept(frame, 0, false);
         timeline.apply(board, false);
         timeline.accept(lit, 0, false);
-        if (!timeline.apply(board, false) || clean.equals(draw()) || board.combatDraws() < 3) {
+        if (!timeline.apply(board, false)) { throw new AssertionError("Flare replaced the roster"); }
+        var pixels = draw();
+        int tile = VulkanScene.id(frame.scene(), hex), brighter = 0;
+        int bytes = view.target().width() * view.target().height() * 4;
+        for (int p = 0; p < bytes; p += 4) {
+            if (pixels.getInt(p + bytes) == tile && (pixels.get(p) & 255) > (clean.get(p) & 255)) { brighter++; }
+        }
+        if (brighter < 64 || board.combatDraws() < 3) {
             throw new AssertionError("Missing flare, canopy or light pool on a stationary board");
         }
         timeline.accept(frame, 0, false);
         timeline.apply(board, false);
         VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 2);
         if (board.combatDraws() != 0 || !clean.equals(draw())) { throw new AssertionError("Stale flare"); }
-        System.out.println("Verified illumination and burnout without a unit change");
+        System.out.printf("Verified flare, canopy, %d illuminated ground pixels and burnout%n", brighter);
     }
 
     private static BoardSource.Frame jammed(BoardSource.Frame frame, BoardScene.Unit unit) {
