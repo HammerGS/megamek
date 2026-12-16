@@ -1059,8 +1059,10 @@ void rejectCutout(vec4 base, float lod) {
 #if defined(VK_BOARD) && defined(THIN_LIGHTING)
 // The contiguous stand draws contain only model UVs, never ground, sky, flags or damaged structures.
 layout(constant_id=0) const bool foliageOnly = false;
+layout(constant_id=1) const bool editorCard = false;
 #else
 const bool foliageOnly = false;
+const bool editorCard = false;
 #endif
 
 void main() {
@@ -1802,7 +1804,8 @@ void main() {
 #ifdef FADE_PASS
     outColor = vec4(exposed(linear) * base.a, base.a);
 #else
-    outColor = vec4(toDisplay(exposed(linear)), 1.0);
+    // The editor composites card cutouts later. Opaque materials may carry height in the same channel.
+    outColor = vec4(toDisplay(exposed(linear)), editorCard && surface.z > 0.0 ? base.a : 1.0);
 #endif
 #ifdef ROAD_PASS
     if (blendRoad) { outColor.a = roadOpacity; }

@@ -31,6 +31,7 @@ import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.common.Configuration;
 import megamek.common.board.BoardBillboard;
 import megamek.common.board.BoardFlag;
+import megamek.common.board.RailRoute;
 import megamek.logging.MMLogger;
 
 /** A page-sized, disposable preview queue: CPU model decoding off-thread; one upload/render per UI frame. */
@@ -43,7 +44,10 @@ final class GpuEditorModelPreviews implements Disposable {
     });
     private final ArrayDeque<Request> queue = new ArrayDeque<>();
     private final Map<Image, FrameBuffer> images = new HashMap<>();
-    static final int WIDTH = 256, HEIGHT = 192;
+    static final int CARD_WIDTH = 128, CARD_HEIGHT = 96;
+    static final int SCALE = 2;
+    static final int WIDTH = SCALE * CARD_WIDTH, HEIGHT = SCALE * CARD_HEIGHT;
+    static final int STRAIGHT = RailRoute.side(0) | RailRoute.side(3);
     private final Map<Image, Texture> cards = new HashMap<>();
     private Future<byte[]> pixels;
     private Future<ModelData> pending;
@@ -70,11 +74,11 @@ final class GpuEditorModelPreviews implements Disposable {
 
     /** A preview of the model, as a palette entry places it; a route's shows a N-S straight. */
     void add(String asset, Image target) {
-        queue.add(new Request(asset, megamek.common.board.RailRoute.side(0) | megamek.common.board.RailRoute.side(3), 0, false, target));
+        queue.add(new Request(asset, STRAIGHT, 0, false, target));
     }
 
     /** A route of {@code kind} on its flat carrier with these sides and track pieces, seen from above (the junction card). */
-    void add(megamek.common.board.RailRoute.Kind kind, int sides, int tracks, Image target) {
+    void add(RailRoute.Kind kind, int sides, int tracks, Image target) {
         queue.add(new Request(kind.asset, sides, tracks, true, target));
     }
 
@@ -150,7 +154,7 @@ final class GpuEditorModelPreviews implements Disposable {
             current = queue.removeFirst(); String asset = current.asset();
             int sides = current.sides(), tracks = current.tracks();
             pending = worker.submit(() -> {
-                var route = megamek.common.board.RailRoute.Kind.of(asset);
+                var route = RailRoute.Kind.of(asset);
                 if (BoardFlag.ASSET.equals(asset)) { return GpuFlag.data(); }
                 if (route != null) { return BoardRail.model(BoardRail.flat(route, sides, tracks)); }
                 return model(asset);
@@ -176,8 +180,8 @@ final class GpuEditorModelPreviews implements Disposable {
         float radius = Math.max(1, bounds.getDimensions(new Vector3()).len() / 2);
         var camera = new PerspectiveCamera();
         camera.fieldOfView = 35;
-        camera.viewportWidth = 128;
-        camera.viewportHeight = 96;
+        camera.viewportWidth = CARD_WIDTH;
+        camera.viewportHeight = CARD_HEIGHT;
         // A junction is read from above, north up; a model from the palette's three-quarter view.
         camera.up.set(top ? Vector3.Y : Vector3.Z);
         var eye = top ? new Vector3(0, -.25f, 1) : new Vector3(1, -1.3f, 1);
@@ -208,8 +212,8 @@ final class GpuEditorModelPreviews implements Disposable {
                 batch = new ModelBatch(GpuShaderManager.provider("Editor model previews", GpuUnitShader::provider));
                 cutoutFade = new GpuCutoutFade();
             }
-            scene = GpuHeatGlow.buffer(128, 96, true);
-            image = GpuAtmosphere.buffer(128, 96, true);
+            scene = GpuHeatGlow.buffer(CARD_WIDTH, CARD_HEIGHT, true);
+            image = GpuAtmosphere.buffer(CARD_WIDTH, CARD_HEIGHT, true);
             int skipped = GpuShaderProvider.unlinkedDraws();
             scene.begin();
             try {

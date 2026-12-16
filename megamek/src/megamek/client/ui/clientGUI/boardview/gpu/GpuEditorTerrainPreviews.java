@@ -31,7 +31,24 @@ final class GpuEditorTerrainPreviews implements Disposable {
     private static final int CACHE_SIZE = 48;
     /** The cliff behind two adjacent level-zero hexes; each of these three hexes touches both of the others. */
     static final List<Coords> THEME_HEXES = List.of(new Coords(0, 0), new Coords(0, 1), new Coords(1, 0));
-    private record Sample(String theme, String component, String variant, BoardEditorSession.Brush stamp) { }
+    record Sample(String theme, String component, String variant, BoardEditorSession.Brush stamp) {
+        Sample(String theme, String component, String variant) {
+            this(theme.isEmpty() ? "grass" : theme, component, variant, null);
+        }
+
+        Sample(BoardEditorSession.Brush stamp) { this(stamp.theme(), "ground", "", stamp); }
+
+        static Sample category(BoardEditorBlueprint.Category category) {
+            return category.themes() == null
+                  ? new Sample(BoardEditorSession.hexStamp("icon/" + category.id(), category.icon()))
+                  : new Sample(category.icon().getTheme(), "", "");
+        }
+
+        Future<byte[]> render(GpuEditorPreviews renderer) {
+            return renderer.terrain(() -> capture(this), component.isEmpty());
+        }
+    }
+
     private record Cached(FrameBuffer buffer, TextureRegionDrawable drawable, List<Image> targets) {
         void assign(Image target) {
             target.setDrawable(drawable);
@@ -59,18 +76,17 @@ final class GpuEditorTerrainPreviews implements Disposable {
     private GpuTerrain lender;
 
     void add(String theme, String component, String variant, Image target) {
-        add(new Sample(theme.isEmpty() ? "grass" : theme, component, variant, null), target);
+        add(new Sample(theme, component, variant), target);
     }
 
     /** The EDT's immutable brush snapshot, including its objects; never the currently inspected, mutable hex. */
     void add(BoardEditorSession.Brush stamp, Image target) {
-        add(new Sample(stamp.theme(), "ground", "", stamp), target);
+        add(new Sample(stamp), target);
     }
 
     /** A category's tile: the Theme category shows its theme's sample, the others their icon hex as a hex stamp. */
     void add(BoardEditorBlueprint.Category category, Image target) {
-        if (category.themes() != null) { add(category.icon().getTheme(), "", "", target); }
-        else { add(BoardEditorSession.hexStamp("icon/" + category.id(), category.icon()), target); }
+        add(Sample.category(category), target);
     }
 
     private void add(Sample sample, Image target) {
@@ -153,7 +169,7 @@ final class GpuEditorTerrainPreviews implements Disposable {
                             .orElseGet(() -> queue.keySet().iterator().next()));
                 Sample sample = current;
                 if (renderer == null) { pending = worker.submit(() -> capture(sample)); }
-                else { pixels = renderer.terrain(() -> capture(sample), sample.component().isEmpty()); }
+                else { pixels = sample.render(renderer); }
             }
         } catch (Exception failure) {
             LOGGER.warn(failure, "Editor sample preview failed: {}", current);

@@ -4,13 +4,16 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
 import static org.lwjgl.vulkan.VK11.*;
 
+import java.io.File;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.Supplier;
 
 import com.badlogic.gdx.math.Vector3;
+import megamek.common.Configuration;
 import megamek.common.board.BoardFlag;
 import megamek.common.board.RailRoute;
 import org.lwjgl.vulkan.VkCommandBuffer;
@@ -33,11 +36,25 @@ final class VulkanEditorPreviews implements GpuEditorPreviews {
     private VulkanMaterials materials;
     private VulkanMeshPass mesh, depth;
     private int layers, metals;
+    private boolean crystals;
     private float[] surfaces;
 
     VulkanEditorPreviews(VulkanDevice gpu, VulkanPipelineCache cache) {
         this.gpu = gpu;
         this.cache = cache;
+    }
+
+    /** Draw the shipped editor palette on the same offscreen worker used for missing live cards. */
+    public static void main(String[] args) throws Exception {
+        String data = System.getProperty("megamek.vulkan.data");
+        if (data != null) { Configuration.setDataDir(new File(data)); }
+        String device = System.getProperty(GpuGraphicsCard.VULKAN_DEVICE, "");
+        try (var gpu = VulkanDevice.open(device); var cache = new VulkanPipelineCache(gpu, Path.of("cache"))) {
+            var previews = new VulkanEditorPreviews(gpu, cache);
+            try {
+                GpuEditorThumbnail.bake(previews, args.length == 0 ? GpuEditorThumbnail.shipped() : new File(args[0]));
+            } finally { previews.dispose(); }
+        }
     }
 
     @Override
@@ -155,8 +172,9 @@ final class VulkanEditorPreviews implements GpuEditorPreviews {
         // Equal layer counts can still refer to different paint and emission records.
         var parameters = textures.surfaceData();
         if (materials == null || layers != textures.layers() || metals != textures.metalLayers()
-              || !Arrays.equals(surfaces, parameters)) {
+              || crystals != textures.crystals() || !Arrays.equals(surfaces, parameters)) {
             releaseMaterials();
+            crystals = textures.crystals();
             layers = textures.layers();
             metals = textures.metalLayers();
             surfaces = parameters;
@@ -164,8 +182,10 @@ final class VulkanEditorPreviews implements GpuEditorPreviews {
                   surfaces);
         }
         if (mesh == null) {
-            mesh = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
-                  shader("mesh.vert"), shader("mesh.frag"), false);
+            // Ruby facets share the board's optical path. Keep cutout coverage in the card's PNG alpha.
+            String stage = crystals ? "crystal" : "mesh";
+            mesh = VulkanMeshPass.specialized(gpu, cache.handle(), target.renderPass(), materials,
+                  shader(stage + ".vert"), shader(stage + ".frag"), VK_FALSE, VK_TRUE);
         }
         if (depth == null) {
             depth = new VulkanMeshPass(gpu, cache.handle(), shadow.renderPass(), materials,

@@ -1094,15 +1094,20 @@ tasks.register('convertPaperdolls', JavaExec) {
           "${mmDataDir}/tools/paperdolls/review"
 }
 
-// Needs a desktop OpenGL context. Run it after changing a model the board editor's palette shows.
+// Render offscreen with the same packaged shaders and libraries as the standalone Vulkan viewer.
 tasks.register('bakeEditorThumbnails', JavaExec) {
     mustRunAfter(stageDataFiles)
     description = "Draws the board editor's palette thumbnails into mm-data (data/board-editor/thumbnails)"
     group = 'utility'
-    classpath = sourceSets.main.runtimeClasspath
-    mainClass = 'megamek.client.ui.clientGUI.boardview.gpu.GpuEditorThumbnail'
+    classpath = files(tasks.named('vulkanPreviewJar'))
+    mainClass = 'megamek.client.ui.clientGUI.boardview.gpu.VulkanEditorPreviews'
+    workingDir layout.buildDirectory.dir('vulkan').get().asFile
     jvmArgs = mmJvmOptions
-    systemProperty 'java.awt.headless', 'false'
+    systemProperty 'java.awt.headless', 'true'
+    systemProperty 'org.lwjgl.system.stackSize', 256
+    systemProperty 'megamek.vulkan.device', providers.gradleProperty('vulkanDevice').getOrElse('')
+    systemProperty 'megamek.vulkan.data', file('data').absolutePath
+    systemProperty 'megamek.gpu.textureCacheDir', layout.buildDirectory.dir('vulkan/cache/textures').get().asFile.absolutePath
     args "${mmDataDir}/data/board-editor/thumbnails"
 }
 
