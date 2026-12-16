@@ -273,6 +273,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             var tile = scene.tiles().get(i);
             frozen |= tile.frozen() || tile.blackIce();
             if (tile.fireSmoke().fire() > 0) { lights.add(GpuLavaLighting.fire(i, tile), false); }
+            if (tile.liquid().volcanic() && !tile.liquid().molten()) {
+                lights.add(GpuLavaLighting.lava(i, tile, assets), false);
+            }
         }
         ice = frozen ? new VulkanIce() : null;
         classic = columns ? new VulkanClassic(scene, assets) : null;
