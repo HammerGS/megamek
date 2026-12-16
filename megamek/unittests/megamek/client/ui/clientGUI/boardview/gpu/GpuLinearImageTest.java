@@ -18,6 +18,16 @@ class GpuLinearImageTest {
     }
 
     @Test
+    void rgbaResizingSeparatesCoverageColourAndNumericalChannels() {
+        var source = new MaterialPixels(2, 1, new byte[] { -1, 0, 0, 0, 0, 0, -1, -1 });
+        assertArrayEquals(source.bytes(), GpuLinearImage.resize(source, 2, 1, true, true));
+        assertArrayEquals(new byte[] { 0, 0, -1, -128 }, GpuLinearImage.resize(source, 1, 1, true, true));
+        // Half-intensity linear light encodes to sRGB 188, while numerical channels average to 128.
+        assertArrayEquals(new byte[] { -68, 0, -68, -128 }, GpuLinearImage.resize(source, 1, 1, true, false));
+        assertArrayEquals(new byte[] { -128, 0, -128, -128 }, GpuLinearImage.resize(source, 1, 1, false, false));
+    }
+
+    @Test
     void cutoutCoverageCannotTintVisibleBlueWithTransparentRed() {
         var source = line(new float[][] {{1, 0, 0, 0}, {0, 0, 1, 1}, {1, 0, 0, 0},
               {0, 0, 1, 1}, {1, 0, 0, 0}});

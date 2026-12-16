@@ -15,7 +15,7 @@ record VulkanSurfaceMaps(int size, int levels, int layers, ByteBuffer color, Byt
 
     record Surface(GodotMaterial material, float coverage, float metres, Layout properties, Layout detail) {
         private static final String COOKING_CODE = GpuTextureCompression.cookingCode(VulkanSurfaceMaps.class,
-              GpuTextureCompression.class, GpuAssets.class, GpuColorTexture.class, GpuLinearImage.class, GpuColor.class,
+              GpuTextureCompression.class, GpuAssets.class, GpuLinearImage.class, GpuColor.class,
               GpuMaterialMaps.class, GodotMaterial.class, ColorMipmaps.class, MaterialPixels.class);
 
         List<Layout> maps() { return List.of(Layout.COLOR, Layout.NORMAL, properties, detail); }
@@ -78,16 +78,13 @@ record VulkanSurfaceMaps(int size, int levels, int layers, ByteBuffer color, Byt
 
     private static void cook(Surface surface, int size, Levels[] maps, int first) {
         var layouts = surface.maps();
-        for (int i = 0; i < MAPS; i++) {
-            var image = GpuMaterialMaps.pack(surface.material, layouts.get(i));
-            try {
-                maps[first + i].data()[0].put(GpuColorTexture.arrayPixels(image, size, size, i == 0)).flip();
-            } finally {
-                image.dispose();
-            }
+        var image = GpuMaterialMaps.packPixels(surface.material, layouts.getFirst());
+        byte[] rgba = GpuLinearImage.resize(image, size, size, true, false);
+        maps[first].data()[0].put(0, rgba);
+        for (int i = 1; i < MAPS; i++) {
+            var layer = GpuMaterialMaps.packPixels(surface.material, layouts.get(i));
+            maps[first + i].data()[0].put(0, GpuLinearImage.resize(layer, size, size, false, false));
         }
-        var rgba = new byte[size * size * 4];
-        maps[first].data()[0].get(0, rgba);
         var colors = GpuTextureCompression.boxLevels(rgba, size, size, true);
         var numeric = List.of(maps[first + 1].data()[0], maps[first + 2].data()[0], maps[first + 3].data()[0]);
         var mips = GpuAssets.mipmaps(numeric, size, size, new int[] { -1, 1, -1 }, surface.close(size));

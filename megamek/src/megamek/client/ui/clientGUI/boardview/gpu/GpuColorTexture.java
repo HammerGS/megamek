@@ -202,8 +202,7 @@ final class GpuColorTexture {
         try {
             var rgba = pixels.getPixels();
             for (int index = 0; index < linear.length; index++) {
-                float value = (index & 3) == 3 ? linear[index] : GpuColor.display(linear[index]);
-                rgba.put(index, (byte) Math.round(Math.clamp(value, 0f, 1f) * 255));
+                rgba.put(index, GpuColor.quantize(linear[index], (index & 3) != 3));
             }
             return pixels;
         } catch (RuntimeException | Error failure) { pixels.dispose(); throw failure; }
@@ -335,9 +334,7 @@ final class GpuColorTexture {
             resized.draw(decoded, 0, 0, decoded.width, decoded.height, 0, 0, width, height);
             var values = resized.buffer();
             for (int index = 0; index < width * height * 4; index++) {
-                float value = values.get(index);
-                if (color && (index & 3) != 3) { value = GpuColor.display(value); }
-                upload.put((byte) Math.round(Math.clamp(value, 0f, 1f) * 255));
+                upload.put(GpuColor.quantize(values.get(index), color && (index & 3) != 3));
             }
         }
         upload.flip();
