@@ -133,7 +133,7 @@ final class VulkanDamage implements AutoCloseable {
         });
     }
 
-    void bind(VkCommandBuffer cmd, VulkanMaterials materials, VulkanCombat combat) {
+    void bind(VkCommandBuffer cmd, VulkanMaterials materials, float[] fronts, int shocks) {
         if (surfaces.pending()) {
             int before = surfaces.tiles().size();
             surfaces.prepare(this::nearby);
@@ -142,7 +142,7 @@ final class VulkanDamage implements AutoCloseable {
         ground.paint();
         boolean marked = ground.tileCount() != 0;
         boolean scorched = ground.scorchShown();
-        int shocks = combat == null ? 0 : combat.shocks(parameters);
+        if (shocks > 0) { System.arraycopy(fronts, 0, parameters, 0, shocks * 4); }
         // Leave a clean board on its static bindings. An untouched directory needs no GPU image.
         if (!marked && !scorched && shocks == 0) {
             if (atlas != null) { atlas.retire(cmd); }

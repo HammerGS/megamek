@@ -40,10 +40,13 @@ public final class VulkanShaders {
               read("terrain-hexes.glsl"), read("terrain-biome-mask.glsl"));
     }
 
-    private static String damage() throws IOException {
-        String shocks = read("terrain-shocks.glsl").replace("// SHOCK_SECONDS",
+    private static String shocks() throws IOException {
+        return read("terrain-shocks.glsl").replace("// SHOCK_SECONDS",
               "#define SHOCK_SECONDS " + GpuArtilleryBlast.SHOCK_SECONDS);
-        return GpuGroundDamage.SHADER_DEFINES + read("terrain-damage-mask.glsl").replace("// SHOCKS", shocks);
+    }
+
+    private static String damage() throws IOException {
+        return GpuGroundDamage.SHADER_DEFINES + read("terrain-damage-mask.glsl").replace("// SHOCKS", shocks());
     }
 
     static String mesh(String file, boolean vulkan, boolean shadow) throws IOException {
@@ -526,12 +529,27 @@ public final class VulkanShaders {
                   + "\n" + read("ocean-resolve.glsl").replace("// OCEAN_CREST", read("ocean-crest.glsl")));
             compiler.compile("compact", shaderc_compute_shader, InstancePass.compact(InstancePass.Target.VULKAN));
             // Apply the gust during compaction, once per visible tree instance across all of its vertices.
-            String foliage = String.join("\n", placement(), "#define INSTANCE_SWAY", read("terrain-vegetation-wind.glsl"),
+            String foliage = String.join("\n", placement(), "#define INSTANCE_SWAY", "#define VK_BOARD",
+                  "#define u_shockCount int(u_frontCount)",
+                  "#define SHOCK_FRONT(i) bounds[bounds.length() - " + GpuArtilleryBlast.MAX_SHOCKS + " + (i)]",
+                  shocks(), read("terrain-vegetation-wind.glsl"),
                   """
                   void windRecord(vec4 place, inout vec4 record, inout vec4 extra) {
-                      vec2 lean = treeLean(place.xy, u_windField.zw, u_phase, u_windField.xy);
-                      record.xw = vec2(1.0 + lean.x, lean.y);
-                      extra = crownWaves(place.xy, u_windField.zw, u_phase, length(u_windField.xy));
+                      vec2 lean = vec2(0.0);
+                      if (record.x > .5 && any(notEqual(u_windField.xy, vec2(0.0)))) {
+                          lean = treeLean(place.xy, u_windField.zw, u_phase, u_windField.xy);
+                          record.xw = vec2(1.0 + lean.x, lean.y);
+                          extra = crownWaves(place.xy, u_windField.zw, u_phase, length(u_windField.xy));
+                      }
+                      if (u_frontCount <= 0.0) { return; }
+                      vec2 push = shockWind(place.xy);
+                      float strength = length(push);
+                      if (strength < 1e-4) { return; }
+                      // Only a hit crown packs its ambient lean with the wind coefficients. Preserve
+                      // the original phases, tint, object ID, dissolve stamp and source placement.
+                      extra.z = uintBitsToFloat(packHalf2x16(vec2(lean.x, extra.z)));
+                      extra.w = uintBitsToFloat(packHalf2x16(vec2(lean.y, extra.w)));
+                      record.xw = vec2(4.0, 0.0) + push * (sin(.1 * strength) / strength);
                   }
                   """);
             compiler.compile("cull", shaderc_compute_shader, InstancePass.cull(InstancePass.Target.VULKAN, foliage));

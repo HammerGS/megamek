@@ -59,12 +59,17 @@ void main() {
 #ifdef CROWN_WIND
     // Camera and light compact the same travelling wind at the foot of each living plant.
     vec2 shear = vec2(0.0);
-    if (recordData.x > .5 && crownWavesData.z > 0.0) {
-        vec2 lean = vec2(recordData.x - 1.0, recordData.w);
+    vec2 lean = vec2(recordData.x - 1.0, recordData.w);
+    vec4 waves = crownWavesData;
+    mat3 rotation;
+    bool tipped = recordData.x >= 2.0;
+    if (tipped) { rotation = crownRotation(recordData, waves, lean); }
+    if (recordData.x > .5 && waves.z > 0.0) {
         vec3 local = placeTurn(turn, position * placeScale(place, turn));
         float tip = material.y == -2.0 || material.y == -3.0 ? branchTip(uv.y, material.y == -3.0) : 0.0;
-        p.xyz += crownOffset(local, lean, crownWavesData, tip, shear);
+        p.xyz += crownOffset(local, lean, waves, tip, shear);
     }
+    if (tipped) { p.xyz = place.xyz + rotation * (p.xyz - place.xyz); }
 #endif
 #ifdef WATER_PASS
     p.z += waveLift(p, material, color, uv);
@@ -167,6 +172,7 @@ void main() {
 #ifdef CROWN_WIND
     direction = boardNormal(place, turn, crownWavesData, recordData, normal);
     direction.z -= dot(direction.xy, shear);
+    if (tipped) { direction = rotation * direction; }
 #else
     direction = placeTurn(turn, normal / placeScale(place, turn));
 #endif

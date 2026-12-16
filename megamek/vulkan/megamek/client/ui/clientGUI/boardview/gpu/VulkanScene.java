@@ -2056,6 +2056,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
         // Append the per-chunk mask table after the draw spheres, using the existing descriptor.
         for (int i = 0; i < groups.size(); i++) { bounds.add(0, 0, 0, 0); }
+        if (trees.casterCount() > 0) {
+            for (int i = 0; i < GpuArtilleryBlast.MAX_SHOCKS; i++) { bounds.add(0, 0, 0, 0); }
+        }
         int[] order = indices.shrink();
         load.check();
         var points = vertices.shrink();

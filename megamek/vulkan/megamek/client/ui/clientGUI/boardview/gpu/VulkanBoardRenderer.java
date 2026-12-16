@@ -107,6 +107,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final VulkanWaterReflection mirror;
     private final Rectangle snapshot = new Rectangle();
     private final float[] canopy = new float[InstancePass.WIND_FLOATS];
+    private final float[] fronts = new float[GpuArtilleryBlast.MAX_SHOCKS * 4];
     private double seconds, gust, magmaTime;
     private float gustRate, magmaRate;
     private long pointerView;
@@ -674,6 +675,15 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (rebuild || !board.tactical() || units.occupants().isEmpty()) {
             geometryMoved |= cutaways.apply(cmd, batch, picking, board.tactical() ? units.occupants() : List.of());
         }
+        if (combat != null) {
+            // Unit poses and impact points are final. Gather the same fronts for the light, camera and ground.
+            combat.unitLinks = unitLinks;
+            combat.collect(board, units, damage, seconds, magmaSeconds(seconds),
+                  eid || board.tactical() ? null : weather.surfaceWind);
+        }
+        int shocks = combat == null ? 0 : combat.shocks(fronts);
+        boolean sway = !eid && !board.tactical() && shocks > 0 && trees.casterCount() > 0;
+        geometryMoved |= trees.fronts(cmd, totalDraws + groups.length, fronts, sway);
         // Tactical has its own fixed sun even on bare boards with no scatter.
         boolean refit = !eid && (geometryMoved || tacticalShadow != board.tactical() || !tacticalShadow && sunMoved);
         if (refit) { shadow(cmd); }
@@ -689,13 +699,14 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         // Explicit samples may use a different time from the presentation clock.
         float phase = (float) ((gust + (seconds - (float) this.seconds) * gustRate) % MathUtils.PI2);
         float[] wind = null;
-        if (!eid && !tacticalShadow && breeze.z > 0) {
+        if (!eid && !tacticalShadow && (breeze.z > 0 || sway)) {
             wind = canopy;
             wind[0] = phase;
             wind[1] = breeze.x * breeze.z;
             wind[2] = breeze.y * breeze.z;
             wind[3] = light[12] / BoardRelief.metres(1);
             wind[4] = light[13] / BoardRelief.metres(1);
+            wind[5] = sway ? shocks : 0;
         }
         // The ground, blades and water all measure hex width at unit clip W, independent of the receiving slope.
         float hexPixels = BoardGeometry.width() * Math.abs(board.camera.projection.val[5]) * target.height() * .5f;
@@ -719,14 +730,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         float flowTime = magmaSeconds(liquidSeconds);
         float wavePixels = tacticalShadow || eid || atmosphere.gravity() <= 0 ? 0 : hexPixels;
         if (melt != null && wavePixels > 0) { melt.update(flowTime); }
-        if (combat != null) {
-            // Airborne ejecta can cross dry rock. Keep them with the other scene effects when sampling
-            // surface motion independently. During play both clocks advance together under the same gravity.
-            combat.unitLinks = unitLinks;
-            combat.collect(board, units, damage, seconds, magmaSeconds(seconds),
-                  eid || board.tactical() ? null : weather.surfaceWind);
-        }
-        damage.bind(cmd, materials, combat);
+        damage.bind(cmd, materials, fronts, shocks);
         snapshot.setBounds(0, 0, 0, 0);
         // The tactical visibility mask is applied after water. Never mirror an unmasked neighbour through it.
         float reflection = fieldOfView == null && !tacticalShadow ? BoardRelief.metres(250) : 0;

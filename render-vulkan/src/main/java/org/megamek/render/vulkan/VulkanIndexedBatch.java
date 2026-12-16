@@ -405,7 +405,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         cull(cmd, planes, radius, currentMask, previousMask, began, null);
     }
 
-    /** Supply phase and four wind coefficients for visible instances with a sway tag. Null keeps the rest pose. */
+    /** Supply the wind parameters for visible instances with a sway tag. Null keeps the rest pose. */
     public void cull(VkCommandBuffer cmd, float[] planes, float radius, int currentMask, int previousMask, float began,
           float[] wind) {
         cull(cmd, descriptor, planes, radius, 0, count, currentMask, previousMask, began, -1, wind);
