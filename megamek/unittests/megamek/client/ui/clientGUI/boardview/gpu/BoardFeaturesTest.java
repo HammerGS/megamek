@@ -13,6 +13,7 @@ import java.util.Set;
 
 import com.badlogic.gdx.math.Vector3;
 import megamek.common.Hex;
+import megamek.common.board.BoardDecoration;
 import megamek.common.board.Coords;
 import megamek.common.board.TilesetScenery;
 import megamek.common.units.Terrain;
@@ -22,6 +23,30 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 class BoardFeaturesTest {
+    @Test
+    void classicLeavesTerrainSceneryAndDecoratedPlantsToTheTile() {
+        var at = new Coords(0, 0);
+        var ground = BoardScene.Tile.Ground.plain(0, -1, BoardScene.Surface.GRASS);
+        var tile = new BoardScene.Tile(at, ground, List.of(), BoardScene.Cover.NONE, true, false,
+              List.of(), null, null, BoardFireSmoke.NONE, false, null);
+        for (String asset : List.of("scenery/rubble/stone", "fortified", "geyser", "cleared-rubble")) {
+            var feature = new BoardScene.Feature(asset, 0, 0, 0, 1, 1, 0, BoardScene.FeatureKind.SCENERY, 0, true);
+            assertFalse(BoardFeatures.columnFeature(tile, feature, ignored -> false));
+        }
+        for (String asset : List.of("buildings/tank", "bridge", BoardFeatures.TRENCH, BoardFeatures.CARGO)) {
+            var feature = new BoardScene.Feature(asset, 0, 0, 0, 1, 1, 0);
+            assertTrue(BoardFeatures.columnFeature(tile, feature, ignored -> true));
+        }
+        var object = new BoardDecoration("placed", "prop", "scenery/parks/picnic-table", null,
+              0, 0, 0, false, 1, BoardDecoration.Placement.absolute(0), 0);
+        var placed = new BoardScene.Feature(object.asset(), 0, 0, 0, 1, 1, 0,
+              BoardScene.FeatureKind.PROP, 0, true, object);
+        assertTrue(BoardFeatures.columnFeature(tile, placed, ignored -> false));
+        for (String id : List.of("bark-0", "canopy-snow", "cactus", "fungus", "mycelium", "coral")) {
+            assertFalse(BoardFeatures.columnFeature(tile, placed, ignored -> BoardFeatures.foliageMaterial(id)));
+        }
+    }
+
     /**
      * Fungal stands may retain one shorter plant in light woods and two in heavier woods (a shorter one at
      * least .7 of it); the rest stand from their woods' height to a tenth above it.

@@ -293,6 +293,14 @@ final class VulkanProps {
         return result;
     }
 
+    private boolean foliage(String path) {
+        var key = new Asset(path, BoardDecoration.Colours.NONE, "", 0);
+        for (var material : objects.computeIfAbsent(key, this::object).getFirst().materials) {
+            if (BoardFeatures.foliageMaterial(material.id)) { return true; }
+        }
+        return false;
+    }
+
     private List<ModelData> object(Asset asset) {
         if (!missing.containsKey(asset.path())) {
             var source = RigidGlb.source(root, asset.path());
@@ -480,8 +488,8 @@ final class VulkanProps {
             BoardPlantColony colony = null;
             for (var feature : routes ? BoardFeatures.fittedControls(scene, tile) : planting.features(tile)) {
                 if (routes && !GpuTerrain.routeFeature(tile, feature)) { continue; }
-                if (surface.columns() && (feature.kind() == BoardScene.FeatureKind.TREE
-                      || feature.kind() == BoardScene.FeatureKind.SCATTER) && feature.decoration() == null) { continue; }
+                if (feature.decoration() != null && feature.decoration().kind().equals("decal")) { continue; }
+                if (surface.columns() && !BoardFeatures.columnFeature(tile, feature, this::foliage)) { continue; }
                 if (GpuAuthoredBuilding.supports(feature)) {
                     var layout = GpuAuthoredBuilding.layout(scene, tile, feature);
                     sink.beginStructure(feature);
@@ -490,7 +498,6 @@ final class VulkanProps {
                     continue;
                 }
                 if (feature.decoration() != null || feature.authoredPlacement()) {
-                    if (feature.decoration() != null && feature.decoration().kind().equals("decal")) { continue; }
                     if (BoardRail.route(feature)) {
                         var layout = BoardRail.layout(scene, tile, feature, surface, prepared.bridgeShapes()::get);
                         var model = rails.computeIfAbsent(layout, VulkanRails::model);

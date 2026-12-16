@@ -19,7 +19,9 @@ import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
 import megamek.common.Hex;
 import megamek.common.WoodsClearingTracker;
+import megamek.common.board.BoardBillboard;
 import megamek.common.board.BoardDecoration;
+import megamek.common.board.BoardFlag;
 import megamek.common.board.BoardSceneryLayouts;
 import megamek.common.board.BoardTreeDistribution;
 import megamek.common.board.BridgeSpan;
@@ -980,6 +982,22 @@ final class BoardFeatures {
             int direction = groundControl(feature);
             return direction < 0 || !iced && approaches.stream().anyMatch(approach -> approach.direction() == direction);
         }).toList();
+    }
+
+    /** Classic draws only structures, infrastructure and objects that its tileset does not already depict. */
+    static boolean columnFeature(BoardScene.Tile tile, BoardScene.Feature feature, Predicate<String> foliage) {
+        if (submergedControl(tile, feature)) { return false; }
+        String asset = feature.asset();
+        return asset.equals("bridge") || asset.equals(TRENCH) || asset.equals(CARGO)
+              || feature.kind() == BoardScene.FeatureKind.BUILDING || asset.startsWith("buildings/")
+              || feature.decoration() != null && (BoardRail.route(feature) || asset.equals(BoardFlag.ASSET)
+              || asset.equals(BoardBillboard.ASSET) || !foliage.test(asset));
+    }
+
+    /** Plant material roles come from the authored GLB and apply equally to native and placed plants. */
+    static boolean foliageMaterial(String id) {
+        return id.startsWith("bark") || id.startsWith("canopy") || id.equals("cactus")
+              || id.equals("fungus") || id.equals("mycelium") || id.equals("coral");
     }
 
     /** A ground road's furniture on a liquid hex, which Classic leaves out with the road's paint. */

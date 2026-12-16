@@ -2192,8 +2192,7 @@ final class GpuTerrain implements Disposable {
     /** Plant material roles are authored in the GLB, so new plant assets need no editor-specific ID mapping. */
     static boolean foliageModel(Model model) {
         for (Material material : model.materials) {
-            if (material.id.startsWith("bark") || material.id.startsWith("canopy") || material.id.equals("cactus")
-                  || material.id.equals("fungus") || material.id.equals("mycelium") || material.id.equals("coral")) { return true; }
+            if (BoardFeatures.foliageMaterial(material.id)) { return true; }
         }
         return false;
     }
@@ -5188,7 +5187,7 @@ final class GpuTerrain implements Disposable {
 
     /**
      * A Classic hex: its tileset column, then the features a Classic build keeps
-     * ({@link #columnFeature}) standing and painted on that column.
+     * ({@link BoardFeatures#columnFeature}) standing and painted on that column.
      */
     private void collectColumn(ChunkBuild build, BoardScene.Tile tile) {
         Coords coords = tile.coords();
@@ -5667,19 +5666,6 @@ final class GpuTerrain implements Disposable {
     }
 
     /**
-     * What the Classic graphics build of a hex's features: buildings, fuel tanks and industrial
-     * plants, generated bridges, rail and maglev routes, placed objects other than plants, a dug-in platoon's trench and
-     * cargo set down, which no tileset art draws. The tileset art draws the rest.
-     */
-    private boolean columnFeature(BoardScene.Feature feature) {
-        return feature.asset().equals("bridge") || feature.asset().equals(BoardFeatures.TRENCH)
-              || feature.asset().equals(BoardFeatures.CARGO)
-              || feature.kind() == BoardScene.FeatureKind.BUILDING || feature.asset().startsWith("buildings/")
-              || feature.decoration() != null
-              && (BoardRail.route(feature) || !foliageModel(assets.slotted(feature.asset())));
-    }
-
-    /**
      * The interior of a building hex that stands open, beside its shell: its floors as one prop, since a hex shows all
      * of them. Its struts draw nowhere.
      */
@@ -5706,7 +5692,8 @@ final class GpuTerrain implements Disposable {
 
     /**
      * A hex's features: its buildings, structures, bridges, trees, scatter and placed objects, and its paint. A Classic
-     * build keeps those {@link #columnFeature} names; both use the same road/rail carrier and generated deck shapes.
+     * build keeps those {@link BoardFeatures#columnFeature} names. Both use the same road/rail carrier and generated
+     * deck shapes.
      */
     private void collectFeatures(ChunkBuild build, BoardScene.Tile tile, BoardSurface surface, GroundView ground) {
         BoardScene scene = build.scene;
@@ -5731,7 +5718,8 @@ final class GpuTerrain implements Disposable {
             if (planting != null && vegetation && !planting.allows(tile.coords(), feature)) { continue; }
             if (build.preview != null && !routeFeature(tile, feature)) { continue; }
             if (feature.decoration() != null && feature.decoration().kind().equals("decal")) { continue; }
-            if (build.chunk.columns && (!columnFeature(feature) || BoardFeatures.submergedControl(tile, feature))) {
+            if (build.chunk.columns && !BoardFeatures.columnFeature(tile, feature,
+                  asset -> foliageModel(assets.slotted(asset)))) {
                 continue;
             }
             // Rough boulders are already part of the shared terrain mesh, shading and picking geometry.
