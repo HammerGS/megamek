@@ -117,7 +117,7 @@ final class GpuBattleCues {
 
     /** Only a newly deployed unit materializes. Ignore a briefly missing position and an arrival still in progress. */
     private void deployments(GpuBattleStatus.Snapshot status, long now) {
-        arrivalStarts.values().removeIf(start -> now - start > GpuUnitShader.Shown.MATERIALIZE_MILLIS);
+        arrivalStarts.values().removeIf(start -> now - start > UnitPlayback.MATERIALIZE_MILLIS);
         boolean primed = !knownUnits.isEmpty();
         for (GpuBattleStatus.UnitStatus listed : status.units()) {
             int id = listed.id();

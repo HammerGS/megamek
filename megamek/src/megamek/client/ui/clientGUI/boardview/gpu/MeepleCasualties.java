@@ -56,16 +56,15 @@ final class MeepleCasualties implements Disposable {
         private final List<Blast> blasts = new ArrayList<>();
         private boolean carbonized;
         private float seconds;
+        private float opacity = 1;
 
         private Casualty(GpuUnitInstance instance, BoardScene.Unit unit, UnitFootprint.Pose pose) {
             this.instance = instance;
             this.unit = unit;
             this.pose = pose;
-            // It fades as its unit would have (GpuUnitShader.Shown).
-            if (!(instance.userData instanceof GpuUnitShader.Shown)) { instance.userData = new GpuUnitShader.Shown(); }
         }
 
-        float opacity() { return ((GpuUnitShader.Shown) instance.userData).opacity; }
+        float opacity() { return opacity; }
 
         /** Infantry transports have internal explosions; infantry figures never do. */
         void explosions(GpuExplosionEffects effects) {
@@ -107,12 +106,17 @@ final class MeepleCasualties implements Disposable {
     private record Blast(Vector3 center, float radius, int seed) { }
 
     private final List<Casualty> casualties = new ArrayList<>();
-    /** Borrowed from the view, which owns its textures. */
+    /** Borrowed from the view, or null for CPU meshes whose textures live on the Vulkan device. */
     private final UnitDamageDisplay damage;
     /** Meeples cut ahead of their deaths ({@link #prepare}), by death: dropped with the playback's. */
     private final Map<UnitAttack, Map<String, CompletableFuture<MeepleShatter.Cut>>> prepared = new WeakHashMap<>();
 
     MeepleCasualties(UnitDamageDisplay damage) { this.damage = damage; }
+
+    private void carbonize(Node node, int id) {
+        if (damage == null) { UnitDamageDisplay.wreck(node); }
+        else { damage.carbonize(node, id); }
+    }
 
     List<Casualty> casualties() { return casualties; }
 
@@ -171,7 +175,7 @@ final class MeepleCasualties implements Disposable {
                     standing.nodes.clear();
                     shatter(casualty, meeple, meeple, count, unit.id(), hit, cuts == null ? null : cuts.get(meeple.id));
                 } else if (cause != null && cause.burnsInfantry()) {
-                    damage.carbonize(meeple, unit.id());
+                    carbonize(meeple, unit.id());
                     casualty.carbonized = true;
                 } else {
                     standing.nodes.clear();
@@ -236,7 +240,7 @@ final class MeepleCasualties implements Disposable {
                 shatter(casualty, node, drawn, cuts, seed, hit, prepared == null ? null : prepared.get(node.id));
             } else if (rig.meeple() && !vehicle && cause != null && cause.burnsInfantry()) {
                 previous.nodes.add(node);
-                damage.carbonize(node, casualty.unit.id());
+                carbonize(node, casualty.unit.id());
                 casualty.carbonized = true;
             } else {
                 fall(casualty, node, away, surfaces);
@@ -266,7 +270,7 @@ final class MeepleCasualties implements Disposable {
      * them, with its {@code prepared} cut, or one started now on the cutters' threads where none was: a cut not in yet
      * leaves {@code shown} standing as it last stood until it is (#advance). Nothing is ever cut on this thread.
      */
-    private static void shatter(Casualty casualty, Node shown, Node drawn, int cuts, int seed, Vector3 hit,
+    private void shatter(Casualty casualty, Node shown, Node drawn, int cuts, int seed, Vector3 hit,
           CompletableFuture<MeepleShatter.Cut> prepared) {
         var pending = new Pending(shown, drawn, seed, hit,
               prepared != null ? prepared : cutLater(casualty.instance, drawn, cuts, seed));
@@ -279,9 +283,9 @@ final class MeepleCasualties implements Disposable {
     }
 
     /** Throws the pieces of a cut that is in; one that failed, or no longer fits its node, leaves the node to fade. */
-    private static void shatter(Casualty casualty, Pending pending) {
+    private void shatter(Casualty casualty, Pending pending) {
         var cut = pending.cut().isCompletedExceptionally() || pending.cut().isCancelled() ? null : pending.cut().join();
-        Model model = cut == null ? null : MeepleShatter.model(pending.drawn().id, pending.drawn(), cut);
+        Model model = cut == null ? null : MeepleShatter.model(pending.drawn().id, pending.drawn(), cut, damage == null);
         if (model == null) {
             if (!casualty.instance.nodes.contains(pending.shown(), true)) { casualty.instance.nodes.add(pending.shown()); }
             return;
@@ -358,8 +362,7 @@ final class MeepleCasualties implements Disposable {
                 iterator.remove();
                 continue;
             }
-            ((GpuUnitShader.Shown) casualty.instance.userData).opacity = 1
-                  - UnitAttack.smooth((time - fade) / UnitAttack.FADE_SECONDS);
+            casualty.opacity = 1 - UnitAttack.smooth((time - fade) / UnitAttack.FADE_SECONDS);
             if (previous < FALL_SECONDS) { casualty.soldiers.forEach(soldier -> fall(casualty.instance, soldier, time, ground)); }
             casualty.debris.forEach(debris -> debris.pieces().pose());
             casualty.instance.calculateTransforms();

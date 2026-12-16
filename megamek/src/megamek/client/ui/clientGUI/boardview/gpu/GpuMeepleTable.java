@@ -199,7 +199,7 @@ public final class GpuMeepleTable implements Disposable {
         }
         for (Placed piece : placed.values()) {
             if (piece.piece.token() != null && (piece.token == null
-                  || GpuUnitShader.Shown.materialized(piece.tokenShown.materializeStart) < 1)) {
+                  || UnitPlayback.materialized(piece.tokenShown.materializeStart) < 1)) {
                 return true;
             }
         }

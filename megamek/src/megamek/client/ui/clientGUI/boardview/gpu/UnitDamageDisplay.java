@@ -273,7 +273,7 @@ final class UnitDamageDisplay implements Disposable {
         applyTexture(instance, unitId);
     }
 
-    private static void wreck(Node node) {
+    static void wreck(Node node) {
         for (var part : node.parts) {
             if (!part.material.id.endsWith(WRECKED_SUFFIX)) {
                 part.material = wrecked(part.material);

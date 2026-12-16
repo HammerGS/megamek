@@ -657,7 +657,10 @@ class UnitPlaybackTest {
         assertFalse(playback.reviewedDead(live));
         assertEquals(0, playback.attack().seconds);
         assertTrue(playback.built() > 0 && playback.built() < 1);
+        assertEquals(1, playback.ghost(missing, null, true));
+        assertEquals(0, playback.ghost(UnitPlaybackFixture.unit(3, 5), null, true));
         playback.review(null);
+        assertEquals(0, playback.ghost(missing, null, true));
         assertFalse(playback.reviewedDead(missing));
     }
 

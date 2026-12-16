@@ -16,9 +16,10 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.utils.TimeUtils;
 import megamek.common.units.EntityMovementType;
 
-/** One GL-owned event queue for both cameras. The game remains free to receive updates while it plays. */
+/** One render-thread event queue for both cameras. The game remains free to receive updates while it plays. */
 final class UnitPlayback {
     static final double COMPLETION_HOLD_SECONDS = 1;
     /**
@@ -69,14 +70,14 @@ final class UnitPlayback {
     private BoardScene.Animation stepFrom;
     /** A retained attack that a review re-presents over the waiting live queue (A.10), or null. */
     private UnitAttack review;
+    static final long MATERIALIZE_MILLIS = 750;
     /**
      * An action whose attacks involve a unit already destroyed (a review: one the game has destroyed or removed since;
      * live: one whose death played before) builds it up from its feet before them, as a deployed unit does, and back
      * down after them, with a pause between each (the user's design of 2026-11-14): the build's and the pause's
      * playback seconds, a deployed unit's build and half a second of real time at 1x, and their sum before the attacks.
      */
-    static final float BUILD_SECONDS =
-          (float) (GpuUnitShader.Shown.MATERIALIZE_MILLIS / 1000.0 * UnitMotion.Speed.NORMAL.rate);
+    static final float BUILD_SECONDS = (float) (MATERIALIZE_MILLIS / 1000.0 * UnitMotion.Speed.NORMAL.rate);
     static final float BUILD_PAUSE_SECONDS = (float) (.5 * UnitMotion.Speed.NORMAL.rate);
     private static final float BUILD_LEAD = BUILD_SECONDS + BUILD_PAUSE_SECONDS;
     /** The review's playback seconds so far, its build and pauses included, and their share before the attack. */
@@ -510,6 +511,31 @@ final class UnitPlayback {
 
     boolean reviewedDead(BoardScene.Unit unit) { return gone.contains(unit.id()); }
 
+    private static final float GHOST_FADE_SECONDS = .25f;
+
+    /**
+     * How much shows of a destroyed unit: attacks resolve together, and one it fired or took after its death plays on
+     * the unit itself. It shows {@code whole} while its action builds it up and down, as long as any of it is built
+     * (UnitPlayback#built); else, as
+     * when it dies in that action, it fades in as that attack or the death begins and out as the attack ends. None
+     * without one: the hit that killed it plays on the unit.
+     */
+    float ghost(BoardScene.Unit unit, UnitAttack death, boolean whole) {
+        float shown = 0;
+        for (var attack : attacks()) {
+            var attacker = attack.event.attacker();
+            var target = attack.event.target();
+            if (attack.death() || death != null && death.cause == attack
+                  || (attacker == null || attacker.id() != unit.id()) && (target == null || target.id() != unit.id())) { continue; }
+            // Nothing at all, hologram included, before it builds up and once it has built down.
+            if (whole) { return built() > 0 ? 1 : 0; }
+            float since = death == null ? attack.seconds : Math.min(attack.seconds, death.seconds);
+            shown = Math.max(shown, MathUtils.clamp(since / GHOST_FADE_SECONDS, 0, 1)
+                  * MathUtils.clamp((attack.duration - attack.seconds) / GHOST_FADE_SECONDS, 0, 1));
+        }
+        return shown;
+    }
+
     /**
      * Whether the review re-presents a participant the game has destroyed or removed since, as the view sees it before
      * each advance; only its answer before the review's clock starts counts.
@@ -536,8 +562,15 @@ final class UnitPlayback {
         }
         float left = review != null ? Math.min(reviewClock, review.duration + 2 * reviewLead - reviewClock)
               : actionBuild <= actionLead ? actionBuild : 2 * actionLead - actionBuild;
-        return GpuUnitShader.Shown.eased(MathUtils.clamp(left / BUILD_SECONDS, 0, 1));
+        return eased(MathUtils.clamp(left / BUILD_SECONDS, 0, 1));
     }
+
+    /** How far a deployment has built up, or one when whole or never started. */
+    static float materialized(long start) {
+        return start == 0 ? 1 : eased(Math.min(1, TimeUtils.timeSinceMillis(start) / (float) MATERIALIZE_MILLIS));
+    }
+
+    private static float eased(float t) { return 1 - (1 - t) * (1 - t); }
 
     /**
      * Whether a live attack involves a unit whose death already played: its captured attacker or target is dead, and

@@ -135,16 +135,7 @@ class GpuBattleView extends ApplicationAdapter {
     private final GpuWaterImpacts waterImpacts = new GpuWaterImpacts();
     private record UnitSprite(BoardScene.Pixels pixels, boolean meeple, boolean icon) { }
     private final Map<UnitSprite, GpuUnitModel> spriteModels = new HashMap<>();
-    /**
-     * The hits last played against a unit: their push and latest landed attack, at {@link #hoverClock}. Its dying
-     * meeples fly that way; infantry figures react to that attack's weapon and damage per hit.
-     */
-    record Hit(Vector3 push, float clock, UnitAttack cause) { }
-    /** A hit is forgotten this long after it played: a later death without one bursts out evenly. */
-    private static final float HIT_MEMORY_SECONDS = 10;
-    /** The damage a nuclear blast stands for: more than any meeple's pieces can take. */
-    private static final float NUCLEAR_DAMAGE = 200;
-    private final Map<Integer, Hit> hits = new HashMap<>();
+    private final Map<Integer, UnitHit> hits = new HashMap<>();
     private final MeepleDebris.Ground debrisGround = this::debrisHeight;
     /** The units seen dead, in either camera: a meeple explodes only as its unit first shows dead. */
     private final Set<String> deadUnits = new HashSet<>();
@@ -169,8 +160,6 @@ class GpuBattleView extends ApplicationAdapter {
     private int walkOnPlaced = Entity.NONE;
     /** The status of the frame drawn, which tells a deployment preview from a unit on the board. */
     private GpuBattleStatus.Snapshot shownStatus;
-    /** Battle seconds over which such a unit fades in and out. */
-    private static final float GHOST_FADE_SECONDS = .25f;
     private final GpuUnitModels unitModels = GpuUnitModels.ENABLED ? new GpuUnitModels() : null;
     private final UnitDamageDisplay damageDisplay = new UnitDamageDisplay();
     private final MeepleCasualties casualties = new MeepleCasualties(damageDisplay);
@@ -1890,13 +1879,11 @@ class GpuBattleView extends ApplicationAdapter {
             }
         }
         hits.keySet().retainAll(scene.units().stream().map(BoardScene.Unit::id).collect(Collectors.toSet()));
-        hits.values().removeIf(hit -> hoverClock - hit.clock() > HIT_MEMORY_SECONDS);
+        hits.values().removeIf(hit -> hoverClock - hit.clock() > UnitHit.MEMORY_SECONDS);
         Map<Integer, Vector2> stackOffsets = UnitPlacement.stackOffsets(scene,
               unit -> UnitPlacement.placingPreview(unit, shownStatus));
         for (BoardScene.Unit unit : scene.units()) {
-            var hit = hit(unit);
-            if (hit != null) { hits.put(unit.id(), hit); }
-            var recent = recentHit(unit);
+            var recent = UnitHit.track(hits, playback, unitInstances, unit, hoverClock);
             Vector2 stacked = stackOffsets.get(unit.id());
             var travel = cues.walkOn(scene, unit, UnitPlacement.travel(scene, unit, playback, stacked));
             Vector3 position = travel.position();
@@ -1961,7 +1948,7 @@ class GpuBattleView extends ApplicationAdapter {
             }
             // One destroyed before the action builds up for it and back down (UnitPlayback#built), whole meanwhile.
             boolean rebuilt = destroyed && death == null && playback.builds();
-            float ghost = destroyed ? ghost(unit, death, rebuilt) : 0;
+            float ghost = destroyed ? playback.ghost(unit, death, rebuilt) : 0;
             // The unit being deployed under the pointer (GpuBoardSource#deploymentPreview): drawn as the plan's
             // ghost, never picked, marked or shadowed.
             boolean placing = !destroyed && UnitPlacement.placingPreview(unit, shownStatus);
@@ -2096,7 +2083,7 @@ class GpuBattleView extends ApplicationAdapter {
             float hoverLift = 0;
             long arrivalStart = placing ? 0 : cues.materializeStart(unit.id());
             shown.built = rebuilt && ghost > 0 ? playback.built() : 1;
-            float arrival = Math.min(GpuUnitShader.Shown.materialized(arrivalStart), shown.built);
+            float arrival = Math.min(UnitPlayback.materialized(arrivalStart), shown.built);
             // A flier holds still while it materializes, and bobs once it is whole.
             if (airborne && collapse == 0 && arrival >= 1) {
                 hoverLift = hoverOffset(hoverClock, unit.id(), unit.part());
@@ -2165,85 +2152,8 @@ class GpuBattleView extends ApplicationAdapter {
         return centred;
     }
 
-    /**
-     * How much shows of a destroyed unit: attacks resolve together, and one it fired or took after its death plays on
-     * the unit itself. It shows {@code whole} while its action builds it up and down, as long as any of it is built
-     * (UnitPlayback#built); else, as
-     * when it dies in that action, it fades in as that attack or the death begins and out as the attack ends. None
-     * without one: the hit that killed it plays on the unit.
-     */
-    private float ghost(BoardScene.Unit unit, UnitAttack death, boolean whole) {
-        float shown = 0;
-        for (var attack : playback.attacks()) {
-            var attacker = attack.event.attacker();
-            var target = attack.event.target();
-            if (attack.death() || death != null && death.cause == attack
-                  || (attacker == null || attacker.id() != unit.id()) && (target == null || target.id() != unit.id())) { continue; }
-            // Nothing at all, hologram included, before it builds up and once it has built down.
-            if (whole) { return playback.built() > 0 ? 1 : 0; }
-            float since = death == null ? attack.seconds : Math.min(attack.seconds, death.seconds);
-            shown = Math.max(shown, MathUtils.clamp(since / GHOST_FADE_SECONDS, 0, 1)
-                  * MathUtils.clamp((attack.duration - attack.seconds) / GHOST_FADE_SECONDS, 0, 1));
-        }
-        return shown;
-    }
-
     private UnitAnimator newAnimator() {
         return new UnitAnimator(groundSurfaces, () -> scene, crowds);
-    }
-
-    /**
-     * How the hits playing against {@code unit} drive it, horizontal: away from each attacker, from an artillery round
-     * landing in its hex or from a nuclear blast's centre, each by the damage it dealt; null when none is playing.
-     */
-    private Hit hit(BoardScene.Unit unit) {
-        var at = BoardGeometry.center(unit.location().coords(), unit.location().elevation());
-        var push = new Vector3();
-        UnitAttack cause = null;
-        for (var attack : playback.attacks()) {
-            var target = attack.event.target();
-            boolean blast = attack.event.result().shot() != null && attack.event.result().shot().artillery();
-            var landing = attack.event.destination();
-            boolean affected = blast ? landing.coords().equals(unit.location().coords()) : target != null && target.id() == unit.id();
-            if (affected && blast) {
-                push.mulAdd(away(at, BoardGeometry.center(landing.coords(), landing.elevation())), attack.damage());
-            } else if (affected) {
-                var attacker = attack.event.attacker();
-                push.mulAdd(away(at, UnitAttack.center(unitInstances.get(attacker.id() + ":" + attacker.part()),
-                      attacker.location(), new Vector3())), attack.damage());
-            }
-            if (affected && !attack.death() && !attack.defensive() && attack.event.result().hit()
-                  && attack.seconds >= attack.contactSeconds
-                  && (cause == null || attack.seconds - attack.contactSeconds <= cause.seconds - cause.contactSeconds)) {
-                cause = attack;
-            }
-        }
-        var detonation = playback.detonation();
-        if (push.isZero() && detonation != null) {
-            var blast = detonation.result();
-            // A strike throws everyone; a conventional explosion only those its damage reaches, as hard as it is there.
-            float damage = blast.kind() != megamek.common.NuclearDetonation.Kind.EXPLOSION ? NUCLEAR_DAMAGE
-                  : blast.baseDamage() - blast.coords().distance(unit.location().coords()) * (float) blast.degradation();
-            if (damage > 0) {
-                push.mulAdd(away(at, BoardGeometry.center(blast.coords(), blast.elevation())), damage);
-            }
-        }
-        if (push.isZero(1e-6f) && cause == null) { return null; }
-        var recent = recentHit(unit);
-        return new Hit(push.isZero(1e-6f) ? null : push, hoverClock,
-              cause != null ? cause : recent == null ? null : recent.cause());
-    }
-
-    /** The hits that played against {@code unit} in the last {@link #HIT_MEMORY_SECONDS}, or null. */
-    private Hit recentHit(BoardScene.Unit unit) {
-        var hit = hits.get(unit.id());
-        return hit == null || hoverClock - hit.clock() > HIT_MEMORY_SECONDS ? null : hit;
-    }
-
-    /** The horizontal direction from {@code source} to {@code at}; none where they coincide. */
-    private static Vector3 away(Vector3 at, Vector3 source) {
-        var away = new Vector3(at.x - source.x, at.y - source.y, 0);
-        return away.len2() < 1e-4f ? away.setZero() : away.nor();
     }
 
     /**
@@ -2640,6 +2550,10 @@ class GpuBattleView extends ApplicationAdapter {
             }
         }
         for (var casualty : casualties.casualties()) {
+            if (!(casualty.instance.userData instanceof GpuUnitShader.Shown)) {
+                casualty.instance.userData = new GpuUnitShader.Shown();
+            }
+            ((GpuUnitShader.Shown) casualty.instance.userData).opacity = casualty.opacity();
             var bounds = unitBounds.get(casualty.instance);
             if (!boardCamera.camera.frustum.boundsInFrustum(bounds)) { continue; }
             if (thermal) { wireframe.units.add(casualty.instance, casualty.unit, bounds); }

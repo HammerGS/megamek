@@ -693,14 +693,14 @@ final class MeepleShatter {
      * The cut's pieces as a model, in the materials {@code source} draws now, which they share; null when the source
      * no longer draws the meshes the cut was made of.
      */
-    static Model model(String rootId, Node source, Cut cut) {
+    static Model model(String rootId, Node source, Cut cut, boolean cpu) {
         List<NodePart> drawn = drawnParts(source);
         if (drawn.size() != cut.read.size()) { return null; }
         for (int index = 0; index < drawn.size(); index++) {
             MeshPart now = drawn.get(index).meshPart, then = cut.read.get(index);
             if (now.mesh != then.mesh || now.offset != then.offset || now.size != then.size) { return null; }
         }
-        return model(rootId, cut);
+        return model(rootId, cut, cpu);
     }
 
     /**
@@ -711,6 +711,10 @@ final class MeepleShatter {
      *       its number, at rest
      */
     static Model model(String rootId, Cut cut) {
+        return model(rootId, cut, false);
+    }
+
+    private static Model model(String rootId, Cut cut, boolean cpu) {
         List<Piece> pieces = cut.pieces;
         var model = new Model();
         var root = new Node();
@@ -729,21 +733,23 @@ final class MeepleShatter {
             var vertices = new FloatArray();
             for (Piece piece : pieces) { vertices.addAll(piece.triangles()[index]); }
             if (vertices.size == 0) { continue; }
-            var mesh = new Mesh(true, vertices.size / channel.stride, 0, channel.attributes);
+            int count = vertices.size / channel.stride;
+            var mesh = cpu ? new Mesh(Mesh.VertexDataType.VertexArray, true, count, 0, channel.attributes)
+                  : new Mesh(true, count, 0, channel.attributes);
             mesh.setVertices(vertices.items, 0, vertices.size);
             model.meshes.add(mesh);
             model.manageDisposable(mesh);
             if (!model.materials.contains(channel.material, true)) { model.materials.add(channel.material); }
             int first = 0;
             for (int piece = 0; piece < pieces.size(); piece++) {
-                int count = pieces.get(piece).triangles()[index].size / channel.stride;
-                if (count > 0) {
-                    var part = new MeshPart(rootId + "-" + index + "-" + PIECE + piece, mesh, first, count, GL20.GL_TRIANGLES);
+                int length = pieces.get(piece).triangles()[index].size / channel.stride;
+                if (length > 0) {
+                    var part = new MeshPart(rootId + "-" + index + "-" + PIECE + piece, mesh, first, length, GL20.GL_TRIANGLES);
                     part.update();
                     model.meshParts.add(part);
                     nodes.get(piece).parts.add(new NodePart(part, channel.material));
                 }
-                first += count;
+                    first += length;
             }
         }
         model.calculateTransforms();
