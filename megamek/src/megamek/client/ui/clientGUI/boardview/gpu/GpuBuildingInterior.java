@@ -353,13 +353,13 @@ final class GpuBuildingInterior {
             if (storey.triangles().isEmpty()) { continue; }
             // Separate parts let ModelBuilder split tall structures before a mesh exceeds its vertex limit.
             MeshPartBuilder floors = builder.part("floor-" + level, GL20.GL_TRIANGLES, ATTRIBUTES, floorMaterial);
-            floor(floors, storey, level, levelHeight);
+            floor(new GpuMeshWriter(floors), storey, level, levelHeight);
         }
         return builder.end();
     }
 
     /** Ground floor clears the terrain. Upper floors sit at the game's level boundaries. */
-    static void floor(MeshPartBuilder floors, Storey storey, int level, float levelHeight) {
+    static void floor(BoardMeshWriter floors, Storey storey, int level, float levelHeight) {
         float z = (level == 0 ? 0.002f : level) * levelHeight;
         floor(floors, storey.triangles(), storey.triangles(), storey.outline(), z);
     }
@@ -388,19 +388,16 @@ final class GpuBuildingInterior {
         return columns;
     }
 
-    /** A floor's walking surface stays at its gameplay level; the slab extends below it and closes at its outline. */
-    static void floor(MeshPartBuilder floors, List<Vector3> triangles, float z) { floor(floors, triangles, triangles, z); }
-
     /**
      * A floor whose walking surface {@code top} stays at its gameplay level; its slab extends below it only over
      * {@code body} and closes at that outline. Elsewhere (an overhang, a thin deck's edge) the surface alone.
      */
-    static void floor(MeshPartBuilder floors, List<Vector3> top, List<Vector3> body, float z) {
+    static void floor(BoardMeshWriter floors, List<Vector3> top, List<Vector3> body, float z) {
         floor(floors, top, body, area(body), z);
     }
 
-    /** As {@link #floor(MeshPartBuilder, List, List, float)}, with {@code body}'s outline already at hand. */
-    static void floor(MeshPartBuilder floors, List<Vector3> top, List<Vector3> body, Area outline, float z) {
+    /** As {@link #floor(BoardMeshWriter, List, List, float)}, with {@code body}'s outline already at hand. */
+    static void floor(BoardMeshWriter floors, List<Vector3> top, List<Vector3> body, Area outline, float z) {
         float bottom = z - SLAB;
         // A kit's floor is many pieces, whose seams leave an outline of hundreds of short edges and sliver rings. The
         // faces are flat and of one colour: the straightened outline's own triangles draw the same pixels.
@@ -411,11 +408,13 @@ final class GpuBuildingInterior {
         if (faces != null) { body = faces; }
         if (top == pieces) { top = body; }
         for (int index = 0; index < top.size(); index += 3) {
-            floors.triangle(vertex(top.get(index), z, 1), vertex(top.get(index + 1), z, 1), vertex(top.get(index + 2), z, 1));
+            floors.triangle(vertex(floors, top.get(index), z, 1), vertex(floors, top.get(index + 1), z, 1),
+                  vertex(floors, top.get(index + 2), z, 1));
         }
         for (int index = 0; index < body.size(); index += 3) {
             Vector3 a = body.get(index), b = body.get(index + 1), c = body.get(index + 2);
-            floors.triangle(vertex(c, bottom, -1), vertex(b, bottom, -1), vertex(a, bottom, -1));
+            floors.triangle(vertex(floors, c, bottom, -1), vertex(floors, b, bottom, -1),
+                  vertex(floors, a, bottom, -1));
         }
         if (rings != null) {
             for (FloatArray ring : rings) {
@@ -439,10 +438,12 @@ final class GpuBuildingInterior {
     }
 
     /** A slab's side between two points of its outline at the walking surface, down to {@code bottom}. */
-    private static void side(MeshPartBuilder floors, Vector3 previous, Vector3 next, float bottom) {
+    private static void side(BoardMeshWriter floors, Vector3 previous, Vector3 next, float bottom) {
         Vector3 normal = new Vector3(previous.y - next.y, next.x - previous.x, 0).nor();
-        floors.rect(new Vector3(next.x, next.y, bottom), new Vector3(previous.x, previous.y, bottom), previous, next,
-              normal);
+        floors.quad(floors.vertex(next.x, next.y, bottom, normal.x, normal.y, 0),
+              floors.vertex(previous.x, previous.y, bottom, normal.x, normal.y, 0),
+              floors.vertex(previous.x, previous.y, previous.z, normal.x, normal.y, 0),
+              floors.vertex(next.x, next.y, next.z, normal.x, normal.y, 0));
     }
 
     /**
@@ -569,8 +570,8 @@ final class GpuBuildingInterior {
         return ((double) (b.x - a.x) * (c.y - a.y) - (double) (b.y - a.y) * (c.x - a.x)) / 2;
     }
 
-    private static MeshPartBuilder.VertexInfo vertex(Vector3 point, float z, float normalZ) {
-        return new MeshPartBuilder.VertexInfo().setPos(point.x, point.y, z).setNor(0, 0, normalZ);
+    private static int vertex(BoardMeshWriter floors, Vector3 point, float z, float normalZ) {
+        return floors.vertex(point.x, point.y, z, 0, 0, normalZ);
     }
 
     private static void addColumn(List<Vector3> columns, List<Vector3> roof, float x, float y) {

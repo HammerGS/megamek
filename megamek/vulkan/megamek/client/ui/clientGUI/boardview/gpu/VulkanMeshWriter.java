@@ -8,7 +8,7 @@ import com.badlogic.gdx.utils.IntArray;
 final class VulkanMeshWriter implements BoardMeshWriter {
     final FloatArray vertices = new FloatArray();
     final IntArray indices = new IntArray();
-    private int stride;
+    private final int stride;
 
     VulkanMeshWriter(int stride) {
         this.stride = stride;
@@ -20,11 +20,6 @@ final class VulkanMeshWriter implements BoardMeshWriter {
     void clear() {
         vertices.clear();
         indices.clear();
-    }
-
-    void reset(int stride) {
-        clear();
-        this.stride = stride;
     }
 
     @Override

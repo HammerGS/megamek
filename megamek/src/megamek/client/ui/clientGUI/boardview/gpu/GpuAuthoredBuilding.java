@@ -476,7 +476,7 @@ final class GpuAuthoredBuilding {
             var triangles = floors.get(level);
             if (triangles.isEmpty()) { continue; }
             var floor = builder.part("floor-" + level, GL20.GL_TRIANGLES, attributes, material);
-            GpuBuildingInterior.floor(floor, triangles, bodies.get(level), floorHeight(layout, level));
+            GpuBuildingInterior.floor(new GpuMeshWriter(floor), triangles, bodies.get(level), floorHeight(layout, level));
         }
         return builder.end();
     }

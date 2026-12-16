@@ -17,11 +17,8 @@ import java.util.Optional;
 import java.util.function.ObjIntConsumer;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelMaterial;
-import com.badlogic.gdx.graphics.g3d.utils.MeshBuilder;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
@@ -758,21 +755,15 @@ final class VulkanProps {
     }
 
     /** Use the same slab faces and cut edges as the interior model. Only its floors are visible. */
-    private static RigidGlb.Data floors(int count, ObjIntConsumer<MeshBuilder> draw) {
-        var mesh = new MeshBuilder();
-        mesh.begin(VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal, GL20.GL_TRIANGLES);
+    private static RigidGlb.Data floors(int count, ObjIntConsumer<BoardMeshWriter> draw) {
+        var mesh = new VulkanMeshWriter(6);
         var triangles = new FloatArray();
         for (int i = 0; i < count; i++) {
             draw.accept(mesh, i);
-            if (mesh.getNumIndices() == 0) { continue; }
-            int stride = mesh.getFloatsPerVertex();
-            float[] vertices = new float[mesh.getNumVertices() * stride];
-            short[] indices = new short[mesh.getNumIndices()];
-            mesh.getVertices(vertices, 0);
-            mesh.getIndices(indices, 0);
-            triangles.ensureCapacity(indices.length * RigidGlb.STRIDE);
-            for (short index : indices) {
-                triangles.addAll(vertices, Short.toUnsignedInt(index) * stride, stride);
+            triangles.ensureCapacity(mesh.indices.size * RigidGlb.STRIDE);
+            for (int j = 0; j < mesh.indices.size; j++) {
+                int source = mesh.indices.items[j] * mesh.stride();
+                triangles.addAll(mesh.vertices.items, source, mesh.stride());
                 triangles.add(1, 1, 1, 1);
                 triangles.add(0, 0);
             }
