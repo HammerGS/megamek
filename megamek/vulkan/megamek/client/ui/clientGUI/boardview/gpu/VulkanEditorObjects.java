@@ -32,6 +32,7 @@ final class VulkanEditorObjects {
     }
 
     VulkanSection.Index section;
+    final VulkanEditorInstances instances = new VulkanEditorInstances();
     private final Map<String, Item> items = new LinkedHashMap<>();
     private final Map<VulkanBuildingPick, Item> owners = new IdentityHashMap<>();
     private final List<Paint> paint = new ArrayList<>();
@@ -215,6 +216,7 @@ final class VulkanEditorObjects {
         private final Map<VulkanFlags.Flag, ObjectParts> flags = new IdentityHashMap<>();
         private final Map<BoardDecals.Stamp, Paint> paint = new java.util.TreeMap<>(BoardDecals.ORDER);
         private ObjectParts current;
+        boolean route;
         final List<String> identifiers = new ArrayList<>();
 
         int identifier() {
@@ -255,7 +257,10 @@ final class VulkanEditorObjects {
             if (owner != null) { owner.include(part, null); }
         }
 
-        void end() { current = null; }
+        void end() {
+            current = null;
+            route = false;
+        }
 
         VulkanEditorObjects build() {
             var result = new VulkanEditorObjects();

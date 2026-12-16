@@ -45,6 +45,7 @@ final class VulkanProps {
         void authored(GpuAuthoredBuilding.Layout layout, Matrix4 transform, VulkanModel shell, List<Vector3> roof,
               VulkanModel floors);
         void beginObjects();
+        default void feature(BoardScene.Tile tile, BoardScene.Feature feature) { }
         void object(Coords at, BoardDecoration object, Matrix4 transform);
         void endObjects();
         void flag(Coords at, BoardDecoration object, Matrix4 pose, Map<Coords, BoardTacticalGeometry.Surface> terrain);
@@ -208,6 +209,7 @@ final class VulkanProps {
                     pose = BoardFeatures.authoredTransform(cx + feature.x() * BoardGeometry.hexScale(),
                           cy + feature.y() * BoardGeometry.hexScale(), base, BoardGroundCut.fitted(scene, tile, feature));
                 }
+                sink.feature(tile, feature);
                 sink.object(at, object, pose);
                 if (BoardFlag.ASSET.equals(feature.asset())) {
                     if (object != null) { sink.flag(at, object, pose, terrain); }
@@ -490,6 +492,7 @@ final class VulkanProps {
                 if (routes && !GpuTerrain.routeFeature(tile, feature)) { continue; }
                 if (feature.decoration() != null && feature.decoration().kind().equals("decal")) { continue; }
                 if (surface.columns() && !BoardFeatures.columnFeature(tile, feature, this::foliage)) { continue; }
+                sink.feature(tile, feature);
                 if (GpuAuthoredBuilding.supports(feature)) {
                     var layout = GpuAuthoredBuilding.layout(scene, tile, feature);
                     sink.beginStructure(feature);
@@ -587,6 +590,7 @@ final class VulkanProps {
                     if (BoardFungus.COVER.contains(feature.asset())) { fungus(owner, feature.asset(), world, placed); }
                 }
             }
+            sink.feature(tile, null);
         }
         return complete;
     }

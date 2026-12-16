@@ -202,14 +202,17 @@ final class VulkanClassic {
             var shape = prepared.bridgeShapes().get(at);
             if (shape != null) {
                 var cap = caps.get(at);
+                sink.bridge(true);
                 VulkanGround.bridge(sink, tile, shape, prepared.bridges().get(at), cap != null);
-                if (cap == null) { continue; }
-                for (var f : shape.facets()) {
-                    if (f.part() == BoardBridge.Part.TOP) {
-                        var face = new BoardSurface.Face(f.a(), f.b(), f.c(), BoardSurface.Finish.TOP);
-                        tile(sink, at, cap, face, Map.of(), false);
+                if (cap != null) {
+                    for (var f : shape.facets()) {
+                        if (f.part() == BoardBridge.Part.TOP) {
+                            var face = new BoardSurface.Face(f.a(), f.b(), f.c(), BoardSurface.Finish.TOP);
+                            tile(sink, at, cap, face, Map.of(), false);
+                        }
                     }
                 }
+                sink.bridge(false);
             }
         }
     }

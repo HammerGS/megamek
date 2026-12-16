@@ -52,6 +52,9 @@ final class VulkanGround {
 
         void stone(Coords owner, BoardScene.Surface family, BoardRelief.Stone stone);
 
+        /** Editor previews replace the deck independently of the ground or water beneath it. */
+        void bridge(boolean active);
+
         /** A positive diameter finishes the dry grass drawn separately from its supporting ground. */
         void endHex(float stoneDiameter);
     }
@@ -149,7 +152,9 @@ final class VulkanGround {
             }
             var shape = prepared.bridgeShapes().get(owner);
             if (shape != null) {
+                sink.bridge(true);
                 bridge(sink, tile, shape, prepared.bridges().get(owner), false);
+                sink.bridge(false);
             }
             if (!surface.relief.stones().isEmpty() && planting.field(tile)) {
                 // Match the sculpted bed, including the adjacent land adopted by shallow water.

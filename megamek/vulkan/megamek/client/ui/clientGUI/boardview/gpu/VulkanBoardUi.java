@@ -9,6 +9,7 @@ import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import com.badlogic.gdx.graphics.Color;
 import megamek.client.ui.Messages;
@@ -329,6 +330,14 @@ final class VulkanBoardUi implements AutoCloseable {
         GpuHexHover.outline(scene, at, top, outline::line);
     }
 
+    /** Apply only ready editor previews. A stale pointer or an unfinished brush leaves the installed route intact. */
+    void editor(VulkanBoardRenderer board, BoardScene published) {
+        var objects = board.picking().objects();
+        if (objects == null) { return; }
+        objects.instances.routes(ghosts != null && projection != null && footprint != null
+              ? ghosts.prepare(target) : Set.of());
+    }
+
     /** Reuse the editor's published footprint. A delayed preview must never mark the previous pointer. */
     void brush(VulkanBoardRenderer board, Coords center, List<Coords> cells, GpuEditorPreview.Data data) {
         if (!center.equals(data.at())) { data = GpuEditorPreview.Data.NONE; }
@@ -400,6 +409,7 @@ final class VulkanBoardUi implements AutoCloseable {
         }
         if (work != GpuEditorPreview.Data.NONE && view.board() != null) {
             ghosts.update(view.board().picking(), work);
+            ghosts.prepare(target);
             ghosts.draw(cmd, target, view.board().projection());
         }
         if (projection != null && footprint != null) {

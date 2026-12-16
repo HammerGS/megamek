@@ -29,7 +29,8 @@ final class VulkanEditorGhosts implements AutoCloseable {
     private final VulkanEditorPaint paint;
     private GpuEditorPreview.Data brush, built;
     private VulkanScene.Picking picking, installed;
-    private CompletableFuture<Void> pending;
+    private CompletableFuture<Set<Coords>> pending;
+    private Set<Coords> replacement = Set.of();
 
     VulkanEditorGhosts(VulkanShapes triangles, VulkanShapes outlines, VulkanDevice gpu, long cache) {
         paint = new VulkanEditorPaint(gpu, cache);
@@ -74,12 +75,12 @@ final class VulkanEditorGhosts implements AutoCloseable {
         }
     }
 
-    void draw(VkCommandBuffer cmd, VulkanTarget target, float[] projection) {
-        if (brush == null || brush == GpuEditorPreview.Data.NONE) { return; }
-        volumes.ghost(cmd, target, projection, .4f);
+    /** Commit a replacement and suppress the old route in the same frame, never while the worker is busy. */
+    Set<Coords> prepare(VulkanTarget target) {
+        if (brush == null || brush == GpuEditorPreview.Data.NONE) { return Set.of(); }
         if (pending != null) {
-            if (!pending.isDone()) { return; }
-            try { pending.join(); }
+            if (!pending.isDone()) { return Set.of(); }
+            try { replacement = pending.join(); }
             catch (CompletionException failure) {
                 meshes.clear();
                 outlines.clear();
@@ -95,11 +96,19 @@ final class VulkanEditorGhosts implements AutoCloseable {
             meshes.clear();
             outlines.clear();
             paint.reset();
+            replacement = Set.of();
             if (!data.objects().isEmpty() || !data.routes().isEmpty()) {
-                pending = CompletableFuture.runAsync(() -> board.settings().run(() ->
+                pending = CompletableFuture.supplyAsync(() -> board.settings().call(() ->
                       new Builder(meshes, board, data).build()));
             }
-        } else {
+        }
+        return replacement;
+    }
+
+    void draw(VkCommandBuffer cmd, VulkanTarget target, float[] projection) {
+        if (brush == null || brush == GpuEditorPreview.Data.NONE) { return; }
+        volumes.ghost(cmd, target, projection, .4f);
+        if (pending == null && built == brush && installed == picking) {
             meshes.ghost(cmd, target, projection, .22f);
             paint.draw(cmd, target, projection);
             outlines.draw(cmd, target, projection, 1, .33f, .3f, GpuBattleView.HOVER_OCCLUDED_ALPHA);
@@ -135,7 +144,7 @@ final class VulkanEditorGhosts implements AutoCloseable {
             this.brush = brush;
         }
 
-        void build() {
+        Set<Coords> build() {
             var scene = board.scene();
             var props = new VulkanProps(this, Map.of());
             erase = brush.erase();
@@ -146,14 +155,19 @@ final class VulkanEditorGhosts implements AutoCloseable {
                 if (tile == null) { continue; }
                 for (var feature : entry.getValue()) {
                     if (!GpuEditorPreview.objectGhost(tile, feature, erase)) { continue; }
-                    if (++count > GpuEditorPreview.GHOSTS) { target.clear(); outlines.clear(); paint.reset(); return; }
+                    if (++count > GpuEditorPreview.GHOSTS) {
+                        target.clear();
+                        outlines.clear();
+                        paint.reset();
+                        return Set.of();
+                    }
                     if (feature.decoration() != null && feature.decoration().kind().equals("decal")) {
                         paint.add(board, at, feature.decoration(), colour(at));
                     } else { props.preview(at, feature); }
                 }
             }
             if (count > 0) { props.decorations(scene, board.surfaces(), board.bridges(), board.buildings()); }
-            if (brush.routes().isEmpty()) { return; }
+            if (brush.routes().isEmpty()) { return Set.of(); }
             var tiles = new ArrayList<>(scene.tiles());
             brush.routes().forEach((at, tile) -> tiles.set(at.getX() * scene.height() + at.getY(), tile));
             var change = GpuTerrain.compare(scene, scene.withTiles(tiles), List.copyOf(brush.routes().keySet()),
@@ -163,6 +177,7 @@ final class VulkanEditorGhosts implements AutoCloseable {
             routes(change.shown(), change.changed());
             erase = true;
             routes(change.was(), change.changed().stream().filter(at -> !emitted.contains(at)).toList());
+            return Set.copyOf(emitted);
         }
 
         private Color colour(Coords at) { return erase || brush.stubs().contains(at) ? ERASE : PAINT; }

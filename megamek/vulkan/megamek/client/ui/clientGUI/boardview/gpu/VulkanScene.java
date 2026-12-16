@@ -1122,6 +1122,18 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private void endHex() { endHex(0); }
 
     @Override
+    public void bridge(boolean active) {
+        if (editor == null) { return; }
+        endHex();
+        editor.route = active;
+    }
+
+    @Override
+    public void feature(BoardScene.Tile tile, BoardScene.Feature feature) {
+        if (editor != null) { editor.route = feature != null && GpuTerrain.routeFeature(tile, feature); }
+    }
+
+    @Override
     public void endHex(float stoneDiameter) {
         // Whole crust draws retain all projections. Only dry ground can use the top pipeline.
         int count = levelTriangles.size;
@@ -1215,8 +1227,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     private void place(FloatArray output, Coords at, Matrix4 transform) {
         GpuTreeInstances.append(output, transform, 0);
-        // The first wind lane is unused before culling. Transfer the editor association to the section index at pack time.
-        output.add(editor == null ? 0 : editor.identifier(), 0, 0, 0);
+        // The wind lanes are unused before culling. Consume the editor tags at pack time.
+        output.add(editor == null ? 0 : editor.identifier(), editor != null && editor.route ? 1 : 0, 0, 0);
         output.add(0, id(scene, at), 0, 0);
     }
 
@@ -1721,8 +1733,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int firstRoad = draws.size();
         load.progress.task.begin("roads", 1);
         var materials = reserveMeshes(roads, water, magma);
+        if (editor != null) { editor.route = true; }
         var atlas = roads.pack(this, scenery.entrances());
         endHex();
+        if (editor != null) { editor.route = false; }
         int afterRoad = draws.size();
         load.check();
         var atmosphere = load.atmosphere;
@@ -1962,6 +1976,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         commands = trees.appendCasters(jobs, parts, commands, instances, transmitting);
         var batch = new Batch(points, order, instances.shrink(), jobs, parts, bounds.shrink(), commands, wire, geometry);
         if (editor != null) {
+            picking.objects().instances.index(scene, batch);
             var section = new VulkanSection.Index(scene, batch, trees, firstTranslucent, editor.identifiers);
             for (var family : families) {
                 var wall = surfaces.get(VulkanGround.material(family.ordinal(), true).name());

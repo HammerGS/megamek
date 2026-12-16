@@ -6,6 +6,7 @@ import static org.lwjgl.vulkan.VK11.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 import java.awt.event.InputEvent;
 import java.io.IOException;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.FutureTask;
 import javax.swing.SwingUtilities;
 
@@ -93,14 +94,32 @@ final class VulkanEditorObjectCheck {
     }
 
     private float depth(VulkanBoardSession view) {
+        return depth(view, START);
+    }
+
+    private float depth(VulkanBoardSession view, Coords at) {
         try (var buffer = new VulkanBuffer(view.gpu(), view.target().readbackBytes(), VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
             var image = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), buffer, 0);
             int count = WIDTH * HEIGHT, pixel = count / 2 + WIDTH / 2;
-            if (image.getInt(4 * (count + pixel)) != VulkanScene.id(view.board().scene(), START)) {
+            if (image.getInt(4 * (count + pixel)) != VulkanScene.id(view.board().scene(), at)) {
                 throw new AssertionError("Object changed the ground owner");
             }
             return image.getFloat(4 * (2 * count + pixel));
         }
+    }
+
+    /** Erase replaces the deck, leaving its ground and the object underneath intact. */
+    private void bridge(VulkanBoardSession view) {
+        var instances = view.board().picking().objects().instances;
+        camera.center(BoardGeometry.center(BRIDGE, 0));
+        float installed = depth(view, BRIDGE);
+        instances.routes(Set.of(BRIDGE));
+        float preview = depth(view, BRIDGE);
+        instances.routes(Set.of());
+        if (!(installed > preview && preview > ground) || installed != depth(view, BRIDGE)) {
+            throw new AssertionError("Bridge erase preview lost its ground object or left the old deck in place");
+        }
+        camera.center(BoardGeometry.center(START, 0));
     }
 
     private boolean check(VulkanBoardSession view) throws IOException {
@@ -119,6 +138,7 @@ final class VulkanEditorObjectCheck {
             case 0 -> {
                 ground = z;
                 VulkanInkCheck.verify(view, camera, START);
+                bridge(view);
                 var deck = picking.placement(above(BRIDGE));
                 if (deck == null || !"bridge".equals(deck.receiver()) || picking.decoration(above(BRIDGE)) != null) {
                     throw new AssertionError("A bridge must support the brush and hide objects beneath it: " + deck);
