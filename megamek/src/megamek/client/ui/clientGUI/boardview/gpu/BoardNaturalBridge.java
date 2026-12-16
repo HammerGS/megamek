@@ -1057,7 +1057,7 @@ final class BoardNaturalBridge {
 
     /** The span in {@code direction} of {@code bank} that supports its rim, or null. */
     static BankJoin bankApproach(BoardScene scene, BoardScene.Tile bank, int direction) {
-        var span = scene.tile(bank.coords().translated(direction));
+        var span = scene.neighbor(bank, direction);
         // A fallen rock arch supports nothing.
         if (BoardBridge.standing(span) == null || !BoardBridge.bank(span, bank, (direction + 3) % 6)
               || BoardBridge.family(span) != BoardBridge.Family.NATURAL

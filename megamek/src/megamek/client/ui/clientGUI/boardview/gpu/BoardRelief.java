@@ -5375,7 +5375,8 @@ final class BoardRelief {
             StepDistance crest = nearest(drops, p.x, p.y), toe = nearest(rises, p.x, p.y);
             float rim = crest.metres(), base = toe.metres();
             Edge previous = i == 0 ? edge((e + 5) % 6) : null;
-            if (drop || previous != null && previous.upper == self && previous.profiled) {
+            boolean previousDrop = previous != null && previous.upper == self && previous.profiled;
+            if (drop || previousDrop) {
                 // The top and cliff meet at this sculpted rim, which can be metres from the
                 // approximate segment used for interior distances. Both must start their cover here.
                 rim = 0;
@@ -5399,8 +5400,11 @@ final class BoardRelief {
             } else {
                 normal = new Vector3(0, 0, 1);
             }
-            if (bridge != null) {
-                float join = bridge.weight(p);
+            // Each corner is shaded once, at the start of its edge. A span on either edge can support it.
+            var adjacent = previousDrop ? BoardNaturalBridge.bankApproach(scene, tile,
+                  BoardGeometry.edgeDirection((e + 5) % 6)) : null;
+            if (bridge != null || adjacent != null) {
+                float join = Math.max(bridge == null ? 0 : bridge.weight(p), adjacent == null ? 0 : adjacent.weight(p));
                 normal.lerp(Vector3.Z, join).nor();
                 rim = lerp(rim, 99, join);
             }
