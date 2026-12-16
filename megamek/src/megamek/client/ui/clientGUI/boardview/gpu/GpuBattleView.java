@@ -812,7 +812,8 @@ class GpuBattleView extends ApplicationAdapter {
             }
             unitModels.pump();
         }
-        history.accept(frame.timeline(), scene, frame.reports(), this::hasInfantryTransports);
+        history.accept(frame.timeline(), scene, frame.reports(),
+              unit -> unitModels != null && unitModels.hasInfantryTransports(unit));
         // What the timeline is about to bring down or break is cut into its pieces ahead of its fall, and only that.
         terrain.prepareFalls(frame.timeline(), boardCamera.camera, history.running());
         // The editor plays Destroyed's collapse, which comes with the frame that shows the ruin (GpuMapSource#editorCommand).
@@ -2244,14 +2245,6 @@ class GpuBattleView extends ApplicationAdapter {
     private float animationSeconds() {
         return !playback.clockRunning() ? 0
               : (float) (Gdx.graphics.getDeltaTime() * history.speed().rate * timeScale);
-    }
-
-    private boolean hasInfantryTransports(BoardScene.Unit unit) {
-        if (unitModels == null || unit == null || unit.sensorContact()) {
-            return false;
-        }
-        var model = unitModels.get(unit.model(), unit.id(), unit.part());
-        return model != null && model.rigs().stream().anyMatch(UnitRig::transport);
     }
 
     /** Evaluate the final captured formation even when several queued moves are skipped in one frame. */

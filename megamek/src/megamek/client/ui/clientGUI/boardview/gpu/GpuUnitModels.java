@@ -358,6 +358,13 @@ final class GpuUnitModels implements Disposable {
         return get(selection, Integer.MIN_VALUE);
     }
 
+    /** The formation's actual transport rigs give its movement boarding and unloading stages. */
+    boolean hasInfantryTransports(BoardScene.Unit unit) {
+        if (unit == null || unit.sensorContact()) { return false; }
+        var model = get(unit.model(), unit.id(), unit.part());
+        return model != null && model.rigs().stream().anyMatch(UnitRig::transport);
+    }
+
     /** Effects may use a displayed assembly, but must never rebuild a past loadout during recovery after a refit. */
     GpuUnitModel loaded(BoardScene.UnitModel selection, int unitId) {
         return loaded(selection, unitId, -1);

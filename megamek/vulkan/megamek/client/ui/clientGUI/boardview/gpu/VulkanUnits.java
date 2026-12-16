@@ -171,9 +171,7 @@ final class VulkanUnits implements AutoCloseable {
     int modelsDrawn() { return modelsDrawn; }
 
     boolean hasTransports(BoardScene.Unit unit) {
-        if (tactical || unit == null || unit.sensorContact()) { return false; }
-        var visual = library.loaded(unit.model(), unit.id(), unit.part());
-        return visual != null && visual.rigs().stream().anyMatch(UnitRig::transport);
+        return !tactical && library.hasInfantryTransports(unit);
     }
 
     /** Accumulate presentation time across missed acquisitions, consume it once when actually recording poses. */
