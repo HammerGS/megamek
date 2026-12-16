@@ -18,7 +18,6 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.FloatArray;
 import megamek.client.ui.clientGUI.boardview.BoardArtwork;
@@ -158,17 +157,14 @@ final class BoardScenes {
               + open.stream().limit(5).toList());
     }
 
-    static void checkSubmergedShading(BoardSurface surface) throws Exception {
-        var encode = GpuTerrain.class.getDeclaredMethod("sculptVertex", Vector3.class, BoardRelief.Shade.class,
-              float.class, BoardSurface.class);
-        encode.setAccessible(true);
+    static void checkSubmergedShading(BoardSurface surface) {
         for (var face : surface.faces) {
             for (var point : List.of(face.a(), face.b(), face.c())) {
                 var shade = surface.relief.shade(point);
                 if (shade == null || point.z >= BoardGeometry.waterZ(surface.tile)) { continue; }
                 boolean rock = shade.kind() == BoardRelief.Kind.ROCK;
                 if (!rock && shade.kind() != BoardRelief.Kind.GROUND && shade.kind() != BoardRelief.Kind.SUBMERGED_CLIFF) { continue; }
-                var vertex = (MeshPartBuilder.VertexInfo) encode.invoke(null, point, shade, 0f, surface);
+                var vertex = GpuTerrain.sculptVertex(point, shade, 0f, surface);
                 int packed = Float.floatToRawIntBits(vertex.color.toFloatBits());
                 int blue = packed >>> 16 & 255;
                 assertTrue((packed >>> 24 & 255) < 64 && (rock ? blue >= 224 && blue < 255 : blue < 32),
