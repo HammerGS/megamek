@@ -18,7 +18,7 @@ public final class TextBlock implements Widget {
         lineHeight = font.getLineMetrics("H", GlyphAtlas.CONTEXT).getHeight();
         float widest = 0;
         for (String paragraph : text.split("\\R", -1)) {
-            for (String line : GlyphAtlas.wrap(font, paragraph, maxWidth)) {
+            for (String line : atlas.wrap(font, paragraph, maxWidth)) {
                 var label = new Label(atlas.layout(font, line), color, maxWidth);
                 widest = Math.max(widest, label.width());
                 lines.add(label);

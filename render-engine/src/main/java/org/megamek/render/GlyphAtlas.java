@@ -83,18 +83,45 @@ public final class GlyphAtlas {
         }
     }
 
-    private final Font[] fallbacks;
+    /** A physical face and its size relative to the primary font. */
+    public record Face(Font font, float scale) {
+        public Font at(float pixels) {
+            float size = scale == 1 ? pixels : Math.max(1, Math.round(pixels * scale));
+            return size == font.getSize2D() ? font : font.deriveFont(size);
+        }
+    }
+
+    /** Only substitute a lookalike when no shipped face can render the original grapheme. */
+    public record Fallbacks(List<Face> faces, Map<Character, Character> lookalikes) {
+        private Face supporting(char[] text, int start, int end) {
+            for (Face face : faces) {
+                if (face.font.canDisplayUpTo(text, start, end) < 0) { return face; }
+            }
+            return null;
+        }
+
+        /** For a gap in the primary font, return the face and write any replacement into the layout buffer. */
+        public Face resolve(Font primary, char[] text, int start, int end) {
+            Face face = supporting(text, start, end);
+            if (face != null || end != start + 1) { return face; }
+            Character alias = lookalikes.get(text[start]);
+            if (alias == null) { return null; }
+            text[start] = alias;
+            return primary.canDisplay(alias) ? new Face(primary, 1) : supporting(text, start, end);
+        }
+    }
+
+    private final Fallbacks fallbacks;
     private final LinkedHashMap<Text, Run> runs = new LinkedHashMap<>(128, .75f, true);
     private final Map<Key, Glyph> glyphs = new HashMap<>();
     private final ByteBuffer[] masks = new ByteBuffer[LEVELS];
     private long revision, resetAt;
     private int x, y, rows;
 
-    public GlyphAtlas() { this(new Font[0]); }
+    public GlyphAtlas() { this(null); }
 
-    /** Try these faces in order at the requested size when a character is missing. */
-    public GlyphAtlas(Font... fallbacks) {
-        this.fallbacks = fallbacks.clone();
+    public GlyphAtlas(Fallbacks fallbacks) {
+        this.fallbacks = fallbacks;
         for (int i = 0; i < LEVELS; i++) { masks[i] = ByteBuffer.allocateDirect((SIZE >> i) * (SIZE >> i)); }
         reset();
     }
@@ -124,10 +151,22 @@ public final class GlyphAtlas {
     }
 
     /** Wrap one paragraph without rasterizing it. A scrolling view can shape just its visible lines. */
-    public static List<String> wrap(Font font, String text, float width) {
-        if (text.isEmpty() || font.getStringBounds(text, CONTEXT).getWidth() <= width) { return List.of(text); }
-        var value = new AttributedString(text);
+    public List<String> wrap(Font font, String text, float width) {
+        if (text.isEmpty()) { return List.of(text); }
+        char[] chars = text.toCharArray();
+        var faces = substitutes(font, text, chars);
+        if (faces == null && font.getStringBounds(text, CONTEXT).getWidth() <= width) { return List.of(text); }
+        var value = new AttributedString(faces == null ? text : new String(chars));
         value.addAttribute(TextAttribute.FONT, font);
+        if (faces != null) {
+            for (int start = 0, end; start < chars.length; start = end) {
+                end = start + 1;
+                while (end < chars.length && faces[end] == faces[start]) { end++; }
+                if (faces[start] != null) {
+                    value.addAttribute(TextAttribute.FONT, faces[start].at(font.getSize2D()), start, end);
+                }
+            }
+        }
         var measure = new LineBreakMeasurer(value.getIterator(), CONTEXT);
         var characters = BreakIterator.getCharacterInstance(Locale.ROOT);
         characters.setText(text);
@@ -156,18 +195,18 @@ public final class GlyphAtlas {
     }
 
     /** Keep each grapheme, including its combining marks, in one face. Null entries use the primary font. */
-    private Font[] substitutes(Font font, String value, char[] chars) {
-        if (fallbacks.length == 0 || font.canDisplayUpTo(chars, 0, chars.length) < 0) { return null; }
-        var faces = new Font[chars.length];
+    private Face[] substitutes(Font font, String value, char[] chars) {
+        if (fallbacks == null || font.canDisplayUpTo(chars, 0, chars.length) < 0) { return null; }
+        var faces = new Face[chars.length];
         var breaks = BreakIterator.getCharacterInstance(Locale.ROOT);
         breaks.setText(value);
         for (int start = 0, end = breaks.next(); end != BreakIterator.DONE; start = end, end = breaks.next()) {
             if (font.canDisplayUpTo(chars, start, end) < 0) { continue; }
-            for (var face : fallbacks) {
-                if (face.canDisplayUpTo(chars, start, end) < 0) {
-                    Arrays.fill(faces, start, end, face);
-                    break;
-                }
+            Face face = fallbacks.resolve(font, chars, start, end);
+            if (face == null && end == start + 1) {
+                chars[start] = '?';
+            } else if (face != null && face.font != font) {
+                Arrays.fill(faces, start, end, face);
             }
         }
         return faces;
@@ -179,7 +218,7 @@ public final class GlyphAtlas {
         var faces = substitutes(text.font, text.value, chars);
         var placed = new ArrayList<Placed>(chars.length);
         float advance = 0;
-        var bidi = new Bidi(text.value, Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT);
+        var bidi = new Bidi(chars, 0, null, 0, chars.length, Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT);
         int count = bidi.getRunCount();
         var order = new Integer[count];
         var levels = new byte[count];
@@ -204,7 +243,7 @@ public final class GlyphAtlas {
                         to = start + 1;
                         while (to < limit && faces[to] == faces[start]) { to++; }
                     }
-                    if (faces[from] != null) { font = faces[from].deriveFont(font.getSize2D()); }
+                    if (faces[from] != null) { font = faces[from].at(font.getSize2D()); }
                 }
                 var vector = font.layoutGlyphVector(CONTEXT, chars, from, to, flags);
                 int n = vector.getNumGlyphs();

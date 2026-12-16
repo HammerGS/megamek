@@ -2,7 +2,6 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.awt.Font;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -19,15 +18,15 @@ final class VulkanMapCard {
     private final Font regular, heading;
     private int left, top, width, height;
 
-    VulkanMapCard(Font regular) throws IOException {
-        this.regular = regular;
-        heading = VulkanBoardUi.face(HudFonts.Face.CONDENSED_MEDIUM.path);
+    VulkanMapCard(HudFonts fonts) {
+        regular = fonts.face(HudFonts.Face.REGULAR.path);
+        heading = fonts.face(HudFonts.Face.CONDENSED_MEDIUM.path);
     }
 
     private record Line(GlyphAtlas.Run name, GlyphAtlas.Run detail) { }
 
     private static void wrap(List<Line> lines, GlyphAtlas atlas, Font font, String name, GlyphAtlas.Run detail, float room) {
-        for (String line : GlyphAtlas.wrap(font, name, room)) {
+        for (String line : atlas.wrap(font, name, room)) {
             lines.add(new Line(atlas.layout(font, line), detail));
             detail = null;
         }

@@ -37,6 +37,7 @@ import com.badlogic.gdx.scenes.scene2d.utils.TiledDrawable;
 import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.DesignTokens.Palette;
+import megamek.client.ui.design.HudFonts;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTheme.EdgeBox;
 import megamek.client.ui.gdx.UiTheme.HudFrame;
@@ -90,13 +91,13 @@ final class GpuBoardSkin implements Disposable {
         tuningStyles();
     }
 
-    /** Adds the hex labels' fonts, default-font and its outline, to {@code theme}; returns default-font. */
     /** The theme behind the skin: its HUD fonts follow a scene's display scale (UiTheme#wantScale, #settle). */
     UiTheme uiTheme() { return theme; }
 
+    /** Adds the hex labels and their outline to the theme. */
     static BitmapFont worldFonts(UiTheme theme) {
-        BitmapFont font = theme.worldFont("default-font", "Noto Sans/NotoSans-Regular.ttf", 15, 0);
-        theme.worldFont(OUTLINE_FONT, "Noto Sans/NotoSans-Regular.ttf", 15, 15f * OUTLINE / FONT_RESOLUTION);
+        BitmapFont font = theme.worldFont("default-font", HudFonts.WORLD, 15, 0);
+        theme.worldFont(OUTLINE_FONT, HudFonts.WORLD, 15, 15f * OUTLINE / FONT_RESOLUTION);
         return font;
     }
 

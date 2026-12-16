@@ -8,12 +8,14 @@ import java.awt.font.TextAttribute;
 import java.io.File;
 import java.io.IOException;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import org.megamek.render.GlyphAtlas;
 
 /** A window's shipped faces. Loading by file keeps the HUD independent of installed system fonts. */
 public final class HudFonts {
+    public static final String WORLD = "Noto Sans/NotoSans-Regular.ttf";
     public static final String SYMBOLS = "Noto Symbols 2/NotoSansSymbols2-Regular.ttf";
     public static final String BITTER = "Bitter/Bitter-Bold.ttf";
 
@@ -49,19 +51,16 @@ public final class HudFonts {
         }
     }
 
-    /** A fallback retains its relative size on a different display. */
-    private record Symbol(Font font, char code, float scale) {
-        Font at(int pixels) {
-            return font.deriveFont((float) Math.max(1, Math.round(scale * pixels)));
-        }
-    }
-
     private static final Map<Character, Character> LOOKALIKES = Map.of('⋯', '…', '⟐', '◈', '⌃', '^');
     private final File directory;
+    private final GlyphAtlas.Fallbacks fallbacks;
     private final Map<String, Font> faces = new HashMap<>();
 
     public HudFonts(File directory) {
         this.directory = directory;
+        // Bitter's arrows match the HUD at 80% of the em.
+        fallbacks = new GlyphAtlas.Fallbacks(List.of(
+              new GlyphAtlas.Face(face(SYMBOLS), 1), new GlyphAtlas.Face(face(BITTER), .8f)), LOOKALIKES);
     }
 
     public Font face(String path) {
@@ -73,17 +72,8 @@ public final class HudFonts {
         return style.tracking == 0 ? font : font.deriveFont(Map.of(TextAttribute.TRACKING, style.tracking));
     }
 
-    /** Resolve the same glyph for measurement and drawing. Bitter's arrows match the HUD at 80% of the em. */
-    private Symbol resolve(Font primary, char c) {
-        if (primary.canDisplay(c)) { return new Symbol(primary, c, 1); }
-        Font symbols = face(SYMBOLS);
-        if (symbols.canDisplay(c)) { return new Symbol(symbols.deriveFont(primary.getSize2D()), c, 1); }
-        Font bitter = face(BITTER);
-        if (bitter.canDisplay(c)) {
-            return new Symbol(bitter.deriveFont((float) Math.max(1, Math.round(primary.getSize2D() * .8f))), c, .8f);
-        }
-        Character substitute = LOOKALIKES.get(c);
-        return substitute == null ? null : resolve(primary, substitute);
+    public GlyphAtlas atlas() {
+        return new GlyphAtlas(fallbacks);
     }
 
     /** Top-down coverage and its offset from the pen at the baseline. */
@@ -132,16 +122,21 @@ public final class HudFonts {
         }
 
         public Glyph glyph(char c) {
-            var symbol = resolve(layout, c);
-            if (symbol == null) { return null; }
-            var vector = GlyphAtlas.symbol(symbol.font(), symbol.code());
+            GlyphAtlas.Face face = new GlyphAtlas.Face(layout, 1);
+            if (!layout.canDisplay(c)) {
+                char[] text = { c };
+                face = fallbacks.resolve(layout, text, 0, 1);
+                if (face == null) { return null; }
+                c = text[0];
+            }
+            var vector = GlyphAtlas.symbol(face.at(layout.getSize2D()), c);
             int advance = Math.round(vector.getGlyphMetrics(0).getAdvanceX()) + tracking;
             var outline = vector.getOutline();
             var box = outline.getBounds();
             if (box.isEmpty()) { return new Glyph(advance, 0, 0, advance, 0, null); }
             box.grow(border, border);
             if (pixels != layout.getSize()) {
-                outline = GlyphAtlas.symbol(symbol.at(pixels), symbol.code()).getOutline();
+                outline = GlyphAtlas.symbol(face.at(pixels), c).getOutline();
             }
             return new Glyph(advance, box.x, box.y, box.width, box.height, mask(outline, border));
         }

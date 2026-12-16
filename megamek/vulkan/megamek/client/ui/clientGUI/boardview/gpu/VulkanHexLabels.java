@@ -3,8 +3,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.awt.Font;
 import java.awt.Rectangle;
-import java.awt.font.FontRenderContext;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -13,6 +11,7 @@ import java.util.List;
 import java.util.Set;
 
 import megamek.client.ui.clientGUI.boardview.BoardHexText;
+import megamek.client.ui.design.HudFonts;
 import megamek.common.board.Coords;
 import org.megamek.render.GlyphAtlas;
 import org.megamek.render.vulkan.VulkanUi;
@@ -44,10 +43,9 @@ final class VulkanHexLabels {
     private float smallest, skipped;
     private boolean tactical, types, outlines;
 
-    VulkanHexLabels() throws IOException {
-        font = VulkanBoardUi.face("Noto Sans/NotoSans-Regular.ttf").deriveFont((float) GpuBoardSkin.FONT_RESOLUTION);
-        var context = new FontRenderContext(null, true, true);
-        cap = (float) font.createGlyphVector(context, "H").getVisualBounds().getHeight();
+    VulkanHexLabels(HudFonts fonts) {
+        font = fonts.face(HudFonts.WORLD).deriveFont((float) GpuBoardSkin.FONT_RESOLUTION);
+        cap = (float) GlyphAtlas.symbol(font, 'H').getVisualBounds().getHeight();
     }
 
     void clear(VulkanUi.Layer layer) {

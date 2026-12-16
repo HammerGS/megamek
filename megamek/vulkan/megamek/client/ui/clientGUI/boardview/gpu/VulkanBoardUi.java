@@ -1,9 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import java.awt.Font;
-import java.awt.FontFormatException;
-import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
@@ -17,7 +14,6 @@ import com.badlogic.gdx.graphics.Color;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.design.HudFonts;
-import megamek.client.ui.gdx.UiDefaults;
 import megamek.common.Configuration;
 import megamek.common.board.Coords;
 import megamek.logging.MMLogger;
@@ -57,7 +53,6 @@ final class VulkanBoardUi implements AutoCloseable {
     private VulkanEditorGhosts ghosts;
     private float top = Float.NaN;
     private GlyphAtlas atlas;
-    private Font regular;
     private VulkanUi.Layer projected, measurement, panel;
     private RulerModel.Snapshot ruler = RulerModel.Snapshot.NONE;
     private final float[] rulerView = new float[16];
@@ -122,15 +117,6 @@ final class VulkanBoardUi implements AutoCloseable {
         card = "";
     }
 
-    static Font face(String path) throws IOException {
-        var file = new File(Configuration.fontsDir(), path);
-        try {
-            return Font.createFont(Font.TRUETYPE_FONT, file);
-        } catch (FontFormatException e) {
-            throw new IOException("Cannot read " + file, e);
-        }
-    }
-
     void update(VulkanBoardRenderer board, boolean types, boolean outlines, String text, float factor,
           RulerModel.Snapshot los) throws IOException {
         update(board, null, types, outlines, text, factor, los);
@@ -151,14 +137,9 @@ final class VulkanBoardUi implements AutoCloseable {
         }
     }
 
-    private Font regular() throws IOException {
-        if (regular == null) { regular = face(UiDefaults.ROBOTO); }
-        return regular;
-    }
-
     private void initialize() throws IOException {
         if (batch != null) { return; }
-        atlas = new GlyphAtlas(fonts.face(HudFonts.SYMBOLS), fonts.face(HudFonts.BITTER));
+        atlas = fonts.atlas();
         batch = new VulkanUi(gpu, cache.handle(), target, atlas);
         projected = batch.addLayer();
         annotations = new VulkanTacticalLabels(batch.addLayer());
@@ -209,7 +190,7 @@ final class VulkanBoardUi implements AutoCloseable {
     private void layout(VulkanBoardRenderer board, BoardScene scene, boolean types, boolean outlines, String text,
           float factor, RulerModel.Snapshot los) throws IOException {
         if (scene != null) {
-            if (labels == null) { labels = new VulkanHexLabels(); }
+            if (labels == null) { labels = new VulkanHexLabels(fonts); }
             labels.update(projected, atlas, board, camera, scene, types, outlines);
         } else if (labels != null && !projected.empty()) {
             labels.clear(projected);
@@ -240,7 +221,7 @@ final class VulkanBoardUi implements AutoCloseable {
         }
         panel.clear();
         if (!text.isEmpty()) {
-            if (map == null) { map = new VulkanMapCard(regular()); }
+            if (map == null) { map = new VulkanMapCard(fonts); }
             map.draw(panel, atlas, text, w, h, factor);
             map.avoid(panel, line, w, h);
         }
