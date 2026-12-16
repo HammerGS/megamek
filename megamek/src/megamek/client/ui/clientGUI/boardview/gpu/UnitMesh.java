@@ -3,12 +3,10 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.nio.FloatBuffer;
 import java.nio.ShortBuffer;
-import java.util.Map;
 
 import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.VertexAttributes.Usage;
-import com.badlogic.gdx.graphics.g3d.model.NodePart;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelMesh;
 import com.badlogic.gdx.graphics.glutils.IndexData;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
@@ -50,14 +48,10 @@ final class UnitMesh extends Mesh {
     @Override
     public void dispose() { }
 
-    /** CPU-only models keep their data for their entire lifetime. */
-    static UnitGeometry geometry(NodePart part) {
-        return ((UnitMesh) part.meshPart.mesh).geometry;
-    }
-
-    /** Picker and shatter caches need a snapshot only when the model lives in GL buffers. */
-    static UnitGeometry read(Mesh mesh, Map<Mesh, UnitGeometry> copies) {
-        return mesh instanceof UnitMesh unit ? unit.geometry : copies.computeIfAbsent(mesh, UnitMesh::copy);
+    /** Only the legacy renderer needs to read vertex data back from an uploaded mesh. */
+    static UnitGeometry read(Mesh mesh, UnitGeometry.Readback readback) {
+        if (mesh instanceof UnitMesh unit) { return unit.geometry; }
+        return readback == null ? copy(mesh) : readback.get(mesh, UnitMesh::copy);
     }
 
     private static UnitGeometry copy(Mesh mesh) {

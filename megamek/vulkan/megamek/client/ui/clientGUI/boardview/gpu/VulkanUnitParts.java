@@ -208,7 +208,7 @@ final class VulkanUnitParts {
             var pose = instance.pose();
             var damage = new IdentityHashMap<UnitPose.Part, Integer>();
             shown.stages().forEach((location, stage) -> pose.forParts(location,
-                  part -> damage.put(part, 2 + stage.ordinal())));
+                  (node, part) -> damage.put(part, 2 + stage.ordinal())));
             var appearance = unit.model().state().appearance();
             int fighter = -1;
             for (var node : pose.joints()) {

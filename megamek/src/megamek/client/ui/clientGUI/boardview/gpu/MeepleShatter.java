@@ -3,10 +3,8 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 
@@ -237,7 +235,7 @@ final class MeepleShatter {
           boolean supports) {
         List<Channel> channels = new ArrayList<>();
         List<FloatArray> triangles = new ArrayList<>();
-        Map<Mesh, UnitGeometry> copies = new IdentityHashMap<>();
+        var copies = new UnitGeometry.Readback();
         for (Source source : sources) {
             Mesh mesh = source.part().mesh;
             int index = 0;

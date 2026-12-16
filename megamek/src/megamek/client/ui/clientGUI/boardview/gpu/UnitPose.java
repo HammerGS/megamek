@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 import com.badlogic.gdx.math.Matrix4;
@@ -15,6 +16,7 @@ import com.badlogic.gdx.math.collision.BoundingBox;
 /** The joints of one rigid unit, in parent-first order. Placement is separate from the model-space transforms. */
 final class UnitPose {
     final Matrix4 transform;
+    final List<UnitRig> rigs;
     private final List<Joint> joints = new ArrayList<>();
     private final Map<String, Joint> named = new HashMap<>();
 
@@ -25,13 +27,17 @@ final class UnitPose {
         boolean drawn();
         String material();
         UnitGeometry.Finish finish();
-        UnitGeometry geometry();
+        UnitGeometry geometry(UnitGeometry.Readback readback);
+        default UnitGeometry geometry() { return geometry(null); }
         int first();
         int count();
         void extend(BoundingBox bounds, Vector3 corner, Matrix4 frame);
     }
 
-    UnitPose(Matrix4 transform) { this.transform = transform; }
+    UnitPose(Matrix4 transform, List<UnitRig> rigs) {
+        this.transform = transform;
+        this.rigs = rigs;
+    }
 
     final class Joint {
         final String id;
@@ -146,24 +152,33 @@ final class UnitPose {
 
     List<Joint> joints() { return joints; }
 
-    void forParts(String location, Consumer<Part> operation) {
-        if ("*".equals(location)) {
-            for (var joint : joints) { joint.parts.forEach(operation); }
-            return;
-        }
-        var root = joint(location);
-        if (root == null) { return; }
-        root.parts.forEach(operation);
-        for (int i = root.first + 1; i < root.end;) {
-            var next = joints.get(i);
-            if (UnitDamageDisplay.subPart(location, next.id)) {
-                next.parts.forEach(operation);
+    void forParts(String location, BiConsumer<Joint, Part> operation) {
+        boolean whole = "*".equals(location);
+        var root = whole ? null : joint(location);
+        if (!whole && root == null) { return; }
+        int end = whole ? joints.size() : root.end;
+        for (int i = whole ? 0 : root.first; i < end;) {
+            var node = joints.get(i);
+            if (whole || node == root || UnitDamageDisplay.subPart(location, node.id)) {
+                for (var part : node.parts) { operation.accept(node, part); }
                 i++;
             } else {
-                i = next.end;
+                i = node.end;
             }
         }
     }
+
+    BoundingBox local(BoundingBox result, Vector3 corner) {
+        result.inf();
+        for (int i = 0; i < joints.size(); i++) {
+            var node = joints.get(i);
+            node.extend(result, corner, node.globalTransform);
+        }
+        if (!result.isValid()) { result.set(Vector3.Zero, Vector3.Zero); }
+        return result;
+    }
+
+    BoundingBox world() { return local(new BoundingBox(), new Vector3()).mul(transform); }
 
     Joint joint(String name) { return named.get(name); }
 

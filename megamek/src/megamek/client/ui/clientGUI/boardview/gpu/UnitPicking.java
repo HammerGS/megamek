@@ -1,13 +1,10 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.math.Intersector;
@@ -18,7 +15,7 @@ import com.badlogic.gdx.math.collision.Ray;
 
 /** Picks the rendered rigid parts, including their current pose. Only uploaded GL meshes need a local copy. */
 final class UnitPicking {
-    private final Map<Mesh, UnitGeometry> meshes = new IdentityHashMap<>();
+    private final UnitGeometry.Readback meshes = new UnitGeometry.Readback();
     private Probe probe;
 
     record SurfacePoint(Node node, Vector3 local) {

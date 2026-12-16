@@ -60,15 +60,25 @@ final class GpuUnitInstance extends ModelInstance {
 
     /** The roster keeps its hierarchy until the instance is replaced on a repair or reassembly. */
     UnitPose pose() {
-        if (pose == null) { pose = pose(this); }
+        if (pose == null) { pose = snapshot(this, null); }
         return pose;
     }
 
-    /** Bind current storage. A detached casualty can acquire a fresh hierarchy on each shatter revision. */
     static UnitPose pose(ModelInstance instance) {
-        var pose = new UnitPose(instance.transform);
+        if (instance == null) { return null; }
+        return instance instanceof GpuUnitInstance drawn ? drawn.pose() : snapshot(instance, null);
+    }
+
+    /** A detached figure can acquire a fresh hierarchy on each shatter revision. */
+    static UnitPose snapshot(ModelInstance instance, Node subtree) {
         var owner = instance instanceof GpuUnitInstance unit ? unit : null;
-        for (var root : instance.nodes) { bind(pose, null, root, owner); }
+        var model = owner == null ? null : owner.visual;
+        var pose = new UnitPose(instance.transform, model == null ? List.of() : model.rigs());
+        if (subtree == null) {
+            for (var root : instance.nodes) { bind(pose, null, root, owner); }
+        } else {
+            bind(pose, null, subtree, owner);
+        }
         return pose;
     }
 
@@ -97,7 +107,9 @@ final class GpuUnitInstance extends ModelInstance {
         public String material() { return source.material.id; }
 
         @Override
-        public UnitGeometry geometry() { return UnitMesh.geometry(source); }
+        public UnitGeometry geometry(UnitGeometry.Readback readback) {
+            return UnitMesh.read(source.meshPart.mesh, readback);
+        }
 
         @Override
         public int first() { return source.meshPart.offset; }

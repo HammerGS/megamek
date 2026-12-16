@@ -51,7 +51,7 @@ final class VulkanCasualtyPass implements AutoCloseable {
             for (var casualty : casualties) {
                 sources.add(new Source(casualty, casualty.revision()));
                 // The set of nodes can change when a falling figure breaks into its component meshes.
-                var current = GpuUnitInstance.pose(casualty.instance);
+                var current = GpuUnitInstance.snapshot(casualty.instance, null);
                 for (var node : current.joints()) { pack(casualty, node); }
             }
         }

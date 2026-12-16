@@ -241,9 +241,13 @@ class GpuUnitModelsCpuTest {
             var mount = first.equipment().stream().filter(item -> "RT".equals(item.location())).findFirst().orElseThrow();
             var right = b.pose().joint(mount.node());
             assertTrue(right.visible());
-            b.pose().forParts("RT", surface -> surface.enabled(false));
+            b.pose().forParts("RT", (node, surface) -> surface.enabled(false));
             assertFalse(right.visible());
             assertTrue(b.pose().joint("RA").visible());
+            var shown = UnitBounds.world(b);
+            var posedBounds = b.pose().world();
+            assertEquals(shown.min, posedBounds.min);
+            assertEquals(shown.max, posedBounds.max);
             assertTrue(a.pose().joint(mount.node()).visible());
         } finally {
             models.dispose();
