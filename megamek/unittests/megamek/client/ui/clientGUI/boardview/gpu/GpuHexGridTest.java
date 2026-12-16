@@ -75,7 +75,7 @@ class GpuHexGridTest {
     }
 
     private static int edges(BoardScene scene, Coords coords) {
-        return GpuHexGrid.edges(scene, scene.tile(coords));
+        return BoardHexGrid.edges(scene, scene.tile(coords));
     }
 
     @Test
@@ -99,30 +99,30 @@ class GpuHexGridTest {
     @Test
     void areasCarryTheirFillAndOutline() {
         BoardScene scene = scene();
-        int woods = GpuHexGrid.area(scene, scene.tile(WOODS));
-        assertEquals(GpuHexGrid.WOODS + 1, woods >> 6, "Heavy woods");
+        int woods = BoardHexGrid.area(scene, scene.tile(WOODS));
+        assertEquals(BoardHexGrid.WOODS + 1, woods >> 6, "Heavy woods");
         // Column 0: its north-west and south-west sides are the board's edge, which bounds no woods.
         assertEquals((1 << 0) | (1 << 1) | (1 << 2) | (1 << 3), woods & 63);
-        assertEquals(GpuHexGrid.WATER + 2, GpuHexGrid.area(scene, scene.tile(LAKE)) >> 6, "Depth 2");
-        int hall = GpuHexGrid.area(scene, scene.tile(HALL));
-        assertEquals(GpuHexGrid.BUILDING + 1, hall >> 6, "A medium building");
+        assertEquals(BoardHexGrid.WATER + 2, BoardHexGrid.area(scene, scene.tile(LAKE)) >> 6, "Depth 2");
+        int hall = BoardHexGrid.area(scene, scene.tile(HALL));
+        assertEquals(BoardHexGrid.BUILDING + 1, hall >> 6, "A medium building");
         assertEquals(63 & ~(1 << 3), hall & 63, "outlined except where it continues into its annex");
-        assertEquals(63 & ~1, GpuHexGrid.area(scene, scene.tile(ANNEX)) & 63);
+        assertEquals(63 & ~1, BoardHexGrid.area(scene, scene.tile(ANNEX)) & 63);
         assertEquals(new BoardScene.Cover(0, false, 2, 1 << 3, 40, 0, 2), scene.tile(HALL).cover(),
               "The captured cover: type, exits, the hex's CF without a game building, height");
-        assertEquals(0, GpuHexGrid.area(scene, scene.tile(new Coords(6, 5))), "Plain ground has none");
+        assertEquals(0, BoardHexGrid.area(scene, scene.tile(new Coords(6, 5))), "Plain ground has none");
     }
 
     @Test
     void smokeFireAndWaterSurfacesAreMarked() {
         BoardScene scene = scene();
-        assertEquals(2, GpuHexGrid.marks(scene.tile(SMOKE)) & 3, "Heavy smoke");
-        assertTrue((GpuHexGrid.marks(scene.tile(FIRE)) & 4) != 0, "Fire");
-        assertTrue((GpuHexGrid.marks(scene.tile(LAKE)) & 8) != 0, "A lake's marks lie on its surface");
-        assertEquals(0, GpuHexGrid.marks(scene.tile(WOODS)) & 8, "Land marks on the plane above the board");
+        assertEquals(2, BoardHexGrid.marks(scene.tile(SMOKE)) & 3, "Heavy smoke");
+        assertTrue((BoardHexGrid.marks(scene.tile(FIRE)) & 4) != 0, "Fire");
+        assertTrue((BoardHexGrid.marks(scene.tile(LAKE)) & 8) != 0, "A lake's marks lie on its surface");
+        assertEquals(0, BoardHexGrid.marks(scene.tile(WOODS)) & 8, "Land marks on the plane above the board");
         // A bridge deck over water stands above the water's plane, a hair under the surface, so it covers the fill.
         BoardScene.Tile bridged = scene.tile(BRIDGED);
-        assertTrue((GpuHexGrid.marks(bridged) & 8) != 0);
+        assertTrue((BoardHexGrid.marks(bridged) & 8) != 0);
         BoardScene.Feature deck = BoardBridge.feature(bridged);
         assertNotNull(deck, "The captured bridge");
         assertTrue(deck.elevation() * BoardGeometry.level() > BoardGeometry.waterZ(bridged) - BoardGeometry.hexScale(),
@@ -139,15 +139,15 @@ class GpuHexGridTest {
         Coords sideFront = side.translated(1);
         var arc = new GpuBattleStatus.Arc(9, origin, Map.of(rear, ToHitData.SIDE_REAR, side, ToHitData.SIDE_RIGHT,
               front, ToHitData.SIDE_FRONT, sideFront, ToHitData.SIDE_FRONT, rear.translated(3), ToHitData.SIDE_REAR));
-        assertEquals(GpuHexGrid.REAR, GpuHexGrid.code(arc, rear));
-        assertEquals(GpuHexGrid.SIDE, GpuHexGrid.code(arc, side));
-        assertEquals(GpuHexGrid.FRONT, GpuHexGrid.code(arc, front));
-        assertEquals(0, GpuHexGrid.code(arc, new Coords(6, 6)), "Beyond the reach");
-        float[] rearMarks = GpuHexGrid.overlay(scene, arc, rear);
-        assertEquals(GpuHexGrid.REAR, rearMarks[0]);
+        assertEquals(BoardHexGrid.REAR, BoardHexGrid.code(arc, rear));
+        assertEquals(BoardHexGrid.SIDE, BoardHexGrid.code(arc, side));
+        assertEquals(BoardHexGrid.FRONT, BoardHexGrid.code(arc, front));
+        assertEquals(0, BoardHexGrid.code(arc, new Coords(6, 6)), "Beyond the reach");
+        float[] rearMarks = BoardHexGrid.overlay(scene, arc, rear);
+        assertEquals(BoardHexGrid.REAR, rearMarks[0]);
         assertEquals(1, rearMarks[1], "One hex from the enemy");
         assertEquals(1 << 1, (int) rearMarks[2], "A solid ray where the rear meets the side arc");
-        float[] sideMarks = GpuHexGrid.overlay(scene, arc, side);
+        float[] sideMarks = BoardHexGrid.overlay(scene, arc, side);
         assertEquals(1 << 1, (int) sideMarks[3], "A dashed border where the side meets the front arc");
     }
 }
