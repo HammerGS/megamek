@@ -677,6 +677,18 @@ tasks.register('createStartScripts', CreateStartScripts) {
             .filter { it.name.endsWith(".jar") }
 }
 
+// cmd.exe expands the install path once per dependency and exceeds 8191 characters in ordinary installs.
+// The root JAR already lists the same libraries in order, relative to the distribution root.
+tasks.withType(CreateStartScripts).configureEach {
+    doLast {
+        // Resolve both the JAR and mmconf in the installation, even when invoked from a different directory.
+        // Gradle restores its own local scope before starting Java, so change directories outside that scope.
+        def install = '@setlocal\r\n@cd /d "%~dp0.." || exit /b 1\r\n'
+        def script = windowsScript.getText('UTF-8')
+        windowsScript.setText(install + script.replaceFirst(/(?m)^set CLASSPATH=.*/, 'set CLASSPATH=MegaMek.jar'), 'UTF-8')
+    }
+}
+
 tasks.register('generateSuiteBuildProperties') {
     description = 'Writes the pinned suite identity into the archive root.'
     def output = layout.buildDirectory.file('suite/suite-build.properties')
