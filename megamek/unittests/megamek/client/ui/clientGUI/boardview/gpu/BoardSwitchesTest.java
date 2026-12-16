@@ -45,6 +45,19 @@ class BoardSwitchesTest {
     }
 
     @Test
+    void qualityFollowsVisibleValuesWithoutResettingTheOtherRenderer() {
+        var high = BoardSwitches.of(BoardSwitches.Preset.HIGH);
+        var tessellated = high.with(BoardSwitch.TESSELLATION, true);
+        assertEquals(BoardSwitches.Preset.HIGH, tessellated.displayedPreset(true));
+        assertEquals(BoardSwitches.Preset.CUSTOM, tessellated.displayedPreset(false));
+        var unworn = high.with(BoardSwitch.GROUND_WEAR_THROUGH, false);
+        assertEquals(BoardSwitches.Preset.HIGH, unworn.displayedPreset(false));
+        assertEquals(BoardSwitches.Preset.CUSTOM, unworn.displayedPreset(true));
+        BoardSwitches.save(preferences, tessellated, tessellated);
+        assertEquals(tessellated, BoardSwitches.saved(preferences));
+    }
+
+    @Test
     void theChoiceAndItsCustomSetReadBack() {
         BoardSwitches high = BoardSwitches.of(BoardSwitches.Preset.HIGH);
         BoardSwitches custom = high.with(BoardSwitch.AMBIENT_OCCLUSION, false);

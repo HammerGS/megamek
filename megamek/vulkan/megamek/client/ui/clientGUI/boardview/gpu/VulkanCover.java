@@ -245,7 +245,7 @@ final class VulkanCover implements AutoCloseable {
 
     private static boolean simpleLighting(BoardSwitches switches) {
         return !switches.on(BoardSwitch.AMBIENT_OCCLUSION) && !switches.on(BoardSwitch.SPECULAR_ANTI_ALIASING)
-              && !switches.on(BoardSwitch.CONTACT_SHADOWS) && !switches.on(BoardSwitch.TERRAIN_PARALLAX);
+              && !switches.on(BoardSwitch.CONTACT_SHADOWS);
     }
 
     void lighting(BoardSwitches switches, boolean normals, float wetness) {

@@ -1301,7 +1301,7 @@ final class GpuBoardTuning {
         }
         switchBoxes.forEach((s, box) -> box.setChecked(set.on(s)));
         for (var entry : switchSliders.entrySet()) { entry.getValue().slider().setValue(set.get(entry.getKey())); }
-        quality.setSelected(set.preset());
+        quality.setSelected(set.displayedPreset(vulkan));
         syncing = false;
         updateReadings(List.copyOf(switchSliders.values()));
     }
@@ -1323,10 +1323,9 @@ final class GpuBoardTuning {
         } else {
             activeSwitches = activeSwitches.with(changed, switchSliders.get(changed).slider().getValue());
         }
-        BoardSwitches.Preset preset = activeSwitches.preset();
-        if (preset == BoardSwitches.Preset.CUSTOM) { custom = activeSwitches; }
+        if (activeSwitches.preset() == BoardSwitches.Preset.CUSTOM) { custom = activeSwitches; }
         syncing = true;
-        quality.setSelected(preset);
+        quality.setSelected(activeSwitches.displayedPreset(vulkan));
         syncing = false;
         updateReadings(List.copyOf(switchSliders.values()));
         updateSwitchOptions();
