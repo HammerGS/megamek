@@ -82,7 +82,7 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
             var way = project(view, camera, to).sub(project(view, camera, from));
             for (var mode : UnitDisplayMode.values()) {
                 view.display(mode);
-                verify(view, readback, way, mode, path.resolve(name + "-bay-" + mode.name() + ".png"));
+                verify(view, readback, camera, way, mode, path.resolve(name + "-bay-" + mode.name() + ".png"));
                 var tank = scene.units().stream().filter(unit -> unit.id() != squad).findFirst().orElseThrow();
                 if (mode == UnitDisplayMode.ALL_MEEPLES) { splashes(view, camera, scene, tank); }
                 if (mode != UnitDisplayMode.MEK_MEEPLES) {
@@ -155,8 +155,8 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
         System.out.println("Retained one falling figure and three standing squad members");
     }
 
-    private void verify(VulkanBoardSession view, VulkanBuffer readback, Vector2 way, UnitDisplayMode mode, Path path)
-          throws IOException {
+    private void verify(VulkanBoardSession view, VulkanBuffer readback, BoardCamera camera, Vector2 way,
+          UnitDisplayMode mode, Path path) throws IOException {
         var timeline = new VulkanPlayback();
         double half = UnitAttachmentMotion.BAY_DURATION / (2 * timeline.history.speed().rate);
         var rest = shown(view, present(view, readback, timeline, parked.withTimeline(List.of()), 0));
@@ -179,6 +179,7 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
         save(image, path);
         var entering = shown(view, image);
         verifyHalfway(rest, entering, way);
+        verifyHead(view, camera);
         verifySettled(view, readback, timeline, loaded);
 
         var door = shown(view, present(view, readback, timeline, unloaded, 0));
@@ -187,9 +188,23 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
         }
         var leaving = shown(view, present(view, readback, timeline, unloaded.withTimeline(List.of()), half));
         verifyHalfway(rest, leaving, way);
+        verifyHead(view, camera);
         verifySettled(view, readback, timeline, unloaded);
         System.out.printf("Verified a squad's %s through a bay door, %.0f%% in and %.0f%% out halfway%n",
               mode, 100 * walked(rest, entering, way), 100 * walked(rest, leaving, way));
+    }
+
+    /** The label follows the moving squad throughout its passage through the bay. */
+    private void verifyHead(VulkanBoardSession view, BoardCamera camera) {
+        var units = view.units();
+        var shown = (GpuUnitInstance) units.posed(squad);
+        var projected = GpuNameplates.project(camera.camera, shown.visual().anchor(shown, camera.camera));
+        var hud = units.hudView(camera, camera.camera.viewportWidth, 1, true, GpuBoardClicks.Pick.NONE,
+              Entity.NONE, GpuFireOrders.Snapshot.EMPTY);
+        var anchor = hud.unitHeads().get(squad);
+        if (anchor == null || projected == null || !anchor.epsilonEquals(projected, .01f)) {
+            throw new AssertionError("Bay label detached from the moving squad " + anchor + " vs " + projected);
+        }
     }
 
     /** Reverse publication order to require final carrier transforms before placing either grip. */
