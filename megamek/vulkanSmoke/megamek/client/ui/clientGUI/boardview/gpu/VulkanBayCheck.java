@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Map;
 import javax.swing.JPanel;
 
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
@@ -110,7 +109,7 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
         var passenger = unit(scene).withAttachment(new BoardScene.Attachment(tank.id(), false));
         var release = new UnitAttachmentMotion(
               new BoardScene.AttachmentChange(0, passenger, null, tank, BoardScene.Release.WATER));
-        var pose = GpuUnitInstance.pose(new ModelInstance(view.units().posed(squad)));
+        var pose = new GpuUnitInstance(view.units().posed(squad)).pose();
         int level = scene.tile(passenger.location().coords()).elevation();
         var water = BoardScene.Tile.Ground.plain(level, 1, BoardScene.Surface.SAND);
         var wet = scene.withTiles(scene.tiles().stream().map(tile -> new BoardScene.Tile(tile.coords(), water,
@@ -139,7 +138,7 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
     private void individualLoss(VulkanBoardSession view, VulkanBuffer readback) {
         var timeline = new VulkanPlayback();
         var image = present(view, readback, timeline, reduced.withTimeline(List.of()), 0);
-        var survivors = (GpuUnitInstance) view.units().posed(squad);
+        var survivors = view.units().posed(squad);
         var losses = view.units().casualties();
         if (shown(view, image) == null || survivors.visual().rigs().size() != 3 || losses.size() != 1
               || losses.getFirst().pose != null || losses.getFirst().instance.nodes.size != 1) {
@@ -162,13 +161,13 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
         var timeline = new VulkanPlayback();
         double half = UnitAttachmentMotion.BAY_DURATION / (2 * timeline.history.speed().rate);
         var rest = shown(view, present(view, readback, timeline, parked.withTimeline(List.of()), 0));
-        var suit = (GpuUnitInstance) view.units().posed(squad);
+        var suit = view.units().posed(squad);
         var rigs = suit.visual().rigs();
         if (rest == null || rigs.size() != 4 || rigs.stream().anyMatch(rig -> !rig.trooper()
               || rig.meeple() != (mode == UnitDisplayMode.ALL_MEEPLES))) {
             throw new AssertionError("Expected four battle armor figures in " + mode);
         }
-        var tank = (GpuUnitInstance) view.units().posed(1);
+        var tank = view.units().posed(1);
         if (tank.visual().meeple() != (mode == UnitDisplayMode.ALL_MEEPLES)) {
             throw new AssertionError("Wrong carrier model in " + mode);
         }
@@ -199,7 +198,7 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
     /** The label follows the moving squad throughout its passage through the bay. */
     private void verifyHead(VulkanBoardSession view, BoardCamera camera) {
         var units = view.units();
-        var shown = (GpuUnitInstance) units.posed(squad);
+        var shown = units.posed(squad);
         var projected = GpuNameplates.project(camera.camera, shown.visual().anchor(shown.pose(), camera.camera.up));
         var hud = units.hudView(camera, camera.camera.viewportWidth, 1, true, GpuBoardClicks.Pick.NONE,
               Entity.NONE, GpuFireOrders.Snapshot.EMPTY);

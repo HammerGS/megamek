@@ -35,7 +35,7 @@ final class VulkanLossCheck {
         try {
             install(view, scene, playback);
             frame(view, readback, 0);
-            var standing = (GpuUnitInstance) units.posed(victim.id());
+            var standing = units.posed(victim.id());
             boolean shatter = standing.visual().meeple() && !UnitAnimator.troops(victim);
             boolean troopers = UnitAnimator.troops(victim) && standing.visual().infantry();
             install(view, gone, playback);

@@ -355,7 +355,7 @@ class GpuMeepleAnimationSmokeTest {
             var ba = new GpuUnitInstance(visual);
             var animator = new UnitAnimator();
             var controller = new UnitAttachments();
-            var instances = Map.<String, ModelInstance>of(unit.id() + ":-1", host, "2:-1", ba);
+            var instances = Map.of(unit.id() + ":-1", host, "2:-1", ba);
             String member = wholeToken ? MeepleVisual.ROOT : baModel.rigs().getFirst().container();
             var scene = UnitPlaybackFixture.scene(unit, passenger);
             Matrix4 previous = null;
@@ -370,8 +370,8 @@ class GpuMeepleAnimationSmokeTest {
                           renderer.camera.up, ground, 0);
                 }
                 else { visual.place(ba.pose(), renderer.camera.up, ground, 0, passenger); }
-                controller.place(scene, library, instances, wholeToken ? Map.of() : Map.of("2:-1", animator),
-                      null, renderer.camera, new HashMap<>(), 0);
+                controller.place(scene, instances, wholeToken ? Map.of() : Map.of("2:-1", animator),
+                      null, renderer.camera.up, new HashMap<>(), 0);
                 var world = ba.transform.cpy().mul(ba.getNode(member).globalTransform);
                 if (previous != null) { assertTrue(world.getTranslation(new Vector3()).dst(previous.getTranslation(new Vector3())) > 1); }
                 previous = world;
@@ -384,7 +384,8 @@ class GpuMeepleAnimationSmokeTest {
             else {
                 MeepleAnimator.place(visual, ba.pose(), landed, UnitMotion.Sample.STILL, renderer.camera.up, ground, 0);
             }
-            controller.place(UnitPlaybackFixture.scene(unit, landed), library, instances, Map.of(), release, renderer.camera, new HashMap<>(), 0);
+            controller.place(UnitPlaybackFixture.scene(unit, landed), instances, Map.of(), release,
+                  renderer.camera.up, new HashMap<>(), 0);
             assertArrayEquals(previous.val, ba.transform.cpy().mul(ba.getNode(member).globalTransform).val, .002f,
                   "Release starts from the actual posed token surface");
             release.seconds = UnitAttachmentMotion.DURATION;
@@ -396,14 +397,15 @@ class GpuMeepleAnimationSmokeTest {
                 visual.place(ba.pose(), renderer.camera.up, ground, 0, landed);
             }
             var resting = ba.transform.cpy().mul(ba.getNode(member).globalTransform);
-            controller.place(UnitPlaybackFixture.scene(unit, landed), library, instances, Map.of(), release, renderer.camera, new HashMap<>(), 0);
+            controller.place(UnitPlaybackFixture.scene(unit, landed), instances, Map.of(), release,
+                  renderer.camera.up, new HashMap<>(), 0);
             assertArrayEquals(resting.val, ba.transform.cpy().mul(ba.getNode(member).globalTransform).val, .002f);
             var boarding = new UnitAttachmentMotion(new BoardScene.AttachmentChange(0, landed, passenger, unit, BoardScene.Release.BOARD));
-            controller.place(scene, library, instances, Map.of(), boarding, renderer.camera, new HashMap<>(), 0);
+            controller.place(scene, instances, Map.of(), boarding, renderer.camera.up, new HashMap<>(), 0);
             assertArrayEquals(resting.val, ba.transform.cpy().mul(ba.getNode(member).globalTransform).val, .002f,
                   "Mounting starts at the previous free-standing pose");
             boarding.seconds = UnitAttachmentMotion.DURATION * .999f;
-            controller.place(scene, library, instances, Map.of(), boarding, renderer.camera, new HashMap<>(), 0);
+            controller.place(scene, instances, Map.of(), boarding, renderer.camera.up, new HashMap<>(), 0);
             assertTrue(ba.transform.cpy().mul(ba.getNode(member).globalTransform).getTranslation(new Vector3())
                   .dst(previous.getTranslation(new Vector3())) < .01f, "The boarding trajectory reaches its carrier socket");
             if (wholeToken) {
@@ -412,7 +414,7 @@ class GpuMeepleAnimationSmokeTest {
                 for (float clock : new float[] { 0, .4f, .4f }) {
                     MeepleAnimator.place(visual, ba.pose(), passenger, UnitMotion.Sample.STILL,
                           renderer.camera.up, ground, 0);
-                    controller.place(scene, library, instances, Map.of(), null, renderer.camera, new HashMap<>(), clock);
+                    controller.place(scene, instances, Map.of(), null, renderer.camera.up, new HashMap<>(), clock);
                     var local = UnitBounds.local(ba);
                     float height = local.getDepth() * UnitAttachments.scale(ba.transform).z;
                     var grip = ba.transform.getTranslation(new Vector3()).add(new Vector3(0, height * .25f, height * .55f)

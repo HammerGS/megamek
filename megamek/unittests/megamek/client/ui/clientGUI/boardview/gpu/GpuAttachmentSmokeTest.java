@@ -76,23 +76,23 @@ class GpuAttachmentSmokeTest {
             assertNotNull(hostModel);
             assertEquals(6, baModel.rigs().size());
             verifyReleaseAfterArrival(library, camera, hostUnit, passenger, landed);
-            var host = new GpuUnitInstance(hostModel.instance.model);
-            var ba = new GpuUnitInstance(baModel.instance.model);
+            var host = new GpuUnitInstance(hostModel);
+            var ba = new GpuUnitInstance(baModel);
             var hostAnimator = new UnitAnimator();
             var baAnimator = new UnitAnimator();
             String hostKey = carrier.getId() + ":-1", baKey = armor.getId() + ":-1";
-            Map<String, ModelInstance> instances = Map.of(hostKey, host, baKey, ba);
+            var instances = Map.of(hostKey, host, baKey, ba);
             Map<String, UnitAnimator> animators = Map.of(hostKey, hostAnimator, baKey, baAnimator);
             var controller = new UnitAttachments();
             var attachedScene = scene(hostUnit, passenger);
             hostAnimator.apply(hostModel, host.pose(), hostUnit, UnitMotion.Sample.STILL, 0, 0, true, 0);
             hostModel.place(host.pose(), camera.up, Vector3.Zero, 0, hostUnit);
             reset(baAnimator, baModel, ba, passenger, camera, Vector3.Zero, 0);
-            controller.place(attachedScene, library, instances, animators, null, camera, new HashMap<>(), 0);
+            controller.place(attachedScene, instances, animators, null, camera.up, new HashMap<>(), 0);
             var initial = world(ba, "trooper-1");
             host.transform.trn(12, 8, 9).rotate(Vector3.Z, 25);
             reset(baAnimator, baModel, ba, passenger, camera, Vector3.Zero, 0);
-            controller.place(attachedScene, library, instances, animators, null, camera, new HashMap<>(), 0);
+            controller.place(attachedScene, instances, animators, null, camera.up, new HashMap<>(), 0);
             assertTrue(world(ba, "trooper-1").getTranslation(new Vector3()).dst(initial.getTranslation(new Vector3())) > 5);
             String name = carrier instanceof Tank ? "vehicle" : carrier instanceof QuadMek ? "quad" : "mek";
             verifySharedCarrier(library, batch, camera, hostUnit,
@@ -108,7 +108,7 @@ class GpuAttachmentSmokeTest {
                 release.seconds = UnitAttachmentMotion.DURATION * frame / 120;
                 reset(baAnimator, baModel, ba, landed, camera, new Vector3(0, 65, 0), frame / 60f);
                 Matrix4 endpoint = world(ba, "trooper-1");
-                controller.place(releasedScene, library, instances, animators, release, camera, new HashMap<>(), frame / 60f);
+                controller.place(releasedScene, instances, animators, release, camera.up, new HashMap<>(), frame / 60f);
                 Matrix4 posed = world(ba, "trooper-1");
                 if (frame == 0) { assertArrayEquals(releasePose.val, posed.val, .002f, "Release starts at the last attached pose"); }
                 if (frame == 120) { assertArrayEquals(endpoint.val, posed.val, .002f, "Final normal formation is the exact endpoint"); }
@@ -125,7 +125,7 @@ class GpuAttachmentSmokeTest {
             for (int frame = 0; frame <= 120; frame++) {
                 board.seconds = UnitAttachmentMotion.DURATION * frame / 120;
                 reset(baAnimator, baModel, ba, passenger, camera, Vector3.Zero, frame / 60f);
-                controller.place(attachedScene, library, instances, animators, board, camera, new HashMap<>(), frame / 60f);
+                controller.place(attachedScene, instances, animators, board, camera.up, new HashMap<>(), frame / 60f);
                 Matrix4 posed = world(ba, "trooper-1");
                 if (frame == 0) { assertArrayEquals(groundStart.val, posed.val, .002f); }
                 var position = posed.getTranslation(new Vector3());
@@ -140,7 +140,7 @@ class GpuAttachmentSmokeTest {
                 failed.seconds = .35f;
                 hostAnimator.attack(hostModel, hostUnit, failed);
                 reset(baAnimator, baModel, ba, passenger, camera, Vector3.Zero, 2);
-                controller.place(attachedScene, library, instances, animators, null, camera, new HashMap<>(), 2);
+                controller.place(attachedScene, instances, animators, null, camera.up, new HashMap<>(), 2);
                 assertArrayEquals(relative.val, world(host, torso).inv().mul(world(ba, "trooper-3")).val, .002f,
                       "A failed brush keeps the suit rigidly attached to the animated torso");
                 var water = BoardScenes.newTile(new Coords(0, 0), 0, 2, false, 0, BoardScene.Surface.GRASS,
@@ -150,7 +150,7 @@ class GpuAttachmentSmokeTest {
                 hostModel.place(host.pose(), camera.up, center, 0, hostUnit);
                 reset(baAnimator, baModel, ba, passenger, camera, center, 0);
                 controller.clear();
-                controller.place(waterScene, library, instances, animators, null, camera, new HashMap<>(), 0);
+                controller.place(waterScene, instances, animators, null, camera.up, new HashMap<>(), 0);
                 var washed = new UnitAttachmentMotion(new BoardScene.AttachmentChange(0, passenger, null, hostUnit,
                       BoardScene.Release.WATER, new BoardScene.Waypoint(new Coords(0, 0), -2, 0)));
                 var splashes = new GpuWaterImpacts();
@@ -159,7 +159,8 @@ class GpuAttachmentSmokeTest {
                     for (int frame = 0; frame <= 100; frame++) {
                         washed.seconds = UnitAttachmentMotion.DURATION * frame / 100;
                         reset(baAnimator, baModel, ba, landed, camera, center, frame / 60f);
-                        controller.place(waterScene, library, instances, animators, washed, camera, new HashMap<>(), frame / 60f);
+                        controller.place(waterScene, instances, animators, washed,
+                              camera.up, new HashMap<>(), frame / 60f);
                         splashes.render(camera, waterScene, Map.of(), instances, Color.WHITE, washed);
                         entries = Math.max(entries, splashes.rippleCount());
                     }
@@ -174,24 +175,24 @@ class GpuAttachmentSmokeTest {
           BoardScene.Unit carrier, BoardScene.Unit passenger, BoardScene.Unit landed) {
         var hostModel = library.get(carrier.model(), carrier.id());
         var suitModel = library.get(passenger.model(), passenger.id());
-        var host = new GpuUnitInstance(hostModel.instance.model);
-        var suits = new GpuUnitInstance(suitModel.instance.model);
+        var host = new GpuUnitInstance(hostModel);
+        var suits = new GpuUnitInstance(suitModel);
         var hostAnimator = new UnitAnimator();
         var suitAnimator = new UnitAnimator();
-        Map<String, ModelInstance> instances = Map.of(carrier.id() + ":-1", host, passenger.id() + ":-1", suits);
+        var instances = Map.of(carrier.id() + ":-1", host, passenger.id() + ":-1", suits);
         var animators = Map.of(carrier.id() + ":-1", hostAnimator, passenger.id() + ":-1", suitAnimator);
         for (var kind : List.of(BoardScene.Release.CLIMB_DOWN, BoardScene.Release.THROWN, BoardScene.Release.JUMP)) {
             var attachments = new UnitAttachments();
             reset(hostAnimator, hostModel, host, carrier, camera, Vector3.Zero, 0);
             reset(suitAnimator, suitModel, suits, passenger, camera, Vector3.Zero, 0);
-            attachments.place(scene(carrier, passenger), library, instances, animators, null, camera, new HashMap<>(), 0);
+            attachments.place(scene(carrier, passenger), instances, animators, null, camera.up, new HashMap<>(), 0);
             var relative = host.transform.cpy().inv().mul(world(suits, "trooper-1"));
             // Playback may finish travel and start release in one tick, without drawing the arrival attachment.
             host.transform.trn(0, BoardGeometry.height(), 0).rotate(Vector3.Z, 30);
             var expected = host.transform.cpy().mul(relative);
             reset(suitAnimator, suitModel, suits, landed, camera, new Vector3(0, BoardGeometry.height(), 0), 1);
             var release = new UnitAttachmentMotion(new BoardScene.AttachmentChange(0, passenger, landed, carrier, kind));
-            attachments.place(scene(carrier, landed), library, instances, animators, release, camera, new HashMap<>(), 1);
+            attachments.place(scene(carrier, landed), instances, animators, release, camera.up, new HashMap<>(), 1);
             assertArrayEquals(expected.val, world(suits, "trooper-1").val, .002f,
                   "Release must start on the arrived carrier, never fly from an earlier frame: " + kind);
         }
@@ -202,9 +203,9 @@ class GpuAttachmentSmokeTest {
         var hostModel = library.get(carrier.model(), carrier.id());
         var riderModel = library.get(rider.model(), rider.id());
         var swarmModel = library.get(swarmer.model(), swarmer.id());
-        var host = new GpuUnitInstance(hostModel.instance.model);
-        var friendly = new GpuUnitInstance(riderModel.instance.model);
-        var enemy = new GpuUnitInstance(swarmModel.instance.model);
+        var host = new GpuUnitInstance(hostModel);
+        var friendly = new GpuUnitInstance(riderModel);
+        var enemy = new GpuUnitInstance(swarmModel);
         friendly.materials.forEach(material -> material.set(ColorAttribute.createDiffuse(
               GpuLinearColors.authored(material, Color.SKY))));
         enemy.materials.forEach(material -> material.set(ColorAttribute.createDiffuse(
@@ -212,23 +213,23 @@ class GpuAttachmentSmokeTest {
         var hostAnimator = new UnitAnimator();
         var riderAnimator = new UnitAnimator();
         var swarmAnimator = new UnitAnimator();
-        Map<String, ModelInstance> instances = Map.of(carrier.id() + ":-1", host,
+        var instances = Map.of(carrier.id() + ":-1", host,
               rider.id() + ":-1", friendly, swarmer.id() + ":-1", enemy);
         var animators = Map.of(carrier.id() + ":-1", hostAnimator, rider.id() + ":-1", riderAnimator, swarmer.id() + ":-1", swarmAnimator);
         var controller = new UnitAttachments();
         reset(hostAnimator, hostModel, host, carrier, camera, Vector3.Zero, 0);
         reset(riderAnimator, riderModel, friendly, rider, camera, Vector3.Zero, 0);
-        controller.place(scene(carrier, rider), library, instances, animators, null, camera, new HashMap<>(), 0);
+        controller.place(scene(carrier, rider), instances, animators, null, camera.up, new HashMap<>(), 0);
         var riderPositions = positions(friendly);
         reset(swarmAnimator, swarmModel, enemy, swarmer, camera, Vector3.Zero, 0);
-        controller.place(scene(carrier, swarmer), library, instances, animators, null, camera, new HashMap<>(), 0);
+        controller.place(scene(carrier, swarmer), instances, animators, null, camera.up, new HashMap<>(), 0);
         var swarmPositions = positions(enemy);
         var together = scene(carrier, rider, swarmer);
         for (int frame = 0; frame <= 60; frame++) {
             float clock = frame / 30f;
             reset(riderAnimator, riderModel, friendly, rider, camera, Vector3.Zero, clock);
             reset(swarmAnimator, swarmModel, enemy, swarmer, camera, Vector3.Zero, clock);
-            controller.place(together, library, instances, animators, null, camera, new HashMap<>(), clock);
+            controller.place(together, instances, animators, null, camera.up, new HashMap<>(), clock);
             assertPositions(riderPositions, friendly, "A swarm must not relocate friendly riders");
             assertPositions(swarmPositions, enemy, "Friendly riders must not relocate swarmers");
             if (frame == 0) {
@@ -256,7 +257,7 @@ class GpuAttachmentSmokeTest {
             reset(riderAnimator, riderModel, friendly, rider, camera, Vector3.Zero, frame / 60f);
             reset(swarmAnimator, swarmModel, enemy, landed, camera, new Vector3(0, 65, 0), frame / 60f);
             var endpoint = positions(enemy);
-            controller.place(departure, library, instances, animators, release, camera, new HashMap<>(), frame / 60f);
+            controller.place(departure, instances, animators, release, camera.up, new HashMap<>(), frame / 60f);
             assertPositions(riderPositions, friendly, "Releasing the swarm must not relocate friendly riders");
             if (frame == 0) { assertPositions(swarmPositions, enemy, "Departure starts at the occupied hostile sockets"); }
             if (frame == 120) { assertPositions(endpoint, enemy, "Departure ends at the resolved formation"); }
@@ -267,7 +268,7 @@ class GpuAttachmentSmokeTest {
             boarding.seconds = UnitAttachmentMotion.DURATION * frame / 120;
             reset(riderAnimator, riderModel, friendly, rider, camera, Vector3.Zero, frame / 60f);
             reset(swarmAnimator, swarmModel, enemy, swarmer, camera, Vector3.Zero, frame / 60f);
-            controller.place(together, library, instances, animators, boarding, camera, new HashMap<>(), frame / 60f);
+            controller.place(together, instances, animators, boarding, camera.up, new HashMap<>(), frame / 60f);
             assertPositions(riderPositions, friendly, "Boarding swarmers must not relocate friendly riders");
             if (frame == 0) { assertPositions(groundStart, enemy, "Boarding starts at the ground formation"); }
             if (frame == 120) { assertPositions(swarmPositions, enemy, "Boarding ends at the hostile sockets"); }

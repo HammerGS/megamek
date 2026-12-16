@@ -28,11 +28,13 @@ final class GpuWaterImpacts implements Disposable {
     int rippleCount() { return ripples; }
     Vector3 contact(int unit) { return contacts.containsKey(unit) ? contacts.get(unit).bursts().getLast().origin().cpy() : null; }
 
-    void render(Camera camera, BoardScene scene, Map<Integer, UnitMotion> motions, Map<String, ModelInstance> instances, Color light) {
+    void render(Camera camera, BoardScene scene, Map<Integer, UnitMotion> motions,
+          Map<String, ? extends ModelInstance> instances, Color light) {
         render(camera, scene, motions, instances, light, null);
     }
 
-    void render(Camera camera, BoardScene scene, Map<Integer, UnitMotion> motions, Map<String, ModelInstance> instances,
+    void render(Camera camera, BoardScene scene, Map<Integer, UnitMotion> motions,
+          Map<String, ? extends ModelInstance> instances,
           Color light, UnitAttachmentMotion release) {
         spray.begin();
         ripples = 0;
@@ -91,7 +93,8 @@ final class GpuWaterImpacts implements Disposable {
         spray.render(camera, spray.size());
     }
 
-    private void suitSplashes(Camera camera, BoardScene scene, Map<String, ModelInstance> instances, UnitAttachmentMotion release) {
+    private void suitSplashes(Camera camera, BoardScene scene,
+          Map<String, ? extends ModelInstance> instances, UnitAttachmentMotion release) {
         if (release == null || release.boarding() || release.bay()) { return; }
         var instance = GpuUnitInstance.pose(instances, release.event.before());
         for (var entry : release.waterEntries(scene, instance).entrySet()) {

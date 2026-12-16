@@ -76,7 +76,7 @@ record VulkanFamilyCheck(BoardScene.Unit turret, BoardScene.Unit unlit, BoardSce
         for (var mode : UnitDisplayMode.values()) {
             view.display(mode);
             frame(view, readback, scene, new UnitPlayback(), 0);
-            var installation = (GpuUnitInstance) units.posed(turret.id());
+            var installation = units.posed(turret.id());
             if (installation == null || installation.visual().meeple() || installation.visual().equipment().isEmpty()) {
                 throw new AssertionError("Lost turret in " + mode);
             }

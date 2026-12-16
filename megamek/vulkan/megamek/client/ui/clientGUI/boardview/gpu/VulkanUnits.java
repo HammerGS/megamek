@@ -21,7 +21,6 @@ import java.util.function.Function;
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
@@ -75,7 +74,7 @@ final class VulkanUnits implements AutoCloseable {
     private final Map<BoardScene.Unit, Group> assigned = new IdentityHashMap<>();
     private final List<VulkanUnitRun> runs = new ArrayList<>();
     private final List<CombatPose> pending = new ArrayList<>();
-    private final Map<String, ModelInstance> combat = new HashMap<>();
+    private final Map<String, GpuUnitInstance> combat = new HashMap<>();
     private final Function<BoardScene.Unit, UnitPose> combatPose = unit -> GpuUnitInstance.pose(combat, unit);
     private final VulkanUnitLosses losses;
     private VulkanCasualtyPass fragments;
@@ -84,7 +83,7 @@ final class VulkanUnits implements AutoCloseable {
     private final UnitAttachments attachments = new UnitAttachments(surfaces);
     private final Map<String, UnitAnimator> animators = new HashMap<>();
     private final Map<BoardScene.Unit, Vector3> grips = new HashMap<>();
-    private final Map<String, ModelInstance> combatView = Collections.unmodifiableMap(combat);
+    private final Map<String, GpuUnitInstance> combatView = Collections.unmodifiableMap(combat);
     private final Function<Ray, BoardGeometry.Hit> landscape;
     private final BiFunction<Ray, Float, BoardGeometry.Hit> segment;
     private UnitDisplayMode mode;
@@ -229,7 +228,7 @@ final class VulkanUnits implements AutoCloseable {
     }
 
     /** The posed model of a shown, identified unit, valid after update; null for none or while poses are stale. */
-    ModelInstance posed(int unitId) {
+    GpuUnitInstance posed(int unitId) {
         if (dirty || !visible) { return null; }
         for (var group : groups) {
             for (int i = 0; i < group.used; i++) {
@@ -295,7 +294,7 @@ final class VulkanUnits implements AutoCloseable {
     }
 
     /** Current identified poses for effects, valid after update and only during playback of an attack. */
-    Map<String, ModelInstance> combatInstances() {
+    Map<String, GpuUnitInstance> combatInstances() {
         return dirty || playback.attacks().isEmpty() ? Map.of() : combatView;
     }
 
@@ -955,7 +954,7 @@ final class VulkanUnits implements AutoCloseable {
             }
         }
         if (riders) {
-            attachments.place(scene, library, combat, animators, playback.attachment(), camera.camera, grips, clock);
+            attachments.place(scene, combat, animators, playback.attachment(), camera.camera.up, grips, clock);
         }
         for (var pose : pending) {
             writePose(pose.unit(), pose.instance(), pose.assembly(), pose.token(), pose.id());

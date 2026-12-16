@@ -62,7 +62,7 @@ final class GpuAttackEffects implements Disposable {
     private UnitAttack attack;
     private List<UnitAttack> volley = List.of();
     private GpuUnitModels library;
-    private Map<String, ModelInstance> instances = Map.of();
+    private Map<String, ? extends ModelInstance> instances = Map.of();
     private final GpuMissileEffects missiles = new GpuMissileEffects();
     private final GpuExplosionEffects explosions = new GpuExplosionEffects();
     /** The brightest effect lights a frame hands the terrain: binning stays cheap under the heaviest barrage. */
@@ -135,15 +135,16 @@ final class GpuAttackEffects implements Disposable {
     List<Trace> interceptionBeams() { return List.copyOf(interceptionBeams); }
     int airburstCount() { return airbursts; }
 
-    void update(UnitAttack next, GpuUnitModels library, Map<String, ModelInstance> instances) {
+    void update(UnitAttack next, GpuUnitModels library, Map<String, ? extends ModelInstance> instances) {
         update(next == null ? List.of() : List.of(next), library, instances);
     }
 
-    void update(List<UnitAttack> next, GpuUnitModels library, Map<String, ModelInstance> instances) {
+    void update(List<UnitAttack> next, GpuUnitModels library, Map<String, ? extends ModelInstance> instances) {
         update(next, List.of(), library, instances);
     }
 
-    void update(List<UnitAttack> next, List<UnitAttack> completed, GpuUnitModels library, Map<String, ModelInstance> instances) {
+    void update(List<UnitAttack> next, List<UnitAttack> completed, GpuUnitModels library,
+          Map<String, ? extends ModelInstance> instances) {
         // A completed shot holds callbacks into the terrain that was installed during its flight.
         attack = null;
         camera = null;

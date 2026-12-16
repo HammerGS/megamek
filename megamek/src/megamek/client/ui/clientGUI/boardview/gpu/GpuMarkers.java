@@ -265,7 +265,7 @@ final class GpuMarkers implements Disposable {
     }
 
     /** Called after unit poses, movement and hover have been applied, using only this frame's rendered geometry. */
-    void update(Collection<ModelInstance> units, Camera camera) {
+    void update(Collection<? extends ModelInstance> units, Camera camera) {
         labels.begin(published);
         List<BoundingBox> bounds = groups.isEmpty() ? List.of() : units.stream().map(UnitBounds::world).toList();
         drag.place(groups.values(), bounds, camera, this::stand);

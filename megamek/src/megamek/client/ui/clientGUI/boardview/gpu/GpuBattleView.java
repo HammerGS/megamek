@@ -172,7 +172,7 @@ class GpuBattleView extends ApplicationAdapter {
     private final Map<BoardScene.Unit, UnitFootprint.Pose> unitFootprints = new HashMap<>();
     /** How far each unit sharing its hex stands off its centre this frame ({@link UnitPlacement#stackOffsets}). */
     private final Map<BoardScene.Unit, Vector2> stackShifts = new HashMap<>();
-    private final Map<String, ModelInstance> unitInstances = new HashMap<>();
+    private final Map<String, GpuUnitInstance> unitInstances = new HashMap<>();
     private final Function<BoardScene.Unit, UnitPose> currentPose = unit -> GpuUnitInstance.pose(unitInstances, unit);
     /** The instance the view shows for a scene unit: its 3D model or meeple. */
     private final Function<BoardScene.Unit, ModelInstance> shownUnit =
@@ -1009,10 +1009,9 @@ class GpuBattleView extends ApplicationAdapter {
         for (var unit : scene.units()) {
             var instance = unitInstances.get(unit.id() + ":" + unit.part());
             if (MeepleVisual.isMeeple(instance)) {
-                var token = (GpuUnitInstance) instance;
-                MeepleAnimator.attacks(unit, token.pose(), playback.attacks(), currentPose,
-                      unitGhosts.containsKey(token));
-                unitAnchors.put(unit, token.visual().anchor(token.pose(), boardCamera.camera.up));
+                MeepleAnimator.attacks(unit, instance.pose(), playback.attacks(), currentPose,
+                      unitGhosts.containsKey(instance));
+                unitAnchors.put(unit, instance.visual().anchor(instance.pose(), boardCamera.camera.up));
             }
         }
         var completedAttacks = playback.takeCompletedAttacks();
@@ -1023,7 +1022,10 @@ class GpuBattleView extends ApplicationAdapter {
             }
         }
         aimAttack();
-        attachments.place(scene, unitModels, unitInstances, animators, playback.attachment(), boardCamera.camera, unitAnchors, hoverClock);
+        if (unitModels != null) {
+            attachments.place(scene, unitInstances, animators, playback.attachment(), boardCamera.camera.up,
+                  unitAnchors, hoverClock);
+        }
         for (var unit : scene.units()) {
             if (unit.attachment() == null) { continue; }
             scene.units().stream().filter(host -> host.id() == unit.attachment().carrierId()).findFirst().ifPresent(host -> {
@@ -1800,8 +1802,8 @@ class GpuBattleView extends ApplicationAdapter {
                 }
                 String key = unit.id() + ":" + unit.part();
                 var instance = unitInstances.get(key);
-                if (instance instanceof GpuUnitInstance displayed && displayed.visual() != null) {
-                    jumpJets.update(key, displayed.visual(), displayed.pose(), unit, sample);
+                if (instance != null && instance.visual() != null) {
+                    jumpJets.update(key, instance.visual(), instance.pose(), unit, sample);
                 }
             }
         }
@@ -1815,8 +1817,8 @@ class GpuBattleView extends ApplicationAdapter {
         }
         for (var unit : scene.units()) {
             var instance = unitInstances.get(unit.id() + ":" + unit.part());
-            if (instance instanceof GpuUnitInstance displayed && displayed.visual() != null) {
-                pilotFlames.update(displayed.visual(), displayed.pose(), unit);
+            if (instance != null && instance.visual() != null) {
+                pilotFlames.update(instance.visual(), instance.pose(), unit);
             }
         }
     }
@@ -2232,7 +2234,7 @@ class GpuBattleView extends ApplicationAdapter {
         if (instance == null || instance.model != model.instance.model) {
             instance = newUnitInstance(key, model);
         }
-        animators.computeIfAbsent(key, ignored -> newAnimator()).apply(model, GpuUnitInstance.pose(instance), unit,
+        animators.computeIfAbsent(key, ignored -> newAnimator()).apply(model, instance.pose(), unit,
               motions.get(unit.id()).sample(), hoverClock, 0, true, unit.model().twist());
     }
 
@@ -2384,15 +2386,16 @@ class GpuBattleView extends ApplicationAdapter {
             if (attack.event.target() != null) { detailedUnits.add(attack.event.target().id()); }
         }
         for (var unit : scene.units()) {
-            if (unitInstances.get(unit.id() + ":" + unit.part()) instanceof GpuUnitInstance instance) {
+            var instance = unitInstances.get(unit.id() + ":" + unit.part());
+            if (instance != null) {
                 instance.equipmentDetail(boardCamera.camera, detailedUnits.contains(unit.id()));
             }
         }
     }
 
     /** A fresh instance shows no tint, twist or damage yet, so everything remembered about the old one is dropped. */
-    private ModelInstance newUnitInstance(String key, GpuUnitModel visual) {
-        ModelInstance instance = new GpuUnitInstance(visual);
+    private GpuUnitInstance newUnitInstance(String key, GpuUnitModel visual) {
+        var instance = new GpuUnitInstance(visual);
         unitInstances.put(key, instance);
         unitTints.remove(key);
         upperBodyTurns.remove(key);
