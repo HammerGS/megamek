@@ -604,32 +604,14 @@ final class VulkanUnits implements AutoCloseable {
         wavesChanged = wake != null && swell.update(wind, breeze, gravity, time);
     }
 
-    void update(VkCommandBuffer cmd, BoardCamera camera, VulkanCamera frame, boolean thermal, float seconds,
-          boolean refit, VulkanCamera nearLight, VulkanShadow near, boolean nearRefit, VulkanFlags flags, VulkanTrees trees) {
+    /** Final physical poses must be available before deciding which buildings cast a shadow. */
+    boolean prepare(VkCommandBuffer cmd, BoardCamera camera, boolean thermal, boolean needBounds) {
         stream(cmd);
-        nearShadow = near;
         float step = elapsed;
         elapsed = 0;
         clock += step;
         losses.advance(step, instant);
-        boolean redraw = refit || restored;
-        restored = false;
-        if (refit) { previous.setBounds(0, 0, 0, 0); }
-        if (nearRefit) { previousNear.setBounds(0, 0, 0, 0); }
-        if (pages.isEmpty()) {
-            // A deployment zone or moving cloth can be visible before the first unit is placed.
-            searchlights.clear();
-            tactical = camera.tactical();
-            if (marks != null) { marks.prepare(seconds, casualties(), cues == null ? List.of() : cues.notices()); }
-            boolean changed = flags != null && (flags.update(cmd, List.of(), thermal) || previous.isEmpty());
-            if (changed || trees.wide.changed || redraw) {
-                shadows(cmd, frame, shadow, previous, flags, trees.wide);
-            }
-            if (near != null && (changed || redraw || nearRefit || trees.near.changed)) {
-                shadows(cmd, nearLight, near, previousNear, flags, trees.near);
-            }
-            return;
-        }
+        if (pages.isEmpty()) { return false; }
         float factor = camera.unitGrowth();
         boolean bob = afloat && wavesChanged;
         boolean rebuild = dirty || bob || transitioning || step > 0 && (modelsDrawn > 0 || previewAssembly != null || hovering || riders)
@@ -641,7 +623,6 @@ final class VulkanUnits implements AutoCloseable {
                 if (page.models.detailChanged(camera)) { rebuild = true; break; }
             }
         }
-        poseView = camera.revision();
         if (rebuild) {
             projection = null;
             searchlights.clear();
@@ -655,10 +636,10 @@ final class VulkanUnits implements AutoCloseable {
             afloat = false;
             hovering = false;
             if (wake != null) { wake.reset(); }
-            if (flags != null) {
+            if (needBounds) {
                 if (physical == null) { physical = new ArrayList<>(); }
                 else { physical.clear(); }
-            }
+            } else { physical = null; }
             for (var run : runs) { run.used = 0; }
             for (var group : groups) {
                 Arrays.fill(group.active, 0, group.used, null);
@@ -722,6 +703,35 @@ final class VulkanUnits implements AutoCloseable {
             if (!riders) { attachments.clear(); }
             dirty = false;
         }
+        return rebuild;
+    }
+
+    List<BoundingBox> occupants() { return pages.isEmpty() || physical == null ? List.of() : physical; }
+
+    void update(VkCommandBuffer cmd, BoardCamera camera, VulkanCamera frame, boolean thermal, float seconds,
+          boolean rebuild, boolean refit, VulkanCamera nearLight, VulkanShadow near, boolean nearRefit,
+          VulkanFlags flags, VulkanTrees trees) {
+        nearShadow = near;
+        boolean redraw = refit || restored;
+        restored = false;
+        if (refit) { previous.setBounds(0, 0, 0, 0); }
+        if (nearRefit) { previousNear.setBounds(0, 0, 0, 0); }
+        if (pages.isEmpty()) {
+            // A deployment zone or moving cloth can be visible before the first unit is placed.
+            searchlights.clear();
+            tactical = camera.tactical();
+            if (marks != null) { marks.prepare(seconds, casualties(), cues == null ? List.of() : cues.notices()); }
+            boolean changed = flags != null && (flags.update(cmd, List.of(), thermal) || previous.isEmpty());
+            if (changed || trees.wide.changed || redraw) {
+                shadows(cmd, frame, shadow, previous, flags, trees.wide);
+            }
+            if (near != null && (changed || redraw || nearRefit || trees.near.changed)) {
+                shadows(cmd, nearLight, near, previousNear, flags, trees.near);
+            }
+            return;
+        }
+        boolean moved = poseView != camera.revision();
+        poseView = camera.revision();
         if (marks != null) { marks.prepare(seconds, casualties(), cues == null ? List.of() : cues.notices()); }
         boolean changed = false, relight = redraw;
         boolean contacts = sensors != null && sensors.used > 0;
@@ -942,7 +952,9 @@ final class VulkanUnits implements AutoCloseable {
 
     private void writePose(BoardScene.Unit unit, GpuUnitInstance instance, VulkanUnitParts.Assembly assembly,
           VulkanUnitRun token, int id) {
-        if (id > 0 && !eid && !tactical) {
+        if (id > 0 && tactical && physical != null && !unit.sensorContact()) {
+            physical.add(UnitBounds.world(instance));
+        } else if (id > 0 && !eid && !tactical) {
             var bounds = UnitBounds.world(instance);
             casters.ext(bounds);
             if (assembly != null) { searchlights.add(ground, unit.model(), assembly.rig(), bounds); }

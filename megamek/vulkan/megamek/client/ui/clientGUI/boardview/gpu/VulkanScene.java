@@ -164,7 +164,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
           VulkanMagma magma, VulkanIce.Plan ice, VulkanMaterials.Water water,
           BoundingBox waterBox, Map<Coords, BoardFlow.Current> currents, VulkanWater.Spray spray, VulkanFlags flags,
           VulkanTrees trees, BitSet transmitting, BitSet fading, VulkanLod.Group[] groups,
-          Map<Coords, BoundingBox> roofs, VulkanElevators elevators,
+          Map<Coords, BoundingBox> roofs, VulkanElevators elevators, VulkanCutaways cutaways,
           BoardAtmosphere.Settings atmosphere, VulkanMaterials.Cover cover, GroundCoverPlan planting,
           VulkanReeds.Plan reeds, BoardSkyVisibility.Field sky,
           List<GpuGeysers.Emitter> geysers, List<GpuFungus.Emitter> spores) {
@@ -226,6 +226,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final VulkanEditorObjects.Builder editor;
     private final Map<Coords, BoundingBox> roofs = new HashMap<>();
     private final VulkanElevators elevators = new VulkanElevators();
+    private final VulkanCutaways cutaways = new VulkanCutaways();
+    private boolean building;
     private final BoundingBox structure = new BoundingBox().inf();
     private final List<VulkanLod.Group> groups = new ArrayList<>();
     private VulkanLod.Group chunk;
@@ -1294,6 +1296,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int first = output.size - InstancePass.INSTANCE_FLOATS;
         // An installed floor cut cannot follow a moved shell. Restore it with the rebuilt footprint.
         if (editor != null && editor.authored != null && mask == VulkanLod.FLOORS) { output.items[first + 10] = 1; }
+        if (building) { output.items[first + 11] = 1; }
         // Negative x marks structures for surface damage. White retains the original -1.
         output.items[first + 12] = buildingPaint - (1 << 24);
         output.items[first + 15] = groups.size();
@@ -1394,6 +1397,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     @Override
     public void beginStructure(BoardScene.Feature feature) {
+        building = feature.kind() == BoardScene.FeatureKind.BUILDING;
         receiver = BoardFeatures.receiver(feature);
         var packed = RigidGlb.packed(feature.colours());
         buildingPaint = packed == null || packed[0] < 0 ? 0xffffff : (int) packed[0];
@@ -1401,6 +1405,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     @Override
     public void endStructure(Coords at) {
+        if (building) { cutaways.include(scene.tile(at), structure); }
+        building = false;
         receiver = null;
         buildingPaint = 0xffffff;
         if (!structure.isValid()) { return; }
@@ -1782,6 +1788,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     private void appendGroups(List<Group> pass, VulkanTextures textures) {
+        int first = instances.size;
         for (var group : pass) {
             var model = group.model();
             boolean filter = model.transmits(), fade = model.fades();
@@ -1798,6 +1805,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                   || group.runs().containsKey(VulkanLod.FINE_STONES));
             indices.addAll(model.indices());
         }
+        cutaways.index(scene, instances, first);
         pass.clear();
     }
 
@@ -2071,7 +2079,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
               paintDraws, volcanic, frozen, liquid,
               waterBox, currents, water.spray(), flags, trees, transmitting, fading,
               groups.toArray(VulkanLod.Group[]::new),
-              Collections.unmodifiableMap(roofs), elevators, atmosphere, groundCover, planting, reeds, sky,
+              Collections.unmodifiableMap(roofs), elevators, cutaways, atmosphere, groundCover, planting, reeds, sky,
               scenery.geysers(), scenery.spores());
     }
 }

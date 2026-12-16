@@ -7,6 +7,7 @@ import java.awt.Rectangle;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.BitSet;
+import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
 
@@ -118,6 +119,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private BoardSwitches switches;
     private final Map<Coords, BoundingBox> roofs;
     private final VulkanElevators elevators;
+    private final VulkanCutaways cutaways;
 
     private final long uploadBytes;
     private final int stagingBytes;
@@ -256,6 +258,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         coverParameters = revision.cover().parameters();
         roofs = revision.roofs();
         elevators = revision.elevators();
+        cutaways = revision.cutaways();
         elevators.index(revision);
         trees = revision.trees();
         transmitting = revision.transmitting();
@@ -641,6 +644,24 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             geometryMoved = true;
             pointer = null;
         }
+        var light = board.tactical() ? tacticalLight : worldLight;
+        if (!board.tactical()) {
+            prevailing.set(light[12], light[13], atmosphere.effects().wind());
+            weather.surfaceWind.update(prevailing, liquidSeconds, surfaceBreeze);
+            // Captures can hold liquid motion still while the air and vegetation advance.
+            if (seconds == liquidSeconds) { breeze.set(surfaceBreeze); }
+            else { BoardWind.sample(prevailing, seconds, breeze); }
+            light[8] = breeze.x;
+            light[9] = breeze.y;
+            light[10] = breeze.z;
+            light[14] = weather.surfaceWind.travel.x;
+            light[15] = weather.surfaceWind.travel.y;
+        }
+        units.waves(prevailing, surfaceBreeze, atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY, liquidSeconds);
+        boolean rebuild = units.prepare(cmd, board, eid, flags != null || board.tactical() && cutaways.present());
+        if (rebuild || !board.tactical() || units.occupants().isEmpty()) {
+            geometryMoved |= cutaways.apply(cmd, batch, picking, board.tactical() ? units.occupants() : List.of());
+        }
         // Tactical has its own fixed sun even on bare boards with no scatter.
         boolean refit = !eid && (geometryMoved || tacticalShadow != board.tactical() || !tacticalShadow && sunMoved);
         if (refit) { shadow(cmd); }
@@ -652,19 +673,6 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
                 nearShadow = new VulkanShadow(gpu, shadow.size(), tokens != null || flags != null || trees.sways());
             }
             cast(cmd, nearLight, nearShadow);
-        }
-        var light = tacticalShadow ? tacticalLight : worldLight;
-        if (!tacticalShadow) {
-            prevailing.set(light[12], light[13], atmosphere.effects().wind());
-            weather.surfaceWind.update(prevailing, liquidSeconds, surfaceBreeze);
-            // Captures can hold liquid motion still while the air and vegetation advance.
-            if (seconds == liquidSeconds) { breeze.set(surfaceBreeze); }
-            else { BoardWind.sample(prevailing, seconds, breeze); }
-            light[8] = breeze.x;
-            light[9] = breeze.y;
-            light[10] = breeze.z;
-            light[14] = weather.surfaceWind.travel.x;
-            light[15] = weather.surfaceWind.travel.y;
         }
         // Explicit samples may use a different time from the presentation clock.
         float phase = (float) ((gust + (seconds - (float) this.seconds) * gustRate) % MathUtils.PI2);
@@ -691,8 +699,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             flags.visibility(board.camera.frustum, tacticalShadow ? TACTICAL_SUN : worldSun, picking.floor());
         }
         trees.wind(wind);
-        units.waves(prevailing, surfaceBreeze, atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY, liquidSeconds);
-        units.update(cmd, board, camera, eid, seconds, refit, nearLight,
+        units.update(cmd, board, camera, eid, seconds, rebuild, refit, nearLight,
               !eid && shadowCrop[3] > 0 ? nearShadow : null, nearRefit, flags, trees);
         if (pointer != null && flags != null && flags.changed && Intersector.intersectRayBoundsFast(pointer, flags.bounds)) {
             pointer = null;
