@@ -4,20 +4,29 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.SplittableRandom;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
 
 /** The exposed slab, torn perimeter and fallen floors of a modular building, in the kit's own frame. */
 record BuildingRubble(String kit, float scale, int links, int floors, int pattern, String storey, String paint,
-      boolean ground) {
+      boolean ground, BoardScene.Ruin construction) {
     static final int LODS = 3;
-    static final String MATERIALS = "scenery/rubble/medium";
-    private static final String SLAB = "rubble-slab", BREAK = "rubble-fracture", STEEL = "rubble-steel";
+    private static final String SLAB = "scenery/rubble-slab", CONCRETE = "scenery/rubble-debris-concrete";
+    private static final String TIMBER = "scenery/rubble-timber", STEEL = "scenery/rubble-steel";
+
+    private String debris() {
+        return switch (construction) {
+            case TIMBER -> "scenery/rubble-debris-timber";
+            case MASONRY -> "scenery/rubble-debris-masonry";
+            case CONCRETE -> CONCRETE;
+            default -> throw new IllegalStateException("No rubble for " + construction);
+        };
+    }
 
     static BuildingRubble layout(BoardScene.Feature feature, Coords owner) {
         // Bound the number of distinct piles in a destroyed city. Adjacent cells still break differently.
@@ -30,10 +39,11 @@ record BuildingRubble(String kit, float scale, int links, int floors, int patter
         // Neighbours and the two-hex spacing of street blocks advance different parts of the sequence.
         int pattern = (5 * x + 7 * y + x / 2 + y / 2 + (x >> 3) * 3 + (y >> 3) * 5) & 15;
         return new BuildingRubble(feature.asset(), feature.footprintScale(), feature.connections(),
-              Math.clamp(lost, 1, 4), pattern, original.get(standing), feature.colours().slot(0), standing == 0);
+              Math.clamp(lost, 1, 4), pattern, original.get(standing), feature.colours().slot(0), standing == 0,
+              feature.ruin());
     }
 
-    RigidGlb.Data model(ModelData materials, int lod) {
+    RigidGlb.Data model(int lod) {
         var plan = GpuBuilding.footprint(kit, scale, links);
         var mesh = new GeneratedMesh(lod);
         if (plan == null) { throw new IllegalArgumentException("Missing building footprint " + kit); }
@@ -44,7 +54,7 @@ record BuildingRubble(String kit, float scale, int links, int floors, int patter
         // would spread debris across the sidewalk or close an alley between two connected wings.
         double area = 0;
         for (var polygon : plan.floors()) {
-            mesh.slab("rubble-fines", polygon, -.42, .16, false);
+            mesh.slab("scenery/rubble-fines", polygon, -.42, .16, false);
             int depth = lod == 0 ? 3 : 2;
             double[] a = polygon.getFirst();
             for (int i = 2; i < polygon.size(); i++) {
@@ -60,13 +70,16 @@ record BuildingRubble(String kit, float scale, int links, int floors, int patter
             scatter(mesh, plan, damage, i, i < area / 230 ? 2 : i < area / 70 ? 1 : 0);
         }
         if (ground && lod < 2) { spill(mesh, plan); }
-        var result = mesh.data("building-ruin-" + pattern, materials);
-        result.inheritMaterials(source);
-        for (var material : source.materials) {
-            if (!mesh.parts.containsKey(material.id)) { continue; }
-            result.materials.add(material);
+        // Weld the clipped walls and debris directly. The loose pile GLBs have no role in a building's footprint.
+        var result = GeneratedMesh.kit("building-ruin-" + pattern, Map.of("ruin", mesh), source.boardUVs);
+        for (String material : mesh.parts.keySet()) {
+            if (!source.surfaces.containsKey(material)) { continue; }
+            if (source.alphaTests.containsKey(material)) {
+                result.alphaTests.put(material, source.alphaTests.get(material));
+                result.blends.remove(material);
+            }
             // A distant baked facade may share one material for its wall and its powered windows.
-            result.emissions.put(material.id, RigidGlb.Emission.OFF);
+            result.emissions.put(material, RigidGlb.Emission.OFF);
         }
         return result;
     }
@@ -105,7 +118,7 @@ record BuildingRubble(String kit, float scale, int links, int floors, int patter
             bed(mesh, plan, ab, bc, ca, detail - 1);
             return;
         }
-        face(mesh, "rubble-debris", surface(plan, a), surface(plan, b), surface(plan, c), null);
+        face(mesh, debris(), surface(plan, a), surface(plan, b), surface(plan, c), null);
     }
 
     /** Ground-level chips can tumble over the broken sill. Stay inside the lot even if it is rotated. */
@@ -123,7 +136,8 @@ record BuildingRubble(String kit, float scale, int links, int floors, int patter
                 float y = (float) (p[1] + n[1] * (reach * 7 - 1));
                 float angle = random.nextFloat() * 6.2831855f;
                 if (Math.hypot(x, y) + r * 1.2 > KitOutline.H || mesh.lod == 1 && r < 1.65f) { continue; }
-                shard(mesh, i % 3 == 0 ? SLAB : "rubble-debris", new Vector3(x, y, .15f), r, .59f * r,
+                shard(mesh, i % 3 == 0 && construction != BoardScene.Ruin.TIMBER ? SLAB : debris(),
+                      new Vector3(x, y, .15f), r, .59f * r,
                       .29f * r, angle, .19f, -.15f);
             }
         }
@@ -263,10 +277,12 @@ record BuildingRubble(String kit, float scale, int links, int floors, int patter
             float span = size == 2 ? 7.5f : size == 1 ? 3.7f : 1.65f;
             float radius = (float) Math.min(room * .8, (.65f + random.nextFloat() * .5f) * span);
             if (radius < .45f) { continue; }
-            boolean beam = index % 7 == 3;
+            boolean timber = construction == BoardScene.Ruin.TIMBER;
+            boolean beam = timber ? index % 3 == 0 : index % 7 == 3;
             float width = radius * (beam ? .07f : .30f + random.nextFloat() * .42f);
             float depth = Math.min(beam ? .4f : .88f, radius * (size > 0 ? .17f : .42f));
-            String finish = beam ? STEEL : size == 2 ? SLAB : index % 3 == 0 ? "rubble-brick" : "rubble-debris";
+            String finish = beam ? (timber ? TIMBER : STEEL) : size == 2 && !timber ? SLAB
+                  : construction == BoardScene.Ruin.MASONRY && index % 3 == 0 ? "scenery/rubble-brick" : debris();
             float tilt = random.nextFloat() * 1.2f - .6f;
             var centre = new Vector3(x, y, height(x, y, room) + radius * .07f);
             shard(mesh, finish, centre, radius, width, depth, random.nextFloat() * 6.2831855f, tilt, tilt * .67f);
@@ -297,12 +313,12 @@ record BuildingRubble(String kit, float scale, int links, int floors, int patter
         var up = new Vector3(-s, c, roll).scl(ry);
         var p = centre.cpy().sub(right).sub(up).add(0, 0, half);
         var q = centre.cpy().add(right).sub(up).add(0, 0, half);
-        var r = q.cpy().mulAdd(up, material.equals(STEEL) ? 2 : 1.25f);
+        var r = q.cpy().mulAdd(up, material.equals(STEEL) || material.equals(TIMBER) ? 2 : 1.25f);
         var t = p.cpy().mulAdd(up, 2);
         var cut = t.cpy().mulAdd(right, 1.42f);
         face(mesh, material, p, q, r, cut);
         face(mesh, material, p, cut, t, null);
-        String side = material.equals(SLAB) ? BREAK : material;
+        String side = material.equals(SLAB) ? CONCRETE : material;
         Vector3 prev = t;
         for (var next : new Vector3[] { p, q, r, cut, t }) {
             face(mesh, side, prev.cpy().sub(0, 0, half * 2), next.cpy().sub(0, 0, half * 2), next, prev);

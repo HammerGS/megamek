@@ -1999,12 +1999,11 @@ final class GpuAssets implements Disposable {
     List<Model> rubbleLevels(BuildingRubble layout) {
         String shape = "scenery/rubble/" + layout;
         return modelLods.computeIfAbsent(shape, ignored -> {
-            var materials = decoded(BuildingRubble.MATERIALS).getFirst();
             List<Model> result = new ArrayList<>();
             for (int lod = 0; lod < BuildingRubble.LODS; lod++) {
                 int own = lod;
                 result.add(models.computeIfAbsent(MeshLod.name(shape, lod),
-                      key -> createModel(layout.model(materials, own))));
+                      key -> createModel(layout.model(own))));
             }
             while (result.size() < RigidGlb.LEVELS) { result.add(result.getLast()); }
             return List.copyOf(result);

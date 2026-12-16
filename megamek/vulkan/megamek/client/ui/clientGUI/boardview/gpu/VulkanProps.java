@@ -278,14 +278,9 @@ final class VulkanProps {
         sink.endStructure(at);
     }
 
-    private List<ModelData> rubble(BuildingRubble layout) {
-        var key = new Asset(BuildingRubble.MATERIALS, BoardDecoration.Colours.NONE, "", 0);
-        var materials = objects.computeIfAbsent(key, this::object);
-        if (materials == marker) { return materials; }
+    private static List<ModelData> rubble(BuildingRubble layout) {
         List<ModelData> result = new ArrayList<>(BuildingRubble.LODS);
-        for (int lod = 0; lod < BuildingRubble.LODS; lod++) {
-            result.add(layout.model(materials.getFirst(), lod));
-        }
+        for (int lod = 0; lod < BuildingRubble.LODS; lod++) { result.add(layout.model(lod)); }
         return result;
     }
 
@@ -520,7 +515,7 @@ final class VulkanProps {
                 if (feature.buildingRubble()) {
                     place(owner, feature, surface, 1, true);
                     emit(owner, feature.asset(), ruins.computeIfAbsent(BuildingRubble.layout(feature, owner),
-                          this::rubble), world, true);
+                          VulkanProps::rubble), world, true);
                 } else if (feature.kind() == BoardScene.FeatureKind.SCATTER && feature.asset().equals("scatter-plant")) {
                     if (!tile.liquid().present() && surface.ramps == 0) {
                         var support = prepared.plantSupports().getOrDefault(owner, surface);

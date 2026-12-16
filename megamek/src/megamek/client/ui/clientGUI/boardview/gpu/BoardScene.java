@@ -337,18 +337,21 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
     /** Captured visual ground treatment; movement and cover modifiers remain in the game terrain. */
     enum Biome { NONE, FIELD, MARSH, QUICKSAND, MUD, TUNDRA }
 
+    /** Surviving structures lose a span or roof. Their fallen floors carry the original construction material. */
+    enum Ruin { NONE, LOST_SPAN, LOST_ROOF, TIMBER, MASONRY, CONCRETE }
+
     /**
      * Authored model or scatter shape, placement in tile pixels, and height/root lift in elevation levels.
      * {@code stretch} multiplies {@code scale} per model axis before the rotation, and {@code colours} replace the
      * model's colour slots: a placed object's own, or a legacy layout row's. {@code parts} are the numbered parts of its
      * model it shows (bit N for part N, {@link RigidGlb#part}), as the fighting holes of a dug-in platoon's figures;
-     * 0 shows them all. {@code ruined}: a bridge whose span fell (megamek.common.Hex#getRuins): its landings and piers
-     * still stand and the roads still end at them, but it has no deck and is no structure.
+     * 0 shows them all. A ruined bridge keeps its landings and piers. A broken roof and its rubble share the same
+     * building kit but only the surviving storeys provide cover.
      */
     record Feature(String asset, float x, float y, float rotation, float scale, float height, float elevation,
           FeatureKind kind, int connections, boolean authoredPlacement, megamek.common.board.BoardDecoration decoration,
           megamek.common.board.BoardDecoration.Stretch stretch, megamek.common.board.BoardDecoration.Colours colours,
-          int parts, boolean ruined) {
+          int parts, Ruin ruin) {
         // Generated kits fit their outline before laying full-size facade pieces and roof fittings.
         float footprintScale() { return megamek.common.board.TilesetScenery.generatedKit(asset) ? scale : 1; }
         float modelScale() { return megamek.common.board.TilesetScenery.generatedKit(asset) ? 1 : scale; }
@@ -377,10 +380,12 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
                   && !rubble();
         }
 
-        /** A collapsed kit uses its original asset and connections to rebuild the footprint. */
-        boolean buildingRubble() { return kind == FeatureKind.SCENERY && ruined; }
+        boolean ruined() { return ruin != Ruin.NONE; }
 
-        boolean rubble() { return kind == FeatureKind.SCENERY && (ruined || asset.startsWith("scenery/rubble/")); }
+        /** A collapsed kit uses its original asset and connections to rebuild the footprint. */
+        boolean buildingRubble() { return kind == FeatureKind.SCENERY && ruined(); }
+
+        boolean rubble() { return kind == FeatureKind.SCENERY && (ruined() || asset.startsWith("scenery/rubble/")); }
 
         /** Whether the feature is relief: ground formed anew when it changes ({@link Tile#since}). */
         boolean relief() {
@@ -391,7 +396,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
               megamek.common.board.BoardDecoration.Stretch stretch, megamek.common.board.BoardDecoration.Colours colours,
               int parts) {
             this(asset, x, y, rotation, scale, height, elevation, kind, connections, authoredPlacement, decoration, stretch,
-                  colours, parts, false);
+                  colours, parts, Ruin.NONE);
         }
         Feature(String asset, float x, float y, float rotation, float scale, float height, float elevation,
               FeatureKind kind, int connections, boolean authoredPlacement, megamek.common.board.BoardDecoration decoration,
@@ -645,7 +650,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
                     feature = new Feature(feature.asset(), feature.x(), feature.y(), feature.rotation(), feature.scale(),
                           feature.height(), feature.elevation() + depth, feature.kind(), feature.connections(), false, null,
                           megamek.common.board.BoardDecoration.Stretch.NONE, megamek.common.board.BoardDecoration.Colours.NONE,
-                          0, feature.ruined());
+                          0, feature.ruin());
                 }
                 switch (feature.kind()) {
                     case TREE, SCATTER -> { if (keptAirless(feature, weightless)) { kept.add(feature); } }

@@ -1571,6 +1571,7 @@ final class GpuTerrain implements Disposable {
     private final Map<Shader, Shader> prepassTwins = new IdentityHashMap<>();
     /** Tree species whose stand parts are warm-up samples, so their programs and twins build behind the loading stage. */
     private final Set<String> standSpecies = new HashSet<>();
+    private static final String RUBBLE_SAMPLE = "scenery/rubble/medium";
     /** Whether the shared rubble materials have been prepared (ChunkBuild#finish). */
     private boolean rubblePrepared;
     /** The kits' level models whose programs were asked for (prepareKitLevels); weak, as the assets own them. */
@@ -3234,9 +3235,9 @@ final class GpuTerrain implements Disposable {
         java.util.Set<String> names = new java.util.LinkedHashSet<>();
         for (BoardScene.Tile tile : scene.tiles()) {
             // What comes down leaves rubble: the load links its program from this pile (ChunkBuild#finish).
-            if (BoardScene.TileTransition.structure(tile)) { names.add(BuildingRubble.MATERIALS); }
+            if (BoardScene.TileTransition.structure(tile)) { names.add(RUBBLE_SAMPLE); }
             for (BoardScene.Feature feature : tile.features()) {
-                if (feature.buildingRubble()) { names.add(BuildingRubble.MATERIALS); continue; }
+                if (feature.buildingRubble()) { continue; }
                 var kind = feature.kind();
                 if (kind == BoardScene.FeatureKind.SCATTER && !BoardFungus.asset(feature.asset())
                       || kind == BoardScene.FeatureKind.BOULDER || kind == BoardScene.FeatureKind.ROUGH
@@ -6671,7 +6672,7 @@ final class GpuTerrain implements Disposable {
                   .anyMatch(tile -> tile != null && BoardScene.TileTransition.structure(tile))
                   || chunk.props.stream().anyMatch(prop -> prop.building != null))) {
                 rubblePrepared = true;
-                ModelInstance pile = new ModelInstance(assets.model(BuildingRubble.MATERIALS));
+                ModelInstance pile = new ModelInstance(assets.model(RUBBLE_SAMPLE));
                 for (Material material : pile.materials) { groundScenery(material); }
                 for (Renderable part : GpuTerrainDepth.snapshot(List.of(pile))) {
                     prepareTerrainMaterial(GpuTreeInstances.instancedMaterial(risingMaterial(part.material)),

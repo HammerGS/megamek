@@ -10,7 +10,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Hex;
 import megamek.common.board.BoardDecoration;
@@ -100,7 +99,7 @@ class BuildingRubbleTest {
         assertEquals(GpuBuilding.select(kit.roles(), 5, GpuBuilding.seed(AT, feature.asset())).get(2), layout.storey());
         int previous = Integer.MAX_VALUE;
         for (int lod = 0; lod < BuildingRubble.LODS; lod++) {
-            var model = layout.model(new ModelData(), lod);
+            var model = layout.model(lod);
             var materials = new HashSet<String>();
             for (var node : model.nodes) {
                 for (var part : node.parts) { materials.add(part.materialId); }
@@ -121,6 +120,33 @@ class BuildingRubbleTest {
     }
 
     @Test
+    void collapsedFloorsKeepTheConstructionMaterialAtEveryDistance() {
+        var materials = List.of("timber", "masonry", "concrete", "concrete");
+        for (int type = 1; type <= 4; type++) {
+            var hex = new Hex(0, "building:" + type + ":0;bldg_elev:4;bldg_cf:30", "");
+            hex.setStandingFloors(1);
+            var roof = ruin(hex);
+            hex.destroyStructure(type);
+            var ground = ruin(hex);
+            assertEquals(roof.ruin(), ground.ruin());
+            for (var feature : List.of(roof, ground)) {
+                var layout = BuildingRubble.layout(feature, AT);
+                for (int lod = 0; lod < BuildingRubble.LODS; lod++) {
+                    var model = layout.model(lod);
+                    var finishes = model.surfaces.keySet();
+                    assertTrue(finishes.contains("scenery/rubble-debris-" + materials.get(type - 1)), finishes.toString());
+                    assertEquals(type == 1, finishes.contains("scenery/rubble-timber"));
+                    assertEquals(type != 1, finishes.contains("scenery/rubble-steel"));
+                    assertEquals(type != 1, finishes.contains("scenery/rubble-slab"));
+                    for (var node : model.nodes) {
+                        for (var part : node.parts) { assertTrue(finishes.contains(part.materialId)); }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     void squareBuildingsAcrossTheSameStreetLeaveDifferentRemains() {
         var hex = new Hex(0, "building:2:0;bldg_elev:4;bldg_cf:30", "");
         hex.setAppearance(Map.of("footprint", HexAppearance.SQUARE));
@@ -132,7 +158,7 @@ class BuildingRubbleTest {
             var at = new Coords(x, 5);
             var layout = BuildingRubble.layout(feature, at);
             assertEquals(layout, BuildingRubble.layout(feature, at));
-            var data = layout.model(new ModelData(), 0);
+            var data = layout.model(0);
             float tallest = 0;
             int side = -1;
             for (var part : data.meshes) {

@@ -241,7 +241,8 @@ final class BoardFeatures {
                       default -> BoardScene.FeatureKind.INDUSTRIAL;
                   }, 0, false, null, BoardDecoration.Stretch.NONE,
                   structure.getKey() == Terrains.BUILDING && design != null ? design.colours() : BoardDecoration.Colours.NONE,
-                  0, structure.getKey() == Terrains.BUILDING && ruin != null));
+                  0, structure.getKey() == Terrains.BUILDING && ruin != null
+                        ? BoardScene.Ruin.LOST_ROOF : BoardScene.Ruin.NONE));
         }
         addBridge(hex, result);
         result.addAll(BoardMetalDeposits.capture(hex, coords));
@@ -282,10 +283,15 @@ final class BoardFeatures {
         boolean isolated = !TilesetScenery.buildingConnected(hex, at, board);
         var design = hex.getAppearance().get("building");
         float rotation = buildingRotation(design, isolated);
+        var debris = switch (TilesetScenery.rulesWeight(TilesetScenery.buildingWeight(hex))) {
+            case 1 -> BoardScene.Ruin.TIMBER;
+            case 2 -> BoardScene.Ruin.MASONRY;
+            default -> BoardScene.Ruin.CONCRETE;
+        };
         return new BoardScene.Feature(asset, 0, 0, rotation, buildingScale(hex, asset, isolated, rotation),
               hex.originalBuildingHeight() - standing, standing, BoardScene.FeatureKind.SCENERY,
               hex.getTerrain(Terrains.BUILDING).getExits() & 63, false, null, BoardDecoration.Stretch.NONE,
-              design == null ? BoardDecoration.Colours.NONE : design.colours(), 0, true);
+              design == null ? BoardDecoration.Colours.NONE : design.colours(), 0, debris);
     }
 
     private static float buildingRotation(HexAppearance design, boolean isolated) {
@@ -341,7 +347,7 @@ final class BoardFeatures {
             float drawnFoot = foot < 0 ? foot + hex.depth() : foot;
             result.add(new BoardScene.Feature(MOBILE_STRUCTURE, feature.x(), feature.y(), feature.rotation(), feature.scale(),
                   body, feature.elevation() + drawnFoot, feature.kind(), feature.connections(), feature.authoredPlacement(),
-                  null, feature.stretch(), feature.colours(), feature.parts(), feature.ruined()));
+                  null, feature.stretch(), feature.colours(), feature.parts(), feature.ruin()));
             if (gear != null && foot >= gearLevels) {
                 // Under the body, not on the highest support as placed scenery stands (GpuTerrain).
                 result.add(new BoardScene.Feature(gear, 0, 0, -60 * mobile.getFacing(), 1, gearLevels,
@@ -1418,7 +1424,7 @@ final class BoardFeatures {
         var deck = ruined ? hex.getRuin(Terrains.BRIDGE_ELEV) : hex.getTerrain(Terrains.BRIDGE_ELEV);
         result.add(new BoardScene.Feature("bridge", 0, 0, 0, 1, 1, deck == null ? 0 : deck.getLevel(),
               BoardScene.FeatureKind.PROP, bridge.getExits() & 63, false, null, BoardDecoration.Stretch.NONE,
-              BoardDecoration.Colours.NONE, 0, ruined));
+              BoardDecoration.Colours.NONE, 0, ruined ? BoardScene.Ruin.LOST_SPAN : BoardScene.Ruin.NONE));
     }
 
     /**
