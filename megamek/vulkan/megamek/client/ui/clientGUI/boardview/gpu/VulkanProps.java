@@ -162,14 +162,37 @@ final class VulkanProps {
         }
     }
 
-    /** Resolve objects after all chunks have supplied their roofs and decks, including adjacent owners. */
-    void decorations(BoardScene scene, Map<Coords, BoardTacticalGeometry.Surface> terrain,
-          Map<Coords, BoardBridge.Shape> bridges, List<VulkanBuildingPick> buildings) {
-        if (deferred.isEmpty()) { return; }
+    static Map<Coords, List<VulkanBuildingPick>> supports(List<VulkanBuildingPick> buildings) {
         var supports = new HashMap<Coords, List<VulkanBuildingPick>>();
         for (var part : buildings) {
             supports.computeIfAbsent(part.owner(), ignored -> new ArrayList<>()).add(part);
         }
+        return supports;
+    }
+
+    /** A drag and the installed placement sample the same supporting terrain, roofs and elevated routes. */
+    static Matrix4 pose(BoardScene scene, Coords at, BoardScene.Feature feature,
+          Map<Coords, BoardTacticalGeometry.Surface> terrain, Map<Coords, BoardBridge.Shape> bridges,
+          Map<Coords, List<VulkanBuildingPick>> supports) {
+        var object = feature.decoration();
+        float x = BoardGeometry.centerX(at) + (float) object.x() * BoardGeometry.width();
+        float y = BoardGeometry.centerY(at) + (float) object.y() * BoardGeometry.height();
+        var owner = BoardDecorationSupport.receiving(scene, scene.tile(at), object, x, y);
+        var surface = terrain.get(owner.coords());
+        if (surface == null) { return null; }
+        var faces = surface.faces();
+        float z = BoardDecorationSupport.height(scene, feature,
+              BoardSurface.sampleHeight(faces, x, y, BoardGeometry.groundZ(owner)), faces,
+              bridges.get(owner.coords()), (name, px, py) -> support(supports.get(owner.coords()), name, px, py),
+              x, y, owner) + feature.elevation() * BoardGeometry.level();
+        return Float.isFinite(z) ? BoardFeatures.decorationTransform(at, feature, z) : null;
+    }
+
+    /** Resolve objects after all chunks have supplied their roofs and decks, including adjacent owners. */
+    void decorations(BoardScene scene, Map<Coords, BoardTacticalGeometry.Surface> terrain,
+          Map<Coords, BoardBridge.Shape> bridges, List<VulkanBuildingPick> buildings) {
+        if (deferred.isEmpty()) { return; }
+        var supports = supports(buildings);
         for (var chunk : deferred) {
             sink.beginObjects();
             for (var item : chunk) {
@@ -179,18 +202,8 @@ final class VulkanProps {
                 var object = feature.decoration();
                 Matrix4 pose;
                 if (object != null) {
-                    float x = BoardGeometry.centerX(at) + (float) object.x() * BoardGeometry.width();
-                    float y = BoardGeometry.centerY(at) + (float) object.y() * BoardGeometry.height();
-                    var owner = BoardDecorationSupport.receiving(scene, tile, object, x, y);
-                    var surface = terrain.get(owner.coords());
-                    if (surface == null) { continue; }
-                    var faces = surface.faces();
-                    float z = BoardDecorationSupport.height(scene, feature,
-                          BoardSurface.sampleHeight(faces, x, y, BoardGeometry.groundZ(owner)), faces,
-                          bridges.get(owner.coords()), (name, px, py) -> support(supports.get(owner.coords()), name, px, py),
-                          x, y, owner) + feature.elevation() * BoardGeometry.level();
-                    if (!Float.isFinite(z)) { continue; }
-                    pose = BoardFeatures.decorationTransform(at, feature, z);
+                    pose = pose(scene, at, feature, terrain, bridges, supports);
+                    if (pose == null) { continue; }
                 } else {
                     float cx = BoardGeometry.centerX(at), cy = BoardGeometry.centerY(at);
                     var ground = terrain.get(at).faces();

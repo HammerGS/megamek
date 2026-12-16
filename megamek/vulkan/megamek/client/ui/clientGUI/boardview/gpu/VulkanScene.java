@@ -122,9 +122,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                       nearest == null ? Float.POSITIVE_INFINITY : nearest.distance());
                 if (span != null) { nearest = span; }
             }
-            for (var group : structures) {
+            var parts = objects == null ? buildings : objects.parts(this);
+            for (var group : objects == null ? structures : objects.groups(this)) {
                 if (area == null || area.intersects(group.bounds())) {
-                    nearest = group.pick(scene, buildings, ray, query, nearest, struck);
+                    nearest = group.pick(scene, parts, ray, query, nearest, struck);
                 }
             }
             return nearest;
@@ -1130,7 +1131,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     @Override
     public void feature(BoardScene.Tile tile, BoardScene.Feature feature) {
-        if (editor != null) { editor.route = feature != null && GpuTerrain.routeFeature(tile, feature); }
+        if (editor != null) {
+            editor.route = feature != null && GpuTerrain.routeFeature(tile, feature);
+            editor.authored = feature != null && GpuAuthoredBuilding.supports(feature) ? feature.decoration().id() : null;
+        }
     }
 
     @Override
@@ -1235,6 +1239,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private void prop(FloatArray output, Coords at, Matrix4 transform, VulkanModel model, int mask) {
         place(output, at, transform);
         int first = output.size - InstancePass.INSTANCE_FLOATS;
+        // An installed floor cut cannot follow a moved shell. Restore it with the rebuilt footprint.
+        if (editor != null && editor.authored != null && mask == VulkanLod.FLOORS) { output.items[first + 10] = 1; }
         // Negative x marks structures for surface damage. White retains the original -1.
         output.items[first + 12] = buildingPaint - (1 << 24);
         output.items[first + 15] = groups.size();
@@ -1976,8 +1982,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         commands = trees.appendCasters(jobs, parts, commands, instances, transmitting);
         var batch = new Batch(points, order, instances.shrink(), jobs, parts, bounds.shrink(), commands, wire, geometry);
         if (editor != null) {
-            picking.objects().instances.index(scene, batch);
             var section = new VulkanSection.Index(scene, batch, trees, firstTranslucent, editor.identifiers);
+            picking.objects().instances.index(scene, batch, editor.identifiers);
             for (var family : families) {
                 var wall = surfaces.get(VulkanGround.material(family.ordinal(), true).name());
                 if (wall == null) { wall = surfaces.get(VulkanGround.material(family.ordinal(), false).name()); }

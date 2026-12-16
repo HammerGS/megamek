@@ -22,6 +22,7 @@ final class VulkanEditorMarks {
     private final List<Vector3> edges = new ArrayList<>();
     private List<BoardEditorSession.Selection> selected = List.of();
     private VulkanScene.Picking picking;
+    private List<BoardScene.Tile> footprint;
     private BoardEditorSession.Snapshot previous;
     private int gold, red;
     private float plane;
@@ -36,9 +37,11 @@ final class VulkanEditorMarks {
     void prepare(VulkanScene.Picking installed, BoardEditorSession.Snapshot state, VulkanEditorStroke stroke) {
         float height = stroke == null ? Float.NaN : stroke.hexPlane();
         boolean held = stroke != null && stroke.draggingObject();
-        if (picking != installed) {
+        var document = installed.objects() == null ? installed.scene() : installed.objects().shown(installed.scene());
+        if (picking != installed || footprint != document.tiles()) {
             selected = null;
             picking = installed;
+            footprint = document.tiles();
         } else if (previous == state && dragging == held && Float.compare(plane, height) == 0) {
             return;
         }
@@ -50,7 +53,7 @@ final class VulkanEditorMarks {
         var scene = picking.scene();
         var objects = picking.objects();
         var selection = state.selection();
-        structures(scene, selection);
+        structures(document, selection);
         for (int i = 0; i < selection.size(); i++) {
             var item = selection.get(i);
             var at = item.coords();

@@ -38,6 +38,113 @@ final class VulkanEditorObjects {
     private final List<Paint> paint = new ArrayList<>();
     private final Map<Coords, List<GpuTerrain.EditorObject>> byHex = new HashMap<>();
 
+    private BoardScene shown;
+    private Motion motion;
+
+    BoardScene shown(BoardScene installed) { return shown == null ? installed : shown; }
+
+    List<VulkanBuildingPick> parts(VulkanScene.Picking picking) {
+        return motion == null ? picking.buildings() : motion.parts;
+    }
+
+    List<VulkanBuildingPick.Group> groups(VulkanScene.Picking picking) {
+        return motion == null ? picking.structures() : motion.groups;
+    }
+
+    /** Resolve a new publication once. Unchanged tiles and ordinary camera frames do no placement work. */
+    void preview(VulkanScene.Picking picking, BoardScene next) {
+        var installed = picking.scene();
+        if (next == null || next.width() != installed.width() || next.height() != installed.height()) { return; }
+        var previous = shown(installed);
+        shown = next;
+        if (items.isEmpty() || previous.tiles() == next.tiles()) { return; }
+        var changes = GpuTerrain.changedPlacements(previous.tiles(), next.tiles());
+        picking.settings().run(() -> changes.forEach((id, placement) -> {
+            if (!items.containsKey(id) || !instances.contains(id)) { return; }
+            if (motion == null) { motion = new Motion(picking); }
+            motion.move(id, placement);
+        }));
+    }
+
+    private static Matrix4 buildingFrame(Coords at, BoardDecoration object, double base) {
+        float scale = BoardGeometry.hexScale();
+        return new Matrix4().setToScaling(scale, scale, scale).mul(GpuAuthoredBuilding.frame(at, object, base));
+    }
+
+    /** Pick and draw the same borrowed meshes. Workers reading the installed support triangles never see edits. */
+    private final class Motion {
+        private record Part(int index, VulkanBuildingPick.Group group) { }
+
+        private final VulkanScene.Picking picking;
+        private final Map<Coords, List<VulkanBuildingPick>> supports;
+        private final Map<String, List<Part>> pieces = new HashMap<>();
+        private final List<VulkanBuildingPick> parts;
+        private final List<VulkanBuildingPick.Group> groups;
+
+        Motion(VulkanScene.Picking picking) {
+            this.picking = picking;
+            supports = VulkanProps.supports(picking.buildings());
+            parts = new ArrayList<>(picking.buildings());
+            groups = VulkanBuildingPick.groups(parts);
+            for (var group : groups) {
+                for (int i = group.first(); i < group.end(); i++) {
+                    var item = owners.get(parts.get(i));
+                    if (item != null) {
+                        pieces.computeIfAbsent(item.object().id(), ignored -> new ArrayList<>()).add(new Part(i, group));
+                    }
+                }
+            }
+        }
+
+        void move(String id, GpuTerrain.EditorPlacement placement) {
+            var affected = pieces.get(id);
+            if (affected == null) { return; }
+            var base = owners.get(picking.buildings().get(affected.getFirst().index()));
+            var old = base.object();
+            var owner = placement == null ? base.owner() : placement.coords();
+            var object = placement == null ? old : placement.feature().decoration();
+            if (!old.asset().equals(object.asset()) || old.levels() != object.levels()
+                  || !old.colours().equals(object.colours()) || !old.billboard().equals(object.billboard())) { return; }
+            var initial = base.geometry().outline();
+            var pose = initial.getTransform();
+            if (placement != null) {
+                var feature = placement.feature();
+                if (BoardRail.route(feature)) { return; }
+                pose = GpuAuthoredBuilding.supports(feature) ? buildingFrame(owner, object, feature.elevation())
+                      : VulkanProps.pose(picking.scene(), owner, feature, picking.surfaces(), picking.bridges(), supports);
+                if (pose == null) { return; }
+            }
+            var current = items.get(id);
+            if (owner.equals(current.owner()) && object.equals(current.object())
+                  && java.util.Arrays.equals(pose.val, current.geometry().outline().getTransform().val)) { return; }
+            boolean reset = owner.equals(base.owner()) && object.equals(old)
+                  && java.util.Arrays.equals(pose.val, initial.getTransform().val);
+            var delta = reset ? null : new Matrix4(pose).mul(new Matrix4(initial.getTransform()).inv());
+            instances.move(id, delta, VulkanScene.id(picking.scene(), owner));
+            var bounds = new BoundingBox().inf();
+            var anchor = pose.getTranslation(new Vector3());
+            var item = reset ? base : new Item(owner, object, new GpuTerrain.EditorObject(id, bounds,
+                  new OrientedBoundingBox(initial.getBounds(), pose), anchor.z / BoardGeometry.level(), anchor,
+                  object.placement(), true, false));
+            for (var piece : affected) {
+                var original = picking.buildings().get(piece.index());
+                var previous = parts.get(piece.index());
+                if (previous != original) { owners.remove(previous); }
+                var next = reset ? original : new VulkanBuildingPick(owner, new Matrix4(delta).mul(original.transform()),
+                      original.receiver(), new BoundingBox(original.bounds()).mul(delta), original.shell(),
+                      original.roof(), null, original.terrainOwned());
+                parts.set(piece.index(), next);
+                owners.put(next, item);
+                bounds.ext(next.bounds());
+                var group = piece.group();
+                // The broad phase also covers any other parts sharing this group.
+                group.bounds().ext(next.bounds());
+            }
+            byHex.get(current.owner()).remove(current.geometry());
+            add(item);
+        }
+    }
+
     Item get(String id) { return items.get(id); }
 
     List<GpuTerrain.EditorObject> at(Coords at) { return byHex.getOrDefault(at, List.of()); }
@@ -114,12 +221,12 @@ final class VulkanEditorObjects {
         var inverse = new Matrix4();
         var local = new Ray();
         var point = new Vector3();
-        for (var group : picking.structures()) {
-            var parts = picking.buildings();
-            if (!parts.get(group.first()).owner().equals(at)
-                  || !Intersector.intersectRayBoundsFast(ray, group.bounds())) { continue; }
+        var parts = parts(picking);
+        for (var group : groups(picking)) {
+            if (!Intersector.intersectRayBoundsFast(ray, group.bounds())) { continue; }
             for (int i = group.first(); i < group.end(); i++) {
                 var part = parts.get(i);
+                if (!part.owner().equals(at)) { continue; }
                 var owner = owners.get(part);
                 String id = owner == null ? "" : owner.object().id();
                 if (!isolate.isEmpty() && !isolate.equals(id) || !Intersector.intersectRayBoundsFast(ray, part.bounds())) {
@@ -217,11 +324,12 @@ final class VulkanEditorObjects {
         private final Map<BoardDecals.Stamp, Paint> paint = new java.util.TreeMap<>(BoardDecals.ORDER);
         private ObjectParts current;
         boolean route;
+        String authored;
         final List<String> identifiers = new ArrayList<>();
 
         int identifier() {
-            if (current == null) { return 0; }
-            String id = current.object.id();
+            String id = current == null ? authored : current.object.id();
+            if (id == null) { return 0; }
             if (identifiers.isEmpty() || !identifiers.getLast().equals(id)) { identifiers.add(id); }
             return identifiers.size();
         }
@@ -240,9 +348,7 @@ final class VulkanEditorObjects {
         }
 
         void building(GpuAuthoredBuilding.Layout layout, VulkanBuildingPick part) {
-            float scale = BoardGeometry.hexScale();
-            var pose = new Matrix4().setToScaling(scale, scale, scale);
-            pose.mul(GpuAuthoredBuilding.frame(layout.anchor(), layout.object(), layout.base()));
+            var pose = buildingFrame(layout.anchor(), layout.object(), layout.base());
             begin(layout.anchor(), layout.object(), pose);
             include(part, null);
             end();
@@ -259,6 +365,7 @@ final class VulkanEditorObjects {
 
         void end() {
             current = null;
+            authored = null;
             route = false;
         }
 

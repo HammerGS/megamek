@@ -334,6 +334,7 @@ final class VulkanBoardUi implements AutoCloseable {
     void editor(VulkanBoardRenderer board, BoardScene published) {
         var objects = board.picking().objects();
         if (objects == null) { return; }
+        objects.preview(board.picking(), published);
         objects.instances.routes(ghosts != null && projection != null && footprint != null
               ? ghosts.prepare(target) : Set.of());
     }

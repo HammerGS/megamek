@@ -203,6 +203,13 @@ final class VulkanEditorObjectCheck {
                 half.origin.lerp(start.origin, .5f);
                 move.sample(picking, half);
                 move.sample(picking, above(END));
+                publish();
+                view.ui().editor(board, timeline.scene());
+                var held = picking.decoration(above(END));
+                if (held == null || !id.equals(held.object().id()) || picking.decoration(start) != null
+                      || depth(view) != ground) {
+                    throw new AssertionError("A held drag left its mesh or pick proxy at the installed position");
+                }
                 move.finish(false);
             }
             case 2 -> {
@@ -217,6 +224,28 @@ final class VulkanEditorObjectCheck {
                 if (placed == null || !id.equals(placed.object().id()) || picking.decoration(above(END)) != null
                       || roof != z) {
                     throw new AssertionError("One undo must restore the object and the exact rendered depth");
+                }
+                source.editorSelect(List.of(new Selection(START, id)), BoardEditorSession.SelectMode.REPLACE,
+                      frame.boardGeneration());
+                frame = publish();
+                for (var edit : List.of(new Command(Action.OBJECT_VALUE, "level", "2"),
+                      new Command(Action.OBJECT_VALUE, "rotationX", "27"),
+                      new Command(Action.OBJECT_VALUE, "rotationY", "17"),
+                      new Command(Action.OBJECT_VALUE, "rotation", "41"),
+                      new Command(Action.OBJECT_VALUE, "stretchY", "1.6"))) {
+                    source.editorCommand(edit, frame.boardGeneration());
+                }
+                publish();
+                view.ui().editor(board, timeline.scene());
+                var edited = picking.decoration(start);
+                if (edited == null || edited.object().rotationX() != 27 || edited.object().rotationY() != 17
+                      || edited.object().stretch().y() != 1.6 || edited.geometry().anchorLevel() != 2
+                      || depth(view) <= roof) {
+                    throw new AssertionError("A placement edit waited for the installed board to change: " + edited);
+                }
+                view.ui().editor(board, board.scene());
+                if (roof != depth(view) || picking.decoration(start) != placed) {
+                    throw new AssertionError("Restoring a preview must give back the exact installed object");
                 }
                 return false;
             }
