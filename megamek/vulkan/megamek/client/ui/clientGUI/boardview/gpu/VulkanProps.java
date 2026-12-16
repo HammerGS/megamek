@@ -94,6 +94,8 @@ final class VulkanProps {
     private final Map<Coords, List<BoardTunnel>> entrances = new HashMap<>();
     private record Asset(String path, BoardDecoration.Colours colours, String label, int parts) { }
     private final Map<Asset, List<ModelData>> objects = new HashMap<>();
+    private final Map<String, String> missing = new HashMap<>();
+    private List<ModelData> marker;
     private final Map<BoardWall.Layout, List<ModelData>> walls = new HashMap<>();
     private final List<List<Pending>> deferred = new ArrayList<>();
     private Map<String, Float> vents;
@@ -102,6 +104,7 @@ final class VulkanProps {
     private List<GpuFungus.Emitter> spores;
 
     Map<Coords, List<BoardTunnel>> entrances() { return entrances; }
+    Map<String, String> missing() { return Map.copyOf(missing); }
     List<GpuGeysers.Emitter> geysers() { return List.copyOf(geysers); }
 
     List<GpuFungus.Emitter> spores() {
@@ -279,8 +282,21 @@ final class VulkanProps {
     }
 
     private List<ModelData> object(Asset asset) {
-        var source = RigidGlb.source(root, asset.path());
-        if (!source.file().isFile()) { return List.of(); }
+        if (!missing.containsKey(asset.path())) {
+            var source = RigidGlb.source(root, asset.path());
+            if (source.file().isFile()) {
+                try {
+                    return load(asset, source);
+                } catch (RuntimeException failure) {
+                    missing.put(asset.path(), failure.toString());
+                }
+            } else { missing.put(asset.path(), "No model file " + source.file()); }
+        }
+        if (marker == null) { marker = List.of(GeneratedMesh.missing()); }
+        return marker;
+    }
+
+    private List<ModelData> load(Asset asset, RigidGlb.Source source) {
         var textureRoot = asset.path().startsWith("buildings/") ? root.getParentFile() : root;
         var levels = RigidGlb.loadLods(source, textureRoot.toPath());
         ModelData previous = null;
@@ -683,6 +699,7 @@ final class VulkanProps {
     }
 
     private Tree tree(String asset) {
+        if (missing.containsKey(asset)) { return null; }
         var thresholds = TreeLod.pixels(asset);
         var bounds = thresholds == TreeLod.SCATTER ? null : BoardModelBounds.bounds(asset);
         if (bounds == null && thresholds != TreeLod.SCATTER) { return null; }
@@ -699,7 +716,14 @@ final class VulkanProps {
               && previous.modified().equals(file.lastModifiedTime()) && previous.length() == file.size()) {
             return previous;
         }
-        var levels = RigidGlb.loadLods(source, root.toPath());
+        List<ModelData> levels;
+        try {
+            levels = RigidGlb.loadLods(source, root.toPath());
+        } catch (RuntimeException failure) {
+            // Authored trees will use the ordinary object fallback. An unavailable scatter is retried next build.
+            missing.put(asset, failure.toString());
+            return null;
+        }
         var models = new VulkanModel[thresholds.length];
         for (int i = 0; i < models.length; i++) {
             models[i] = i > 0 && levels.get(i) == levels.get(i - 1) ? models[i - 1]

@@ -65,6 +65,16 @@ final class GeneratedMesh {
     /** An asset reload rereads the board materials' .tres. */
     static void reload() { BLENDED.clear(); }
 
+    /** The missing-model marker in both views, an eight-unit red box standing on the object's anchor. */
+    static RigidGlb.Data missing() {
+        var material = new RigidGlb.Data();
+        RigidGlb.plainMaterial(material, GpuAssets.MISSING, new com.badlogic.gdx.graphics.Color(1, .25f, .1f, 1), .85f);
+        var box = new GeneratedMesh();
+        box.slab(GpuAssets.MISSING, List.of(new double[] {-4, -4}, new double[] {4, -4},
+              new double[] {4, 4}, new double[] {-4, 4}), 0, 8, true);
+        return box.data(GpuAssets.MISSING, material);
+    }
+
     void triangle(String material, float[] a, float[] b, float[] c) {
         var part = parts.computeIfAbsent(material, ignored -> new FloatArray(3 * RigidGlb.STRIDE));
         part.ensureCapacity(a.length + b.length + c.length);

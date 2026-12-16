@@ -1414,14 +1414,7 @@ final class GpuAssets implements Disposable {
 
     /** The marked box, standing on its origin. Its material ({@link #MISSING}) stays a plain prop's. */
     private Model box() {
-        return models.computeIfAbsent(MISSING, key -> {
-            var builder = new com.badlogic.gdx.graphics.g3d.utils.ModelBuilder();
-            builder.begin();
-            com.badlogic.gdx.graphics.g3d.utils.shapebuilders.BoxShapeBuilder.build(builder.part(MISSING, GL20.GL_TRIANGLES,
-                  com.badlogic.gdx.graphics.VertexAttributes.Usage.Position | com.badlogic.gdx.graphics.VertexAttributes.Usage.Normal,
-                  new Material(MISSING, ColorAttribute.createDiffuse(1, .25f, .1f, 1))), 0, 0, 4, 8, 8, 8);
-            return builder.end();
-        });
+        return models.computeIfAbsent(MISSING, key -> new Model(GeneratedMesh.missing()));
     }
 
     /** The models that could not load and no report has shown yet, each with why; empty when there are none. */

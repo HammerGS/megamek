@@ -1,8 +1,14 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.util.Collection;
+import java.util.List;
+import java.util.stream.Collectors;
+
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.utils.Disposable;
+import megamek.client.ui.gdx.UiKit;
+import megamek.client.ui.gdx.UiMessageDialog;
 
 /**
  * What the board view asks of the HUD drawn over the board: the battle HUD ({@link GpuHud}) over a game, the map tools
@@ -16,7 +22,14 @@ interface GpuBoardHud extends Disposable {
     Stage stage();
 
     /** The kit its widgets and dialogs (UiMessageDialog) are made with. */
-    megamek.client.ui.gdx.UiKit uiKit();
+    UiKit uiKit();
+
+    default void reportMissing(Collection<String> assets) {
+        if (assets.isEmpty()) { return; }
+        UiMessageDialog.show(uiKit(), stage(), UiKit.text("GpuBoard.missingAssets.title"),
+              UiKit.text("GpuBoard.missingAssets.message", assets.stream().sorted().collect(Collectors.joining("\n"))),
+              List.of(UiKit.text("Close")), answer -> { });
+    }
 
     /** The window's logical size and the display scale. */
     void resize(int width, int height, float displayScale);

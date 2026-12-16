@@ -26,6 +26,8 @@ import org.megamek.render.vulkan.VulkanTarget;
 final class VulkanEditorObjectCheck {
     private static final Coords START = new Coords(2, 2), END = new Coords(2, 3), POOL = new Coords(4, 1);
     private static final Coords BRIDGE = new Coords(1, 4);
+    private static final Coords UNKNOWN = new Coords(4, 4);
+    private static final String MISSING = "scenery/missing-editor-fixture";
     private static final String CAR = "scenery/vehicles/car";
     private static final int WIDTH = 480, HEIGHT = 360;
     private final BoardCamera camera = new BoardCamera();
@@ -57,6 +59,8 @@ final class VulkanEditorObjectCheck {
             bridge.setDecorations(List.of(new BoardDecoration("hidden", "prop", CAR, null, 0, 0, 0,
                   false, 1, BoardDecoration.Placement.absolute(0), 0)));
             board.setHex(BRIDGE, bridge);
+            board.getHex(UNKNOWN).setDecorations(List.of(new BoardDecoration("marker", "prop", MISSING, null,
+                  0, 0, 0, false, 1, BoardDecoration.Placement.absolute(1), 0)));
             editor.open(board, null);
             editor.command(new Command(Action.ASSET, CAR), null);
             return new GpuMapSource(editor.game(), null, editor);
@@ -106,6 +110,10 @@ final class VulkanEditorObjectCheck {
         var frame = timeline.frame();
         var start = above(START);
         var placed = picking.decoration(start);
+        var marker = picking.decoration(above(UNKNOWN));
+        if (!picking.missing().containsKey(MISSING) || marker == null || !MISSING.equals(marker.object().asset())) {
+            throw new AssertionError("An unknown model must stay visible, reported and selectable after each edit");
+        }
         float z = depth(view);
         switch (step++) {
             case 0 -> {

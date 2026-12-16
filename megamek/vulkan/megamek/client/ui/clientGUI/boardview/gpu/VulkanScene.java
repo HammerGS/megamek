@@ -41,10 +41,10 @@ import org.megamek.render.vulkan.VulkanWireframe;
 final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRoads.Sink, VulkanWater.Sink {
     record Picking(BoardScene scene, Map<Coords, BoardTacticalGeometry.Surface> surfaces,
           Map<Coords, BoardBridge.Shape> bridges, List<VulkanBuildingPick> buildings, float floor, TerrainSettings settings,
-          List<VulkanBuildingPick.Group> structures, VulkanEditorObjects objects) {
+          List<VulkanBuildingPick.Group> structures, VulkanEditorObjects objects, Map<String, String> missing) {
         Picking(BoardScene scene, Map<Coords, BoardTacticalGeometry.Surface> surfaces, Map<Coords, BoardBridge.Shape> bridges,
               List<VulkanBuildingPick> buildings, float floor, TerrainSettings settings) {
-            this(scene, surfaces, bridges, buildings, floor, settings, VulkanBuildingPick.groups(buildings), null);
+            this(scene, surfaces, bridges, buildings, floor, settings, VulkanBuildingPick.groups(buildings), null, Map.of());
         }
 
         record Pointed(BoardGeometry.Hit surface, BoardGeometry.Hit floor) { }
@@ -376,6 +376,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             var tile = scene.tile(at);
             if (!TerrainEdits.natural(tile) || tile.liquid().molten()) { return false; }
             for (var feature : tile.features()) {
+                if (feature.decoration() != null || feature.authoredPlacement()) { return false; }
                 if (feature.kind() != BoardScene.FeatureKind.SCATTER
                       && (feature.kind() != BoardScene.FeatureKind.TREE || BoardFungus.asset(feature.asset()))) {
                     return false;
@@ -587,7 +588,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         builder.buildings.addAll(builder.placedPlants);
         var hits = new Picking(scene, Collections.unmodifiableMap(picking), Collections.unmodifiableMap(builder.bridges),
               List.copyOf(builder.buildings), floor, settings, VulkanBuildingPick.groups(builder.buildings),
-              builder.editor == null ? null : builder.editor.build());
+              builder.editor == null ? null : builder.editor.build(), props.missing());
         if (cache != null && cache.last != null) { water.layout = cache.last.water; }
         var revision = builder.finish(hits, roads, water, magma, load, sky, currents, props);
         load.check();
