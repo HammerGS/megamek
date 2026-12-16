@@ -2137,12 +2137,20 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         appendGroups(placements, textures);
         falls.first(instances.size / InstancePass.INSTANCE_FLOATS);
         appendGroups(falling, textures);
-        // Keep large tree meshes at stable addresses when a structure is added or removed. Animated flags
-        // must remain in the final section, whose device shift is applied once during packing.
-        if (geometry != null && draws.size() > afterRoad && !treeModels.isEmpty()) {
+        // Keep large tree meshes at stable addresses when a structure is added or removed.
+        if (geometry != null && draws.size() > afterRoad && (flags != null || !treeModels.isEmpty())) {
             geometry.section(vertices.size / 16, indices.size, draws.size(), previousGeometry);
         }
-        if (flags != null) { appendFlags(textures); }
+        if (flags != null) {
+            appendFlags(textures);
+            if (geometry != null) {
+                // Wind rewrites these vertices in place. Keep cloth in its own section so the next edit
+                // can still reuse the adjacent structures, trees and water.
+                geometry.section(vertices.size / 16, indices.size, draws.size(), previousGeometry);
+                flags.firstIndex += geometry.tailIndexShift();
+                for (var flag : flags.flags) { flag.firstVertex += geometry.tailVertexShift(); }
+            }
+        }
         trees.prepare(instances, draws.size());
         appendTrees(textures, false);
         int meshDraws = draws.size();
@@ -2223,13 +2231,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var points = vertices.shrink();
         var wire = geometry == null ? VulkanWireframe.prepare(order, commands, vertices.size / 16, opaqueDraws)
               : geometry.prepare(order, commands, vertices.size / 16, opaqueDraws);
-        if (geometry != null) {
-            geometry.seal(points, order);
-            if (flags != null) {
-                flags.firstIndex += geometry.tailIndexShift();
-                for (var flag : flags.flags) { flag.firstVertex += geometry.tailVertexShift(); }
-            }
-        }
+        if (geometry != null) { geometry.seal(points, order); }
         // Keep just two soil pipelines, including on boards with magma. The full pipeline can
         // handle walls and banks without a volcanic contribution. Flat draws skip both paths.
         int[] plain = VulkanGround.clusterTops(wire, levelDraws, firstRoad, commands, jobs,

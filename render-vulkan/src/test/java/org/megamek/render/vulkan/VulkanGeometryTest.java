@@ -159,6 +159,9 @@ class VulkanGeometryTest {
         geometry.section(3, 3, 1, null);
         geometry.section(3, 3, 1, null);
         geometry.section(6, 6, 2, null);
+        // Animated cloth records device offsets before the following trees are packed.
+        int clothVertex = 3 + geometry.tailVertexShift();
+        int clothIndex = 3 + geometry.tailIndexShift();
         geometry.section(6, 6, 2, null);
         int[] indices = { 0, 1, 2, 3, 4, 5, 0, 1, 2, 2, 3, 0, 0, 1, 2 };
         int[] commands = {
@@ -169,6 +172,8 @@ class VulkanGeometryTest {
               3, 1, 12, 10, 4
         };
         var packed = pack(geometry, indices, commands, 13, 4);
+        assertEquals(clothVertex, packed.firstVertex(1));
+        assertEquals(clothIndex, packed.firstIndex(1));
         assertEquals(packed.firstIndex(2), packed.firstIndex(3));
         assertEquals(packed.firstVertex(2), packed.firstVertex(3));
         assertEquals(packed.firstIndex(2) + 6, packed.firstIndex(4));
