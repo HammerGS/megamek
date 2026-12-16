@@ -17,6 +17,18 @@ import org.megamek.render.GlyphAtlas;
 @Tag("vulkan")
 class VulkanUiSmokeTest {
     @Test
+    void emptyAndOneByteStreamsHaveUsableStorage() {
+        int usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+        try (var gpu = VulkanDevice.open(System.getProperty("vulkanDevice", ""));
+              var empty = VulkanBuffer.fit(gpu, null, 0, usage);
+              var single = VulkanBuffer.fit(gpu, null, 1, usage)) {
+            assertSame(empty, VulkanBuffer.fit(gpu, empty, 1, usage));
+            single.mapped().put(0, (byte) 7);
+            assertEquals(7, single.mapped().get(0));
+        }
+    }
+
+    @Test
     void projectedRoutesAndScreenLabelsSurviveResizeWithoutDepth() throws IOException {
         try (var gpu = VulkanDevice.open(System.getProperty("vulkanDevice", ""));
               var commands = new VulkanCommands(gpu)) {

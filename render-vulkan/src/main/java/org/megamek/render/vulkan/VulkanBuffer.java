@@ -53,7 +53,8 @@ public final class VulkanBuffer implements AutoCloseable {
     static VulkanBuffer fit(VulkanDevice gpu, VulkanBuffer buffer, int bytes, int usage) {
         if (buffer != null && buffer.size() >= bytes) { return buffer; }
         if (buffer != null) { buffer.close(); }
-        return new VulkanBuffer(gpu, Integer.highestOneBit(bytes - 1) * 2, usage, true);
+        int capacity = bytes > (1 << 30) ? bytes : Integer.highestOneBit(Math.max(4, bytes) - 1) * 2;
+        return new VulkanBuffer(gpu, capacity, usage, true);
     }
 
     /** One retained vertex stream per command slot. Camera changes only update push constants. */
