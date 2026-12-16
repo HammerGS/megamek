@@ -48,10 +48,8 @@ import com.badlogic.gdx.math.collision.OrientedBoundingBox;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Array;
-import com.badlogic.gdx.utils.Os;
 import com.badlogic.gdx.utils.Pool;
 import com.badlogic.gdx.utils.ScreenUtils;
-import com.badlogic.gdx.utils.SharedLibraryLoader;
 import com.badlogic.gdx.utils.TimeUtils;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.client.ui.Messages;
@@ -72,6 +70,7 @@ import megamek.common.units.Entity;
 import megamek.common.weapons.handlers.AreaEffectHelper;
 import megamek.logging.MMLogger;
 import org.lwjgl.glfw.GLFW;
+import org.lwjgl.system.Platform;
 
 /** GPU board and Scene2D controls. The source remains the sole bridge to the existing client. */
 class GpuBattleView extends ApplicationAdapter {
@@ -3506,7 +3505,7 @@ class GpuBattleView extends ApplicationAdapter {
 
         @Override
         public boolean keyDown(int key) {
-            if (!isFullscreenSwitch(key, modifiers(), SharedLibraryLoader.os == Os.MacOsX)) {
+            if (!isFullscreenSwitch(key, modifiers(), Platform.get() == Platform.MACOSX)) {
                 // A release the window never delivered (focus lost): the key's next plain press is the game's again.
                 if (key == held) { held = -1; }
                 return false;
