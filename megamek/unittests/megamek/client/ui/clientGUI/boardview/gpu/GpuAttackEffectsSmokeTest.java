@@ -126,6 +126,7 @@ class GpuAttackEffectsSmokeTest {
             camera.update();
             var animator = new UnitAnimator();
             model.place(target, camera.camera, finish, 240, victim);
+            var victimPose = GpuUnitInstance.pose(target);
             var source = new UnitLocation(1, from, 1, 0, 0);
             var destination = new UnitLocation(2, TO, 4, 0, 0);
             var shot = new ResolvedAttack.Shot("", Set.of(), artillery, false, 1, missiles ? 6 : 0, artillery,
@@ -147,8 +148,8 @@ class GpuAttackEffectsSmokeTest {
             var attack = new UnitAttack(new BoardScene.Combat(result, death ? victim : unit, victim, victim.location()));
             if (attack.shot()) { assertEquals(sample.effect, attack.effect(1, mount), sample.name); }
             effects.clearArtilleryBlasts();
-            var aim = melee ? attack.contact(target, origin, new Vector3())
-                  : UnitAttack.center(target, victim.location(), new Vector3());
+            var aim = melee ? attack.contact(victimPose, origin, new Vector3())
+                  : UnitAttack.center(victimPose, victim.location(), new Vector3());
             boolean sawShake = false;
             for (int i = 0; i <= (sample.name.equals("burst") ? 42 : 30); i++) {
                 float time = death ? i * STEP : (melee ? attack.contactSeconds - .4f : .08f) + i * STEP;
@@ -156,7 +157,7 @@ class GpuAttackEffectsSmokeTest {
                 animator.apply(model, shooter, unit, UnitMotion.Sample.STILL, time, STEP, false, 0);
                 animator.attack(model, unit, attack);
                 model.place(shooter, camera.camera, origin, 60, unit);
-                animator.aim(model, unit, attack, aim, target);
+                animator.aim(model, unit, attack, aim, victimPose);
                 effects.update(attack, library, instances);
                 effects.advance(STEP * GpuArtilleryBlast.SECONDS_PER_PLAYBACK);
                 boolean shifted = effects.shake(camera.camera);

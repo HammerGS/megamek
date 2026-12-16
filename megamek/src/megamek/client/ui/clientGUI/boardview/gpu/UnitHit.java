@@ -37,8 +37,8 @@ record UnitHit(Vector3 push, float clock, UnitAttack cause) {
                 push.mulAdd(away(at, BoardGeometry.center(landing.coords(), landing.elevation())), attack.damage());
             } else if (affected) {
                 var attacker = attack.event.attacker();
-                push.mulAdd(away(at, UnitAttack.center(unitInstances.get(attacker.id() + ":" + attacker.part()),
-                      attacker.location(), new Vector3())), attack.damage());
+                var source = GpuUnitInstance.pose(unitInstances.get(attacker.id() + ":" + attacker.part()));
+                push.mulAdd(away(at, UnitAttack.center(source, attacker.location(), new Vector3())), attack.damage());
             }
             if (affected && !attack.death() && !attack.defensive() && attack.event.result().hit()
                   && attack.seconds >= attack.contactSeconds

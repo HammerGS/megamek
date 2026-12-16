@@ -88,7 +88,7 @@ class GpuFiringIntegrationTest {
         var events = new ArrayList<BoardScene.Animation>();
         for (int i = 0; i < 5; i++) {
             var target = unit(atlas.getId() + 1 + i, new Coords(2 + i, 1), selection);
-            var victim = new ModelInstance(model.instance.model);
+            var victim = new GpuUnitInstance(model.instance.model);
             model.place(victim, renderer.camera, BoardGeometry.center(target.location().coords(), 0), 180, target);
             instances.put(target.id() + ":-1", victim);
             models.add(victim);
@@ -112,7 +112,8 @@ class GpuFiringIntegrationTest {
                 animator.apply(model, placed, source, UnitMotion.Sample.STILL, 0, 0, true, 0);
                 animator.attacks(model, source, playback.attacks());
                 model.place(placed, renderer.camera, BoardGeometry.center(source.location().coords(), 0), 0, source);
-                animator.aimShots(model, source, playback.attacks(), shot -> instances.get(shot.event.target().id() + ":-1"));
+                animator.aimShots(model, source, playback.attacks(),
+                      shot -> GpuUnitInstance.pose(instances.get(shot.event.target().id() + ":-1")));
                 var rotation = placed.getNode(turret ? "turret" : "LA").rotation.cpy();
                 if (previous != null) {
                     assertTrue(Math.abs(previous.dot(rotation)) > .96f, "Target switching must not snap the shared joint");

@@ -462,7 +462,7 @@ class GpuMeepleAnimationSmokeTest {
         renderer.camera.viewportWidth = 320;
         renderer.camera.viewportHeight = 240;
         renderer.frame(List.of(source, target), origin, effects);
-        var center = UnitAttack.center(source, unit.location(), new Vector3());
+        var center = UnitAttack.center(source.pose(), unit.location(), new Vector3());
         var picking = new UnitPicking();
         var silhouette = GpuUnitInstance.pose(target);
         for (var attack : volley) {
@@ -480,7 +480,7 @@ class GpuMeepleAnimationSmokeTest {
         }
         var scattered = new HashSet<Vector3>();
         for (int seed = 0; seed < 24; seed++) {
-            scattered.add(volley.getFirst().hitEndpoint(target, center, seed, 0, 1, new Vector3()));
+            scattered.add(volley.getFirst().hitEndpoint(silhouette, center, seed, 0, 1, new Vector3()));
         }
         assertEquals(24, scattered.size(), "Meeple hits are distributed across the incoming arc");
     }

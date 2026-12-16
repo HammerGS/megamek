@@ -58,6 +58,7 @@ class GpuVolleySmokeTest {
                           null, false, null, 2, false, selected, 0);
                     var source = new ModelInstance(body.instance.model);
                     var target = new ModelInstance(body.instance.model);
+                    var victimPose = GpuUnitInstance.pose(target);
                     var position = BoardGeometry.center(attacker.location().coords(), 0);
                     body.place(target, renderer.camera, BoardGeometry.center(victim.location().coords(), 0), 180, victim);
                     var weapon = atlas.getWeaponList().stream().filter(mount -> mount.getType().getAmmoType() == AmmoType.AmmoTypeEnum.LRM)
@@ -77,7 +78,8 @@ class GpuVolleySmokeTest {
                             animator.apply(body, source, attacker, UnitMotion.Sample.STILL, frame / 60f, 1f / 60, false, 0);
                             animator.attacks(body, attacker, List.of(attack));
                             body.place(source, renderer.camera, position, 0, attacker);
-                            animator.aim(body, attacker, attack, UnitAttack.center(target, victim.location(), new Vector3()), target);
+                            var center = UnitAttack.center(victimPose, victim.location(), new Vector3());
+                            animator.aim(body, attacker, attack, center, victimPose);
                             effects.update(List.of(attack), library, Map.of("9300:-1", source, "9301:-1", target));
                             renderer.frame(List.of(source, target), position.cpy().lerp(BoardGeometry.center(victim.location().coords(), 0), .5f),
                                   effects);
@@ -89,14 +91,15 @@ class GpuVolleySmokeTest {
                         var binding = body.equipment().stream().filter(attack::fires).findFirst().orElseThrow();
                         var origin = new Vector3();
                         UnitModelAttachment.emitter(source, binding.emitters().getFirst(), origin, new Vector3());
-                        verifyCurves(attack, origin, target, indirect);
+                        verifyCurves(attack, origin, victimPose, indirect);
                         effects.update(List.of(), library, Map.of());
                         effects.render(renderer.camera);
                         assertEquals(0, effects.missileCount());
                         assertEquals(0, effects.smokeCount(), "Cancel/Instant clears the cached flight and trail");
 
                         attack.seconds = .3f;
-                        var launch = GpuMissileEffects.capture(attack, new Vector3[] { origin }, target, 20, 12, indirect, 42);
+                        var launch = GpuMissileEffects.capture(attack, new Vector3[] { origin }, victimPose,
+                              20, 12, indirect, 42);
                         missiles.begin();
                         missiles.add(launch);
                         var profiler = new GLProfiler(Gdx.graphics);
@@ -156,7 +159,7 @@ class GpuVolleySmokeTest {
                         animator.apply(body, source, attacker, UnitMotion.Sample.STILL, frame / 60f, 1f / 60, false, 0);
                         animator.attacks(body, attacker, playback.attacks());
                         body.place(source, renderer.camera, position, 0, attacker);
-                        animator.aimShots(body, attacker, playback.attacks(), ignored -> target);
+                        animator.aimShots(body, attacker, playback.attacks(), ignored -> victimPose);
                         effects.update(playback.attacks(), library, Map.of("9300:-1", source, "9301:-1", target));
                         renderer.frame(List.of(source, target), position.cpy().lerp(BoardGeometry.center(victim.location().coords(), 0), .5f),
                               effects);
@@ -187,12 +190,12 @@ class GpuVolleySmokeTest {
         if (failure.get() != null) { throw new AssertionError("Missile volley review failed", failure.get()); }
     }
 
-    private static void verifyCurves(UnitAttack attack, Vector3 origin, ModelInstance target, boolean indirect) {
+    private static void verifyCurves(UnitAttack attack, Vector3 origin, UnitPose target, boolean indirect) {
         var original = target.transform.cpy();
         try {
             for (float size : List.of(1f, 3.5f)) {
                 target.transform.set(original).scale(size, size, size);
-                var bounds = UnitBounds.world(target);
+                var bounds = target.world();
                 for (int hits : List.of(0, 1, 10, 12, 20)) {
                     var launch = GpuMissileEffects.capture(attack, new Vector3[] { origin }, target, 20, hits, indirect, 42);
                     int arrived = 0;
@@ -223,7 +226,7 @@ class GpuVolleySmokeTest {
                 for (int missile = 0; missile < 20; missile++) {
                     if (!launch.hit(missile)) { continue; }
                     for (int loc = 0; loc < 2; loc++) {
-                        var part = UnitBounds.subtree(target.getNode(loc == 0 ? "LA" : "RT")).mul(target.transform);
+                        var part = target.joint(loc == 0 ? "LA" : "RT").bounds().mul(target.transform);
                         // Barycentric surface points and transformed bounds can differ by two float ULPs in Z.
                         part.ext(part.min.cpy().sub(.00001f, .00001f, .00001f));
                         part.ext(part.max.cpy().add(.00001f, .00001f, .00001f));

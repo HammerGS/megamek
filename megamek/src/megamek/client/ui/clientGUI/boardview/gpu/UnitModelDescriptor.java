@@ -303,6 +303,10 @@ record UnitModelDescriptor(int schema, String kind, String family, String mesh, 
                   .contains(effect), "Unknown emitter effect");
         }
 
+        void world(UnitPose pose, Vector3 origin, Vector3 forward) {
+            world(pose.transform, pose.joint(node).globalTransform, origin, forward);
+        }
+
         /** Resolve the authored point and facing using the evaluated joint and the whole unit's placement. */
         void world(Matrix4 placement, Matrix4 joint, Vector3 origin, Vector3 forward) {
             origin.set(position.get(0), position.get(1), position.get(2)).mul(joint).mul(placement);

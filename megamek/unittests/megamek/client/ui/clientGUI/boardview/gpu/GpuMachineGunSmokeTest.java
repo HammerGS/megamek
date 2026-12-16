@@ -48,6 +48,7 @@ class GpuMachineGunSmokeTest {
                     var target = unit(9801, new Coords(2, 1), selection);
                     var source = new ModelInstance(model.instance.model);
                     var victim = new ModelInstance(model.instance.model);
+                    var victimPose = GpuUnitInstance.pose(victim);
                     var origin = BoardGeometry.center(attacker.location().coords(), 0);
                     var destination = BoardGeometry.center(target.location().coords(), 0);
                     model.place(victim, renderer.camera, destination, 180, target);
@@ -73,7 +74,7 @@ class GpuMachineGunSmokeTest {
                                     animator.apply(model, source, attacker, UnitMotion.Sample.STILL, 0, 0, true, 0);
                                     animator.attacks(model, attacker, playback.attacks());
                                     model.place(source, renderer.camera, origin, 0, attacker);
-                                    animator.aimShots(model, attacker, playback.attacks(), ignored -> victim);
+                                    animator.aimShots(model, attacker, playback.attacks(), ignored -> victimPose);
                                     effects.update(playback.attacks(), fallback ? null : library,
                                           Map.of(attacker.id() + ":-1", source, target.id() + ":-1", victim));
                                     effects.render(renderer.camera);

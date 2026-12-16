@@ -191,6 +191,7 @@ class GpuPolishSmokeTest {
                   null, false, null, 2, false, unit.model(), 0);
             var a = new ModelInstance(model.instance.model);
             var b = new ModelInstance(model.instance.model);
+            var victimPose = GpuUnitInstance.pose(b);
             var origin = BoardGeometry.center(unit.location().coords(), 0);
             model.place(b, renderer.camera, BoardGeometry.center(target.location().coords(), 1), 180, target);
             for (int hits : "LRM 20".equals(weapon) ? new int[] { 0, 20, 10 } : new int[] { 0, 1 }) {
@@ -227,7 +228,7 @@ class GpuPolishSmokeTest {
                         animator.apply(model, a, unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
                         animator.attack(model, unit, attack);
                         model.place(a, renderer.camera, origin, 0, unit);
-                        animator.aim(model, unit, attack, attack.endpoint(b, origin, new Vector3()), b);
+                        animator.aim(model, unit, attack, attack.endpoint(victimPose, origin, new Vector3()), victimPose);
                         effects.update(attack, library, Map.of(unit.id() + ":-1", a, target.id() + ":-1", b));
                         renderer.frame(List.of(terrain, a, b), origin.cpy().lerp(BoardGeometry.center(target.location().coords(), 1), .5f), effects);
                         if (shot.ballistic() || "ISPPC".equals(weapon)) {
@@ -241,8 +242,9 @@ class GpuPolishSmokeTest {
                                 var muzzle = new Vector3();
                                 var barrel = new Vector3();
                                 UnitModelAttachment.emitter(a, binding.emitters().getFirst(), muzzle, barrel);
-                                var landing = attack.endpoint(b, muzzle, !hit, (binding.node() + ":1").hashCode(), new Vector3());
-                                if (shot.ppc()) { attack.beamEndpoint(b, muzzle, (binding.node() + ":1").hashCode(), landing); }
+                                int ordinal = (binding.node() + ":1").hashCode();
+                                var landing = attack.endpoint(victimPose, muzzle, !hit, ordinal, new Vector3());
+                                if (shot.ppc()) { attack.beamEndpoint(victimPose, muzzle, ordinal, landing); }
                                 var tangent = UnitAttack.projectile(muzzle, landing, .001f, attack.arcing(binding), new Vector3())
                                       .sub(muzzle).nor();
                                 assertTrue(barrel.dot(tangent) > .95f,

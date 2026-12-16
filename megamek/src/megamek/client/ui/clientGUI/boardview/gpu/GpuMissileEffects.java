@@ -13,7 +13,6 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.VertexAttribute;
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelNode;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
@@ -107,18 +106,18 @@ final class GpuMissileEffects implements Disposable {
         }
     }
 
-    static Launch capture(UnitAttack attack, Vector3[] origins, ModelInstance target, int missiles, int hits,
+    static Launch capture(UnitAttack attack, Vector3[] origins, UnitPose target, int missiles, int hits,
           boolean indirect, int seed) {
         return capture(attack, origins, target, missiles, hits, indirect, seed, attack.event.result().shot());
     }
 
-    static Launch capture(UnitAttack attack, Vector3[] origins, ModelInstance target, int missiles, int hits,
+    static Launch capture(UnitAttack attack, Vector3[] origins, UnitPose target, int missiles, int hits,
           boolean indirect, int seed, ResolvedAttack.Shot profile) {
         return capture(attack, origins, target, missiles, hits, indirect, seed, profile,
               attack.interception() == null ? 0 : attack.interception().missiles());
     }
 
-    static Launch capture(UnitAttack attack, Vector3[] origins, ModelInstance target, int missiles, int hits,
+    static Launch capture(UnitAttack attack, Vector3[] origins, UnitPose target, int missiles, int hits,
           boolean indirect, int seed, ResolvedAttack.Shot profile, int intercepted) {
         hits = MathUtils.clamp(hits, 0, missiles);
         var launch = new Launch(attack, origins, new Vector3[missiles], missiles, hits, indirect, seed, profile,

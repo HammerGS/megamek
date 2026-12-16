@@ -172,7 +172,8 @@ final class MeepleAnimator {
         var posture = posture(unit, UnitMotion.Sample.STILL);
         boolean prone = posture.crouch() > 0 || posture.fallen() > 0 || posture.kneel() > 0;
         float death = unit.model() != null && unit.model().state() != null && unit.model().state().pose().dead() ? 1 : 0;
-        var rest = UnitBounds.world(instance);
+        var pose = GpuUnitInstance.pose(instance);
+        var rest = pose.world();
         var middle = rest.getCenter(new Vector3());
         // Horizontal, away from the attackers of the hits landing now, each by how hard it lands.
         var away = new Vector3();
@@ -180,7 +181,8 @@ final class MeepleAnimator {
             if (attack.event.target() != null && attack.event.target().id() == unit.id()) {
                 impact = Math.max(impact, attack.impact());
                 var attacker = attack.event.attacker();
-                var from = UnitAttack.center(instances.get(attacker.id() + ":" + attacker.part()), attacker.location(), new Vector3());
+                var source = GpuUnitInstance.pose(instances.get(attacker.id() + ":" + attacker.part()));
+                var from = UnitAttack.center(source, attacker.location(), new Vector3());
                 away.mulAdd(new Vector3(middle.x - from.x, middle.y - from.y, 0).nor(), attack.impact());
                 instance.transform.trn(attack.dodgeOffset(new Vector3()));
             }
@@ -193,13 +195,15 @@ final class MeepleAnimator {
                 continue;
             }
             var target = attack.event.target();
-            var victim = target == null ? null : instances.get(target.id() + ":" + target.part());
-            var center = UnitBounds.world(instance).getCenter(new Vector3());
+            var victim = target == null ? null : GpuUnitInstance.pose(instances.get(target.id() + ":" + target.part()));
+            var bounds = pose.world();
+            var center = bounds.getCenter(new Vector3());
             var endpoint = UnitAttack.center(victim, attack.event.destination(), new Vector3());
             if (attack.approach == null) {
                 var direction = endpoint.cpy().sub(center); direction.z = 0;
-                float radius = Math.max(UnitBounds.world(instance).getWidth(), UnitBounds.world(instance).getHeight()) * .5f;
-                float other = victim == null ? 0 : Math.max(UnitBounds.world(victim).getWidth(), UnitBounds.world(victim).getHeight()) * .5f;
+                float radius = Math.max(bounds.getWidth(), bounds.getHeight()) * .5f;
+                var otherBounds = victim == null ? null : victim.world();
+                float other = otherBounds == null ? 0 : Math.max(otherBounds.getWidth(), otherBounds.getHeight()) * .5f;
                 // A death from above comes down on its target; the other attacks stop at its side.
                 attack.approach = direction.cpy().nor().scl(attack.dfa() ? direction.len() : Math.max(0, direction.len() - radius - other))
                       .limit(BoardGeometry.height() * UnitAttack.PHYSICAL_APPROACH_HEXES);
@@ -207,7 +211,7 @@ final class MeepleAnimator {
                 attack.approachTurn = ((heading - unit.location().facing() * 60 + 540) % 360) - 180;
             }
             instance.transform.trn(attack.approach.cpy().scl(attack.approachWeight()));
-            attack.contact(victim, UnitBounds.world(instance).getCenter(new Vector3()), new Vector3());
+            attack.contact(victim, pose.world().getCenter(new Vector3()), new Vector3());
             float travel = attack.travelProgress();
             float hop = Math.abs(MathUtils.sin(travel * MathUtils.PI * 4))
                   * MathUtils.clamp(Math.min(travel, 1 - travel) * 10, 0, 1) * BoardGeometry.level() * .1f;

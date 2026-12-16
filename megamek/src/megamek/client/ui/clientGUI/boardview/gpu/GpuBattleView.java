@@ -2063,7 +2063,7 @@ class GpuBattleView extends ApplicationAdapter {
             }
             var shove = playback.pushedOff(unit);
             if (shove != null) {
-                shown.opacity = shove.posePushedOff(instance);
+                shown.opacity = shove.posePushedOff(GpuUnitInstance.pose(instance));
                 anchor = visual.anchor(instance, boardCamera.camera);
             }
             float hoverLift = 0;

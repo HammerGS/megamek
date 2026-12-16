@@ -96,6 +96,7 @@ class GpuPhysicalContactSmokeTest {
                                         if (facing == 0 && offset == 0 && scale == .7f && hit) {
                                             verifyTravel(model, animator, source, target, attacker, attack, picking, renderer);
                                         }
+                                        var startPose = GpuUnitInstance.pose(source);
                                         Vector3 contact = null;
                                         Vector3 previousForward = originalForward;
                                         Vector3 restTarget = null;
@@ -108,10 +109,11 @@ class GpuPhysicalContactSmokeTest {
                                             defender.apply(model, target, victim, UnitMotion.Sample.STILL, 0, 0, true, 0);
                                             defender.attack(model, victim, attack);
                                             model.place(target, renderer.camera, BoardGeometry.center(end, 0), (targetFacing + 3) * 60, victim);
-                                            var targetCenter = UnitBounds.world(target).getCenter(new Vector3());
+                                            var targetCenter = silhouette.world().getCenter(new Vector3());
                                             if (frame == 0) { restTarget = targetCenter; }
-                                            contact = attack.contact(target, UnitAttack.center(source, attacker.location(), new Vector3()), picking, new Vector3());
-                                            animator.aim(model, attacker, attack, contact, target);
+                                            var center = UnitAttack.center(startPose, attacker.location(), new Vector3());
+                                            contact = attack.contact(silhouette, center, picking, new Vector3());
+                                            animator.aim(model, attacker, attack, contact, silhouette);
                                             var forward = Vector3.Y.cpy().rot(source.transform).nor();
                                             assertTrue(previousForward.dot(forward) > .94f, "Approach and return must turn smoothly");
                                             if (attack.seconds >= attack.approachSeconds && !attack.returning()) {
@@ -183,6 +185,8 @@ class GpuPhysicalContactSmokeTest {
         var feet = model.rigs().getFirst().joints().entrySet().stream().filter(j -> j.getKey().endsWith("Foot"))
               .map(java.util.Map.Entry::getValue).toList();
         var origin = BoardGeometry.center(unit.location().coords(), 0);
+        var startPose = GpuUnitInstance.pose(source);
+        var silhouette = GpuUnitInstance.pose(target);
         for (boolean returning : List.of(false, true)) {
             Vector3 previous = null, previousRoot = null;
             String previousFoot = null;
@@ -193,8 +197,9 @@ class GpuPhysicalContactSmokeTest {
                       : t * attack.approachSeconds;
                 animator.apply(model, source, unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
                 model.place(source, renderer.camera, origin, 0, unit);
-                var contact = attack.contact(target, UnitAttack.center(source, unit.location(), new Vector3()), picking, new Vector3());
-                animator.aim(model, unit, attack, contact, target);
+                var center = UnitAttack.center(startPose, unit.location(), new Vector3());
+                var contact = attack.contact(silhouette, center, picking, new Vector3());
+                animator.aim(model, unit, attack, contact, silhouette);
                 Vector3 planted = null;
                 String support = null;
                 for (String foot : feet) {

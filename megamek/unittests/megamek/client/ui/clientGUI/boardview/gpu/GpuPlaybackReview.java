@@ -377,6 +377,7 @@ final class GpuPlaybackReview {
     private static void attacks(ReviewRenderer renderer, GpuUnitModels library, GpuUnitModel model, BoardScene.Unit unit) {
         var attacker = new ModelInstance(model.instance.model);
         var target = new ModelInstance(model.instance.model);
+        var victimPose = GpuUnitInstance.pose(target);
         var animator = new UnitAnimator();
         var victim = new BoardScene.Unit(unit.id() + 1, -1, "Target", new BoardScene.Waypoint(new Coords(2, 0), 0, 3),
               null, false, null, 3, false, unit.model(), 0);
@@ -400,7 +401,8 @@ final class GpuPlaybackReview {
                     animator.apply(model, attacker, unit, UnitMotion.Sample.STILL, frame / 48f, 1f / 48, false, 0);
                     animator.attack(model, unit, attack);
                     model.place(attacker, renderer.camera, origin, 0, unit);
-                    animator.aim(model, unit, attack, UnitAttack.center(target, victim.location(), new Vector3()), target);
+                    var center = UnitAttack.center(victimPose, victim.location(), new Vector3());
+                    animator.aim(model, unit, attack, center, victimPose);
                     effects.update(attack, library, Map.of(unit.id() + ":-1", attacker, victim.id() + ":-1", target));
                     renderer.frame(List.of(attacker, target), origin.cpy().add(0, BoardGeometry.HEIGHT * .4f, 0), effects);
                 }
@@ -417,7 +419,7 @@ final class GpuPlaybackReview {
                     effects.update(attack, library, Map.of(unit.id() + ":-1", attacker, victim.id() + ":-1", target));
                     var aimPoint = effects.emissions(attack).getFirst().target();
                     float originalAlignment = direction.dot(aimPoint.cpy().sub(muzzle).nor());
-                    animator.aim(model, unit, attack, aimPoint, target);
+                    animator.aim(model, unit, attack, aimPoint, victimPose);
                     UnitModelAttachment.emitter(attacker, emitter, muzzle, direction);
                     assertTrue(direction.dot(aimPoint.cpy().sub(muzzle).nor()) > .97f,
                           "The resting arm must turn its muzzle onto the shot's target; before " + originalAlignment);

@@ -823,7 +823,7 @@ final class UnitAnimator {
           Map<String, ModelInstance> instances, UnitPicking picking) {
         var unit = attack.event.attacker();
         var victim = victim(attack, instances);
-        var origin = UnitAttack.center(instance, unit.location(), new Vector3());
+        var origin = UnitAttack.center(pose, unit.location(), new Vector3());
         if (attack.shot()) {
             // Prime the shared impact point before the individual mounts correct their aim.
             attack.endpoint(victim, origin, new Vector3());
@@ -833,13 +833,13 @@ final class UnitAnimator {
         }
     }
 
-    private static ModelInstance victim(UnitAttack attack, Map<String, ModelInstance> instances) {
+    private static UnitPose victim(UnitAttack attack, Map<String, ModelInstance> instances) {
         var target = attack.event.target();
-        return target == null ? null : instances.get(target.id() + ":" + target.part());
+        return target == null ? null : GpuUnitInstance.pose(instances.get(target.id() + ":" + target.part()));
     }
 
     /** Add constrained target tracking after both participants have their final world placement. */
-    void aim(GpuUnitModel model, BoardScene.Unit unit, UnitAttack attack, Vector3 target, ModelInstance victim) {
+    void aim(GpuUnitModel model, BoardScene.Unit unit, UnitAttack attack, Vector3 target, UnitPose victim) {
         if (attack.removal()) { return; }
         if (instance == null || attack == null || attack.event.entityId() != unit.id() || attack.aimWeight() <= 0
               || dying) { return; }
@@ -851,7 +851,7 @@ final class UnitAnimator {
     }
 
     private record Aim(UnitAttack attack, UnitEquipmentAssembly.Binding binding, UnitModelDescriptor.Emitter emitter,
-          UnitPose.Joint joint, float limit, ModelInstance victim) {
+          UnitPose.Joint joint, float limit, UnitPose victim) {
         float start() { return attack.group == null ? attack.delay : attack.group.start; }
         float clock() { return attack.group == null ? attack.seconds + attack.delay : attack.group.clock; }
         Object group() { return attack.group == null ? attack : attack.group; }
@@ -864,7 +864,7 @@ final class UnitAnimator {
 
     /** One target pass poses each shared joint once, then each gun corrects for its own hit/miss point. */
     void aimShots(GpuUnitModel model, BoardScene.Unit unit, List<UnitAttack> attacks,
-          java.util.function.Function<UnitAttack, ModelInstance> victims) {
+          java.util.function.Function<UnitAttack, UnitPose> victims) {
         if (instance == null || dying) { return; }
         Map<UnitPose.Joint, List<Aim>> requests = new java.util.LinkedHashMap<>();
         for (var attack : attacks) {
@@ -1006,8 +1006,7 @@ final class UnitAnimator {
         var attack = request.attack();
         var origin = new Vector3();
         var forward = new Vector3();
-        var emitter = request.emitter();
-        emitter.world(pose.transform, pose.joint(emitter.node()).globalTransform, origin, forward);
+        request.emitter().world(pose, origin, forward);
         var aim = attack.endpoint(request.victim(), origin, new Vector3());
         int ordinal = (request.binding().node() + ":1").hashCode();
         if (attack.event.result().hit() && !attack.defensive() && !attack.arcing(request.binding())) {
@@ -1103,11 +1102,11 @@ final class UnitAnimator {
         return new StrikePart(upper, lower, tip, point);
     }
 
-    private void physicalContact(GpuUnitModel model, UnitAttack attack, Vector3 target, ModelInstance victim) {
+    private void physicalContact(GpuUnitModel model, UnitAttack attack, Vector3 target, UnitPose victim) {
         boolean left = attack.event.result().limb() == megamek.common.units.Mek.LOC_LEFT_ARM
               || attack.event.result().limb() == megamek.common.units.Mek.LOC_LEFT_LEG;
         // A death from above comes down on its target's top when it hits, from the base the move left it on.
-        float landing = attack.landing(UnitBounds.world(instance).min.z, victim);
+        float landing = attack.landing(pose.world().min.z, victim);
         for (Body body : bodies) {
             var part = strikePart(model, body, attack, left);
             // A charge, a ram and a death from above throw the whole body: without the arm it reaches with, it still

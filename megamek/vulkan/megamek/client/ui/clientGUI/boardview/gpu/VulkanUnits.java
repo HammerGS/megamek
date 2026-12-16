@@ -900,7 +900,7 @@ final class VulkanUnits implements AutoCloseable {
             assembly.rig().animator.groundSupports(scene, travel.placement(), travel.sample());
         }
         var shove = playback.pushedOff(unit);
-        float opacity = shove == null ? ghost == 0 ? 1 : ghost : shove.posePushedOff(instance);
+        float opacity = shove == null ? ghost == 0 ? 1 : ghost : shove.posePushedOff(instance.pose());
         if (airborne && !falling && built >= 1 && shove == null) {
             hovering = true;
             float lift = UnitAnimator.hoverOffset(clock, unit.id(), unit.part());
