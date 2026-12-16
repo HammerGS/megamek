@@ -55,7 +55,7 @@ final class GpuBotControls {
     }
 
     static void tip(UiKit kit, Actor actor, String text) {
-        kit.tip(actor, true).getActor().setText(GpuBoardWindow.plainText(text));
+        kit.tip(actor, true).setText(GpuBoardWindow.plainText(text));
     }
 
     /** Small muted text that wraps. */

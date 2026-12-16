@@ -75,7 +75,7 @@ final class LobbyBattlefieldPanel {
         // As tall as the column is wide at most, so a centre view keeps the summaries in sight
         map = kit.pictureCard(Messages.getString("Lobby.battlefield.drawing"), MAP_ASPECT)
               .maxHeight(LobbyLayout.BATTLEFIELD_WIDTH);
-        kit.tip(map, true).getActor().setText(Messages.getString("Lobby.battlefield.mapTooltip"));
+        kit.tip(map, true).setText(Messages.getString("Lobby.battlefield.mapTooltip"));
         UiKit.onChange(map, () -> actions.command(Command.MAP_SETUP));
         content.add(map).growX().row();
 
@@ -91,7 +91,7 @@ final class LobbyBattlefieldPanel {
         UiButton editMap = kit.button("button-secondary" + UiTheme.COMPACT, null,
               Messages.getString("Lobby.battlefield.editMap"), null);
         editMap.setName("lobby-battlefield-change-map");
-        kit.tip(editMap, true).getActor().setText(Messages.getString("Lobby.battlefield.mapTooltip"));
+        kit.tip(editMap, true).setText(Messages.getString("Lobby.battlefield.mapTooltip"));
         UiKit.onChange(editMap, () -> actions.command(Command.MAP_SETUP));
         Table mapTools = new Table();
         mapTools.left();
@@ -118,7 +118,7 @@ final class LobbyBattlefieldPanel {
         threads = numberField();
         runAutoResolve = kit.button("button-secondary" + UiTheme.COMPACT, null,
               Messages.getString("Lobby.battlefield.autoResolve.run"), null);
-        kit.tip(runAutoResolve, true).getActor().setText(Messages.getString("ChatLounge.autoresolve.tooltip"));
+        kit.tip(runAutoResolve, true).setText(Messages.getString("ChatLounge.autoresolve.tooltip"));
         UiKit.onChange(runAutoResolve, () -> actions.command(Command.RUN_AUTO_RESOLVE));
         content.add(autoResolve).growX().padTop(space("lg")).row();
         content.add().expandY();
@@ -143,7 +143,7 @@ final class LobbyBattlefieldPanel {
     private UiButton tool(String icon, String tipKey, String name, Command command) {
         UiButton button = kit.button("button-icon" + UiTheme.COMPACT, icon, null, null);
         button.setName(name);
-        kit.tip(button, true).getActor().setText(Messages.getString(tipKey));
+        kit.tip(button, true).setText(Messages.getString(tipKey));
         UiKit.onChange(button, () -> actions.command(command));
         return button;
     }
@@ -152,7 +152,7 @@ final class LobbyBattlefieldPanel {
     private UiSummaryCard summaryCard(String titleKey, String tipKey, String name, Command command) {
         UiSummaryCard card = kit.summaryCard(Messages.getString(titleKey));
         card.setName(name);
-        kit.tip(card, true).getActor().setText(Messages.getString(tipKey));
+        kit.tip(card, true).setText(Messages.getString(tipKey));
         UiKit.onChange(card, () -> actions.command(command));
         return card;
     }
@@ -204,7 +204,7 @@ final class LobbyBattlefieldPanel {
             autoResolveOpen = !autoResolveOpen;
             fillAutoResolve();
         });
-        kit.tip(autoResolveFold, true).getActor().setText(Messages.getString(autoResolveOpen
+        kit.tip(autoResolveFold, true).setText(Messages.getString(autoResolveOpen
               ? "Lobby.battlefield.autoResolve.close" : "Lobby.battlefield.autoResolve.open"));
         Table header = new Table();
         header.add(autoResolveFold).padRight(space("xs"));

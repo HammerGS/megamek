@@ -43,7 +43,6 @@ import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
 import com.badlogic.gdx.scenes.scene2d.ui.Slider;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import com.badlogic.gdx.utils.Pools;
 import com.badlogic.gdx.utils.ScreenUtils;
@@ -54,6 +53,7 @@ import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.common.board.Board;
 import megamek.common.enums.GamePhase;
@@ -1113,7 +1113,7 @@ class GpuTuningPanelSmokeTest {
             if (help != null) {
                 String displayed = null;
                 for (var listener : shown.getListeners()) {
-                    if (listener instanceof TextTooltip tip) { displayed = tip.getActor().getText().toString(); }
+                    if (listener instanceof UiTip tip) { displayed = tip.text(); }
                 }
                 assertEquals(help, displayed, model.getName());
             }

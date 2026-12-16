@@ -276,7 +276,7 @@ final class GpuModalDialog implements GpuHud.Component {
                 UiButton item = list.item(plain(row.label()), null, multi ? ticks[index] : null, false,
                       row.enabled(), () -> pick(at));
                 if (!row.detail().isEmpty()) {
-                    ui.tip(item).getActor().setText(plain(row.detail()));
+                    ui.tip(item).setText(plain(row.detail()));
                 }
                 if (!multi) {
                     // As a JOptionPane list, a double click confirms the row.
@@ -296,7 +296,7 @@ final class GpuModalDialog implements GpuHud.Component {
                 ownRows = request.clearRows().rows().stream().filter(row -> row >= 0 && row < ticks.length).toList();
                 clearRows = ui.button("hud-mini", null, plain(request.clearRows().label()), null);
                 if (!request.clearRows().tip().isEmpty()) {
-                    ui.tip(clearRows).getActor().setText(plain(request.clearRows().tip()));
+                    ui.tip(clearRows).setText(plain(request.clearRows().tip()));
                 }
                 UiKit.onChange(clearRows, () -> {
                     ownRows.forEach(row -> ticks[row] = false);

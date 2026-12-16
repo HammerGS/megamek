@@ -84,11 +84,11 @@ final class LobbyDocumentView {
         if (several) {
             previous = kit.button("button-icon", "chevron-left", null, null);
             previous.setName("document-previous");
-            kit.tip(previous, true).getActor().setText(Messages.getString("Previous"));
+            kit.tip(previous, true).setText(Messages.getString("Previous"));
             UiKit.onChange(previous, () -> show(shown - 1));
             next = kit.button("button-icon", "chevron-right", null, null);
             next.setName("document-next");
-            kit.tip(next, true).getActor().setText(Messages.getString("Next"));
+            kit.tip(next, true).setText(Messages.getString("Next"));
             UiKit.onChange(next, () -> show(shown + 1));
             where = kit.typeLabel("", "small", "text.muted");
             where.setName("document-where");

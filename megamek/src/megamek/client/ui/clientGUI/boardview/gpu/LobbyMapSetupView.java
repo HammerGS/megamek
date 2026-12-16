@@ -33,7 +33,6 @@ import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.Stack;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton.TextButtonStyle;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import com.badlogic.gdx.scenes.scene2d.ui.Value;
 import com.badlogic.gdx.scenes.scene2d.ui.WidgetGroup;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
@@ -61,6 +60,7 @@ import megamek.client.ui.gdx.UiSegmented;
 import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
 import megamek.common.board.BoardDimensions;
 import megamek.common.board.BoardEditorBlueprint;
 import megamek.common.loaders.MapSettings;
@@ -143,7 +143,7 @@ final class LobbyMapSetupView {
     private Cell<ScrollPane> drawerCell;
     private final Table inspector = new Table();
     private final UiButton viewToggle;
-    private final TextTooltip viewTip;
+    private final UiTip viewTip;
     private final Label boardCount;
     private final UiKit.TokenSearch search;
     private final Table list = new Table() {
@@ -200,7 +200,7 @@ final class LobbyMapSetupView {
     private final UiButton preview3D;
     private final Table previewActions = new Table();
     private final UiButton generate;
-    private final TextTooltip generateTip;
+    private final UiTip generateTip;
     private final Map<String, Texture> textures = new HashMap<>();
     private final Map<String, Drawable> drawables = new HashMap<>();
     private final Map<String, BoardEntry> rows = new HashMap<>();
@@ -569,7 +569,7 @@ final class LobbyMapSetupView {
         load.setDisabled(space);
         save.setDisabled(space);
         generate.setDisabled(!picture.generable());
-        generateTip.getActor().setText(plain(picture.generateTip()));
+        generateTip.setText(plain(picture.generateTip()));
         if (picture.hasGeneratedBoards() != generate.hasParent()) {
             previewActions.clearChildren();
             previewActions.add(preview3D);
@@ -957,7 +957,7 @@ final class LobbyMapSetupView {
         rows.clear();
         viewToggle.icons.forEach(icon -> ((Image) icon).setDrawable(kit.skin.getDrawable(
               thumbnails ? "icon-list" : "icon-grid")));
-        viewTip.getActor().setText(Messages.getString(thumbnails ? "Lobby.map.listView" : "Lobby.map.thumbnailView"));
+        viewTip.setText(Messages.getString(thumbnails ? "Lobby.map.listView" : "Lobby.map.thumbnailView"));
         for (int index = 0; index < listed.size(); index++) {
             Entry entry = listed.get(index);
             BoardEntry row = new BoardEntry(entry);
@@ -1266,7 +1266,7 @@ final class LobbyMapSetupView {
     // ---- Helpers ----
 
     private void tip(Actor actor, String text) {
-        kit.tip(actor, true).getActor().setText(text);
+        kit.tip(actor, true).setText(text);
     }
 
     private static String colonless(String key) {
@@ -1470,7 +1470,7 @@ final class LobbyMapSetupView {
             }
         };
         private UiSelect theme;
-        private TextTooltip detail;
+        private UiTip detail;
         private List<Theme> offered = List.of();
 
         SlotTile(int index) {
@@ -1594,7 +1594,7 @@ final class LobbyMapSetupView {
                 if (detail == null) {
                     detail = kit.tip(this, true);
                 }
-                detail.getActor().setText(hint);
+                detail.setText(hint);
             } else if (detail != null) {
                 detail.hide();
                 removeListener(detail);

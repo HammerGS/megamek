@@ -50,7 +50,6 @@ import com.badlogic.gdx.scenes.scene2d.Group;
 import com.badlogic.gdx.scenes.scene2d.ui.Image;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import com.badlogic.gdx.scenes.scene2d.utils.Layout;
 import com.badlogic.gdx.scenes.scene2d.utils.NinePatchDrawable;
 import com.badlogic.gdx.utils.GdxNativesLoader;
@@ -60,6 +59,7 @@ import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.SheetTab;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
 import megamek.common.ResolvedAttack;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.Game;
@@ -957,11 +957,11 @@ class GpuUnitPanelTest {
               record.readout(), record.damage());
     }
 
-    /** The tooltip text of an actor (its TextTooltip's label). */
+    /** The help text attached to a control. */
     private static String tip(Actor actor) {
         for (EventListener listener : actor.getListeners()) {
-            if (listener instanceof TextTooltip tooltip) {
-                return tooltip.getActor().getText().toString();
+            if (listener instanceof UiTip tooltip) {
+                return tooltip.text();
             }
         }
         throw new AssertionError("no tooltip on " + actor);

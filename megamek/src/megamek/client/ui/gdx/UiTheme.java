@@ -32,7 +32,6 @@ import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Slider;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import com.badlogic.gdx.scenes.scene2d.utils.BaseDrawable;
 import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import com.badlogic.gdx.scenes.scene2d.utils.NinePatchDrawable;
@@ -77,6 +76,9 @@ public final class UiTheme implements Disposable {
     public static final Color HOVER = UiDefaults.HOVER;
     /** A bar's track. */
     public static final Color TRACK = UiDefaults.TRACK;
+
+    public record TipStyle(Label.LabelStyle label, Drawable background, float width, HudFonts fonts,
+          HudFonts.Style type, boolean fit) { }
 
     /** One step of the type scale: Roboto face, size in stage units, CSS tracking (em), label color. */
     public record HudFont(String name, Face face, float size, float tracking, Color color) {
@@ -459,10 +461,8 @@ public final class UiTheme implements Disposable {
         kitStyles(hud);
         tokenButtons();
         // Hover tooltips: hud-small text on the panel surface, wrapped at 340 units.
-        TextTooltip.TextTooltipStyle tooltip = new TextTooltip.TextTooltipStyle(
-              skin.get("hud-small", Label.LabelStyle.class), skin.getDrawable("panel"));
-        tooltip.wrapWidth = 340;
-        skin.add("hud", tooltip);
+        skin.add("hud", new TipStyle(skin.get("hud-small", Label.LabelStyle.class), skin.getDrawable("panel"),
+              340, faces, HudFonts.SMALL, false));
         icons();
         tokenStyles();
     }
@@ -1780,11 +1780,11 @@ public final class UiTheme implements Disposable {
 
         Label.LabelStyle tipText = new Label.LabelStyle(skin.get(TYPE + "small", Label.LabelStyle.class));
         tipText.fontColor = token(tokens.color("text.primary", mode));
-        TextTooltip.TextTooltipStyle tip = new TextTooltip.TextTooltipStyle(tipText, box("token-tip",
+        var small = typeFont(tokens.typeStyles().get("small"));
+        skin.add(TOKEN, new TipStyle(tipText, box("token-tip",
               token(tokens.color("surface.popover", mode)), token(tokens.color("border.control", mode)), border,
-              tokens.radius().get("md"), null, sm, md, 0));
-        tip.wrapWidth = 280;
-        skin.add(TOKEN, tip);
+              tokens.radius().get("md"), null, sm, md, 0), 280, faces,
+              new HudFonts.Style(small.face(), small.size(), small.tracking()), true));
     }
 
     /** The Label style of a token count badge's digits: caption's size in the medium face. */

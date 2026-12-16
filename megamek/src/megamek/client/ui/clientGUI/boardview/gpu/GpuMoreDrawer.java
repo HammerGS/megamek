@@ -418,7 +418,7 @@ final class GpuMoreDrawer {
             button.getLabel().setEllipsis(true);
             button.getCell(button.getLabel()).minWidth(0);
             if (command.shortcut() != null && !command.shortcut().isEmpty()) {
-                ui.tip(button).getActor().setText(command.shortcut());
+                ui.tip(button).setText(command.shortcut());
             }
             onChange(button, () -> choose(id));
             place(button, index, BUTTON, setup.isEmpty() ? 0 : SECTION);

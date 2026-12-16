@@ -57,7 +57,7 @@ final class GpuChatPanel implements GpuHud.Component {
         root.setName("chat-panel");
         Image grip = new Image(ui.skin.get("hud-split", SplitPane.SplitPaneStyle.class).handle);
         grip.setName("chat-resize");
-        ui.tip(grip).getActor().setText(text("GpuBoard.hud.chat.resize"));
+        ui.tip(grip).setText(text("GpuBoard.hud.chat.resize"));
         grip.addListener(new InputListener() {
             private float startY;
             private float startHeight;

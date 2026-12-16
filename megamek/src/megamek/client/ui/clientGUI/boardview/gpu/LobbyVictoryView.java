@@ -222,7 +222,7 @@ final class LobbyVictoryView {
 
     private void tip(Actor actor, String text) {
         if (text != null && !text.isBlank()) {
-            kit.tip(actor, true).getActor().setText(text);
+            kit.tip(actor, true).setText(text);
         }
     }
 

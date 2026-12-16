@@ -171,7 +171,7 @@ final class GpuTuningPanel implements GpuHud.Component {
         Label fps = header.findActor(UiKit.HEADER_COUNT);
         fps.setName("tuning-fps");
         if (tuning.frameRate != null) {
-            ui.tip(fps).getActor().setText(text("GpuBoard.hud.tuning.fpsHelp", GpuFrameRate.LOW_SECONDS));
+            ui.tip(fps).setText(text("GpuBoard.hud.tuning.fpsHelp", GpuFrameRate.LOW_SECONDS));
         }
         shows.add(() -> {
             int rate = Gdx.graphics.getFramesPerSecond();
@@ -239,7 +239,7 @@ final class GpuTuningPanel implements GpuHud.Component {
                   filled, UiTheme.MINT);
             count.setText(tuning.assetReloadStatus().getText());
             file.setText(tuning.assetReloadFile());
-            fileTip.getActor().setText(tuning.assetReloadFile());
+            fileTip.setText(tuning.assetReloadFile());
         });
         // The model's footer buttons: Defaults, Reload assets with its outcome, and the shader editor (M1 rows 8, 9).
         Table foot = ui.footer(frame);
@@ -438,7 +438,7 @@ final class GpuTuningPanel implements GpuHud.Component {
         UiKit.Checkbox box = ui.checkbox(label, value.getAsBoolean());
         box.setName(name);
         if (help != null) {
-            ui.tip(box).getActor().setText(help);
+            ui.tip(box).setText(help);
         }
         onChange(box, () -> set.accept(box.isTicked()));
         shows.add(() -> box.ticked(value.getAsBoolean()));
@@ -501,7 +501,7 @@ final class GpuTuningPanel implements GpuHud.Component {
     private void tip(Actor shown, Actor model) {
         String help = tuning.help(model);
         if (help != null) {
-            ui.tip(shown).getActor().setText(help);
+            ui.tip(shown).setText(help);
         }
     }
 

@@ -206,7 +206,7 @@ final class GpuBuildingDesigner extends Group {
             if (getStage() != null) { getStage().setKeyboardFocus(null); }
             action.run();
         });
-        ui.tip(button).getActor().setText(UiKit.text(tip));
+        ui.tip(button).setText(UiKit.text(tip));
         return UiKit.ownEvents(button);
     }
 

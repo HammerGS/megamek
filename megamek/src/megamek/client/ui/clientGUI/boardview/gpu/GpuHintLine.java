@@ -19,6 +19,7 @@ import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.util.KeyCommandBind;
 
 /**
@@ -65,8 +66,8 @@ final class GpuHintLine implements GpuHud.Component {
     private final Label status;
     private final Cell<Label> statusCell;
     private final UiButton done;
-    private final Label doneKey;
-    private final Label cancelKey;
+    private final UiTip doneKey;
+    private final UiTip cancelKey;
     private final BoardCamera camera;
     private final GpuHudState state;
     private final Drawable plate;
@@ -96,10 +97,10 @@ final class GpuHintLine implements GpuHud.Component {
         statusCell = texts.add(status).growX().minWidth(0).left();
         done = ui.button("hud-mini", null, text("BotCommandPanel.HexPicker.done"), null);
         done.setName("pick-done");
-        doneKey = ui.tip(done).getActor();
+        doneKey = ui.tip(done);
         UiButton cancel = ui.button("hud-mini", null, text("BotCommandPanel.HexPicker.cancel"), null);
         cancel.setName("pick-cancel");
-        cancelKey = ui.tip(cancel).getActor();
+        cancelKey = ui.tip(cancel);
         onChange(done, () -> source.players().endPick(true));
         onChange(cancel, () -> source.players().endPick(false));
         chip.add(texts).growX().minWidth(0);

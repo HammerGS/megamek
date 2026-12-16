@@ -95,7 +95,7 @@ final class LobbyBotOrderViews {
                       auto ? Messages.getString("BotCommandPanel.Orders.facing.autoShort") : SIDES[side], null);
                 button.setName("facing-" + which + '-' + (auto ? "auto" : String.valueOf(side)));
                 button.setUserObject(side);
-                kit.tip(button, true).getActor().setText(BotFacingForm.facingName(side));
+                kit.tip(button, true).setText(BotFacingForm.facingName(side));
                 button.setChecked(facing.getAsInt() == side);
                 sides.add(button);
                 UiKit.onChange(button, () -> {

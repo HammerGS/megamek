@@ -443,7 +443,7 @@ final class LobbyRandomMapView {
     }
 
     private void tip(Actor actor, String text) {
-        kit.tip(actor, true).getActor().setText(LobbyMapSetupView.plain(text));
+        kit.tip(actor, true).setText(LobbyMapSetupView.plain(text));
     }
 
     private static String trimColon(String text) {

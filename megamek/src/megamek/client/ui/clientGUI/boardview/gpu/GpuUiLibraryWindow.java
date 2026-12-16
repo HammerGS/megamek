@@ -798,9 +798,9 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
         UiKit.onChange(tokenAsk, () -> tokenConfirmation.toggle(tokenAsk, () -> { }));
         compare(page, "UiConfirmation", ask, topLeft(tokenAsk));
         UiButton tipped = kit.button("hud", "info", text("UiLibrary.gdx.hoverTip"), null);
-        kit.tip(tipped).getActor().setText(text("UiLibrary.gdx.tipText"));
+        kit.tip(tipped).setText(text("UiLibrary.gdx.tipText"));
         UiButton tokenTipped = kit.button("button-secondary", "info", text("UiLibrary.gdx.hoverTip"), null);
-        kit.tip(tokenTipped, true).getActor().setText(text("UiLibrary.gdx.tokenTipText"));
+        kit.tip(tokenTipped, true).setText(text("UiLibrary.gdx.tokenTipText"));
         compare(page, "UiKit.tip", tipped, topLeft(tokenTipped));
         heading(page, "UiLibrary.gdx.text");
         UiFlow flow = new UiFlow(kit, 12.5f, 17);

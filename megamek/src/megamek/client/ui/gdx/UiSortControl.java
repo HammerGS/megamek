@@ -10,7 +10,6 @@ import com.badlogic.gdx.scenes.scene2d.ui.Cell;
 import com.badlogic.gdx.scenes.scene2d.ui.Image;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import com.badlogic.gdx.utils.Pools;
 import megamek.client.ui.TableSort;
@@ -33,7 +32,7 @@ public final class UiSortControl<K extends TableSort.Key> extends Table {
     private final String descendingText;
     private final Cell<Actor> selectCell;
     private final UiButton direction;
-    private final TextTooltip tip;
+    private final UiTip tip;
     private List<K> keys;
     private UiSelect select;
     private TableSort<K> sort;
@@ -151,13 +150,13 @@ public final class UiSortControl<K extends TableSort.Key> extends Table {
 
     /** The direction button's tooltip text. */
     public String directionTip() {
-        return tip.getActor().getText().toString();
+        return tip.text();
     }
 
     private void showDirection() {
         boolean up = sort.ascending();
         ((Image) direction.icons.get(0)).setDrawable(kit.skin.getDrawable(up ? "icon-arrow-up" : "icon-arrow-down"));
-        tip.getActor().setText(up ? ascendingText : descendingText);
+        tip.setText(up ? ascendingText : descendingText);
     }
 
     private void fireChange() {

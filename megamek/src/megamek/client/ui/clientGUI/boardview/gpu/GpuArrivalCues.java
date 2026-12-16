@@ -137,7 +137,7 @@ final class GpuArrivalCues implements GpuHud.Component {
             arrow.addListener(locate);
             root.addActor(arrow);
             root.addActor(plate);
-            ui.tip(plate).getActor().setText(text("GpuBoard.hud.deploy.arrivalTip"));
+            ui.tip(plate).setText(text("GpuBoard.hud.deploy.arrivalTip"));
         }
 
         void show(Cue cue, float width, float height, long now) {

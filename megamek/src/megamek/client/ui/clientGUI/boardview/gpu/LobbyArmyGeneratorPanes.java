@@ -329,7 +329,7 @@ final class LobbyArmyGeneratorPanes {
         if (!criteria.isEmpty()) {
             UiButton clear = kit.button("button-quiet" + UiTheme.COMPACT, "close", null, null);
             clear.setName("army-filter-clear");
-            kit.tip(clear, true).getActor().setText(Messages.getString("Lobby.randomArmy.filterClear"));
+            kit.tip(clear, true).setText(Messages.getString("Lobby.randomArmy.filterClear"));
             UiKit.onChange(clear, owner::clearFilter);
             row.add(clear).padLeft(space("xs"));
         }
@@ -432,7 +432,7 @@ final class LobbyArmyGeneratorPanes {
                     tableChanged(false);
                 });
             }
-            kit.tip(strictness, true).getActor().setText(Messages.getString("RandomArmyDialog.Strictness.tooltip"));
+            kit.tip(strictness, true).setText(Messages.getString("RandomArmyDialog.Strictness.tooltip"));
             pane.add(kit.formField(Messages.getString("Lobby.randomArmy.strictness"), strictness)).growX()
                   .padTop(space("md")).row();
         }
@@ -532,12 +532,12 @@ final class LobbyArmyGeneratorPanes {
         if (row.unit() != null) {
             UiButton inspect = kit.button("button-quiet" + UiTheme.COMPACT, "info", null, null);
             inspect.setName("army-rat-readout-" + index);
-            kit.tip(inspect, true).getActor().setText(Messages.getString("Lobby.randomArmy.readout"));
+            kit.tip(inspect, true).setText(Messages.getString("Lobby.randomArmy.readout"));
             UiKit.onChange(inspect, () -> owner.readout(row.unit()));
             line.add(inspect).padLeft(space("xs"));
             UiButton take = kit.button("button-quiet" + UiTheme.COMPACT, "add", null, null);
             take.setName("army-take-" + index);
-            kit.tip(take, true).getActor().setText(Messages.getString("Lobby.randomArmy.take"));
+            kit.tip(take, true).setText(Messages.getString("Lobby.randomArmy.take"));
             UiKit.onChange(take, () -> owner.take(row.unit()));
             line.add(take).padLeft(space("xs"));
         } else {
@@ -873,7 +873,7 @@ final class LobbyArmyGeneratorPanes {
                 });
             } else {
                 weight.setDisabled(true);
-                kit.tip(weight, true).getActor().setText(
+                kit.tip(weight, true).setText(
                       ForceGeneratorForm.plainText(Messages.getString("ForceGeneratorDialog.weight.ignored.tooltip")));
             }
             pane.add(kit.formField(strip("ForceGeneratorDialog.weight"), weight)).growX().padTop(space("md")).row();
@@ -888,7 +888,7 @@ final class LobbyArmyGeneratorPanes {
                 chip.setName("army-force-role-" + role.name().toLowerCase());
                 chip.setProgrammaticChangeEvents(false);
                 chip.setChecked(form.role(role));
-                kit.tip(chip, true).getActor().setText(ForceGeneratorForm.roleTip(role));
+                kit.tip(chip, true).setText(ForceGeneratorForm.roleTip(role));
                 UiKit.onChange(chip, () -> {
                     form.role(role, chip.isChecked());
                     owner.changed(false);
@@ -904,7 +904,7 @@ final class LobbyArmyGeneratorPanes {
         var detachments = kit.toggleSwitch(Messages.getString("ForceGeneratorDialog.generateDetachments"),
               form.detachments());
         detachments.setName("army-force-detachments");
-        kit.tip(detachments, true).getActor().setText(ForceGeneratorForm.plainText(
+        kit.tip(detachments, true).setText(ForceGeneratorForm.plainText(
               Messages.getString("ForceGeneratorDialog.generateDetachments.tooltip")));
         UiKit.onChange(detachments, () -> form.detachments(detachments.isChecked()));
         pane.add(detachments).fill(0f, 0f).padTop(space("sm")).row();
@@ -929,7 +929,7 @@ final class LobbyArmyGeneratorPanes {
               form.fighterComplement() && form.fighterComplementOffered());
         fighters.setName("army-force-fighters");
         fighters.setDisabled(!form.fighterComplementOffered());
-        kit.tip(fighters, true).getActor().setText(ForceGeneratorForm.plainText(Messages.getString(
+        kit.tip(fighters, true).setText(ForceGeneratorForm.plainText(Messages.getString(
               form.fighterComplementOffered() ? "ForceGeneratorDialog.fighterComplement.tooltip"
                     : "ForceGeneratorDialog.fighterComplement.noShips.tooltip")));
         UiKit.onChange(fighters, () -> form.fighterComplement(fighters.isChecked()));

@@ -337,7 +337,7 @@ public final class UiTree extends Table {
     private UiButton tool(String name, String icon, String tip, Runnable action) {
         UiButton button = kit.button("hud-icon", icon, null, null);
         button.setName(name);
-        kit.tip(button).getActor().setText(UiKit.text(tip));
+        kit.tip(button).setText(UiKit.text(tip));
         UiKit.onChange(button, action);
         return button;
     }
@@ -622,7 +622,7 @@ public final class UiTree extends Table {
                 handle.setName(id + "-grip");
                 handle.setTouchable(Touchable.enabled);
                 if (gripTip != null) {
-                    kit.tip(handle).getActor().setText(gripTip);
+                    kit.tip(handle).setText(gripTip);
                 }
             }
             row.getLabel().setAlignment(Align.left);
@@ -637,7 +637,7 @@ public final class UiTree extends Table {
                 row.add(detail).colspan(2).growX().minWidth(0).left().padTop(3);
             }
             if (node.tooltip() != null && !node.tooltip().isEmpty()) {
-                kit.tip(row).getActor().setText(node.tooltip());
+                kit.tip(row).setText(node.tooltip());
             }
             if (!node.actions().isEmpty()) {
                 Table actions = new Table();
@@ -672,7 +672,7 @@ public final class UiTree extends Table {
             button.pad(2);
             button.setName(action.name());
             if (action.tooltip() != null) {
-                kit.tip(button).getActor().setText(action.tooltip());
+                kit.tip(button).setText(action.tooltip());
             }
             UiKit.onChange(button, () -> onAction.accept(id, action.name()));
             return button;

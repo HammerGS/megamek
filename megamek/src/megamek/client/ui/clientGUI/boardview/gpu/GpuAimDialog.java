@@ -182,7 +182,7 @@ final class GpuAimDialog implements GpuHud.Component {
         button.pressed(aimed);
         button.setDisabled(!open);
         button.setName("aim-" + weapon.eqNum());
-        ui.tip(button).getActor().setText(aimed ? text("GpuBoard.hud.aim.aimedTip", weapon.aimedAt())
+        ui.tip(button).setText(aimed ? text("GpuBoard.hud.aim.aimedTip", weapon.aimedAt())
               : text("GpuBoard.hud.aim.tip"));
         onChange(button, () -> state.aiming = new AimTarget(actorId, weapon.eqNum(), weapon.target()));
         return button;

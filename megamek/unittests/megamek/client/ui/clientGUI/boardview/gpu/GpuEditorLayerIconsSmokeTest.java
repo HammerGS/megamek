@@ -20,6 +20,7 @@ import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.gdx.UiButton;
+import megamek.client.ui.gdx.UiTip;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardDecoration;
@@ -157,7 +158,7 @@ class GpuEditorLayerIconsSmokeTest {
 
     private static String tooltip(com.badlogic.gdx.scenes.scene2d.Actor actor) {
         for (var listener : actor.getListeners()) {
-            if (listener instanceof com.badlogic.gdx.scenes.scene2d.ui.TextTooltip tip) { return tip.getActor().getText().toString(); }
+            if (listener instanceof UiTip tip) { return tip.text(); }
         }
         return "";
     }

@@ -255,7 +255,7 @@ final class LobbyIconBrowser<T extends AbstractIcon> {
         label.setEllipsis(true);
         label.setAlignment(Align.center);
         card.add(label).growX().minWidth(0).padLeft(space("xxs")).padRight(space("xxs"));
-        kit.tip(card, true).getActor().setText(name(icon));
+        kit.tip(card, true).setText(name(icon));
         card.addListener(new ClickListener() {
             @Override
             public void clicked(InputEvent event, float x, float y) {

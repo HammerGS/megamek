@@ -30,7 +30,6 @@ import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import com.badlogic.gdx.scenes.scene2d.ui.Widget;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.scenes.scene2d.utils.DragAndDrop;
@@ -58,6 +57,7 @@ import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.gdx.UiSegmented;
 import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
 import megamek.common.force.Force;
 
 /**
@@ -139,7 +139,7 @@ final class LobbyForcesPanel {
     private final UiButton compactToggle;
     /** Keeps the units of each formation together in the units view, or sorts them as one list. */
     private final UiButton groupToggle;
-    private final TextTooltip groupTip;
+    private final UiTip groupTip;
 
     private final UiButton collapseAll;
     private final UiButton expandAll;
@@ -194,15 +194,15 @@ final class LobbyForcesPanel {
         panel = kit.panel(true);
         UiButton randomArmy = kit.button("button-secondary" + UiTheme.COMPACT, null,
               Messages.getString("Lobby.forces.randomArmy"), null);
-        kit.tip(randomArmy, true).getActor().setText(Messages.getString("Lobby.forces.randomArmyTip"));
+        kit.tip(randomArmy, true).setText(Messages.getString("Lobby.forces.randomArmyTip"));
         UiKit.onChange(randomArmy, () -> actions.command(Command.RANDOM_ARMY));
         UiButton addUnit = kit.button("button-primary" + UiTheme.COMPACT, "add",
               Messages.getString("Lobby.forces.addUnit"), null);
-        kit.tip(addUnit, true).getActor().setText(Messages.getString("Lobby.forces.addUnitTip"));
+        kit.tip(addUnit, true).setText(Messages.getString("Lobby.forces.addUnitTip"));
         UiKit.onChange(addUnit, () -> actions.command(Command.ADD_UNIT));
         UiButton more = kit.button("button-icon" + UiTheme.COMPACT, "more-vert", null, null);
         more.setName("forces-menu");
-        kit.tip(more, true).getActor().setText(Messages.getString("Lobby.forces.menu"));
+        kit.tip(more, true).setText(Messages.getString("Lobby.forces.menu"));
         UiKit.onChange(more, () -> openForcesMenu(more));
         Table header = kit.header(Messages.getString("Lobby.forcesTitle"), "", true, randomArmy, addUnit, more);
         unitCount = header.findActor(UiKit.HEADER_COUNT);
@@ -212,7 +212,7 @@ final class LobbyForcesPanel {
               Messages.getString("Lobby.forces.formations"));
         UiKit.onChange(views, this::viewChanged);
         compactToggle = kit.button("button-toggle" + UiTheme.COMPACT, "list", null, null);
-        kit.tip(compactToggle, true).getActor().setText(Messages.getString("Lobby.forces.compact"));
+        kit.tip(compactToggle, true).setText(Messages.getString("Lobby.forces.compact"));
         // A UiButton never toggles itself, so the click flips the panel's own state and shows it on the button
         UiKit.onChange(compactToggle, () -> compact(!compact));
         groupToggle = kit.button("button-toggle" + UiTheme.COMPACT, "account-tree", null, null);
@@ -225,13 +225,13 @@ final class LobbyForcesPanel {
         });
 
         collapseAll = kit.button("button-icon" + UiTheme.COMPACT, "unfold-less", null, null);
-        kit.tip(collapseAll, true).getActor().setText(Messages.getString("Lobby.forces.collapse"));
+        kit.tip(collapseAll, true).setText(Messages.getString("Lobby.forces.collapse"));
         UiKit.onChange(collapseAll, () -> {
             shown.formations().forEach(formation -> collapsed.add(formation.id()));
             fill();
         });
         expandAll = kit.button("button-icon" + UiTheme.COMPACT, "unfold-more", null, null);
-        kit.tip(expandAll, true).getActor().setText(Messages.getString("Lobby.forces.expand"));
+        kit.tip(expandAll, true).setText(Messages.getString("Lobby.forces.expand"));
         UiKit.onChange(expandAll, () -> {
             collapsed.clear();
             fill();
@@ -404,7 +404,7 @@ final class LobbyForcesPanel {
         LobbyForces.Grouping grouping = shown.grouping();
         groupToggle.setChecked(grouping.on());
         groupToggle.setDisabled(grouping.forced());
-        groupTip.getActor().setText(Messages.getString(grouping.forced() ? "Lobby.forces.groupForced"
+        groupTip.setText(Messages.getString(grouping.forced() ? "Lobby.forces.groupForced"
               : (grouping.on() ? "Lobby.forces.groupOn" : "Lobby.forces.groupOff")));
         refreshViewTools();
     }
@@ -516,7 +516,7 @@ final class LobbyForcesPanel {
         Label above = kit.typeLabel(String.join(PARENT_SEPARATOR, parents), "small", "text.secondary");
         above.setEllipsis(true);
         band.add(above).minWidth(0).growX().padLeft(parents.isEmpty() ? 0 : space("sm"));
-        kit.tip(band, true).getActor().setText(chainText(chain));
+        kit.tip(band, true).setText(chainText(chain));
         return band;
     }
 
@@ -615,7 +615,7 @@ final class LobbyForcesPanel {
         boolean folded = collapsed.contains(formation.id());
         UiButton fold = kit.button("button-icon" + UiTheme.COMPACT, folded ? "chevron-right" : "chevron-down", null,
               null);
-        kit.tip(fold, true).getActor().setText(Messages.getString(folded ? "Lobby.forces.expand"
+        kit.tip(fold, true).setText(Messages.getString(folded ? "Lobby.forces.expand"
               : "Lobby.forces.collapse"));
         UiKit.onChange(fold, () -> {
             if (!collapsed.remove(formation.id())) {
@@ -646,7 +646,7 @@ final class LobbyForcesPanel {
         text.add(line).growX().minWidth(0).padTop(space("xxs"));
         row.add(text).growX().minWidth(0);
         UiButton more = kit.button("button-icon" + UiTheme.COMPACT, "more-vert", null, null);
-        kit.tip(more, true).getActor().setText(Messages.getString("Lobby.formation.menu"));
+        kit.tip(more, true).setText(Messages.getString("Lobby.formation.menu"));
         UiKit.onChange(more, () -> {
             if (!selectedFormations.contains(formation.id())) {
                 select(false, formation.id(), false, false);
@@ -725,7 +725,7 @@ final class LobbyForcesPanel {
             }
         }
         UiButton more = kit.button("button-icon" + UiTheme.COMPACT, "more-vert", null, null);
-        kit.tip(more, true).getActor().setText(Messages.getString("Lobby.card.menu"));
+        kit.tip(more, true).setText(Messages.getString("Lobby.card.menu"));
         UiKit.onChange(more, () -> {
             if (!selectedUnits.contains(unit.id())) {
                 select(true, unit.id(), false, false);
@@ -820,7 +820,7 @@ final class LobbyForcesPanel {
     private UiButton cardTool(LobbyUnit unit, String icon, String tipKey, String what, Runnable action) {
         UiButton tool = kit.button("button-icon" + UiTheme.COMPACT, icon, null, null);
         tool.setName("lobby-unit-" + what + "-" + unit.id());
-        kit.tip(tool, true).getActor().setText(Messages.getString(tipKey));
+        kit.tip(tool, true).setText(Messages.getString(tipKey));
         UiKit.onChange(tool, action);
         return tool;
     }
@@ -875,7 +875,7 @@ final class LobbyForcesPanel {
         Label text = kit.typeLabel(value, "small", "text.secondary");
         text.setEllipsis(true);
         if (tip != null) {
-            kit.tip(text, true).getActor().setText(tip);
+            kit.tip(text, true).setText(tip);
         }
         block.add(text).growX().minWidth(0).padTop(space("xxs")).row();
     }
@@ -995,7 +995,7 @@ final class LobbyForcesPanel {
         Label name = kit.typeLabel(chain.getLast().shortName(), "small", "text.secondary");
         name.setEllipsis(true);
         row.add(name).minWidth(0);
-        kit.tip(row, true).getActor().setText(chainText(chain));
+        kit.tip(row, true).setText(chainText(chain));
         return row;
     }
 
@@ -1033,7 +1033,7 @@ final class LobbyForcesPanel {
                 Cell<Label> formationCell = fact((chain == null) ? "" : chain.getLast().shortName(), "text.secondary",
                       size("dialog.sm") / 3);
                 if (chain != null) {
-                    kit.tip(formationCell.getActor(), true).getActor().setText(chainText(chain));
+                    kit.tip(formationCell.getActor(), true).setText(chainText(chain));
                 }
                 facts.add(formationCell);
                 widths.add(formationCell.getPrefWidth());
@@ -1826,7 +1826,7 @@ final class LobbyForcesPanel {
                 });
             }
             if (!entry.tooltip().isBlank()) {
-                kit.tip(item, true).getActor().setText(entry.tooltip());
+                kit.tip(item, true).setText(entry.tooltip());
             }
         }
         menu.header(title, detail.isEmpty() ? null : detail).content(items);

@@ -202,7 +202,7 @@ final class ClientSettingsView {
             reset = kit.button("button-quiet" + UiTheme.COMPACT, "restart", Messages.getString("ClientSettings.reset"),
                   null);
             reset.setName("client-reset-" + page.id());
-            kit.tip(reset, true).getActor().setText(Messages.getString("ClientSettings.reset.tooltip"));
+            kit.tip(reset, true).setText(Messages.getString("ClientSettings.reset.tooltip"));
             UiKit.onChange(reset, () -> {
                 form.defaults(page);
                 view.showAll();
@@ -252,7 +252,7 @@ final class ClientSettingsView {
             if (ClientPreferences.USER_DIR.equals(row.name()) && form.userDirOverridden()) {
                 Actor launcher = kit.chip(Messages.getString("ClientSettings.files.launcher"), UiKit.Tone.WARN, true);
                 launcher.setName("client-launcher");
-                kit.tip(launcher, true).getActor()
+                kit.tip(launcher, true)
                       .setText(Messages.getString("CommonSettingsDialog.userDir.launcherOverride"));
                 marks.add(launcher).padLeft(space("sm"));
             }

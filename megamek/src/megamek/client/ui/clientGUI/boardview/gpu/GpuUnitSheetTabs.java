@@ -369,7 +369,7 @@ final class GpuUnitSheetTabs implements Disposable {
         row.add(keyLabel).left().top().padRight(12).padTop(5);
         row.add(valueLabel).growX().right().minWidth(0).padTop(5).padBottom(4);
         if (tip != null && !tip.isEmpty()) {
-            ui.tip(row).getActor().setText(tip);
+            ui.tip(row).setText(tip);
         }
         rows.add(row).minHeight(KV_HEIGHT).row();
         return row;
@@ -380,7 +380,7 @@ final class GpuUnitSheetTabs implements Disposable {
         Label label = ui.label(text, "hud-body", 12.5f, color);
         label.setWrap(true);
         if (tip != null && !tip.isEmpty()) {
-            ui.tip(label).getActor().setText(tip);
+            ui.tip(label).setText(tip);
         }
         rows.add(label).minHeight(24).padTop(2).padBottom(2).row();
         return label;
@@ -402,7 +402,7 @@ final class GpuUnitSheetTabs implements Disposable {
     /** The (i) of a value whose explanation is its tooltip. */
     private UiKit.Icon info(String tip) {
         UiKit.Icon info = ui.icon("info", 13, UiTheme.MUTED);
-        ui.tip(info).getActor().setText(tip);
+        ui.tip(info).setText(tip);
         return info;
     }
 
@@ -535,7 +535,7 @@ final class GpuUnitSheetTabs implements Disposable {
                 cancel.setName("record-pending-cancel-" + index);
                 cancel.setDisabled(!change.enabled());
                 if (!change.blocker().isEmpty()) {
-                    ui.tip(cancel).getActor().setText(text(change.blocker()));
+                    ui.tip(cancel).setText(text(change.blocker()));
                 }
                 onChange(cancel, () -> {
                     if (!cancel.isDisabled()) {
@@ -669,7 +669,7 @@ final class GpuUnitSheetTabs implements Disposable {
         step.add(ui.label(Integer.toString(control.selected()), "hud-name", 13, UiTheme.TEXT)).minWidth(18).pad(0, 6, 0,
               6);
         step.add(next).size(24);
-        ui.tip(step).getActor().setText(control.choices().get(Math.max(0, control.selected())));
+        ui.tip(step).setText(control.choices().get(Math.max(0, control.selected())));
         return step;
     }
 
@@ -781,7 +781,7 @@ final class GpuUnitSheetTabs implements Disposable {
                 swap.setName("record-swap-roles");
                 swap.pressed(console.selected() == 1);
                 swap.setDisabled(!console.enabled());
-                ui.tip(swap).getActor().setText(text("PilotMapSet.swapRoles.toolTip"));
+                ui.tip(swap).setText(text("PilotMapSet.swapRoles.toolTip"));
                 onChange(swap, () -> {
                     if (!swap.isDisabled()) {
                         source.record().setSystem(record.unitId(), console.id(), console.selected() == 1 ? 0 : 1);
@@ -814,7 +814,7 @@ final class GpuUnitSheetTabs implements Disposable {
         float used = 0;
         for (GpuUnitCard.Chip chip : chips) {
             Label label = ui.chip(chip.text(), chip.tone());
-            ui.tip(label).getActor().setText(groups.get(chip));
+            ui.tip(label).setText(groups.get(chip));
             float chipWidth = label.getPrefWidth();
             if (used > 0 && used + 8 + chipWidth > room) {
                 wrap.row();
@@ -1174,7 +1174,7 @@ final class GpuUnitSheetTabs implements Disposable {
         if (order != null) {
             UiKit.Icon sort = ui.icon("list", 13, UiTheme.MUTED);
             sort.setName("record-weapon-order");
-            ui.tip(sort).getActor().setText(text("GpuBoard.hud.unit.orderTip", order.choices().get(order.selected())));
+            ui.tip(sort).setText(text("GpuBoard.hud.unit.orderTip", order.choices().get(order.selected())));
             sort.addListener(new ClickListener() {
                 @Override
                 public void clicked(InputEvent event, float x, float y) {
@@ -1195,7 +1195,7 @@ final class GpuUnitSheetTabs implements Disposable {
                 default -> UiTheme.MUTED;
             });
             if (column == Column.ST) {
-                ui.tip(head).getActor().setText(text("GpuBoard.hud.unit.legend.state"));
+                ui.tip(head).setText(text("GpuBoard.hud.unit.legend.state"));
             }
             header.add(head).width(column.width).padLeft(6).left();
         }
@@ -1323,7 +1323,7 @@ final class GpuUnitSheetTabs implements Disposable {
         String tip = struck ? reason(weapon) + "\n" + summary(weapon) : weapon.row().totalShots() < 0 ? ""
               : text("GpuBoard.hud.unit.ammoTip", weapon.row().loadedShots(), weapon.row().totalShots());
         if (!tip.isBlank()) {
-            ui.tip(row).getActor().setText(tip.strip());
+            ui.tip(row).setText(tip.strip());
         }
         hoverLink(row, locationOf(weapon), hovered -> grip.setVisible(movable && (hovered || focused)));
         row.addListener(new ClickListener() {
@@ -1600,7 +1600,7 @@ final class GpuUnitSheetTabs implements Disposable {
         if (!inputs.firingActor()) {
             String key = inputs.binds().stream().filter(bind -> bind.command() == KeyCommandBind.FIELD_FIRE)
                   .map(GpuBoardSource.Bind::text).findFirst().orElse("");
-            ui.tip(button).getActor().setText(text("GpuBoard.hud.unit.fieldOfFireSelectedTip", key));
+            ui.tip(button).setText(text("GpuBoard.hud.unit.fieldOfFireSelectedTip", key));
         }
         onChange(button, () -> {
             Runnable toggle = fieldOfFire;
@@ -1884,7 +1884,7 @@ final class GpuUnitSheetTabs implements Disposable {
             dump.setName("record-slot-dump-" + eqNum);
             dump.setDisabled(!bin.canDump());
             if (!bin.canDump() && !bin.dumpBlocker().isEmpty()) {
-                ui.tip(dump).getActor().setText(text(bin.dumpBlocker()));
+                ui.tip(dump).setText(text(bin.dumpBlocker()));
             }
             onChange(dump, () -> {
                 if (!dump.isDisabled()) {

@@ -293,7 +293,7 @@ final class GpuCriticalTable {
             }
             if (label.getPrefWidth() > room - dotsWidth) {
                 label.setEllipsis(true);
-                ui.tip(label).getActor().setText(name);
+                ui.tip(label).setText(name);
             }
         }
         line.left().padLeft(RAIL_ROOM);
@@ -371,8 +371,8 @@ final class GpuCriticalTable {
             }
             box.add(marks).left().growX().padTop(top).row();
             if (!row.tip().isEmpty()) {
-                ui.tip(label).getActor().setText(row.tip());
-                ui.tip(marks).getActor().setText(row.tip());
+                ui.tip(label).setText(row.tip());
+                ui.tip(marks).setText(row.tip());
             }
         }
         return box;

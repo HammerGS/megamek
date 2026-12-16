@@ -12,7 +12,6 @@ import com.badlogic.gdx.scenes.scene2d.actions.Actions;
 import com.badlogic.gdx.scenes.scene2d.actions.SequenceAction;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import megamek.client.lobby.LobbyGameMaster;
 import megamek.client.lobby.LobbyGameMaster.Ballot;
 import megamek.client.lobby.LobbyGameMaster.Choice;
@@ -23,6 +22,7 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
 
 /**
  * The Game Master's seat at the head of the lobby table, in the top bar: a framed special button with the violet shield
@@ -55,7 +55,7 @@ final class LobbyGameMasterSeat extends Table {
     private final Color violet = UiTheme.tokenColor("status.gamemaster");
     private LobbyGameMaster shown = LobbyGameMaster.OFF;
     private UiButton seat;
-    private TextTooltip tip;
+    private UiTip tip;
     private boolean voteOpened;
     private boolean everShown;
 
@@ -165,7 +165,7 @@ final class LobbyGameMasterSeat extends Table {
         seat.setChecked(state == Seat.MINE);
         seat.setDisabled(state == Seat.OFF);
         tip = kit.tip(seat, true);
-        tip.getActor().setText(tooltip());
+        tip.setText(tooltip());
         UiKit.onChange(seat, this::open);
         add(seat);
         invalidateHierarchy();

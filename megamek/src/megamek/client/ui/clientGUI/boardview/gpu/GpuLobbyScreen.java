@@ -369,7 +369,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
         requisition = new LobbyRequisitionPanel(kit, requisitionActions(), requisitionSprites::get, motion);
         rail = kit.rail(Messages.getString("Lobby.battlefield"), "map");
         rail.setProgrammaticChangeEvents(false);
-        kit.tip(rail, true).getActor().setText(Messages.getString("Lobby.railTip"));
+        kit.tip(rail, true).setText(Messages.getString("Lobby.railTip"));
         UiKit.onChange(rail, () -> {
             if (rail.isChecked()) {
                 centre.show(BATTLEFIELD, Messages.getString("Lobby.battlefield"), battlefield.body());

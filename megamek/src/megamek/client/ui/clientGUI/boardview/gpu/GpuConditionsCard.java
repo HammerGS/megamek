@@ -54,7 +54,7 @@ final class GpuConditionsCard implements GpuHud.Component {
         strip.add(summary).growX().minWidth(0).left();
         strip.add(ui.icon("chevron-down", 16, UiTheme.MUTED)).padLeft(8);
         strip.setTouchable(Touchable.enabled);
-        ui.tip(strip).getActor().setText(Messages.getString("GpuBoard.hud.conditions.expandTip"));
+        ui.tip(strip).setText(Messages.getString("GpuBoard.hud.conditions.expandTip"));
         strip.addListener(new ClickListener() {
             @Override
             public void clicked(InputEvent event, float x, float y) {
@@ -72,7 +72,7 @@ final class GpuConditionsCard implements GpuHud.Component {
               ui.icon("chevron-up", 16, UiTheme.MUTED), close);
         header.setName("conditions-header");
         header.setTouchable(Touchable.enabled);
-        ui.tip(header).getActor().setText(Messages.getString("GpuBoard.hud.conditions.collapseTip"));
+        ui.tip(header).setText(Messages.getString("GpuBoard.hud.conditions.collapseTip"));
         header.addListener(new ClickListener() {
             @Override
             public void clicked(InputEvent event, float x, float y) {

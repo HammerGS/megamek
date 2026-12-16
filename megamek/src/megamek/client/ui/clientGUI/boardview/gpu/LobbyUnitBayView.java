@@ -220,10 +220,10 @@ final class LobbyUnitBayView {
         Table hero = new Table();
         hero.left();
         previous = name(kit.button("button-icon", "chevron-left", null, null), "bay-prev");
-        kit.tip(previous, true).getActor().setText(Messages.getString("Previous"));
+        kit.tip(previous, true).setText(Messages.getString("Previous"));
         UiKit.onChange(previous, () -> step(false));
         next = name(kit.button("button-icon", "chevron-right", null, null), "bay-next");
-        kit.tip(next, true).getActor().setText(Messages.getString("Next"));
+        kit.tip(next, true).setText(Messages.getString("Next"));
         UiKit.onChange(next, () -> step(true));
 
         float spriteSize = size("control.lg") * 2;
@@ -503,7 +503,7 @@ final class LobbyUnitBayView {
             UiButton chip = name(kit.button("button-toggle-compact", "star", aptitudeName(member, skill), null),
                   "bay-aptitude-" + key(skill) + "-" + slot);
             chip.setProgrammaticChangeEvents(false);
-            kit.tip(chip, true).getActor().setText(Messages.getString("CustomMekDialog.naturalAptitude.tooltip"));
+            kit.tip(chip, true).setText(Messages.getString("CustomMekDialog.naturalAptitude.tooltip"));
             UiKit.onChange(chip, () -> {
                 member.aptitude(skill, !member.aptitude(skill));
                 refresh();
@@ -735,7 +735,7 @@ final class LobbyUnitBayView {
         input.setTextFieldFilter((text, typed) -> Character.isDigit(typed) || (typed == '-' && signed));
         UiFormField formField = kit.formField(colonless(label), input);
         if (tip != null) {
-            kit.tip(input, true).getActor().setText(Messages.getString(tip));
+            kit.tip(input, true).setText(Messages.getString(tip));
         }
         UiKit.onChange(input, () -> {
             form.text(field, input.getText());
@@ -755,7 +755,7 @@ final class LobbyUnitBayView {
         UiStepper stepper = name(kit.stepper(null, current == null ? 0 : current, 0, most), "bay-" + key(field));
         name(stepper.down(), "bay-" + key(field) + "-down");
         name(stepper.up(), "bay-" + key(field) + "-up");
-        kit.tip(stepper, true).getActor().setText(Messages.getString(tip));
+        kit.tip(stepper, true).setText(Messages.getString(tip));
         UiKit.onChange(stepper, () -> {
             form.text(field, Integer.toString(stepper.value()));
             refresh();
@@ -795,7 +795,7 @@ final class LobbyUnitBayView {
         content.top().left();
         UiButton owners = name(kit.button("button-toggle", "locate", Messages.getString("Lobby.bay.ownersZone"), null),
               "bay-zone-owner");
-        kit.tip(owners, true).getActor().setText(Messages.getString("Lobby.bay.ownersZone.tip"));
+        kit.tip(owners, true).setText(Messages.getString("Lobby.bay.ownersZone.tip"));
         zoneToggle(owners, Board.START_NONE);
         Table side = new Table();
         side.top().left().defaults().left();
@@ -811,7 +811,7 @@ final class LobbyUnitBayView {
                       form.zone(id);
                       refresh();
                   }, zoneNames());
-            kit.tip(zoneMap, true).getActor().setText(Messages.getString("Lobby.bay.mapZone.tip"));
+            kit.tip(zoneMap, true).setText(Messages.getString("Lobby.bay.mapZone.tip"));
             refreshers.add(zoneMap::refresh);
             picture.add(zoneMap).left().padTop(space("xs")).row();
             content.add(picture).top().padRight(space("xl"));

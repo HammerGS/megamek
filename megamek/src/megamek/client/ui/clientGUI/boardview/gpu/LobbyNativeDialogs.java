@@ -739,7 +739,7 @@ final class LobbyNativeDialogs {
         box.setName("yes-no-check");
         box.setDisabled(!checkable);
         if (checkTip != null) {
-            kit.tip(box, true).getActor().setText(checkTip);
+            kit.tip(box, true).setText(checkTip);
         }
         dialog.body().add(box).left().padTop(gap);
         dialog.primary(Messages.getString("Yes"), () -> {

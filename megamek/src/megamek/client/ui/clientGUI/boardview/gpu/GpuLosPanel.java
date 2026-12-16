@@ -24,6 +24,7 @@ import megamek.client.ui.gdx.UiMenuList;
 import megamek.client.ui.gdx.UiNumber;
 import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
 
 /** One native ruler card for every native camera and map preview, tethered to the measurement's midpoint. */
 final class GpuLosPanel implements GpuHud.Component {
@@ -88,7 +89,7 @@ final class GpuLosPanel implements GpuHud.Component {
         status = label("", "hud-small", 11, UiTheme.MUTED);
         body.add(status).padBottom(4).row();
         modifiers = label("", "hud-small", 12, UiTheme.TEXT); modifiers.setName("los-modifiers");
-        ui.tip(modifiers).getActor().setText("From → To · LOS / terrain modifiers; movement and weapons excluded.");
+        ui.tip(modifiers).setText("From → To · LOS / terrain modifiers; movement and weapons excluded.");
         modifiersCell = body.add((Label) null); body.row();
         choices = new UiPopover(ui); stage.addActor(choices);
         start = new Side(true); end = new Side(false);
@@ -137,7 +138,7 @@ final class GpuLosPanel implements GpuHud.Component {
         String value = separator < 0 ? description : description.substring(0, separator);
         Label result = ui.label(direction + " " + value.trim(), "hud-small", 11, UiTheme.MUTED);
         result.setEllipsis(true);
-        ui.tip(result).getActor().setText(description);
+        ui.tip(result).setText(description);
         return result;
     }
 
@@ -155,7 +156,7 @@ final class GpuLosPanel implements GpuHud.Component {
         final Label result;
         final UiNumber height;
         final UiButton lock;
-        final Label lockTip;
+        final UiTip lockTip;
         final UiButton unit;
         final Cell<UiButton> unitCell;
         RulerModel.Endpoint endpoint;
@@ -187,7 +188,7 @@ final class GpuLosPanel implements GpuHud.Component {
                 choices.showAbove(unit, 0);
             });
             lock = ui.button("hud-icon", "unlock", null, null); lock.setName(id + "-lock");
-            lockTip = ui.tip(lock).getActor();
+            lockTip = ui.tip(lock);
             UiKit.onChange(lock, () -> {
                 if (endpoint == null) { return; }
                 boolean value = !endpoint.locked();

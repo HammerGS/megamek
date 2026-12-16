@@ -104,12 +104,12 @@ final class LobbyForceGeneratorPane {
         generate = kit.button("button-secondary", "layers", Messages.getString("ForceGeneratorDialog.generate"),
               null);
         generate.setName("army-force-generate");
-        kit.tip(generate, true).getActor().setText(Messages.getString("Lobby.randomArmy.force.generateTip"));
+        kit.tip(generate, true).setText(Messages.getString("Lobby.randomArmy.force.generateTip"));
         UiKit.onChange(generate, this::generate);
         bar.add(generate).bottom();
         export = kit.button("button-quiet", "folder", Messages.getString("Lobby.randomArmy.force.export"), null);
         export.setName("army-force-export");
-        kit.tip(export, true).getActor().setText(Messages.getString("Lobby.randomArmy.force.exportTip"));
+        kit.tip(export, true).setText(Messages.getString("Lobby.randomArmy.force.exportTip"));
         UiKit.onChange(export, () -> {
             if (!busy && !form.empty()) {
                 owner.export(form);
@@ -305,7 +305,7 @@ final class LobbyForceGeneratorPane {
         }
         if (ForceGeneratorForm.ship(node)) {
             UiButton reroll = order("army-force-reroll-ship", "replay", "ForceGeneratorDialog.rerollShip");
-            kit.tip(reroll, true).getActor().setText(ForceGeneratorForm.plainText(
+            kit.tip(reroll, true).setText(ForceGeneratorForm.plainText(
                   Messages.getString("ForceGeneratorDialog.rerollShip.tooltip")));
             UiKit.onChange(reroll, () -> run(() -> form.rerollShip(node)));
         }
@@ -313,7 +313,7 @@ final class LobbyForceGeneratorPane {
             UiButton change = edit("army-force-change", "tune", "ForceGeneratorDialog.changeFormation.to",
                   form.changeBlocker(node));
             if (form.brush() != null && form.changeBlocker(node) == null && !form.offers(node)) {
-                kit.tip(change, true).getActor().setText(Messages.getString(
+                kit.tip(change, true).setText(Messages.getString(
                       "ForceGeneratorDialog.changeFormation.notOffered", form.brushName()));
             }
             UiKit.onChange(change, () -> {
@@ -353,7 +353,7 @@ final class LobbyForceGeneratorPane {
         controls.add(button);
         if (blocker != null) {
             button.setDisabled(true);
-            kit.tip(button, true).getActor().setText(blocker.message());
+            kit.tip(button, true).setText(blocker.message());
         }
         orders.add(button).padLeft(space("xs"));
         return button;
@@ -420,7 +420,7 @@ final class LobbyForceGeneratorPane {
                 chip.setName("army-force-mix-" + formation.replace(' ', '-').toLowerCase());
                 chip.setProgrammaticChangeEvents(false);
                 chip.setChecked(formation.equals(form.brush()));
-                kit.tip(chip, true).getActor().setText(form.describe(formation));
+                kit.tip(chip, true).setText(form.describe(formation));
                 UiKit.onChange(chip, () -> {
                     form.brush(chip.isChecked() ? formation : null);
                     for (UiFilterChip other : chips) {

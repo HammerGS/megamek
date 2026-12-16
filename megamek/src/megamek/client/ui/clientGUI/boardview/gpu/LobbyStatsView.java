@@ -109,7 +109,7 @@ final class LobbyStatsView {
         bar.add(sort);
         UiButton order = kit.button("button-quiet-compact", null, direction(form), null);
         order.setName("stats-order");
-        kit.tip(order, true).getActor().setText(Messages.getString("Lobby.stats.reverse"));
+        kit.tip(order, true).setText(Messages.getString("Lobby.stats.reverse"));
         bar.add(order).padLeft(space("xs"));
         body.add(bar).row();
         Table roster = new Table();

@@ -187,7 +187,7 @@ final class LobbyPlayerSettingsView {
         UiFormField formField = kit.formField(text.endsWith(":") ? text.substring(0, text.length() - 1) : text,
               input);
         if (tip != null) {
-            kit.tip(input, true).getActor().setText(Messages.getString(tip));
+            kit.tip(input, true).setText(Messages.getString(tip));
         }
         fields.put(field, formField);
         return formField;
@@ -207,7 +207,7 @@ final class LobbyPlayerSettingsView {
                 faction.select(index);
             }
         }
-        kit.tip(faction, true).getActor().setText(Messages.getString("CustomMekDialog.acfFactionChooser"));
+        kit.tip(faction, true).setText(Messages.getString("CustomMekDialog.acfFactionChooser"));
         UiKit.onChange(faction, () -> {
             if (!factions.isEmpty()) {
                 form.faction(factions.get(faction.getSelectedIndex()).code());
@@ -236,11 +236,11 @@ final class LobbyPlayerSettingsView {
 
         UiChoice trulyRandom = kit.check(Messages.getString("Lobby.settings.trulyRandom"), form.trulyRandom());
         trulyRandom.setName("settings-truly-random");
-        kit.tip(trulyRandom, true).getActor().setText(Messages.getString("CustomMekDialog.acfTrulyRandom"));
+        kit.tip(trulyRandom, true).setText(Messages.getString("CustomMekDialog.acfTrulyRandom"));
         UiKit.onChange(trulyRandom, () -> form.trulyRandom(trulyRandom.isChecked()));
         UiChoice banNukes = kit.check(Messages.getString("Lobby.settings.banNukes"), form.banNukes());
         banNukes.setName("settings-ban-nukes");
-        kit.tip(banNukes, true).getActor().setText(Messages.getString("CustomMekDialog.acfBanNukes"));
+        kit.tip(banNukes, true).setText(Messages.getString("CustomMekDialog.acfBanNukes"));
         UiKit.onChange(banNukes, () -> form.banNukes(banNukes.isChecked()));
         Table checks = new Table();
         checks.left();
@@ -268,7 +268,7 @@ final class LobbyPlayerSettingsView {
     private UiButton tool(String name, String text, String tip, Runnable action) {
         UiButton button = kit.button("button-secondary-compact", null, Messages.getString(text), null);
         button.setName(name);
-        kit.tip(button, true).getActor().setText(Messages.getString(tip));
+        kit.tip(button, true).setText(Messages.getString(tip));
         UiKit.onChange(button, () -> {
             if (!busy) {
                 action.run();
@@ -336,7 +336,7 @@ final class LobbyPlayerSettingsView {
         applyButton = kit.button("button-secondary-compact", null,
               Messages.getString("CustomMekDialog.BtnDeploymentApply"), null);
         applyButton.setName("settings-apply");
-        kit.tip(applyButton, true).getActor().setText(Messages.getString("CustomMekDialog.BtnDeploymentApplyTip")
+        kit.tip(applyButton, true).setText(Messages.getString("CustomMekDialog.BtnDeploymentApplyTip")
               + " (" + hint + ")");
         UiKit.onChange(applyButton, () -> {
             if (form.valid() && !busy) {
@@ -375,7 +375,7 @@ final class LobbyPlayerSettingsView {
             }
         }
         if (!tip.isEmpty()) {
-            kit.tip(button, true).getActor().setText(tip.toString());
+            kit.tip(button, true).setText(tip.toString());
         }
         UiKit.onChange(button, () -> {
             form.startPos(position.id());
@@ -409,7 +409,7 @@ final class LobbyPlayerSettingsView {
     private Table groundObjects() {
         Table content = new Table();
         content.top().left().defaults().left();
-        kit.tip(content, true).getActor().setText(Messages.getString("Lobby.settings.objectsTip"));
+        kit.tip(content, true).setText(Messages.getString("Lobby.settings.objectsTip"));
         groundList.top().left().defaults().left();
         content.add(groundList).growX().row();
         UiTextField name = kit.input("", true);
@@ -457,7 +457,7 @@ final class LobbyPlayerSettingsView {
             line.setEllipsis(true);
             UiButton remove = kit.button("button-icon-compact", "close", null, null);
             remove.setName("settings-object-remove-" + index);
-            kit.tip(remove, true).getActor().setText(Messages.getString("Lobby.settings.objectRemove",
+            kit.tip(remove, true).setText(Messages.getString("Lobby.settings.objectRemove",
                   object.name()));
             int removed = index;
             UiKit.onChange(remove, () -> {
@@ -473,18 +473,18 @@ final class LobbyPlayerSettingsView {
         SkillGeneratorMethod[] methods = SkillGeneratorMethod.values();
         UiSelect method = select("settings-skill-method", methods, form.method());
         UiKit.onChange(method, () -> form.method(methods[method.getSelectedIndex()]));
-        kit.tip(method, true).getActor().setText(Messages.getString("lblMethod.toolTipText"));
+        kit.tip(method, true).setText(Messages.getString("lblMethod.toolTipText"));
         SkillGeneratorType[] types = SkillGeneratorType.values();
         UiSelect type = select("settings-skill-type", types, form.type());
         UiKit.onChange(type, () -> form.type(types[type.getSelectedIndex()]));
-        kit.tip(type, true).getActor().setText(Messages.getString("lblType.toolTipText"));
+        kit.tip(type, true).setText(Messages.getString("lblType.toolTipText"));
         SkillLevel[] levels = PlayerSettingsForm.levels().toArray(SkillLevel[]::new);
         UiSelect level = select("settings-skill-level", levels, form.level());
         UiKit.onChange(level, () -> form.level(levels[level.getSelectedIndex()]));
-        kit.tip(level, true).getActor().setText(Messages.getString("lblSkillLevel.toolTipText"));
+        kit.tip(level, true).setText(Messages.getString("lblSkillLevel.toolTipText"));
         UiChoice forceClose = kit.check(Messages.getString("tglForceClose.text"), form.forceClose());
         forceClose.setName("settings-force-close");
-        kit.tip(forceClose, true).getActor().setText(Messages.getString("tglForceClose.toolTipText"));
+        kit.tip(forceClose, true).setText(Messages.getString("tglForceClose.toolTipText"));
         UiKit.onChange(forceClose, () -> form.forceClose(forceClose.isChecked()));
 
         Table content = new Table();

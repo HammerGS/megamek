@@ -132,7 +132,7 @@ final class LobbyCrewToolsView {
     }
 
     private void tip(Actor actor, String key) {
-        kit.tip(actor, true).getActor().setText(Messages.getString(key).replaceAll("<[^>]+>", " ").trim());
+        kit.tip(actor, true).setText(Messages.getString(key).replaceAll("<[^>]+>", " ").trim());
     }
 
     /** The client chooser, when there are local bots; choosing one reads its settings into the view. */

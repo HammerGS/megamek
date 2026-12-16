@@ -47,6 +47,7 @@ import megamek.client.ui.gdx.UiMenuList;
 import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.gdx.UiTextField;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
 import megamek.common.Player;
 import megamek.common.board.Board;
 
@@ -132,7 +133,7 @@ final class LobbyPlayersPanel {
     private final Cell<ScrollPane> chatCell;
     private final float chatHeight;
     private final UiButton foldButton;
-    private final Label foldTip;
+    private final UiTip foldTip;
     /** The open picker: a player's team or deployment area. */
     private final UiPopover menu;
     /** Each shown local player's deployment button, by player id. */
@@ -206,7 +207,7 @@ final class LobbyPlayersPanel {
         input.setName("lobby-chat-input");
         foldButton = kit.button("button-icon" + UiTheme.COMPACT, "chevron-down", null, null);
         foldButton.setName("lobby-chat-fold");
-        foldTip = kit.tip(foldButton, true).getActor();
+        foldTip = kit.tip(foldButton, true);
         UiKit.onChange(foldButton, () -> openChat(!chat.open()));
         Table inputRow = new Table();
         inputRow.add(input).growX();
@@ -392,7 +393,7 @@ final class LobbyPlayersPanel {
         float swatchSize = size("icon.lg");
         card.add(swatch).size(swatchSize).padRight(space("md"));
         if (player.local()) {
-            kit.tip(swatch, true).getActor().setText(Messages.getString("Lobby.camo"));
+            kit.tip(swatch, true).setText(Messages.getString("Lobby.camo"));
             swatch.addListener(new ClickListener() {
                 @Override
                 public void clicked(InputEvent event, float x, float y) {
@@ -536,7 +537,7 @@ final class LobbyPlayersPanel {
         row.left();
         if (!player.startValid()) {
             UiKit.Icon warn = kit.icon("warn", size("icon.sm"), UiTheme.tokenColor("status.warning"));
-            kit.tip(warn, true).getActor().setText(Messages.getString("Lobby.startInvalid"));
+            kit.tip(warn, true).setText(Messages.getString("Lobby.startInvalid"));
             row.add(warn).size(size("icon.sm")).padRight(space("xs"));
         }
         String start = player.start().isEmpty() ? "" : Messages.getString("Lobby.start", player.start());
@@ -576,7 +577,7 @@ final class LobbyPlayersPanel {
         // A narrow column cuts the caption short rather than the card running out of it
         button.getLabel().setEllipsis(true);
         button.getCell(button.getLabel()).minWidth(0);
-        kit.tip(button, true).getActor().setText(tip);
+        kit.tip(button, true).setText(tip);
         return button;
     }
 
@@ -609,7 +610,7 @@ final class LobbyPlayersPanel {
     private void cardAction(Table strip, String icon, String tipKey, String name, Runnable action) {
         UiButton button = kit.button("button-icon" + UiTheme.COMPACT, icon, null, null);
         button.setName(name);
-        kit.tip(button, true).getActor().setText(Messages.getString(tipKey));
+        kit.tip(button, true).setText(Messages.getString(tipKey));
         UiKit.onChange(button, () -> choose(action));
         strip.add(button).size(size("control.sm")).padLeft(strip.hasChildren() ? space("xxs") : 0);
     }
@@ -624,13 +625,13 @@ final class LobbyPlayersPanel {
                 Actor check = toggle.icons.removeFirst();
                 toggle.iconColors.put(check, UiTheme.tokenColor("status.success"));
             }
-            kit.tip(toggle, true).getActor().setText(Messages.getString("Lobby.readyToggle"));
+            kit.tip(toggle, true).setText(Messages.getString("Lobby.readyToggle"));
             UiKit.onChange(toggle, actions::ready);
             return toggle;
         }
         UiKit.Icon mark = kit.icon(icon, size("icon.md"),
               UiTheme.tokenColor(player.ready() ? "status.success" : "text.muted"));
-        kit.tip(mark, true).getActor().setText(Messages.getString(player.ready() ? "Lobby.isReady" : "Lobby.notReady"));
+        kit.tip(mark, true).setText(Messages.getString(player.ready() ? "Lobby.isReady" : "Lobby.notReady"));
         Table holder = new Table();
         holder.add(mark).size(size("icon.md"));
         return holder;

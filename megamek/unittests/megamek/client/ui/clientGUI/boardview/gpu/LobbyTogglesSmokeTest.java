@@ -21,7 +21,6 @@ import com.badlogic.gdx.scenes.scene2d.Group;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import megamek.client.lobby.LobbyForces;
 import megamek.client.lobby.LobbyUnit;
 import megamek.client.lobby.RequisitionDossier;
@@ -33,6 +32,7 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiDialog;
 import megamek.client.ui.gdx.UiFilterChip;
 import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.gdx.UiTip;
 import megamek.common.force.Force;
 import megamek.common.loaders.MekSummary;
 import org.junit.jupiter.api.Tag;
@@ -191,8 +191,8 @@ class LobbyTogglesSmokeTest {
 
     private static String tooltip(Actor actor) {
         for (EventListener listener : actor.getListeners()) {
-            if (listener instanceof TextTooltip tip) {
-                return tip.getActor().getText().toString();
+            if (listener instanceof UiTip tip) {
+                return tip.text();
             }
         }
         return null;

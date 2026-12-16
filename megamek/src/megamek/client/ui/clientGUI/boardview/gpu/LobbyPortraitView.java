@@ -109,7 +109,7 @@ final class LobbyPortraitView {
         dialog.cancelButton(Messages.getString("Cancel.text")).setName("portrait-cancel");
         UiButton refresh = dialog.tool(Messages.getString("RefreshDirectory.text"), browser::refresh);
         refresh.setName("portrait-refresh");
-        kit.tip(refresh, true).getActor().setText(Messages.getString("RefreshDirectory.toolTipText"));
+        kit.tip(refresh, true).setText(Messages.getString("RefreshDirectory.toolTipText"));
 
         refreshName();
         // An actor of its own: the layer's actions are its fade, which showing it clears

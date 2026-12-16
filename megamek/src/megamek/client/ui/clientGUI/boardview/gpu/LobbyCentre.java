@@ -50,7 +50,7 @@ final class LobbyCentre extends Container<Actor> {
         // Bordered, unlike the views' quiet tools, so the way out stands apart from them
         UiButton back = kit.button("button-secondary" + UiTheme.COMPACT, "chevron-left",
               Messages.getString("Lobby.backToForces"), null);
-        kit.tip(back, true).getActor().setText(Messages.getString("Lobby.backToForcesTip"));
+        kit.tip(back, true).setText(Messages.getString("Lobby.backToForcesTip"));
         UiKit.onChange(back, this::back);
         Table view = kit.panel(true);
         view.add(kit.header(title, null, true, back)).growX().row();

@@ -9,11 +9,11 @@ import java.util.List;
 
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
 
 /**
  * The ground dock's actions row (mock 8, panel 5), under the gaits: Evade with what it costs, the searchlight on or
@@ -34,9 +34,9 @@ final class GpuGroundRow {
     private final UiButton evade;
     private final UiButton light;
     private final UiButton mine;
-    private final TextTooltip evadeTip;
-    private final TextTooltip lightTip;
-    private final TextTooltip mineTip;
+    private final UiTip evadeTip;
+    private final UiTip lightTip;
+    private final UiTip mineTip;
     private final TextButton.TextButtonStyle plain;
     private final TextButton.TextButtonStyle amber;
     private final TextButton.TextButtonStyle mint;
@@ -102,7 +102,7 @@ final class GpuGroundRow {
                   evading.heat()) : text("GpuBoard.hud.ground.evadeSub", evading.bonus());
             // As in the flight row, the amber fill and EVADING say it is on; the sub keeps its price
             sub(evade, !on && (evading.why() != null) ? evading.why() : price);
-            evadeTip.getActor().setText(on ? text("GpuBoard.hud.ground.evadeOffTip")
+            evadeTip.setText(on ? text("GpuBoard.hud.ground.evadeOffTip")
                   : (evading.why() != null) ? evading.why()
                   : text("GpuBoard.hud.ground.evadeTip", evading.bonus(), name));
         }
@@ -110,7 +110,7 @@ final class GpuGroundRow {
         if (lit != null) {
             style(light, lit.on() ? mint : plain);
             sub(light, text("GpuBoard.hud.ground.lightSub"));
-            lightTip.getActor().setText(text(lit.planned() ? "GpuBoard.hud.ground.lightUndoTip"
+            lightTip.setText(text(lit.planned() ? "GpuBoard.hud.ground.lightUndoTip"
                   : lit.on() ? "GpuBoard.hud.ground.lightOffTip" : "GpuBoard.hud.ground.lightOnTip"));
         }
         if (!actions.mines().isEmpty()) {
@@ -122,7 +122,7 @@ final class GpuGroundRow {
                   : (left == 0) ? text("GpuBoard.hud.ground.mine.none")
                   : (actions.mineWhy() != null) ? actions.mineWhy()
                   : text("GpuBoard.hud.ground.mine.left", left));
-            mineTip.getActor().setText((laying == null) && (actions.mineWhy() != null) ? actions.mineWhy()
+            mineTip.setText((laying == null) && (actions.mineWhy() != null) ? actions.mineWhy()
                   : text("GpuBoard.hud.ground.mineTip"));
         }
     }

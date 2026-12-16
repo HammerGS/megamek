@@ -34,7 +34,6 @@ import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.Stack;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import com.badlogic.gdx.scenes.scene2d.ui.Value;
 import com.badlogic.gdx.scenes.scene2d.ui.WidgetGroup;
 import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
@@ -84,6 +83,7 @@ import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTabs;
 import megamek.client.ui.gdx.UiTextField;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.gdx.UiVirtualList;
 import megamek.common.TechConstants;
 import megamek.common.loaders.MekSummary;
@@ -294,7 +294,7 @@ final class LobbyRequisitionPanel {
     private @Nullable RequisitionRecord record;
     private @Nullable RequisitionFactions factions;
     private boolean factionsAsked;
-    private TextTooltip nameTip;
+    private UiTip nameTip;
     private float recordDue = -1;
 
     LobbyRequisitionPanel(UiKit kit, Actions actions, Function<String, Drawable> sprites, boolean motion) {
@@ -331,7 +331,7 @@ final class LobbyRequisitionPanel {
               Messages.getString("Lobby.requisition.reset"), null);
         resetButton.setName("lobby-requisition-reset");
         resetButton.setDisabled(true);
-        kit.tip(resetButton, true).getActor().setText(Messages.getString("Lobby.requisition.resetTip"));
+        kit.tip(resetButton, true).setText(Messages.getString("Lobby.requisition.resetTip"));
         UiKit.onChange(resetButton, () -> setFilters(filters.withoutDrawer()));
         Table searchRow = new Table();
         searchRow.add(searchBox).growX().minWidth(0);
@@ -351,14 +351,14 @@ final class LobbyRequisitionPanel {
         filtersButton = kit.button("button-toggle" + UiTheme.COMPACT, "filter",
               Messages.getString("Lobby.requisition.filters"), null);
         filtersButton.setProgrammaticChangeEvents(false);
-        kit.tip(filtersButton, true).getActor().setText(Messages.getString("Lobby.requisition.filtersTip"));
+        kit.tip(filtersButton, true).setText(Messages.getString("Lobby.requisition.filtersTip"));
         // A UiButton never toggles itself (isChecked() is the shown state), so the click flips the drawer's own state
         UiKit.onChange(filtersButton, () -> drawer(!drawerOpen));
         advancedButton = kit.button("button-toggle" + UiTheme.COMPACT, "tune",
               Messages.getString("Lobby.requisition.advanced.open"), null);
         advancedButton.setName("lobby-requisition-advanced-open");
         advancedButton.setProgrammaticChangeEvents(false);
-        kit.tip(advancedButton, true).getActor().setText(Messages.getString("Lobby.requisition.advanced.openTip"));
+        kit.tip(advancedButton, true).setText(Messages.getString("Lobby.requisition.advanced.openTip"));
         UiKit.onChange(advancedButton, () -> openAdvanced(!advancedOpen));
         strip.add(filtersButton).padLeft(space("md")).padRight(space("xs"));
         strip.add(advancedButton);
@@ -371,7 +371,7 @@ final class LobbyRequisitionPanel {
         count = kit.typeLabel("", "small", "text.secondary");
         valueToggle = kit.tokenSegmented(true, Messages.getString("Lobby.requisition.bv"),
               Messages.getString("Lobby.requisition.pv"));
-        kit.tip(valueToggle, true).getActor().setText(Messages.getString("Lobby.requisition.valueTip"));
+        kit.tip(valueToggle, true).setText(Messages.getString("Lobby.requisition.valueTip"));
         UiKit.onChange(valueToggle, this::valueToggled);
         sortControl = kit.sortControl(Messages.getString("Lobby.requisition.sort"),
               Messages.getString("Lobby.requisition.sort.ascending"),
@@ -451,22 +451,22 @@ final class LobbyRequisitionPanel {
         skillsMode = kit.tokenSegmented(true, Messages.getString("Lobby.requisition.skills.default"),
               Messages.getString("Lobby.requisition.skills.random"),
               Messages.getString("Lobby.requisition.skills.fixed"));
-        kit.tip(skillsMode, true).getActor().setText(Messages.getString("Lobby.requisition.skillsTip"));
+        kit.tip(skillsMode, true).setText(Messages.getString("Lobby.requisition.skillsTip"));
         UiKit.onChange(skillsMode, () -> {
             skillsChosen = true;
             skills(skills.withMode(RequisitionSkills.Mode.values()[skillsMode.getSelectedIndex()]));
         });
         gunnery = kit.stepper(Messages.getString("Lobby.requisition.gunnery"), RequisitionSkills.DEFAULT_GUNNERY,
               RequisitionSkills.MIN_SKILL, RequisitionSkills.MAX_SKILL);
-        kit.tip(gunnery, true).getActor().setText(Messages.getString("Lobby.requisition.gunneryTip"));
+        kit.tip(gunnery, true).setText(Messages.getString("Lobby.requisition.gunneryTip"));
         UiKit.onChange(gunnery, () -> skills(skills.withGunnery(gunnery.value())));
         piloting = kit.stepper(Messages.getString("Lobby.requisition.piloting"), RequisitionSkills.DEFAULT_PILOTING,
               RequisitionSkills.MIN_SKILL, RequisitionSkills.MAX_SKILL);
-        kit.tip(piloting, true).getActor().setText(Messages.getString("Lobby.requisition.pilotingTip"));
+        kit.tip(piloting, true).setText(Messages.getString("Lobby.requisition.pilotingTip"));
         UiKit.onChange(piloting, () -> skills(skills.withPiloting(piloting.value())));
         quantity = kit.stepper(Messages.getString("Lobby.requisition.quantity"), 1, 1,
               LobbyRequisitionController.MAX_QUANTITY);
-        kit.tip(quantity, true).getActor().setText(Messages.getString("Lobby.requisition.quantityTip"));
+        kit.tip(quantity, true).setText(Messages.getString("Lobby.requisition.quantityTip"));
         UiKit.onChange(quantity, this::refreshAdd);
         add = kit.button("button-primary" + UiTheme.COMPACT, "add", Messages.getString("Lobby.requisition.add"),
               null);
@@ -1192,7 +1192,7 @@ final class LobbyRequisitionPanel {
         Button tag = kit.actingChip(text, UiKit.Tone.NORMAL);
         float icon = size("icon.sm");
         tag.add(kit.icon("close", icon, UiTheme.tokenColor("text.secondary"))).size(icon).padLeft(space("xs"));
-        kit.tip(tag, true).getActor().setText(Messages.getString("Lobby.requisition.removeFilter"));
+        kit.tip(tag, true).setText(Messages.getString("Lobby.requisition.removeFilter"));
         UiKit.onChange(tag, () -> setFilters(without));
         return tag;
     }
@@ -1241,7 +1241,7 @@ final class LobbyRequisitionPanel {
         value.add(dossierValue);
         head.add(value).padLeft(space("md"));
         UiButton close = kit.button("button-icon" + UiTheme.COMPACT, "close", null, null);
-        kit.tip(close, true).getActor().setText(Messages.getString("Lobby.requisition.closeDossier"));
+        kit.tip(close, true).setText(Messages.getString("Lobby.requisition.closeDossier"));
         UiKit.onChange(close, () -> openDossier(false));
         head.add(close).top().padLeft(space("xs"));
         dossier.add(head).growX().minWidth(0).minHeight(Value.prefHeight).row();
@@ -1255,7 +1255,7 @@ final class LobbyRequisitionPanel {
         dossier.add(tabBody).grow().minHeight(0).padTop(space("md"));
 
         readoutSwitch.select(readoutTro ? 1 : 0);
-        kit.tip(readoutSwitch, true).getActor().setText(Messages.getString("Lobby.requisition.readout.tip"));
+        kit.tip(readoutSwitch, true).setText(Messages.getString("Lobby.requisition.readout.tip"));
         UiKit.onChange(readoutSwitch, () -> {
             readoutTro = readoutSwitch.getSelectedIndex() == 1;
             actions.readoutTro(readoutTro);
@@ -1271,7 +1271,7 @@ final class LobbyRequisitionPanel {
         }
         shown = RequisitionDossier.of(picked);
         dossierName.setText(shown.name());
-        nameTip.getActor().setText(shown.name());
+        nameTip.setText(shown.name());
         dossierDetails.setText(shown.details());
         dossierValueLabel.setText(kit.cased("overline", Messages.getString(showPv ? "Lobby.requisition.pv"
               : "Lobby.requisition.bv")));
@@ -1440,7 +1440,7 @@ final class LobbyRequisitionPanel {
               stats.armor(), stats.structure()));
         armor.row();
         armor.add(armorBar(stats)).width(size("control.lg") * 2).height(space("xs")).padTop(space("xxs"));
-        kit.tip(armor, true).getActor().setText(Messages.getString("Lobby.requisition.stat.armorTip", stats.armor(),
+        kit.tip(armor, true).setText(Messages.getString("Lobby.requisition.stat.armorTip", stats.armor(),
               stats.structure()));
         numbers.addActor(armor);
         strip.add(numbers).growX().minWidth(0).left().row();
@@ -1790,7 +1790,7 @@ final class LobbyRequisitionPanel {
         legend.add(swatch(EXPECTED_ROLE, "Lobby.requisition.damage.expected")).padRight(space("lg"));
         legend.add(swatch(SUSTAINED_ROLE, "Lobby.requisition.damage.sustained")).padRight(space("lg"));
         legend.add(swatch(MAXIMUM_ROLE, "Lobby.requisition.damage.maximum"));
-        kit.tip(legend, true).getActor().setText(Messages.getString("Lobby.requisition.damage.legendTip"));
+        kit.tip(legend, true).setText(Messages.getString("Lobby.requisition.damage.legendTip"));
         head.add(legend).left().padTop(space("xs"));
         content.band(head).left();
 
@@ -1996,11 +1996,11 @@ final class LobbyRequisitionPanel {
         addedRow.add(chips).growX().minWidth(0);
         UiButton loadList = kit.button("button-quiet" + UiTheme.COMPACT, null,
               Messages.getString("Lobby.requisition.source.list"), null);
-        kit.tip(loadList, true).getActor().setText(Messages.getString("Lobby.requisition.source.listTip"));
+        kit.tip(loadList, true).setText(Messages.getString("Lobby.requisition.source.listTip"));
         UiKit.onChange(loadList, () -> actions.source(LobbyForcesPanel.Command.LOAD_LIST));
         UiButton randomArmy = kit.button("button-quiet" + UiTheme.COMPACT, null,
               Messages.getString("Lobby.requisition.source.random"), null);
-        kit.tip(randomArmy, true).getActor().setText(Messages.getString("Lobby.forces.randomArmyTip"));
+        kit.tip(randomArmy, true).setText(Messages.getString("Lobby.forces.randomArmyTip"));
         UiKit.onChange(randomArmy, () -> actions.source(LobbyForcesPanel.Command.RANDOM_ARMY));
         addedRow.add(caption("Lobby.requisition.sources")).padLeft(space("md"));
         addedRow.add(loadList).padLeft(space("xs"));
@@ -2050,7 +2050,7 @@ final class LobbyRequisitionPanel {
         select.select(index);
         UiKit.onChange(select, () -> recipient(recipients.get(Math.max(0, select.getSelectedIndex())).id()));
         select.setName("lobby-requisition-owner");
-        kit.tip(select, true).getActor().setText(Messages.getString("Lobby.requisition.ownerTip"));
+        kit.tip(select, true).setText(Messages.getString("Lobby.requisition.ownerTip"));
         ownerGroup.add(caption("Lobby.requisition.owner")).padRight(UiStepper.gap());
         float swatchSize = size("icon.md");
         ownerGroup.add(ownerSwatch).size(swatchSize).padRight(space("xs"));
@@ -2134,7 +2134,7 @@ final class LobbyRequisitionPanel {
             Button chip = kit.actingChip(unit.name(), UiKit.Tone.NORMAL);
             float icon = size("icon.sm");
             chip.add(kit.icon("close", icon, UiTheme.tokenColor("text.secondary"))).size(icon).padLeft(space("xs"));
-            kit.tip(chip, true).getActor().setText(Messages.getString("Lobby.requisition.undo", unit.name()));
+            kit.tip(chip, true).setText(Messages.getString("Lobby.requisition.undo", unit.name()));
             UiKit.onChange(chip, () -> {
                 visit.forget(unit.id());
                 actions.remove(unit.id());

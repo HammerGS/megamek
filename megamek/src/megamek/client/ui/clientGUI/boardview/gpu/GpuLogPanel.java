@@ -146,7 +146,7 @@ final class GpuLogPanel implements GpuHud.Component {
         onChange(roundSelect, this::pickRound);
         searchToggle = ui.button("hud-icon", "search", null, null);
         searchToggle.setName("log-search");
-        ui.tip(searchToggle).getActor().setText(text("GpuBoard.hud.log.searchTip"));
+        ui.tip(searchToggle).setText(text("GpuBoard.hud.log.searchTip"));
         onChange(searchToggle, () -> search(!searching));
         close = ui.closeButton(() -> {
             if (state.logOpen()) {
@@ -192,19 +192,19 @@ final class GpuLogPanel implements GpuHud.Component {
         keywordCell = searchArea.add((Actor) null).growX().pad(8, 14, 0, 14);
         keywordSelect = ui.select("", true);
         keywordSelect.setName("log-keyword");
-        ui.tip(keywordSelect).getActor().setText(text("MiniReportDisplay.tooltip.ComboQuickInfo"));
+        ui.tip(keywordSelect).setText(text("MiniReportDisplay.tooltip.ComboQuickInfo"));
         onChange(keywordSelect, () -> menu.list(keywordSelect, keywords, keyword, index -> keyword = index));
         UiButton previous = ui.button("hud-mini", "chevron-up", null, null);
         previous.setName("log-keyword-previous");
-        ui.tip(previous).getActor().setText(text("MiniReportDisplay.tooltip.ArrowUp"));
+        ui.tip(previous).setText(text("MiniReportDisplay.tooltip.ArrowUp"));
         onChange(previous, () -> find(-1));
         UiButton next = ui.button("hud-mini", "chevron-down", null, null);
         next.setName("log-keyword-next");
-        ui.tip(next).getActor().setText(text("MiniReportDisplay.tooltip.ArrowDown"));
+        ui.tip(next).setText(text("MiniReportDisplay.tooltip.ArrowDown"));
         onChange(next, () -> find(1));
         filterSelect = ui.select("", true);
         filterSelect.setName("log-keyword-filter");
-        ui.tip(filterSelect).getActor().setText(text("MiniReportDisplay.tooltip.KeywordFilter"));
+        ui.tip(filterSelect).setText(text("MiniReportDisplay.tooltip.KeywordFilter"));
         onChange(filterSelect, this::pickFilter);
         keywordRow.add(ui.caption(text("GpuBoard.hud.log.keywords"))).padRight(8);
         keywordRow.add(keywordSelect).growX().minWidth(0);

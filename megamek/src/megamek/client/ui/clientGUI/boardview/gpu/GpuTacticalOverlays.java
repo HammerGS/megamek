@@ -19,6 +19,7 @@ import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.gpu.BoardSource.UiPreferences.Overlays;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.util.KeyCommandBind;
 
 /**
@@ -65,7 +66,7 @@ final class GpuTacticalOverlays implements GpuHud.Component {
     private final Label summary;
     private final UiKit.Checkbox damage;
     private final List<UiKit.Checkbox> boxes = new ArrayList<>();
-    private final List<Label> tips = new ArrayList<>();
+    private final List<UiTip> tips = new ArrayList<>();
     /** Each View row's item of the current frame, or null when it is missing; in the order of {@link #ROWS}. */
     private final BoardScene.Command[] items = new BoardScene.Command[ROWS.size()];
     /** Each View row's key as its tooltip names it, so the tooltip changes only with the key. */
@@ -95,7 +96,7 @@ final class GpuTacticalOverlays implements GpuHud.Component {
         damage = ui.checkbox(text(KEYS + "damage"), false);
         damage.setName("overlay-damage");
         damage.left();
-        ui.tip(damage).getActor().setText(text("GpuBoard.hud.deploy.overlayTip.DAMAGE"));
+        ui.tip(damage).setText(text("GpuBoard.hud.deploy.overlayTip.DAMAGE"));
         onChange(damage, () -> toggle.accept(GpuHudState.DeployOverlay.DAMAGE));
 
         Table grid = null;
@@ -123,7 +124,7 @@ final class GpuTacticalOverlays implements GpuHud.Component {
                     items[at].action().run();
                 }
             });
-            tips.add(ui.tip(box).getActor());
+            tips.add(ui.tip(box));
             tips.get(index).setText(text(KEYS + row.key() + "Tip"));
             boxes.add(box);
             grid.add(box).padRight(8);

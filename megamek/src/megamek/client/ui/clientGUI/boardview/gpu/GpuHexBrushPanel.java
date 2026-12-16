@@ -112,7 +112,7 @@ final class GpuHexBrushPanel {
     }
 
     private void tip(Actor actor, String key) {
-        kit.tip(actor, true).getActor().setText(GpuBoardWindow.plainText(Messages.getString(key)));
+        kit.tip(actor, true).setText(GpuBoardWindow.plainText(Messages.getString(key)));
     }
 
     private Label caption(String key) {

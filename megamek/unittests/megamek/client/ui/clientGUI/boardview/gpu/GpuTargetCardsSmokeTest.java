@@ -37,13 +37,13 @@ import com.badlogic.gdx.scenes.scene2d.EventListener;
 import com.badlogic.gdx.scenes.scene2d.Group;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import megamek.client.ui.Messages;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiMenuList;
 import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.rolls.TargetRoll;
@@ -779,8 +779,8 @@ class GpuTargetCardsSmokeTest {
     /** The text of the actor's hud tooltip. */
     private static String tooltip(Actor actor) {
         for (EventListener listener : actor.getListeners()) {
-            if (listener instanceof TextTooltip tip) {
-                return tip.getActor().getText().toString();
+            if (listener instanceof UiTip tip) {
+                return tip.text();
             }
         }
         return null;

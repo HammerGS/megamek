@@ -514,7 +514,7 @@ final class GpuTargetCards implements GpuHud.Component {
             UiButton clear = ui.button("hud-mini", null, text("GpuBoard.hud.cards.clearAll"), null);
             clear.setName("card-clear-all");
             clear.setDisabled(!view.editable());
-            ui.tip(clear).getActor().setText(text("GpuBoard.hud.cards.clearAllTip"));
+            ui.tip(clear).setText(text("GpuBoard.hud.cards.clearAllTip"));
             onChange(clear, () -> source.fire().removeTarget(view.key()));
             footer.add(clear).padLeft(8);
         }
@@ -573,7 +573,7 @@ final class GpuTargetCards implements GpuHud.Component {
         Grip(UiList list, int index) {
             super(ui.icon("grip", 12, MARK));
             setTouchable(Touchable.enabled);
-            ui.tip(this).getActor().setText(text("GpuBoard.hud.cards.gripTip"));
+            ui.tip(this).setText(text("GpuBoard.hud.cards.gripTip"));
             addListener(new InputListener() {
                 @Override
                 public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {

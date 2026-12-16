@@ -161,7 +161,7 @@ final class GpuCommandTree {
             ((Image) item.icons.getLast()).setDrawable(ui.skin.getDrawable("icon-chevron-down"));
         }
         if (!row.tip().isEmpty()) {
-            ui.tip(item).getActor().setText(row.tip());
+            ui.tip(item).setText(row.tip());
         }
         return item;
     }

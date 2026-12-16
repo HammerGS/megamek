@@ -14,7 +14,6 @@ import com.badlogic.gdx.scenes.scene2d.ui.Cell;
 import com.badlogic.gdx.scenes.scene2d.ui.Image;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
@@ -34,6 +33,7 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTextField;
+import megamek.client.ui.gdx.UiTip;
 import megamek.common.Hex;
 import megamek.common.Player;
 import megamek.common.SpecialHexDisplay;
@@ -90,7 +90,7 @@ final class LobbyGameMasterViews {
     }
 
     private static void tip(UiKit kit, Actor actor, String key) {
-        kit.tip(actor, true).getActor().setText(GpuBoardWindow.plainText(Messages.getString(key)));
+        kit.tip(actor, true).setText(GpuBoardWindow.plainText(Messages.getString(key)));
     }
 
     /**
@@ -286,7 +286,7 @@ final class LobbyGameMasterViews {
                 }
             };
             if (!field.help().isBlank()) {
-                kit.tip(control, true).getActor().setText(GpuBoardWindow.plainText(field.help()));
+                kit.tip(control, true).setText(GpuBoardWindow.plainText(field.help()));
             }
             body.add(kit.formField(field.kind() == ClientCommandForm.Kind.FLAG ? "" : field.name(), control))
                   .padTop(space("sm")).row();
@@ -365,9 +365,9 @@ final class LobbyGameMasterViews {
         UiKit.onChange(fromCatalogueButton, () -> reinforce(setup, edt, chat, fromCatalogue, close));
         UiKit.onChange(fromFileButton, () -> reinforce(setup, edt, chat, fromFile, close));
         UiKit.onChange(fromGeneratorButton, () -> reinforce(setup, edt, chat, fromGenerator, close));
-        TextTooltip catalogueTip = kit.tip(fromCatalogueButton, true);
-        TextTooltip fileTip = kit.tip(fromFileButton, true);
-        TextTooltip generatorTip = kit.tip(fromGeneratorButton, true);
+        UiTip catalogueTip = kit.tip(fromCatalogueButton, true);
+        UiTip fileTip = kit.tip(fromFileButton, true);
+        UiTip generatorTip = kit.tip(fromGeneratorButton, true);
         Runnable refresh = () -> {
             status.setText(GpuBoardWindow.plainText(setup.status()));
             apply.setDisabled(setup.problem() != null || setup.chosenPlayer() == null);
@@ -377,9 +377,9 @@ final class LobbyGameMasterViews {
             fromGeneratorButton.setDisabled(!may);
             String reinforceTip = Messages.getString(may ? "GameMasterPlayerSetupDialog.reinforce.tooltip"
                   : "GameMasterPlayerSetupDialog.reinforce.notYet");
-            catalogueTip.getActor().setText(reinforceTip);
-            fileTip.getActor().setText(reinforceTip);
-            generatorTip.getActor().setText(reinforceTip);
+            catalogueTip.setText(reinforceTip);
+            fileTip.setText(reinforceTip);
+            generatorTip.setText(reinforceTip);
         };
         UiKit.onChange(player, () -> {
             setup.player(player.getSelectedIndex());

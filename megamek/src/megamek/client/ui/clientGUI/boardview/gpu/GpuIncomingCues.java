@@ -17,10 +17,10 @@ import com.badlogic.gdx.scenes.scene2d.InputEvent;
 import com.badlogic.gdx.scenes.scene2d.Touchable;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 
@@ -150,7 +150,7 @@ final class GpuIncomingCues implements GpuHud.Component {
         private final Table plate = new Table();
         private final UiKit.Icon icon = ui.icon("walk-on", 14, GpuArrivalCues.ALLY);
         private final Label count = ui.label("", "hud-small", 11.5f, UiTheme.TEXT);
-        private final TextTooltip tip;
+        private final UiTip tip;
         private String tipText = "";
         private Coords hex;
 
@@ -187,7 +187,7 @@ final class GpuIncomingCues implements GpuHud.Component {
             };
             if (!text.equals(tipText)) {
                 tipText = text;
-                tip.getActor().setText(text);
+                tip.setText(text);
             }
             plate.pack();
             // Toward the edge from the window's centre, held inside the window.

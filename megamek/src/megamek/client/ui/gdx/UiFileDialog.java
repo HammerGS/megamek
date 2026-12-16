@@ -26,7 +26,6 @@ import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener.ChangeEvent;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.utils.Array;
@@ -83,7 +82,7 @@ public final class UiFileDialog implements AutoCloseable {
     private final com.badlogic.gdx.scenes.scene2d.ui.List<FileDialogPaths.Entry> entries;
     private final ScrollPane scroll;
     private final Label status;
-    private final TextTooltip statusTip;
+    private final UiTip statusTip;
     private final Label filterLabel;
     private final Table nameRow = new Table();
     private final UiButton back, forward, up, accept;
@@ -276,7 +275,7 @@ public final class UiFileDialog implements AutoCloseable {
             place.getLabel().setEllipsis(true);
             place.getCell(place.getLabel()).growX().minWidth(0);
             UiKit.onChange(place, () -> navigate(path, -1));
-            ui.tip(place).getActor().setText(path.toString());
+            ui.tip(place).setText(path.toString());
             places.add(place).minHeight(30).row();
         }
     }
@@ -465,7 +464,7 @@ public final class UiFileDialog implements AutoCloseable {
         Future<Runnable> completed = pending;
         pending = null;
         status.setText(UiKit.text(entries.getItems().isEmpty() ? "FileDialog.empty" : "FileDialog.count", entries.getItems().size));
-        statusTip.getActor().setText("");
+        statusTip.setText("");
         try { completed.get().run(); }
         catch (Exception failure) { error(failure); }
         controls();
@@ -484,7 +483,7 @@ public final class UiFileDialog implements AutoCloseable {
               : failure instanceof java.nio.file.AccessDeniedException ? "FileDialog.denied"
               : failure instanceof java.nio.file.NotDirectoryException ? "FileDialog.notDirectory" : "FileDialog.error";
         status.setText(UiKit.text(key, failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage()));
-        statusTip.getActor().setText(status.getText());
+        statusTip.setText(status.getText());
         // The displayed location must continue to describe the list after a failed navigation.
         if (directory != null) { location.setText(directory.toString()); }
     }

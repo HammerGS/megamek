@@ -13,14 +13,15 @@ import java.util.List;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Actor;
+import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import megamek.client.lobby.LobbyGameMaster;
 import megamek.client.lobby.LobbyGameMaster.Ballot;
 import megamek.client.lobby.LobbyGameMaster.Choice;
 import megamek.client.lobby.LobbyGameMaster.Seat;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.gdx.UiTip;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -37,14 +38,14 @@ class LobbyGameMasterSeatSmokeTest {
             var held = new LobbyGameMaster(Seat.HELD, "Alex⌃\uE000", "", List.of(), false);
             var button = place(ui, new Moves(), held).button();
             for (var listener : button.getListeners()) {
-                if (listener instanceof TextTooltip tip) {
+                if (listener instanceof UiTip tip) {
                     tip.setInstant(true);
                     Vector2 point = button.localToScreenCoordinates(
                           new Vector2(button.getWidth() / 2, button.getHeight() / 2));
                     ui.stage.mouseMoved(Math.round(point.x), Math.round(point.y));
                     ui.draw();
                     assertTrue(tip.getContainer().hasParent(), "hover shows the Game Master tooltip");
-                    var label = tip.getActor();
+                    var label = (Label) tip.getActor();
                     assertTrue(label.getText().toString().contains(held.holder()));
                     var data = label.getStyle().font.getData();
                     var glyphs = label.getGlyphLayout().runs.first().glyphs;

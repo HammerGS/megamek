@@ -47,7 +47,6 @@ import com.badlogic.gdx.scenes.scene2d.ui.Image;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.Messages;
@@ -66,6 +65,7 @@ import megamek.client.ui.gdx.UiMenuList;
 import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.panels.phaseDisplay.VictoryHexPropertiesPane;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.common.enums.GamePhase;
@@ -1100,8 +1100,8 @@ class GpuChatToastModalSmokeTest {
     /** The text of the actor's tooltip, or "" without one. */
     private static String tipText(Actor actor) {
         for (var listener : actor.getListeners()) {
-            if (listener instanceof TextTooltip tip) {
-                return tip.getActor().getText().toString();
+            if (listener instanceof UiTip tip) {
+                return tip.text();
             }
         }
         return "";

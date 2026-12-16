@@ -207,7 +207,7 @@ final class GpuWeaponsPanel implements GpuHud.Component {
         footer.row();
         alphaStrike = ui.button("hud", null, text("GpuBoard.hud.weapons.alphaStrike"), null);
         alphaStrike.setName("weapons-alpha-strike");
-        ui.tip(alphaStrike).getActor().setText(text("GpuBoard.hud.weapons.alphaStrikeTip"));
+        ui.tip(alphaStrike).setText(text("GpuBoard.hud.weapons.alphaStrikeTip"));
         onChange(alphaStrike, () -> {
             state.armedWeapon = -1;
             source.fire().assignAll(fire.focus().key());
@@ -412,7 +412,7 @@ final class GpuWeaponsPanel implements GpuHud.Component {
             pill.addListener(GpuHudKit.UnitRow.menuOpener(menu, key.unitId(), state::presented));
         }
         if (target == null) {
-            ui.tip(pill).getActor().setText(text("GpuBoard.hud.weapons.assignTo", name));
+            ui.tip(pill).setText(text("GpuBoard.hud.weapons.assignTo", name));
         }
         return pill;
     }
@@ -457,7 +457,7 @@ final class GpuWeaponsPanel implements GpuHud.Component {
                 }
             }
         });
-        ui.tip(name).getActor().setText(text(view.sortable() ? "GpuBoard.hud.weapons.nameSortTip"
+        ui.tip(name).setText(text(view.sortable() ? "GpuBoard.hud.weapons.nameSortTip"
               : "GpuBoard.hud.weapons.nameTip"));
         Attack attack = attack(view.attacks(), eqNum);
         // H36: a weapon aims through its attack, or is assigned aimed where "+" would assign it.
@@ -631,7 +631,7 @@ final class GpuWeaponsPanel implements GpuHud.Component {
             tip = weapon.reason().isEmpty() ? text("GpuBoard.hud.weapons.noTarget") : weapon.reason();
         }
         slot.setName("weapons-slot-" + eqNum);
-        ui.tip(slot).getActor().setText(tip);
+        ui.tip(slot).setText(tip);
         return slot;
     }
 

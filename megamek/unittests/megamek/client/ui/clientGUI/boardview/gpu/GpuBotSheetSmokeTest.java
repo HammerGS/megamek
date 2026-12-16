@@ -37,7 +37,6 @@ import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener.ChangeEvent;
 import com.badlogic.gdx.utils.Pools;
 import com.badlogic.gdx.utils.ScreenUtils;
@@ -66,6 +65,7 @@ import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTabs;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.BotStatus;
@@ -1008,8 +1008,8 @@ class GpuBotSheetSmokeTest {
         actor.fire(event);
         String shown = "";
         for (var listener : actor.getListeners()) {
-            if (listener instanceof TextTooltip tip) {
-                shown = tip.getActor().getText().toString();
+            if (listener instanceof UiTip tip) {
+                shown = tip.shown();
                 tip.hide();
             }
         }

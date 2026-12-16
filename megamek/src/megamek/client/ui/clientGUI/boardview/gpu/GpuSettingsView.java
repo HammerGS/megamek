@@ -252,7 +252,7 @@ final class GpuSettingsView {
 
         search = kit.tokenSearch(texts.search(), true);
         search.field.setName(prefix + "-search");
-        kit.tip(search.field, true).getActor().setText(texts.searchTip());
+        kit.tip(search.field, true).setText(texts.searchTip());
         UiKit.onChange(search.field, () -> {
             if (!syncing) {
                 this.form.search(search.field.getText());
@@ -648,7 +648,7 @@ final class GpuSettingsView {
         flavor.marks(row, marks);
         Image changed = new Image(kit.skin.getDrawable("token-dot"));
         changed.setName(name + "-changed");
-        kit.tip(changed, true).getActor().setText(Messages.getString("Lobby.gameOptions.changedMark"));
+        kit.tip(changed, true).setText(Messages.getString("Lobby.gameOptions.changedMark"));
         marks.add(changed).padLeft(space("sm"));
         // Beside a field's input rather than its label
         line.add(marks).left().top().padTop(field == null ? size("control.sm") / 2 - changed.getPrefHeight() / 2
@@ -838,7 +838,7 @@ final class GpuSettingsView {
         private UiButton arrow(UiButton item, String name, String icon, String tip, int delta) {
             UiButton arrow = kit.button("button-quiet" + UiTheme.COMPACT, icon, null, null);
             arrow.setName(name);
-            kit.tip(arrow, true).getActor().setText(Messages.getString(tip));
+            kit.tip(arrow, true).setText(Messages.getString(tip));
             UiKit.onChange(arrow, () -> {
                 if (!disabled && !syncing && !flavor.busy()) {
                     list.move(list.getChildren().indexOf(item, true), delta);
@@ -974,7 +974,7 @@ final class GpuSettingsView {
                 chip.add(text);
                 UiButton remove = kit.button("button-quiet" + UiTheme.COMPACT, "close", null, null);
                 remove.setName(name + "-remove-" + index);
-                kit.tip(remove, true).getActor().setText(Messages.getString("ClientSettings.lines.remove", phrase));
+                kit.tip(remove, true).setText(Messages.getString("ClientSettings.lines.remove", phrase));
                 UiKit.onChange(remove, () -> remove(phrase));
                 removes.add(remove);
                 chip.add(remove).padLeft(space("xxs"));
@@ -989,7 +989,7 @@ final class GpuSettingsView {
     /** A key binding's keycap, which takes the next key on a click, and its buttons back to the default and to unbind. */
     private KeyControl keyControl(Row row, String name) {
         UiButton cap = kit.button("button-secondary" + UiTheme.COMPACT, null, null, null);
-        kit.tip(cap, true).getActor().setText(Messages.getString("ClientSettings.controls.capture.tooltip"));
+        kit.tip(cap, true).setText(Messages.getString("ClientSettings.controls.capture.tooltip"));
         UiKit.onChange(cap, () -> {
             if (row.equals(capturing)) {
                 endCapture();
@@ -1000,7 +1000,7 @@ final class GpuSettingsView {
         });
         UiButton restore = kit.button("button-quiet" + UiTheme.COMPACT, "restart", null, null);
         restore.setName(name + "-restore");
-        kit.tip(restore, true).getActor().setText(Messages.getString("ClientSettings.controls.restore"));
+        kit.tip(restore, true).setText(Messages.getString("ClientSettings.controls.restore"));
         UiKit.onChange(restore, () -> {
             String shipped = form.defaultText(row.name());
             if (shipped != null) {
@@ -1009,7 +1009,7 @@ final class GpuSettingsView {
         });
         UiButton unbind = kit.button("button-quiet" + UiTheme.COMPACT, "close", null, null);
         unbind.setName(name + "-unbind");
-        kit.tip(unbind, true).getActor().setText(Messages.getString("ClientSettings.controls.unbind"));
+        kit.tip(unbind, true).setText(Messages.getString("ClientSettings.controls.unbind"));
         UiKit.onChange(unbind, () -> changed(row, () -> form.text(row.name(), SettingsForm.key(0, 0))));
         Label problem = wrapped("", "small", "status.danger");
         problem.setName(name + "-problem");

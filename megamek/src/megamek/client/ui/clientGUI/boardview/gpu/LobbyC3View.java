@@ -265,7 +265,7 @@ final class LobbyC3View {
 
         for (int index = 0; index < templates.length; index++) {
             templates[index].setChecked(picture.templateLit() == index + 1);
-            kit.tip(templates[index], true).getActor().setText(picture.templateTips().get(index));
+            kit.tip(templates[index], true).setText(picture.templateTips().get(index));
         }
         planForce.setChecked(picture.planForceLit());
         planForce.setDisabled(!picture.planForceEnabled());
@@ -517,7 +517,7 @@ final class LobbyC3View {
             chip.getColor().a = .8f;
         }
         if (!node.tip().isEmpty() && open) {
-            kit.tip(chip, true).getActor().setText(node.tip());
+            kit.tip(chip, true).setText(node.tip());
         }
         if (open) {
             chip.setName(node.kind() == NodeKind.FREE ? "c3-free-" + ((Target.Unit) node.target()).id()
@@ -561,7 +561,7 @@ final class LobbyC3View {
         if (unit.planned()) {
             chip.getColor().a = .55f;
         }
-        kit.tip(chip, true).getActor().setText(unit.label());
+        kit.tip(chip, true).setText(unit.label());
         register(unit.id(), chip, "token-card");
         dragAndDrop.addSource(dragSource(chip, unit.id(), unit.name()));
         dragAndDrop.addTarget(dropTarget(chip, new Target.RosterUnit(unit.id()), "token-card"));
@@ -770,7 +770,7 @@ final class LobbyC3View {
     }
 
     private void tip(Actor actor, String key) {
-        kit.tip(actor, true).getActor().setText(Messages.getString(key));
+        kit.tip(actor, true).setText(Messages.getString(key));
     }
 
     // ---- Sizes ----

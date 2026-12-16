@@ -284,11 +284,11 @@ final class GpuRecordSheet implements GpuHud.Component {
             String reason = unused.get(tab);
             boolean usable = tab == SheetTab.WEAPONS && !weaponsTip(record).isEmpty();
             if (reason != null) {
-                ui.tip(button).getActor().setText(reason);
+                ui.tip(button).setText(reason);
                 button.getColor().a = .45f;
             } else if (icons && !active || usable) {
                 String tip = text("GpuBoard.hud.unit.tabTip", label, GpuHintLine.key(inputs.preferences(), tab.key));
-                ui.tip(button).getActor().setText(usable ? text("GpuBoard.hud.unit.tabTipDetail", tip,
+                ui.tip(button).setText(usable ? text("GpuBoard.hud.unit.tabTipDetail", tip,
                       weaponsTip(record)) : tip);
             }
             onChange(button, () -> state.sheetTab = tab);

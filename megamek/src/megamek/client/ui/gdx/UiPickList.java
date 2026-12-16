@@ -144,7 +144,7 @@ public final class UiPickList extends Table {
                 }
             });
             if (chipTip != null) {
-                kit.tip(chip, true).getActor().setText(chipTip);
+                kit.tip(chip, true).setText(chipTip);
             }
             chips.addActor(chip);
         });

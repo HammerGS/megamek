@@ -162,11 +162,11 @@ final class LobbyCamoView {
         if (choice.individual()) {
             UiButton reset = dialog.tool(Messages.getString("CamoChoiceDialog.btnParent.text"), this::reset);
             reset.setName("camo-reset");
-            kit.tip(reset, true).getActor().setText(Messages.getString("CamoChoiceDialog.btnParent.toolTipText"));
+            kit.tip(reset, true).setText(Messages.getString("CamoChoiceDialog.btnParent.toolTipText"));
         }
         UiButton refresh = dialog.tool(Messages.getString("RefreshDirectory.text"), browser::refresh);
         refresh.setName("camo-refresh");
-        kit.tip(refresh, true).getActor().setText(Messages.getString("RefreshDirectory.toolTipText"));
+        kit.tip(refresh, true).setText(Messages.getString("RefreshDirectory.toolTipText"));
 
         refreshValues();
         // An actor of its own: the layer's actions are its fade, which showing it clears
@@ -227,7 +227,7 @@ final class LobbyCamoView {
         UiSelect style = kit.tokenSelect(true, styleNames);
         style.setName("camo-overlay-style");
         style.select(choice.style().ordinal());
-        kit.tip(style, true).getActor().setText(Messages.getString("CamoChoiceDialog.overlayStyle.tooltip"));
+        kit.tip(style, true).setText(Messages.getString("CamoChoiceDialog.overlayStyle.tooltip"));
         UiKit.onChange(style, () -> {
             choice.style(styles[style.getSelectedIndex()]);
             previewDue = true;

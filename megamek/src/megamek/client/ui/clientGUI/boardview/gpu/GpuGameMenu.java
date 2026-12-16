@@ -369,7 +369,7 @@ final class GpuGameMenu {
 
     private void tip(Actor actor, String tip) {
         if (!tip.isEmpty()) {
-            kit.tip(actor, true).getActor().setText(tip);
+            kit.tip(actor, true).setText(tip);
         }
     }
 

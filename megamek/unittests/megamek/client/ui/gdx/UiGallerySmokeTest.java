@@ -25,7 +25,6 @@ import com.badlogic.gdx.scenes.scene2d.ui.Image;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import com.badlogic.gdx.utils.Align;
@@ -78,7 +77,7 @@ class UiGallerySmokeTest {
             place(ui.window, listPanel(kit), 20, 500);
             place(ui.window, emptyPanel(kit), 330, 500);
             place(ui.window, icons(kit), 20, 900);
-            place(ui.window, tooltip(kit), 1348, 300);
+            place(ui.window, tooltip(ui), 1348, 300);
             place(ui.window, dialog(kit), 1120, 400);
             Table reorderable = place(ui.window, reorderable(kit), 1120, 660);
             ui.draw();
@@ -151,7 +150,7 @@ class UiGallerySmokeTest {
                 button.getLabel().setEllipsis(true);
                 button.getCell(button.getLabel()).minWidth(0);
             }
-            kit.tip(tipped).getActor().setText("Ctrl+W");
+            kit.tip(tipped).setText("Ctrl+W");
             Table root = new Table();
             root.add(cut).width(90).padRight(20);
             root.add(tipped).width(90).padRight(20);
@@ -186,8 +185,8 @@ class UiGallerySmokeTest {
     private static String tipText(Actor actor) {
         String text = "";
         for (var listener : actor.getListeners()) {
-            if (listener instanceof TextTooltip tip) {
-                text = tip.getActor().getText().toString();
+            if (listener instanceof UiTip tip) {
+                text = tip.shown();
             }
         }
         return text;
@@ -711,11 +710,12 @@ class UiGallerySmokeTest {
      * A tooltip's box as the tooltip manager shows it on hover (UiKit.tip: hud-small text on the panel surface,
      * wrapped at 340 units); no smoke test hovers, so the gallery draws the box itself.
      */
-    private static Container<Label> tooltip(UiKit kit) {
-        TextTooltip tip = kit.tip(new Actor());
-        tip.getActor().setText("Tooltip text in hud-small on the panel surface; a long text wraps at 340 units, as"
+    private static Container<?> tooltip(UiTestStage ui) {
+        UiTip tip = ui.kit.tip(new Actor());
+        tip.setText("Tooltip text in hud-small on the panel surface; a long text wraps at 340 units, as"
               + " the tooltip manager lays it out.");
-        Container<Label> box = tip.getContainer();
+        tip.prepare(ui.stage);
+        var box = tip.getContainer();
         box.setSize(Integer.MAX_VALUE, Integer.MAX_VALUE);
         box.validate();
         box.width(box.getActor().getWidth());

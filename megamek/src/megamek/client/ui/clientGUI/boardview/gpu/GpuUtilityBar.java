@@ -24,7 +24,6 @@ import com.badlogic.gdx.scenes.scene2d.ui.Image;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.Messages;
@@ -33,6 +32,7 @@ import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.util.KeyCommandBind;
 
 /**
@@ -96,9 +96,9 @@ final class GpuUtilityBar implements GpuHud.Component {
     private final UiButton bots;
     private final Cell<UiButton> botsCell;
     private final UiButton menu;
-    private final Label menuTip;
+    private final UiTip menuTip;
     /** The row's tooltips, which the open popover takes off their buttons. */
-    private final Map<Actor, TextTooltip> tips = new HashMap<>();
+    private final Map<Actor, UiTip> tips = new HashMap<>();
     /** Closes the open popover on a press anywhere outside it and its button. */
     private final InputListener outside = new InputListener() {
         @Override
@@ -137,7 +137,7 @@ final class GpuUtilityBar implements GpuHud.Component {
         log = iconButton(ui, "report", Messages.getString("GpuBoard.hud.util.log"), "utility-log");
         bots = iconButton(ui, "bot", Messages.getString("GpuBoard.hud.bots.title"), "utility-bots");
         menu = iconButton(ui, "menu", Messages.getString("GpuBoard.hud.menu.title"), "utility-menu");
-        menuTip = tipLabel(menu);
+        menuTip = findTip(menu);
         // One plate: the playback speeds, then the board (Overlays, View), the panels (minimap, contacts, log, chat)
         // and the Menu, split by hairlines. The developer's Tuning is a pill on a line of its own under the plate's
         // right end, near the top where the developers look for it, and goes before release.
@@ -261,7 +261,7 @@ final class GpuUtilityBar implements GpuHud.Component {
                 button.add(icon).size(16);
                 tip = Messages.getString("GpuBoard.hud.util.instant");
             }
-            ui.tip(button).getActor().setText(tip);
+            ui.tip(button).setText(tip);
             onChange(button, () -> state.history.speed(speed));
         }
         return speeds;
@@ -337,7 +337,7 @@ final class GpuUtilityBar implements GpuHud.Component {
         }
         // The row's tooltips would cover the open popover.
         for (UiButton utility : utilities()) {
-            TextTooltip tip = tip(utility);
+            UiTip tip = tip(utility);
             if (menu != null) {
                 tip.hide();
                 utility.removeListener(tip);
@@ -401,7 +401,7 @@ final class GpuUtilityBar implements GpuHud.Component {
         button.clearChildren();
         button.pad(0);
         button.icons.forEach(image -> button.add(image).size(19));
-        ui.tip(button).getActor().setText(caption);
+        ui.tip(button).setText(caption);
         return button;
     }
 
@@ -526,19 +526,14 @@ final class GpuUtilityBar implements GpuHud.Component {
               : Messages.getString("GpuBoard.hud.menu.tip", keys.toString());
     }
 
-    /** The text of the tooltip {@link #iconButton} gave {@code button}. */
-    private static Label tipLabel(Actor button) {
-        return findTip(button).getActor();
-    }
-
     /** The tooltip {@link #iconButton} gave {@code button}, remembered while the popover takes it off. */
-    private TextTooltip tip(UiButton button) {
+    private UiTip tip(UiButton button) {
         return tips.computeIfAbsent(button, GpuUtilityBar::findTip);
     }
 
-    private static TextTooltip findTip(Actor button) {
+    private static UiTip findTip(Actor button) {
         for (EventListener listener : button.getListeners()) {
-            if (listener instanceof TextTooltip tip) {
+            if (listener instanceof UiTip tip) {
                 return tip;
             }
         }

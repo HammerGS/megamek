@@ -16,7 +16,6 @@ import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.ui.Image;
 import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import com.badlogic.gdx.utils.Align;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.RequisitionAdvancedSearch;
@@ -32,6 +31,7 @@ import megamek.client.ui.gdx.UiMenuList;
 import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.gdx.UiTextField;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
 import megamek.logging.MMLogger;
 
 /**
@@ -56,7 +56,7 @@ final class LobbySavedSearches {
     private final UiButton button;
     private final UiTextField name;
     private final UiButton save;
-    private final TextTooltip saveTip;
+    private final UiTip saveTip;
     private final Label status;
     private final Label count;
     private final UiMenuList list;
@@ -81,7 +81,7 @@ final class LobbySavedSearches {
         this.loaded = loaded;
         button = kit.button("button-quiet" + UiTheme.COMPACT, "bookmark", text("open"), null);
         button.setName("lobby-requisition-advanced-saved");
-        kit.tip(button, true).getActor().setText(text("openTip"));
+        kit.tip(button, true).setText(text("openTip"));
         UiKit.onChange(button, this::toggle);
 
         name = kit.input("", true);
@@ -100,7 +100,7 @@ final class LobbySavedSearches {
         list.setName("lobby-requisition-advanced-saved-list");
         UiButton fromFile = kit.button("button-quiet" + UiTheme.COMPACT, "folder", text("fromFile"), null);
         fromFile.setName("lobby-requisition-advanced-saved-file");
-        kit.tip(fromFile, true).getActor().setText(text("fromFileTip"));
+        kit.tip(fromFile, true).setText(text("fromFileTip"));
         UiKit.onChange(fromFile, this::openFile);
 
         Table nameRow = new Table();
@@ -264,7 +264,7 @@ final class LobbySavedSearches {
         Table tools = new Table();
         UiButton rename = UiKit.ownEvents(kit.button("button-icon" + UiTheme.COMPACT, "edit", null, null));
         rename.setName("lobby-requisition-advanced-saved-rename-" + saved.name());
-        kit.tip(rename, true).getActor().setText(text("rename"));
+        kit.tip(rename, true).setText(text("rename"));
         UiKit.onChange(rename, () -> {
             renaming = saved;
             deleting = null;
@@ -275,7 +275,7 @@ final class LobbySavedSearches {
               ? kit.button("button-danger" + UiTheme.COMPACT, null, text("deleteConfirm"), null)
               : kit.button("button-icon" + UiTheme.COMPACT, "delete", null, null));
         delete.setName("lobby-requisition-advanced-saved-delete-" + saved.name());
-        kit.tip(delete, true).getActor().setText(text(confirming ? "deleteConfirmTip" : "delete"));
+        kit.tip(delete, true).setText(text(confirming ? "deleteConfirmTip" : "delete"));
         UiKit.onChange(delete, () -> {
             if (confirming) {
                 delete(saved);
@@ -298,7 +298,7 @@ final class LobbySavedSearches {
             fill();
         });
         UiButton done = kit.button("button-icon" + UiTheme.COMPACT, "check", null, null);
-        kit.tip(done, true).getActor().setText(text("rename"));
+        kit.tip(done, true).setText(text("rename"));
         UiKit.onChange(done, () -> rename(saved, field.getText()));
         Table row = new Table();
         row.add(field).growX().minWidth(0);
@@ -310,7 +310,7 @@ final class LobbySavedSearches {
         boolean replaces = store.exists(name.getText());
         save.setText(kit.cased("button", text(replaces ? "replace" : "save")));
         save.setDisabled((store.fileFor(name.getText()) == null) || criteria.get().isEmpty());
-        saveTip.getActor().setText(text(criteria.get().isEmpty() ? "saveEmptyTip"
+        saveTip.setText(text(criteria.get().isEmpty() ? "saveEmptyTip"
               : replaces ? "replaceTip" : "saveTip"));
     }
 

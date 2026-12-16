@@ -385,7 +385,7 @@ final class GpuUnitCard implements GpuHud.Component {
             UiButton remove = ui.button("hud-delete-icon", "delete", null, null);
             remove.setName(name("-withdraw"));
             remove.setDisabled(!withdraw.enabled());
-            ui.tip(remove).getActor().setText(text("GpuBoard.hud.deploy.withdrawTip"));
+            ui.tip(remove).setText(text("GpuBoard.hud.deploy.withdrawTip"));
             onChange(remove, () -> runCommand(WITHDRAW));
             actions.add(remove).size(26);
         }
@@ -484,7 +484,7 @@ final class GpuUnitCard implements GpuHud.Component {
         UiButton record = ui.button("hud-icon", "chevron-down", null, null);
         record.setName(name("-record"));
         record.pressed(true);
-        ui.tip(record).getActor().setText(text("GpuBoard.hud.unit.recordTip",
+        ui.tip(record).setText(text("GpuBoard.hud.unit.recordTip",
               GpuHintLine.key(preferences, KeyCommandBind.UNIT_DISPLAY)));
         onChange(record, () -> state.recordOpen = !state.recordOpen);
         line.add(record).size(26).padRight(4);
@@ -517,7 +517,7 @@ final class GpuUnitCard implements GpuHud.Component {
         UiButton record = ui.button("hud-plain", "report", text("GpuBoard.hud.common.unitRecord"), null);
         record.setName(name("-record"));
         record.setDisabled(true);
-        ui.tip(record).getActor().setText(text("GpuBoard.hud.unit.noRecord"));
+        ui.tip(record).setText(text("GpuBoard.hud.unit.noRecord"));
         buttons.add(record).growX().uniformX().minHeight(34).padRight(8);
         buttons.add(locate(unit, true, preferences)).growX().uniformX().minHeight(34);
         root.add(buttons).growX().padTop(10);
@@ -532,7 +532,7 @@ final class GpuUnitCard implements GpuHud.Component {
               : UiTheme.TEXT);
         name.setEllipsis(true);
         name.setName(name("-name"));
-        ui.tip(name).getActor().setText(unit.name());
+        ui.tip(name).setText(unit.name());
         header.add(name).minWidth(0).growX().left().height(low ? 22 : 24);
         if (next.deploying()) {
             header.add(deployingTag()).right().padLeft(8);
@@ -571,7 +571,7 @@ final class GpuUnitCard implements GpuHud.Component {
         fill.setBottomHeight(1);
         style.background = fill;
         tag.setStyle(style);
-        ui.tip(tag).getActor().setText(text("GpuBoard.hud.deploy.deployingTip"));
+        ui.tip(tag).setText(text("GpuBoard.hud.deploy.deployingTip"));
         return tag;
     }
 
@@ -629,7 +629,7 @@ final class GpuUnitCard implements GpuHud.Component {
         level.setStyle(style);
         int[] sums = totals(record);
         if (record.unitId() != Entity.NONE) {
-            ui.tip(level).getActor().setText(sums[3] > 0 ? text("GpuBoard.hud.unit.totals", sums[0], sums[1],
+            ui.tip(level).setText(sums[3] > 0 ? text("GpuBoard.hud.unit.totals", sums[0], sums[1],
                   sums[2], sums[3]) : text("GpuBoard.hud.unit.armorTotal", sums[0], sums[1]));
         }
         clicks(level, SheetTab.ARMOR);
@@ -658,9 +658,9 @@ final class GpuUnitCard implements GpuHud.Component {
         boolean placed = unit.position() != null;
         locate.setDisabled(!placed);
         if (!placed) {
-            ui.tip(locate).getActor().setText(text("GpuBoard.hud.unit.notPlaced"));
+            ui.tip(locate).setText(text("GpuBoard.hud.unit.notPlaced"));
         } else if (!labelled) {
-            ui.tip(locate).getActor().setText(text("GpuBoard.hud.unit.locateTip",
+            ui.tip(locate).setText(text("GpuBoard.hud.unit.locateTip",
                   GpuHintLine.key(preferences, KeyCommandBind.CENTER_ON_SELECTED)));
         }
         onChange(locate, () -> {
@@ -947,7 +947,7 @@ final class GpuUnitCard implements GpuHud.Component {
         line.setEllipsis(true);
         block.add(line).growX().minWidth(0).padTop(4).height(15);
         String now = effectsAt(record, unit.heat());
-        ui.tip(block).getActor().setText(text("GpuBoard.hud.unit.heatTip", unit.heat(), unit.heatCapacity(),
+        ui.tip(block).setText(text("GpuBoard.hud.unit.heatTip", unit.heat(), unit.heatCapacity(),
               now.isEmpty() ? "—" : now));
         clicks(block, SheetTab.STATUS);
         return block;
@@ -966,7 +966,7 @@ final class GpuUnitCard implements GpuHud.Component {
 
     private Table tip(Table row, String tip) {
         if (!tip.isEmpty()) {
-            ui.tip(row).getActor().setText(tip);
+            ui.tip(row).setText(tip);
         }
         return row;
     }

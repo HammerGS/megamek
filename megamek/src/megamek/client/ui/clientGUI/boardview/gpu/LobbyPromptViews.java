@@ -119,7 +119,7 @@ final class LobbyPromptViews {
         grade.setDisabled(!form.editable() || form.gradeLocked());
         UiKit.onChange(grade, () -> form.grade(grades.get(grade.getSelectedIndex())));
         if (form.gradeLocked()) {
-            kit.tip(grade, true).getActor()
+            kit.tip(grade, true)
                   .setText(Messages.getString("BattlefieldSupportAssetConfigDialog.gradeLockedTip"));
         }
         body.add(kit.formField(strip(Messages.getString("BattlefieldSupportAssetConfigDialog.grade")), grade))
@@ -189,7 +189,7 @@ final class LobbyPromptViews {
                 UiButton up = kit.button("button-icon-compact", "chevron-left", null, null);
                 up.setName("prompt-up-" + index);
                 up.setDisabled(index == 0);
-                kit.tip(up, true).getActor().setText(Messages.getString("TrainOrderDialog.moveUp"));
+                kit.tip(up, true).setText(Messages.getString("TrainOrderDialog.moveUp"));
                 UiKit.onChange(up, () -> {
                     form.move(at, -1);
                     build[0].run();
@@ -197,7 +197,7 @@ final class LobbyPromptViews {
                 UiButton down = kit.button("button-icon-compact", "chevron-right", null, null);
                 down.setName("prompt-down-" + index);
                 down.setDisabled(index == trailers.size() - 1);
-                kit.tip(down, true).getActor().setText(Messages.getString("TrainOrderDialog.moveDown"));
+                kit.tip(down, true).setText(Messages.getString("TrainOrderDialog.moveDown"));
                 UiKit.onChange(down, () -> {
                     form.move(at, 1);
                     build[0].run();

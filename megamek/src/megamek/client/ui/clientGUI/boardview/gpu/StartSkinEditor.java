@@ -383,7 +383,7 @@ final class StartSkinEditor {
         UiButton browse = kit.button("button-quiet-compact", "folder", null, null);
         browse.setName("skin-browse-" + name);
         Path root = Configuration.widgetsDir().toPath().toAbsolutePath().normalize();
-        kit.tip(browse, true).getActor().setText(text("SkinEditor.imagePath", root));
+        kit.tip(browse, true).setText(text("SkinEditor.imagePath", root));
         UiKit.onChange(browse, () -> choose(new UiFileDialog.Options(text("FileDialog.open"),
               UiFileDialog.Mode.OPEN, "skin-images", root, "", IMAGES), file -> {
                   Path absolute = file.toAbsolutePath().normalize();

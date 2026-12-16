@@ -227,7 +227,7 @@ final class LobbyUnitBayEquipment {
                 Table cell = new Table();
                 cell.left();
                 Label label = kit.typeLabel(names.get(m), "small", "text.secondary");
-                kit.tip(label, true).getActor().setText(row.tooltip(m));
+                kit.tip(label, true).setText(row.tooltip(m));
                 cell.add(label).growX().minWidth(0).padRight(space("sm"));
                 cell.add(stepper("bay-bay-" + i + "-" + m, () -> row.shots(munition), () -> row.maxShots(munition),
                       value -> row.shots(munition, value), () -> row.enabled(munition)));
@@ -412,7 +412,7 @@ final class LobbyUnitBayEquipment {
             int index = i;
             UiButton chip = toggleChip("bay-spec-" + i, ConvInfantry.getSpecializationName(1 << i),
                   () -> armor.specialization(index), value -> armor.specialization(index, value), form::editable);
-            kit.tip(chip, true).getActor().setText(ConvInfantry.getSpecializationTooltip(1 << i));
+            kit.tip(chip, true).setText(ConvInfantry.getSpecializationTooltip(1 << i));
             content.add(chip).left().padRight(space("xs")).padBottom(space("xs"));
             if (i % perRow == perRow - 1) {
                 content.row();

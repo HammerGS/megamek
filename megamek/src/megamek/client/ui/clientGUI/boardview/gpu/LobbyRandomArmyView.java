@@ -43,6 +43,7 @@ import megamek.client.ui.gdx.UiKit.TokenSearch;
 import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.gdx.UiTip;
 import megamek.common.loaders.MekSummary;
 import megamek.common.loaders.MekSummaryCache;
 import megamek.common.units.Entity;
@@ -222,7 +223,7 @@ final class LobbyRandomArmyView {
     private final Label where;
     private final Label found;
     private final UiButton back;
-    private final Label backTip;
+    private final UiTip backTip;
     private final TokenSearch search;
     private final Label rollingOn;
     private final Label chosen;
@@ -280,7 +281,7 @@ final class LobbyRandomArmyView {
             UiButton tile = kit.button("button-toggle", each.icon, each.title(), null);
             tile.setName("army-mode-" + each.key);
             tile.setProgrammaticChangeEvents(false);
-            kit.tip(tile, true).getActor().setText(each.about());
+            kit.tip(tile, true).setText(each.about());
             UiKit.onChange(tile, () -> mode(each));
             tiles.put(each, tile);
             strip.add(tile).uniformX().fillX().padRight(space("sm"));
@@ -300,7 +301,7 @@ final class LobbyRandomArmyView {
         search = kit.tokenSearch(Messages.getString("Lobby.randomArmy.search"), true);
         search.setName("army-search");
         search.field.setName("army-search-field");
-        kit.tip(search.field, true).getActor().setText(Messages.getString("Lobby.randomArmy.searchTip"));
+        kit.tip(search.field, true).setText(Messages.getString("Lobby.randomArmy.searchTip"));
         UiKit.onChange(search.field, () -> {
             if (!syncing) {
                 browser.search(search.field.getText());
@@ -311,7 +312,7 @@ final class LobbyRandomArmyView {
         Table crumbs = new Table();
         back = kit.button("button-quiet-compact", "chevron-left", null, null);
         back.setName("army-up");
-        backTip = kit.tip(back, true).getActor();
+        backTip = kit.tip(back, true);
         UiKit.onChange(back, () -> {
             if (browser.searching()) {
                 clearSearch();
@@ -1010,7 +1011,7 @@ final class LobbyRandomArmyView {
             });
             UiButton reroll = kit.button("button-quiet-compact", "replay", null, null);
             reroll.setName("army-reroll-" + index);
-            kit.tip(reroll, true).getActor().setText(Messages.getString("Lobby.randomArmy.reroll"));
+            kit.tip(reroll, true).setText(Messages.getString("Lobby.randomArmy.reroll"));
             UiKit.onChange(reroll, () -> run(() -> form.reroll(index)));
             cardControls.add(keep);
             cardControls.add(reroll);
@@ -1021,12 +1022,12 @@ final class LobbyRandomArmyView {
         }
         UiButton inspect = kit.button("button-quiet-compact", "info", null, null);
         inspect.setName("army-readout-" + index);
-        kit.tip(inspect, true).getActor().setText(Messages.getString("Lobby.randomArmy.readout"));
+        kit.tip(inspect, true).setText(Messages.getString("Lobby.randomArmy.readout"));
         UiKit.onChange(inspect, () -> host.readout(unit));
         actions.add(inspect).padLeft(space("xs"));
         UiButton discard = kit.button("button-quiet-compact", "close", null, null);
         discard.setName("army-discard-" + index);
-        kit.tip(discard, true).getActor().setText(Messages.getString("Lobby.randomArmy.discard"));
+        kit.tip(discard, true).setText(Messages.getString("Lobby.randomArmy.discard"));
         UiKit.onChange(discard, () -> {
             if (busy) {
                 return;
