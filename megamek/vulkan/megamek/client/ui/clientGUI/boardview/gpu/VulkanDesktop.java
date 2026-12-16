@@ -211,7 +211,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
                 services.frameRate.presented(System.nanoTime());
                 if (!visible) {
                     window.show();
-                    root.shown();
+                    GpuHost.windowOpened();
                     chain.invalidate();
                     visible = true;
                 }

@@ -364,6 +364,12 @@ public final class GpuHost {
         return everOpened;
     }
 
+    /** A direct connection can present a board before any desktop scene. */
+    static void windowOpened() {
+        everOpened = true;
+        LauncherReadySignal.nativeWindowOpened();
+    }
+
     /** Publish the standalone window's event queue only while it owns this host's GPU thread. */
     static void standaloneApplication(Application app) {
         synchronized (LOCK) {
@@ -558,13 +564,12 @@ public final class GpuHost {
             configuration.setWindowListener(new Lwjgl3WindowAdapter() {
                 @Override
                 public void created(Lwjgl3Window window) {
-                    everOpened = true;
                     GpuGlsl.detect();
                     GpuShaderWarmup.open();
                     GpuNativeDialogOwner.Win32.useWindowIconsForClass(window.getWindowHandle());
                     fitOnScreen(window);
                     windowHandle = window.getWindowHandle();
-                    LauncherReadySignal.nativeWindowOpened();
+                    windowOpened();
                 }
 
                 @Override
@@ -792,11 +797,6 @@ public final class GpuHost {
             if (current == null) { return !keepOpen; }
             current.closeRequested();
             return false;
-        }
-
-        void shown() {
-            everOpened = true;
-            LauncherReadySignal.nativeWindowOpened();
         }
 
         Root(Scene fallback) {
