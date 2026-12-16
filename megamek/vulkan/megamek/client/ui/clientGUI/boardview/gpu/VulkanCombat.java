@@ -57,7 +57,9 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
 
     boolean install(VulkanDevice gpu, long cache, VulkanTarget target, VulkanVolumes field,
           VulkanScene.Revision revision, boolean dynamic) throws IOException {
-        boolean plumes = revision.picking().scene().tiles().stream().anyMatch(tile -> tile.fireSmoke().present());
+        // The Classic tiles already depict burning and smoking terrain. Unit and attack effects stay live.
+        boolean plumes = !revision.picking().classic()
+              && revision.picking().scene().tiles().stream().anyMatch(tile -> tile.fireSmoke().present());
         boolean vents = revision.melt() != null || !revision.geysers().isEmpty() || !revision.spores().isEmpty();
         if (!plumes) { terrain = null; }
         scenery = null;
@@ -144,7 +146,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
             start();
             for (var detonation : detonations) { effects.detonate(detonation.result()); }
             if (skipped) {
-                effects.artilleryScorches(ground::scorch);
+                if (ground.acceptsImpacts()) { effects.artilleryScorches(ground::scorch); }
                 effects.clearArtilleryBlasts();
             }
         }
@@ -221,10 +223,12 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         active = true;
         effects.setWind(atmosphere.effects(), windSeconds);
         effects.update(attacks, completed, null, units.combatInstances());
-        effects.groundImpacts(completed, ground::impact);
+        if (ground.acceptsImpacts()) { effects.groundImpacts(completed, ground::impact); }
         effects.collect(camera.camera, this, casualties);
-        effects.artilleryGroundMarks(ground::impact);
-        effects.artilleryScorches(ground::scorch);
+        if (ground.acceptsImpacts()) {
+            effects.artilleryGroundMarks(ground::impact);
+            effects.artilleryScorches(ground::scorch);
+        }
     }
 
     int draw(VkCommandBuffer cmd, VulkanTarget target, BoardCamera camera, float[] projection) {

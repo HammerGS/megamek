@@ -54,6 +54,8 @@ final class VulkanDamage implements AutoCloseable {
 
     void advance(float seconds) { ground.advance(seconds); }
 
+    boolean acceptsImpacts() { return picking != null && !picking.classic(); }
+
     void impact(GpuGroundDamage.Impact impact) {
         ground.impact(picking.scene(), impact, picking.surfaces()::get, surfaces::add);
     }

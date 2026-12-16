@@ -41,10 +41,12 @@ import org.megamek.render.vulkan.VulkanWireframe;
 final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRoads.Sink, VulkanWater.Sink {
     record Picking(BoardScene scene, Map<Coords, BoardTacticalGeometry.Surface> surfaces,
           Map<Coords, BoardBridge.Shape> bridges, List<VulkanBuildingPick> buildings, float floor, TerrainSettings settings,
-          List<VulkanBuildingPick.Group> structures, VulkanEditorObjects objects, Map<String, String> missing) {
+          List<VulkanBuildingPick.Group> structures, VulkanEditorObjects objects, Map<String, String> missing,
+          boolean classic) {
         Picking(BoardScene scene, Map<Coords, BoardTacticalGeometry.Surface> surfaces, Map<Coords, BoardBridge.Shape> bridges,
               List<VulkanBuildingPick> buildings, float floor, TerrainSettings settings) {
-            this(scene, surfaces, bridges, buildings, floor, settings, VulkanBuildingPick.groups(buildings), null, Map.of());
+            this(scene, surfaces, bridges, buildings, floor, settings, VulkanBuildingPick.groups(buildings), null,
+                  Map.of(), false);
         }
 
         record Pointed(BoardGeometry.Hit surface, BoardGeometry.Hit floor) { }
@@ -588,7 +590,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         builder.buildings.addAll(builder.placedPlants);
         var hits = new Picking(scene, Collections.unmodifiableMap(picking), Collections.unmodifiableMap(builder.bridges),
               List.copyOf(builder.buildings), floor, settings, VulkanBuildingPick.groups(builder.buildings),
-              builder.editor == null ? null : builder.editor.build(), props.missing());
+              builder.editor == null ? null : builder.editor.build(), props.missing(), load.classic);
         if (cache != null && cache.last != null) { water.layout = cache.last.water; }
         var revision = builder.finish(hits, roads, water, magma, load, sky, currents, props);
         load.check();

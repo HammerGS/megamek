@@ -34,24 +34,30 @@ final class VulkanWeatherCheck {
         var lakes = List.of(field(16, false), reservoir, reservoir).iterator();
         var beforeReload = new int[1][];
         var dry = field(-1, false);
-        var fields = List.of(dry, field(-1, true), dry).iterator();
+        var burning = field(-1, true);
+        var fields = List.of(dry, burning, dry).iterator();
+        var columns = List.of(dry, burning).iterator();
         var reference = new int[2][];
+        var classicReference = new int[2][];
         var camera = new BoardCamera();
         camera.resize(WIDTH, HEIGHT);
         VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, camera, ignored -> {
-            var scene = lakes.hasNext() ? lakes.next() : fields.next();
-            // Build all three dry revisions at the same terrain LOD after the previous angled view.
+            boolean classic = !lakes.hasNext() && !fields.hasNext();
+            var scene = lakes.hasNext() ? lakes.next() : classic ? columns.next() : fields.next();
+            // Build the dry revisions at the same terrain LOD after the previous angled view.
             if (!scene.tile(CENTER).liquid().present()) { camera.setPerspective(false); }
             camera.setIsometric(false);
             camera.fit(scene);
             camera.center(BoardGeometry.center(CENTER, scene.tile(CENTER).elevation()));
-            return new VulkanScene.Load(scene, camera, BoardAtmosphere.DEFAULTS).build();
+            var atmosphere = BoardAtmosphere.DEFAULTS;
+            return new VulkanScene.Load(BoardScene.Landscape.of(scene, atmosphere, null), camera, atmosphere,
+                  null, false, BoardSwitches.BASE, classic).build();
         }, false, false, null, view -> {
             try (var readback = new VulkanBuffer(view.gpu(), view.target().readbackBytes(),
                   VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
                 if (!view.board().scene().tile(CENTER).liquid().present()) {
-                    checkPlumes(view, readback, camera, reference);
-                    return fields.hasNext();
+                    checkPlumes(view, readback, camera, view.board().picking().classic() ? classicReference : reference);
+                    return fields.hasNext() || columns.hasNext();
                 }
                 if (beforeReload[0] != null) {
                     view.board().atmosphere(wind(90));
@@ -129,10 +135,10 @@ final class VulkanWeatherCheck {
             camera.camera.zoom = BoardGeometry.width() / 84;
             camera.center(BoardGeometry.center(CENTER, 0));
             var first = frame(view, readback, wind(90), 0);
-            if (!scene.tile(CENTER).fireSmoke().present()) {
+            if (board.picking().classic() || !scene.tile(CENTER).fireSmoke().present()) {
                 if (reference[i] == null) { reference[i] = first; }
                 else if (!Arrays.equals(reference[i], first)) {
-                    throw new AssertionError("Stale plume after clearing the board");
+                    throw new AssertionError("Unexpected plumes on clear terrain or Classic tiles");
                 }
                 continue;
             }
