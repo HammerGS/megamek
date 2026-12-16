@@ -8,5 +8,6 @@ void main() {
     gl_Position.y = -gl_Position.y;
     // Triangles supply linear RGBA8. Lines supply just the original float alpha in the first channel.
     vec4 tint = color.a < 0.0 ? vec4(pigment.rgb, -color.a * pigment.a) : vec4(color.rgb, color.a * pigment.r);
-    ink = vec4(tint.rgb * tint.a, tint.a);
+    // A negative red push value selects additive light for triangles without another pipeline.
+    ink = vec4(tint.rgb * tint.a, color.r < 0.0 ? 0.0 : tint.a);
 }

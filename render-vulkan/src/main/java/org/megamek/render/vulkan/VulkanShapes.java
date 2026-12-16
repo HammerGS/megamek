@@ -160,6 +160,12 @@ public final class VulkanShapes implements AutoCloseable {
             return stream.render(this, view, 0, 0, 0, 0, 0, stream.points.position() / STRIDE);
         }
 
+        /** Zero coverage in premultiplied output adds light without darkening the scene under the triangle. */
+        public int light(VulkanShapes stream, float[] view) {
+            if (!stream.triangles) { throw new IllegalStateException("Expected a triangle batch"); }
+            return stream.render(this, view, -1, 0, 0, 0, 0, stream.points.position() / STRIDE);
+        }
+
         /** Multiple line colours can share a single vertex upload and attachment pass. */
         public void lines(VulkanShapes stream, float[] view, int first, int count, float r, float g, float b,
               float occluded) {

@@ -18,6 +18,7 @@ import javax.swing.SwingUtilities;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
 import megamek.client.ui.clientGUI.boardview.BoardElectronicWarfare;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
@@ -409,6 +410,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
             marks(clear, state);
             if (walls < 64 || !clean.equals(draw())) { throw new AssertionError("Range wall pixels " + walls); }
             botOrders(clear, state, shot);
+            arrivals(clear, state, to.coords());
             minefield(clear, state, timeline.playback.minefields, to.coords());
             flight(clear, state, shot.attacker());
             field(clear, state, shot.attacker());
@@ -505,6 +507,19 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         if (!clean.equals(draw()) || !units.botTags().isEmpty()) { throw new AssertionError("Stale bot orders"); }
     }
 
+    private void arrivals(BoardSource.Frame frame, GpuHudState state, Coords hex) throws IOException {
+        var cues = new GpuBattleCues(new GpuPlaybackHistory(new UnitPlayback()));
+        view.units().arrivals(cues, frame.panels().move());
+        marks(frame, state);
+        var arrival = new GpuArrivalCues.Arrival(1, GpuBattleStatus.Side.ENEMY, "Arrival", hex,
+              frame.scene().boardId(), TimeUtils.millis() - 110);
+        cues.notices().add(arrival);
+        if (clean.equals(draw())) { throw new AssertionError("Missing arrival flash"); }
+        cues.notices().clear();
+        if (!clean.equals(draw())) { throw new AssertionError("Stale arrival flash"); }
+        System.out.println("Verified an arrival ripple over the board and removal with unchanged picks and depth");
+    }
+
     /** A minefield that appears in play stamps onto its hex, then lies there until it is gone. */
     private void minefield(BoardSource.Frame frame, GpuHudState state, BoardMinefields minefields, Coords hex)
           throws IOException {
@@ -528,12 +543,13 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
             now[0] += BoardMinefields.STAMP_MILLIS;
             marks(mined, state);
             int resting = tinted(draw(), amber, 40);
-            if (stamping < 64 || resting < stamping || minefields.landing(mined.scene(), null)) {
+            // At half time the amber ripple has run beyond the decal. Its coverage must shrink as it fades.
+            if (resting < 64 || stamping <= resting || minefields.landing(mined.scene(), null)) {
                 throw new AssertionError("Minefield pixels " + stamping + " stamping, " + resting + " at rest");
             }
             marks(frame, state);
             if (!clean.equals(draw())) { throw new AssertionError("Stale minefield"); }
-            System.out.printf("Verified a minefield's stamp and decal, %d and %d amber pixels%n", stamping, resting);
+            System.out.printf("Verified a minefield's ripple and decal, %d and %d amber pixels%n", stamping, resting);
         } finally {
             minefields.clock = live;
         }

@@ -25,11 +25,11 @@ class GpuIncomingTargetTest {
         Coords target = round.event.destination().coords();
 
         round.seconds = 0;
-        assertEquals(List.of(target), GpuBoardOverlay.incomingTargets(List.of(round)), "Marked as it is fired");
+        assertEquals(List.of(target), GpuBoardMarks.Incoming.targets(List.of(round)), "Marked as it is fired");
         round.seconds = round.contactSeconds - .01f;
-        assertEquals(List.of(target), GpuBoardOverlay.incomingTargets(List.of(round)), "Still marked just before");
+        assertEquals(List.of(target), GpuBoardMarks.Incoming.targets(List.of(round)), "Still marked just before");
         round.seconds = round.contactSeconds;
-        assertTrue(GpuBoardOverlay.incomingTargets(List.of(round)).isEmpty(), "Gone once it lands");
+        assertTrue(GpuBoardMarks.Incoming.targets(List.of(round)).isEmpty(), "Gone once it lands");
     }
 
     @Test
@@ -37,7 +37,7 @@ class GpuIncomingTargetTest {
         UnitAttack shot = GroundDamagePlaybackTest.shot("ISLongTom", true, DIRECT_FIRE);
         shot.seconds = 0;
 
-        assertTrue(GpuBoardOverlay.incomingTargets(List.of(shot)).isEmpty());
+        assertTrue(GpuBoardMarks.Incoming.targets(List.of(shot)).isEmpty());
     }
 
     @Test
@@ -45,7 +45,7 @@ class GpuIncomingTargetTest {
         UnitAttack first = GroundDamagePlaybackTest.shot("ISLongTom", true, ARTILLERY);
         UnitAttack second = GroundDamagePlaybackTest.shot("ISLongTom", false, ARTILLERY);
 
-        assertEquals(1, GpuBoardOverlay.incomingTargets(List.of(first, second)).size());
+        assertEquals(1, GpuBoardMarks.Incoming.targets(List.of(first, second)).size());
     }
 
     private static ResolvedAttack.Shot shot(boolean artillery) {
