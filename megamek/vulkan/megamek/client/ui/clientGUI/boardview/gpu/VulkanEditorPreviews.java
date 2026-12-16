@@ -41,7 +41,15 @@ final class VulkanEditorPreviews implements GpuEditorPreviews {
 
     @Override
     public void cache(String id, byte[] rgba, int width, int height) {
-        worker.execute(() -> GpuEditorThumbnail.cache(id, rgba, width, height));
+        worker.execute(GpuEditorThumbnail.save(id, rgba, width, height));
+    }
+
+    @Override public void reload() {
+        // Finish an in-flight draw before replacing its shader pipelines on their owning thread.
+        worker.execute(() -> {
+            releaseMaterials();
+            if (visibility != null) { visibility.close(); visibility = null; }
+        });
     }
 
     @Override

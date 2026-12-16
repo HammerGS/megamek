@@ -753,7 +753,7 @@ final class GpuBoardTuning {
         reloadAssets.setDisabled(source == null);
         reloadAssets.setProgrammaticChangeEvents(false);
         reloadAssets.addListener(new TextTooltip("Copy changed files from a sibling mm-data/data/models directory, when available, then reload "
-              + "textures, GLB meshes, model descriptors, tilesets and shaders from disk. "
+              + "textures, GLB meshes, model descriptors, tilesets and " + (vulkan ? "built SPIR-V" : "GLSL") + " shaders from disk. "
               + "Save your edited files first. The board rebuilds with your current camera and tuning settings.", skin, "menu"));
         assetReloadStatus = new Label("", skin, "small");
         assetReloadStatus.setName("tuning-reload-status");

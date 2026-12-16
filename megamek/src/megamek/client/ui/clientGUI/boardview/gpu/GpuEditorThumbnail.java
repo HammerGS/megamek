@@ -82,8 +82,20 @@ record GpuEditorThumbnail(String id, String asset) {
         catch (RuntimeException failure) { LOGGER.warn(failure, "No kept editor picture of {}", id); }
     }
 
+    private static volatile int generation;
+
+    /** A queued save from before Reload must never recreate a stale card. */
+    static Runnable save(String id, byte[] rgba, int width, int height) {
+        int drawn = generation;
+        return () -> {
+            synchronized (GpuEditorThumbnail.class) {
+                if (drawn == generation) { cache(id, rgba, width, height); }
+            }
+        };
+    }
+
     /** Vulkan readbacks already run top to bottom. Publish only complete PNGs to the palette. */
-    static void cache(String id, byte[] rgba, int width, int height) {
+    private static void cache(String id, byte[] rgba, int width, int height) {
         var file = file(cache(), id).toPath();
         try {
             Files.createDirectories(file.getParent());
@@ -102,7 +114,10 @@ record GpuEditorThumbnail(String id, String asset) {
     }
 
     /** Forgets the kept pictures: what they show may have changed. */
-    static void clearCache() { removeOthers(cache(), cache(), List.of()); }
+    static synchronized void clearCache() {
+        generation++;
+        removeOthers(cache(), cache(), List.of());
+    }
 
     private static File shipped() { return new File(Configuration.dataDir(), "board-editor/thumbnails"); }
 

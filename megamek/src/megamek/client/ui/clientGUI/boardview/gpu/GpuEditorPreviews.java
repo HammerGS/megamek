@@ -15,6 +15,8 @@ interface GpuEditorPreviews extends Disposable {
 
     void cache(String id, byte[] rgba, int width, int height);
 
+    void reload();
+
     default Texture texture(String id, byte[] rgba, int width, int height) {
         var image = new Pixmap(width, height, Pixmap.Format.RGBA8888);
         try {

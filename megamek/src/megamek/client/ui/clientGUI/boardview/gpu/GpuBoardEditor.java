@@ -368,19 +368,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         library.add(librarySearch).pad(0, 10, 6, 10).row();
         // A button's least width is its preferred width (Button): the two columns take half the width each instead.
         tiles.top(); tiles.defaults().growX().uniformX().minWidth(0).height(98).padBottom(6);
-        for (var category : blueprint.categories()) {
-            Image icon = new Image();
-            draw(GpuEditorThumbnail.category(category.id()), icon, () -> samples.add(category, icon));
-            String id = category.id();
-            UiButton tile = visualCard(categoryName(id), icon, 66, () -> show(new Page(id, null, null)));
-            tile.setName("editor-category-" + id);
-            Image mark = new Image(ui.skin.newDrawable("white", UiTheme.MINT)); mark.setVisible(false);
-            mark.setName("editor-category-mark-" + id); categoryMarks.put(id, mark);
-            overlay(tile, mark, 7, com.badlogic.gdx.utils.Align.topRight);
-            boolean left = categoryMarks.size() % 2 == 1;
-            tiles.add(tile).padRight(left ? 3 : 0).padLeft(left ? 0 : 3);
-            if (!left) { tiles.row(); }
-        }
+        showTiles();
         tilesScroll = ui.scrollList(tiles); tilesScroll.setName("editor-category-scroll");
         libraryScroll = ui.scrollList(libraryGrid); libraryScroll.setName("editor-choice-scroll");
         libraryScroll.setFadeScrollBars(false);
@@ -684,6 +672,42 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     /** The board area's clearance above the corner panels, which explicit framing keeps its target above. */
     float bottomInset() { return Math.max(brushPanel.isVisible() ? brushPanel.getTop() : 0, sideView.getTop()) + GAP; }
     float topInset() { return height - library.getTop(); }
+
+    /** Re-read shipped pictures and regenerate live cards, keeping the page, search and scroll. */
+    void reloadCards() {
+        if (designLayer.isVisible()) { closeDesigns(); }
+        if (themeLayer.isVisible()) { closeThemes(); }
+        for (Preview preview : previews) { preview.image().setDrawable(null); }
+        previews.clear();
+        thumbnails.clear();
+        samples.clear();
+        junctions.clear();
+        drawing.clear();
+        if (renderer != null) { renderer.reload(); }
+        brushState = null;
+        detailState = null;
+        showTiles();
+        showGrid(true);
+        if (snapshot != null) { refresh(snapshot); }
+    }
+
+    private void showTiles() {
+        tiles.clearChildren();
+        categoryMarks.clear();
+        for (var category : blueprint.categories()) {
+            Image icon = new Image();
+            draw(GpuEditorThumbnail.category(category.id()), icon, () -> samples.add(category, icon));
+            String id = category.id();
+            UiButton tile = visualCard(categoryName(id), icon, 66, () -> show(new Page(id, null, null)));
+            tile.setName("editor-category-" + id);
+            Image mark = new Image(ui.skin.newDrawable("white", UiTheme.MINT)); mark.setVisible(false);
+            mark.setName("editor-category-mark-" + id); categoryMarks.put(id, mark);
+            overlay(tile, mark, 7, com.badlogic.gdx.utils.Align.topRight);
+            boolean left = categoryMarks.size() % 2 == 1;
+            tiles.add(tile).padRight(left ? 3 : 0).padLeft(left ? 0 : 3);
+            if (!left) { tiles.row(); }
+        }
+    }
 
     /** A press on the board: Layers and Edit keep their rows until its button is released. */
     void boardPress() { boardGesture = true; }

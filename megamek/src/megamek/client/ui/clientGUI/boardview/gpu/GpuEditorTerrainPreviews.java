@@ -306,12 +306,22 @@ final class GpuEditorTerrainPreviews implements Disposable {
         }
     }
 
-    @Override public void dispose() {
+    void clear() {
         queue.clear();
-        if (pending != null) { pending.cancel(true); }
-        if (pixels != null) { pixels.cancel(false); }
-        worker.shutdown();
-        cache.values().forEach(Cached::dispose); cache.clear();
+        if (pending != null) { pending.cancel(true); pending = null; }
+        if (pixels != null) { pixels.cancel(false); pixels = null; }
+        current = null;
+        scene = null;
+        cache.values().forEach(value -> {
+            value.targets().forEach(image -> image.setDrawable(null));
+            value.dispose();
+        });
+        cache.clear();
         disposeRenderer();
+    }
+
+    @Override public void dispose() {
+        clear();
+        worker.shutdown();
     }
 }

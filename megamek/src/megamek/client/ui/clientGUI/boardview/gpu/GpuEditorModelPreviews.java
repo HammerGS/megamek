@@ -238,9 +238,11 @@ final class GpuEditorModelPreviews implements Disposable {
         queue.clear();
         if (pending != null) { pending.cancel(true); pending = null; }
         current = null; release();
-        images.values().forEach(FrameBuffer::dispose); images.clear();
+        images.forEach((image, buffer) -> { image.setDrawable(null); buffer.dispose(); });
+        images.clear();
         if (pixels != null) { pixels.cancel(false); pixels = null; }
-        cards.values().forEach(Texture::dispose); cards.clear();
+        cards.forEach((image, texture) -> { image.setDrawable(null); texture.dispose(); });
+        cards.clear();
     }
     @Override public void dispose() {
         clear(); worker.shutdownNow();

@@ -690,8 +690,7 @@ class GpuBattleView extends ApplicationAdapter {
     private void captureReloadedAssets(Application application) {
         SwingUtilities.invokeLater(() -> {
             try {
-                BoardTreeCoverage.reload();
-                source.reloadAssets();
+                GpuAssetSync.capture(source);
                 application.postRunnable(() -> shaderEdits.run(() -> {
                     if (disposed || source.isClosed()) { return; }
                     waitingForAssetCapture = false;
@@ -710,17 +709,9 @@ class GpuBattleView extends ApplicationAdapter {
                         unitBases.dispose();
                         groundSurfaces.clear();
                         attachments.clear();
-                        BoardRocks.reload();
-                        BoardRough.reload();
-                        BoardGroundCut.reload();
-                        BoardFungus.reload();
-                        BoardScatter.reload();
-                        BoardObstacles.reload();
+                        GpuAssetSync.refreshTerrain();
                         GpuShaderSource.forget();
-                        BoardDecals.reload();
-                        // The editor draws its cards again from the reloaded assets.
-                        GpuEditorThumbnail.clearCache();
-                        BoardBridgeFooting.reload();
+                        if (ui instanceof GpuMapHud map) { map.reloadCards(); }
                         createSceneRenderers();
                         cameraTerrainRevision = -1;
                     } catch (RuntimeException failure) {

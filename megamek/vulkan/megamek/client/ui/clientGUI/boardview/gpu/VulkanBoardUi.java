@@ -31,6 +31,7 @@ final class VulkanBoardUi implements AutoCloseable {
     private final VulkanWindow window;
     private VulkanHudRenderer renderer;
     private final BoardCamera camera;
+    final VulkanAssetReload reload = new VulkanAssetReload();
     private final UnitDisplayMode initialMode;
     private VulkanUi batch;
     private VulkanShapes outline, stems, bands;
@@ -224,18 +225,21 @@ final class VulkanBoardUi implements AutoCloseable {
                 battle.tuning.conditionsEditor(host::cards);
             }
         }
-        if (battle.editor != null) { battle.editor.install(view.board()); }
-        var missing = view.board().picking().missing();
-        if (missing != reported) {
-            var added = new HashSet<>(missing.keySet());
-            added.removeAll(reported.keySet());
-            for (var name : added) { LOGGER.warn("Board model {} draws as a marked box: {}", name, missing.get(name)); }
-            battle.ui.reportMissing(added);
-            reported = missing;
-        }
+        if (view.board() != null) { installed(view.board()); }
         battle.tuning.showFullscreen(window.fullscreen());
         battle.tuning.showVsync(chain.vsync(), chain.vsyncAdjustable());
         return battle;
+    }
+
+    private void installed(VulkanBoardRenderer board) {
+        if (battle.editor != null) { battle.editor.install(board); }
+        var missing = board.picking().missing();
+        if (missing == reported) { return; }
+        var added = new HashSet<>(missing.keySet());
+        added.removeAll(reported.keySet());
+        for (var name : added) { LOGGER.warn("Board model {} draws as a marked box: {}", name, missing.get(name)); }
+        battle.ui.reportMissing(added);
+        reported = missing;
     }
 
     void mapMarks(VulkanBoardRenderer board, BoardSource.Frame frame, BoardSource.UiPreferences.Overlays overlays,
@@ -405,7 +409,7 @@ final class VulkanBoardUi implements AutoCloseable {
     public void close() {
         // Release the shared Scene2D host even if a dialog fails to dispose.
         try (var text = batch; var hover = outline; var ranges = bands; var ecm = fields; var previews = ghosts;
-              var hud = renderer; var gridLayer = grid; var walls = dashes) {
+              var hud = renderer; var gridLayer = grid; var walls = dashes; reload) {
             if (battle != null) { battle.close(); }
         }
     }

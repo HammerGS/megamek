@@ -24,6 +24,25 @@ final class GpuAssetSync {
 
     private GpuAssetSync() { }
 
+    /** Artwork is captured on the Swing event thread by the source which owns the board. */
+    static void capture(BoardSource source) throws IOException {
+        BoardTreeCoverage.reload();
+        source.reloadAssets();
+    }
+
+    /** Retire the shared CPU artwork before either renderer builds the replacement board. */
+    static void refreshTerrain() {
+        BoardRocks.reload();
+        BoardRough.reload();
+        BoardGroundCut.reload();
+        BoardFungus.reload();
+        BoardScatter.reload();
+        BoardObstacles.reload();
+        BoardDecals.reload();
+        GpuEditorThumbnail.clearCache();
+        BoardBridgeFooting.reload();
+    }
+
     /** Copies new or byte-different assets; never removes files that only exist in the running data directory. */
     static Result sync(Path data) throws IOException {
         return sync(data, progress -> { });

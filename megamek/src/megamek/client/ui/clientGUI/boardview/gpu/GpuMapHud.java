@@ -53,6 +53,8 @@ final class GpuMapHud implements GpuBoardHud {
 
     void previews(GpuEditorPreviews previews) { editor.renderer = previews; }
 
+    void reloadCards() { if (editor != null) { editor.reloadCards(); } }
+
     void editing(boolean pending) { if (editor != null) { editor.pendingEdit = pending; } }
 
     void install(GpuHexSection.Installed geometry) { editor.install(geometry); }

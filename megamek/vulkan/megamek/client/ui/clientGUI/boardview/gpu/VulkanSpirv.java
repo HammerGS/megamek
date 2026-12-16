@@ -10,10 +10,12 @@ import org.megamek.render.vulkan.VulkanDevice;
 
 /** The board-specific shaders are baked into the application package. */
 final class VulkanSpirv {
-    // Baked resources are immutable for this class loader. Keep only stages used by this client.
+    // Keep only stages used by this client. An authoring reload can replace the baked resources.
     private static final Map<String, ByteBuffer> STAGES = new HashMap<>();
 
     private VulkanSpirv() { }
+
+    static synchronized void reload() { STAGES.clear(); }
 
     static synchronized ByteBuffer shader(String name) throws IOException {
         var bytes = STAGES.get(name);
