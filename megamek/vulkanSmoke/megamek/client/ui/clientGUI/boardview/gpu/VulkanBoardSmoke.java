@@ -181,7 +181,13 @@ public final class VulkanBoardSmoke {
             pass.compact(cmd, compact, data[JOBS].length / InstancePass.JOB_WORDS);
             int secondCount = data[GROUP_B].length / InstancePass.COMMAND_WORDS;
             if (singles > 0) {
-                float[] wind = { .25f, .4f, .2f, .1f, .3f };
+                // Ambient wind only. No shock fronts follow this fixture's bounds table.
+                float[] wind = new float[InstancePass.WIND_FLOATS];
+                wind[0] = .25f;
+                wind[1] = .4f;
+                wind[2] = .2f;
+                wind[3] = .1f;
+                wind[4] = .3f;
                 int draws = firstCount - 2;
                 pass.cull(cmd, first, PLANES, MIN_RADIUS, 0, draws, currentMask, previousMask, began, 1, wind, 1, 0);
                 pass.cull(cmd, second, PLANES, MIN_RADIUS, draws, draws, currentMask, previousMask, began, 1, wind, 1,
