@@ -31,6 +31,8 @@ class GpuDeploySetupTest {
         mek.setGame(game);
         Mounted<?> ecm = mek.addEquipment(EquipmentType.get("ISGuardianECMSuite"), Mek.LOC_RIGHT_TORSO);
         Mounted<?> stealth = mek.addEquipment(EquipmentType.get("IS Stealth"), Mek.LOC_LEFT_TORSO);
+        // The shared menu choices must reflect this game's options, even after a game with extra modes.
+        mek.setGameOptions();
         stealth.setModeImmediately(Mounted.MODE_ON);
 
         GpuDeploySetup.Tile ecmTile = tile(game, mek, ecm);

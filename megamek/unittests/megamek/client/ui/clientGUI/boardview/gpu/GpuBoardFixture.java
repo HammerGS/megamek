@@ -27,6 +27,7 @@ import megamek.common.enums.GamePhase;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.game.Game;
 import megamek.common.loaders.MekFileParser;
+import megamek.common.options.OptionsConstants;
 import megamek.common.units.Entity;
 import megamek.common.units.Mek;
 
@@ -96,6 +97,12 @@ final class GpuBoardFixture implements AutoCloseable {
         SwingUtilities.invokeAndWait(() -> {
             source.close();
             view.close();
+            // The optional menu entry belongs to the shared equipment type and outlives the game.
+            var eccm = game.getOptions().getOption(OptionsConstants.ADVANCED_TAC_OPS_ECCM);
+            if (eccm.booleanValue()) {
+                eccm.setValue(eccm.getDefault());
+                entity.setGameOptions();
+            }
         });
     }
 
