@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -92,7 +93,7 @@ class BuildingRubbleTest {
         var layout = BuildingRubble.layout(feature, AT);
         var kit = GpuBuilding.kit(layout.kit(), layout.scale());
         var recipe = GpuBuilding.recipe(kit, false, 2, new int[6], 0, BuildingInteriors.NO, false, null,
-              KitDoors.Layout.NONE, true);
+              KitDoors.Layout.NONE, feature.ruin());
         var parts = GpuBuilding.placements(kit, recipe, 0);
         assertFalse(parts.isEmpty());
         assertTrue(parts.stream().allMatch(p -> p.level() < 2));
@@ -116,6 +117,46 @@ class BuildingRubbleTest {
             }
             assertTrue(vertices > 0 && vertices < previous, "Distant piles must simplify");
             previous = vertices;
+        }
+    }
+
+    @Test
+    void damagedBaysKeepTheRoomsAndShutOffEveryStoreyWithoutChangingTheSharedKit() {
+        for (int type = 1; type <= 4; type++) {
+            var hex = new Hex(0, "building:" + type + ":0;bldg_elev:5;bldg_cf:40", "");
+            if (type % 2 == 0) { hex.setAppearance(Map.of("footprint", HexAppearance.SQUARE)); }
+            hex.setStandingFloors(3);
+            var feature = capture(hex).stream().filter(f -> f.kind() == BoardScene.FeatureKind.BUILDING)
+                  .findFirst().orElseThrow();
+            assertEquals(ruin(hex).ruin(), feature.ruin());
+            var kit = GpuBuilding.kit(feature.asset(), feature.footprintScale());
+            long seed = GpuBuilding.seed(AT, feature.asset());
+            var intact = GpuBuilding.recipe(kit, false, 3, new int[6], seed, BuildingInteriors.YES, false, null,
+                  KitDoors.Layout.NONE, BoardScene.Ruin.NONE);
+            var broken = GpuBuilding.recipe(kit, false, 3, new int[6], seed, BuildingInteriors.YES, false, null,
+                  KitDoors.Layout.NONE, feature.ruin());
+            assertTrue(intact.doors().isEmpty());
+            var geometry = new BoardKitGeometry(kit);
+            assertEquals(geometry.volumes(intact, GpuBuilding.placements(kit, intact, 0)),
+                  geometry.volumes(broken, GpuBuilding.placements(kit, broken, 0)));
+            for (int lod = 0; lod < kit.lods().size(); lod++) {
+                var source = kit.lods().get(lod);
+                var original = Map.copyOf(source.emissions);
+                assertTrue(original.containsValue(RigidGlb.Emission.NIGHT));
+                var model = KitDoors.model(kit, lod, GpuBuilding.placements(kit, broken, lod), broken.doors(), "partial");
+                assertEquals(3, model.nodes.size);
+                var core = BuildingRubble.debris(feature.ruin());
+                for (int level = 0; level < 3; level++) {
+                    var node = ConnectedKit.node(model, "partial-storey" + level);
+                    for (var part : node.parts) {
+                        assertEquals(RigidGlb.Emission.OFF, model.emissions.get(part.materialId), part.materialId);
+                    }
+                    if (level == 1) { continue; }
+                    assertEquals(level == 2, Arrays.stream(node.parts).anyMatch(p -> core.equals(p.materialId)),
+                          "Break the exposed facade, keep the ground floor intact at LOD " + lod);
+                }
+                assertEquals(original, source.emissions);
+            }
         }
     }
 

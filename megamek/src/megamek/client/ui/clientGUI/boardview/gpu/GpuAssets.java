@@ -1647,13 +1647,13 @@ final class GpuAssets implements Disposable {
     /** {@code corners}: {@link ConnectedKit#corners}, for its walls' junctions with the neighbours' (null: none). */
     GpuBuilding.Assembly building(String asset, int levels, int[] reach, long seed,
           megamek.common.board.BuildingInteriors interiors, boolean stepped, float footprintScale, int[] corners) {
-        return building(asset, levels, reach, seed, interiors, stepped, footprintScale, corners, KitDoors.Layout.NONE, false);
+        return building(asset, levels, reach, seed, interiors, stepped, footprintScale, corners, KitDoors.Layout.NONE, BoardScene.Ruin.NONE);
     }
 
     /** The hex's large doors and terrain-facing wall panels. */
     GpuBuilding.Assembly building(String asset, int levels, int[] reach, long seed,
           megamek.common.board.BuildingInteriors interiors, boolean stepped, float footprintScale, int[] corners,
-          KitDoors.Layout doors, boolean brokenRoof) {
+          KitDoors.Layout doors, BoardScene.Ruin ruin) {
         if (!GpuBuilding.kitAsset(asset)) { return null; }
         File file = TilesetScenery.customBuildingFile(asset);
         // A kit that cannot load is reported under its own name; the caller then draws the asset's model, or its box.
@@ -1662,7 +1662,7 @@ final class GpuAssets implements Disposable {
         if (unloadable.containsKey(kit)) { missing(kit, unloadable.get(kit)); return null; }
         try {
             return buildings.computeIfAbsent(GpuBuilding.kit(asset, footprintScale), key -> new GpuBuilding(key, this::createModel))
-                  .assemble(levels, reach, seed, interiors, stepped, corners, doors, brokenRoof);
+                  .assemble(levels, reach, seed, interiors, stepped, corners, doors, ruin);
         } catch (RuntimeException failure) {
             missing(kit, reason(failure));
             return null;

@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import java.util.function.ToDoubleFunction;
 
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
@@ -118,23 +119,23 @@ final class KitDoors {
     /** A point on the wall in kit coordinates and the storeys reached by the bank outside it. */
     record Block(float x, float y, int levels) { }
 
-    /** Only the openings and blocked wall spans affect the shared assembly, never the hex or its terrain mesh. */
-    record Layout(List<Cut> doors, List<Block> blocks) {
-        static final Layout NONE = new Layout(List.of(), List.of());
+    /** Only changes to the wall mesh affect the shared assembly, never the hex or its terrain mesh. */
+    record Layout(List<Cut> doors, List<Block> blocks, BuildingDamage damage) {
+        static final Layout NONE = new Layout(List.of(), List.of(), null);
 
-        boolean isEmpty() { return doors.isEmpty() && blocks.isEmpty(); }
+        boolean isEmpty() { return doors.isEmpty() && blocks.isEmpty() && damage == null; }
     }
 
     static Layout layout(BoardScene scene, BoardScene.Tile tile, BoardScene.Feature feature, Map<Coords, BoardSurface> surfaces) {
         List<Cut> doors = cuts(scene, tile, feature);
         var blocks = blocks(scene, tile, feature, surfaces);
-        if (blocks.isEmpty()) { return doors.isEmpty() ? Layout.NONE : new Layout(doors, blocks); }
+        if (blocks.isEmpty()) { return doors.isEmpty() ? Layout.NONE : new Layout(doors, blocks, null); }
         // A large door is cut after the bays are laid. Don't cut it back through a closed bay.
         if (!doors.isEmpty()) {
             doors = doors.stream().filter(door -> blocks.stream().noneMatch(b ->
                   BoardRelief.distance(b.x(), b.y(), door.px(), door.py(), door.qx(), door.qy()) < .01f)).toList();
         }
-        return new Layout(doors, blocks);
+        return new Layout(doors, blocks, null);
     }
 
     /** Probe the finished slope across the entrance apron, including ground owned by the hex uphill. */
@@ -350,7 +351,7 @@ final class KitDoors {
      * building on its left: the walls of the pieces that stand for {@code mask} ({@link ConnectedKit#placements}: the
      * lone hex's, an Angled single link's band, else the six corner pieces'), joined where one goes straight on.
      */
-    private static List<double[][]> runs(Frame frame, int mask) {
+    static List<double[][]> runs(Frame frame, int mask) {
         Map<String, KitOutline.Piece> pieces = new HashMap<>();
         for (var piece : KitOutline.footprint(frame.square(), frame.bandEnd(), false, frame.scale())) { pieces.put(piece.tags(), piece); }
         List<KitOutline.Piece> standing = new ArrayList<>();
@@ -393,7 +394,7 @@ final class KitDoors {
     }
 
     /** A door in its wall's frame: along the wall from its start, out of it, up. */
-    private record Opening(double[] p, double[] u, double[] n, double length, double from, double to, double top) {
+    record Opening(double[] p, double[] u, double[] n, double length, double from, double to, double top) {
         float[] vertex(double t, double e, double z, double[] normal, float[] tint, double shade, double s, double v) {
             return new float[] { (float) (p[0] + u[0] * t + n[0] * e), (float) (p[1] + u[1] * t + n[1] * e), (float) z,
                   (float) (u[0] * normal[0] + n[0] * normal[1]), (float) (u[1] * normal[0] + n[1] * normal[1]), (float) normal[2],
@@ -407,10 +408,14 @@ final class KitDoors {
 
     private static Opening opening(Style style, Cut cut) {
         double[] p = { cut.px(), cut.py() }, q = { cut.qx(), cut.qy() };
+        return opening(p, q, cut.before() || !cut.cornerStart() ? 0 : style.margin(),
+              cut.after() || !cut.cornerEnd() ? 0 : style.margin(), cut.levels() * LEVEL - style.lintel());
+    }
+
+    static Opening opening(double[] p, double[] q, double start, double end, double top) {
         double length = Math.hypot(q[0] - p[0], q[1] - p[1]);
         double[] u = { (q[0] - p[0]) / length, (q[1] - p[1]) / length };
-        return new Opening(p, u, KitOutline.normal(p, q), length, cut.before() || !cut.cornerStart() ? 0 : style.margin(),
-              length - (cut.after() || !cut.cornerEnd() ? 0 : style.margin()), cut.levels() * LEVEL - style.lintel());
+        return new Opening(p, u, KitOutline.normal(p, q), length, start, length - end, top);
     }
 
     /**
@@ -440,6 +445,7 @@ final class KitDoors {
         }
         // A floor cap describes the room's outline; its slab and picking belong to the interior (GpuBuilding#instance).
         nodes.values().forEach(mesh -> mesh.parts.keySet().removeIf(material -> material.endsWith(GeneratedMesh.BUILDING_FLOOR)));
+        if (layout.damage() != null) { layout.damage().apply(frame, layout.doors(), nodes, id, lod); }
         nodes.values().removeIf(mesh -> mesh.parts.isEmpty());
         if (!doors.parts.isEmpty()) { nodes.put(id + "-doors", doors); }
         var result = GeneratedMesh.kit(id, nodes, source.boardUVs);
@@ -449,6 +455,10 @@ final class KitDoors {
             if (look.paint()) { result.buildingPaint.add(part); }
             if (look.glow() != null) { RigidGlb.nightEmission(result, part, look.glow()); }
         });
+        // Cut power after the door lights and baked window maps have been assigned. Never change the shared kit.
+        if (layout.damage() != null) {
+            for (String material : result.surfaces.keySet()) { result.emissions.put(material, RigidGlb.Emission.OFF); }
+        }
         return result;
     }
 
@@ -456,35 +466,41 @@ final class KitDoors {
     private static GeneratedMesh without(GeneratedMesh mesh, Opening opening, double depth) {
         List<ToDoubleFunction<float[]>> inside = List.of(v -> opening.along(v) - opening.from(), v -> opening.to() - opening.along(v),
               v -> opening.outward(v) + depth, v -> CLEAR - opening.outward(v), v -> opening.top() - v[2]);
+        return without(mesh, inside, null);
+    }
+
+    /** Subtract a convex opening from the facade, retaining the modelled UVs, normals and colours. */
+    static GeneratedMesh without(GeneratedMesh mesh, List<ToDoubleFunction<float[]>> inside,
+          Consumer<List<float[]>> removed) {
         var result = new GeneratedMesh();
+        int stride = RigidGlb.STRIDE;
+        var triangle = List.of(new float[stride], new float[stride], new float[stride]);
         mesh.parts.forEach((material, part) -> {
-            int stride = RigidGlb.STRIDE;
             var kept = new com.badlogic.gdx.utils.FloatArray(part.size);
+            result.parts.put(material, kept);
+            triangles:
             for (int start = 0; start < part.size; start += 3 * stride) {
-                List<float[]> polygon = new ArrayList<>(3);
-                // Most triangles lie wholly beyond one side of the opening.
-                double[] most = new double[inside.size()];
-                java.util.Arrays.fill(most, Double.NEGATIVE_INFINITY);
                 for (int k = 0; k < 3; k++) {
-                    float[] vertex = new float[stride];
-                    System.arraycopy(part.items, start + k * stride, vertex, 0, stride);
-                    polygon.add(vertex);
-                    for (int side = 0; side < most.length; side++) { most[side] = Math.max(most[side], inside.get(side).applyAsDouble(vertex)); }
+                    System.arraycopy(part.items, start + k * stride, triangle.get(k), 0, stride);
                 }
-                if (java.util.Arrays.stream(most).anyMatch(reach -> reach <= 0)) {
-                    kept.addAll(part.items, start, 3 * stride);
-                    continue;
-                }
-                // What lies outside each side in turn stays; what is left inside them all goes.
-                var cut = new GeneratedMesh();
+                // Reject on the first separating plane without allocating a polygon per untouched triangle.
                 for (var side : inside) {
-                    cut.polygon(material, GeneratedMesh.clipBy(polygon, vertex -> -side.applyAsDouble(vertex)));
+                    if (side.applyAsDouble(triangle.get(0)) <= 0 && side.applyAsDouble(triangle.get(1)) <= 0
+                          && side.applyAsDouble(triangle.get(2)) <= 0) {
+                        kept.addAll(part.items, start, 3 * stride);
+                        continue triangles;
+                    }
+                }
+                List<float[]> polygon = triangle;
+                // What lies outside each side in turn stays; what is left inside them all goes.
+                for (var side : inside) {
+                    result.polygon(material, GeneratedMesh.clipBy(polygon, vertex -> -side.applyAsDouble(vertex)));
                     polygon = GeneratedMesh.clipBy(polygon, side);
                     if (polygon.isEmpty()) { break; }
                 }
-                if (cut.parts.containsKey(material)) { kept.addAll(cut.parts.get(material)); }
+                if (removed != null && !polygon.isEmpty()) { removed.accept(polygon); }
             }
-            if (kept.size > 0) { result.parts.put(material, kept); }
+            if (kept.size == 0) { result.parts.remove(material); }
         });
         return result;
     }

@@ -18,9 +18,9 @@ record BuildingRubble(String kit, float scale, int links, int floors, int patter
       boolean ground, BoardScene.Ruin construction) {
     static final int LODS = 3;
     private static final String SLAB = "scenery/rubble-slab", CONCRETE = "scenery/rubble-debris-concrete";
-    private static final String TIMBER = "scenery/rubble-timber", STEEL = "scenery/rubble-steel";
+    static final String TIMBER = "scenery/rubble-timber", STEEL = "scenery/rubble-steel";
 
-    private String debris() {
+    static String debris(BoardScene.Ruin construction) {
         return switch (construction) {
             case TIMBER -> "scenery/rubble-debris-timber";
             case MASONRY -> "scenery/rubble-debris-masonry";
@@ -126,7 +126,7 @@ record BuildingRubble(String kit, float scale, int links, int floors, int patter
             bed(mesh, plan, ab, bc, ca, detail - 1);
             return;
         }
-        face(mesh, debris(), surface(plan, a), surface(plan, b), surface(plan, c), null);
+        face(mesh, debris(construction), surface(plan, a), surface(plan, b), surface(plan, c), null);
     }
 
     /** Ground-level chips can tumble over the broken sill. Stay inside the lot even if it is rotated. */
@@ -144,7 +144,7 @@ record BuildingRubble(String kit, float scale, int links, int floors, int patter
                 float y = (float) (p[1] + n[1] * (reach * 7 - 1));
                 float angle = random.nextFloat() * 6.2831855f;
                 if (Math.hypot(x, y) + r * 1.2 > KitOutline.H || mesh.lod == 1 && r < 1.65f) { continue; }
-                shard(mesh, i % 3 == 0 && construction != BoardScene.Ruin.TIMBER ? SLAB : debris(),
+                shard(mesh, i % 3 == 0 && construction != BoardScene.Ruin.TIMBER ? SLAB : debris(construction),
                       new Vector3(x, y, .15f), r, .59f * r,
                       .29f * r, angle, .19f, -.15f);
             }
@@ -290,7 +290,7 @@ record BuildingRubble(String kit, float scale, int links, int floors, int patter
             float width = radius * (beam ? .07f : .30f + random.nextFloat() * .42f);
             float depth = Math.min(beam ? .4f : .88f, radius * (size > 0 ? .17f : .42f));
             String finish = beam ? (timber ? TIMBER : STEEL) : size == 2 && !timber ? SLAB
-                  : construction == BoardScene.Ruin.MASONRY && index % 3 == 0 ? "scenery/rubble-brick" : debris();
+                  : construction == BoardScene.Ruin.MASONRY && index % 3 == 0 ? "scenery/rubble-brick" : debris(construction);
             float tilt = random.nextFloat() * 1.2f - .6f;
             var centre = new Vector3(x, y, height(x, y, room) + radius * .07f);
             shard(mesh, finish, centre, radius, width, depth, random.nextFloat() * 6.2831855f, tilt, tilt * .67f);

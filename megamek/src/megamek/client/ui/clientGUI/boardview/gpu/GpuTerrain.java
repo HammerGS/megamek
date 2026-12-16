@@ -5149,7 +5149,7 @@ final class GpuTerrain implements Disposable {
                   feature.kind() == BoardScene.FeatureKind.BUILDING && !wallBuilding ? tile.cover().interiors() : BuildingInteriors.NO,
                   HexAppearance.steppedBuilding(tile.appearance()), feature.footprintScale(), ConnectedKit.corners(scene, tile),
                   feature.kind() == BoardScene.FeatureKind.BUILDING ? KitDoors.layout(scene, tile, feature, prepared.surfaces())
-                        : KitDoors.Layout.NONE, feature.ruined());
+                        : KitDoors.Layout.NONE, feature.ruin());
             // A placed object draws the same way in every view: one shared mesh per model and level (GpuAssets#slotted),
             // its colours passed per placement, its parts instanced (Chunk#cacheDecorations). Rail and maglev routes keep
             // their own route caching. What a rail owns (its buffer stops) is drawn as an object but never edited as one.

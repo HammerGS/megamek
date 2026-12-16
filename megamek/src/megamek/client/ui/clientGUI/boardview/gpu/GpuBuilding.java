@@ -68,13 +68,15 @@ final class GpuBuilding implements Disposable {
      * large doors and wall bays blocked by terrain.
      */
     record Recipe(List<String> modules, List<Integer> reach, BuildingInteriors interiors, boolean stepped,
-          List<Integer> junctions, KitDoors.Layout doors, boolean brokenRoof) {
+          List<Integer> junctions, KitDoors.Layout doors) {
+        boolean brokenRoof() { return doors.damage() != null; }
+
         int floors() { return interiors == BuildingInteriors.NO_FLOORS ? 1 : modules.size() - 1; }
     }
 
     /**
      * No expanded Model is cached: each level of detail places the shared kit's nodes ({@link #instance}). A hex with
-     * doors is the exception: its pieces are cut open, so it owns a model per level ({@code doored}, else null).
+     * doors or a collapsed roof is the exception: its pieces are cut open, so it owns a model per level ({@code doored}, else null).
      */
     record Assembly(Recipe recipe, List<ConnectedKit.Placement> near, GpuBuilding kit, List<Model> doored) {
         /**
@@ -241,13 +243,13 @@ final class GpuBuilding implements Disposable {
 
     /** {@code corners}: {@link ConnectedKit#corners}, or null for none of its walls' junctions with the neighbours'. */
     Assembly assemble(int levels, int[] reach, long seed, BuildingInteriors policy, boolean stepped, int[] corners) {
-        return assemble(levels, reach, seed, policy, stepped, corners, KitDoors.Layout.NONE, false);
+        return assemble(levels, reach, seed, policy, stepped, corners, KitDoors.Layout.NONE, BoardScene.Ruin.NONE);
     }
 
     /** Only generated kits can adapt their doors and bays to this hex. */
     Assembly assemble(int levels, int[] reach, long seed, BuildingInteriors policy, boolean stepped, int[] corners,
-          KitDoors.Layout doors, boolean brokenRoof) {
-        var recipe = recipe(kit, junctions, levels, reach, seed, policy, stepped, corners, doors, brokenRoof);
+          KitDoors.Layout doors, BoardScene.Ruin ruin) {
+        var recipe = recipe(kit, junctions, levels, reach, seed, policy, stepped, corners, doors, ruin);
         return assemblies.computeIfAbsent(recipe, key -> {
             var near = placements(key, 0);
             return new Assembly(key, near, this, key.doors().isEmpty() ? null : doored(key, near));
@@ -296,13 +298,18 @@ final class GpuBuilding implements Disposable {
 
     /** Choose the modules and connected corners before either renderer places the kit. */
     static Recipe recipe(ConnectedKit.Kit kit, boolean hasJunctions, int levels, int[] reach, long seed,
-          BuildingInteriors policy, boolean stepped, int[] corners, KitDoors.Layout doors, boolean brokenRoof) {
+          BuildingInteriors policy, boolean stepped, int[] corners, KitDoors.Layout doors, BoardScene.Ruin ruin) {
         // Pieces stand by the ground's connections where the kit caps the links above.
         boolean capped = ConnectedKit.capped(kit, stepped);
         List<Integer> junctions = corners == null || !hasJunctions ? List.of()
               : Arrays.stream(ConnectedKit.junctions(levels, reach, corners, capped)).boxed().toList();
+        if (kit.doors() == null) {
+            doors = KitDoors.Layout.NONE;
+        } else if (ruin != BoardScene.Ruin.NONE) {
+            doors = new KitDoors.Layout(doors.doors(), doors.blocks(), BuildingDamage.of(levels, reach, capped, seed, ruin));
+        }
         return new Recipe(select(kit.roles(), levels, seed), Arrays.stream(reach).boxed().toList(), policy, stepped,
-              junctions, kit.doors() == null ? KitDoors.Layout.NONE : doors, brokenRoof);
+              junctions, doors);
     }
 
     private List<ConnectedKit.Placement> placements(Recipe recipe, int lod) {

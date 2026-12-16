@@ -242,7 +242,7 @@ final class BoardFeatures {
                   }, 0, false, null, BoardDecoration.Stretch.NONE,
                   structure.getKey() == Terrains.BUILDING && design != null ? design.colours() : BoardDecoration.Colours.NONE,
                   0, structure.getKey() == Terrains.BUILDING && ruin != null
-                        ? BoardScene.Ruin.LOST_ROOF : BoardScene.Ruin.NONE));
+                        ? ruin.ruin() : BoardScene.Ruin.NONE));
         }
         addBridge(hex, result);
         result.addAll(BoardMetalDeposits.capture(hex, coords));

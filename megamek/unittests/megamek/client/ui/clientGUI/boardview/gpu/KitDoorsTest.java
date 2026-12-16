@@ -64,13 +64,27 @@ class KitDoorsTest {
         var plain = KitDoors.model(kit, 0, placements, KitDoors.Layout.NONE, "plain");
         // The lone hex's south wall, one level high: from (-A, -A) to (A, -A), both ends corners.
         var door = new KitDoors.Cut((float) -A, (float) -A, (float) A, (float) -A, 1, false, false, true, true);
-        var doored = KitDoors.model(kit, 0, placements, new KitDoors.Layout(List.of(door), List.of()), "doored");
+        var doored = KitDoors.model(kit, 0, placements, new KitDoors.Layout(List.of(door), List.of(), null), "doored");
         assertTrue(doored.nodes.first().id.startsWith("doored-storey") && doored.nodes.peek().id.equals("doored-doors"));
         // Mid-height at the wall's middle, through the wall's depth, the kit's wall is gone.
         assertTrue(count(plain, 8) > 0, "The wall stands there without a door");
         assertEquals(0, count(doored, 8), "The door's opening is clear of the kit's wall");
         // The storey above keeps its wall.
         assertEquals(count(plain, 26), count(doored, 26));
+    }
+
+    @Test
+    void aPartlyCollapsedHangarKeepsItsDoorOpeningAndTheDoorGoesDark() {
+        var kit = square();
+        var door = new KitDoors.Cut((float) -A, (float) -A, (float) A, (float) -A, 2, false, false, true, true);
+        var recipe = GpuBuilding.recipe(kit, false, 2, new int[6], 7, megamek.common.board.BuildingInteriors.YES,
+              false, null, new KitDoors.Layout(List.of(door), List.of(), null), BoardScene.Ruin.TIMBER);
+        var data = KitDoors.model(kit, 0, GpuBuilding.placements(kit, recipe, 0), recipe.doors(), "hangar");
+        assertEquals(0, count(data, 8));
+        assertEquals(0, count(data, 26));
+        var doors = ConnectedKit.node(data, "hangar-doors");
+        assertTrue(doors.parts.length > 0);
+        for (var part : doors.parts) { assertEquals(RigidGlb.Emission.OFF, data.emissions.get(part.materialId)); }
     }
 
     @Test
@@ -103,7 +117,7 @@ class KitDoorsTest {
     void aKitWithoutABlankBayClosesEveryBuriedStoreyEvenAtTheFarZoom() {
         var kit = GpuBuilding.kit(TilesetScenery.footprint("buildings/standard/building-light", HexAppearance.Footprint.SQUARE));
         var block = new KitDoors.Block((float) (-A / 2), (float) -A, 2);
-        var layout = new KitDoors.Layout(List.of(), List.of(block));
+        var layout = new KitDoors.Layout(List.of(), List.of(block), null);
         for (int lod = 0; lod < kit.lods().size(); lod++) {
             var placements = ConnectedKit.placements(kit, lod, 3, new int[6], 0, 7);
             var fitted = KitDoors.model(kit, lod, placements, layout, "fitted");

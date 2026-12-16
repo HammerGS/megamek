@@ -357,8 +357,8 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
     /** Captured visual ground treatment; movement and cover modifiers remain in the game terrain. */
     enum Biome { NONE, FIELD, MARSH, QUICKSAND, MUD, TUNDRA }
 
-    /** Surviving structures lose a span or roof. Their fallen floors carry the original construction material. */
-    enum Ruin { NONE, LOST_SPAN, LOST_ROOF, TIMBER, MASONRY, CONCRETE }
+    /** Surviving bridges lose a span. Broken buildings and their rubble share the original construction material. */
+    enum Ruin { NONE, LOST_SPAN, TIMBER, MASONRY, CONCRETE }
 
     /**
      * Authored model or scatter shape, placement in tile pixels, and height/root lift in elevation levels.

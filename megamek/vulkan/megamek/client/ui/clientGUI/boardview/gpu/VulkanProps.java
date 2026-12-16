@@ -966,7 +966,7 @@ final class VulkanProps {
             int height = Math.round(feature.height());
             var recipe = GpuBuilding.recipe(kit, junctions, height, ConnectedKit.reach(scene, tile, height),
                   GpuBuilding.seed(tile, feature), tile.cover().interiors(), HexAppearance.steppedBuilding(tile.appearance()),
-                  ConnectedKit.corners(scene, tile), doors, feature.ruined());
+                  ConnectedKit.corners(scene, tile), doors, feature.ruin());
             int last = Math.min(2, kit.lods().size() - 1);
             for (int first = 0; first <= last; ) {
                 int end = endLevel(kit.lods(), first, last);
