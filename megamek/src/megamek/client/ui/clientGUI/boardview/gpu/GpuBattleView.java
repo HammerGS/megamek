@@ -2893,7 +2893,7 @@ class GpuBattleView extends ApplicationAdapter {
                 var instance = unitInstances.get(unit.id() + ":" + unit.part());
                 // A wreck has no gameplay, nor its ghost: a click on it takes the ground beneath.
                 if (instance == null || unit.dead() || unitGhosts.containsKey(instance)) { continue; }
-                float distance = unitPicking.distance(instance, ray);
+                float distance = unitPicking.distance(GpuUnitInstance.pose(instance), ray);
                 if (distance < nearest) {
                     nearest = distance;
                     picked = unit;
@@ -2910,7 +2910,7 @@ class GpuBattleView extends ApplicationAdapter {
             }
             var ray = boardCamera.camera.getPickRay(x, y, 0, 0,
                   boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
-            return unitPicking.distance(ghost, ray) < Float.POSITIVE_INFINITY ? overlay.ghostHex() : null;
+            return unitPicking.distance(GpuUnitInstance.pose(ghost), ray) < Float.POSITIVE_INFINITY ? overlay.ghostHex() : null;
         }
 
         private void aim(GpuBoardFacing facing, int x, int y) {
@@ -2965,7 +2965,7 @@ class GpuBattleView extends ApplicationAdapter {
                     if (markers.carries(entry.getKey())) {
                         continue;
                     }
-                    float distance = unitPicking.distance(entry.getValue(), ray);
+                    float distance = unitPicking.distance(GpuUnitInstance.pose(entry.getValue()), ray);
                     if (distance < nearest) {
                         nearest = distance;
                         coords = entry.getKey().coords();

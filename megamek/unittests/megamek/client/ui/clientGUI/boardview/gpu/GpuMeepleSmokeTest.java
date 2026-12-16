@@ -149,9 +149,9 @@ class GpuMeepleSmokeTest {
         try {
             var picking = new UnitPicking();
             token.place(token.instance, camera.camera, new Vector3(), 0, 2, false);
-            assertTrue(Float.isInfinite(picking.distance(token.instance,
+            assertTrue(Float.isInfinite(picking.distance(token.restPose(),
                   new Ray(new Vector3(0, 0, 100), new Vector3(0, 0, -1)))));
-            assertTrue(Float.isFinite(picking.distance(token.instance,
+            assertTrue(Float.isFinite(picking.distance(token.restPose(),
                   new Ray(new Vector3(-100, 0, BoardGeometry.level()), Vector3.X))));
             assertEquals(2 * BoardGeometry.level() * BoardGeometry.unitHeightScale(),
                   UnitBounds.world(token.instance).getDepth(), .001f);

@@ -168,10 +168,11 @@ class GpuBuildingFloorPickSmokeTest {
               camera.viewportWidth, camera.viewportHeight);
         int centerX = Math.round(center.x), centerY = Gdx.graphics.getHeight() - Math.round(center.y);
         var geometry = new UnitPicking();
+        var pose = GpuUnitInstance.pose(instance);
         for (int y = centerY - 30; y <= centerY + 30; y += 2) {
             for (int x = centerX - 30; x <= centerX + 30; x += 2) {
                 var ray = camera.getPickRay(x, y, 0, 0, camera.viewportWidth, camera.viewportHeight);
-                float distance = geometry.distance(instance, ray);
+                float distance = geometry.distance(pose, ray);
                 if (!Float.isFinite(distance)) { continue; }
                 var ground = terrain.selectionHit(scene, ray);
                 if (ground == null || ground.coords().equals(BUILDING) || ground.distance() >= distance) { continue; }
@@ -182,7 +183,7 @@ class GpuBuildingFloorPickSmokeTest {
                 int edge = x;
                 do {
                     edge--;
-                } while (Float.isFinite(geometry.distance(instance, camera.getPickRay(edge, y, 0, 0,
+                } while (Float.isFinite(geometry.distance(pose, camera.getPickRay(edge, y, 0, 0,
                       camera.viewportWidth, camera.viewportHeight))));
                 assertUnitClick(view, edge, y, unitId);
                 return;

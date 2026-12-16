@@ -62,6 +62,7 @@ class GpuPhysicalContactSmokeTest {
                         assertNotNull(model);
                         var source = new ModelInstance(model.instance.model);
                         var target = new ModelInstance(model.instance.model);
+                        var silhouette = GpuUnitInstance.pose(target);
                         var animator = new UnitAnimator();
                         var defender = new UnitAnimator();
                         for (float scale : new float[] { .7f, 1f }) {
@@ -123,7 +124,8 @@ class GpuPhysicalContactSmokeTest {
                                             if (!hit && attack.contactWeight() > 0) {
                                                 var tip = animator.physicalTip(model, attack);
                                                 var from = new Vector3(origin.x, origin.y, tip.z);
-                                                float collision = picking.distance(target, new Ray(from, tip.cpy().sub(from).nor()));
+                                                var path = new Ray(from, tip.cpy().sub(from).nor());
+                                                float collision = picking.distance(silhouette, path);
                                                 assertTrue(collision > from.dst2(tip), "A missed swing must clear the posed opponent"
                                                       + " kind=" + kind + " frame=" + frame + " tip=" + tip + " contact=" + contact);
                                             }

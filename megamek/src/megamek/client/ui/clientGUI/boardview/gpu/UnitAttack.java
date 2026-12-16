@@ -340,7 +340,7 @@ final class UnitAttack {
                 var point = center.cpy().mulAdd(side, offset * Math.max(bounds.getWidth(), bounds.getHeight()));
                 point.z = bounds.min.z + bounds.getDepth() * height;
                 var ray = new Ray(origin, point.sub(origin).nor());
-                float distance = picking.distance(target, ray);
+                float distance = picking.distance(GpuUnitInstance.pose(target), ray);
                 if (Float.isFinite(distance)) {
                     result.set(origin).mulAdd(ray.direction, (float) Math.sqrt(distance));
                     break;
@@ -409,14 +409,15 @@ final class UnitAttack {
         }
         if (MeepleVisual.isMeeple(target)) { location = "*"; }
         if (surfaces == null) { surfaces = new UnitPicking(); }
+        var pose = GpuUnitInstance.pose(target);
         var key = new HitPoint(target, location, seed);
-        var point = hitPoints.computeIfAbsent(key, ignored -> surfaces.surface(target, key.location(), origin,
+        var point = hitPoints.computeIfAbsent(key, ignored -> surfaces.surface(pose, key.location(), origin,
               seed ^ event.result().id().hashCode()));
-        if (point != null) { point.world(target, result); }
+        if (point != null) { point.world(pose, result); }
         // A concave token can occlude its own incoming-facing wall. Stop at the first surface along the shot.
         if (MeepleVisual.isMeeple(target)) {
             var ray = new Ray(origin, result.cpy().sub(origin).nor());
-            float distance = surfaces.distance(target, ray);
+            float distance = surfaces.distance(pose, ray);
             if (Float.isFinite(distance)) { result.set(origin).mulAdd(ray.direction, (float) Math.sqrt(distance)); }
         }
         return result;
@@ -430,7 +431,7 @@ final class UnitAttack {
                 if (hit.getKey().target() != target || hit.getKey().seed() != seed) { continue; }
                 for (var rig : instance.visual().rigs()) {
                     if (!rig.vehicle()) { continue; }
-                    for (var node = hit.getValue().node(); node != null; node = node.getParent()) {
+                    for (var node = hit.getValue().node(); node != null; node = node.parent) {
                         if (node.id.equals(rig.container())) { return false; }
                     }
                 }

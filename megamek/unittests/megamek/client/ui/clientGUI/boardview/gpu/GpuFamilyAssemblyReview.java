@@ -269,7 +269,7 @@ final class GpuFamilyAssemblyReview {
                     assertTrue(bounds.getHeight() > BoardGeometry.HEIGHT * 1.8f);
                     Vector3 target = bounds.getCenter(new Vector3());
                     var ray = new Ray(new Vector3(target).mulAdd(camera.camera.direction, -1000), camera.camera.direction);
-                    float unitHit = picker.distance(model.instance, ray);
+                    float unitHit = picker.distance(model.restPose(), ray);
                     assertTrue(Float.isFinite(unitHit), "Rendered hull is pickable in either view");
                     var terrainHit = terrain.hit(scene, ray);
                     assertTrue(terrainHit == null || unitHit < terrainHit.distance(), "Hull is in front of the board");

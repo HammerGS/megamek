@@ -464,6 +464,7 @@ class GpuMeepleAnimationSmokeTest {
         renderer.frame(List.of(source, target), origin, effects);
         var center = UnitAttack.center(source, unit.location(), new Vector3());
         var picking = new UnitPicking();
+        var silhouette = GpuUnitInstance.pose(target);
         for (var attack : volley) {
             var points = new ArrayList<Vector3>();
             for (var trace : effects.emissions(attack)) { assertEquals(0, trace.origin().dst(center), .001f); points.add(trace.target()); }
@@ -473,7 +474,7 @@ class GpuMeepleAnimationSmokeTest {
             }
             assertFalse(points.isEmpty(), "Every reported gun emits even without model sockets");
             for (var point : points) {
-                float first = (float) Math.sqrt(picking.distance(target, new Ray(center, point.cpy().sub(center).nor())));
+                float first = (float) Math.sqrt(picking.distance(silhouette, new Ray(center, point.cpy().sub(center).nor())));
                 assertEquals(first, point.dst(center), .01f, "Shots reach the first exposed surface, never the far wall");
             }
         }

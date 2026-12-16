@@ -267,7 +267,7 @@ final class MeepleCasualties implements Disposable {
 
     /** GLB figures and Tactical artwork tokens share the same surface-based fall and fade. */
     private static void fall(Casualty casualty, Node node, Vector3 away, UnitPicking surfaces) {
-        var points = surfaces.vertices(casualty.instance, node);
+        var points = surfaces.vertices(GpuUnitInstance.snapshot(casualty.instance, node));
         if (!points.isEmpty()) {
             casualty.instance.nodes.add(node);
             casualty.soldiers.add(soldier(casualty.instance, node, away, points.toArray(Vector3[]::new)));

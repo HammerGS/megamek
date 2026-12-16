@@ -76,17 +76,17 @@ class UnitPickingTest {
             var ray = new Ray(new Vector3(.25f, .25f, 3), new Vector3(0, 0, -1));
             var picking = new UnitPicking();
             // The two faces share a mesh. Only the nearer one belongs to the hidden subtree.
-            assertEquals(4f, picking.distance(instance, ray));
+            assertEquals(4f, picking.distance(instance.pose(), ray));
             instance.equipmentDetail(camera, false);
             assertEquals(1, instance.hiddenEquipment());
             var ghost = new Matrix4().translate(24, 6, 3).scale(2, 2, 2);
             var preview = new Ray(new Vector3(24.5f, 6.5f, 9), new Vector3(0, 0, -1));
-            assertEquals(Float.POSITIVE_INFINITY, picking.distance(instance, preview));
-            assertEquals(36f, picking.distance(instance, ghost, preview));
-            assertEquals(9f, picking.distance(instance, ray));
+            assertEquals(Float.POSITIVE_INFINITY, picking.distance(instance.pose(), preview));
+            assertEquals(36f, picking.distance(instance.pose(), ghost, preview));
+            assertEquals(9f, picking.distance(instance.pose(), ray));
             instance.equipmentDetail(camera, true);
-            assertEquals(16f, picking.distance(instance, ghost, preview));
-            assertEquals(4f, picking.distance(instance, ray));
+            assertEquals(16f, picking.distance(instance.pose(), ghost, preview));
+            assertEquals(4f, picking.distance(instance.pose(), ray));
         } finally {
             model.dispose();
         }
@@ -99,7 +99,7 @@ class UnitPickingTest {
         try {
             var picking = new UnitPicking();
             var ray = new Ray(new Vector3(2, 3, MeepleVisual.HEIGHT + 16), new Vector3(0, 0, -1));
-            float hit = picking.distance(visual.instance, ray);
+            float hit = picking.distance(visual.restPose(), ray);
             assertEquals(16 * 16, hit, .001f);
             var root = visual.instance.getNode(MeepleVisual.ROOT);
             var cut = MeepleShatter.cutter(root, Vector3.Z, 3, 271).get();
@@ -109,7 +109,7 @@ class UnitPickingTest {
             try {
                 assertEquals(managed, Mesh.getManagedStatus(), "Only GL models need context restoration");
                 // The intact mesh is indexed. Fragments have consecutive triangle vertices.
-                assertEquals(hit, picking.distance(new ModelInstance(pieces), ray), .001f);
+                assertEquals(hit, picking.distance(GpuUnitInstance.pose(new ModelInstance(pieces)), ray), .001f);
             } finally {
                 pieces.dispose();
             }

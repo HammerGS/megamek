@@ -59,13 +59,13 @@ final class VulkanUnits implements AutoCloseable {
     private final List<Hologram> holograms = new ArrayList<>();
 
     private static final class Coin {
-        final ModelInstance pose;
+        final GpuUnitInstance instance;
         final VulkanUnitRun run;
         Vector3 support;
         float size;
 
         Coin(Symbol symbol) {
-            pose = new ModelInstance(symbol.model().instance.model);
+            instance = new GpuUnitInstance(symbol.model());
             run = symbol.run();
         }
     }
@@ -1048,11 +1048,11 @@ final class VulkanUnits implements AutoCloseable {
         for (var entry : coins.entrySet()) {
             var marker = entry.getKey();
             var coin = entry.getValue();
-            var m = coin.pose.transform;
+            var m = coin.instance.transform;
             GpuMarkers.transform(m, camera.camera, coin.support, seconds, coin.size,
                   BoardGeometry.level() * GpuMarkers.CLEARANCE_LEVELS);
             m.scale(1, 1, 1 / MeepleVisual.HEIGHT);
-            if (outlines != null && GpuMarkers.outlineEnabled(marker.kind())) { outlines.coin(coin.pose); }
+            if (outlines != null && GpuMarkers.outlineEnabled(marker.kind())) { outlines.coin(coin.instance); }
             int slot = coin.run.used++;
             // BoardMarker stores RGB24, exactly representable in the instance's tint float.
             coin.run.transform(slot, m, 4, marker.rgb());
@@ -1146,7 +1146,8 @@ final class VulkanUnits implements AutoCloseable {
         var mover = plotted == null ? null : drawn(plotted.mover());
         if (mover == null) { return null; }
         plotted.place(destination, mover.pose());
-        return picking.distance(mover.shape(), destination, ray) < Float.POSITIVE_INFINITY
+        var pose = mover.assembly() == null ? mover.group().model.restPose() : mover.assembly().rig().instance.pose();
+        return picking.distance(pose, destination, ray) < Float.POSITIVE_INFINITY
               ? plotted.arrival().coords() : null;
     }
 
@@ -1241,7 +1242,7 @@ final class VulkanUnits implements AutoCloseable {
         BoardScene.Unit picked = null;
         for (var group : groups) {
             for (int i = 0; i < group.used; i++) {
-                float distance = picking.distance(group.active[i], ray);
+                float distance = picking.distance(group.active[i].pose(), ray);
                 if (distance < nearest) {
                     nearest = distance;
                     picked = group.shown[i];
@@ -1253,7 +1254,7 @@ final class VulkanUnits implements AutoCloseable {
 
     boolean labels(GpuMarkers.Labels labels) {
         if (!labels.begin(dirty ? List.of() : captured)) { return false; }
-        coins.forEach((marker, coin) -> labels.add(marker, coin.pose, coin.size));
+        coins.forEach((marker, coin) -> labels.add(marker, coin.instance, coin.size));
         return true;
     }
 
@@ -1263,7 +1264,7 @@ final class VulkanUnits implements AutoCloseable {
         BoardMarker picked = null;
         for (var entry : coins.entrySet()) {
             if (drag.carries(entry.getKey())) { continue; }
-            float distance = picking.distance(entry.getValue().pose, ray);
+            float distance = picking.distance(entry.getValue().instance.pose(), ray);
             if (distance < nearerThan) {
                 nearerThan = distance;
                 picked = entry.getKey();

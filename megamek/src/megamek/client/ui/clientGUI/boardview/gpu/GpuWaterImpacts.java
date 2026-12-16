@@ -44,7 +44,7 @@ final class GpuWaterImpacts implements Disposable {
                   || unit.model().state().structure().anatomy() == null) { continue; }
             var motion = motions.get(unit.id());
             var impact = motion == null ? null : motion.waterImpact(scene);
-            var instance = instances.get(unit.id() + ":" + unit.part());
+            var instance = GpuUnitInstance.pose(instances.get(unit.id() + ":" + unit.part()));
             if (impact == null || instance == null) { contacts.remove(unit.id()); continue; }
             var contact = contacts.get(unit.id());
             if (contact == null || contact.sequence() != motion.sample().sequence()) {
@@ -56,8 +56,8 @@ final class GpuWaterImpacts implements Disposable {
             while (contact.bursts().size() < 4 && (contact.bursts().isEmpty()
                   || age >= contact.bursts().getFirst().start() + contact.bursts().size() * .05f)) {
                 var origin = new Vector3();
-                var torso = instance.getNode("CT");
-                var bounds = torso == null ? UnitBounds.world(instance) : UnitBounds.subtree(torso).mul(instance.transform);
+                var torso = instance.joint("CT");
+                var bounds = torso == null ? instance.world() : torso.bounds().mul(instance.transform);
                 if (bounds.min.z > level) { break; }
                 if (!surfaces.waterline(instance, "CT", level, origin)) {
                     // A large playback step can pass the whole entry. Use the actual submerged torso's footprint.
@@ -70,7 +70,7 @@ final class GpuWaterImpacts implements Disposable {
                 contact.bursts().add(new Burst(origin, start));
                 contacts.put(unit.id(), contact);
             }
-            var body = UnitBounds.world(instance);
+            var body = instance.world();
             boolean crossesSurface = body.min.z < level && body.max.z > level;
             for (int burst = 0; burst < contact.bursts().size(); burst++) {
                 var emission = contact.bursts().get(burst);

@@ -172,17 +172,18 @@ class GpuUnitScreenScaleSmokeTest {
                 board.camera.zoom(BoardGeometry.WIDTH / (UnitScreenScale.THRESHOLD / 1.5f) / camera.zoom);
                 board.draw(view -> { });
                 ModelInstance sprite = board.instances.get(atlas);
+                var pose = GpuUnitInstance.pose(sprite);
                 Vector3 centre = sprite.transform.getTranslation(new Vector3());
                 float anchor = board.anchors.get(atlas).dst(centre);
                 hud.captureBackBuffer("unit-scale-harness").dispose();
                 // A point of the grown sprite .45 of its width from its centre: .675 of its width at its size.
                 Vector3 edge = new Vector3(.45f * atlas.image().width(), 0, 0).mul(sprite.transform);
                 Ray ray = new Ray(new Vector3(edge).mulAdd(camera.direction, -10000), camera.direction);
-                assertTrue(picking.distance(sprite, ray) < Float.POSITIVE_INFINITY, "The grown sprite takes the pick");
+                assertTrue(picking.distance(pose, ray) < Float.POSITIVE_INFINITY, "The grown sprite takes the pick");
 
                 UnitScreenScale.enabled = false;
                 board.draw(view -> { });
-                assertEquals(Float.POSITIVE_INFINITY, picking.distance(sprite, ray), "At its size, it does not");
+                assertEquals(Float.POSITIVE_INFINITY, picking.distance(pose, ray), "At its size, it does not");
                 assertEquals(anchor, 1.5f * board.anchors.get(atlas).dst(centre), .01f * anchor,
                       "The harness's anchor follows the growth, as the view's does");
             } finally {
@@ -233,10 +234,11 @@ class GpuUnitScreenScaleSmokeTest {
         excluded.set(excluded.x - gap, excluded.y - gap, excluded.width + 2 * gap, excluded.height + 2 * gap);
         var grown = screenBounds(view, model);
         var picking = new UnitPicking();
+        var pose = GpuUnitInstance.pose(model);
         var camera = view.boardCamera.camera;
         for (int y = (int) Math.ceil(grown.y); y <= grown.y + grown.height; y++) {
             for (int x = (int) Math.ceil(grown.x); x <= grown.x + grown.width; x++) {
-                if (!excluded.contains(x, y) && Float.isFinite(picking.distance(model, camera.getPickRay(x, y, 0, 0,
+                if (!excluded.contains(x, y) && Float.isFinite(picking.distance(pose, camera.getPickRay(x, y, 0, 0,
                       camera.viewportWidth, camera.viewportHeight)))) {
                     return new Vector3(x, y, 0);
                 }

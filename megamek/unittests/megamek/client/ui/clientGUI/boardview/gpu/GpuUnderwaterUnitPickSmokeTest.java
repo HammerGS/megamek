@@ -115,7 +115,8 @@ class GpuUnderwaterUnitPickSmokeTest {
         assertNotNull(ground);
         assertEquals(surface, ray.getEndPoint(new Vector3(), (float) Math.sqrt(ground.distance())).z, .05f * BoardGeometry.level(),
               "The terrain pick stops at the water's surface");
-        assertTrue(Float.isFinite(new UnitPicking().distance(instance, ray)), "The ray reaches the submarine's model");
+        assertTrue(Float.isFinite(new UnitPicking().distance(GpuUnitInstance.pose(instance), ray)),
+              "The ray reaches the submarine's model");
         assertEquals(SUBMARINE, entityAt(view, centre), "The click takes the submarine beneath the surface");
     }
 

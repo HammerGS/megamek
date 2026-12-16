@@ -104,7 +104,7 @@ class GpuPartialWingSmokeTest {
                         assertEquals(torso, node.getParent().id, asset);
                         var position = node.globalTransform.getTranslation(new Vector3());
                         var probe = new Ray(new Vector3(position).add(0, -1, 0), Vector3.Y);
-                        assertTrue(new UnitPicking().distance(bare.instance, probe) <= 4,
+                        assertTrue(new UnitPicking().distance(bare.restPose(), probe) <= 4,
                               "The wing root must meet the back, not float above it: " + asset + " at " + position);
                         if (attachment == null) {
                             attachment = position;

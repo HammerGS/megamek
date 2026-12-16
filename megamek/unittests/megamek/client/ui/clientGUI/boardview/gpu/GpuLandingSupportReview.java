@@ -64,6 +64,7 @@ final class GpuLandingSupportReview {
             camera.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
             var terrain = new GpuTerrain();
             var picker = new UnitPicking();
+            var joints = GpuUnitInstance.pose(placed);
             try {
                 pose(model, placed, animator, scene, unit, camera, 0, UnitMotion.Sample.STILL);
                 contacts(model, placed, scene);
@@ -85,7 +86,7 @@ final class GpuLandingSupportReview {
                     camera.center(BoardGeometry.center(unit.location().coords(), 1));
                     var target = UnitBounds.world(placed).getCenter(new Vector3());
                     var ray = new Ray(new Vector3(target).mulAdd(camera.camera.direction, -1000), camera.camera.direction);
-                    assertTrue(Float.isFinite(picker.distance(placed, ray)), "Both cameras pick the extended model");
+                    assertTrue(Float.isFinite(picker.distance(joints, ray)), "Both cameras pick the extended model");
                 }
                 var foot = contact(placed, model.rigs().getFirst().landingSupports().getFirst());
                 Coords underFoot = scene.tiles().stream().filter(tile -> BoardGeometry.contains(tile.coords(), foot.x, foot.y))
@@ -100,7 +101,7 @@ final class GpuLandingSupportReview {
                 render(output, batch, terrain, camera, scene, placed, "mixed-feet");
                 // A downward ray at a pad outside the hull must hit its current mesh, not just the hull bounds.
                 Vector3 pad = contact(placed, model.rigs().getFirst().landingSupports().getFirst());
-                assertTrue(Float.isFinite(picker.distance(placed, new Ray(new Vector3(pad).add(0, 0, 5), new Vector3(0, 0, -1)))));
+                assertTrue(Float.isFinite(picker.distance(joints, new Ray(new Vector3(pad).add(0, 0, 5), new Vector3(0, 0, -1)))));
                 for (float scale : new float[] { .7f, .85f, 1.05f }) {
                     BoardGeometry.tune(new BoardGeometry.Tuning(original.hexScale() * 1.35f, original.unitScale(),
                           original.unitHeightScale(), original.levelHeight(), original.gridShade(), scale));

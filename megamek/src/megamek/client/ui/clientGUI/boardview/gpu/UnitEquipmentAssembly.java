@@ -585,7 +585,8 @@ final class UnitEquipmentAssembly {
         body.descriptor().hardpoints().stream().filter(point -> point.location().equals("CT") && point.side().equals("rear"))
               .findFirst().ifPresent(point -> position.z = UnitModelDescriptor.vector(point.position())
                     .mul(body.model().getNode(point.node()).globalTransform).z);
-        float distance = new UnitPicking().distance(new ModelInstance(body.model()), new Ray(position, Vector3.Y));
+        float distance = new UnitPicking().distance(GpuUnitInstance.pose(new ModelInstance(body.model())),
+              new Ray(position, Vector3.Y));
         position.y += Float.isFinite(distance) ? (float) Math.sqrt(distance) : 1;
         position.mul(new Matrix4(torsoTransform).inv());
         var wing = module.descriptor().bounds();

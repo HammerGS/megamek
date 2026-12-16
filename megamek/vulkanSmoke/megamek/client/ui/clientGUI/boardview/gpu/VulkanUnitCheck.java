@@ -753,7 +753,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
                         int x = (int) ((1 + p.x) * .5f * w), y = (int) ((1 - p.y) * .5f * h);
                         if (x < 0 || y < 0 || x >= w || y >= h) { continue; }
                         var ray = VulkanCamera.ray(camera, x, y, w, h);
-                        boolean cap = Float.isFinite(picking.distance(icon.instance, ray));
+                        boolean cap = Float.isFinite(picking.distance(icon.restPose(), ray));
                         boolean drawn = frame.getInt(4 * (w * h + x + y * w)) == id;
                         boolean picked = unit.equals(board.pickUnit(x, y, w, h));
                         var resolved = board.selection(x, y, w, h);

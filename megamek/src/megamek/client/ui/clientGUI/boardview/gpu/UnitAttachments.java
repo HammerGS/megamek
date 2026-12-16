@@ -70,7 +70,7 @@ final class UnitAttachments {
                           .scl(scale(instance.transform));
                     float suitHeight = suitSize.z;
                     Matrix4 socket = hostModel.meeple()
-                          ? MeepleVisual.socket(host, slot, binding.hostile(), destination, suitSize, picking)
+                          ? MeepleVisual.socket(GpuUnitInstance.pose(host), slot, binding.hostile(), destination, suitSize, picking)
                           : socket(hostModel, host, slot, binding.hostile(), destination, suitSize);
                     if (model.meeple() && binding.hostile()) {
                         MeepleVisual.swarm(socket, suitSize, clock, unit.id(), transition == null ? 1 : transition.grip(), hostModel.meeple());

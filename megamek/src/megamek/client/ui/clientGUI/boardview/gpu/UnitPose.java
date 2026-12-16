@@ -70,6 +70,9 @@ final class UnitPose {
         /** Descendants of one figure are contiguous, even when a squad uses the same joint names throughout. */
         void finish() { end = joints.size(); }
 
+        /** First joint after this subtree. */
+        int after() { return end; }
+
         Joint child(String name) {
             for (int i = first + 1; i < end; i++) {
                 var joint = joints.get(i);
@@ -135,7 +138,8 @@ final class UnitPose {
         }
 
         private void extend(BoundingBox result, Vector3 corner, Matrix4 frame) {
-            for (var part : parts) {
+            for (int i = 0; i < parts.size(); i++) {
+                var part = parts.get(i);
                 if (part.enabled()) { part.extend(result, corner, frame); }
             }
         }

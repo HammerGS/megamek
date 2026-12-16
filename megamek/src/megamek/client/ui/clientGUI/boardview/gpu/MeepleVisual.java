@@ -19,6 +19,7 @@ import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.math.collision.Ray;
 
 /** Token-only geometry, paint and attachment points. Shared renderers still own buffers, textures and effects. */
@@ -138,9 +139,9 @@ final class MeepleVisual {
     }
 
     /** Actual alpha-contour grips: friendly riders use the rear, hostile swarmers the front. */
-    static Matrix4 socket(ModelInstance host, int index, boolean hostile, Matrix4 suit, Vector3 suitSize,
+    static Matrix4 socket(UnitPose host, int index, boolean hostile, Matrix4 suit, Vector3 suitSize,
           UnitPicking picking) {
-        var bounds = UnitBounds.local(host);
+        var bounds = host.local(new BoundingBox(), new Vector3());
         var center = bounds.getCenter(new Vector3());
         float sign = hostile ? 1 : -1;
         var frame = host.transform;

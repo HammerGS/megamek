@@ -44,7 +44,7 @@ final class UnitBounds {
         return local(instance, new BoundingBox(), new Vector3());
     }
 
-    static BoundingBox local(ModelInstance instance, BoundingBox result, Vector3 corner) {
+    private static BoundingBox local(ModelInstance instance, BoundingBox result, Vector3 corner) {
         result.inf();
         for (var node : instance.nodes) { extend(result, node, corner); }
         if (!result.isValid()) {
