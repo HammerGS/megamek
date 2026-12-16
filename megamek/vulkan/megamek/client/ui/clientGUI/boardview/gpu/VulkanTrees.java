@@ -206,6 +206,28 @@ final class VulkanTrees {
     /** End of the stationary prop draws, before the first tree or shrub. */
     int firstDraw() { return firstDraw; }
 
+    /** The camera reorders a stand by level. An edit updates the original tree and invalidates just this stand. */
+    record Placement(Chunk chunk, FloatArray source, int offset) {
+        void replace(float[] pose) {
+            System.arraycopy(pose, 0, source.items, offset, INSTANCE_FLOATS);
+            chunk.stand.resetLevels();
+            chunk.scale = Float.NaN;
+        }
+    }
+
+    void editor(VulkanEditorInstances instances, List<String> names) {
+        for (var chunk : chunks) {
+            for (var data : chunk.stand.trees.values()) {
+                for (int i = 0; i < data.size; i += INSTANCE_FLOATS) {
+                    int name = (int) data.items[i + 8];
+                    if (name == 0) { continue; }
+                    data.items[i + 8] = 0;
+                    instances.tree(names.get(name - 1), new Placement(chunk, data, i));
+                }
+            }
+        }
+    }
+
     void reserve(String name, int level, FloatArray instances, boolean impostor) {
         var slot = new Slot(name, level, instances, impostor, species.get(name));
         slots.add(slot);

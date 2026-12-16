@@ -1332,6 +1332,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             draws.add(new Draw(indices.size, VulkanFlags.ORDER.length, flag.firstVertex,
                   instances.size / InstancePass.INSTANCE_FLOATS, 1, 0));
             place(instances, flag.owner, identity);
+            if (editor != null) { instances.items[instances.size - 8] = editor.cloth(flag); }
             vertices.addAll(flag.packed);
             indices.addAll(VulkanFlags.ORDER);
         }
@@ -1983,7 +1984,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var batch = new Batch(points, order, instances.shrink(), jobs, parts, bounds.shrink(), commands, wire, geometry);
         if (editor != null) {
             var section = new VulkanSection.Index(scene, batch, trees, firstTranslucent, editor.identifiers);
-            picking.objects().instances.index(scene, batch, editor.identifiers);
+            picking.objects().instances.index(scene, batch, editor.identifiers, trees, flags);
             for (var family : families) {
                 var wall = surfaces.get(VulkanGround.material(family.ordinal(), true).name());
                 if (wall == null) { wall = surfaces.get(VulkanGround.material(family.ordinal(), false).name()); }

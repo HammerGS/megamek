@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 
 import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.board.Coords;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.InstancePass;
@@ -25,6 +26,7 @@ final class VulkanEditorInstances {
         final boolean floor;
         boolean hidden;
         float[] preview;
+        VulkanTrees.Placement tree;
 
         Entry(int first, float[] original, boolean floor) {
             this.first = first;
@@ -39,9 +41,11 @@ final class VulkanEditorInstances {
     private final Map<String, List<Entry>> objects = new HashMap<>();
     private final Map<Integer, float[]> changes = new HashMap<>();
     private Set<Coords> replaced = Set.of();
+    private VulkanFlags flags;
 
     /** Packing can reorder top draws. Read their owners after that permutation, before the upload. */
-    void index(BoardScene scene, VulkanScene.Batch batch, List<String> names) {
+    void index(BoardScene scene, VulkanScene.Batch batch, List<String> names, VulkanTrees trees, VulkanFlags flags) {
+        this.flags = flags;
         var data = batch.instances();
         for (int at = 0; at < data.length; at += STRIDE) {
             int name = (int) data[at + 8];
@@ -56,7 +60,10 @@ final class VulkanEditorInstances {
             }
             if (name > 0) { objects.computeIfAbsent(names.get(name - 1), ignored -> new ArrayList<>()).add(entry); }
         }
+        if (!names.isEmpty()) { trees.editor(this, names); }
     }
+
+    void tree(String name, VulkanTrees.Placement tree) { objects.get(name).getFirst().tree = tree; }
 
     boolean contains(String name) { return objects.containsKey(name); }
 
@@ -66,9 +73,22 @@ final class VulkanEditorInstances {
             else if (entry.floor) { entry.preview = HIDDEN; }
             else {
                 var record = entry.original.clone();
-                VulkanPlacement.place(record, new Matrix4(delta).mul(VulkanPlacement.original(entry.original)));
+                var pose = new Matrix4(delta).mul(VulkanPlacement.original(entry.original));
+                if (entry.tree != null && GpuTreeInstances.instanceable(pose)) {
+                    // Upright trees continue to sway and use their usual impostor at long range.
+                    var compact = new FloatArray(8);
+                    GpuTreeInstances.append(compact, pose, 0);
+                    System.arraycopy(compact.items, 0, record, 0, 7);
+                } else {
+                    VulkanPlacement.place(record, pose);
+                }
                 record[13] = owner;
                 entry.preview = record;
+            }
+            if (entry.tree != null) { entry.tree.replace(entry.shown()); }
+            if (flags != null && entry.first >= flags.firstInstance
+                  && entry.first < flags.firstInstance + flags.flags.size()) {
+                flags.moved.set(entry.first - flags.firstInstance, delta != null);
             }
             changes.put(entry.first, entry.shown());
         }

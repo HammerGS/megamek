@@ -328,7 +328,13 @@ final class VulkanEditorObjects {
         final List<String> identifiers = new ArrayList<>();
 
         int identifier() {
-            String id = current == null ? authored : current.object.id();
+            return identifier(current);
+        }
+
+        int cloth(VulkanFlags.Flag flag) { return identifier(flags.get(flag)); }
+
+        private int identifier(ObjectParts parts) {
+            String id = parts == null ? authored : parts.object.id();
             if (id == null) { return 0; }
             if (identifiers.isEmpty() || !identifiers.getLast().equals(id)) { identifiers.add(id); }
             return identifiers.size();
