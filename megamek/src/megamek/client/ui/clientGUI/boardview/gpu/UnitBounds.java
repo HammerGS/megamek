@@ -82,7 +82,29 @@ final class UnitBounds {
         return bounds;
     }
 
+    /** Measure an authored subtree in another root frame without moving or cloning the shared joints. */
+    static BoundingBox subtree(Node node, Matrix4 rootFrame) {
+        var bounds = new BoundingBox().inf();
+        measure(bounds, node, new Vector3(), rootFrame);
+        return bounds;
+    }
+
+    private static void measure(BoundingBox result, Node node, Vector3 corner, Matrix4 frame) {
+        extendParts(result, node, corner, frame);
+        if (node.getChildCount() == 0) { return; }
+        var childFrame = new Matrix4();
+        for (var child : node.getChildren()) {
+            measure(result, child, corner, child.inheritTransform
+                  ? childFrame.set(frame).mul(child.localTransform) : child.localTransform);
+        }
+    }
+
     private static void extend(BoundingBox result, Node node, Vector3 corner) {
+        extendParts(result, node, corner, node.globalTransform);
+        for (var child : node.getChildren()) { extend(result, child, corner); }
+    }
+
+    private static void extendParts(BoundingBox result, Node node, Vector3 corner, Matrix4 frame) {
         for (var part : node.parts) {
             if (!part.enabled || part.meshPart.size == 0) {
                 continue;
@@ -94,8 +116,8 @@ final class UnitBounds {
             }
             // An affine box transform is its transformed center plus the absolute basis times its half extents.
             // This produces the same eight-corner bounds with one point transform per rigid part.
-            corner.set(mesh.center).mul(node.globalTransform);
-            float[] matrix = node.globalTransform.val;
+            corner.set(mesh.center).mul(frame);
+            float[] matrix = frame.val;
             float x = Math.abs(matrix[Matrix4.M00]) * mesh.halfExtents.x + Math.abs(matrix[Matrix4.M01]) * mesh.halfExtents.y
                   + Math.abs(matrix[Matrix4.M02]) * mesh.halfExtents.z;
             float y = Math.abs(matrix[Matrix4.M10]) * mesh.halfExtents.x + Math.abs(matrix[Matrix4.M11]) * mesh.halfExtents.y
@@ -105,6 +127,5 @@ final class UnitBounds {
             result.ext(corner.x - x, corner.y - y, corner.z - z);
             result.ext(corner.x + x, corner.y + y, corner.z + z);
         }
-        for (var child : node.getChildren()) { extend(result, child, corner); }
     }
 }

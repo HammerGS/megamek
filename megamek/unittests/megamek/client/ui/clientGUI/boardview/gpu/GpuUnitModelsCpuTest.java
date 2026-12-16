@@ -133,8 +133,15 @@ class GpuUnitModelsCpuTest {
             assertTrue(part.radius > 0);
             float x = other.globalTransform.val[Matrix4.M03];
             torso.translation.x += 1;
+            torso.rotation.set(Vector3.Z, 32);
+            torso.scale.scl(.7f, 1.25f, .8f);
             a.calculateTransforms();
             assertNotEquals(x, torso.globalTransform.val[Matrix4.M03]);
+            // Fit the resting torso and attachments in the moving torso's frame without moving the second Atlas.
+            var projected = UnitBounds.subtree(other, torso.globalTransform);
+            var posed = UnitBounds.subtree(torso);
+            assertEquals(posed.min, projected.min);
+            assertEquals(posed.max, projected.max);
             assertEquals(x, other.globalTransform.val[Matrix4.M03]);
             models.retainAssemblies(Set.of(2));
             assertTrue(UnitBounds.local(b).isValid());

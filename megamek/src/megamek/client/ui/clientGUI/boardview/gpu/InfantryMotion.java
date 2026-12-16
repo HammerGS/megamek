@@ -75,11 +75,7 @@ final class InfantryMotion {
             this.node = node;
             this.rest = new Vector3(rest.translation);
             scale = new Vector3(rest.scale);
-            var shape = rest.copy();
-            shape.translation.setZero();
-            shape.rotation.idt();
-            shape.calculateTransforms(true);
-            footprint = UnitBounds.subtree(shape);
+            footprint = UnitBounds.subtree(rest, new Matrix4().setToScaling(rest.scale));
             heading = -rest.rotation.getAngleAround(Vector3.Z);
             restHeading = heading;
             Node marker = rig.joints().containsKey("boarding")

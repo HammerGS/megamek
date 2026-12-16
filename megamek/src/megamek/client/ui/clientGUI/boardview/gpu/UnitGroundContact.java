@@ -31,11 +31,12 @@ final class UnitGroundContact {
             var nodes = rig.container() == null ? instance.nodes : instance.getNode(rig.container()).getChildren();
             var originals = rig.container() == null ? rest.nodes : rest.getNode(rig.container()).getChildren();
             Node root = UnitAnimator.find(nodes, rig.joints().get("root"));
-            var bounds = localBounds(UnitAnimator.find(originals, rig.joints().get("root")));
+            var local = new Matrix4();
+            var bounds = UnitBounds.subtree(UnitAnimator.find(originals, rig.joints().get("root")), local);
             List<Contact> contacts = new ArrayList<>();
             rig.joints().forEach((role, id) -> {
                 if (role.endsWith("Foot")) {
-                    var sole = localBounds(UnitAnimator.find(originals, id));
+                    var sole = UnitBounds.subtree(UnitAnimator.find(originals, id), local);
                     contacts.add(new Contact(UnitAnimator.find(nodes, id), new Vector3(sole.getCenterX(), sole.getCenterY(), sole.min.z)));
                 }
             });
@@ -48,15 +49,6 @@ final class UnitGroundContact {
             }
             bodies.add(new Body(rig, root, bounds, contacts));
         }
-    }
-
-    private static BoundingBox localBounds(Node original) {
-        var copy = original.copy();
-        copy.translation.setZero();
-        copy.rotation.idt();
-        copy.scale.set(1, 1, 1);
-        copy.calculateTransforms(true);
-        return UnitBounds.subtree(copy);
     }
 
     /**
