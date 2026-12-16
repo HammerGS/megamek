@@ -251,7 +251,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         separateTops = planting.needsProfile();
     }
 
-    /** One editor window owns this snapshot. A cancelled build never publishes partial geometry. */
+    /** One board window owns this snapshot. A cancelled build never publishes partial geometry. */
     static final class EditCache {
         private Snapshot last;
         int reused() { return last == null ? 0 : last.reused; }
@@ -444,7 +444,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         Revision build() { return build(null); }
         Revision build(EditCache cache) { return build(cache, false); }
         Revision build(EditCache cache, boolean printable) {
-            return settings.call(() -> prepare(this, playing ? null : cache, false, printable));
+            return settings.call(() -> prepare(this, cache, false, printable));
         }
         Revision sample(boolean theme) {
             return settings.call(() -> prepare(this, null, theme, false));
@@ -458,7 +458,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var scene = load.scene;
         var settings = load.settings;
         load.progress.task.begin("layout", 1);
-        var builder = new VulkanScene(scene, cache != null);
+        var builder = new VulkanScene(scene, cache != null && !load.playing);
         load.progress.task.begin("currents", 1);
         float floor = BoardGeometry.floor(scene);
         var snapshot = cache == null ? null : new Snapshot(builder, load, floor);
@@ -468,7 +468,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (snapshot != null) { builder.geometry = snapshot.geometry; }
         // Map viewers use the same fingerprints, with one dense section and no editor CPU cache.
         else if (printable) { builder.geometry = new VulkanGeometry(); }
-        var previousGeometry = candidates.isEmpty() ? null : cache.last.geometry;
+        // Even a change to the board-wide fit can keep the same device addresses for unmodified chunks.
+        var previousGeometry = cache == null || cache.last == null ? null : cache.last.geometry;
         var currents = GpuWaterShader.surfaceCurrents(scene, BoardFlow.calculate(scene));
         var water = new VulkanWater(false, cache != null);
         var magma = new VulkanWater(true, false);
