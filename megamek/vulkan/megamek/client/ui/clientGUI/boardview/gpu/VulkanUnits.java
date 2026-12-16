@@ -86,6 +86,11 @@ final class VulkanUnits implements AutoCloseable {
     private final BiFunction<Ray, Float, BoardGeometry.Hit> segment;
     private UnitDisplayMode mode;
     private boolean streaming;
+    private VulkanDevice gpu;
+    private final List<BoardScene.Unit> loading = new ArrayList<>();
+    private final List<BoardScene.Unit> incoming = new ArrayList<>();
+    private final IdentityHashMap<VkCommandBuffer, VulkanUploads> staging = new IdentityHashMap<>();
+    private int readyFrames;
     private float[] transitions = new float[0];
     private boolean transitioning;
     private final GpuUnitModels library;
@@ -288,18 +293,31 @@ final class VulkanUnits implements AutoCloseable {
     }
 
     VulkanUnits(VulkanScene.Picking ground, UnitDisplayMode mode, GpuUnitModels library, boolean streaming) {
-        this.streaming = streaming;
         this.mode = mode;
         this.ground = ground;
         losses = new VulkanUnitLosses(ground);
         this.library = library;
+        streaming(streaming);
         landscape = ground::hit;
         segment = ground::segment;
         prepare(ground.scene());
     }
 
+    /** Live boards assemble models between frames. A one-shot capture resolves every draw up front. */
+    void streaming(boolean enabled) {
+        streaming = enabled;
+        library.setDisplayMode(mode, false, enabled);
+    }
+
+    int pages() { return pages.size(); }
+
     private void prepare(BoardScene next) {
         scene = next;
+        int capacity = next.units().size();
+        if (streaming) { capacity = Math.max(128, capacity * 2); }
+        else if (capacity > 0) { capacity = Math.max(4, capacity); }
+        transitions = new float[4 * capacity];
+        transitioning = false;
         var counts = new LinkedHashMap<BoardScene.Pixels, Integer>();
         int drawable = 0;
         for (var unit : scene.units()) {
@@ -311,18 +329,20 @@ final class VulkanUnits implements AutoCloseable {
         var needed = markerCounts(next);
         if (drawable == 0 && needed.isEmpty()) { return; }
         // Any identified token may become an anonymous contact without a new artwork upload.
-        if (drawable > 0) { counts.put(sensorImage(), drawable); }
+        if (drawable > 0) { counts.put(sensorImage(), streaming ? capacity : drawable); }
         try {
             needed.forEach((kind, count) -> markerSlots.merge(kind, count, Math::max));
-            library.setDisplayMode(mode, false);
             var visible = new HashSet<Integer>();
             for (var unit : scene.units()) {
                 if (VulkanUnitParts.supported(unit)) { visible.add(unit.id()); }
             }
             library.retainAssemblies(visible);
-            transitions = new float[4 * (counts.isEmpty() ? 0 : Math.max(4, scene.units().size()))];
-            transitioning = false;
             pack(counts, markerSlots, scene.units());
+            if (streaming) {
+                for (var unit : scene.units()) {
+                    if (waiting(unit)) { loading.add(unit); }
+                }
+            }
             markers(next.markers());
         } catch (RuntimeException | Error failure) {
             close();
@@ -384,6 +404,7 @@ final class VulkanUnits implements AutoCloseable {
 
     void upload(VulkanDevice gpu, VulkanInstancePass visibility, VulkanUploads uploads, boolean offsets,
           VulkanMaterials materials, VulkanShadow shadow, VulkanMeshPass depth, VulkanMeshPass ghost) {
+        this.gpu = gpu;
         this.ghost = ghost;
         this.visibility = visibility;
         this.materials = materials;
@@ -423,7 +444,7 @@ final class VulkanUnits implements AutoCloseable {
         if (mode == next) { return true; }
         mode = next;
         dirty = true;
-        library.setDisplayMode(mode, false);
+        library.setDisplayMode(mode, false, streaming);
         return fits(scene);
     }
 
@@ -432,6 +453,10 @@ final class VulkanUnits implements AutoCloseable {
         boolean sameMarkers = captured.equals(presented.markers());
         boolean ready = sameMarkers && scene.units() == presented.units() || fits(presented);
         scene = ready ? presented : presented.withUnits(List.of());
+        if (!ready) {
+            loading.clear();
+            incoming.clear();
+        }
         if (!ready || !sameMarkers) { markers(ready ? presented.markers() : List.of()); }
         playback = timeline;
         combat.clear();
@@ -473,7 +498,13 @@ final class VulkanUnits implements AutoCloseable {
         poseRevision++;
     }
 
+    private boolean waiting(BoardScene.Unit unit) {
+        return VulkanUnitParts.supported(unit) && !library.assembled(unit.model(), unit.id(), unit.part());
+    }
+
     private boolean fits(BoardScene presented) {
+        loading.clear();
+        incoming.clear();
         if (presented.units().size() * 4 > transitions.length
               && presented.units().stream().anyMatch(VulkanUnits::drawable)) { return false; }
         if (!captured.equals(presented.markers())) {
@@ -487,12 +518,26 @@ final class VulkanUnits implements AutoCloseable {
         for (var unit : presented.units()) {
             var image = image(unit);
             if (image == null) { continue; }
+            if (streaming && waiting(unit)) {
+                library.get(unit.model(), unit.id(), unit.part());
+                if (waiting(unit)) { loading.add(unit); }
+            }
             var group = compatible(unit, image);
-            if (group == null) { return false; }
-            group.required++;
-            assigned.put(unit, group);
+            if (group == null) {
+                if (!streaming || depth == null) { return false; }
+                incoming.add(unit);
+            } else {
+                group.required++;
+                assigned.put(unit, group);
+            }
         }
-        return true;
+        // Leave room for a final batch of resolved models. Compact accumulated pages only at the binding limit.
+        int required = (incoming.isEmpty() ? 0 : 1) + (loading.isEmpty() ? 0 : 1);
+        return required <= freeBindings();
+    }
+
+    private int freeBindings() {
+        return VulkanMaterials.EXTRA_UNIT_PAGES - (pages.isEmpty() ? 0 : pages.getLast().binding);
     }
 
     private Group compatible(BoardScene.Unit unit, BoardScene.Pixels image) {
@@ -500,9 +545,43 @@ final class VulkanUnits implements AutoCloseable {
             var page = pages.get(p);
             var group = page.groups.get(image);
             if (group == null || group.required >= group.poses.length) { continue; }
-            if (!VulkanUnitParts.supported(unit) || page.models.fits(unit)) { return group; }
+            if (!VulkanUnitParts.supported(unit) || page.models.fits(unit, streaming)) { return group; }
         }
         return null;
+    }
+
+    private void stream(VkCommandBuffer cmd) {
+        // A frame slot returns here only after its previous submission has completed.
+        var retired = staging.remove(cmd);
+        if (retired != null) { retired.close(); }
+        if (!streaming) { return; }
+        if (!loading.isEmpty()) {
+            library.pump();
+            int ready = 0;
+            for (var unit : loading) {
+                if (!waiting(unit)) { ready++; }
+            }
+            // A burst of decoded files should share a cull and bindings. Never hold up the final result.
+            if (ready > 0 && (ready == loading.size() || freeBindings() > 1
+                  && (ready >= 16 || ++readyFrames >= 4))) {
+                readyFrames = 0;
+                if (!fits(scene)) { throw new IllegalStateException("No room for resolved models"); }
+                dirty = true;
+            }
+        }
+        if (incoming.isEmpty()) { return; }
+        var counts = new LinkedHashMap<BoardScene.Pixels, Integer>();
+        for (var unit : incoming) { counts.merge(image(unit), 1, Integer::sum); }
+        if (sensors == null) { counts.put(sensorImage(), transitions.length / 4); }
+        var page = pack(counts, Map.of(), incoming);
+        incoming.clear();
+        int bytes = Math.addExact(page.artwork.uploadBytes(), page.uploadBytes(gpu));
+        var uploads = VulkanUploads.record(gpu, cmd, bytes);
+        staging.put(cmd, uploads);
+        page.binding = materials.appendArtwork(uploads, page.artwork);
+        page.upload(gpu, visibility, uploads, offsets);
+        uploads.finish();
+        dirty = true;
     }
 
     private static void restore(VkCommandBuffer cmd, VulkanShadow map, Rectangle area) {
@@ -520,6 +599,7 @@ final class VulkanUnits implements AutoCloseable {
 
     void update(VkCommandBuffer cmd, BoardCamera camera, VulkanCamera frame, boolean thermal, float seconds,
           boolean refit, VulkanCamera nearLight, VulkanShadow near, boolean nearRefit, VulkanFlags flags, VulkanTrees trees) {
+        stream(cmd);
         nearShadow = near;
         float step = elapsed;
         elapsed = 0;
@@ -1148,6 +1228,11 @@ final class VulkanUnits implements AutoCloseable {
     }
 
     private void releaseBatch() {
+        staging.values().forEach(VulkanUploads::close);
+        staging.clear();
+        loading.clear();
+        incoming.clear();
+        readyFrames = 0;
         for (var page : pages) {
             if (page.batch != null) { page.batch.close(); }
         }

@@ -7,9 +7,11 @@ import static megamek.client.ui.clientGUI.boardview.gpu.VulkanBoardPreview.save;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import megamek.common.ResolvedAttack;
@@ -35,11 +37,9 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
             var flat = check.copy();
             check.destination(flat, ghost);
             camera.setTactical(false, scene);
-            view.display(UnitDisplayMode.MODELS);
             var timeline = new VulkanPlayback();
             timeline.accept(fixture.start(), 0, false);
-            check.apply(timeline);
-            var models = check.copy();
+            var models = check.stream(scene, mover, timeline, tokens);
             save(models, path.resolve(name + "-units-models.png"));
             var units = view.units();
             int rigs = units.modelsDrawn(), draws = units.modelDraws();
@@ -74,6 +74,7 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
             }
             camera.setTactical(false, scene);
             check.switches(models, tokens);
+            check.upperBody(scene, mover);
             check.rebuild(scene, mover, models);
             check.closeup(fixture, path.resolve(name + "-units-models-close.png"));
             VulkanDamageCheck.verify(view, readback, fixture, camera, path, name);
@@ -89,6 +90,38 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
         }
         if (tokens.mismatch(check.draw()) >= 0 || view.units().modelsDrawn() != 0) {
             throw new AssertionError("Restoring tokens changed color, depth or IDs");
+        }
+    }
+
+    /** Start with one friendly. The second friendly shares its artwork, the opponent introduces a new image. */
+    private ByteBuffer stream(BoardScene scene, BoardScene.Unit mover, VulkanPlayback timeline, ByteBuffer tokens) {
+        var units = view.units();
+        view.replaceUnits(scene.withUnits(List.of(mover)));
+        units.streaming(true);
+        try {
+            apply(timeline);
+            if (tokens.mismatch(draw()) >= 0 || units.pages() != 2) {
+                throw new AssertionError("Adding two units rebuilt the roster or changed their token presentation");
+            }
+            if (!units.display(UnitDisplayMode.MODELS)) {
+                throw new AssertionError("Switching to models requested a blocking upload");
+            }
+            long deadline = System.nanoTime() + 20_000_000_000L;
+            do {
+                var image = copy();
+                if (units.modelsDrawn() == scene.units().size()) {
+                    if (units.pages() < 3) { throw new AssertionError("Replaced previously installed unit drawings"); }
+                    System.out.printf("Streamed %d models over retained token artwork in %d batches%n",
+                          units.modelsDrawn(), units.pages());
+                    return image;
+                }
+                if (units.modelsDrawn() == 0 && tokens.mismatch(image) >= 0) {
+                    throw new AssertionError("A waiting model lost its token, depth or ID");
+                }
+            } while (System.nanoTime() < deadline);
+            throw new AssertionError("Models failed to finish streaming");
+        } finally {
+            units.streaming(false);
         }
     }
 
@@ -120,6 +153,49 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
         }
         System.out.printf("Resident token and model round trip with two readbacks in %.1f ms%n",
               (System.nanoTime() - start) / 1e6);
+    }
+
+    /** Check the local joints halfway through a turn, on a held frame, and at their settled angles. */
+    private void upperBody(BoardScene scene, BoardScene.Unit unit) {
+        var units = view.units();
+        var model = unit.model();
+        var state = model.state();
+        var pose = state.pose();
+        var turned = new UnitModelState(state.structure(), state.appearance(),
+              new UnitModelState.Pose(pose.proneCause(), pose.facing(), (pose.facing() + 1) % 6, pose.form(),
+                    false, true, pose.hullDown(), pose.canHullDown()));
+        var next = new BoardScene.UnitModel(model.asset(), model.fallback(), model.variant(), model.figures(),
+              1, model.damage(), turned);
+        var roster = new ArrayList<>(scene.units());
+        roster.set(roster.indexOf(unit), new BoardScene.Unit(unit.id(), unit.part(), unit.name(), unit.location(),
+              unit.image(), false, unit.annotations(), unit.height(), unit.airborne(), next, unit.outlineRgb(),
+              unit.footprint(), unit.attachment(), unit.heat()));
+        var rest = units.posed(unit.id());
+        var torso = rest.getNode("CT").rotation.cpy();
+        var arm = rest.getNode("LA").rotation.cpy();
+        var playback = new UnitPlayback();
+        try {
+            if (!view.board().units(scene.withUnits(roster), playback)) { throw new AssertionError("Turn lost its rig"); }
+            for (float step : new float[] { .125f, 0, .375f }) {
+                units.advance(step, false, null);
+                draw();
+                var instance = units.posed(unit.id());
+                boolean settled = step > .25f;
+                checkAngle(torso, instance.getNode("CT").rotation, settled ? 60 : 30);
+                checkAngle(arm, instance.getNode("LA").rotation, settled ? 180 : 45);
+            }
+        } finally {
+            if (!view.board().units(scene, playback)) { throw new AssertionError("Turn lost its roster"); }
+            units.advance(0, true, null);
+            draw();
+            units.advance(0, false, null);
+        }
+        System.out.println("Verified eased torso twist and arm flip on the posed Atlas");
+    }
+
+    private static void checkAngle(Quaternion before, Quaternion current, float wanted) {
+        float angle = before.cpy().conjugate().mul(current).getAngle();
+        if (Math.abs(angle - wanted) > .1f) { throw new AssertionError("Turned " + angle + " instead of " + wanted); }
     }
 
     /** A participant gone since the shot builds from the feet, plays without a pick target, then leaves no trace. */

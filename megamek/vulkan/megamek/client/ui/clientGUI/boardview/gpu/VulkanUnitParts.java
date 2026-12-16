@@ -247,9 +247,9 @@ final class VulkanUnitParts {
 
     int draws() { return ranges.size(); }
 
-    boolean fits(BoardScene.Unit unit) {
+    boolean fits(BoardScene.Unit unit, boolean streaming) {
         var assembly = units.get(new Key(unit.id(), unit.part()));
-        if (assembly == null || !library.assembled(unit.model(), unit.id(), unit.part())) { return false; }
+        if (assembly == null || !streaming && !library.assembled(unit.model(), unit.id(), unit.part())) { return false; }
         var visual = library.loaded(unit.model(), unit.id(), unit.part());
         if (visual != null && !visual.rigs().isEmpty()
               && (assembly.rig == null || assembly.rig.instance.visual() != visual)) {
@@ -272,7 +272,8 @@ final class VulkanUnitParts {
         if (!supported(unit)) { return null; }
         var key = new Key(unit.id(), unit.part());
         var assembly = units.get(key);
-        if (assembly.rig() == null || library.loaded(unit.model(), unit.id(), unit.part()) == null) { return null; }
+        if (assembly.rig() == null || assembly.rig().instance.visual()
+              != library.loaded(unit.model(), unit.id(), unit.part())) { return null; }
         if (!assembly.matches(unit, preview)) {
             assembly = dress(unit, assembly.rig().instance.visual(), assembly.first, assembly, preview);
             units.put(key, assembly);
