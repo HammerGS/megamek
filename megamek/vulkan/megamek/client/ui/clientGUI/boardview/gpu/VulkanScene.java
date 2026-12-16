@@ -1299,7 +1299,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int first = output.size - InstancePass.INSTANCE_FLOATS;
         // An installed floor cut cannot follow a moved shell. Restore it with the rebuilt footprint.
         if (editor != null && editor.authored != null && mask == VulkanLod.FLOORS) { output.items[first + 10] = 1; }
-        if (building) { output.items[first + 11] = 1; }
+        if (building || placedGroup != null) { output.items[first + 11] = 1; }
         // Negative x marks structures for surface damage. White retains the original -1.
         output.items[first + 12] = buildingPaint - (1 << 24);
         output.items[first + 15] = placedGroup == null ? groups.size() : placedGroup.index;
@@ -1310,7 +1310,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         chunk.box.ext(center, radius);
         // Each near part once, including standard pipes. Fine pipe tessellation and distant LODs are alternatives.
         if (receiver != null && (mask & VulkanLod.NEAR) != 0) {
-            buildings.add(pick(at, transform, model));
+            var part = pick(at, transform, model);
+            buildings.add(part);
+            if (placedGroup != null) { cutaways.include(scene.tile(at), part.bounds()); }
         }
         // Fit a label to the complete near assembly, independent of the view's current detail level.
         if ((mask & (VulkanLod.NEAR | VulkanLod.authored(VulkanLod.NEAR))) != 0) {
