@@ -66,6 +66,7 @@ final class VulkanClientCheck {
     private final VulkanFiringCheck firing = new VulkanFiringCheck();
     private VulkanUnitFixture.Setup actors;
     private int first, second, frames, step;
+    private long modelDeadline;
     private FutureTask<Object> choice;
     private Vector2 next;
     private boolean wireframe;
@@ -223,6 +224,15 @@ final class VulkanClientCheck {
 
     private void presented(VulkanBoardSession session, BoardSource.Frame frame) {
         try {
+            if (step < 9 && !frame.status().myTurn()) {
+                throw new AssertionError("Expected a local turn at step " + step);
+            }
+            // The live board can present tokens while the initial Atlas models stream in.
+            // Start the display-mode sequence only once both are present, then require them on every return.
+            if (frames == 0 && session.units().modelsDrawn() < 2) {
+                if (modelDeadline == 0) { modelDeadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30); }
+                if (System.nanoTime() < modelDeadline) { return; }
+            }
             if (step < 9 && ++frames > 120) { throw new AssertionError("Client stalled at " + step + ", actor " + frame.status().actorId()); }
             var battle = session.input().battle();
             if (frames == 2) {
@@ -240,8 +250,9 @@ final class VulkanClientCheck {
                 key(session, GLFW_KEY_T);
                 return;
             }
-            if (step < 9 && (!frame.status().myTurn() || session.units().modelsDrawn() != 2)) {
-                throw new AssertionError("Expected a local turn with two identified units");
+            if (step < 9 && session.units().modelsDrawn() != 2) {
+                throw new AssertionError("Expected two identified Atlas models on frame " + frames
+                      + " at step " + step + ", got " + session.units().modelsDrawn());
             }
             if (frames == 1) {
                 verifyViewport(battle.camera, frame.scene());
