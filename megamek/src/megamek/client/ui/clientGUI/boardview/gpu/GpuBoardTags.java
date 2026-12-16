@@ -70,7 +70,7 @@ final class GpuBoardTags implements GpuHud.Component {
         root.setTransform(false);
         root.setTouchable(Touchable.disabled);
         card.setName(name + "-card");
-        card.setBackground(ui.skin.getDrawable("tip"));
+        card.setBackground(ui.skin.getDrawable("panel-pop"));
         card.pad(7, 9, 8, 9);
         card.setVisible(false);
         cardLayer.setName(name + "-card-layer");
