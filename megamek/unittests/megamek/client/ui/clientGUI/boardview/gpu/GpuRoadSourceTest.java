@@ -123,7 +123,8 @@ class GpuRoadSourceTest {
                 var attributes = tessellated ? GpuRoads.TESSELLATED_VERTICES : GpuRoads.VERTICES;
                 var mesh = new MeshBuilder();
                 mesh.begin(attributes, GL20.GL_TRIANGLES);
-                GpuRoads.write(() -> mesh, triangles, patch, mask, surface, source.coords(), false, 0, 1, tessellated, null);
+                var writer = new GpuMeshWriter(mesh);
+                GpuRoads.write(() -> writer, triangles, patch, mask, surface, source.coords(), false, 0, 1, tessellated, null);
                 int stride = attributes.vertexSize / Float.BYTES;
                 float[] vertices = new float[mesh.getNumVertices() * stride];
                 short[] indices = new short[mesh.getNumIndices()];
@@ -184,7 +185,8 @@ class GpuRoadSourceTest {
                 var mask = new GpuRoads.Mask(new GpuRoadMaskAtlas.Place(texture, 0, 0, 1, 1), GpuRoads.mask(road, patch));
                 var mesh = new MeshBuilder();
                 mesh.begin(GpuRoads.TESSELLATED_VERTICES, GL20.GL_TRIANGLES);
-                GpuRoads.write(() -> mesh, triangles, patch, mask, surface, tile.coords(), false, 0, 1, true, null);
+                var writer = new GpuMeshWriter(mesh);
+                GpuRoads.write(() -> writer, triangles, patch, mask, surface, tile.coords(), false, 0, 1, true, null);
                 int stride = GpuRoads.TESSELLATED_VERTICES.vertexSize / Float.BYTES;
                 float[] vertices = new float[mesh.getNumVertices() * stride];
                 mesh.getVertices(vertices, 0);
@@ -299,7 +301,8 @@ class GpuRoadSourceTest {
                     var mask = new GpuRoads.Mask(new GpuRoadMaskAtlas.Place(texture, 0, 0, 1, 1), GpuRoads.mask(road, patch));
                     var mesh = new MeshBuilder();
                     mesh.begin(GpuRoads.TESSELLATED_VERTICES, GL20.GL_TRIANGLES);
-                    GpuRoads.write(() -> mesh, GpuRoads.drape(tile, surface, patch), patch, mask, surface, tile.coords(), false, 0, 1,
+                    var writer = new GpuMeshWriter(mesh);
+                    GpuRoads.write(() -> writer, GpuRoads.drape(tile, surface, patch), patch, mask, surface, tile.coords(), false, 0, 1,
                           true, GpuTerrain.coatSupports(plan, surface, scene, surfaces));
                     int stride = GpuRoads.TESSELLATED_VERTICES.vertexSize / Float.BYTES, shape = stride - 5;
                     float[] vertices = new float[mesh.getNumVertices() * stride];

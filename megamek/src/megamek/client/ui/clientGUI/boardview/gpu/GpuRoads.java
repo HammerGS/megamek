@@ -1346,7 +1346,7 @@ final class GpuRoads {
      * {@code tessellated} coat writes its support's control data (TESSELLATED_VERTICES), on the ground's own final
      * triangles where water clipping or material subdivision split its face ({@code supports}, GpuTerrain.coatSupports).
      */
-    static void write(Supplier<MeshPartBuilder> meshes, List<BoardTacticalGeometry.Triangle> triangles,
+    static void write(Supplier<BoardMeshWriter> meshes, List<BoardTacticalGeometry.Triangle> triangles,
           Patch patch, Mask mask, BoardSurface surface, Coords source, boolean flat, float coat, float coverage, boolean tessellated,
           Function<BoardSurface.Face, List<MeshPartBuilder.VertexInfo>> supports) {
         Map<Vector3, Vector3> normals = new HashMap<>();
@@ -1382,7 +1382,7 @@ final class GpuRoads {
                     var pa = pieces.get(i);
                     var pb = pieces.get(i + 1);
                     var pc = pieces.get(i + 2);
-                    MeshPartBuilder mesh = meshes.get();
+                    BoardMeshWriter mesh = meshes.get();
                     mesh.triangle(carrier(mesh, pa.position, fallback, repeat, mask, surface, coat, tessellated, lift, pa),
                           carrier(mesh, pb.position, fallback, repeat, mask, surface, coat, tessellated, lift, pb),
                           carrier(mesh, pc.position, fallback, repeat, mask, surface, coat, tessellated, lift, pc));
@@ -1392,7 +1392,7 @@ final class GpuRoads {
             var ga = sculpted(support, 0, surface);
             var gb = sculpted(support, 1, surface);
             var gc = sculpted(support, 2, surface);
-            MeshPartBuilder mesh = meshes.get();
+            BoardMeshWriter mesh = meshes.get();
             mesh.triangle(carrier(mesh, t.a(), a, repeat, mask, surface, coat, tessellated, lift, ga),
                   carrier(mesh, t.b(), b, repeat, mask, surface, coat, tessellated, lift, gb),
                   carrier(mesh, t.c(), c, repeat, mask, surface, coat, tessellated, lift, gc));
@@ -1407,7 +1407,7 @@ final class GpuRoads {
      * receiving hex; shifting the whole outline here would duplicate distant end faces, while adding cut caps would
      * put a wall across the road at every hex boundary.
      */
-    private static void sides(Supplier<MeshPartBuilder> meshes, Area shape, Coords source, List<BoardTacticalGeometry.Triangle> triangles,
+    private static void sides(Supplier<BoardMeshWriter> meshes, Area shape, Coords source, List<BoardTacticalGeometry.Triangle> triangles,
           Mask mask, BoardSurface surface, float coat, boolean tessellated, float lift, float repeat) {
         if (triangles.isEmpty()) { return; }
         float scale = BoardGeometry.hexScale(), cx = BoardGeometry.centerX(source);
@@ -1440,11 +1440,11 @@ final class GpuRoads {
                     b.z = deck(triangles, b.x, b.y);
                     Vector3 inA = new Vector3(a.x - nx * inside * scale, a.y - ny * inside * scale, a.z);
                     Vector3 inB = new Vector3(b.x - nx * inside * scale, b.y - ny * inside * scale, b.z);
-                    MeshPartBuilder mesh = meshes.get();
-                    short topA = side(mesh, a, inA, normal, repeat, mask, surface, coat, tessellated);
-                    short topB = side(mesh, b, inB, normal, repeat, mask, surface, coat, tessellated);
-                    short footA = side(mesh, new Vector3(a.x, a.y, a.z - depth), inA, normal, repeat, mask, surface, coat, tessellated);
-                    short footB = side(mesh, new Vector3(b.x, b.y, b.z - depth), inB, normal, repeat, mask, surface, coat, tessellated);
+                    BoardMeshWriter mesh = meshes.get();
+                    int topA = side(mesh, a, inA, normal, repeat, mask, surface, coat, tessellated);
+                    int topB = side(mesh, b, inB, normal, repeat, mask, surface, coat, tessellated);
+                    int footA = side(mesh, new Vector3(a.x, a.y, a.z - depth), inA, normal, repeat, mask, surface, coat, tessellated);
+                    int footB = side(mesh, new Vector3(b.x, b.y, b.z - depth), inB, normal, repeat, mask, surface, coat, tessellated);
                     // Counter-clockwise seen from outside, whichever way the outline runs.
                     if (dx * ny - dy * nx < 0) {
                         mesh.triangle(footA, footB, topB);
@@ -1480,7 +1480,7 @@ final class GpuRoads {
     }
 
     /** A side's vertex at {@code p}, its mask read at {@code sample} (#carrier, without a support). */
-    private static short side(MeshPartBuilder mesh, Vector3 p, Vector3 sample, Vector3 normal, float repeat, Mask mask,
+    private static int side(BoardMeshWriter mesh, Vector3 p, Vector3 sample, Vector3 normal, float repeat, Mask mask,
           BoardSurface surface, float coat, boolean tessellated) {
         var tile = surface.tile;
         float[] vertex = { p.x, p.y, p.z, normal.x, normal.y, normal.z, underWater(coat, p.x, p.y, p.z, surface),
@@ -1510,7 +1510,7 @@ final class GpuRoads {
     }
 
     /** {@code ground}: the ground vertex a tessellated coat stands on, null where it has none (it stays flat). */
-    private static short carrier(MeshPartBuilder mesh, Vector3 p, Vector3 normal, float repeat, Mask mask,
+    private static int carrier(BoardMeshWriter mesh, Vector3 p, Vector3 normal, float repeat, Mask mask,
           BoardSurface surface, float coat, boolean tessellated, float lift, MeshPartBuilder.VertexInfo ground) {
         // Tessellate the same control triangle as the ground, then lift the coating in the evaluation stage. Lifting
         // its control points first changes the screen-space split and can expose the ground between the two meshes.

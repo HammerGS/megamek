@@ -12,9 +12,6 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ForkJoinPool;
 
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g3d.utils.MeshBuilder;
 import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.board.Coords;
 import org.megamek.render.vulkan.VulkanMaterials;
@@ -28,11 +25,10 @@ final class VulkanRoads {
 
     private static final int PAGE = 2048;
     private static final int COAT_FLOATS = 10;
-    private static final int UV = GpuRoads.VERTICES.getOffset(VertexAttributes.Usage.TextureCoordinates);
-    private static final int MASK_UV = GpuRoads.VERTICES.getOffset(VertexAttributes.Usage.Generic);
     private static final GpuRoadMaskAtlas.Place LOCAL = new GpuRoadMaskAtlas.Place(null, 0, 0, 1, 1);
 
-    private final MeshBuilder mesh = new MeshBuilder();
+    // GpuRoads writes one packed colour between the normal and the two UV pairs. The atlas comes later.
+    private final VulkanMeshWriter mesh = new VulkanMeshWriter(COAT_FLOATS + 1);
     private final GpuAssets assets;
     private final BoardScene scene;
     private final Map<Coords, Section> previous;
@@ -73,7 +69,6 @@ final class VulkanRoads {
         this.assets = assets;
         this.scene = scene;
         this.previous = previous;
-        mesh.begin(GpuRoads.VERTICES, GL20.GL_TRIANGLES);
     }
 
     /** A deeper outside wall can move its walkable rim even if the street itself did not change. */
@@ -130,7 +125,7 @@ final class VulkanRoads {
             var cell = cells.get(p.mask().pixels());
             // Prepared triangles already carry the lift. A slab side can append four vertices per request.
             GpuRoads.write(() -> {
-                if (mesh.getNumVertices() + 4 > 65536) { save(owner, material, p, cell); }
+                if (mesh.size() + 4 > 65536) { save(owner, material, p, cell); }
                 return mesh;
             }, p.triangles(), p.patch(), mask, run.surface(), p.source().coords(), p.flat(), 0, coverage, false, null);
             save(owner, material, p, cell);
@@ -144,35 +139,29 @@ final class VulkanRoads {
     }
 
     private void save(Coords owner, String material, GpuTerrain.RoadPatch patch, Cell cell) {
-        int count = mesh.getNumVertices();
-        if (count == 0) { return; }
-        int stride = mesh.getFloatsPerVertex();
-        if (scratch.length < count * stride) { scratch = new float[count * stride]; }
-        mesh.getVertices(scratch, 0);
-        // Move both UV pairs next to position and normal, skipping the packed color. Keep the
-        // source stride so the original indices still address each corner, including slab sides.
-        for (int at = 0; at < count * stride; at += stride) {
-            System.arraycopy(scratch, at + UV, scratch, at + 6, 2);
-            System.arraycopy(scratch, at + MASK_UV, scratch, at + 8, 2);
+        if (mesh.size() == 0) { return; }
+        int stride = mesh.stride();
+        var points = mesh.vertices.items;
+        for (int at = 0; at < mesh.vertices.size; at += stride) {
+            System.arraycopy(points, at + 7, points, at + 6, 4);
         }
-        short[] indices = new short[mesh.getNumIndices()];
-        mesh.getIndices(indices, 0);
-        mesh.clear();
+        short[] indices = new short[mesh.indices.size];
         // Only equal corners of this coat share a vertex. Adjacent coats can have different masks.
         compact.clear();
         welded.clear();
         var coverage = cell.task.join().coverage();
         int kept = 0;
         for (int i = 0; i < indices.length; i += 3) {
-            int a = Short.toUnsignedInt(indices[i]) * stride;
-            int b = Short.toUnsignedInt(indices[i + 1]) * stride;
-            int c = Short.toUnsignedInt(indices[i + 2]) * stride;
-            if (!coverage.intersects(scratch[a + 8], scratch[a + 9], scratch[b + 8], scratch[b + 9],
-                  scratch[c + 8], scratch[c + 9])) { continue; }
-            indices[kept++] = (short) welded.add(scratch, a);
-            indices[kept++] = (short) welded.add(scratch, b);
-            indices[kept++] = (short) welded.add(scratch, c);
+            int a = mesh.indices.items[i] * stride;
+            int b = mesh.indices.items[i + 1] * stride;
+            int c = mesh.indices.items[i + 2] * stride;
+            if (!coverage.intersects(points[a + 8], points[a + 9], points[b + 8], points[b + 9],
+                  points[c + 8], points[c + 9])) { continue; }
+            indices[kept++] = (short) welded.add(points, a);
+            indices[kept++] = (short) welded.add(points, b);
+            indices[kept++] = (short) welded.add(points, c);
         }
+        mesh.clear();
         if (kept != indices.length) { indices = Arrays.copyOf(indices, kept); }
         int metadata = GpuRoads.finish(patch.patch()) + 8;
         if ("roads/dirt".equals(material)) { metadata |= 16; }

@@ -7544,8 +7544,9 @@ final class GpuTerrain implements Disposable {
             boolean curves = supports != null && !preparedPatch.flat() && !tile.liquid().volcanic();
             if (curves) { material = GpuTessellation.curvedCopy(material); }
             Material coatMaterial = material;
-            overlay.addTriangles(coatMaterial, meshes -> GpuRoads.write(meshes, preparedPatch.triangles(), patch, mask, surface,
-                  preparedPatch.source().coords(), preparedPatch.flat(), vertexCoat, coverage, curves, curves ? supports : null));
+            overlay.addTriangles(coatMaterial, meshes -> GpuRoads.write(() -> new GpuMeshWriter(meshes.get()),
+                  preparedPatch.triangles(), patch, mask, surface, preparedPatch.source().coords(), preparedPatch.flat(),
+                  vertexCoat, coverage, curves, curves ? supports : null));
         }
         overlay.route = false;
     }
