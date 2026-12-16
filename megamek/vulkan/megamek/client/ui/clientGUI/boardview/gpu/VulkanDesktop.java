@@ -169,16 +169,18 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
             if (active == null && preview != null && preview.ready()) {
                 // Retain the map's pipelines only for the frames in which the inspection is open.
                 var inset = preview;
-                VulkanBoardSession.run(gpu, cache, null, VulkanTarget.Mode.DISPLAY, inset.camera,
-                      ignored -> inset.install(), true, false, null, view -> {
-                          inset.attach(view);
-                          try {
-                              loop(root, window, gpu, target, sprites, services, inset);
-                          } finally {
-                              inset.detach(sprites);
-                          }
-                          return false;
-                      });
+                try {
+                    VulkanBoardSession.run(gpu, cache, null, VulkanTarget.Mode.DISPLAY, inset.camera,
+                          ignored -> inset.install(), true, false, null, view -> {
+                              inset.attach(view);
+                              try (Closeable detach = () -> inset.detach(sprites)) {
+                                  loop(root, window, gpu, target, sprites, services, inset);
+                              }
+                              return false;
+                          });
+                } catch (IOException | RuntimeException failure) {
+                    if (!inset.previewFailure(failure)) { throw failure; }
+                }
                 previous = System.nanoTime();
                 continue;
             }
