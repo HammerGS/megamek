@@ -27,6 +27,29 @@ import org.junit.jupiter.api.Test;
 
 class BoardAtmosphereTest {
     @Test
+    void nightVisionEasesThroughBothTwilightsWithoutAClockSwitch() {
+        for (boolean moon : new boolean[] { true, false }) {
+            float full = moon ? .65f : .8f;
+            float previous = full;
+            for (int minute = 270; minute <= 390; minute++) {
+                float dawn = minute / 60f;
+                float morning = BoardAtmosphere.lighting(new BoardAtmosphere.Settings(dawn, 0, 0, 2, 0, 0))
+                      .nightVision(moon);
+                float evening = BoardAtmosphere.lighting(new BoardAtmosphere.Settings(24 - dawn, 0, 0, 2, 0, 0))
+                      .nightVision(moon);
+                assertEquals(morning, evening, 1e-5f);
+                assertTrue(morning <= previous && previous - morning < .025f);
+                if (minute <= 285) { assertEquals(full, morning); }
+                if (minute == 330) { assertTrue(morning > .2f && morning < full); }
+                if (minute == 360) { assertTrue(morning < .01f); }
+                if (minute >= 365) { assertEquals(0, morning); }
+                previous = morning;
+            }
+        }
+        assertEquals(0, BoardAtmosphere.TACTICAL.nightVision(false));
+    }
+
+    @Test
     void visibleHazardHorizonKeepsItsHueAtNightAndTwilightWithoutBrightening() {
         for (var taint : AtmosphericTaint.values()) {
             if (taint.isBreathable()) { continue; }

@@ -184,6 +184,10 @@ public final class VulkanBoardPreview {
             var path = Path.of("captures", gpu.name().replaceAll("[^A-Za-z0-9-]+", "-"));
             if (System.getProperty("megamek.vulkan.width") != null) { path = path.resolve(WIDTH + "x" + HEIGHT); }
             Files.createDirectories(path);
+            if (Boolean.getBoolean("checkNight")) {
+                night(view, readback, camera, path);
+                return;
+            }
             if (Boolean.getBoolean("checkStorm")) {
                 VulkanStormCheck.verify(view, readback, camera, path);
                 return;
@@ -309,6 +313,45 @@ public final class VulkanBoardPreview {
                 }
                 VulkanDepthCuesCheck.verify(view, camera, readback, eid);
                 if (wind) { new VulkanTreeWindCheck(view, readback).verify(camera); }
+            }
+        }
+    }
+
+    /** Industrial Park 1 has both neutral roofs and warm emissive windows beside the green settling pools. */
+    private static void night(VulkanBoardSession view, VulkanBuffer readback, BoardCamera camera, Path path) throws IOException {
+        var board = view.board();
+        camera.setPerspective(false);
+        camera.look(BoardGeometry.center(new Coords(7, 7), 0), 6 * BoardGeometry.width() / WIDTH);
+        int count = WIDTH * HEIGHT;
+        ByteBuffer geometry = null;
+        float previousCool = 0;
+        for (float hour : new float[] { 13, 18, 18.5f, 19, 0, 5, 5.5f, 6, 13 }) {
+            var sky = new BoardAtmosphere.Settings(hour, 0, 0, 2, 0, 0);
+            board.atmosphere(sky);
+            var pixels = render(board, view.target(), view.commands(), readback, 0);
+            var hits = pixels.slice(4 * count, 8 * count);
+            if (geometry == null) { geometry = ByteBuffer.allocate(hits.remaining()).put(hits).flip(); }
+            else if (!geometry.equals(hits)) { throw new AssertionError("Time changed board geometry"); }
+            int dim = 0, cool = 0, lit = 0;
+            for (int i = 0; i < 4 * count; i += 4) {
+                int r = pixels.get(i) & 255, g = pixels.get(i + 1) & 255, b = pixels.get(i + 2) & 255;
+                if (r > 215 && g > 200 && b + 25 < r) { lit++; }
+                if (g < 30 || g > 95 || Math.abs(r - g) > 15) { continue; }
+                dim++;
+                if (b > r + 3) { cool++; }
+            }
+            System.out.printf("Hour %.1f, rod share %.3f, %d/%d cool midtones and %d warm lights%n",
+                  hour, BoardAtmosphere.lighting(sky).nightVision(true), cool, dim, lit);
+            save(pixels, path.resolve("industrial-%02d%02d.png".formatted((int) hour, Math.round(hour * 60) % 60)));
+            if (dim == 0) { throw new AssertionError("No midtones in the night vision fixture"); }
+            float fraction = (float) cool / dim;
+            if ((hour == 18.5f || hour == 19) && fraction <= previousCool
+                  || (hour == 5.5f || hour == 6) && fraction >= previousCool) {
+                throw new AssertionError("Night vision reversed or stalled at " + hour);
+            }
+            previousCool = fraction;
+            if (hour == 0 && (cool < dim / 3 || lit < 20)) {
+                throw new AssertionError("Expected cool night terrain and warm building lights");
             }
         }
     }

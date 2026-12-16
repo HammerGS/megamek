@@ -222,6 +222,11 @@ final class BoardAtmosphere {
                   1, sky, horizon, null, 1);
         }
 
+        /** Rod vision fades in with the last twilight, leaving the warm colours at the horizon intact. */
+        float nightVision(boolean moonlight) {
+            return (moonlight ? .65f : .8f) * smooth(0, .6f, .6f - daylight);
+        }
+
         /** Local preview controls leave the visible sky and the atmospheric palette alone. */
         Lighting tuned(float shadows, float ambientShare, float skyContribution, GpuLightingEnvironment image) {
             if (shadows == 1 && ambientShare == DEFAULT_AMBIENT_SHARE && skyContribution == 1 && image == null) {
