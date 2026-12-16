@@ -31,6 +31,7 @@ import megamek.client.ui.clientGUI.boardview.gpu.VulkanUnitPage.Group;
 import megamek.client.ui.clientGUI.boardview.gpu.VulkanUnitPage.Symbol;
 import megamek.common.board.Coords;
 import megamek.common.units.Entity;
+import megamek.logging.MMLogger;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
 import org.megamek.render.vulkan.VulkanDevice;
@@ -44,6 +45,7 @@ import org.megamek.render.vulkan.VulkanUploads;
 
 /** A revision's artwork and CPU picking meshes. Only the poses of the currently presented units reach the GPU. */
 final class VulkanUnits implements AutoCloseable {
+    private static final MMLogger LOGGER = MMLogger.create(VulkanUnits.class);
     /** Keep draw order and picking IDs while aim and impact wait for all the base poses. */
     private record CombatPose(BoardScene.Unit unit, GpuUnitInstance instance, VulkanUnitParts.Assembly assembly,
           VulkanUnitRun token, int id) { }
@@ -436,7 +438,7 @@ final class VulkanUnits implements AutoCloseable {
             restored = true;
             uploads.submit();
         }
-        System.out.printf("Replaced unit artwork, %d upload bytes in %.1f ms%n", bytes, (System.nanoTime() - start) / 1e6);
+        LOGGER.debug("Replaced unit artwork, {} upload bytes in {} ms", bytes, (System.nanoTime() - start) / 1e6);
     }
 
     /** Reuse the resident draws on view changes. A new assembly needs a replacement after earlier frames retire. */

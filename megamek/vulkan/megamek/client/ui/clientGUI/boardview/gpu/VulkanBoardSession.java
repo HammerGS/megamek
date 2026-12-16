@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.function.BiConsumer;
 
+import megamek.logging.MMLogger;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.*;
 
@@ -16,6 +17,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
       VulkanUnits units, VulkanWindow window, VulkanSwapchain chain, VulkanInput input, VulkanBoardUi ui, Filters filters,
       Assets assets, VulkanBoardPrint printer)
       implements BiConsumer<VkCommandBuffer, VulkanTarget> {
+    private static final MMLogger LOGGER = MMLogger.create(VulkanBoardSession.class);
+
     record Filters(VulkanSmaa smaa, VulkanFsr fsr, VulkanHexInk ink, long cache) { }
 
     @FunctionalInterface
@@ -282,7 +285,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                 // Drop the CPU mesh, masks and direct mip buffers before the event loop. The renderer retains picking.
                 var picking = revision.picking();
                 revision = null;
-                System.out.printf("%s, %d upload bytes, %d staging bytes%n", gpu.name(),
+                LOGGER.debug("{}, {} upload bytes, {} staging bytes", gpu.name(),
                       board.uploadBytes(), board.stagingBytes());
                 var previousPicker = camera.terrainHit;
                 var previousCollision = camera.flightCollision;

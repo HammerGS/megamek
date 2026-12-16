@@ -18,6 +18,7 @@ import java.util.function.UnaryOperator;
 
 import megamek.client.ui.boardeditor.BoardEditorSession.Tool;
 import megamek.client.ui.clientGUI.BoardGraphics;
+import megamek.logging.MMLogger;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanPipelineCache;
 import org.megamek.render.vulkan.VulkanTarget;
@@ -25,6 +26,7 @@ import org.megamek.render.vulkan.VulkanWindow;
 
 /** The source publishes on Swing. Only the window thread advances the timeline and installs revisions. */
 final class VulkanBoardLoop {
+    private static final MMLogger LOGGER = MMLogger.create(VulkanBoardLoop.class);
     private BoardSource source;
     private GpuBoardWindow host;
     private String title;
@@ -175,7 +177,7 @@ final class VulkanBoardLoop {
                 continue;
             }
             installedDetail = request.lod;
-            System.out.printf("Prepared geometry and textures in %.1f ms (%d cached layers)%n",
+            LOGGER.debug("Prepared geometry and textures in {} ms ({} cached layers)",
                   (System.nanoTime() - began) / 1e6, revision.textures().cachedLayers());
             return revision;
         }
@@ -209,7 +211,7 @@ final class VulkanBoardLoop {
                             // against the visible surface even when showing the window didn't resize it.
                             view.chain().invalidate();
                         }
-                        System.out.printf("First loading frame in %.1f ms%n", (System.nanoTime() - start) / 1e6);
+                        LOGGER.debug("First loading frame in {} ms", (System.nanoTime() - start) / 1e6);
                     }
                 }
                 try {
@@ -506,7 +508,7 @@ final class VulkanBoardLoop {
             presented.accept(view, frame);
             first = false;
             if (++shown == 1) {
-                System.out.printf("First Vulkan board frame %dx%d in %.1f ms%n", window.width(), window.height(),
+                LOGGER.debug("First Vulkan board frame {}x{} in {} ms", window.width(), window.height(),
                       (System.nanoTime() - start) / 1e6);
             }
             if (shown == limit) { break; }
