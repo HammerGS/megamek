@@ -192,9 +192,7 @@ final class GpuEditorModelPreviews implements Disposable {
         camera.lookAt(center);
         camera.near = radius / 100;
         camera.far = radius * 10;
-        camera.update(false);
-        camera.invProjectionView.set(camera.combined).inv();
-        BoardProjectionCamera.updateFrustum(camera);
+        BoardProjectionCamera.updateForPicking(camera);
         return camera;
     }
 

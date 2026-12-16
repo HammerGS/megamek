@@ -605,7 +605,8 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
         Vector3 centre = new Vector3(BoardGeometry.centerX(shown()), BoardGeometry.centerY(shown()),
               (lo + (height / 2f - BOTTOM) / ppl) * level).mulAdd(right, offset);
         camera.position.set(centre).mulAdd(look, -10000);
-        camera.up.set(Vector3.Z); camera.lookAt(centre); camera.near = 1; camera.far = 20000; camera.update();
+        camera.up.set(Vector3.Z); camera.lookAt(centre); camera.near = 1; camera.far = 20000;
+        BoardProjectionCamera.updateForPicking(camera);
     }
 
     /** Renders the hex into the framebuffer and projects the ground cut. */

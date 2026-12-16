@@ -56,6 +56,13 @@ final class BoardProjectionCamera extends Camera {
         }
     }
 
+    /** Editor previews and side views need both the pick inverse and frustum after positioning their camera. */
+    static void updateForPicking(Camera camera) {
+        camera.update(false);
+        camera.invProjectionView.set(camera.combined).inv();
+        updateFrustum(camera);
+    }
+
     /** Unproject both clip faces directly into the existing corners, including any screen offset or crop. */
     static void updateFrustum(Camera camera) {
         var corners = camera.frustum.planePoints;
