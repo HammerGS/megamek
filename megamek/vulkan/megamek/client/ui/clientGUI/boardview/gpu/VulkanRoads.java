@@ -101,12 +101,24 @@ final class VulkanRoads {
             var was = before.tile(point);
             if (was == null) { continue; }
             var tile = scene.tile(point);
-            if (was.liquid().present() || tile.liquid().present() || was.railExits() != 0 || tile.railExits() != 0
-                  || BoardBridge.feature(was) != null || BoardBridge.feature(tile) != null) { return false; }
+            if (was.liquid().present() || tile.liquid().present() || was.railExits() != 0 || tile.railExits() != 0) {
+                return false;
+            }
+            // Deck paint always travels with the bridge. Its neighbour can keep the approach when the same
+            // landing still clips it, even if a distant crater caused the surrounding concrete to be refitted.
+            var bridge = BoardBridge.feature(was);
+            var landing = BoardBridge.feature(tile);
+            if (bridge != null || landing != null) {
+                if (d < 0 || bridge == null || !bridge.equals(landing)
+                      || !BoardBridge.deck(before, was).equals(BoardBridge.deck(scene, tile))
+                      || !BoardSurface.geometryKey(before, was).equals(BoardSurface.geometryKey(scene, tile))) {
+                    return false;
+                }
+            }
             if (!BoardRoad.rendered(tile)) { continue; }
             if (was.road() != tile.road() || was.roadExits() != tile.roadExits() || was.floor() != tile.floor()
                   || was.surface() != tile.surface() || !was.appearance().equals(tile.appearance())
-                  || BoardRoadGrade.ramps(before, was) != 0 || BoardRoadGrade.ramps(scene, tile) != 0) { return false; }
+                  || !BoardRoadGrade.sameRamps(before, was, scene, tile)) { return false; }
         }
         return !tunnelChanged(before, at);
     }

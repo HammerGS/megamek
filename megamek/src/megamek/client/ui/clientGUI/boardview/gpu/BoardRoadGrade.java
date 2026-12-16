@@ -261,6 +261,21 @@ final class BoardRoadGrade {
         return arms;
     }
 
+    /** A burned end on a level arm need not displace the other arms. Compare the actual ramp profiles. */
+    static boolean sameRamps(BoardScene before, BoardScene.Tile was, BoardScene scene, BoardScene.Tile tile) {
+        int mask = ramps(before, was);
+        if (mask != ramps(scene, tile)) { return false; }
+        if (mask == 0) { return true; }
+        var a = of(before, was, true);
+        var b = of(scene, tile, true);
+        if (a.level != b.level || a.planar != b.planar) { return false; }
+        for (int bits = mask; bits != 0; bits &= bits - 1) {
+            int d = Integer.numberOfTrailingZeros(bits);
+            if (a.edges[d] != b.edges[d] || a.starts[d] != b.starts[d] || a.slopes[d] != b.slopes[d]) { return false; }
+        }
+        return true;
+    }
+
     /** The edges a hex's carriageway ramps to: it meets them away from the hex's level; a ford's dip is no ramp. */
     static int ramps(BoardScene scene, BoardScene.Tile tile) {
         int arms = arms(scene, tile), result = 0;

@@ -240,7 +240,9 @@ final class VulkanEditorCheck {
         }
         for (int x : new int[] { 5, street.getX(), crossing.getX() }) {
             for (int y = 0; y < board.getHeight(); y++) {
-                board.setHex(new Coords(x, y), new Hex(0, "pavement:1;road:1:9", ""));
+                // The burn is at the flat end of a ramp whose other end stays at its original height.
+                int level = x == crossing.getX() && y == 0 ? 1 : 0;
+                board.setHex(new Coords(x, y), new Hex(level, "pavement:1;road:1:9", ""));
             }
         }
         var camera = new BoardCamera();

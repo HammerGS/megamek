@@ -16,6 +16,29 @@ import megamek.common.units.Terrains;
 import org.junit.jupiter.api.Test;
 
 class BoardRoadDestructionTest {
+    @Test void cuttingTheFlatEndKeepsTheRampButMovingItsOtherEndRequiresANewFit() throws Exception {
+        var board = Board.createEmptyBoard(5, 5);
+        var at = new Coords(2, 2);
+        var hill = at.translated(0);
+        var lost = at.translated(3);
+        board.setHex(at, new Hex(0, "road:1:9", ""));
+        board.setHex(hill, new Hex(1, "road:1:8", ""));
+        board.setHex(lost, new Hex(0, "road:1:1", ""));
+        var original = BoardScenes.scene(board);
+        var crater = board.getHex(lost);
+        crater.destroyRoad(board::getHex);
+        crater.setLevel(-2);
+        board.setHex(lost, crater);
+        var cut = BoardScenes.scene(board);
+        assertEquals(8, cut.tile(at).roadCuts());
+        assertEquals(1, BoardRoadGrade.ramps(cut, cut.tile(at)));
+        assertTrue(BoardRoadGrade.sameRamps(original, original.tile(at), cut, cut.tile(at)));
+        board.setHex(hill, new Hex(2, "road:1:8", ""));
+        var raised = BoardScenes.scene(board);
+        assertEquals(1, BoardRoadGrade.ramps(raised, raised.tile(at)));
+        assertFalse(BoardRoadGrade.sameRamps(cut, cut.tile(at), raised, raised.tile(at)));
+    }
+
     @Test void everyRoadSurfaceEndsAcrossItsFullWidthAtTheDestroyedBorder() throws Exception {
         var at = new Coords(2, 2);
         for (int kind : List.of(1, 2, 3, 4)) {
