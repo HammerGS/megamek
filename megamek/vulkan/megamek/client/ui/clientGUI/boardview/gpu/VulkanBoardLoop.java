@@ -429,7 +429,7 @@ final class VulkanBoardLoop {
                       : frame.scene().withTerrain(installed.tiles(), installed.ground()));
             }
             float factor = size.framebufferScale(preference);
-            view.ui().update(board, map && withHud ? timeline.scene() : null, overlays.hexTypes(),
+            view.ui().update(board, withHud ? frame.scene() : null, overlays.hexTypes(),
                   overlays.hexLabelOutline(), map && !withHud ? frame.tooltip() : "", factor, frame.panels().los());
             var battle = withHud ? view.ui().battle(view, source, timeline.history, host) : null;
             if (battle != null) {
@@ -464,7 +464,9 @@ final class VulkanBoardLoop {
                     var field = battle.fieldOfView;
                     board.fieldOfView(field.prepare(current.scene().fieldOfView(), tuning, battle.hud) ? field : null);
                     view.units().marks(view.ui(), current, hud, battle.hovered(), pick.coords(), preferences.overlays());
-                    view.units().route(view.ui().route(board, current, game, battle.hovered(), factor));
+                    view.units().route(view.ui().route(current, game));
+                } else {
+                    view.ui().mapMarks(board, frame, overlays, elapsed);
                 }
                 view.input().battle(battle);
             } else {

@@ -219,7 +219,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var visibility = new VulkanInstancePass(gpu.handle(), cache.handle(), 3 + revision.batch().wire().pages(),
                         shader("compact"), shader("cull"));
                   var wake = refractive && dynamic ? new VulkanWake(gpu, cache.handle(), revision) : null;
-                  var units = new VulkanUnits(revision.picking(), ui.unitDisplayMode(), assets.models);
+                  var units = new VulkanUnits(revision.picking(), ui.unitDisplayMode(), assets.models, window != null);
                   var shadow = new VulkanShadow(gpu, 2048, dynamic || revision.flags() != null || revision.trees().sways());
                   var volcanic = lava == null ? null : new VulkanMaterials(gpu, lava.size(), lava.levels(),
                         lava.layers(), 3 * lava.layers(), 0, shadow, 0, 0, 0, lava.field(), null, null, false, null,
