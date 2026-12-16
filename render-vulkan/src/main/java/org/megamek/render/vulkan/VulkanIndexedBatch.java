@@ -37,7 +37,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     private final long[] pages;
     private long descriptor, wireDescriptor;
     private final Layout layout;
-    private final int count, boundVectors, indexCount;
+    private final int count, boundVectors, vertexCount, indexCount;
     private final int[] firstInstances, offsets;
     private final int writableRuns, singles;
     private ByteBuffer scratch;
@@ -51,7 +51,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         int vertexCount = geometry == null ? vertices.length / VERTEX_FLOATS : geometry.vertices();
         if (wire != null) { wire.checkBounds(vertexCount, commands.length / InstancePass.COMMAND_WORDS); }
         int align = Math.max(16, Math.toIntExact(gpu.storageAlignment()));
-        int indexOffset = Math.multiplyExact(vertexCount, VERTEX_BYTES);
+        int indexOffset = geometry == null ? Math.multiplyExact(vertexCount, VERTEX_BYTES) : geometry.indexOffset();
         int meshBytes = after(indexOffset, geometry == null ? indices.length : geometry.indices(), align);
         // A retained mesh has no instance or command data. Transient batches keep a single allocation.
         int source = geometry == null ? meshBytes : 0;
@@ -172,6 +172,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
               || (count != 0 && bounds.length == 0) || bounds.length % 4 != 0) {
             throw new IllegalArgumentException("Invalid indexed batch");
         }
+        vertexCount = geometry == null ? vertices.length / VERTEX_FLOATS : geometry.vertices();
         indexCount = geometry == null ? indices.length : geometry.indices();
         boundVectors = bounds.length / 4;
         firstInstances = new int[count + 1];
@@ -189,7 +190,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
               | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
         arena = new VulkanBuffer(gpu, layout.size, usage, false);
         try {
-            meshData = retained == null ? arena : retained.acquire(gpu, layout.meshBytes, usage);
+            meshData = retained == null ? arena : retained.acquire(gpu, layout.meshBytes, usage, geometry);
             int[] indirect = Arrays.copyOf(commands, (layout.visible - layout.commands) / 4);
             writableRuns = ordered(jobs, parts, count, firstInstances[count]) ? jobs.length / InstancePass.JOB_WORDS : 0;
             for (int i = count - 1; i >= 0; i--) {
@@ -283,7 +284,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
      */
     public void updateVertices(VkCommandBuffer cmd, int firstVertex, float[] vertices) {
         if (vertices.length % VERTEX_FLOATS != 0) { throw new IllegalArgumentException("Expected complete vertices"); }
-        Objects.checkFromIndexSize(firstVertex, vertices.length / VERTEX_FLOATS, layout.indices / VERTEX_BYTES);
+        Objects.checkFromIndexSize(firstVertex, vertices.length / VERTEX_FLOATS, vertexCount);
         if (vertices.length == 0) { return; }
         if (retained != null) { retained.verticesChanged(firstVertex, vertices.length / VERTEX_FLOATS); }
         int start = firstVertex * VERTEX_BYTES, bytes = vertices.length * Float.BYTES;
@@ -474,7 +475,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     public void drawOverlay(VkCommandBuffer cmd, VulkanMeshPass mesh, int first, int length, int baseVertex,
           float[] parameters) {
         Objects.checkFromIndexSize(first, length, indexCount);
-        Objects.checkIndex(baseVertex, layout.indices / VERTEX_BYTES);
+        Objects.checkIndex(baseVertex, vertexCount);
         mesh.drawOverlay(cmd, first, length, baseVertex, parameters);
     }
 
@@ -485,7 +486,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
     public void drawSource(VkCommandBuffer cmd, int firstIndex, int indexCount, int firstInstance, int baseVertex) {
         Objects.checkFromIndexSize(firstIndex, indexCount, this.indexCount);
         Objects.checkIndex(firstInstance, firstInstances[count]);
-        Objects.checkIndex(baseVertex, layout.indices / VERTEX_BYTES);
+        Objects.checkIndex(baseVertex, vertexCount);
         if (indexCount == 0) { return; }
         long source = sourceOffset(firstInstance);
         long buffer = meshData.handle();

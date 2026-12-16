@@ -86,6 +86,32 @@ class VulkanGeometryTest {
     }
 
     @Test
+    void addingRubbleKeepsTheStreetAndItsIndicesInPlace() {
+        var original = street(64, null);
+        var collapsed = street(67, original);
+        var restored = street(64, collapsed);
+        for (var edited : new VulkanGeometry[] { collapsed, restored }) {
+            assertTrue(edited.sameVertices(original, 0));
+            assertTrue(edited.sameIndices(original, 0));
+            assertEquals(original.indexOffset(), edited.indexOffset());
+        }
+        var large = street(512, collapsed);
+        assertFalse(large.sameIndices(original, 0));
+        assertTrue(large.indexOffset() >= large.vertices() * 16 * Float.BYTES);
+        assertEquals(original.indexOffset(), street(64, large).indexOffset());
+    }
+
+    private static VulkanGeometry street(int vertices, VulkanGeometry previous) {
+        var geometry = new VulkanGeometry();
+        geometry.section(3, 3, 1, previous);
+        int[] indices = { 0, 1, 2, 0, 1, 2 };
+        int[] commands = { 3, 1, 0, 0, 0, 3, 1, 3, vertices - 3, 1 };
+        pack(geometry, indices, commands, vertices, 2);
+        geometry.seal(new float[vertices * 16], indices);
+        return geometry;
+    }
+
+    @Test
     void clearingTheLastGeometryLeavesAnEmptyBatch() {
         var previous = fan(2, null).geometry();
         var cleared = new VulkanGeometry();
@@ -94,6 +120,7 @@ class VulkanGeometryTest {
         cleared.prepare(new int[0], new int[0], 0, 0);
         assertEquals(0, cleared.vertices());
         assertEquals(0, cleared.indices());
+        assertEquals(0, cleared.indexOffset());
     }
 
     @Test

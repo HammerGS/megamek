@@ -739,7 +739,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
               List.copyOf(builder.buildings), floor, settings, VulkanBuildingPick.groups(builder.buildings),
               builder.editor == null ? null : builder.editor.build(), props.missing(), load.classic);
         if (cache != null && cache.last != null) { water.layout = cache.last.water; }
-        var revision = builder.finish(hits, roads, water, magma, load, sky, currents, props);
+        var revision = builder.finish(hits, roads, water, magma, load, sky, currents, props, previousGeometry);
         load.check();
         if (cache != null) {
             // Terrain takes priority. Retain only models actually used here, within the existing editor budget.
@@ -1915,7 +1915,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     private Revision finish(Picking picking, VulkanRoads roads, VulkanWater water, VulkanWater magma, Load load,
-          BoardSkyVisibility.Field sky, Map<Coords, BoardFlow.Current> currents, VulkanProps scenery) {
+          BoardSkyVisibility.Field sky, Map<Coords, BoardFlow.Current> currents, VulkanProps scenery,
+          VulkanGeometry previousGeometry) {
         load.check();
         // Keep coats in their own draw range, even if the first road shares the last ground hex.
         endHex();
@@ -1927,6 +1928,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         endHex();
         if (editor != null) { editor.route = false; }
         int afterRoad = draws.size();
+        // A change to one building should not also upload every fitted road on the map.
+        if (geometry != null && afterRoad > firstRoad) {
+            geometry.section(vertices.size / 16, indices.size, afterRoad, previousGeometry);
+        }
         load.check();
         var atmosphere = load.atmosphere;
         shared.clear();

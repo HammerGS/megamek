@@ -29,12 +29,14 @@ public final class VulkanGeometry {
 
     private final ArrayList<Section> sections = new ArrayList<>();
     private int vertexEnd, indexEnd, vertexNext, indexNext;
+    private int indexBase;
     private byte[][] fingerprints;
     private boolean packed;
 
     /** Record cumulative counts before the next editable mesh. The previous layout is only a placement hint. */
     public void section(int vertices, int indices, int draws, VulkanGeometry previous) {
         int i = sections.size();
+        if (i == 0 && previous != null) { indexBase = previous.indexBase; }
         boolean matched = previous != null && i + 1 < previous.sections.size();
         var current = matched ? previous.sections.get(i) : null;
         var following = matched ? previous.sections.get(i + 1) : null;
@@ -74,6 +76,15 @@ public final class VulkanGeometry {
         packed = true;
         vertexNext = tail.vertices.end();
         indexNext = tail.indices.end();
+        // The same buffer holds vertices followed by indices. Split the arena's growth allowance
+        // between them so adding a few building meshes does not move every intact street's indices.
+        int words = Math.multiplyExact(vertexNext, STRIDE);
+        int spare = Math.min(1 << 20, words / 16);
+        if (sections.size() == 1 || words == 0) {
+            indexBase = words;
+        } else if (indexBase < words || indexBase - words > 2 * spare) {
+            indexBase = Math.addExact(words, spare);
+        }
         int at = 0;
         for (var section : sections) {
             var span = section.indices;
@@ -97,6 +108,7 @@ public final class VulkanGeometry {
 
     public int vertices() { return vertexNext; }
     public int indices() { return indexNext; }
+    int indexOffset() { return Math.multiplyExact(indexBase, Integer.BYTES); }
     public int tailVertexShift() { return sections.getLast().vertices.shift(); }
     public int tailIndexShift() { return sections.getLast().indices.shift(); }
 
@@ -189,7 +201,7 @@ public final class VulkanGeometry {
     boolean sameIndices(VulkanGeometry previous, int section) {
         var current = sections.get(section).indices;
         var old = previous.sections.get(section).indices;
-        return previous.vertices() * STRIDE + old.target == vertices() * STRIDE + current.target
+        return previous.indexBase + old.target == indexBase + current.target
               && old.count == current.count
               && Arrays.equals(previous.fingerprints[2 * section + 1], fingerprints[2 * section + 1]);
     }
@@ -219,7 +231,8 @@ public final class VulkanGeometry {
 
         /** Detach before any upload or in-place animation could overwrite another session's mesh. */
         public void prepare(VulkanGeometry layout, boolean deforming) {
-            if (arena != null && arena.shared() && (deforming || !resident.sections.equals(layout.sections)
+            if (arena != null && arena.shared() && (deforming || resident.indexBase != layout.indexBase
+                  || !resident.sections.equals(layout.sections)
                   || !Arrays.deepEquals(resident.fingerprints, layout.fingerprints))) {
                 close();
             }
@@ -230,12 +243,14 @@ public final class VulkanGeometry {
             return device == gpu && arena != null && bytes <= arena.get().size() && bytes > arena.get().size() / 2;
         }
 
-        VulkanBuffer acquire(VulkanDevice gpu, int bytes, int usage) {
+        VulkanBuffer acquire(VulkanDevice gpu, int bytes, int usage, VulkanGeometry layout) {
             if (borrowed) { throw new IllegalStateException("Previous batch still installed"); }
             if (!fits(gpu, bytes)) {
                 close();
                 // Grow once for small topology changes, with a ceiling on unused memory.
-                int reserve = Math.min(Integer.MAX_VALUE - bytes, Math.min(8 << 20, bytes / 8));
+                int gap = (layout.indexBase - layout.vertices() * STRIDE) * Integer.BYTES;
+                int allowance = Math.min(8 << 20, (bytes - gap) / 8);
+                int reserve = Math.min(Integer.MAX_VALUE - bytes, Math.max(0, allowance - gap));
                 arena = new VulkanShared<>(new VulkanBuffer(gpu, bytes + reserve, usage, false), VulkanBuffer::close);
                 device = gpu;
             }
@@ -280,7 +295,7 @@ public final class VulkanGeometry {
                           (dst, start, n) -> dst.asFloatBuffer().put(vertices, v.first * STRIDE + start, n));
                 }
                 Span t = entry.indices;
-                int target = layout.vertices() * STRIDE + t.target;
+                int target = layout.indexBase + t.target;
                 if (present && layout.sameIndices(resident, i)) {
                     saved += t.count * Integer.BYTES;
                 } else if (uploads != null && t.count != 0) {
