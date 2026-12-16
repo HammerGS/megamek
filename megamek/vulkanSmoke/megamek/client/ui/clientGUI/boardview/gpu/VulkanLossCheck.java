@@ -8,15 +8,18 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.List;
 
+import megamek.common.units.Entity;
 import org.megamek.render.vulkan.VulkanBuffer;
 
 /** Force a visible fatal transition and verify the falling pieces, pick removal and final clear on the device. */
 final class VulkanLossCheck {
     private VulkanLossCheck() { }
 
-    static void verify(VulkanBoardSession view, VulkanBuffer readback, BoardScene scene, BoardScene.Unit victim,
-          Path output) throws IOException {
+    static void verify(VulkanBoardSession view, VulkanBuffer readback, BoardCamera camera, BoardSource.Frame parked,
+          BoardScene.Unit victim, Path output) throws IOException {
+        var scene = parked.scene();
         var units = view.units();
         var status = units.status();
         var playback = new UnitPlayback();
@@ -51,6 +54,7 @@ final class VulkanLossCheck {
             if (casualty.pose == null || casualty.opacity() <= 0 || casualty.opacity() > 1) {
                 throw new AssertionError("No fading wreck marker");
             }
+            if (shatter) { tactical(view, readback, camera, parked.withScene(gone)); }
             var cleared = frame(view, readback, MeepleCasualties.DEBRIS_SECONDS + UnitAttack.FADE_SECONDS);
             if (!units.casualties().isEmpty()) { throw new AssertionError("A casualty outlived its fade"); }
             int changed = 0;
@@ -66,6 +70,41 @@ final class VulkanLossCheck {
             present(view, scene, playback);
             view.board().status(status);
             frame(view, readback, 0);
+        }
+    }
+
+    /** With live units omitted from the marks, only the casualty can add a base and a cross. */
+    private static void tactical(VulkanBoardSession view, VulkanBuffer readback, BoardCamera camera,
+          BoardSource.Frame gone) throws IOException {
+        var units = view.units();
+        var scene = gone.scene();
+        camera.setTactical(true, scene);
+        try {
+            int bytes = view.target().width() * view.target().height() * 4;
+            var plain = ByteBuffer.allocate(bytes).put(0, frame(view, readback, 0), 0, bytes);
+            var state = new GpuHudState(new GpuPlaybackHistory(new UnitPlayback()));
+            units.marks(view.ui(), gone.withScene(scene.withUnits(List.of())), state,
+                  Entity.NONE, null, BoardSource.UiPreferences.Overlays.DEFAULTS);
+            var base = ByteBuffer.allocate(bytes * 3).put(0, frame(view, readback, 0), 0, bytes * 3);
+            var check = new VulkanUiCheck(view, readback, base);
+            if (base.equals(check.draw())) { throw new AssertionError("No tactical wreck cross"); }
+            frame(view, readback, MeepleCasualties.DEBRIS_SECONDS + UnitAttack.FADE_SECONDS);
+            var cleared = ByteBuffer.allocate(bytes * 3).put(0, frame(view, readback, 0), 0, bytes * 3);
+            if (!cleared.equals(new VulkanUiCheck(view, readback, cleared).draw())) {
+                throw new AssertionError("Tactical wreck cross survived its fade");
+            }
+            units.clearMarks();
+            // Turning marks off also removes the grid. Exclude those pixels before counting the disappearing ring.
+            var bare = frame(view, readback, 0).duplicate().order(cleared.order());
+            int ring = 0;
+            for (int p = 0; p < bytes; p += 4) {
+                if (plain.getInt(p) != base.getInt(p) && cleared.getInt(p) == bare.getInt(p)) { ring++; }
+            }
+            if (ring < 32) { throw new AssertionError("Fading casualty ring pixels " + ring); }
+            System.out.printf("Verified tactical casualty cross and fade-out of %d ring pixels%n", ring);
+        } finally {
+            units.clearMarks();
+            camera.setTactical(false, scene);
         }
     }
 

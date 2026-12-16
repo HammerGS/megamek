@@ -84,11 +84,12 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
                 var tank = scene.units().stream().filter(unit -> unit.id() != squad).findFirst().orElseThrow();
                 if (mode == UnitDisplayMode.ALL_MEEPLES) { splashes(view, camera, scene, tank); }
                 if (mode != UnitDisplayMode.MEK_MEEPLES) {
-                    VulkanLossCheck.verify(view, readback, scene, tank,
+                    VulkanLossCheck.verify(view, readback, camera, parked, tank,
                           path.resolve(name + "-death-" + mode.name() + ".png"));
                 }
                 if (mode == UnitDisplayMode.ALL_MEEPLES) {
-                    VulkanLossCheck.verify(view, readback, scene, unit(scene), path.resolve(name + "-lost-squad.png"));
+                    VulkanLossCheck.verify(view, readback, camera, parked, unit(scene),
+                          path.resolve(name + "-lost-squad.png"));
                     individualLoss(view, readback);
                 }
                 riders(view, readback, path.resolve(name + "-swarm-" + mode.name() + ".png"));
