@@ -11,6 +11,8 @@ final class VulkanPlacement {
 
     private VulkanPlacement() { }
 
+    static boolean fullPose(float paint) { return paint < -(1 << 24); }
+
     /** The unmodified source pose packed by GpuTreeInstances.append, before culling writes wind or dissolve. */
     static Matrix4 original(float[] record) {
         var result = new Matrix4().setToTranslation(record[0], record[1], record[2]);
@@ -38,6 +40,9 @@ final class VulkanPlacement {
         record[10] = m[Matrix4.M02];
         record[11] = m[Matrix4.M12];
         record[14] = m[Matrix4.M22];
-        if (record[12] >= -(1 << 24)) { record[12] = Float.intBitsToFloat(AFFINE - (int) record[12]); }
+        // A positive value marks a swaying crown. It has no paint and stays rigid during a tilted preview.
+        if (!fullPose(record[12])) {
+            record[12] = Float.intBitsToFloat(AFFINE - Math.min(0, (int) record[12]));
+        }
     }
 }

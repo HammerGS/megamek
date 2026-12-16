@@ -183,7 +183,7 @@ void main() {
     }
 #endif
     // Do not project structure damage onto foliage, road coats or scatter with the same picking ID.
-    surfaceOwner = recordData.x < 0.0 ? -int(objectID)
+    surfaceOwner = structureInk(recordData) < 0.0 ? -int(objectID)
           : (material.x < 0.0 || material.w < 0.0) ? int(objectID) : 0;
 #endif
     lightPosition = light;

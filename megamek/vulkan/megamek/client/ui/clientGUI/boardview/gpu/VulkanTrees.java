@@ -35,11 +35,13 @@ final class VulkanTrees {
         final VulkanLod.Group group;
         final GpuTreeInstances.Stand stand = new GpuTreeInstances.Stand(INSTANCE_FLOATS);
         float scale = Float.NaN, settles;
+        int tilted;
 
         Chunk(VulkanLod.Group group) { this.group = group; }
 
         boolean update(float now, boolean rewind, boolean dissolve) {
-            float pixels = group.pixels();
+            // An impostor can only represent an upright crown. Keep the edited stand on its meshes during a tilt.
+            float pixels = tilted > 0 ? Float.MAX_VALUE : group.pixels();
             if (!rewind && pixels == scale && (settles == 0 || (dissolve && now < settles))) { return false; }
             if (rewind || now <= 0) { stand.resetLevels(); }
             scale = pixels;
@@ -209,6 +211,8 @@ final class VulkanTrees {
     /** The camera reorders a stand by level. An edit updates the original tree and invalidates just this stand. */
     record Placement(Chunk chunk, FloatArray source, int offset) {
         void replace(float[] pose) {
+            if (VulkanPlacement.fullPose(source.items[offset + 12])) { chunk.tilted--; }
+            if (VulkanPlacement.fullPose(pose[12])) { chunk.tilted++; }
             System.arraycopy(pose, 0, source.items, offset, INSTANCE_FLOATS);
             chunk.stand.resetLevels();
             chunk.scale = Float.NaN;
