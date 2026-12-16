@@ -43,7 +43,7 @@ final class GpuTilesetTerrain {
     }
 
     /** The old board's material walls: their art repeats every 96 units at hex scale 1. */
-    private static final float WALL_REPEAT = 96;
+    static final float WALL_REPEAT = 96;
     /** Liquid moves this far above the surface, in hex-scale units. */
     static final float LIQUID_LIFT = .05f;
     /**
@@ -253,7 +253,7 @@ final class GpuTilesetTerrain {
     }
 
     /** Grassland shows its dirt on an incline's side and its rock on a cliff's; other ground keeps its own material. */
-    private static String side(BoardScene.Surface surface, BoardSurface.Finish finish) {
+    static String side(BoardScene.Surface surface, BoardSurface.Finish finish) {
         return surface == BoardScene.Surface.GRASS && finish != BoardSurface.Finish.OUTCROP
               ? BoardScene.Surface.DIRT.classicWall : surface.classicWall;
     }

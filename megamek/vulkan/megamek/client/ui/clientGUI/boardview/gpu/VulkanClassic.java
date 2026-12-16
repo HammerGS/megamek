@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import javax.imageio.ImageIO;
@@ -23,6 +24,7 @@ final class VulkanClassic {
     private static final int PER_PAGE = ACROSS * ACROSS;
 
     private record Art(BoardScene.Pixels ground, BoardScene.Pixels scenery, BoardLiquid.Tone tone) { }
+    record Style(int index, float roughness, float finish, float r, float g, float b, float a) { }
     record Region(VulkanModel.Material material, float u, float v, float duration) {
         static final float SCALE = (CELL - 6f) / SIZE * BoardRim.GROUND_UV_SCALE;
         static final float STEP = (float) CELL / SIZE;
@@ -31,15 +33,21 @@ final class VulkanClassic {
     }
 
     private final Map<Coords, Region> regions = new HashMap<>();
+    private final Map<Coords, Region> caps = new HashMap<>();
+    private final Map<String, Style> finishes = new HashMap<>();
 
     VulkanClassic(BoardScene scene, GpuAssets assets) {
         var rims = new BoardRim();
         var liquids = new HashMap<BoardLiquid.Textures, Region>();
-        var slots = new HashMap<Art, Integer>();
-        var artwork = new ArrayList<Art>();
+        var slots = new LinkedHashMap<Art, Integer>();
         var indices = new HashMap<Coords, Integer>();
+        var capIndices = new HashMap<Coords, Integer>();
         for (var tile : scene.tiles()) {
             if (tile.backdrop().present()) { continue; }
+            var cap = GpuTilesetTerrain.naturalBridgeArt(scene, tile, BoardBridge.deck(scene, tile));
+            if (cap != null) {
+                capIndices.put(tile.coords(), slots.computeIfAbsent(new Art(cap, null, null), key -> slots.size()));
+            }
             var base = tile.tileset();
             if (tile.liquid().present()) {
                 var textures = tile.liquid().textures(tile.waterDepth());
@@ -49,12 +57,10 @@ final class VulkanClassic {
             }
             if (base == null) { continue; }
             var rimmed = rims.column(scene, tile, base, assets.inclineMask(), assets.highInclineMask());
-            int index = slots.computeIfAbsent(new Art(rimmed, tile.tilesetScenery(), null), key -> {
-                artwork.add(key);
-                return artwork.size() - 1;
-            });
-            indices.put(tile.coords(), index);
+            var art = new Art(rimmed, tile.tilesetScenery(), null);
+            indices.put(tile.coords(), slots.computeIfAbsent(art, key -> slots.size()));
         }
+        var artwork = List.copyOf(slots.keySet());
         var pages = new ArrayList<VulkanModel.Material>();
         for (int start = 0; start < artwork.size(); start += PER_PAGE) {
             pages.add(page(artwork.subList(start, Math.min(start + PER_PAGE, artwork.size())), liquids.size() + pages.size()));
@@ -66,6 +72,7 @@ final class VulkanClassic {
             slotsByIndex.add(new Region(pages.get(i / PER_PAGE), u, v, 0));
         }
         indices.forEach((at, index) -> regions.put(at, slotsByIndex.get(index)));
+        capIndices.forEach((at, index) -> caps.put(at, slotsByIndex.get(index)));
     }
 
     private static Region liquid(BoardLiquid.Textures source, int page) {
@@ -139,33 +146,66 @@ final class VulkanClassic {
                 sink.plane(tile, prepared.surfaces().get(at));
                 continue;
             }
-            int family = tile.surface().ordinal();
+            var normals = BoardSurface.vertexNormals(column.top());
             for (var face : column.top()) {
                 var source = face.landEdge() < 0 ? at : at.translated(BoardGeometry.edgeDirection(face.landEdge()));
                 Region art = regions.get(source);
-                if (art != null) { sink.classic(at, art, face); }
-                else {
-                    sink.triangle(at, VulkanGround.material(family, false), face.a(), face.b(), face.c(),
-                          null, null, null, null);
-                }
+                if (art != null) { tile(sink, at, art, face, normals, tile.liquid().present()); }
+                else { material(sink, at, face, tile.surface().classicWall, false); }
             }
             for (var face : column.walls()) {
-                int side = tile.surface() == BoardScene.Surface.GRASS && face.finish() != BoardSurface.Finish.OUTCROP
-                      ? BoardScene.Surface.DIRT.ordinal() : family;
-                sink.triangle(at, VulkanGround.material(side, true), face.a(), face.b(), face.c(), null, null, null, null);
+                material(sink, at, face, GpuTilesetTerrain.side(tile.surface(), face.finish()), true);
             }
             for (var fall : column.waterfalls()) {
                 var a = fall.a();
                 var b = fall.b();
                 var c = new Vector3(a.x, a.y, fall.lowA());
                 var d = new Vector3(b.x, b.y, fall.lowB());
-                sink.classic(at, regions.get(at), new BoardSurface.Face(a, c, d, BoardSurface.Finish.WALL));
-                sink.classic(at, regions.get(at), new BoardSurface.Face(a, d, b, BoardSurface.Finish.WALL));
+                tile(sink, at, regions.get(at), new BoardSurface.Face(a, c, d, BoardSurface.Finish.WALL), Map.of(), true);
+                tile(sink, at, regions.get(at), new BoardSurface.Face(a, d, b, BoardSurface.Finish.WALL), Map.of(), true);
             }
             var shape = prepared.bridgeShapes().get(at);
             if (shape != null) {
-                VulkanGround.bridge(sink, tile, shape, prepared.bridges().get(at));
+                var cap = caps.get(at);
+                VulkanGround.bridge(sink, tile, shape, prepared.bridges().get(at), cap != null);
+                if (cap == null) { continue; }
+                for (var f : shape.facets()) {
+                    if (f.part() == BoardBridge.Part.TOP) {
+                        var face = new BoardSurface.Face(f.a(), f.b(), f.c(), BoardSurface.Finish.TOP);
+                        tile(sink, at, cap, face, Map.of(), false);
+                    }
+                }
             }
+        }
+    }
+
+    private static void tile(VulkanScene sink, Coords at, Region art, BoardSurface.Face face,
+          Map<Vector3, Vector3> normals, boolean liquid) {
+        int index = sink.classicLayer(art.material());
+        var style = art.duration() > 0
+              ? new Style(index, .5f, -11, Region.FRAMES, 1 / art.duration(), Region.STEP, Region.COLUMNS)
+              : new Style(index, art.material().roughness(), liquid ? 0 : 1.25f, 1, 1, 1, 1);
+        for (var p : List.of(face.a(), face.b(), face.c())) {
+            float u = (p.x - BoardGeometry.centerX(at)) / BoardGeometry.width();
+            float v = (BoardGeometry.centerY(at) - p.y) / BoardGeometry.height();
+            sink.classicPoint(at, p, normals.getOrDefault(p, Vector3.Z), art.u() + Region.SCALE * u,
+                  art.v() + Region.SCALE * v, style);
+        }
+    }
+
+    /** World-aligned repeats join neighbouring walls. Upright faces run along the edge and up the wall. */
+    private void material(VulkanScene sink, Coords at, BoardSurface.Face face, String name, boolean wall) {
+        var style = finishes.computeIfAbsent(name, key -> {
+            var material = VulkanScene.boardMaterial(key);
+            return new Style(sink.classicLayer(material), material.roughness(), 1.25f, 1, 1, 1, 1);
+        });
+        var n = new Vector3(face.b()).sub(face.a()).crs(new Vector3(face.c()).sub(face.a()));
+        if (wall) { n.z = 0; }
+        n.nor();
+        float repeat = GpuTilesetTerrain.WALL_REPEAT * BoardGeometry.hexScale();
+        for (var p : List.of(face.a(), face.b(), face.c())) {
+            float u = wall ? p.y * n.x - p.x * n.y : p.x;
+            sink.classicPoint(at, p, n, u / repeat, (wall ? -p.z : p.y) / repeat, style);
         }
     }
 }

@@ -149,7 +149,7 @@ final class VulkanGround {
             }
             var shape = prepared.bridgeShapes().get(owner);
             if (shape != null) {
-                bridge(sink, tile, shape, prepared.bridges().get(owner));
+                bridge(sink, tile, shape, prepared.bridges().get(owner), false);
             }
             if (!surface.relief.stones().isEmpty() && planting.field(tile)) {
                 // Match the sculpted bed, including the adjacent land adopted by shallow water.
@@ -280,7 +280,7 @@ final class VulkanGround {
               .setUV(Math.min(8, drop.getOrDefault(p, 0f)), 0);
     }
 
-    static void bridge(Sink sink, BoardScene.Tile tile, BoardBridge.Shape shape, BoardBridge.Deck deck) {
+    static void bridge(Sink sink, BoardScene.Tile tile, BoardBridge.Shape shape, BoardBridge.Deck deck, boolean tileCap) {
         var owner = tile.coords();
         boolean guideway = BoardBridge.guideway(tile);
         boolean mud = deck.natural() && tile.deckMud();
@@ -289,6 +289,7 @@ final class VulkanGround {
         var normals = deck.natural() ? BoardSurface.vertexNormals(shape.facets().stream()
               .map(f -> new BoardSurface.Face(f.a(), f.b(), f.c(), BoardSurface.Finish.WALL)).toList()) : null;
         for (var f : shape.facets()) {
+            if (tileCap && f.part() == BoardBridge.Part.TOP) { continue; }
             // The route mesh includes its own elevated guideway. Only the supports are concrete.
             if (guideway && f.part() != BoardBridge.Part.PIER) { continue; }
             if (f.part() == BoardBridge.Part.STEEL) {

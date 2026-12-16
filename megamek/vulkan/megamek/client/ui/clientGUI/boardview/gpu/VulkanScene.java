@@ -687,29 +687,17 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
     }
 
-    void classic(Coords at, VulkanClassic.Region art, BoardSurface.Face triangle) {
-        beginHex(at);
-        if (!prepareFace(triangle.a(), triangle.b(), triangle.c())) { return; }
-        var layer = surfaces.computeIfAbsent(art.material().id(), id -> new Surface(art.material(), 1, surfaces.size()));
-        classicPoint(at, art, triangle.a(), layer);
-        classicPoint(at, art, triangle.b(), layer);
-        classicPoint(at, art, triangle.c(), layer);
+    int classicLayer(VulkanModel.Material material) {
+        return surfaces.computeIfAbsent(material.id(), id -> new Surface(material, 1, surfaces.size())).index();
     }
 
-    private void classicPoint(Coords at, VulkanClassic.Region art, Vector3 p, Surface layer) {
-        float u = (p.x - BoardGeometry.centerX(at)) / BoardGeometry.width();
-        float v = (BoardGeometry.centerY(at) - p.y) / BoardGeometry.height();
+    void classicPoint(Coords at, Vector3 p, Vector3 normal, float u, float v, VulkanClassic.Style style) {
+        beginHex(at);
         vertices.add(p.x, p.y, p.z);
-        vertices.add(face.x, face.y, face.z);
-        vertices.add(art.u() + VulkanClassic.Region.SCALE * u, art.v() + VulkanClassic.Region.SCALE * v);
-        if (art.duration() > 0) {
-            vertices.add(VulkanClassic.Region.FRAMES, 1 / art.duration(), VulkanClassic.Region.STEP, VulkanClassic.Region.COLUMNS);
-            vertices.add(.5f, -11, 0, layer.index());
-        } else {
-            vertices.add(1, 1, 1, 1);
-            // A non-metallic Classic tile carries the elevation cue. A frozen liquid keeps its first frame plain.
-            vertices.add(layer.material().roughness(), scene.tile(at).liquid().present() ? 0 : 1.25f, 0, layer.index());
-        }
+        vertices.add(normal.x, normal.y, normal.z);
+        vertices.add(u, v);
+        vertices.add(style.r(), style.g(), style.b(), style.a());
+        vertices.add(style.roughness(), style.finish(), 0, style.index());
         weld(p);
     }
 
