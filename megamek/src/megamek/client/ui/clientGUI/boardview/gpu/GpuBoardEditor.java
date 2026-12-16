@@ -1802,6 +1802,14 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         if (destroyed || STRUCTURES.contains(definition.id()) && snapshot.property(definition.present().getFirst()) != null) {
             destroyedRow(destroyed);
         }
+        if (definition.id().equals("building") && snapshot.originalFloors() > 1) {
+            int floors = destroyed ? 0 : snapshot.property("bldg_elev").value();
+            var number = numeric(UiKit.text("BoardEditor.standingFloors"), floors, 0, snapshot.originalFloors(),
+                  1, Action.DESTROYED, "floors");
+            number.setName("editor-standing-floors");
+            ui.tip(number).getActor().setText(UiKit.text("BoardEditor.standingFloors.tooltip"));
+            detail.add(number).growX().row();
+        }
         // A destroyed structure keeps its look and settings in its ruin, as a game leaves it: nothing to edit until it
         // stands again.
         if (destroyed) { return; }
@@ -2398,7 +2406,9 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         } else if (field.choices().isEmpty()) {
             String label = field.terrain().equals("industrial_elevator")
                   ? UiKit.text("BoardEditor.IndustrialElevatorDialog.shaftBottom") : field.label();
-            row.add(numeric(label, value.value(), field.min(), field.max(), field.step(), Action.TERRAIN, field.terrain())).growX();
+            int shown = field.terrain().equals("bldg_elev") && snapshot.originalFloors() > 1
+                  ? snapshot.originalFloors() : value.value();
+            row.add(numeric(label, shown, field.min(), field.max(), field.step(), Action.TERRAIN, field.terrain())).growX();
         } else if (field.choices().size() == 1 && field.choices().getFirst().value() == value.value()) {
             row.add(ui.label(field.label(), "hud-small", 12, UiTheme.TEXT)).growX().left();
         } else {

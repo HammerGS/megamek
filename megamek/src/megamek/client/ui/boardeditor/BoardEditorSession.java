@@ -89,7 +89,7 @@ public final class BoardEditorSession {
          * Destroys the selected hex's building, fuel tank or bridge (value "true"), as a game leaves it: its ruin under
          * the rubble of its construction ({@link Hex#destroyStructure}), whose look it keeps; or stands it again as it
          * stood, its rubble gone (value "false"). Target "structure": the whole connected structure, standing or
-         * destroyed, in one undo step.
+         * destroyed, in one undo step. Target "floors" sets how many storeys of this building remain.
          */
         DESTROYED,
         /**
@@ -305,7 +305,7 @@ public final class BoardEditorSession {
           List<Coords> movePreview, List<String> groups, Map<String, Integer> groupSizes, List<HexIssue> issues,
           List<Level> levels, List<String> tags, List<String> boardComponents, boolean drawsRoutes,
           int copies, List<String> kitVariants, List<String> kitVaults, String kitDrawn, boolean buildingConnected, BuildingVolumes.Reference buildingReference, int buildingInteriors,
-          boolean buildingProfileAvailable, Map<String, Integer> joinedSides, List<String> destroyed, int rampSides,
+          boolean buildingProfileAvailable, Map<String, Integer> joinedSides, List<String> destroyed, int originalFloors, int rampSides,
           int entranceSides, boolean laneRun, List<Integer> exitFrom, int apronSides, LaneJunction junction, Doors doors) {
         /** Whether the board is a Solaris arena: the tag {@link BoardClassifier#ARENA_TAG}. */
         public boolean arena() { return tags.contains(BoardClassifier.ARENA_TAG); }
@@ -568,7 +568,7 @@ public final class BoardEditorSession {
               hex == null ? List.of() : kitVaults(hex), hex == null ? null : kitDrawn(hex),
               TilesetScenery.buildingConnected(hex, selected, board()::getHex), hex == null ? null : hex.getBuildingReference(),
               building == null ? 0 : BuildingInteriors.choice(building).ordinal(),
-              TilesetScenery.buildingProfileAvailable(hex, selected, board()::getHex), joinedSides(), destroyed(hex),
+              TilesetScenery.buildingProfileAvailable(hex, selected, board()::getHex), joinedSides(), destroyed(hex), originalFloors(hex),
               hex == null || SingleLane.single(hex) ? 0
                     : SingleLane.joined(hex, selected, this::hexAt) & SingleLane.arms(hex, selected, this::hexAt, roadExits(hex)),
               hex == null ? 0 : entrances(hex), hex != null && SingleLane.run(this::hexAt, selected, -1) != null,
@@ -586,6 +586,13 @@ public final class BoardEditorSession {
               && component.present().stream().map(Terrains::getType)
                     .allMatch(type -> !hex.containsTerrain(type) && hex.getRuin(type) != null))
               .map(BoardEditorBlueprint.Component::id).toList();
+    }
+
+    /** The height of a placed building is determined by its authored volume, not editable per hex. */
+    private static int originalFloors(Hex hex) {
+        if (hex == null || hex.getBuildingReference() != null) { return 0; }
+        Terrain building = standingOrRuin(hex, Terrains.BUILDING);
+        return building == null || building.getLevel() == BuildingType.WALL.getTypeValue() ? 0 : hex.originalBuildingHeight();
     }
 
     /** The sides a hex's ground road leaves by; 0 without one. */
@@ -1115,6 +1122,14 @@ public final class BoardEditorSession {
                 }
                 case DESTROYED -> {
                     require(selected != null, Messages.getString("BoardEditor.selectHexFirst"));
+                    if (command.target().equals("floors")) {
+                        int floors = Integer.parseInt(command.value());
+                        int original = originalFloors(board().getHex(selected));
+                        require(original > 1 && floors >= 0 && floors <= original, Messages.getString("BoardEditor.selectStructureFirst"));
+                        change(selected, hex -> hex.setStandingFloors(floors));
+                        if (!continuousEdit) { finishStroke(); }
+                        break;
+                    }
                     int type = structureKind(board().getHex(selected));
                     require(type != 0, Messages.getString("BoardEditor.selectStructureFirst"));
                     boolean destroy = Boolean.parseBoolean(command.value());
@@ -4411,6 +4426,16 @@ public final class BoardEditorSession {
               : type == Terrains.DEPLOYMENT_ZONE ? new Terrain(type, 0, true, zoneMask("1"))
               : new Terrain(type, value);
         List<String> errors = new ArrayList<>(); require(next.isValid(errors), String.join("\n", errors));
+        if (hex.hasRoofRubble()) {
+            if (type == Terrains.BLDG_ELEV && value > hex.terrainLevel(Terrains.BLDG_ELEV)) {
+                hex.addRuin(next);
+                return;
+            }
+            if (type == Terrains.BLDG_ELEV
+                  || type == Terrains.BLDG_CLASS && value == megamek.common.units.IBuilding.GUN_EMPLACEMENT) {
+                hex.setStandingFloors(hex.originalBuildingHeight());
+            }
+        }
         if (type == Terrains.FOLIAGE_ELEV) {
             Hex candidate = hex.duplicate(); candidate.addTerrain(next);
             require(candidate.isValid(errors), String.join("\n", errors));
