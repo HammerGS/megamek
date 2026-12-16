@@ -37,8 +37,6 @@ import com.badlogic.gdx.scenes.scene2d.utils.TransformDrawable;
 import com.badlogic.gdx.utils.BufferUtils;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.GdxRuntimeException;
-import com.badlogic.gdx.utils.Os;
-import com.badlogic.gdx.utils.SharedLibraryLoader;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.gdx.DisplayScale;
@@ -130,11 +128,10 @@ public final class GpuHost {
     static volatile DesktopRenderer desktopRenderer = renderer();
     static Desktop desktop;
 
-    /** Suite hosts can open a battle without ever invoking MegaMek's launcher. The Vulkan source set
-     * supplies the provider when packaged. Keep macOS opt-in until MoltenVK passes the hardware checks. */
+    /** Suite hosts can open a battle without invoking MegaMek's launcher. Discover the packaged
+     * Vulkan renderer here so every desktop starts with the same provider. */
     private static DesktopRenderer renderer() {
-        String platform = SharedLibraryLoader.os == Os.MacOsX ? "opengl" : "vulkan";
-        if (!"vulkan".equalsIgnoreCase(System.getProperty(RENDERER_PROPERTY, platform))) { return null; }
+        if ("opengl".equalsIgnoreCase(System.getProperty(RENDERER_PROPERTY))) { return null; }
         try {
             return ServiceLoader.load(DesktopRenderer.class, GpuHost.class.getClassLoader()).findFirst().orElse(null);
         } catch (ServiceConfigurationError | LinkageError failure) {
