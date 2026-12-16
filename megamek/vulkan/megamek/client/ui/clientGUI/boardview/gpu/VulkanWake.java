@@ -18,7 +18,6 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanCrossSection;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanDynamicImage;
-import org.megamek.render.vulkan.VulkanIndexedBatch;
 import org.megamek.render.vulkan.VulkanMaterials;
 
 /** A drifting board-wide trail and the sharper intersection of each posed model with the local surface. */
@@ -80,7 +79,7 @@ final class VulkanWake implements AutoCloseable {
     }
 
     void update(VkCommandBuffer cmd, VulkanMaterials materials, Vector3 wind, float time,
-          List<VulkanUnitRun> runs, VulkanIndexedBatch batch) {
+          List<VulkanUnitRun> runs) {
         if (time < previous) {
             changed = true;
             waders.begin();
@@ -118,7 +117,7 @@ final class VulkanWake implements AutoCloseable {
             trail.upload(cmd, field.dirty, field.pixels());
         }
         if (redraw && waders.count > 0) {
-            intersect(cmd, runs, batch);
+            intersect(cmd, runs);
             redraw = false;
         }
         if (field.active() || splashes.count() > 0) { contacts(materials, wind, time); }
@@ -138,7 +137,7 @@ final class VulkanWake implements AutoCloseable {
         materials.waterContacts(trail, cuts, parameters);
     }
 
-    private void intersect(VkCommandBuffer cmd, List<VulkanUnitRun> runs, VulkanIndexedBatch batch) {
+    private void intersect(VkCommandBuffer cmd, List<VulkanUnitRun> runs) {
         if (cuts == null) {
             try {
                 cuts = new VulkanCrossSection(gpu, cache, shader("unit-shadow.vert"), shader("fov.vert"),
@@ -177,7 +176,7 @@ final class VulkanWake implements AutoCloseable {
                 var group = parts[j];
                 for (int part = 0; part < group.size; part += 2) {
                     var run = runs.get(group.get(part));
-                    batch.drawSource(cmd, run.start, run.length, run.first + group.get(part + 1), run.vertex);
+                    run.page.batch.drawSource(cmd, run.start, run.length, run.first + group.get(part + 1), run.vertex);
                 }
             }
         }

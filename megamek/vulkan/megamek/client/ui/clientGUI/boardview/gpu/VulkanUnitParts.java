@@ -6,7 +6,6 @@ import static org.megamek.render.InstancePass.INSTANCE_FLOATS;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -168,14 +167,12 @@ final class VulkanUnitParts {
     }
 
     /** Resolve the roster before uploading artwork. All detail levels share the same fixed surface maps. */
-    VulkanMaterials.UnitSurfaces prepare(List<BoardScene.Pixels> images) {
+    VulkanMaterials.UnitSurfaces prepare(List<BoardScene.Pixels> images, List<BoardScene.Unit> roster) {
         var parameters = new FloatArray();
         parameters.add(0, 0, 0, 0); // VulkanArtwork appends the image extents and supplies their offset.
         var patterns = new LinkedHashMap<BoardScene.Pixels, Integer>();
-        var visible = new HashSet<Integer>();
-        for (var unit : current.get().units()) {
+        for (var unit : roster) {
             if (!supported(unit)) { continue; }
-            visible.add(unit.id());
             var visual = library.get(unit.model(), unit.id(), unit.part());
             int first = (parameters.size - 4) / JOINT_FLOATS;
             var assembly = dress(unit, visual, first, null, Preview.ACTUAL);
@@ -192,7 +189,6 @@ final class VulkanUnitParts {
             }
         }
         images.addAll(patterns.keySet());
-        library.retainAssemblies(visible);
         var materials = new ArrayList<VulkanModel.Material>();
         var slots = new HashMap<String, Integer>();
         ranges.forEach((surface, range) -> {
@@ -209,13 +205,13 @@ final class VulkanUnitParts {
         return textures.unitSurfaces(materials, parameters);
     }
 
-    void append(List<VulkanUnitRun> runs, FloatArray vertices, IntArray indices) {
+    void append(VulkanUnitPage page, FloatArray vertices, IntArray indices) {
         for (var entry : ranges.entrySet()) {
             var surface = entry.getKey();
             var range = entry.getValue();
             int vertex = vertices.size / 16, start = indices.size;
             float radius = surface.pack(vertices, indices, range.layer);
-            range.run = new VulkanUnitRun(runs, range.count, vertex, start, surface.length(), radius);
+            range.run = new VulkanUnitRun(page, range.count, vertex, start, surface.length(), radius);
         }
     }
 

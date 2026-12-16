@@ -8,7 +8,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.ToIntFunction;
+import java.util.function.Function;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.VertexAttributes.Usage;
@@ -45,7 +45,7 @@ final class VulkanCasualtyPass implements AutoCloseable {
     }
 
     int draw(VkCommandBuffer cmd, VulkanTarget target, VulkanCamera view, List<MeepleCasualties.Casualty> casualties,
-          ToIntFunction<BoardScene.Pixels> layer) {
+          Function<BoardScene.Pixels, VulkanUnitRun> artwork) {
         if (changed(casualties)) {
             version++;
             geometry.clear();
@@ -60,6 +60,7 @@ final class VulkanCasualtyPass implements AutoCloseable {
         pipeline.beginFragments(gpu, cmd, target, geometry, version);
         try {
             MeepleCasualties.Casualty active = null;
+            int binding = 0;
             for (var piece : pieces) {
                 var casualty = piece.casualty;
                 if (active != casualty) {
@@ -67,7 +68,12 @@ final class VulkanCasualtyPass implements AutoCloseable {
                     var image = casualty.unit.image();
                     parameters[28] = image.width();
                     parameters[29] = image.height();
-                    parameters[30] = layer.applyAsInt(image);
+                    var token = artwork.apply(image);
+                    if (token != null && token.page.binding != binding) {
+                        binding = token.page.binding;
+                        pipeline.bindUnits(cmd, binding);
+                    }
+                    parameters[30] = token == null ? -1 : token.draw;
                     parameters[31] = casualty.opacity();
                 }
                 pose.set(casualty.instance.transform).mul(piece.node.globalTransform);

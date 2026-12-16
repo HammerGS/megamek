@@ -1002,7 +1002,8 @@ public final class VulkanMaterials implements AutoCloseable {
     }
 
     /** The short-lived part of the unit table. Queue the write between draws without waiting for another frame. */
-    public void unitEffects(VkCommandBuffer cmd, int offset, float[] values) {
+    public void unitEffects(VkCommandBuffer cmd, int page, int offset, float[] values) {
+        var unitParameters = page == 0 ? this.unitParameters : additions.get(page - 1).params;
         int start = offset * Float.BYTES, bytes = values.length * Float.BYTES;
         VulkanIndexedBatch.updateBarrier(cmd, unitParameters, start, bytes,
               VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
