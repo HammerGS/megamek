@@ -13,6 +13,7 @@ import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Renderable;
+import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.collision.BoundingBox;
@@ -25,6 +26,27 @@ import org.junit.jupiter.api.Test;
 class GpuDestructionTest {
     private static final Coords HEX = new Coords(3, 4);
     private static final float FRAME = 1 / 30f;
+
+    @Test
+    void aTreeTurnsAtItsFootWhenTheFrontReachesItsTrunk() {
+        var form = new FallForm();
+        var slot = new float[FallForm.TEXELS * 4];
+        slot[7] = 30;
+        slot[8] = 2;
+        slot[11] = .01f;
+        var trunk = new Matrix4().setToTranslation(50, 0, 0);
+        form.uproot(slot, trunk);
+        assertFalse(form.topple(.5f));
+        assertTrue(form.topple(1.5f));
+        assertEquals(new Vector3(50, 0, 0), form.position);
+        var crown = form.turn.transform(new Vector3(0, 0, 30));
+        assertTrue(crown.x > 26 && crown.z < 5);
+        var held = new Quaternion(form.turn);
+        assertTrue(form.topple(2 + FallForm.SINK_SECONDS));
+        assertTrue(form.position.z < -20);
+        assertTrue(form.topple(1.5f));
+        assertEquals(held, form.turn);
+    }
 
     private static GpuDestruction taken() {
         var destruction = new GpuDestruction(new GpuLavaLighting(null), (name, level) -> null, null);

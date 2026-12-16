@@ -126,7 +126,10 @@ final class VulkanProps {
     void append(BoardScene scene, Section section) {
         for (var item : section.structures) {
             world.set(item.pose());
-            modular(scene, scene.tile(item.at()), item.feature(), item.doors(), null);
+            var tile = scene.tile(item.at());
+            sink.feature(tile, item.feature());
+            modular(scene, tile, item.feature(), item.doors(), null);
+            sink.feature(tile, null);
         }
         if (section.objects != null) { deferred.add(section.objects); }
     }

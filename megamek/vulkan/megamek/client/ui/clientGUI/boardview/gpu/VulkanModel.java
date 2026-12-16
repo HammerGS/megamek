@@ -324,18 +324,20 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
             ranges.add(new Range(first, end, material, facets));
         }
 
-        VulkanModel build() {
-            if (indices.size == 0) { throw new IllegalStateException("The kit produced no visible geometry"); }
-            var box = new BoundingBox().inf();
-            for (int at = 0; at < packed.size; at += RigidGlb.STRIDE) {
-                box.ext(packed.items[at], packed.items[at + 1], packed.items[at + 2]);
-            }
-            Vector3 center = box.getCenter(new Vector3());
-            float radius = center.dst(box.max);
-            if (!(radius > 0 && Float.isFinite(radius))) { throw new IllegalStateException("Invalid kit bounds"); }
-            return new VulkanModel(packed.shrink(), indices.shrink(),
-                  new float[] { center.x, center.y, center.z, radius }, box, List.copyOf(ranges));
+        VulkanModel build() { return indexed(packed, indices, ranges); }
+    }
+
+    static VulkanModel indexed(FloatArray packed, IntArray indices, List<Range> ranges) {
+        if (indices.size == 0) { throw new IllegalStateException("The kit produced no visible geometry"); }
+        var box = new BoundingBox().inf();
+        for (int at = 0; at < packed.size; at += RigidGlb.STRIDE) {
+            box.ext(packed.items[at], packed.items[at + 1], packed.items[at + 2]);
         }
+        Vector3 center = box.getCenter(new Vector3());
+        float radius = center.dst(box.max);
+        if (!(radius > 0 && Float.isFinite(radius))) { throw new IllegalStateException("Invalid kit bounds"); }
+        return new VulkanModel(packed.shrink(), indices.shrink(),
+              new float[] { center.x, center.y, center.z, radius }, box, List.copyOf(ranges));
     }
 
     /** Convert each welded vertex once, independent of the number of triangles sharing it. */

@@ -273,6 +273,7 @@ final class VulkanBoardLoop {
             if (ahead && state != null) { state = state.forecast(); }
             request = new VulkanScene.Load(terrain, camera, lighting.apply(timeline.atmosphere()), state,
                   timeline.playback.reviewing() || timeline.history.replaying(), switches, classic);
+            if (source.isGameplay() || timeline.collapsing()) { request.fallSource = timeline.fallSource(); }
             var job = request;
             boolean printable = source instanceof GpuMapSource;
             pending = loader.submit(() -> job.build(edits, printable));
@@ -449,7 +450,7 @@ final class VulkanBoardLoop {
             boolean changing = !upToDate && !timeline.replaced() && !reload.running() && state == boardState()
                   && classic == (preferences.graphics() == BoardGraphics.CLASSIC)
                   && timeline.scene() != null;
-            held = changing && source.isGameplay() && timeline.busy();
+            held = changing && (source.isGameplay() && timeline.busy() || source.isEditor() && timeline.collapsing());
             if (upToDate && !reload.running()) { update.anticipate(switches); }
             boolean replace = reloadAssets || (changing ? update.ready(switches, view.input().stroke())
                   : upToDate ? !updateUnits(view, first) : !reload.running() || timeline.scene() == null);

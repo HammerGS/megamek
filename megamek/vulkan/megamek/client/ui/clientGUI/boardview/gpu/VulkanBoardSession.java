@@ -241,7 +241,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             var cache = assets.cache;
             boolean dynamic = gameplay != null || scene.units().stream().anyMatch(VulkanUnits::drawable);
             boolean drawTokens = dynamic || scene.markers().stream().anyMatch(marker -> GpuMarkers.hasCoin(marker.kind()));
-            boolean effects = combat.install(gpu, cache.handle(), target, weather.volumes, revision, dynamic);
+            boolean effects = combat.install(gpu, cache.handle(), target, weather.volumes, revision,
+                  dynamic || revision.falls().present());
             var vertex = shader("mesh.vert");
             boolean crystals = revision.textures().crystals();
             var modelVertex = crystals ? shader("crystal.vert") : vertex;
@@ -269,7 +270,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var wake = refractive && dynamic ? new VulkanWake(gpu, cache.handle(), revision, assets.wake) : null;
                   var units = new VulkanUnits(revision.picking(), ui.unitDisplayMode(), assets.models, window != null);
                   var shadow = new VulkanShadow(gpu, SHADOW_SIZE,
-                        dynamic || revision.flags() != null || revision.trees().sways());
+                        dynamic || revision.flags() != null || revision.trees().sways() || revision.falls().present());
                   var volcanic = lava == null ? null : new VulkanMaterials(gpu, molten, shadow, sky,
                         anisotropy, retain ? assets.lavaTextures : null, lava.field(), null,
                         VulkanMaterials.Terrain.NONE);

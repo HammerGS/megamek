@@ -52,6 +52,7 @@ final class VulkanEditorCheck {
     static void verify(String device, boolean offsets) throws Exception {
         verifyTops();
         verifyCityImpact();
+        VulkanFallCheck.verify(device, offsets);
         VulkanEditorObjectCheck.verify(device, offsets);
         VulkanDecalCheck.verify(device, offsets);
         VulkanStructureCheck.verify(device, offsets);

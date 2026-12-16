@@ -82,19 +82,8 @@ final class GpuDestruction implements Disposable {
     private static final float BODY_SECONDS = .4f;
     /** A time that never comes: standing, or not sinking. */
     private static final float NEVER = 1e9f;
-    /** The longest a piece falls before its pile rests, as at zero gravity, where it would drift on. */
-    private static final float LONGEST_FALL = 6;
-    /** A felled tree has come down and rocked to rest this long after its front reached it (tree-instances.glsl). */
-    private static final float TREE_FALL_SECONDS = 1.3f;
     /** The level of detail felled trees cast their shadows at. */
     private static final int SHADOW_LEVEL = 1;
-    /**
-     * A structure that gives way raises one cloud with the structures on the hexes next to it that start within
-     * {@link #JOIN_SECONDS} of it (#raise). At most {@link #MAX_CLOUDS} hang at once: under a strike the structures that
-     * fall later raise none, rather than take a standing cloud away.
-     */
-    private static final int MAX_CLOUDS = 96;
-    private static final float JOIN_SECONDS = 1;
     /**
      * A span's hard landings raise a puff of dust, or spray over water, for this long, in playback seconds; at most
      * {@link #PUFFS} of them, shared among the spans falling at once: the explosion volumes are every effect's.
@@ -999,15 +988,7 @@ final class GpuDestruction implements Disposable {
      */
     private float settles(Fall fall) {
         if (!fall.trees.isEmpty()) { return fall.start + fall.spread + TREE_FALL_SECONDS; }
-        float level = Math.max(1e-3f, BoardGeometry.level()), height = Math.max(fall.bounds.getDepth(), level);
-        // The shader's gravity: at least what brings the top down within FALL_SECONDS.
-        float pull = Math.max(gravity, 2 * height / (FALL_SECONDS * FALL_SECONDS));
-        float drop = pull > 0 ? (float) Math.sqrt(2 * height / pull) : LONGEST_FALL;
-        // A burst's pieces go at once, none faster than BURST_SPEED (#burst): bounded by the highest thrown straight up.
-        float flight = ((int) fall.texels[1] & BURST) != 0
-              ? (BURST_SPEED + (float) Math.sqrt(BURST_SPEED * BURST_SPEED + 2 * pull * height)) / pull
-              : RELEASE_SPAN * 1.2f + drop;
-        return fall.start + fall.spread + Math.min(LONGEST_FALL, flight) + .3f;
+        return fall.start + fall.spread + settleTime(fall.bounds.getDepth(), gravity, ((int) fall.texels[1] & BURST) != 0);
     }
 
     /**

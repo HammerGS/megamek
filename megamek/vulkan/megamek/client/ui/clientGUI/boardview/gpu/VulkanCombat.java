@@ -26,6 +26,8 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     private VulkanSceneryEffects scenery;
     private int sceneryCount, plumeCount;
     private GpuAttackEffects effects;
+    private VulkanFalls falls;
+    VulkanFallClock strikes;
     private Color light;
     private BoardAtmosphere.Lighting sun;
     private BoardAtmosphere.Settings atmosphere;
@@ -63,6 +65,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         boolean vents = revision.melt() != null || !revision.geysers().isEmpty() || !revision.spores().isEmpty();
         if (!plumes) { terrain = null; }
         scenery = null;
+        falls = revision.falls().present() ? revision.falls() : null;
         if (!dynamic && !plumes && !vents) { return false; }
         if (quads == null) { quads = new VulkanEffects(gpu, field); }
         if (dynamic && !quads.modelsReady()) {
@@ -88,6 +91,8 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     void clearTerrain() {
         terrain = null;
         scenery = null;
+        falls = null;
+        strikes = null;
     }
 
     void clearBoardEffects() {
@@ -220,7 +225,8 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         var attacks = units.attacks();
         var completed = units.takeCompletedAttacks();
         var casualties = units.casualties();
-        if (attacks.isEmpty() && completed.isEmpty() && casualties.isEmpty()
+        var clouds = falls == null ? List.<java.util.function.Consumer<GpuExplosionEffects>>of() : falls.clouds();
+        if (attacks.isEmpty() && completed.isEmpty() && casualties.isEmpty() && clouds.isEmpty()
               && (effects == null || effects.artilleryBlastCount() == 0)) {
             if (active) {
                 effects.update(List.of(), List.of(), null, Map.of());
@@ -234,7 +240,13 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         effects.setWind(atmosphere.effects(), windSeconds);
         effects.update(attacks, completed, null, units.combatInstances());
         if (ground.acceptsImpacts()) { effects.groundImpacts(completed, ground::impact); }
-        effects.collect(camera.camera, this, casualties);
+        effects.collect(camera.camera, this, casualties, clouds);
+        if (strikes != null && units.scene() != null) {
+            effects.artilleryStrikes((result, at) -> {
+                var strike = GpuArtilleryBlast.strike(units.scene(), result, at);
+                if (strike != null) { strikes.strike(strike); }
+            });
+        }
         if (ground.acceptsImpacts()) {
             effects.artilleryGroundMarks(ground::impact);
             effects.artilleryScorches(ground::scorch);

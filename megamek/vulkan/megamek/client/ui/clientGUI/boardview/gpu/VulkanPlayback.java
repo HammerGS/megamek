@@ -1,7 +1,9 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import megamek.common.board.Coords;
 
@@ -19,6 +21,10 @@ final class VulkanPlayback {
     private GpuGroundDamage damage;
     private GpuGroundDamage.Dressing dressing = new GpuGroundDamage.Dressing(), forecast;
     private final VulkanElevators.Terrain elevators = new VulkanElevators.Terrain();
+    private final VulkanFallClock falls = new VulkanFallClock();
+    private final List<BoardScene.Detonation> detonations = new ArrayList<>();
+    private VulkanFalls installedFalls;
+    private Map<Coords, BoardBridge.Shape> spans;
     private boolean replaced, dirty, playing;
     /** A minefield the move just laid is landing. The HUD and the camera hold as they do for a playback. */
     private boolean landing;
@@ -35,6 +41,18 @@ final class VulkanPlayback {
     void installed(VulkanBoardSession view) {
         units = view.units();
         wake = view.assets().wake;
+        installedFalls = view.board().falls();
+        spans = view.board().picking().bridges();
+    }
+
+    boolean collapsing() {
+        var change = playback.transition();
+        return change != null && !change.collapses().isEmpty();
+    }
+
+    VulkanFalls.Source fallSource() {
+        return installedFalls == null || skipped || history.speed() == UnitMotion.Speed.INSTANT
+              ? null : installedFalls.source(spans);
     }
 
     void hud(VulkanBattleHud battle) {
@@ -99,6 +117,10 @@ final class VulkanPlayback {
             resetGround |= frame != null;
             playback.clear();
             history.clear();
+            falls.clear();
+            detonations.clear();
+            installedFalls = null;
+            spans = null;
             pendingContacts = false;
             resetEffects = true;
             effectSeconds = 0;
@@ -127,6 +149,7 @@ final class VulkanPlayback {
             history.accept(next.timeline(), scene, next.reports(), unit -> units != null && units.hasTransports(unit));
             if (editor && !replaced && scene.tiles() != previous.tiles() && next.timeline().isEmpty()) {
                 history.skip();
+                falls.clear();
             }
             var live = history.live(scene);
             if (hud != null) { hud.updateState(next, hudBusy(), dialog); }
@@ -140,17 +163,28 @@ final class VulkanPlayback {
                   state -> focus == null || focus.prepare(state, live, hud));
             scene = playback.present(live);
             pendingContacts = true;
-            playback.takeBrokenTrees();
         }
+        double step = 0;
         if (speed == UnitMotion.Speed.INSTANT) {
             // Completed contacts still mark the ground when their transient animation is skipped.
             skipped = true;
+            falls.clear();
             resetEffects = true;
             effectSeconds = 0;
         } else if (!replaced && playback.clockRunning()) {
             // Smoke can outlive the action queue. Reviews and single steps run even while live play is paused.
-            effectSeconds += Math.max(0, elapsed) * speed.rate * history.timeScale(dramatic)
-                  * GpuArtilleryBlast.SECONDS_PER_PLAYBACK;
+            step = Math.max(0, elapsed) * speed.rate * history.timeScale(dramatic);
+            effectSeconds += step * GpuArtilleryBlast.SECONDS_PER_PLAYBACK;
+        }
+        if (!skipped) { falls.advance(step, playback.transition(), playback.transitionProgress()); }
+        if (pendingContacts) {
+            var strikes = playback.takeDetonations();
+            var broken = playback.takeBrokenTrees();
+            if (!strikes.isEmpty()) { detonations.addAll(strikes); }
+            if (!skipped && !playback.reviewing() && !history.replaying()) {
+                strikes.forEach(falls::strike);
+                broken.forEach(falls::broken);
+            }
         }
         playing = busy();
         // The next unit's sensor ranges, plan and firing lines wait as well, like the movement a playback hides.
@@ -161,7 +195,7 @@ final class VulkanPlayback {
             presented = hud.state.presented(presented);
         }
         // Conditions can change without a new capture, including while playback is paused.
-        var terrain = elevators.present(presented.scene(), playback.transition(), landscape);
+        var terrain = falls.present(elevators.present(presented.scene(), playback.transition(), landscape));
         if (forecast != null && forecast.captured(terrain)) {
             dressing = forecast;
             forecast = null;
@@ -201,14 +235,16 @@ final class VulkanPlayback {
         damage = ground.ground;
         if (effectSeconds > 0) { ground.advance((float) effectSeconds); }
         if (combat == null && pendingContacts) { playback.takeCompletedAttacks(); }
-        List<BoardScene.Detonation> detonations = pendingContacts ? playback.takeDetonations() : List.of();
+        board.falls().track(falls, atmosphere().gravity());
         if (combat != null) {
+            combat.strikes = skipped || playback.reviewing() || history.replaying() ? null : falls;
             combat.impactShake = tuning != null && tuning.impactShake() && playback.clockRunning()
                   && !skipped && history.speed() != UnitMotion.Speed.INSTANT;
             if (pendingContacts || resetEffects || effectSeconds > 0) {
                 combat.advance((float) effectSeconds, resetEffects, detonations, skipped, ground);
             }
         }
+        detonations.clear();
         pendingContacts = false;
         resetEffects = combat == null;
         skipped = false;

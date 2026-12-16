@@ -550,8 +550,9 @@ final class GpuAttackEffects implements Disposable {
     }
 
     /** Generate the same quads and projectile poses as render, without an OpenGL context. */
-    void collect(Camera camera, GpuMissileEffects.Bodies bodies, List<MeepleCasualties.Casualty> casualties) {
-        if (collectShots(camera, casualties, List.of())) { missiles.collect(camera, bodies); }
+    void collect(Camera camera, GpuMissileEffects.Bodies bodies, List<MeepleCasualties.Casualty> casualties,
+          List<Consumer<GpuExplosionEffects>> collapses) {
+        if (collectShots(camera, casualties, collapses)) { missiles.collect(camera, bodies); }
     }
 
     private boolean collectShots(Camera camera, List<MeepleCasualties.Casualty> casualties,

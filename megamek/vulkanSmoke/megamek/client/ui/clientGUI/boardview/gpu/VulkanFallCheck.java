@@ -1,0 +1,185 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.clientGUI.boardview.gpu;
+
+import static org.lwjgl.vulkan.VK11.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.FutureTask;
+import javax.swing.SwingUtilities;
+
+import megamek.client.ui.boardeditor.BoardEditorSession;
+import megamek.client.ui.boardeditor.BoardEditorSession.Action;
+import megamek.client.ui.boardeditor.BoardEditorSession.Command;
+import megamek.common.Hex;
+import megamek.common.NuclearDetonation;
+import megamek.common.board.Board;
+import megamek.common.board.Coords;
+import org.megamek.render.vulkan.VulkanBuffer;
+import org.megamek.render.vulkan.VulkanTarget;
+
+/** Real editor publications through playback, worker preparation and the camera, depth and shadow passes. */
+final class VulkanFallCheck {
+    private static final int SIZE = 320;
+    private static final Coords CENTER = new Coords(3, 3);
+    private static final Coords OTHER = new Coords(5, 3);
+    private static final Coords WOODS = new Coords(1, 3);
+    private final BoardCamera camera = new BoardCamera();
+    private final VulkanScene.EditCache cache = new VulkanScene.EditCache();
+    private final VulkanPlayback timeline = new VulkanPlayback();
+    private final BoardSource.Frame before, destroyed, after;
+    private int step;
+    private float roof;
+    private ByteBuffer settled;
+
+    private VulkanFallCheck(BoardSource.Frame before, BoardSource.Frame destroyed) {
+        this.before = before;
+        this.destroyed = destroyed;
+        after = destroyed.withTimeline(List.of());
+    }
+
+    private static VulkanFallCheck setup() {
+        var editor = new BoardEditorSession();
+        var cells = new Hex[49];
+        for (int i = 0; i < cells.length; i++) { cells[i] = new Hex(0); }
+        for (var at : List.of(CENTER, OTHER)) {
+            cells[at.getY() * 7 + at.getX()] = new Hex(0, "building:2:0;bldg_elev:4;bldg_cf:40;pavement:1", "");
+        }
+        cells[WOODS.getY() * 7 + WOODS.getX()] = new Hex(0, "woods:2", "");
+        var board = new Board();
+        board.newData(7, 7, cells, null);
+        editor.open(board, null);
+        try (var source = new GpuMapSource(editor.game(), null, editor)) {
+            long generation = source.takeFrame().boardGeneration();
+            source.editorCommand(new Command(Action.SELECT_AT, "3,3", ""), generation);
+            var initial = source.takeFrame();
+            source.editorCommand(new Command(Action.DESTROYED, "", "true"), generation);
+            return new VulkanFallCheck(initial, source.takeFrame());
+        }
+    }
+
+    static void verify(String device, boolean offsets) throws Exception {
+        VulkanBridgeFallCheck.verify();
+        var task = new FutureTask<>(VulkanFallCheck::setup);
+        SwingUtilities.invokeAndWait(task);
+        var check = task.get();
+        check.front();
+        var camera = check.camera;
+        camera.resize(SIZE, SIZE);
+        camera.setPerspective(false);
+        camera.setIsometric(false);
+        camera.camera.zoom = BoardGeometry.width() / 150;
+        camera.center(BoardGeometry.center(CENTER, 0));
+        VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, camera, ignored -> check.load(),
+              false, offsets, null, check::sample);
+        System.out.println("Verified Vulkan bridge fragments, strike arrival, editor collapse, pause and skip");
+    }
+
+    private VulkanScene.Revision load() {
+        timeline.accept(switch (step) {
+            case 0 -> before;
+            case 1 -> destroyed;
+            default -> after;
+        }, 0, true);
+        var request = new VulkanScene.Load(timeline.landscape(), camera, timeline.atmosphere(), null, false,
+              BoardSwitches.BASE, false);
+        if (timeline.collapsing()) { request.fallSource = timeline.fallSource(); }
+        return request.build(cache);
+    }
+
+    private boolean sample(VulkanBoardSession view) throws IOException {
+        var board = view.board();
+        timeline.installed(view);
+        if (!timeline.apply(board, true)) { throw new AssertionError("Editor revision could not be installed"); }
+        int count = SIZE * SIZE, pixel = (count + SIZE) / 2;
+        int depth = Float.BYTES * (2 * count + pixel);
+        try (var buffer = new VulkanBuffer(view.gpu(), view.target().readbackBytes(),
+              VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
+            var initial = render(view, buffer);
+            if (initial.getInt(Integer.BYTES * (count + pixel)) != VulkanScene.id(board.scene(), CENTER)) {
+                throw new AssertionError("Wrong owner at collapse step " + step);
+            }
+            if (step == 0) {
+                roof = initial.getFloat(depth);
+            } else if (step == 1) {
+                if (!timeline.collapsing() || board.falls().pieces() < 2
+                      || Math.abs(initial.getFloat(depth) - roof) > 1e-4f) {
+                    throw new AssertionError("Destroyed skipped the original structure");
+                }
+                tick(board, .32);
+                var falling = copy(render(view, buffer));
+                if (board.combatDraws() == 0 || board.falls().clouds().isEmpty()) {
+                    throw new AssertionError("Missing collapse dust");
+                }
+                timeline.history.togglePaused();
+                tick(board, .5);
+                if (!falling.equals(render(view, buffer))) { throw new AssertionError("Paused collapse advanced"); }
+                timeline.history.skip();
+                tick(board, .1);
+                settled = copy(render(view, buffer));
+                if (settled.getFloat(depth) >= roof || !board.falls().clouds().isEmpty()) {
+                    throw new AssertionError("Skip did not reveal the settled pile");
+                }
+            } else if (board.falls().present() || !settled.equals(initial)) {
+                throw new AssertionError("Collapse left colour, ID or depth after skip");
+            }
+        }
+        return ++step < 3;
+    }
+
+    private static ByteBuffer copy(ByteBuffer source) {
+        return ByteBuffer.allocate(source.remaining()).order(source.order()).put(source.duplicate()).flip();
+    }
+
+    private static ByteBuffer render(VulkanBoardSession view, VulkanBuffer buffer) {
+        return VulkanBoardPreview.render(view.board(), view.target(), view.commands(), buffer, 0);
+    }
+
+    private void tick(VulkanBoardRenderer board, double seconds) {
+        timeline.accept(after, seconds, true);
+        if (!timeline.apply(board, false)) { throw new AssertionError("Editor poses reloaded the board"); }
+    }
+
+    /** The game may keep a doomed building until phase end. Its visual failure travels with the front. */
+    private void front() {
+        var scene = before.scene();
+        var strike = new NuclearDetonation(new UUID(1, 2), scene.boardId(), CENTER, 0, 100, 10, 5, 2);
+        var losses = List.of(CENTER, OTHER).stream().map(at -> BoardScene.TileTransition.collapse(scene,
+              scene.tile(at), BoardScene.TileTransition.blast(strike, at))).toList();
+        var trees = scene.tile(WOODS).features().stream().filter(BoardFeatures::cover).toList();
+        var grove = new BoardScene.Detonation.Felled(WOODS, trees);
+        var event = new BoardScene.Detonation(strike, losses, List.of(grove), null);
+        var clock = new VulkanFallClock();
+        clock.strike(event);
+        var zero = new VulkanFallClock.Key(CENTER, null);
+        var far = new VulkanFallClock.Key(OTHER, null);
+        var tree = new VulkanFallClock.Key(WOODS, trees.getFirst());
+        if (clock.get(far).time() <= clock.get(zero).time() || clock.get(tree).time() != clock.get(far).time()
+              || clock.get(tree).burst()) { throw new AssertionError("Front did not reach the outer ring together"); }
+        var hidden = clock.present(scene);
+        if (!hidden.tile(CENTER).footing().equals(scene.tile(CENTER).footing())
+              || hidden.tile(OTHER).features().stream().anyMatch(f -> f.kind() == BoardScene.FeatureKind.BUILDING)) {
+            throw new AssertionError("Delayed collapse changed the footing or showed a doomed shell");
+        }
+        var original = clock.get(zero);
+        clock.advance(.5, null, 0);
+        clock.strike(event);
+        if (clock.get(zero) != original) { throw new AssertionError("Duplicate strike restarted a collapse"); }
+        clock.advance(30, null, 0);
+        if (clock.get(zero) != original || Double.isFinite(original.cleared())) {
+            throw new AssertionError("Debris disappeared before the rules supplied the ruin");
+        }
+        clock.present(after.scene());
+        if (clock.get(zero).cleared() != clock.seconds() || Double.isFinite(clock.get(far).cleared())) {
+            throw new AssertionError("The checkpoint must release only the pile it replaced");
+        }
+        clock.clear();
+        clock.broken(new BoardScene.SceneUpdate(after.scene(), List.of(grove),
+              new BoardScene.TileTransition.Hit(1, new BoardScene.Waypoint(CENTER, 0, 0))));
+        if (!clock.get(tree).burst() || clock.get(tree).time() != 0 || clock.get(zero) != null) {
+            throw new AssertionError("The ordinary hit should break only its marked trees on contact");
+        }
+    }
+}

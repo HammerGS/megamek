@@ -124,6 +124,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private BoardSwitches switches;
     private final Map<Coords, BoundingBox> roofs;
     private final VulkanElevators elevators;
+    private final VulkanFalls falls;
     private final VulkanCutaways cutaways;
 
     private final long uploadBytes;
@@ -273,6 +274,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         coverParameters = revision.cover().parameters();
         roofs = revision.roofs();
         elevators = revision.elevators();
+        falls = revision.falls();
         cutaways = revision.cutaways();
         elevators.index(revision);
         trees = revision.trees();
@@ -467,6 +469,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     VulkanUnits units() { return units; }
     VulkanWeather weather() { return weather; }
     VulkanScene.Picking picking() { return picking; }
+    VulkanFalls falls() { return falls; }
 
     /** Borrowed world bounds of the installed roof or span, or null if the hex has neither. */
     BoundingBox roofBounds(Coords at) { return roofs.get(at); }
@@ -660,6 +663,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         camera.update(board);
         camera.camera[19] = seconds;
         geometryMoved |= elevators.apply(cmd, batch);
+        geometryMoved |= falls.apply(cmd, batch);
         if (timings != null) { timings.begin(cmd); }
         orientSun();
         boolean showWeather = !eid && !board.tactical();

@@ -11,7 +11,7 @@ import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
 
 /**
- * Closed-form motion shared by the board renderers. One scratch object serves all the pieces in turn.
+ * Closed-form motion shared by the board renderers. Each throw can be sampled without integrating previous frames.
  * {@link #start} computes the throw, {@link #at} the pose and {@link #flight} the state in the air.
  */
 final class FallForm {
@@ -43,11 +43,32 @@ final class FallForm {
     static final float REST_SECONDS = .75f, SINK_SECONDS = .6f;
     /** Rubble rises as the falling pieces settle under the dust. */
     static final float RISE_DELAY = .6f, RISE_SECONDS = .3f;
+    /** Includes the rebound of a trunk about its foot after the front reaches it. */
+    static final float TREE_FALL_SECONDS = 1.3f;
+    /** Contiguous failures share their dust plume. Leave capacity for other effects during a city collapse. */
+    static final int MAX_CLOUDS = 96;
+    static final float JOIN_SECONDS = 1;
     /**
      * A piece thrown past the board's edge shrinks to nothing this long after passing its floor's height: here, and the
      * cut pieces of MeepleDebris.
      */
     static final float EDGE_SECONDS = .6f;
+    private static final float LONGEST_FALL = 6;
+    static final float MAX_DURATION = LONGEST_FALL + .3f + REST_SECONDS + SINK_SECONDS + 1;
+
+    /** Upper bound on a piece's flight plus the time it skids before coming to rest. */
+    static float settleTime(float dropHeight, float gravity, boolean burst) {
+        float height = Math.max(dropHeight, Math.max(1e-3f, BoardGeometry.level()));
+        // The shader's gravity: at least what brings the top down within FALL_SECONDS.
+        float pull = Math.max(gravity, 2 * height / (FALL_SECONDS * FALL_SECONDS));
+        float drop = pull > 0 ? (float) Math.sqrt(2 * height / pull) : LONGEST_FALL;
+        // A burst's pieces go at once, none faster than BURST_SPEED: bounded by the highest thrown straight up.
+        float flight = burst
+              ? (BURST_SPEED + (float) Math.sqrt(BURST_SPEED * BURST_SPEED + 2 * pull * height)) / pull
+              : RELEASE_SPAN * 1.2f + drop;
+        return Math.min(LONGEST_FALL, flight) + .3f;
+    }
+
     /** A failure travels from the loaded hex or the strongest hit. Units follow the same playback clock. */
     static Coords first(BoardScene.TileTransition transition) {
         return transition.collapses().stream().max(Comparator.comparing(
@@ -135,6 +156,32 @@ final class FallForm {
 
     private static float noise(int seed, int salt) {
         return (mix(seed + salt * 0x9e3779b9) & 0xffffff) / 16777216f;
+    }
+
+    /** A blast hinges living trees about the root. The whole crown shares one turn, even across mesh cuts. */
+    void uproot(float[] slot, Matrix4 pose) {
+        pose.getTranslation(centre);
+        int seed = mix(Float.floatToRawIntBits(centre.x) ^ mix(Float.floatToRawIntBits(centre.y)));
+        float x = centre.x - slot[9], y = centre.y - slot[10];
+        float distance = (float) Math.hypot(x, y);
+        begins = slot[0] + distance * slot[11];
+        if (distance < .01f) { x = slot[2]; y = slot[3]; }
+        spin.set(-y, x, 0).nor().rotateRad(Vector3.Z, (noise(seed, 1) - .5f) * .7f);
+        landing = .5f + .3f * noise(seed, 2);
+        height = slot[7] - slot[6];
+        sinks = slot[8];
+        scale = 1;
+    }
+
+    boolean topple(float clock) {
+        float t = clock - begins;
+        if (t <= 0) { return false; }
+        float share = Math.min(1, t / landing), after = Math.max(0, t - landing);
+        float angle = 1.45f * share * share - .1f * (float) (Math.exp(-9 * after) * Math.sin(22 * after));
+        turn.setFromAxisRad(spin, angle);
+        float sink = MathUtils.clamp((clock - sinks) / SINK_SECONDS, 0, 1);
+        position.set(centre).z -= height * .7f * sink * sink * (3 - 2 * sink);
+        return true;
     }
 
     private boolean offBoard(float x, float y) {
