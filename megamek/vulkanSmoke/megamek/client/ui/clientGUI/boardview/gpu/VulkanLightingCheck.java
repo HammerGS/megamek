@@ -16,6 +16,7 @@ final class VulkanLightingCheck {
     private static final Coords CRUST = new Coords(1, 4);
     private static final Coords FIRE = new Coords(6, 4);
     private static final Coords WATER = new Coords(6, 3);
+    private static final Coords ICE = new Coords(6, 5);
     private static final BoardFieldOfView.Hex BLOCKED = new BoardFieldOfView.Hex(BoardFieldOfView.Visibility.BLOCKED, 0);
     private static final BoardFieldOfView.Hex SENSOR = new BoardFieldOfView.Hex(BoardFieldOfView.Visibility.SENSOR, 0);
 
@@ -29,6 +30,7 @@ final class VulkanLightingCheck {
         board.setHex(CRUST, new Hex(0, "magma:1", ""));
         board.setHex(FIRE, new Hex(0, "pavement:1;fire:1", ""));
         board.setHex(WATER, new Hex(0, "water:4", ""));
+        board.setHex(ICE, new Hex(0, "water:2;ice:1", ""));
         return GpuEditorTerrainPreviews.scene(board);
     }
 
@@ -36,9 +38,11 @@ final class VulkanLightingCheck {
         var board = view.board();
         var scene = board.scene();
         var effects = board.combat(null);
+        var switches = board.switches();
         board.atmosphere(new BoardAtmosphere.Settings(0, 0, 0, 2, 0, 0));
         try {
-            // No presentation mask or smoke is drawn here. Measure only spill on the neighbouring opaque pixels.
+            // No presentation mask or smoke is drawn here. Measure only spill on the neighbouring surfaces.
+            board.switches(switches.with(BoardSwitch.DETAILED_SKY, 1));
             var all = sample(view, readback);
             var clear = sample(view, readback, scene, BLOCKED, SENSOR);
             var fire = sample(view, readback, scene, SENSOR, BoardFieldOfView.Hex.VISIBLE);
@@ -53,7 +57,18 @@ final class VulkanLightingCheck {
             }
             System.out.printf("Verified fire and crust spill on %d and %d adjacent pixels, %d on water, LOS and restoration%n",
                   firelight, glow, lake);
+            // A lit bed can be seen through thin ice at any quality. Only High adds local light to the sheet.
+            board.switches(switches.with(BoardSwitch.DETAILED_SKY, 0));
+            var low = sample(view, readback);
+            var dark = sample(view, readback, scene, BLOCKED, SENSOR);
+            int ice = changed(all, low, scene, ICE);
+            if (ice < 100 || changed(clear, dark, scene, ICE) != 0) {
+                throw new AssertionError("Unexpected local illumination of the ice sheet: " + ice);
+            }
+            System.out.printf("Verified %d ice pixels lit only at high quality%n", ice);
         } finally {
+            board.switches(switches);
+            board.units(scene, new UnitPlayback());
             board.combat(effects);
         }
     }

@@ -753,8 +753,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         boolean specularAA = switches.on(BoardSwitch.SPECULAR_ANTI_ALIASING);
         boolean softShadows = switches.on(BoardSwitch.CONTACT_SHADOWS);
         float grassPixels = cover == null ? 0 : cover.grassPixels();
+        float daylight = tacticalShadow ? BoardAtmosphere.TACTICAL.daylight() : sourceLight.daylight();
         materials.lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection,
-              coverParameters, phase, grassPixels, tacticalShadow ? BoardAtmosphere.TACTICAL.daylight() : sourceLight.daylight(),
+              coverParameters, phase, grassPixels, daylight,
               normalMaps, parallax, specularAA, softShadows);
         materials.gridShade(BoardGeometry.gridShade());
         int[] hidden = lights == null ? null : lights.hidden(units.scene().fieldOfView());
@@ -783,7 +784,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (ice != null && !eid) {
             ice.materials.clearOverlay();
             ice.materials.lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection,
-                  null, 0, 0, 1, normalMaps, false, specularAA, softShadows);
+                  null, 0, 0, daylight, normalMaps, false, specularAA, softShadows);
+            ice.materials.borrowLights(switches.on(BoardSwitch.DETAILED_SKY) ? materials : null);
             units.searchlights.write(ice.materials);
             weather.storm.illuminate(ice.materials);
         }

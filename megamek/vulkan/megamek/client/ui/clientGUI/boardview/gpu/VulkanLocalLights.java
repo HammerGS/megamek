@@ -104,10 +104,11 @@ final class VulkanLocalLights {
         bins(starts, width, height, scale, storage.items, data, sources);
         storage.addAll(points);
         // The last vector between the twelve retention values and the terrain palette.
-        terrain[20] = width;
-        terrain[21] = height;
-        terrain[22] = scale;
-        terrain[23] = index / 4;
+        int grid = VulkanMaterials.LIGHT_GRID_OFFSET;
+        terrain[grid] = width;
+        terrain[grid + 1] = height;
+        terrain[grid + 2] = scale;
+        terrain[grid + 3] = index / 4;
         return new Visibility(scene, sources / STRIDE, owners.toArray());
     }
 

@@ -54,6 +54,7 @@ public final class VulkanMaterials implements AutoCloseable {
     private static final int WAVE_OFFSET = SURFACE_OFFSET + 8;
     private static final int OCCLUSION_OFFSET = WAVE_OFFSET + 4;
     private static final int REFLECTION_OFFSET = OCCLUSION_OFFSET + 8;
+    public static final int LIGHT_GRID_OFFSET = 20;
     public static final int MAX_SEARCHLIGHTS = 64;
     private static final int SEARCHLIGHT_OFFSET = REFLECTION_OFFSET + 20;
     private static final int LIGHTNING_OFFSET = SEARCHLIGHT_OFFSET + MAX_SEARCHLIGHTS * 12;
@@ -612,6 +613,24 @@ public final class VulkanMaterials implements AutoCloseable {
         current.board.mapped().putFloat((REFLECTION_OFFSET + 2) * Float.BYTES, shade);
     }
 
+    /** The ice pipeline has its own maps but reads this command slot's board light lists directly. */
+    public void borrowLights(VulkanMaterials terrain) {
+        var lights = terrain == null ? null : terrain.current.params;
+        var target = current.board.mapped();
+        if (lights != current.borrowedLights) {
+            current.borrowedLights = lights;
+            current.write(current.image);
+        }
+        int offset = (REFLECTION_OFFSET + 3) * Integer.BYTES;
+        if (terrain == null) {
+            target.putFloat((LIGHT_GRID_OFFSET + 3) * Float.BYTES, 0).putInt(offset, 0);
+        } else {
+            var source = terrain.current.board.mapped();
+            target.put(LIGHT_GRID_OFFSET * Float.BYTES, source, LIGHT_GRID_OFFSET * Float.BYTES, 4 * Float.BYTES);
+            target.putInt(offset, source.getInt(offset));
+        }
+    }
+
     /** Append the visibility bits and this frame's moving lights after the static table and damage directory. */
     public void localLights(int[] hidden, int[] effects, int count) {
         if (current.hidden == hidden && count == 0 && !current.movingLights) { return; }
@@ -745,6 +764,7 @@ public final class VulkanMaterials implements AutoCloseable {
         private int[] hidden;
         private boolean movingLights;
         private VulkanBuffer board;
+        private VulkanBuffer borrowedLights;
         private VulkanShadow near = shadow;
         private VulkanBuffer params = new VulkanBuffer(gpu, (OVERLAY_FLOATS + relief.length) * Float.BYTES,
               VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
@@ -847,6 +867,7 @@ public final class VulkanMaterials implements AutoCloseable {
                     if (i == PARAMS || i == OVERLAY_PARAMS || i == LOCAL_LIGHTS) {
                         // Units replace the overlay binding with paint parameters but still read the board's light bins.
                         var buffer = i == PARAMS ? board : params;
+                        if (i == LOCAL_LIGHTS && borrowedLights != null) { buffer = borrowedLights; }
                         if (i == OVERLAY_PARAMS && destination == water && contacts != null) { buffer = contacts; }
                         if (i == OVERLAY_PARAMS && actors && paint != null) { buffer = paint; }
                         write.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(buffer.handle()).range(buffer.size()));

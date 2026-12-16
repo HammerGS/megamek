@@ -55,6 +55,7 @@ void iceOptics(vec3 normal, vec3 geometric, float roughness, vec3 f0, out vec3 l
     roughness = boardRoughness(roughness, surfaceVariance);
     vec3 open = environmentRadiance(normal, 1.0, ground, u_illumination[1].rgb);
     lit = shelteredSky(world, normal, ground, open) + sun * max(0.0, dot(normal, L));
+    if (localLights()) lit += lavaIrradiance(world, normal);
     vec3 albedo = specularAlbedo(max(0.0, dot(view, normal)), roughness, f0);
     fresnel = albedo.r;
     vec3 reflected = reflect(-view, normal);

@@ -211,8 +211,8 @@ public final class VulkanShaders {
                   + read("sky-visibility.glsl")
                   + "\n" + read("visibility.glsl");
             if (vulkan && (file.equals("mesh.frag") || soil || crust || impostor || file.equals("cover.frag")
-                  || file.equals("unit.frag")
-                  || file.equals("glass.frag") || file.equals("water.frag"))) {
+                  || file.equals("unit.frag") || file.equals("glass.frag") || file.equals("water.frag")
+                  || file.equals("ice.frag") || iceCoat)) {
                 lighting += "\n#define LOCAL_LIGHTS\n" + read("lava-lighting.glsl");
             }
             lighting += "\n" + read("board-lighting.glsl");
