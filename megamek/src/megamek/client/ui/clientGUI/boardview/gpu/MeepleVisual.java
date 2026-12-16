@@ -4,6 +4,8 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.VertexAttribute;
+import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
@@ -13,14 +15,16 @@ import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.DepthTestAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.IntAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
-import com.badlogic.gdx.graphics.g3d.utils.MeshBuilder;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
+import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
 
 /** Token-only geometry, paint and attachment points. Shared renderers still own buffers, textures and effects. */
 final class MeepleVisual {
+    private static final VertexAttributes ATTRIBUTES = new VertexAttributes(
+          VertexAttribute.Position(), VertexAttribute.Normal(), VertexAttribute.TexCoords(0));
     static final String ROOT = "meeple";
     static final float HEIGHT = 32;
     /** How bright the token's plain underside is, as a share of its walls' colour. */
@@ -67,7 +71,7 @@ final class MeepleVisual {
 
     /** Links the icons' unlit program, for artwork in {@code texture}, behind the loading stage (GpuBattleView's warm-up): the first T links none. */
     static void prepareIcon(ModelBatch units, Texture texture) {
-        GpuUnitShader.prepareUnlit(units, artwork(texture, true), MeshBuilder.createAttributes(GpuStandee.ATTRIBUTES));
+        GpuUnitShader.prepareUnlit(units, artwork(texture, true), ATTRIBUTES);
     }
 
     /** Whether {@code material} is one of a 3D meeple token's solid parts: its artwork cap, walls or underside. */
@@ -87,36 +91,32 @@ final class MeepleVisual {
         var builder = new ModelBuilder();
         builder.begin();
         builder.node().id = ROOT;
-        // ModelBuilder reuses builders for identical attributes; keep the textured caps and painted walls separate.
-        long attributes = GpuStandee.ATTRIBUTES;
-        var caps = new MeshBuilder();
-        var sides = new MeshBuilder();
-        var underside = new MeshBuilder();
-        caps.begin(attributes, GL20.GL_TRIANGLES);
-        sides.begin(attributes, GL20.GL_TRIANGLES);
-        underside.begin(attributes, GL20.GL_TRIANGLES);
-        // The artwork shows on top only; underneath, as when the token lies on its back, it is plain and darker than its
-        // walls.
-        if (GpuCutout.extrude(pixels, region, Vector3.Zero, 1, HEIGHT, caps, sides, underside) == 0) {
-            return builder.end();
-        }
-        boolean cpu = region == null;
-        builder.part("cutout", finish(caps, cpu), GL20.GL_TRIANGLES, artwork(cpu ? null : region.getTexture(), icon));
+        var cutout = GpuStandee.build(pixels, HEIGHT);
+        if (cutout == null) { return builder.end(); }
+        builder.part("cutout", mesh(cutout.front(), region), GL20.GL_TRIANGLES,
+              artwork(region == null ? null : region.getTexture(), icon));
         if (icon) { return builder.end(); }
-        var color = GpuCutout.averageColor(pixels);
-        builder.part("sides", finish(sides, cpu), GL20.GL_TRIANGLES,
-              new Material("paint", ColorAttribute.createDiffuse(color), new GpuLinearColors(),
+        var rgb = cutout.paint();
+        builder.part("sides", mesh(cutout.walls(), region), GL20.GL_TRIANGLES,
+              new Material("paint", ColorAttribute.createDiffuse(rgb[0], rgb[1], rgb[2], 1), new GpuLinearColors(),
                     IntAttribute.createCullFace(GL20.GL_NONE)));
-        builder.part("underside", finish(underside, cpu), GL20.GL_TRIANGLES,
-              new Material("underside", ColorAttribute.createDiffuse(color.cpy().mul(UNDERSIDE, UNDERSIDE, UNDERSIDE, 1)),
-                    new GpuLinearColors(), IntAttribute.createCullFace(GL20.GL_NONE)));
+        builder.part("underside", mesh(cutout.back(), region), GL20.GL_TRIANGLES,
+              new Material("underside", ColorAttribute.createDiffuse(rgb[0] * UNDERSIDE, rgb[1] * UNDERSIDE,
+                    rgb[2] * UNDERSIDE, 1), new GpuLinearColors(), IntAttribute.createCullFace(GL20.GL_NONE)));
         return builder.end();
     }
 
-    private static Mesh finish(MeshBuilder builder, boolean cpu) {
-        if (!cpu) { return builder.end(); }
-        var part = GpuStandee.part(builder);
-        return new UnitMesh(builder.getAttributes(), part.vertices(), part.indices());
+    /** Only GL uploads use an atlas. The CPU pose and Vulkan upload share normalized vertices. */
+    private static Mesh mesh(GpuStandee.Part part, TextureRegion region) {
+        var vertices = part.vertices();
+        var indices = part.indices();
+        if (region == null) { return new UnitMesh(ATTRIBUTES, vertices, indices); }
+        for (int i = 6; i < vertices.length; i += GpuStandee.STRIDE) {
+            vertices[i] = MathUtils.lerp(region.getU(), region.getU2(), vertices[i]);
+            vertices[i + 1] = MathUtils.lerp(region.getV(), region.getV2(), vertices[i + 1]);
+        }
+        return new Mesh(true, vertices.length / GpuStandee.STRIDE, indices.length, ATTRIBUTES)
+              .setVertices(vertices).setIndices(indices);
     }
 
     /** Caps already contain the tileset's clean camouflage; paint only the walls through the shared material path. */
