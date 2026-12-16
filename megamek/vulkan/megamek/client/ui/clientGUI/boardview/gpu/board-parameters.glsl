@@ -53,6 +53,7 @@ layout(std140, binding=5) uniform Board {
     mat4 u_reflectionView; // Extended opaque projection for off-screen water reflections.
     vec4 u_searchlights[3 * MAX_SEARCHLIGHTS];
     vec4 u_lightning; // Low end of the return stroke, exposed power.
+    float u_environmentGain; // A negative gain uses the analytic sky. The next vec4 starts on a std140 boundary.
 #if defined(COVER_PASS) || defined(SOIL_PASS)
     vec4 u_coverLight[3];
     vec4 u_coverParams;

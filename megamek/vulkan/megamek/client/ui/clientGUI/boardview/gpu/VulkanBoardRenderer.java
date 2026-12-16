@@ -758,10 +758,12 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         boolean specularAA = switches.on(BoardSwitch.SPECULAR_ANTI_ALIASING);
         boolean softShadows = switches.on(BoardSwitch.CONTACT_SHADOWS);
         float grassPixels = cover == null ? 0 : cover.grassPixels();
+        var radiance = background.radiance(sourceLight.environmentImage());
         float daylight = tacticalShadow ? BoardAtmosphere.TACTICAL.daylight() : sourceLight.daylight();
         materials.lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection,
               coverParameters, phase, grassPixels, daylight,
               normalMaps, parallax, specularAA, softShadows);
+        materials.environment(radiance, sourceLight.environmentGain());
         materials.gridShade(BoardGeometry.gridShade());
         int[] hidden = lights == null ? null : lights.hidden(units.scene().fieldOfView());
         flashes.write(materials, hidden, combat == null ? List.of() : combat.lights());
@@ -790,6 +792,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             ice.materials.clearOverlay();
             ice.materials.lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection,
                   null, 0, 0, daylight, normalMaps, false, specularAA, softShadows);
+            ice.materials.environment(radiance, sourceLight.environmentGain());
             ice.materials.borrowLights(switches.on(BoardSwitch.DETAILED_SKY) ? materials : null);
             units.searchlights.write(ice.materials);
             weather.storm.illuminate(ice.materials);
@@ -800,6 +803,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             magma.materials().clearOverlay();
             magma.materials().lighting(cmd, light, camera.camera, nearShadow, shadowCrop, clouds, projection,
                   null, 0, 0, 1, normalMaps, false, specularAA, softShadows);
+            magma.materials().environment(radiance, sourceLight.environmentGain());
             magma.materials().transport(cmd, flowTime, 0, 0, 0);
             weather.storm.illuminate(magma.materials());
             magma.materials().displacement(wavePixels);

@@ -1,11 +1,11 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import java.awt.image.BufferedImage;
+import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.file.Files;
 import java.nio.file.Path;
-import javax.imageio.ImageIO;
 
 import com.badlogic.gdx.math.Vector3;
 import org.megamek.render.vulkan.VulkanBuffer;
@@ -116,13 +116,11 @@ record VulkanStormCheck(VulkanBoardSession view, VulkanBuffer readback, BoardCam
         check(day, "Shadows", options(0, .2f, 1));
         check(day, "Ambient", options(1, .7f, 1));
         check(day, "Sky contribution", options(1, .2f, 0));
-        var input = path.resolve("environment-test.png");
-        var image = new BufferedImage(4, 2, BufferedImage.TYPE_INT_RGB);
-        image.setRGB(0, 0, 0xff00ccff);
-        ImageIO.write(image, "png", input.toFile());
-        var environment = GpuLightingEnvironment.load(input);
-        check(day, "Imported environment", new GpuAtmosphere.Options(.5f, false, 0, 1, .35f, 0, 0, .3f, 1, 0,
-              0, 0, 1, 1, 1, .2f, 1, environment, false));
+        var east = panorama(true);
+        var west = panorama(false);
+        if (!east.upwardIrradiance().equals(west.upwardIrradiance())) { throw new AssertionError("Sky mismatch"); }
+        check(day, "Imported environment", environment(east));
+        check(reference(null), "Directional reflections", environment(west));
         board.tuneWeather(GpuAtmosphere.Options.DEFAULTS);
         if (changes(day, frame(null, 0), "Generated light restored") != 0) {
             throw new AssertionError("Stale environment");
@@ -154,7 +152,23 @@ record VulkanStormCheck(VulkanBoardSession view, VulkanBuffer readback, BoardCam
         check(sunrise, "Lighting sky", new GpuAtmosphere.Options(0, false, 0, 1, 0, 0, 0, .3f, 1, 0, 0, 0, 1, 1,
               1, .2f, 1, null, true));
         check(reference("lighting-sky"), "Imported panorama", new GpuAtmosphere.Options(0, false, 0, 1, 0, 0, 0,
-              .3f, 1, 0, 0, 0, 1, 1, 1, .2f, 1, environment, true));
+              .3f, 1, 0, 0, 0, 1, 1, 1, .2f, 1, east, true));
+    }
+
+    /** Identical gray sky and horizon. Only the lower hemisphere swaps its red and blue halves. */
+    private GpuLightingEnvironment panorama(boolean east) throws IOException {
+        var input = path.resolve(east ? "east.hdr" : "west.hdr");
+        try (var image = new DataOutputStream(Files.newOutputStream(input))) {
+            image.writeBytes("#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y 4 +X 8\n");
+            for (int i = 0; i < 24; i++) { image.writeInt(0x4b4b4b80); }
+            for (int x = 0; x < 8; x++) { image.writeInt((x < 4) == east ? 0xdc100c82 : 0x0c10dc82); }
+        }
+        return GpuLightingEnvironment.load(input);
+    }
+
+    private GpuAtmosphere.Options environment(GpuLightingEnvironment image) {
+        return new GpuAtmosphere.Options(.5f, false, 0, 1, .35f, 0, 0, .3f, 1, 0,
+              0, 0, 1, 1, 1, .2f, 1, image, false);
     }
 
     private GpuAtmosphere.Options options(float shadow, float ambient, float sky) {

@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
+import static org.lwjgl.vulkan.VK10.VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -10,8 +11,10 @@ import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanBackground;
+import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanComposite;
 import org.megamek.render.vulkan.VulkanDevice;
+import org.megamek.render.vulkan.VulkanShared;
 import org.megamek.render.vulkan.VulkanTarget;
 
 /** The session keeps only pipelines needed by the boards it has seen. Neither writes depth. */
@@ -25,6 +28,8 @@ final class VulkanBackdrop implements AutoCloseable {
     private final Matrix4 inverse = new Matrix4();
     private final float[] view = new float[32];
     private GpuLightingEnvironment visible;
+    private GpuLightingEnvironment imported;
+    private VulkanShared<VulkanBuffer> radiance;
     private int[] pixels;
     private long revision;
 
@@ -86,6 +91,29 @@ final class VulkanBackdrop implements AutoCloseable {
         stars.draw(cmd, target, 3, rays);
     }
 
+    /** The generated sky uses the analytic fit. Only an imported panorama needs directional samples. */
+    VulkanShared<VulkanBuffer> radiance(GpuLightingEnvironment image) {
+        if (image != null && image.generated) { image = null; }
+        if (image == imported) { return radiance; }
+        VulkanShared<VulkanBuffer> next = null;
+        if (image != null) {
+            int stride = GpuLightingEnvironment.FILTER_WIDTH;
+            int texels = stride * GpuLightingEnvironment.FILTER_HEIGHT;
+            var buffer = new VulkanBuffer(gpu, texels * 4 * Float.BYTES, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, true);
+            try {
+                image.write(buffer.mapped().asFloatBuffer(), stride, 0);
+                next = new VulkanShared<>(buffer, VulkanBuffer::close);
+            } catch (RuntimeException | Error failure) {
+                buffer.close();
+                throw failure;
+            }
+        }
+        if (radiance != null) { radiance.close(); }
+        imported = image;
+        radiance = next;
+        return radiance;
+    }
+
     /** Replace only bare sky, before glass, water refraction and weather. */
     void lightingSky(VkCommandBuffer cmd, VulkanTarget target, BoardCamera board, float[] projection,
           BoardAtmosphere.Lighting lighting, float exposure) {
@@ -112,6 +140,7 @@ final class VulkanBackdrop implements AutoCloseable {
 
     @Override
     public void close() {
+        if (radiance != null) { radiance.close(); }
         if (panorama != null) { panorama.close(); }
         if (stars != null) { stars.close(); }
         if (gradient != null) { gradient.close(); }

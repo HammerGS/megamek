@@ -157,7 +157,7 @@ final class GpuEnvironmentLighting extends Attribute implements Disposable {
 
     private FloatBuffer pixels(int width, int height) {
         FloatBuffer pixels = arrayPixels(width, height);
-        if (image != null) { image.write(pixels, width); }
+        if (image != null) { image.write(pixels, width, GpuLightingEnvironment.TOP); }
         return pixels;
     }
 

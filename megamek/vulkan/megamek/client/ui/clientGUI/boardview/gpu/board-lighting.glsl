@@ -165,7 +165,7 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
     // Match the analytic sky on dry terrain. Water films and metal still reflect the view-dependent sky.
     vec3 radiance = openSky;
 #if defined(SOIL_PASS) || defined(COVER_PASS)
-    if (u_directionalSky > .5 || film > .01 || metal > .01)
+    if (u_directionalSky > .5 || u_environmentGain >= 0.0 || film > .01 || metal > .01)
 #endif
     {
         vec3 reflected = reflect(-V, N);

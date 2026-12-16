@@ -204,8 +204,9 @@ public final class VulkanShaders {
         if (!shadow) {
             // Retain the full direct GGX lobe. The analytic environment fit needs no lookup texture.
             lighting = read("color-space.glsl") + "\n" + read("tone-curve.glsl") + "\n" + read("light-model.glsl")
-                  + "\n#define analyticSkyFlag\n" + read("environment-lighting.glsl")
                   + (file.equals("cover.frag") ? "" : "\n" + read("board-parameters.glsl"))
+                  + (vulkan ? "\n" + read("board-environment.glsl") : "")
+                  + "\n#define analyticSkyFlag\n" + read("environment-lighting.glsl")
                   + (soil ? "\n" + read("water-bed.glsl") : "")
                   + (vulkan ? "\n" + read("cloud-shadow.glsl") + "\n#define skyVisibilityFlag\n" : "\n")
                   + read("sky-visibility.glsl")

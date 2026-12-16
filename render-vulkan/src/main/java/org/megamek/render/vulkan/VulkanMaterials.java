@@ -31,7 +31,7 @@ public final class VulkanMaterials implements AutoCloseable {
     private static final int ATLAS = 8, SHAPE = 9;
     private static final int NOISE = 11, HEXES = 12, OVERLAY = 13, OVERLAY_PARAMS = 14;
     private static final int MESH_FILTER = 15, GROUND_FILTER = 16, NEAR_SHADOW = 17, CUTOUT_FILTER = 18;
-    private static final int LOCAL_LIGHTS = 19;
+    private static final int LOCAL_LIGHTS = 19, ENVIRONMENT = 20;
     // The water pass adds two more images. Keep this layout at 14 by sharing binding 12
     // between unit artwork and ground metadata. Units reuse the board map bindings 0 to 2 and table at 14.
     private static final int CLOUD = 10;
@@ -58,7 +58,8 @@ public final class VulkanMaterials implements AutoCloseable {
     public static final int MAX_SEARCHLIGHTS = 64;
     private static final int SEARCHLIGHT_OFFSET = REFLECTION_OFFSET + 20;
     private static final int LIGHTNING_OFFSET = SEARCHLIGHT_OFFSET + MAX_SEARCHLIGHTS * 12;
-    private static final int COVER_OFFSET = LIGHTNING_OFFSET + 4;
+    private static final int ENVIRONMENT_OFFSET = LIGHTNING_OFFSET + 4;
+    private static final int COVER_OFFSET = ENVIRONMENT_OFFSET + 4;
     private static final float[] UNOBSTRUCTED = new float[8];
     private final VulkanDevice gpu;
     private final VulkanShadow shadow;
@@ -432,7 +433,7 @@ public final class VulkanMaterials implements AutoCloseable {
             overlaySampler = result.get(0);
             int extra = cover == null ? 0 : cover.parameters.length;
             parameterBytes = (COVER_OFFSET + extra) * Float.BYTES;
-            var bindings = VkDescriptorSetLayoutBinding.calloc(LOCAL_LIGHTS + 1, stack);
+            var bindings = VkDescriptorSetLayoutBinding.calloc(ENVIRONMENT + 1, stack);
             for (int i = 0; i < bindings.capacity(); i++) {
                 int stages = VK_SHADER_STAGE_FRAGMENT_BIT;
                 // Water spray also reads the board scale on maps without vegetation.
@@ -536,7 +537,7 @@ public final class VulkanMaterials implements AutoCloseable {
         if (i < SHADOW) { return VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE; }
         if (i == MESH_FILTER || i == GROUND_FILTER || i == CUTOUT_FILTER) { return VK_DESCRIPTOR_TYPE_SAMPLER; }
         return i == PARAMS ? VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
-              : i == OVERLAY_PARAMS || i == LOCAL_LIGHTS ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
+              : i == OVERLAY_PARAMS || i == LOCAL_LIGHTS || i == ENVIRONMENT ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
               : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     }
 
@@ -607,6 +608,17 @@ public final class VulkanMaterials implements AutoCloseable {
         // The three light rows and three live vegetation vectors precede the static layer table.
         target.position(COVER_OFFSET);
         if (target.hasRemaining()) { target.put(camera, 20, 12).put(cover, 12, 12); }
+    }
+
+    /** Imported panoramas change with the tuning panel. A submitted frame keeps its own previous image alive. */
+    public void environment(VulkanShared<VulkanBuffer> image, float gain) {
+        if (image == null && current.environment == null) { return; }
+        if (current.environment != image) {
+            if (current.environment != null) { current.environment.close(); }
+            current.environment = image == null ? null : image.retain();
+            current.write(current.image);
+        }
+        current.board.mapped().putFloat(ENVIRONMENT_OFFSET * Float.BYTES, image == null ? -1 : gain);
     }
 
     public void gridShade(float shade) {
@@ -764,6 +776,7 @@ public final class VulkanMaterials implements AutoCloseable {
         private int[] hidden;
         private boolean movingLights;
         private VulkanBuffer board;
+        private VulkanShared<VulkanBuffer> environment;
         private VulkanBuffer borrowedLights;
         private VulkanShadow near = shadow;
         private VulkanBuffer params = new VulkanBuffer(gpu, (OVERLAY_FLOATS + relief.length) * Float.BYTES,
@@ -787,7 +800,7 @@ public final class VulkanMaterials implements AutoCloseable {
                 var sizes = VkDescriptorPoolSize.calloc(5, stack);
                 sizes.get(0).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount((OVERLAY_PARAMS - SHADOW) * count + 2);
                 sizes.get(1).type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(count);
-                sizes.get(2).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(2 * count);
+                sizes.get(2).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(3 * count);
                 sizes.get(3).type(VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).descriptorCount(SHADOW * count);
                 sizes.get(4).type(VK_DESCRIPTOR_TYPE_SAMPLER).descriptorCount(3 * count);
                 check(vkCreateDescriptorPool(device, VkDescriptorPoolCreateInfo.calloc(stack).sType$Default().maxSets(count + 1)
@@ -860,13 +873,14 @@ public final class VulkanMaterials implements AutoCloseable {
             var art = page == null ? images : page.images;
             var paint = page == null ? unitParameters : page.params;
             try (var stack = MemoryStack.stackPush()) {
-                var writes = VkWriteDescriptorSet.calloc(LOCAL_LIGHTS + 1, stack);
+                var writes = VkWriteDescriptorSet.calloc(ENVIRONMENT + 1, stack);
                 for (int i = 0; i < writes.capacity(); i++) {
                     var write = writes.get(i).sType$Default().dstSet(destination).dstBinding(i).descriptorCount(1)
                           .descriptorType(type(i));
-                    if (i == PARAMS || i == OVERLAY_PARAMS || i == LOCAL_LIGHTS) {
+                    if (i == PARAMS || write.descriptorType() == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) {
                         // Units replace the overlay binding with paint parameters but still read the board's light bins.
                         var buffer = i == PARAMS ? board : params;
+                        if (i == ENVIRONMENT && environment != null) { buffer = environment.get(); }
                         if (i == LOCAL_LIGHTS && borrowedLights != null) { buffer = borrowedLights; }
                         if (i == OVERLAY_PARAMS && destination == water && contacts != null) { buffer = contacts; }
                         if (i == OVERLAY_PARAMS && actors && paint != null) { buffer = paint; }
@@ -944,6 +958,7 @@ public final class VulkanMaterials implements AutoCloseable {
         public void close() {
             vkDestroyDescriptorPool(device, pool, null);
             if (board != null) { board.close(); }
+            if (environment != null) { environment.close(); }
             if (contacts != null) { contacts.close(); }
             params.close();
         }
@@ -981,6 +996,7 @@ public final class VulkanMaterials implements AutoCloseable {
         target.position(OCCLUSION_OFFSET).put(UNOBSTRUCTED).put(0).position(REFLECTION_OFFSET + 4).put(CLEAR_SKY);
         target.put(REFLECTION_OFFSET + 1, 0).put(REFLECTION_OFFSET + 3, 0);
         target.position(LIGHTNING_OFFSET).put(0).put(0).put(0).put(0);
+        target.put(-1).position(COVER_OFFSET);
         if (cover != null) { target.put(cover.parameters); }
         if (target.hasRemaining()) { throw new IllegalArgumentException("Incomplete material parameters"); }
     }

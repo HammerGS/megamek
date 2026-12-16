@@ -10,7 +10,9 @@ uniform sampler2D u_environmentLut;
 vec4 environmentTable(vec2 pixel) {
     return textureLod(u_environmentLut, (pixel + .5) / vec2(textureSize(u_environmentLut, 0)), 0.0);
 }
+#endif
 
+#if defined(environmentLightingFlag) || defined(importedEnvironmentFlag)
 vec3 imageEnvironment(vec3 direction, float roughness) {
     float longitude = dot(direction.xy, direction.xy) > 1e-12 ? atan(direction.y, direction.x) : 0.0;
     vec2 uv = vec2(longitude / (2.0 * PI) + .5,
@@ -19,8 +21,14 @@ vec3 imageEnvironment(vec3 direction, float roughness) {
     vec2 a = vec2(mod(low, 3.0) * 130.0, 130.0 + floor(low / 3.0) * 66.0);
     vec2 b = vec2(mod(high, 3.0) * 130.0, 130.0 + floor(high / 3.0) * 66.0);
     // Pixel coordinates include the half-pixel interpolation across each tile's seam and pole gutters.
-    return mix(environmentTable(a + .5 + uv * vec2(128.0, 64.0)).rgb,
-          environmentTable(b + .5 + uv * vec2(128.0, 64.0)).rgb, fract(level)) * u_environmentImage.y;
+    vec2 pixel = .5 + uv * vec2(128.0, 64.0);
+    vec3 first = environmentTable(a + pixel).rgb;
+    if (low != level) first = mix(first, environmentTable(b + pixel).rgb, fract(level));
+#ifdef importedEnvironmentFlag
+    return first * u_environmentGain;
+#else
+    return first * u_environmentImage.y;
+#endif
 }
 #endif
 
@@ -101,6 +109,9 @@ vec2 environmentWeights(vec3 direction, float roughness) {
 
 // Radiance of a GGX-filtered analytic sky/ground environment. N=V=R is the usual split-sum approximation.
 vec3 environmentRadiance(vec3 direction, float roughness, vec3 ground, vec3 fallbackSky) {
+#ifdef importedEnvironmentFlag
+    if (u_environmentGain >= 0.0) return imageEnvironment(direction, roughness);
+#endif
 #if defined(environmentLightingFlag) && !defined(analyticSkyFlag)
     if (u_environmentImage.x > .5) {
         vec3 image = imageEnvironment(direction, roughness);

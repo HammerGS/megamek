@@ -43,7 +43,13 @@ class GpuLightingControlsTest {
         var image = GpuLightingEnvironment.load(file);
         float[] expected = { GpuColor.linear(128 / 255f), GpuColor.linear(64 / 255f), GpuColor.linear(32 / 255f) };
         var pixels = FloatBuffer.allocate(512 * 512 * 4);
-        image.write(pixels, 512);
+        image.write(pixels, 512, GpuLightingEnvironment.TOP);
+        int row = GpuLightingEnvironment.FILTER_WIDTH * 4;
+        var compact = FloatBuffer.allocate(row * GpuLightingEnvironment.FILTER_HEIGHT);
+        image.write(compact, GpuLightingEnvironment.FILTER_WIDTH, 0);
+        for (int y = 0; y < GpuLightingEnvironment.FILTER_HEIGHT; y++) {
+            assertEquals(pixels.slice((GpuLightingEnvironment.TOP + y) * 512 * 4, row), compact.slice(y * row, row));
+        }
         for (int level = 0; level < 6; level++) {
             for (int y = 0; y < 66; y++) {
                 for (int x = 0; x < 130; x++) {
