@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -32,7 +31,7 @@ class UnitModelDescriptorTest {
             Path file = assets.resolve(key + ".json");
             var descriptor = UnitModelDescriptor.read(file);
             Path mesh = UnitModelDescriptor.contained(assets, file.getParent().resolve(descriptor.mesh()));
-            var levels = RigidGlb.loadLods(new FileHandle(mesh.toFile()), models);
+            var levels = RigidGlb.loadLods(mesh.toFile(), models);
             var data = levels.getFirst();
             descriptor.validate(data);
             for (int level = 1; level < levels.size(); level++) {
@@ -151,7 +150,7 @@ class UnitModelDescriptorTest {
 
     /** The LOD0 geometry of a GLB asset, read without any GPU allocation. */
     private static ModelData meshData(Path glb) {
-        return RigidGlb.loadLods(new FileHandle(glb.toFile())).getFirst();
+        return RigidGlb.loadLods(glb.toFile()).getFirst();
     }
 
     /** Pads the first mesh part with copies of its first triangle, so the asset holds exactly {@code total}. */

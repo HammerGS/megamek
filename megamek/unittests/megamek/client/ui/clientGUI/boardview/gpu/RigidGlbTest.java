@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.File;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -18,7 +19,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelTexture;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -123,11 +123,11 @@ class RigidGlbTest {
               """);
     }
 
-    private FileHandle file(ObjectNode document, boolean invalidIndex) throws Exception {
+    private File file(ObjectNode document, boolean invalidIndex) throws Exception {
         return file(document, invalidIndex, new byte[0]);
     }
 
-    FileHandle file(ObjectNode document, boolean invalidIndex, byte[] image) throws Exception {
+    File file(ObjectNode document, boolean invalidIndex, byte[] image) throws Exception {
         int binaryLength = (116 + image.length + 3) & ~3;
         ((ObjectNode) document.get("buffers").get(0)).put("byteLength", 116 + image.length);
         byte[] text = json.writeValueAsString(document).getBytes(StandardCharsets.UTF_8);
@@ -147,7 +147,14 @@ class RigidGlbTest {
         bytes.put(image);
         Path file = directory.resolve("mesh.glb");
         Files.write(file, bytes.array());
-        return new FileHandle(file.toFile());
+        return file.toFile();
+    }
+
+    @Test
+    void modelIdKeepsLeadingAndInternalDots() throws Exception {
+        var source = file(document(), false);
+        var renamed = Files.copy(source.toPath(), directory.resolve(".mesh.v2.glb"));
+        assertEquals(".mesh.v2", RigidGlb.load(renamed.toFile()).id);
     }
 
     @Test
@@ -162,7 +169,7 @@ class RigidGlbTest {
         while (bytes.hasRemaining()) { bytes.put((byte) ' '); }
         Path path = directory.resolve("squad-0.glb");
         Files.write(path, bytes.array());
-        var levels = RigidGlb.loadLods(new FileHandle(path.toFile()));
+        var levels = RigidGlb.loadLods(path.toFile());
         assertEquals(0, levels.getFirst().meshes.size);
         assertEquals("root", levels.getFirst().nodes.first().id);
         assertSame(levels.get(0), levels.get(1));
@@ -220,7 +227,7 @@ class RigidGlbTest {
         assertThrows(IllegalArgumentException.class, () -> RigidGlb.load(compressedFile));
     }
 
-    FileHandle sided(boolean doubleSided) throws Exception {
+    File sided(boolean doubleSided) throws Exception {
         var document = document();
         ((ObjectNode) document.get("materials").get(0)).put("doubleSided", doubleSided);
         var node = (ObjectNode) document.get("nodes").get(1);
@@ -731,11 +738,11 @@ class RigidGlbTest {
         return bytes.toByteArray();
     }
 
-    FileHandle embedded(String format) throws Exception {
+    File embedded(String format) throws Exception {
         return embedded(format, encodedImage(format));
     }
 
-    FileHandle embedded(String format, byte[] bytes) throws Exception {
+    File embedded(String format, byte[] bytes) throws Exception {
         var document = levels();
         int view = document.get("bufferViews").size();
         ((com.fasterxml.jackson.databind.node.ArrayNode) document.get("bufferViews")).addObject()
@@ -780,7 +787,7 @@ class RigidGlbTest {
         for (var entry : expected.entrySet()) {
             var file = megamek.common.board.BoardModelBounds.file(root.toFile(), entry.getKey());
             assertEquals(entry.getValue().getLast() + 1, RigidGlb.levels(file), entry.getKey());
-            var data = RigidGlb.loadLods(new FileHandle(file), root);
+            var data = RigidGlb.loadLods(file, root);
             assertEquals(entry.getValue(), data.stream().map(data::indexOf).toList(), entry.getKey());
         }
     }
@@ -793,7 +800,7 @@ class RigidGlbTest {
     void aLabelWritesItsCharactersOnTheMiddlePlacesAndLeavesTheRestBlank() {
         var root = megamek.common.Configuration.dataDir().toPath().resolve("models/board");
         var file = root.resolve("scenery/military/cargo-crate.glb").toFile();
-        var crate = (RigidGlb.Data) RigidGlb.loadLods(new FileHandle(file), root).getFirst();
+        var crate = (RigidGlb.Data) RigidGlb.loadLods(file, root).getFirst();
         assertEquals(java.util.Set.of("cargo-crate"), crate.paintMasks);
         assertEquals(java.util.Set.of("cargo-crate-stencil"), crate.labels);
         var slotted = (RigidGlb.Data) RigidGlb.colourSlotMesh(crate);
@@ -829,8 +836,8 @@ class RigidGlbTest {
         var file = root.resolve("scenery/vehicles/car.glb").toFile();
         var slots = RigidGlb.colourSlots(file);
         assertEquals(List.of("Paint"), slots.stream().map(RigidGlb.ColourSlot::name).toList());
-        var own = (RigidGlb.Data) RigidGlb.loadLods(new FileHandle(file), root).getFirst();
-        var silver = (RigidGlb.Data) RigidGlb.loadLods(new FileHandle(file), root).getFirst();
+        var own = (RigidGlb.Data) RigidGlb.loadLods(file, root).getFirst();
+        var silver = (RigidGlb.Data) RigidGlb.loadLods(file, root).getFirst();
         RigidGlb.recolour(silver, megamek.common.board.BoardDecoration.Colours.of("#b8b8b8"));
         float[] before = own.meshes.first().vertices, after = silver.meshes.first().vertices;
         var paint = com.badlogic.gdx.graphics.Color.valueOf(slots.getFirst().colour());
@@ -862,8 +869,8 @@ class RigidGlbTest {
               "scenery/pools/freeform", megamek.common.board.BoardDecoration.Colours.of("#63753d", null, "#200a04", "#123456"));
         for (var entry : cases.entrySet()) {
             var file = root.resolve(entry.getKey() + ".glb").toFile();
-            var own = (RigidGlb.Data) RigidGlb.loadLods(new FileHandle(file), root).getFirst();
-            var copy = (RigidGlb.Data) RigidGlb.loadLods(new FileHandle(file), root).getFirst();
+            var own = (RigidGlb.Data) RigidGlb.loadLods(file, root).getFirst();
+            var copy = (RigidGlb.Data) RigidGlb.loadLods(file, root).getFirst();
             RigidGlb.recolour(copy, entry.getValue());
             var shared = RigidGlb.colourSlotMesh(own).meshes.first();
             float[] packed = RigidGlb.packed(entry.getValue());
@@ -899,7 +906,7 @@ class RigidGlbTest {
     void aWinterFormIsTheBareTreesSnowVariant() {
         var root = megamek.common.Configuration.dataDir().toPath().resolve("models/board").toFile();
         var source = RigidGlb.source(root, "vegetation/pine-snow");
-        assertEquals(new java.io.File(root, "vegetation/pine.glb"), source.file());
+        assertEquals(new File(root, "vegetation/pine.glb"), source.file());
         assertTrue(source.snow());
         var bare = RigidGlb.loadLods(RigidGlb.source(root, "vegetation/pine"), root.toPath());
         var snow = RigidGlb.loadLods(source, root.toPath());

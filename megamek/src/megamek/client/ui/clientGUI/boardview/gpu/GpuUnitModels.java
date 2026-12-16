@@ -236,7 +236,7 @@ final class GpuUnitModels implements Disposable {
             var value = UnitModelDescriptor.read(descriptor);
             Path mesh = UnitModelDescriptor.contained(root, descriptor.getParent().resolve(value.mesh()));
             // The descriptor only accepts GLB meshes, whose levels are named groups.
-            var data = RigidGlb.loadLods(new FileHandle(mesh.toFile()), root);
+            var data = RigidGlb.loadLods(mesh.toFile(), root);
             List<ModelData> levels = new java.util.ArrayList<>();
             List<Integer> counts = new java.util.ArrayList<>();
             for (int level = 0; level < 3; level++) {

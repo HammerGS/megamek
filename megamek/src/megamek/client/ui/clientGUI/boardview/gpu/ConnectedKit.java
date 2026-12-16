@@ -18,7 +18,6 @@ import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelMaterial;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelMesh;
@@ -201,7 +200,7 @@ final class ConnectedKit {
     /** A wall, fuel tank or building kit file, read once; a reload publishes a fresh one. */
     static Kit kit(File file, Path textureRoot) {
         return KITS.computeIfAbsent(file.getAbsoluteFile(),
-              key -> new BoardKit<>(() -> load(RigidGlb.loadLods(new FileHandle(key), textureRoot)))).get();
+              key -> new BoardKit<>(() -> load(RigidGlb.loadLods(key, textureRoot)))).get();
     }
 
     static void reload() {

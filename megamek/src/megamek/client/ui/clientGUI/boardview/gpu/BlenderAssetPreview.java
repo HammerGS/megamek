@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -33,7 +32,7 @@ public final class BlenderAssetPreview {
         Path textures = Path.of(request.required("modelsRoot").asText());
         int lod = request.path("lod").asInt();
         if (lod < 0 || lod >= RigidGlb.LEVELS) { throw new IllegalArgumentException("LOD must be 0 to 3"); }
-        var lods = RigidGlb.loadLods(new FileHandle(file.toFile()), textures);
+        var lods = RigidGlb.loadLods(file.toFile(), textures);
         var data = (RigidGlb.Data) lods.get(lod);
         var ground = RigidGlb.groundwork(file.toFile());
         List<Map<String, Object>> instances = new ArrayList<>();

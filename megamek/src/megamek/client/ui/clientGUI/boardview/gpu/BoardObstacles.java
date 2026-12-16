@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
@@ -472,7 +471,7 @@ final class BoardObstacles {
     /** A model's finest authored level, read once per file for every hex and worker. */
     private static Geometry geometry(File root, File file) {
         return MODELS.computeIfAbsent(file.getAbsoluteFile(), key -> new BoardKit<>(() -> {
-            var data = RigidGlb.loadLods(new FileHandle(key), root.toPath()).getFirst();
+            var data = RigidGlb.loadLods(key, root.toPath()).getFirst();
             var shapes = BoardShape.shapes(data);
             BoundingBox bounds = new BoundingBox().inf();
             shapes.values().forEach(shape -> shape.polygons().forEach(polygon -> {

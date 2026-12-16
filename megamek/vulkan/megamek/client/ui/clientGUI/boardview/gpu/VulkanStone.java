@@ -7,7 +7,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.FloatArray;
@@ -59,7 +58,7 @@ record VulkanStone(BoardScene.Surface family, String shape) {
     private static Map<String, Geometry> load() {
         var root = new File(Configuration.dataDir(), "models/board");
         var path = BoardModelBounds.file(root, "rocks/loose");
-        var mesh = RigidGlb.load(new FileHandle(path), root.toPath()).meshes.first();
+        var mesh = RigidGlb.load(path, root.toPath()).meshes.first();
         var kit = new HashMap<String, Geometry>();
         int[] remap = new int[mesh.vertices.length / RigidGlb.STRIDE];
         for (var part : mesh.parts) {

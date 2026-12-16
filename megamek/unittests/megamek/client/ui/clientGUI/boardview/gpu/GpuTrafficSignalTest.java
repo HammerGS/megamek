@@ -11,7 +11,6 @@ import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
@@ -41,7 +40,7 @@ class GpuTrafficSignalTest {
     @ValueSource(strings = { "traffic-signal", "traffic-signal-gantry" })
     void shippedSignalLevelsPreserveTheAmberMaterialAndTheirInstancedPulseMarker(String asset) {
         var root = Configuration.dataDir().toPath().resolve("models/board");
-        var levels = RigidGlb.loadLods(new FileHandle(root.resolve("scenery/road/" + asset + ".glb").toFile()), root)
+        var levels = RigidGlb.loadLods(root.resolve("scenery/road/" + asset + ".glb").toFile(), root)
               .stream().distinct().toList();
         assertEquals(3, levels.size(), "The shipped signals supply three distinct meshes");
         for (var data : levels) {
@@ -72,7 +71,7 @@ class GpuTrafficSignalTest {
     void propDetailSwitchCopiesTheAmberMarkerToAllLevelsWithoutTouchingTheirModels(String asset) throws Exception {
         GdxNativesLoader.load();
         var root = Configuration.dataDir().toPath().resolve("models/board");
-        var levels = RigidGlb.loadLods(new FileHandle(root.resolve("scenery/road/" + asset + ".glb").toFile()), root)
+        var levels = RigidGlb.loadLods(root.resolve("scenery/road/" + asset + ".glb").toFile(), root)
               .stream().distinct().map(GpuTrafficSignalTest::materialModel).toList();
         assertEquals(3, levels.size());
         var initial = new ModelInstance(levels.getFirst());

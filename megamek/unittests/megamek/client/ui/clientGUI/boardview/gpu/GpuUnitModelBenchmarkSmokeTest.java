@@ -16,7 +16,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
@@ -50,8 +49,8 @@ class GpuUnitModelBenchmarkSmokeTest {
                 GLProfiler profiler = new GLProfiler(Gdx.graphics);
                 try {
                     // The deployed bare Warhammer body, the first level of its GLB.
-                    body = new Model(RigidGlb.loadLods(new FileHandle(new File(Configuration.dataDir(),
-                          "models/units/modular/bodies/warhammer.glb"))).getFirst());
+                    body = new Model(RigidGlb.loadLods(new File(Configuration.dataDir(),
+                          "models/units/modular/bodies/warhammer.glb")).getFirst());
                     // A twelve-triangle stand-in isolates instance/draw overhead from weapon artwork complexity.
                     module = new ModelBuilder().createBox(2, 4, 2,
                           new Material(ColorAttribute.createDiffuse(Color.GRAY)),

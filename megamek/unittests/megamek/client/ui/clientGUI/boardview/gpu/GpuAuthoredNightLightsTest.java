@@ -23,8 +23,8 @@ class GpuAuthoredNightLightsTest {
         var file = new java.io.File(root, "buildings/lunar_habitat/lunar_habitat.json");
         var json = new com.fasterxml.jackson.databind.ObjectMapper();
         var spec = GeneratedKit.resolved(json.readTree(file), null, false);
-        var pieces = RigidGlb.loadLods(new com.badlogic.gdx.files.FileHandle(
-              new java.io.File(file.getParentFile(), spec.get("pieces").asText())), root.toPath());
+        var pieces = RigidGlb.loadLods(
+              new java.io.File(file.getParentFile(), spec.get("pieces").asText()), root.toPath());
         for (var level : pieces) {
             var data = (RigidGlb.Data) level;
             // Model a kit piece with both a night light and an explicit per-surface override.

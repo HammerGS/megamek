@@ -28,7 +28,7 @@ class ContainerAssetLodTest {
             boolean composition = layouts.has("yard/" + name);
             var file = new File(root, "board/scenery/seaport/yard/" + name + ".glb");
             assertEquals(3, RigidGlb.levels(file), name);
-            var levels = RigidGlb.loadLods(new FileHandle(file), root.toPath());
+            var levels = RigidGlb.loadLods(file, root.toPath());
             assertNotSame(levels.get(0), levels.get(1), name);
             assertNotSame(levels.get(1), levels.get(2), name);
             assertSame(levels.get(2), levels.get(3), "The final level is the supported fallback: " + name);

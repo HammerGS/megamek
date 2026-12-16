@@ -16,7 +16,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Material;
@@ -235,7 +234,7 @@ final class GpuAuthoredBuilding {
     }
 
     static List<ModelData> load(String asset) {
-        return RigidGlb.loadLods(new FileHandle(TilesetScenery.customBuildingFile(asset)),
+        return RigidGlb.loadLods(TilesetScenery.customBuildingFile(asset),
               new File(Configuration.dataDir(), "models").toPath());
     }
 

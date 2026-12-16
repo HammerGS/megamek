@@ -17,7 +17,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
@@ -50,6 +49,7 @@ import de.javagl.jgltf.model.io.v2.GltfAssetV2;
 import de.javagl.jgltf.model.v2.GltfModelCreatorV2;
 import de.javagl.jgltf.model.v2.MaterialModelV2;
 import megamek.common.board.BoardDecoration;
+import org.apache.commons.io.FilenameUtils;
 
 /**
  * CPU-only importer for the rigid GLB kits. JglTF decodes buffers/accessors; this adapter preserves named parts
@@ -293,8 +293,8 @@ final class RigidGlb {
     }
 
     static List<ModelData> loadLods(Source source, Path textureRoot) {
-        var asset = read(new FileHandle(source.file()), textureRoot);
-        return loadLods(new FileHandle(source.file()), asset, source.snow());
+        var asset = read(source.file(), textureRoot);
+        return loadLods(source.file(), asset, source.snow());
     }
 
     /** A model's colour slots, from its file's JSON alone. */
@@ -649,32 +649,33 @@ final class RigidGlb {
         return userData instanceof float[] colours ? colours : OWN_COLOURS;
     }
 
-    static ModelData load(FileHandle file) {
-        return load(file, file.file().toPath().toAbsolutePath().getParent());
+    static ModelData load(File file) {
+        return load(file, file.toPath().toAbsolutePath().getParent());
     }
 
-    static ModelData load(FileHandle file, Path textureRoot) {
+    static ModelData load(File file, Path textureRoot) {
         var asset = read(file, textureRoot);
         var source = asset.model();
-        return convert(file, file.nameWithoutExtension(), asset, source.getSceneModels().get(asset.scene()).getNodeModels(), false);
+        return convert(file, FilenameUtils.getBaseName(file.getName()), asset,
+              source.getSceneModels().get(asset.scene()).getNodeModels(), false);
     }
 
     /** Levels a file may hold: the near mesh, two simpler meshes and a plant's impostor. */
     static final int LEVELS = 4;
 
     /** One file per component, identity groups named <component>-lodN. Missing levels reuse the preceding data. */
-    static List<ModelData> loadLods(FileHandle file) {
-        return loadLods(file, file.file().toPath().toAbsolutePath().getParent());
+    static List<ModelData> loadLods(File file) {
+        return loadLods(file, file.toPath().toAbsolutePath().getParent());
     }
 
-    static List<ModelData> loadLods(FileHandle file, Path textureRoot) {
+    static List<ModelData> loadLods(File file, Path textureRoot) {
         return loadLods(file, read(file, textureRoot), false);
     }
 
-    private static List<ModelData> loadLods(FileHandle file, Asset asset, boolean snow) {
+    private static List<ModelData> loadLods(File file, Asset asset, boolean snow) {
         var source = asset.model();
         var roots = source.getSceneModels().get(asset.scene()).getNodeModels();
-        String shape = file.nameWithoutExtension();
+        String shape = FilenameUtils.getBaseName(file.getName());
         Map<Integer, NodeModel> groups = new HashMap<>();
         if (source.getNodeModels().stream().anyMatch(root -> megamek.common.board.BuildingVolumes.helper(root.getName()))
               && roots.stream().noneMatch(root -> MeshLod.level(root.getName()) >= 0)) {
@@ -686,7 +687,7 @@ final class RigidGlb {
             if (CUT.equals(group.getName()) || STANDS.equals(group.getName()) || SPORES.equals(group.getName())
                   || megamek.common.board.BuildingVolumes.helper(group.getName())) { continue; }
             int level = MeshLod.level(group.getName());
-            require(level >= 0 && level < LEVELS, "Unexpected LOD group in " + file.name() + ": " + group.getName()
+            require(level >= 0 && level < LEVELS, "Unexpected LOD group in " + file.getName() + ": " + group.getName()
                   + " (name the levels' groups ...-lod0, and optionally ...-lod1 to ...-lod" + (LEVELS - 1) + ")");
             require(groups.put(level, group) == null, "Duplicate LOD group: " + group.getName());
             require(group.getMeshModels().isEmpty() && !group.getChildren().isEmpty(), "LOD groups contain child nodes");
@@ -702,8 +703,8 @@ final class RigidGlb {
     private record Asset(GltfModel model, int scene, Map<TextureModel, Image> images, Path textureRoot,
           List<ColourSlot> colourSlots) { }
 
-    private static Asset read(FileHandle file, Path textureRoot) {
-        try (var input = file.read()) {
+    private static Asset read(File file, Path textureRoot) {
+        try (var input = Files.newInputStream(file.toPath())) {
             var reader = new GltfAssetReader();
             reader.setJsonErrorConsumer(error -> { throw new IllegalArgumentException(error.toString()); });
             var asset = reader.readWithoutReferences(input);
@@ -743,7 +744,7 @@ final class RigidGlb {
                     var bytes = image.getImageData().duplicate();
                     encoded = new byte[bytes.remaining()];
                     bytes.get(encoded);
-                    key = file.file().toPath().toAbsolutePath().normalize() + "#image-" + model.getImageModels().indexOf(image);
+                    key = file.toPath().toAbsolutePath().normalize() + "#image-" + model.getImageModels().indexOf(image);
                 }
                 Integer samplerIndex = document.getTextures().get(model.getTextureModels().indexOf(texture)).getSampler();
                 var sampler = samplerIndex == null ? null : document.getSamplers().get(samplerIndex);
@@ -884,11 +885,11 @@ final class RigidGlb {
               board.subsurfaceEnabled() && board.subsurfaceStrength() > 0 && board.metallic() == 0);
     }
 
-    private static Path imagePath(FileHandle file, Path root, String value) throws IOException {
+    private static Path imagePath(File file, Path root, String value) throws IOException {
         var uri = URI.create(value);
         require(!uri.isAbsolute() && uri.getAuthority() == null && uri.getQuery() == null
               && uri.getFragment() == null, "Textures must use local relative paths");
-        return UnitModelDescriptor.contained(root, file.file().toPath().toAbsolutePath().getParent().resolve(uri.getPath()));
+        return UnitModelDescriptor.contained(root, file.toPath().toAbsolutePath().getParent().resolve(uri.getPath()));
     }
 
     /**
@@ -897,7 +898,7 @@ final class RigidGlb {
      * {@code occlusion}, {@code emissive}), {@code colourScale} (linear factors on its triangles' vertex colours) and {@code colours}
      * (its one primitive's linear vertex colours). The bare species' GLB carries them.
      */
-    private static ModelData convert(FileHandle file, String id, Asset asset, List<NodeModel> roots, boolean snow) {
+    private static ModelData convert(File file, String id, Asset asset, List<NodeModel> roots, boolean snow) {
         try {
             Data result = new Data();
             var source = asset.model();

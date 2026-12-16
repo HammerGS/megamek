@@ -14,7 +14,6 @@ import javax.imageio.ImageIO;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
@@ -51,8 +50,8 @@ class GpuExplosionSmokeTest {
                 GpuSceneTestOutput buffer = null;
                 ModelBatch batch = new ModelBatch(GpuUnitShader.provider());
                 try {
-                    var missile = RigidGlb.loadLods(new FileHandle(new File(Configuration.dataDir(),
-                          "models/effects/missile-body.glb"))).getFirst();
+                    var missile = RigidGlb.loadLods(new File(Configuration.dataDir(),
+                          "models/effects/missile-body.glb")).getFirst();
                     assertEquals(4, UnitModelDescriptor.triangleCount(missile));
                     buffer = new GpuSceneTestOutput(SIZE, SIZE);
                     var top = new OrthographicCamera(24, 24);

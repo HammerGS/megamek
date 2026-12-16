@@ -12,7 +12,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Configuration;
 import megamek.common.Hex;
@@ -97,7 +96,7 @@ class BoardCrystalTest {
             float[] bounds = BoardModelBounds.bounds(name);
             assertNotNull(bounds);
             assertEquals(level * BoardGeometry.MODEL_LEVEL_HEIGHT, bounds[5] - bounds[2], .001f);
-            var file = new FileHandle(new File(Configuration.dataDir(), "models/board/" + name + ".glb"));
+            var file = new File(Configuration.dataDir(), "models/board/" + name + ".glb");
             for (var lod : RigidGlb.loadLods(file, new File(Configuration.dataDir(), "models/board").toPath().toAbsolutePath())) {
                 var data = (RigidGlb.Data) lod;
                 assertFalse(data.blends.containsKey("crystal"), "Ruby transports light, not alpha-sorted scenery");

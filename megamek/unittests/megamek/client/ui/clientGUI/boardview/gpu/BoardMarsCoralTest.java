@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.files.FileHandle;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
 import megamek.common.units.Terrains;
@@ -90,7 +89,7 @@ class BoardMarsCoralTest {
     void everyCoralLoadsWithFourSimplerTexturedMeshesAtTheSameGroundAndHeight() {
         var root = new File("data/models/board").toPath().toAbsolutePath();
         for (String name : BoardFeatures.MARS_CORALS) {
-            var levels = RigidGlb.loadLods(new FileHandle(root.resolve(name + ".glb").toFile()), root);
+            var levels = RigidGlb.loadLods(root.resolve(name + ".glb").toFile(), root);
             assertEquals(4, levels.size());
             int previous = Integer.MAX_VALUE;
             for (var level : levels) {

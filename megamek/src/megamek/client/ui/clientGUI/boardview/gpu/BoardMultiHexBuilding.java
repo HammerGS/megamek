@@ -22,7 +22,6 @@ import java.util.Set;
 import java.util.SplittableRandom;
 import java.util.TreeSet;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.math.ConvexHull;
 import com.badlogic.gdx.math.EarClippingTriangulator;
 import com.badlogic.gdx.math.Matrix4;
@@ -1171,7 +1170,7 @@ final class BoardMultiHexBuilding {
         File models = new File(Configuration.dataDir(), "models");
         List<RigidGlb.Data> lods;
         try {
-            lods = GpuBuilding.lods(RigidGlb.loadLods(new FileHandle(new File(models, EQUIPMENT)), models.toPath()))
+            lods = GpuBuilding.lods(RigidGlb.loadLods(new File(models, EQUIPMENT), models.toPath()))
                   .stream().map(RigidGlb.Data.class::cast).toList();
         } catch (RuntimeException failure) {
             // An interrupted read (a board closed meanwhile) is not kept: the next board reads the kit afresh.

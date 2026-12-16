@@ -14,7 +14,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.IntToDoubleFunction;
 import java.util.stream.IntStream;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import com.badlogic.gdx.math.Matrix4;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -59,7 +58,7 @@ final class GeneratedKit {
             try {
                 JsonNode chosen = chosen(spec, variant);
                 if (!chosen.path("pieces").isTextual()) { throw new IllegalArgumentException("a kit names its pieces GLB"); }
-                var modelled = RigidGlb.loadLods(new FileHandle(new File(spec.getParentFile(), chosen.path("pieces").asText())),
+                var modelled = RigidGlb.loadLods(new File(spec.getParentFile(), chosen.path("pieces").asText()),
                       new File(Configuration.dataDir(), "models").toPath());
                 String name = spec.getName().replaceFirst("\\.json$", "");
                 String style = chosen.path("style").asText();
@@ -329,7 +328,7 @@ final class GeneratedKit {
         var light = aviationLight;
         if (light == null) {
             var models = new File(Configuration.dataDir(), "models");
-            var file = new FileHandle(new File(models, "buildings/fittings/aviation-light.glb"));
+            var file = new File(models, "buildings/fittings/aviation-light.glb");
             light = RigidGlb.loadLods(file, models.toPath());
             aviationLight = light;
         }

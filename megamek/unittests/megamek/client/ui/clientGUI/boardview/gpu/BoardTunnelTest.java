@@ -8,7 +8,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.File;
 import java.util.List;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
@@ -30,7 +29,7 @@ class BoardTunnelTest {
     @ValueSource(strings = { BoardTunnel.ASSET, BoardTunnel.BRIDGE_ASSET })
     void lowPolyPortalCarriesAFullWidthRoadInsideWithoutADarkStripAtTheMouth(String asset) {
         File root = new File(Configuration.dataDir(), "models/board");
-        var model = RigidGlb.loadLods(new FileHandle(new File(root, asset + ".glb")), root.toPath()).getFirst();
+        var model = RigidGlb.loadLods(new File(root, asset + ".glb"), root.toPath()).getFirst();
         int floorTriangles = 0, total = 0;
         float start = Float.POSITIVE_INFINITY, end = Float.NEGATIVE_INFINITY;
         for (var mesh : model.meshes) {

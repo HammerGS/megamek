@@ -8,7 +8,6 @@ import java.util.Comparator;
 import java.util.List;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
@@ -436,7 +435,7 @@ final class GpuMissileEffects implements Disposable {
 
     /** The vertices of a missile model, its authored transforms baked in. */
     private static float[] template(String path) {
-        var file = new FileHandle(new File(Configuration.dataDir(), path));
+        var file = new File(Configuration.dataDir(), path);
         var data = RigidGlb.loadLods(file).getFirst();
         var points = new com.badlogic.gdx.utils.FloatArray();
         for (var node : data.nodes) { body(data, node, new Matrix4(), points); }

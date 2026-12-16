@@ -13,7 +13,6 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
@@ -528,7 +527,7 @@ final class BoardIndustrial {
 
     private static List<ModelData> load() {
         java.io.File models = new java.io.File(megamek.common.Configuration.dataDir(), "models");
-        return RigidGlb.loadLods(new FileHandle(new java.io.File(models, PIECES)), models.toPath());
+        return RigidGlb.loadLods(new java.io.File(models, PIECES), models.toPath());
     }
 
     /**
