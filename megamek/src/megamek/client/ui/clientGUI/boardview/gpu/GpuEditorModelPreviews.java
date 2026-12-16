@@ -174,13 +174,21 @@ final class GpuEditorModelPreviews implements Disposable {
     static PerspectiveCamera camera(BoundingBox bounds, boolean top) {
         Vector3 center = bounds.getCenter(new Vector3());
         float radius = Math.max(1, bounds.getDimensions(new Vector3()).len() / 2);
-        PerspectiveCamera camera = new PerspectiveCamera(35, 128, 96);
+        var camera = new PerspectiveCamera();
+        camera.fieldOfView = 35;
+        camera.viewportWidth = 128;
+        camera.viewportHeight = 96;
         // A junction is read from above, north up; a model from the palette's three-quarter view.
         camera.up.set(top ? Vector3.Y : Vector3.Z);
         var eye = top ? new Vector3(0, -.25f, 1) : new Vector3(1, -1.3f, 1);
         // Keep the ends of a straight track inside a 35 degree vertical field of view.
         camera.position.set(center).mulAdd(eye.nor(), radius * (top ? 3.55f : 3.7f));
-        camera.lookAt(center); camera.near = radius / 100; camera.far = radius * 10; camera.update();
+        camera.lookAt(center);
+        camera.near = radius / 100;
+        camera.far = radius * 10;
+        camera.update(false);
+        camera.invProjectionView.set(camera.combined).inv();
+        BoardProjectionCamera.updateFrustum(camera);
         return camera;
     }
 
