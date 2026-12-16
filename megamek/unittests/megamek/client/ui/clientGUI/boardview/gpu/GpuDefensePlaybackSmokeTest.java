@@ -108,12 +108,12 @@ class GpuDefensePlaybackSmokeTest {
                     var scene = UnitDefensePlaybackTest.scene(after);
                     var motion = new UnitMotion(before.location());
                     motion.append(List.of(before.location(), after.location()), EntityMovementType.MOVE_NONE, 0);
-                    var instance = new ModelInstance(model.instance.model);
+                    var instance = new GpuUnitInstance(model.instance.model);
                     var animator = new UnitAnimator();
                     int maxSpray = 0;
                     for (int frame = 0; frame < 100; frame++) {
                         motion.advance(1.0 / 60, 1);
-                        animator.apply(model, instance, after, motion.sample(), frame / 60f, 1f / 60, false, 0);
+                        animator.apply(model, instance.pose(), after, motion.sample(), frame / 60f, 1f / 60, false, 0);
                         model.place(instance, renderer.camera, motion.position(), motion.facing(), after);
                         for (boolean top : List.of(false, true)) {
                             renderer.topView = top;

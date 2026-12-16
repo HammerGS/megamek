@@ -113,11 +113,12 @@ class GpuPolishSmokeTest {
             var motion = new UnitMotion(start);
             motion.append(List.of(start, down, start), EntityMovementType.MOVE_WALK, 0);
             var animator = new UnitAnimator();
-            var instance = new ModelInstance(model.instance.model);
+            var instance = new GpuUnitInstance(model.instance.model);
             Vector3 center = null;
             for (int frame = 0; frame <= 64; frame++) {
                 motion.advance(frame == 0 ? 0 : UnitMotion.POSTURE_SECONDS / 32, 1);
-                animator.apply(model, instance, unit, motion.sample(), 0, (float) UnitMotion.POSTURE_SECONDS / 32, false, 0);
+                animator.apply(model, instance.pose(), unit, motion.sample(),
+                      0, (float) UnitMotion.POSTURE_SECONDS / 32, false, 0);
                 model.place(instance, renderer.camera, motion.position(), motion.facing(), unit);
                 var bounds = UnitBounds.world(instance);
                 assertEquals(.5f, bounds.min.z, .02f);
@@ -162,8 +163,8 @@ class GpuPolishSmokeTest {
                     var shown = conversion.displayed();
                     var model = library.get(shown.model(), shown.id());
                     assertNotNull(model);
-                    var instance = new ModelInstance(model.instance.model);
-                    animator.apply(model, instance, shown, UnitMotion.Sample.STILL, 0, 0, true, 0);
+                    var instance = new GpuUnitInstance(model.instance.model);
+                    animator.apply(model, instance.pose(), shown, UnitMotion.Sample.STILL, 0, 0, true, 0);
                     animator.conversion(conversion, shown);
                     var origin = BoardGeometry.center(shown.location().coords(), 0);
                     model.place(instance, renderer.camera, origin, 180, shown);
@@ -189,7 +190,7 @@ class GpuPolishSmokeTest {
             var model = library.get(unit.model(), unit.id());
             var target = new BoardScene.Unit(9199, -1, "Target", new BoardScene.Waypoint(new Coords(2, 1), 1, 3),
                   null, false, null, 2, false, unit.model(), 0);
-            var a = new ModelInstance(model.instance.model);
+            var a = new GpuUnitInstance(model.instance.model);
             var b = new ModelInstance(model.instance.model);
             var victimPose = GpuUnitInstance.pose(b);
             var origin = BoardGeometry.center(unit.location().coords(), 0);
@@ -225,7 +226,7 @@ class GpuPolishSmokeTest {
                 try {
                     for (int frame = 0; frame <= 32; frame++) {
                         attack.seconds = attack.duration * frame / 32;
-                        animator.apply(model, a, unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
+                        animator.apply(model, a.pose(), unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
                         animator.attack(model, unit, attack);
                         model.place(a, renderer.camera, origin, 0, unit);
                         animator.aim(model, unit, attack, attack.endpoint(victimPose, origin, new Vector3()), victimPose);
@@ -325,8 +326,9 @@ class GpuPolishSmokeTest {
                 model.place(instance, renderer.camera, origin, 180, unit);
                 renderer.frame(List.of(instance), origin, null);
                 entity.setProne(ProneCause.VOLUNTARY);
-                var crouch = new ModelInstance(model.instance.model);
-                new UnitAnimator().apply(model, crouch, unit(entity, tileset), UnitMotion.Sample.STILL, 0, 0, true, 0);
+                var crouch = new GpuUnitInstance(model.instance.model);
+                new UnitAnimator().apply(model, crouch.pose(), unit(entity, tileset), UnitMotion.Sample.STILL,
+                      0, 0, true, 0);
                 assertTrue(UnitBounds.local(crouch).getDepth() < dimensions.z * .9f,
                       "Crouching must lower the body, including reverse-knee scouts: " + unit.model().asset());
                 entity.setProne(ProneCause.NONE);

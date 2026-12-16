@@ -103,10 +103,11 @@ class GpuPhysicalContactSmokeTest {
                                         for (int frame = 0; frame <= 40; frame++) {
                                             attack.seconds = frame <= 26 ? attack.contactSeconds * frame / 26
                                                   : attack.contactSeconds + (attack.duration - attack.contactSeconds) * (frame - 26) / 14;
-                                            animator.apply(model, source, attacker, UnitMotion.Sample.STILL, 0, 0, true, 0);
+                                            animator.apply(model, startPose, attacker, UnitMotion.Sample.STILL,
+                                                  0, 0, true, 0);
                                             animator.attack(model, attacker, attack);
                                             model.place(source, renderer.camera, origin, facing * 60, attacker);
-                                            defender.apply(model, target, victim, UnitMotion.Sample.STILL, 0, 0, true, 0);
+                                            defender.apply(model, silhouette, victim, UnitMotion.Sample.STILL, 0, 0, true, 0);
                                             defender.attack(model, victim, attack);
                                             model.place(target, renderer.camera, BoardGeometry.center(end, 0), (targetFacing + 3) * 60, victim);
                                             var targetCenter = silhouette.world().getCenter(new Vector3());
@@ -195,7 +196,7 @@ class GpuPhysicalContactSmokeTest {
                 float t = frame / 160f;
                 attack.seconds = returning ? attack.contactSeconds + UnitAttack.RECOVERY_SECONDS + t * UnitAttack.MELEE_RUN_SECONDS
                       : t * attack.approachSeconds;
-                animator.apply(model, source, unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
+                animator.apply(model, startPose, unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
                 model.place(source, renderer.camera, origin, 0, unit);
                 var center = UnitAttack.center(startPose, unit.location(), new Vector3());
                 var contact = attack.contact(silhouette, center, picking, new Vector3());

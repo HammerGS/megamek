@@ -49,19 +49,19 @@ final class GpuUnitAnimationReview {
             assertNotNull(model);
             assertEquals(1, model.rigs().size());
             var stand = new ModelInstance(model.instance.model);
-            var walk = new ModelInstance(model.instance.model);
+            var walk = new GpuUnitInstance(model.instance.model);
             var gait = new UnitMotion.Sample(true, EntityMovementType.MOVE_WALK, .4f, .125f, 0, 1, 0, 0, ProneCause.NONE);
             var animation = new UnitAnimator();
-            animation.apply(model, walk, unit(mek, selection), gait, .4f, .1f, false, 30);
+            animation.apply(model, walk.pose(), unit(mek, selection), gait, .4f, .1f, false, 30);
             String leftLeg = model.rigs().getFirst().joints().getOrDefault("leftLeg", "FLL");
             assertFalse(walk.getNode(leftLeg).rotation.isIdentity());
             assertTrue(stand.getNode(leftLeg).rotation.isIdentity());
             assertFalse(walk.getNode("CT").rotation.isIdentity(), "Twist is layered on the same rig");
-            var hullDown = new ModelInstance(model.instance.model);
+            var hullDown = new GpuUnitInstance(model.instance.model);
             mek.setHullDown(true);
             selection = UnitModelSelection.capture(mek, -1, false, tileset);
             assertSame(model, library.get(selection, mek.getId()), "Posture must not rebuild the body");
-            animation.apply(model, hullDown, unit(mek, selection), UnitMotion.Sample.STILL, 1, 0, true, 0);
+            animation.apply(model, hullDown.pose(), unit(mek, selection), UnitMotion.Sample.STILL, 1, 0, true, 0);
             assertTrue(UnitBounds.local(hullDown).getDepth() < UnitBounds.local(stand).getDepth() * .9f);
             assertTrue(hullDown.getNode("root").rotation.isIdentity(), "Hull-down kneels without toppling the body");
             if (!(mek instanceof QuadMek)) {
@@ -70,14 +70,15 @@ final class GpuUnitAnimationReview {
                       hullDown.getNode(joints.get("rightLeg")).rotation, "One leg supports the body while the other kneels");
             }
             mek.setHullDown(false);
-            var crouch = new ModelInstance(model.instance.model);
+            var crouch = new GpuUnitInstance(model.instance.model);
             mek.setProne(ProneCause.VOLUNTARY);
             selection = UnitModelSelection.capture(mek, -1, false, tileset);
-            animation.apply(model, crouch, unit(mek, selection), UnitMotion.Sample.STILL, 1, 0, true, 0);
-            var fallen = new ModelInstance(model.instance.model);
+            animation.apply(model, crouch.pose(), unit(mek, selection), UnitMotion.Sample.STILL, 1, 0, true, 0);
+            var fallen = new GpuUnitInstance(model.instance.model);
             mek.setProne(ProneCause.FORCED);
             selection = UnitModelSelection.capture(mek, -1, false, tileset);
-            new UnitAnimator().apply(model, fallen, unit(mek, selection), UnitMotion.Sample.STILL, 1, 0, false, 0);
+            new UnitAnimator().apply(model, fallen.pose(), unit(mek, selection), UnitMotion.Sample.STILL,
+                  1, 0, false, 0);
             if (!(mek instanceof QuadMek)) {
                 assertEquals(270, fallen.getNode("root").rotation.getAngleAround(Vector3.X), .01f,
                       "A newly revealed prone unit starts on the ground, without replaying its fall");
@@ -94,16 +95,16 @@ final class GpuUnitAnimationReview {
             assertTrue(UnitBounds.local(fallen).getDepth() < UnitBounds.local(stand).getDepth() * .85f,
                   "Fall Z extent " + UnitBounds.local(fallen) + "; standing " + UnitBounds.local(stand)
                         + "; rig " + model.rigs().getFirst().type());
-            var before = new ModelInstance(model.instance.model);
+            var before = new GpuUnitInstance(model.instance.model);
             var sameTime = new UnitAnimator();
-            sameTime.apply(model, before, unit(mek, selection), UnitMotion.Sample.STILL, 1, 0, true, 0);
+            sameTime.apply(model, before.pose(), unit(mek, selection), UnitMotion.Sample.STILL, 1, 0, true, 0);
             var matrix = before.getNode("root").globalTransform.cpy();
             for (int frame = 0; frame < 100; frame++) {
-                sameTime.apply(model, before, unit(mek, selection), UnitMotion.Sample.STILL, 1, .01f, false, 0);
+                sameTime.apply(model, before.pose(), unit(mek, selection), UnitMotion.Sample.STILL, 1, .01f, false, 0);
             }
             assertTrue(java.util.Arrays.equals(matrix.val, before.getNode("root").globalTransform.val), "No cumulative pose drift");
             UnitDamageDisplay.show(before, new BoardScene.LocationDamage(Set.of(mek.getLocationAbbr(Mek.LOC_LEFT_ARM)), Set.of()));
-            sameTime.apply(model, before, unit(mek, selection), gait, 2, .1f, false, 0);
+            sameTime.apply(model, before.pose(), unit(mek, selection), gait, 2, .1f, false, 0);
             assertTrue(UnitDamageDisplay.locationParts(before, mek.getLocationAbbr(Mek.LOC_LEFT_ARM)).stream()
                   .noneMatch(part -> part.enabled), "Animation cannot restore detached geometry");
         }
@@ -117,16 +118,16 @@ final class GpuUnitAnimationReview {
         var model = library.get(selection, armor.getId());
         assertEquals(6, model.rigs().size());
         verifyTrooperPoses(model, unit(armor, selection), batch);
-        var instance = new ModelInstance(model.instance.model);
+        var instance = new GpuUnitInstance(model.instance.model);
         var animator = new UnitAnimator();
-        animator.apply(model, instance, unit(armor, selection), UnitMotion.Sample.STILL, 0, 0, false, 0);
+        animator.apply(model, instance.pose(), unit(armor, selection), UnitMotion.Sample.STILL, 0, 0, false, 0);
         var heading = instance.getNode("trooper-3").rotation.cpy();
         assertEquals(6, instance.nodes.size);
         assertNotEquals(instance.getNode("trooper-1").rotation, instance.getNode("trooper-2").rotation);
         assertTroopsOutward(instance);
         armor.setFacing(4);
         selection = UnitModelSelection.capture(armor, -1, false, tileset);
-        animator.apply(model, instance, unit(armor, selection), UnitMotion.Sample.STILL, 0, 0, false, 0);
+        animator.apply(model, instance.pose(), unit(armor, selection), UnitMotion.Sample.STILL, 0, 0, false, 0);
         assertEquals(heading, instance.getNode("trooper-3").rotation, "Gameplay facing must not rotate the formation members");
         GpuModularUnitModelsSmokeTest.renderReview(batch, List.of(instance), "runtime-animation-ba-idle", 110, 8);
         var survivorHeading = instance.getNode("trooper-6").rotation.cpy();
@@ -136,8 +137,8 @@ final class GpuUnitAnimationReview {
         }
         selection = UnitModelSelection.capture(armor, -1, false, tileset);
         model = library.get(selection, armor.getId());
-        instance = new ModelInstance(model.instance.model);
-        animator.apply(model, instance, unit(armor, selection), UnitMotion.Sample.STILL, 0, 0, false, 0);
+        instance = new GpuUnitInstance(model.instance.model);
+        animator.apply(model, instance.pose(), unit(armor, selection), UnitMotion.Sample.STILL, 0, 0, false, 0);
         assertEquals(survivorHeading, instance.getNode("trooper-6").rotation, "Casualties preserve surviving headings");
         assertEquals(survivorKnee, GpuUnitInstance.find(instance.getNode("trooper-6").getChildren(), "rightLegShin").rotation,
               "Casualties preserve each surviving member's rest stance");
@@ -151,19 +152,19 @@ final class GpuUnitAnimationReview {
             infantry.setMovementMode(mode);
             selection = UnitModelSelection.capture(infantry, -1, false, tileset);
             model = library.get(selection, infantry.getId());
-            instance = new ModelInstance(model.instance.model);
+            instance = new GpuUnitInstance(model.instance.model);
             animator = new UnitAnimator();
             var unit = unit(infantry, selection);
             if (model.rigs().stream().noneMatch(UnitRig::transport)) { verifyTrooperPoses(model, unit, batch); }
-            animator.apply(model, instance, unit, UnitMotion.Sample.STILL, 0, 0, false, 0);
+            animator.apply(model, instance.pose(), unit, UnitMotion.Sample.STILL, 0, 0, false, 0);
             assertTroopsOutward(instance);
             var start = new BoardScene.Waypoint(unit.location().coords().translated(direction++), 0, 0);
             var motion = new UnitMotion(start);
             boolean transport = model.rigs().stream().anyMatch(UnitRig::transport);
             motion.append(List.of(start, unit.location()), EntityMovementType.MOVE_WALK, 0, transport);
-            animator.apply(model, instance, unit, motion.sample(), 0, 0, false, 0);
+            animator.apply(model, instance.pose(), unit, motion.sample(), 0, 0, false, 0);
             motion.advance(motion.remainingSeconds() - (transport ? UnitMotion.UNLOAD_SECONDS : 0), 1);
-            animator.apply(model, instance, unit, motion.sample(), 2, .1f, false, 0);
+            animator.apply(model, instance.pose(), unit, motion.sample(), 2, .1f, false, 0);
             if (transport) {
                 var parking = instance.getNode("vehicle-0").globalTransform.cpy();
                 for (var member : instance.nodes) {
@@ -172,12 +173,12 @@ final class GpuUnitAnimationReview {
                     }
                 }
                 motion.advance(UnitMotion.UNLOAD_SECONDS * .5, 1);
-                animator.apply(model, instance, unit, motion.sample(), 2.3f, .3f, false, 0);
+                animator.apply(model, instance.pose(), unit, motion.sample(), 2.3f, .3f, false, 0);
                 assertArrayEquals(parking.val, instance.getNode("vehicle-0").globalTransform.val,
                       "The vehicle stays stopped while troops unload and turn outward");
             }
             motion.advance(1, 1);
-            animator.apply(model, instance, unit, motion.sample(), 3, .1f, false, 0);
+            animator.apply(model, instance.pose(), unit, motion.sample(), 3, .1f, false, 0);
             assertTroopsOutward(instance);
             GpuModularUnitModelsSmokeTest.renderReview(batch, List.of(instance),
                   "runtime-animation-infantry-" + mode.name().toLowerCase(java.util.Locale.ROOT), transport ? 220 : 110, 8);
@@ -186,9 +187,9 @@ final class GpuUnitAnimationReview {
     }
 
     private static void verifyTrooperPoses(GpuUnitModel model, BoardScene.Unit unit, ModelBatch batch) {
-        var placed = new ModelInstance(model.instance.model);
+        var placed = new GpuUnitInstance(model.instance.model);
         var animator = new UnitAnimator();
-        animator.apply(model, placed, unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
+        animator.apply(model, placed.pose(), unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
         var idle = new ModelInstance(placed);
         var poses = new ArrayList<>(List.of(idle));
         int kneeling = 0;
@@ -210,16 +211,16 @@ final class GpuUnitAnimationReview {
         var walk = new UnitMotion.Sample(true, EntityMovementType.MOVE_WALK, .4f, .125f, 0, 1, 0, 0, ProneCause.NONE);
         var jump = new UnitMotion.Sample(true, EntityMovementType.MOVE_JUMP, .4f, .125f, 0, 1, 0, 0, ProneCause.NONE);
         for (var motion : List.of(walk, jump)) {
-            animator.apply(model, placed, unit, motion, 0, 0, false, 0);
+            animator.apply(model, placed.pose(), unit, motion, 0, 0, false, 0);
             var first = placed.getNode(model.rigs().getFirst().container());
             var leg = GpuUnitInstance.find(first.getChildren(), "leftLeg");
             assertFalse(leg.rotation.isIdentity(.001f), "The same joints walk and tuck for flight");
             var pose = leg.globalTransform.cpy();
-            animator.apply(model, placed, unit, motion, 0, 0, false, 0);
+            animator.apply(model, placed.pose(), unit, motion, 0, 0, false, 0);
             assertArrayEquals(pose.val, leg.globalTransform.val, "Paused frames do not drift");
             poses.add(new ModelInstance(placed));
         }
-        animator.apply(model, placed, unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
+        animator.apply(model, placed.pose(), unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
         for (var rig : model.rigs()) {
             var before = GpuUnitInstance.find(idle.getNode(rig.container()).getChildren(), "rightLegShin");
             var after = GpuUnitInstance.find(placed.getNode(rig.container()).getChildren(), "rightLegShin");

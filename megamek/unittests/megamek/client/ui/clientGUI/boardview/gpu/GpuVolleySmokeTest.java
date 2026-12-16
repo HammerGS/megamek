@@ -56,7 +56,7 @@ class GpuVolleySmokeTest {
                           null, false, null, 2, false, selected, 0);
                     var victim = new BoardScene.Unit(9301, -1, "Target", new BoardScene.Waypoint(new Coords(2, 1), 0, 3),
                           null, false, null, 2, false, selected, 0);
-                    var source = new ModelInstance(body.instance.model);
+                    var source = new GpuUnitInstance(body.instance.model);
                     var target = new ModelInstance(body.instance.model);
                     var victimPose = GpuUnitInstance.pose(target);
                     var position = BoardGeometry.center(attacker.location().coords(), 0);
@@ -75,7 +75,8 @@ class GpuVolleySmokeTest {
                         var attack = new UnitAttack(new BoardScene.Combat(result, attacker, victim, victim.location()));
                         for (int frame = 0; frame <= 54; frame++) {
                             attack.seconds = frame / 60f;
-                            animator.apply(body, source, attacker, UnitMotion.Sample.STILL, frame / 60f, 1f / 60, false, 0);
+                            animator.apply(body, source.pose(), attacker, UnitMotion.Sample.STILL,
+                                  frame / 60f, 1f / 60, false, 0);
                             animator.attacks(body, attacker, List.of(attack));
                             body.place(source, renderer.camera, position, 0, attacker);
                             var center = UnitAttack.center(victimPose, victim.location(), new Vector3());
@@ -156,7 +157,8 @@ class GpuVolleySmokeTest {
                     playback.accept(events, UnitPlaybackFixture.scene(attacker, victim), ignored -> false);
                     for (int frame = 0; frame < 68; frame++) {
                         playback.advance(1.0 / 60, UnitMotion.Speed.DOUBLE);
-                        animator.apply(body, source, attacker, UnitMotion.Sample.STILL, frame / 60f, 1f / 60, false, 0);
+                        animator.apply(body, source.pose(), attacker, UnitMotion.Sample.STILL,
+                              frame / 60f, 1f / 60, false, 0);
                         animator.attacks(body, attacker, playback.attacks());
                         body.place(source, renderer.camera, position, 0, attacker);
                         animator.aimShots(body, attacker, playback.attacks(), ignored -> victimPose);

@@ -1377,7 +1377,7 @@ class GpuBattleView extends ApplicationAdapter {
             try {
                 var instance = new GpuUnitInstance(model);
                 dress(instance, model, unit.id(), unit.model().damage(), unit.model().state().appearance());
-                newAnimator().apply(model, instance, unit, UnitMotion.Sample.STILL, hoverClock, 0, true, 0);
+                newAnimator().apply(model, instance.pose(), unit, UnitMotion.Sample.STILL, hoverClock, 0, true, 0);
                 preparePrograms(instance, false);
             } finally {
                 if (model.modularCoordinates()) { model.dispose(); }
@@ -2031,7 +2031,7 @@ class GpuBattleView extends ApplicationAdapter {
                 var posed = animators.computeIfAbsent(key, ignored -> newAnimator());
                 posed.bay(door, bayMotion == null ? 0 : bayMotion.progress(),
                       bayMotion != null && bayMotion.embarking());
-                posed.apply(visual, instance, unit,
+                posed.apply(visual, GpuUnitInstance.pose(instance), unit,
                       sample, hoverClock, animationSeconds(),
                       history.speed() == UnitMotion.Speed.INSTANT, turn == null ? 0 : turn.degrees(),
                       UnitScreenScale.growth(placement, growth));
@@ -2177,7 +2177,8 @@ class GpuBattleView extends ApplicationAdapter {
             if (animator == null || !unitInstances.containsKey(key) || unit.model() == null) { continue; }
             var model = unitModels.loaded(unit.model(), unit.id(), unit.part());
             if (model == null) { continue; }
-            animator.aimAttack(model, attack, playback.attacks(), unitInstances, unitPicking);
+            animator.aimAttack(model, attack, playback.attacks(),
+                  shot -> GpuUnitInstance.pose(unitInstances, shot.event.target()), unitPicking);
             for (var displayed : scene.units()) {
                 if (displayed.id() == unit.id()) {
                     unitAnchors.put(displayed, model.anchor(unitInstances.get(key), boardCamera.camera));
@@ -2229,7 +2230,7 @@ class GpuBattleView extends ApplicationAdapter {
         if (instance == null || instance.model != model.instance.model) {
             instance = newUnitInstance(key, model);
         }
-        animators.computeIfAbsent(key, ignored -> newAnimator()).apply(model, instance, unit,
+        animators.computeIfAbsent(key, ignored -> newAnimator()).apply(model, GpuUnitInstance.pose(instance), unit,
               motions.get(unit.id()).sample(), hoverClock, 0, true, unit.model().twist());
     }
 

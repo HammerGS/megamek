@@ -83,7 +83,7 @@ class GpuAttackEffectsSmokeTest {
         mek.setId(1);
         var selection = UnitModelSelection.capture(mek, -1, false, tileset);
         var model = library.get(selection, 1);
-        var shooter = new ModelInstance(model.instance.model);
+        var shooter = new GpuUnitInstance(model.instance.model);
         var target = new ModelInstance(model.instance.model);
         var instances = Map.of("1:-1", shooter, "2:-1", target);
         var victim = new BoardScene.Unit(2, -1, "Target", new BoardScene.Waypoint(TO, 0, 4),
@@ -154,7 +154,7 @@ class GpuAttackEffectsSmokeTest {
             for (int i = 0; i <= (sample.name.equals("burst") ? 42 : 30); i++) {
                 float time = death ? i * STEP : (melee ? attack.contactSeconds - .4f : .08f) + i * STEP;
                 attack.seconds = time;
-                animator.apply(model, shooter, unit, UnitMotion.Sample.STILL, time, STEP, false, 0);
+                animator.apply(model, shooter.pose(), unit, UnitMotion.Sample.STILL, time, STEP, false, 0);
                 animator.attack(model, unit, attack);
                 model.place(shooter, camera.camera, origin, 60, unit);
                 animator.aim(model, unit, attack, aim, victimPose);

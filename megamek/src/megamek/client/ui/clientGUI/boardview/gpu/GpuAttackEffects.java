@@ -211,8 +211,7 @@ final class GpuAttackEffects implements Disposable {
         var assembly = assembly(unit, shown);
         var instance = GpuUnitInstance.pose(shown);
         var receiving = event.target();
-        var victim = receiving == null || receiving.sensorContact() ? null
-              : GpuUnitInstance.pose(instances.get(receiving.id() + ":" + receiving.part()));
+        var victim = receiving != null && receiving.sensorContact() ? null : GpuUnitInstance.pose(instances, receiving);
         UnitAttack.center(instance, unit.location(), point);
         attack.endpoint(victim, point, target);
         var internal = event.result().internalBlast();

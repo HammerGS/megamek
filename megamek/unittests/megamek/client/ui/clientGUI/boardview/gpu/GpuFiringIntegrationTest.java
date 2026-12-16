@@ -79,7 +79,7 @@ class GpuFiringIntegrationTest {
         var selection = UnitModelSelection.capture(atlas, -1, false, tileset);
         var model = library.get(selection, atlas.getId());
         var source = unit(atlas.getId(), new Coords(4, 5), selection);
-        var placed = new ModelInstance(model.instance.model);
+        var placed = new GpuUnitInstance(model.instance.model);
         var targets = new ArrayList<BoardScene.Unit>();
         var models = new ArrayList<ModelInstance>();
         var instances = new java.util.HashMap<String, ModelInstance>();
@@ -109,11 +109,11 @@ class GpuFiringIntegrationTest {
         try {
             for (int frame = 0; frame < 170 && playback.busy(); frame++) {
                 playback.advance(1.0 / 30, UnitMotion.Speed.DOUBLE);
-                animator.apply(model, placed, source, UnitMotion.Sample.STILL, 0, 0, true, 0);
+                animator.apply(model, placed.pose(), source, UnitMotion.Sample.STILL, 0, 0, true, 0);
                 animator.attacks(model, source, playback.attacks());
                 model.place(placed, renderer.camera, BoardGeometry.center(source.location().coords(), 0), 0, source);
                 animator.aimShots(model, source, playback.attacks(),
-                      shot -> GpuUnitInstance.pose(instances.get(shot.event.target().id() + ":-1")));
+                      shot -> GpuUnitInstance.pose(instances, shot.event.target()));
                 var rotation = placed.getNode(turret ? "turret" : "LA").rotation.cpy();
                 if (previous != null) {
                     assertTrue(Math.abs(previous.dot(rotation)) > .96f, "Target switching must not snap the shared joint");
@@ -142,12 +142,12 @@ class GpuFiringIntegrationTest {
         var model = library.get(selection, 9600);
         var source = unit(9600, new Coords(3, 3), selection);
         var target = unit(9601, new Coords(0, 3), selection);
-        var placed = new ModelInstance(model.instance.model);
+        var placed = new GpuUnitInstance(model.instance.model);
         var raw = UnitPlaybackFixture.attack(source, target, ResolvedAttack.Kind.SHOT, true);
         var shot = new UnitAttack(raw);
         shot.seconds = .24f;
         var animator = new UnitAnimator();
-        animator.apply(model, placed, source, UnitMotion.Sample.STILL, 0, 0, true, 0);
+        animator.apply(model, placed.pose(), source, UnitMotion.Sample.STILL, 0, 0, true, 0);
         model.place(placed, renderer.camera, BoardGeometry.center(source.location().coords(), 0), 0, source);
         animator.aim(model, source, shot, new Vector3(), null);
         assertTrue(placed.getNode("turret2").rotation.getAngle() > 30, "Second turret must rotate, rather than bending just the gun");

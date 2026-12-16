@@ -9,7 +9,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.tileset.MekTileset;
@@ -72,7 +71,7 @@ final class GpuInfantryPlaybackReview {
         final UnitPlayback playback;
         final Map<String, Vector3> parked = new HashMap<>();
         final Map<String, Placement> driven = new HashMap<>();
-        ModelInstance instance;
+        GpuUnitInstance instance;
         GpuUnitModel model;
         long parkedSequence = -1;
 
@@ -84,10 +83,10 @@ final class GpuInfantryPlaybackReview {
         private void pose(BoardScene.Unit unit, float seconds, boolean instant) {
             model = library.get(unit.model(), unit.id());
             if (instance == null || instance.model != model.instance.model) {
-                instance = new ModelInstance(model.instance.model);
+                instance = new GpuUnitInstance(model.instance.model);
             }
             var motion = playback.motions.get(unit.id());
-            animator.apply(model, instance, unit, motion.sample(), 0, seconds, instant, 0);
+            animator.apply(model, instance.pose(), unit, motion.sample(), 0, seconds, instant, 0);
             var boarding = motion.sample().boarding();
             if (boarding != null && !instant) {
                 if (boarding.sequence() != parkedSequence) {

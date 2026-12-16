@@ -44,7 +44,7 @@ final class GpuWaterImpacts implements Disposable {
                   || unit.model().state().structure().anatomy() == null) { continue; }
             var motion = motions.get(unit.id());
             var impact = motion == null ? null : motion.waterImpact(scene);
-            var instance = GpuUnitInstance.pose(instances.get(unit.id() + ":" + unit.part()));
+            var instance = GpuUnitInstance.pose(instances, unit);
             if (impact == null || instance == null) { contacts.remove(unit.id()); continue; }
             var contact = contacts.get(unit.id());
             if (contact == null || contact.sequence() != motion.sample().sequence()) {

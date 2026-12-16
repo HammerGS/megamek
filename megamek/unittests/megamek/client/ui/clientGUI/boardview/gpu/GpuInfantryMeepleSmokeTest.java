@@ -178,7 +178,7 @@ class GpuInfantryMeepleSmokeTest {
         var unit = hoverUnit(selection, true);
         var model = library.get(selection, unit.id());
         assertNotNull(model);
-        var placed = new ModelInstance(model.instance.model);
+        var placed = new GpuUnitInstance(model.instance.model);
         var animator = new UnitAnimator();
         float amplitude = UnitAnimator.HOVER_LEVELS * BoardGeometry.level();
         var reference = hoverFrame(animator, model, placed, unit, .61f, 1);
@@ -209,12 +209,12 @@ class GpuInfantryMeepleSmokeTest {
         assertTrue(low < -amplitude * .99f && high > amplitude * .99f, "Keep the original bobbing height");
         var nextCycle = hoverFrame(animator, model, placed, unit, .61f + UnitAnimator.HOVER_PERIOD_SECONDS, 1);
         reference.forEach((member, offset) -> assertEquals(offset, nextCycle.get(member), .002f));
-        var rebound = hoverFrame(animator, model, new ModelInstance(model.instance.model), unit, .61f, 1);
+        var rebound = hoverFrame(animator, model, new GpuUnitInstance(model.instance.model), unit, .61f, 1);
         reference.forEach((member, offset) -> assertEquals(offset, rebound.get(member), .0001f));
         infantry.setInternal(4, ConvInfantry.LOC_INFANTRY);
         var reducedSelection = UnitModelSelection.capture(infantry, -1, false, tileset);
         var reduced = library.get(reducedSelection, unit.id());
-        var survivors = new ModelInstance(reduced.instance.model);
+        var survivors = new GpuUnitInstance(reduced.instance.model);
         var survivorOffsets = hoverFrame(animator, reduced, survivors, hoverUnit(reducedSelection, true), .61f, 1);
         assertEquals(2, survivorOffsets.size());
         survivorOffsets.forEach((member, offset) -> assertEquals(reference.get(member), offset, .0001f,
@@ -231,9 +231,9 @@ class GpuInfantryMeepleSmokeTest {
               null, false, null, 1, flying, selection, 0);
     }
 
-    private static Map<String, Float> hoverFrame(UnitAnimator animator, GpuUnitModel model, ModelInstance placed,
+    private static Map<String, Float> hoverFrame(UnitAnimator animator, GpuUnitModel model, GpuUnitInstance placed,
           BoardScene.Unit unit, float clock, float verticalScale) {
-        animator.apply(model, placed, unit, UnitMotion.Sample.STILL, clock, 0, true, 0);
+        animator.apply(model, placed.pose(), unit, UnitMotion.Sample.STILL, clock, 0, true, 0);
         model.place(placed, new OrthographicCamera(), new Vector3(0, 0, 90), 0, unit);
         placed.transform.scale(1, 1, verticalScale);
         var tile = BoardScenes.newTile(new Coords(0, 0), 0, -1, false, 0, BoardScene.Surface.GRASS, List.of(),

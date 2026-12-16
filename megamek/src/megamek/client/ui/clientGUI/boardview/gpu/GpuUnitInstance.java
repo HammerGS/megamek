@@ -64,6 +64,10 @@ final class GpuUnitInstance extends ModelInstance {
         return pose;
     }
 
+    static UnitPose pose(Map<String, ? extends ModelInstance> instances, BoardScene.Unit unit) {
+        return unit == null ? null : pose(instances.get(unit.id() + ":" + unit.part()));
+    }
+
     static UnitPose pose(ModelInstance instance) {
         if (instance == null) { return null; }
         return instance instanceof GpuUnitInstance drawn ? drawn.pose() : snapshot(instance, null);

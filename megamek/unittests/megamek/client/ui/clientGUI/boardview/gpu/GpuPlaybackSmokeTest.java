@@ -86,7 +86,7 @@ class GpuPlaybackSmokeTest {
                         for (int facing : List.of(0, 1, 2, 3, 4, 5)) {
                             for (var type : List.of(EntityMovementType.MOVE_WALK, EntityMovementType.MOVE_RUN)) {
                                 for (int mp : List.of(3, 12, 40)) {
-                                    var instance = new ModelInstance(model.instance.model);
+                                    var instance = new GpuUnitInstance(model.instance.model);
                                     var animator = new UnitAnimator();
                                     var departure = new BoardScene.Waypoint(start.coords(), 0, facing);
                                     var arrival = new BoardScene.Waypoint(finish.coords(), 0, facing);
@@ -99,7 +99,8 @@ class GpuPlaybackSmokeTest {
                                     float drift = 0, travel = 0;
                                     for (int frame = 0; frame < 480; frame++) {
                                         motion.advance(dt, 1);
-                                        animator.apply(model, instance, unit, motion.sample(), frame * dt, dt, false, 0);
+                                        animator.apply(model, instance.pose(), unit, motion.sample(),
+                                              frame * dt, dt, false, 0);
                                         model.place(instance, camera, motion.position(), motion.facing(), unit);
                                         int support = 0;
                                         var planted = foot(instance, feet.getFirst());

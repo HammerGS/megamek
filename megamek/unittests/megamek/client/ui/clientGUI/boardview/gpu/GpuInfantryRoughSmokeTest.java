@@ -216,7 +216,7 @@ class GpuInfantryRoughSmokeTest {
         var instance = new ModelInstance(model.instance);
         var surfaces = new BoardSurface.Cache();
         var animator = new UnitAnimator(surfaces, () -> scene);
-        animator.apply(model, instance, unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
+        animator.apply(model, GpuUnitInstance.pose(instance), unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
         model.place(instance, view.boardCamera.camera, BoardGeometry.center(unit.location().coords(), unit.location().elevation()), 0, unit);
         animator.groundSupports(scene, unit, UnitMotion.Sample.STILL);
         assertTrue(verifyFeet(scene, unit, instance, model, surfaces) > 0, "When no clear spot fits, stand on the rocks");

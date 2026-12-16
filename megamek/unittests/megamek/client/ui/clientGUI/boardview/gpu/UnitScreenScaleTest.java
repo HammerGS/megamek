@@ -133,7 +133,7 @@ class UnitScreenScaleTest {
                 float steps = frame / (float) FRAMES_PER_HEX;
                 UnitMotion.Sample walk = UnitLegBendTest.sample(EntityMovementType.MOVE_WALK, steps, 1, 0,
                       ProneCause.NONE);
-                fixture.animator.apply(fixture.model, fixture.instance, fixture.unit, walk, steps, 0, true, 0,
+                fixture.animator.apply(fixture.model, fixture.instance.pose(), fixture.unit, walk, steps, 0, true, 0,
                       gaitGrowth);
                 Vector3 anchor = fixture.model.place(fixture.instance, fixture.camera,
                       new Vector3(0, steps * BoardGeometry.HEIGHT, 0), 0, fixture.unit);

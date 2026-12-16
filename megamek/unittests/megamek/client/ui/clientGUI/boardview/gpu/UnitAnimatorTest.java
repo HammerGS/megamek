@@ -57,9 +57,10 @@ class UnitAnimatorTest {
                     double duration = motion.remainingSeconds();
                     motion.advance(duration * .25, 1);
                     var instance = new ModelInstance(raw);
+                    var joints = GpuUnitInstance.pose(instance);
                     var animator = new UnitAnimator();
                     var camera = new OrthographicCamera();
-                    animator.apply(model, instance, unit, motion.sample(), 0, 0, false, 0);
+                    animator.apply(model, joints, unit, motion.sample(), 0, 0, false, 0);
                     model.place(instance, camera, motion.position(), motion.facing(), unit);
                     var exhaust = new Vector3();
                     UnitModelAttachment.emitter(instance, emitter, new Vector3(), exhaust);
@@ -68,15 +69,15 @@ class UnitAnimatorTest {
                     assertEquals(motion.sample().jets().tilt(), Math.toDegrees(Math.acos(-exhaust.z)), .001,
                           "Display height scaling must preserve the intended world-space angle");
                     var rotation = instance.getNode("root").rotation.cpy();
-                    animator.apply(model, instance, unit, motion.sample(), 0, 0, false, 0);
+                    animator.apply(model, joints, unit, motion.sample(), 0, 0, false, 0);
                     assertTrue(rotation.equals(instance.getNode("root").rotation), "Paused frames cannot accumulate lean");
                     motion.advance(duration * .6, 1);
-                    animator.apply(model, instance, unit, motion.sample(), 0, 0, false, 0);
+                    animator.apply(model, joints, unit, motion.sample(), 0, 0, false, 0);
                     model.place(instance, camera, motion.position(), motion.facing(), unit);
                     UnitModelAttachment.emitter(instance, emitter, new Vector3(), exhaust);
                     assertTrue(exhaust.epsilonEquals(new Vector3(0, 0, -1), .001f), "The pack is upright for landing");
                     motion.finish();
-                    animator.apply(model, instance, unit, motion.sample(), 0, 0, true, 0);
+                    animator.apply(model, joints, unit, motion.sample(), 0, 0, true, 0);
                     assertTrue(instance.getNode("root").rotation.isIdentity(.001f), "Skip removes the flight pose");
                 }
             } finally {
@@ -111,23 +112,24 @@ class UnitAnimatorTest {
                   List.of(new UnitRig("mek", "biped-v1", null, Map.of("root", "root"), List.of(), List.of())));
             try {
                 var placed = new ModelInstance(raw);
+                var joints = GpuUnitInstance.pose(placed);
                 var animator = new UnitAnimator();
                 var waiting = playback.present(UnitPlaybackFixture.scene(fallen, target)).units().getFirst();
-                animator.apply(model, placed, waiting, UnitMotion.Sample.STILL, 0, 0, false, 0);
+                animator.apply(model, joints, waiting, UnitMotion.Sample.STILL, 0, 0, false, 0);
                 assertEquals(0, placed.getNode("root").rotation.getAngleAround(Vector3.X), .001,
                       "A paused/queued fall must keep the captured starting pose instead of showing its future result");
                 playback.togglePaused();
                 playback.advance(0, speed);
                 var motion = playback.motions.get(1);
-                animator.apply(model, placed, fallen, motion.sample(), 0, 0, false, 0);
+                animator.apply(model, joints, fallen, motion.sample(), 0, 0, false, 0);
                 assertEquals(0, placed.getNode("root").rotation.getAngleAround(Vector3.X), .001);
                 playback.advance((motion.remainingSeconds() - UnitMotion.POSTURE_SECONDS / 2) / speed.rate, speed);
-                animator.apply(model, placed, fallen, motion.sample(), 0, 0, false, 0);
+                animator.apply(model, joints, fallen, motion.sample(), 0, 0, false, 0);
                 var halfway = new Vector3(Vector3.Z).mul(placed.getNode("root").rotation);
                 assertTrue(halfway.y > 0 && halfway.z > .8f, "The forward fall accelerates from its standing pose");
                 assertEquals(0, playback.holdSeconds());
                 playback.advance(motion.remainingSeconds() / speed.rate, speed);
-                animator.apply(model, placed, fallen, motion.sample(), 0, 0, false, 0);
+                animator.apply(model, joints, fallen, motion.sample(), 0, 0, false, 0);
                 assertTrue(new Vector3(Vector3.Z).mul(placed.getNode("root").rotation).epsilonEquals(Vector3.Y, .001f),
                       "The full forward fall must finish before the completion hold");
                 assertEquals(1, playback.holdSeconds(), 1e-6);
@@ -187,8 +189,9 @@ class UnitAnimatorTest {
                       UnitModelState.capture(new BipedMek()));
                 var unit = new BoardScene.Unit(1, -1, "Mek", source.location(), null, false, null, 2, false, appearance, 0);
                 var placed = new ModelInstance(raw);
+                var joints = GpuUnitInstance.pose(placed);
                 var animator = new UnitAnimator();
-                animator.apply(model, placed, unit, new UnitMotion(unit.location()).sample(), 0, 0, false, 0);
+                animator.apply(model, joints, unit, new UnitMotion(unit.location()).sample(), 0, 0, false, 0);
                 var attack = new UnitAttack(UnitPlaybackFixture.attack(unit, UnitPlaybackFixture.unit(2, 2), ResolvedAttack.Kind.SHOT, true));
                 attack.seconds = UnitAttack.ANTICIPATION_SECONDS + UnitAttack.RECOIL_KICK_SECONDS;
                 var original = placed.getNode("gun").globalTransform.getTranslation(new Vector3());
@@ -198,7 +201,7 @@ class UnitAnimatorTest {
                 assertTrue(displacement.len() > .8f);
                 assertEquals(-1, displacement.nor().dot(forward), .0001, "Wrong recoil axis at mount angle " + angle);
                 attack.seconds = attack.duration;
-                animator.apply(model, placed, unit, new UnitMotion(unit.location()).sample(), 0, 0, false, 0);
+                animator.apply(model, joints, unit, new UnitMotion(unit.location()).sample(), 0, 0, false, 0);
                 animator.attack(model, unit, attack);
                 assertTrue(placed.getNode("gun").globalTransform.getTranslation(new Vector3()).epsilonEquals(original, .0001f));
             } finally {

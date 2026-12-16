@@ -58,13 +58,13 @@ final class GpuLandingSupportReview {
             assertEquals(BoardScene.AeroState.LANDED, unit.location().aeroState());
             var model = library.get(unit.model(), unit.id());
             assertNotNull(model);
-            var placed = new ModelInstance(model.instance);
+            var placed = new GpuUnitInstance(model.instance.model);
             var animator = new UnitAnimator();
             var camera = new BoardCamera();
             camera.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
             var terrain = new GpuTerrain();
             var picker = new UnitPicking();
-            var joints = GpuUnitInstance.pose(placed);
+            var joints = placed.pose();
             try {
                 pose(model, placed, animator, scene, unit, camera, 0, UnitMotion.Sample.STILL);
                 contacts(model, placed, scene);
@@ -131,7 +131,7 @@ final class GpuLandingSupportReview {
                 render(output, batch, terrain, camera, scene, placed, "retracted");
                 gearCycle(output, model, placed, animator, batch, terrain, camera, scene, unit);
                 // Reveal/rebind starts from shared rest art and must immediately restore local contacts.
-                var revealed = new ModelInstance(model.instance);
+                var revealed = new GpuUnitInstance(model.instance.model);
                 pose(model, revealed, animator, scene, unit, camera, 0, UnitMotion.Sample.STILL);
                 contacts(model, revealed, scene);
                 revealed.transform.setTranslation(-BoardGeometry.WIDTH * 20, BoardGeometry.HEIGHT * 20, 0);
@@ -169,9 +169,9 @@ final class GpuLandingSupportReview {
               List.of(), unit.id(), "Landing support review", List.of(), new BoardScene.Light(1, -.6f));
     }
 
-    private static void pose(GpuUnitModel model, ModelInstance placed, UnitAnimator animator, BoardScene scene,
+    private static void pose(GpuUnitModel model, GpuUnitInstance placed, UnitAnimator animator, BoardScene scene,
           BoardScene.Unit unit, BoardCamera camera, float facing, UnitMotion.Sample sample) {
-        animator.apply(model, placed, unit, sample, 0, 0, true, 0);
+        animator.apply(model, placed.pose(), unit, sample, 0, 0, true, 0);
         var placement = sample.placement(unit);
         model.place(placed, camera.camera, BoardGeometry.center(unit.location().coords(), unit.location().elevation()), facing, placement);
         var hull = new Matrix4(placed.getNode("hull").globalTransform);
@@ -204,7 +204,7 @@ final class GpuLandingSupportReview {
         }
     }
 
-    private static void lifecycle(GpuUnitModel model, ModelInstance placed, UnitAnimator animator, BoardScene scene,
+    private static void lifecycle(GpuUnitModel model, GpuUnitInstance placed, UnitAnimator animator, BoardScene scene,
           BoardScene.Unit unit, BoardCamera camera) {
         var landing = unit.location();
         var flight = new BoardScene.Waypoint(landing.coords(), 5, 0).withAeroState(BoardScene.AeroState.AIRBORNE);
@@ -243,8 +243,9 @@ final class GpuLandingSupportReview {
     }
 
     /** A close view of the real grounded gear phases, with flight travel omitted between the two shots. */
-    private static void gearCycle(GpuSceneTestOutput output, GpuUnitModel model, ModelInstance placed, UnitAnimator animator,
-          ModelBatch batch, GpuTerrain terrain, BoardCamera camera, BoardScene scene, BoardScene.Unit unit) {
+    private static void gearCycle(GpuSceneTestOutput output, GpuUnitModel model, GpuUnitInstance placed,
+          UnitAnimator animator, ModelBatch batch, GpuTerrain terrain, BoardCamera camera, BoardScene scene,
+          BoardScene.Unit unit) {
         var landing = unit.location().withFootprint(unit.footprint());
         var flight = new BoardScene.Waypoint(landing.coords(), 5, 0).withAeroState(BoardScene.AeroState.AIRBORNE);
         var first = model.rigs().getFirst().landingSupports().getFirst();
@@ -325,7 +326,7 @@ final class GpuLandingSupportReview {
               BoardScene.LocationDamage.NONE, unit.model().state());
         var model = library.get(selected, name.hashCode());
         assertNotNull(model);
-        var placed = new ModelInstance(model.instance);
+        var placed = new GpuUnitInstance(model.instance.model);
         pose(model, placed, new UnitAnimator(), scene, unit, camera, 0, UnitMotion.Sample.STILL);
         contacts(model, placed, scene);
         render(output, batch, terrain, camera, scene, placed, name);

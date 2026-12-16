@@ -14,7 +14,6 @@ import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.model.MeshPart;
 import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.graphics.g3d.model.NodePart;
@@ -186,7 +185,7 @@ class UnitLegBendTest {
     /** A synthetic biped on the leg rig, also UnitScreenScaleTest's walker. */
     static final class Fixture implements AutoCloseable {
         final GpuUnitModel model;
-        final ModelInstance instance;
+        final GpuUnitInstance instance;
         final UnitAnimator animator = new UnitAnimator();
         final OrthographicCamera camera = new OrthographicCamera();
         final BoardScene.Unit unit;
@@ -215,7 +214,7 @@ class UnitLegBendTest {
             String bend = reverse ? "reverse" : "forward";
             var rig = new UnitRig(descriptor(Map.of("leftLeg", bend, "rightLeg", bend)));
             model = new GpuUnitModel(raw, "CT", true, List.of(), new Vector3(40, 30, 48), List.of(rig));
-            instance = new ModelInstance(raw);
+            instance = new GpuUnitInstance(raw);
             var structure = new UnitModelState.Structure(EntityMovementMode.BIPED, List.of(), List.of(), 0, false,
                   new UnitModelState.MekAnatomy("biped", List.of(), List.of()));
             var state = new UnitModelState(structure, new UnitModelState.Appearance(Set.of(), false, null),
@@ -226,7 +225,7 @@ class UnitLegBendTest {
         }
 
         void apply(UnitMotion.Sample motion, Vector3 ground) {
-            animator.apply(model, instance, unit, motion, motion.steps(), 0, true, 0);
+            animator.apply(model, instance.pose(), unit, motion, motion.steps(), 0, true, 0);
             model.place(instance, camera, ground, 0, unit);
         }
 

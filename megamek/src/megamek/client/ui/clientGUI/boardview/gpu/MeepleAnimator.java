@@ -181,7 +181,7 @@ final class MeepleAnimator {
             if (attack.event.target() != null && attack.event.target().id() == unit.id()) {
                 impact = Math.max(impact, attack.impact());
                 var attacker = attack.event.attacker();
-                var source = GpuUnitInstance.pose(instances.get(attacker.id() + ":" + attacker.part()));
+                var source = GpuUnitInstance.pose(instances, attacker);
                 var from = UnitAttack.center(source, attacker.location(), new Vector3());
                 away.mulAdd(new Vector3(middle.x - from.x, middle.y - from.y, 0).nor(), attack.impact());
                 instance.transform.trn(attack.dodgeOffset(new Vector3()));
@@ -195,7 +195,7 @@ final class MeepleAnimator {
                 continue;
             }
             var target = attack.event.target();
-            var victim = target == null ? null : GpuUnitInstance.pose(instances.get(target.id() + ":" + target.part()));
+            var victim = GpuUnitInstance.pose(instances, target);
             var bounds = pose.world();
             var center = bounds.getCenter(new Vector3());
             var endpoint = UnitAttack.center(victim, attack.event.destination(), new Vector3());

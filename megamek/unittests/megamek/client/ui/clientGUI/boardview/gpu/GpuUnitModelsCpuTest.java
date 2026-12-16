@@ -139,7 +139,7 @@ class GpuUnitModelsCpuTest {
                       List.of(new ResolvedAttack.Mount(unit.id(), firing.index(), shot)), shot);
                 var attack = new UnitAttack(new BoardScene.Combat(resolved, unit, event.target(), event.destination()));
                 attack.seconds = UnitAttack.ANTICIPATION_SECONDS + UnitAttack.RECOIL_KICK_SECONDS;
-                animator.apply(model, drawn, unit, UnitMotion.Sample.STILL, 0, 0, false, 0);
+                animator.apply(model, drawn.pose(), unit, UnitMotion.Sample.STILL, 0, 0, false, 0);
                 animator.attack(model, unit, attack);
                 for (var mount : model.equipment()) {
                     var barrel = drawn.getNode(mount.recoilNode());

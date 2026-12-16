@@ -244,7 +244,7 @@ class GpuModularUnitModelsSmokeTest {
     }
 
     private static ModelInstance formationInstance(GpuUnitModel model, Entity entity, BoardScene.UnitModel selection) {
-        var instance = new ModelInstance(model.instance.model);
+        var instance = new GpuUnitInstance(model.instance.model);
         var animator = new UnitAnimator();
         var unit = new BoardScene.Unit(entity.getId(), -1, "Formation review", new BoardScene.Waypoint(new Coords(0, 0), 0, 0),
               null, false, null, 1, false, selection, 0);
@@ -253,7 +253,7 @@ class GpuModularUnitModelsSmokeTest {
             for (float scale : new float[] { .7f, 1, .7f }) {
                 BoardGeometry.tune(new BoardGeometry.Tuning(original.hexScale(), scale, original.unitHeightScale(),
                       original.levelHeight(), original.gridShade(), original.multiHexUnitScale()));
-                animator.apply(model, instance, unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
+                animator.apply(model, instance.pose(), unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
                 if (model.rigs().stream().noneMatch(UnitRig::transport)) {
                     assertInHex(instance.nodes, model.horizontalScale(unit));
                 }
@@ -264,7 +264,7 @@ class GpuModularUnitModelsSmokeTest {
         } finally {
             BoardGeometry.tune(original);
         }
-        animator.apply(model, instance, unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
+        animator.apply(model, instance.pose(), unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
         model.place(instance, new OrthographicCamera(), Vector3.Zero, 0, unit);
         return instance;
     }

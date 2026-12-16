@@ -47,7 +47,7 @@ final class VulkanRig {
             var bay = playback.attachment();
             animator.bay(door, bay.progress(), bay.embarking());
         }
-        animator.apply(visual, instance, unit, sample, clock, seconds, instant, turn.degrees(),
+        animator.apply(visual, instance.pose(), unit, sample, clock, seconds, instant, turn.degrees(),
               UnitScreenScale.growth(placement, growth));
         var attacks = playback.attacks();
         animator.attacks(visual, unit, attacks);
@@ -83,7 +83,8 @@ final class VulkanRig {
             var source = attack.event.attacker();
             if (source.id() != unit.id() || !attack.shot() && attack.aimWeight() <= 0) { continue; }
             if (source.part() == unit.part() && source.model() != null) {
-                animator.aimAttack(instance.visual(), attack, attacks, instances, picking);
+                animator.aimAttack(instance.visual(), attack, attacks,
+                      shot -> GpuUnitInstance.pose(instances, shot.event.target()), picking);
             }
             return;
         }

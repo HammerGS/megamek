@@ -61,7 +61,7 @@ class GpuDestructionSmokeTest {
                         var model = library.get(selection, ++id);
                         assertNotNull(model);
                         var unit = unit(id, selection);
-                        var instance = new ModelInstance(model.instance.model);
+                        var instance = new GpuUnitInstance(model.instance.model);
                         var animator = new UnitAnimator();
                         var death = new UnitAttack(UnitPlaybackFixture.attack(unit, unit, ResolvedAttack.Kind.DEATH, true));
                         var origin = BoardGeometry.center(unit.location().coords(), 0);
@@ -69,7 +69,7 @@ class GpuDestructionSmokeTest {
                             renderer.topView = top;
                             for (int frame = 0; frame <= 3; frame++) {
                                 death.seconds = UnitAttack.DEATH_SECONDS * frame / 3;
-                                animator.apply(model, instance, unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
+                                animator.apply(model, instance.pose(), unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
                                 animator.attack(model, unit, death);
                                 model.place(instance, renderer.camera, origin, 0, unit);
                                 assertTrue(UnitBounds.world(instance).isValid(), selection.asset());
@@ -83,8 +83,9 @@ class GpuDestructionSmokeTest {
                         var wreck = new BoardScene.UnitModel(selection.asset(), selection.fallback(), selection.variant(), selection.figures(),
                               selection.twist(), selection.damage(), new UnitModelState(state.structure(), state.appearance(),
                                     new UnitModelState.Pose(pose.proneCause(), pose.facing(), pose.secondaryFacing(), pose.form(), true)));
-                        var restored = new ModelInstance(model.instance.model);
-                        new UnitAnimator().apply(model, restored, unit(id, wreck), UnitMotion.Sample.STILL, 0, 0, true, 0);
+                        var restored = new GpuUnitInstance(model.instance.model);
+                        new UnitAnimator().apply(model, restored.pose(), unit(id, wreck), UnitMotion.Sample.STILL,
+                              0, 0, true, 0);
                         for (var rig : model.rigs()) {
                             var before = rig.container() == null ? terminal.nodes : terminal.getNode(rig.container()).getChildren();
                             var after = rig.container() == null ? restored.nodes : restored.getNode(rig.container()).getChildren();

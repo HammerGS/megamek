@@ -76,8 +76,8 @@ class GpuAttachmentSmokeTest {
             assertNotNull(hostModel);
             assertEquals(6, baModel.rigs().size());
             verifyReleaseAfterArrival(library, camera, hostUnit, passenger, landed);
-            var host = new ModelInstance(hostModel.instance.model);
-            var ba = new ModelInstance(baModel.instance.model);
+            var host = new GpuUnitInstance(hostModel.instance.model);
+            var ba = new GpuUnitInstance(baModel.instance.model);
             var hostAnimator = new UnitAnimator();
             var baAnimator = new UnitAnimator();
             String hostKey = carrier.getId() + ":-1", baKey = armor.getId() + ":-1";
@@ -85,7 +85,7 @@ class GpuAttachmentSmokeTest {
             Map<String, UnitAnimator> animators = Map.of(hostKey, hostAnimator, baKey, baAnimator);
             var controller = new UnitAttachments();
             var attachedScene = scene(hostUnit, passenger);
-            hostAnimator.apply(hostModel, host, hostUnit, UnitMotion.Sample.STILL, 0, 0, true, 0);
+            hostAnimator.apply(hostModel, host.pose(), hostUnit, UnitMotion.Sample.STILL, 0, 0, true, 0);
             hostModel.place(host, camera, Vector3.Zero, 0, hostUnit);
             reset(baAnimator, baModel, ba, passenger, camera, Vector3.Zero, 0);
             controller.place(attachedScene, library, instances, animators, null, camera, new HashMap<>(), 0);
@@ -174,11 +174,11 @@ class GpuAttachmentSmokeTest {
           BoardScene.Unit carrier, BoardScene.Unit passenger, BoardScene.Unit landed) {
         var hostModel = library.get(carrier.model(), carrier.id());
         var suitModel = library.get(passenger.model(), passenger.id());
-        var host = new ModelInstance(hostModel.instance.model);
-        var suits = new ModelInstance(suitModel.instance.model);
+        var host = new GpuUnitInstance(hostModel.instance.model);
+        var suits = new GpuUnitInstance(suitModel.instance.model);
         var hostAnimator = new UnitAnimator();
         var suitAnimator = new UnitAnimator();
-        var instances = Map.of(carrier.id() + ":-1", host, passenger.id() + ":-1", suits);
+        Map<String, ModelInstance> instances = Map.of(carrier.id() + ":-1", host, passenger.id() + ":-1", suits);
         var animators = Map.of(carrier.id() + ":-1", hostAnimator, passenger.id() + ":-1", suitAnimator);
         for (var kind : List.of(BoardScene.Release.CLIMB_DOWN, BoardScene.Release.THROWN, BoardScene.Release.JUMP)) {
             var attachments = new UnitAttachments();
@@ -202,9 +202,9 @@ class GpuAttachmentSmokeTest {
         var hostModel = library.get(carrier.model(), carrier.id());
         var riderModel = library.get(rider.model(), rider.id());
         var swarmModel = library.get(swarmer.model(), swarmer.id());
-        var host = new ModelInstance(hostModel.instance.model);
-        var friendly = new ModelInstance(riderModel.instance.model);
-        var enemy = new ModelInstance(swarmModel.instance.model);
+        var host = new GpuUnitInstance(hostModel.instance.model);
+        var friendly = new GpuUnitInstance(riderModel.instance.model);
+        var enemy = new GpuUnitInstance(swarmModel.instance.model);
         friendly.materials.forEach(material -> material.set(ColorAttribute.createDiffuse(
               GpuLinearColors.authored(material, Color.SKY))));
         enemy.materials.forEach(material -> material.set(ColorAttribute.createDiffuse(
@@ -212,7 +212,8 @@ class GpuAttachmentSmokeTest {
         var hostAnimator = new UnitAnimator();
         var riderAnimator = new UnitAnimator();
         var swarmAnimator = new UnitAnimator();
-        var instances = Map.of(carrier.id() + ":-1", host, rider.id() + ":-1", friendly, swarmer.id() + ":-1", enemy);
+        Map<String, ModelInstance> instances = Map.of(carrier.id() + ":-1", host,
+              rider.id() + ":-1", friendly, swarmer.id() + ":-1", enemy);
         var animators = Map.of(carrier.id() + ":-1", hostAnimator, rider.id() + ":-1", riderAnimator, swarmer.id() + ":-1", swarmAnimator);
         var controller = new UnitAttachments();
         reset(hostAnimator, hostModel, host, carrier, camera, Vector3.Zero, 0);
@@ -274,7 +275,7 @@ class GpuAttachmentSmokeTest {
     }
 
     /** A squad files from its formation into the carrier's rear door, and back out, without jumps. */
-    private static void verifyBayWalk(UnitAnimator animator, GpuUnitModel model, ModelInstance squad,
+    private static void verifyBayWalk(UnitAnimator animator, GpuUnitModel model, GpuUnitInstance squad,
           ModelInstance host, BoardScene.Unit unit, OrthographicCamera camera) {
         var door = UnitAttachmentMotion.door(host, host.transform);
         var spot = new Vector3(0, 65, 0);
@@ -338,9 +339,9 @@ class GpuAttachmentSmokeTest {
         return new BoardScene(0, 1, 2, tiles, List.of(units), List.of(), -1, "MOVEMENT", List.of());
     }
 
-    private static void reset(UnitAnimator animator, GpuUnitModel model, ModelInstance instance, BoardScene.Unit unit,
+    private static void reset(UnitAnimator animator, GpuUnitModel model, GpuUnitInstance instance, BoardScene.Unit unit,
           OrthographicCamera camera, Vector3 position, float clock) {
-        animator.apply(model, instance, unit, UnitMotion.Sample.STILL, clock, 0, true, 0);
+        animator.apply(model, instance.pose(), unit, UnitMotion.Sample.STILL, clock, 0, true, 0);
         model.place(instance, camera, position, 0, unit);
     }
 

@@ -345,7 +345,8 @@ class GpuMeepleAnimationSmokeTest {
             for (int frame = 0; frame < 3; frame++) {
                 var posture = frame == 2 ? unit.at(unit.location().withProneCause(ProneCause.FORCED).withFallSide(FallSide.FRONT)) : unit;
                 MeepleAnimator.place(model, host, posture, UnitMotion.Sample.STILL, renderer.camera, ground.cpy().add(0, 0, frame * 5), frame * 60);
-                if (!wholeToken) { animator.apply(visual, ba, passenger, UnitMotion.Sample.STILL, 0, 0, true, 0); }
+                if (!wholeToken) { animator.apply(visual, ba.pose(), passenger, UnitMotion.Sample.STILL,
+                      0, 0, true, 0); }
                 if (wholeToken) { MeepleAnimator.place(visual, ba, passenger, UnitMotion.Sample.STILL, renderer.camera, ground, 0); }
                 else { visual.place(ba, renderer.camera, ground, 0, passenger); }
                 controller.place(scene, library, instances, wholeToken ? Map.of() : Map.of("2:-1", animator),
@@ -358,7 +359,7 @@ class GpuMeepleAnimationSmokeTest {
             }
             var landed = passenger.withAttachment(null).at(new BoardScene.Waypoint(unit.location().coords().translated(3), 0, 0));
             var release = new UnitAttachmentMotion(new BoardScene.AttachmentChange(0, passenger, landed, unit, BoardScene.Release.THROWN));
-            if (!wholeToken) { animator.apply(visual, ba, landed, UnitMotion.Sample.STILL, 0, 0, true, 0); }
+            if (!wholeToken) { animator.apply(visual, ba.pose(), landed, UnitMotion.Sample.STILL, 0, 0, true, 0); }
             else { MeepleAnimator.place(visual, ba, landed, UnitMotion.Sample.STILL, renderer.camera, ground, 0); }
             controller.place(UnitPlaybackFixture.scene(unit, landed), library, instances, Map.of(), release, renderer.camera, new HashMap<>(), 0);
             assertArrayEquals(previous.val, ba.transform.cpy().mul(ba.getNode(member).globalTransform).val, .002f,
@@ -366,7 +367,7 @@ class GpuMeepleAnimationSmokeTest {
             release.seconds = UnitAttachmentMotion.DURATION;
             if (wholeToken) { MeepleAnimator.place(visual, ba, landed, UnitMotion.Sample.STILL, renderer.camera, ground, 0); }
             else {
-                animator.apply(visual, ba, landed, UnitMotion.Sample.STILL, 0, 0, true, 0);
+                animator.apply(visual, ba.pose(), landed, UnitMotion.Sample.STILL, 0, 0, true, 0);
                 visual.place(ba, renderer.camera, ground, 0, landed);
             }
             var resting = ba.transform.cpy().mul(ba.getNode(member).globalTransform);

@@ -551,7 +551,7 @@ class GpuBuildingTurretSmokeTest {
         var placed = new GpuUnitInstance(model);
         var animator = new UnitAnimator();
         var motion = new UnitMotion(unit.location()).sample();
-        animator.apply(model, placed, unit, motion, 0, 0, false, 0);
+        animator.apply(model, placed.pose(), unit, motion, 0, 0, false, 0);
         var bearing = placed.getNode("yaw");
         var restForward = new Vector3(Vector3.Y).mul(bearing.rotation);
         var fixed = placed.getNode("mount").globalTransform.cpy();
@@ -567,11 +567,11 @@ class GpuBuildingTurretSmokeTest {
         assertTrue(restForward.dot(new Vector3(Vector3.Y).mul(fired)) < .99f, "Bearing must turn toward the target");
         assertTrue(new Vector3(Vector3.Z).mul(fired).epsilonEquals(Vector3.Z, .001f), "Bearing may yaw, never pitch");
         assertArrayEquals(fixed.val, placed.getNode("mount").globalTransform.val, .001f, "Fixed collar stays attached");
-        animator.apply(model, placed, unit, motion, 1, 1, false, 0);
+        animator.apply(model, placed.pose(), unit, motion, 1, 1, false, 0);
         assertEquals(1, Math.abs(fired.dot(bearing.rotation)), .001f, "Keep last firing direction");
         var rebound = new GpuUnitInstance(model);
         rebound.bodyDetail(.01f, false);
-        animator.apply(model, rebound, unit, motion, 2, 1, false, 0);
+        animator.apply(model, rebound.pose(), unit, motion, 2, 1, false, 0);
         assertEquals(1, Math.abs(fired.dot(rebound.getNode("yaw").rotation)), .001f, "Rebinding at LOD1 retains direction");
     }
 
@@ -582,7 +582,7 @@ class GpuBuildingTurretSmokeTest {
         var unit = new BoardScene.Unit(1, 0, "Fort", source.location(), null, false, null, 2, false, appearance, 0);
         var placed = new GpuUnitInstance(model);
         var animator = new UnitAnimator();
-        animator.apply(model, placed, unit, new UnitMotion(unit.location()).sample(), 0, 0, false, 0);
+        animator.apply(model, placed.pose(), unit, new UnitMotion(unit.location()).sample(), 0, 0, false, 0);
         var ground = BoardGeometry.center(unit.location().coords(), 0);
         model.place(placed, new OrthographicCamera(), ground, 0, 1, false);
         int casemates = 0;

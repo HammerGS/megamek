@@ -128,11 +128,11 @@ final class GpuPlaybackReview {
                 var to = unit.location().withProneCause(cause);
                 var motion = new UnitMotion(from);
                 motion.append(List.of(from, to), EntityMovementType.MOVE_NONE, 0);
-                var instance = new ModelInstance(model.instance.model);
+                var instance = new GpuUnitInstance(model.instance.model);
                 var animator = new UnitAnimator();
                 for (int frame = 0; frame <= 8; frame++) {
                     motion.advance(frame == 0 ? 0 : UnitMotion.POSTURE_SECONDS / 8, 1);
-                    animator.apply(model, instance, unit, motion.sample(), 0, 0, false, 0);
+                    animator.apply(model, instance.pose(), unit, motion.sample(), 0, 0, false, 0);
                     model.place(instance, renderer.camera, motion.position(), 0, unit);
                     renderer.frame(List.of(instance), motion.position(), null);
                 }
@@ -148,7 +148,7 @@ final class GpuPlaybackReview {
         var start = new BoardScene.Waypoint(new Coords(2, 3), 0, 0);
         var motion = new UnitMotion(start);
         motion.append(List.of(start, unit.location()), EntityMovementType.MOVE_JUMP, 2, false, 2, 6);
-        var instance = new ModelInstance(model.instance.model);
+        var instance = new GpuUnitInstance(model.instance.model);
         var animator = new UnitAnimator();
         var jets = new GpuJumpJets();
         int frames = (int) Math.ceil((motion.remainingSeconds() / UnitMotion.Speed.NORMAL.rate + 1) * 24);
@@ -157,7 +157,7 @@ final class GpuPlaybackReview {
             for (int frame = 0; frame <= frames; frame++) {
                 motion.advance(frame == 0 ? 0 : 1.0 / 24, UnitMotion.Speed.NORMAL.rate);
                 var sample = motion.sample();
-                animator.apply(model, instance, unit, sample, frame / 48f, 1f / 48, false, 0);
+                animator.apply(model, instance.pose(), unit, sample, frame / 48f, 1f / 48, false, 0);
                 model.place(instance, renderer.camera, motion.position(), 0, unit);
                 jets.beginFrame();
                 jets.update("stagger-review", model, instance, unit, sample);
@@ -182,17 +182,17 @@ final class GpuPlaybackReview {
             }
             assertTrue(mixedTakeoff && mixedLanding, "The native reel must include staggered departures and arrivals");
             assertEquals(0, jets.emitterCount());
-            var skipped = new ModelInstance(model.instance.model);
-            new UnitAnimator().apply(model, skipped, unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
+            var skipped = new GpuUnitInstance(model.instance.model);
+            new UnitAnimator().apply(model, skipped.pose(), unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
             for (var rig : model.rigs()) {
                 assertEquals(skipped.getNode(rig.container()).translation, instance.getNode(rig.container()).translation);
                 assertEquals(skipped.getNode(rig.container()).rotation, instance.getNode(rig.container()).rotation);
             }
             motion.append(List.of(start, unit.location()), EntityMovementType.MOVE_JUMP, 2, false, 2, 6);
             motion.advance(.08, 1);
-            animator.apply(model, instance, unit, motion.sample(), 1, .08f, false, 0);
+            animator.apply(model, instance.pose(), unit, motion.sample(), 1, .08f, false, 0);
             motion.finish();
-            animator.apply(model, instance, unit, motion.sample(), 1, 0, true, 0);
+            animator.apply(model, instance.pose(), unit, motion.sample(), 1, 0, true, 0);
             for (var rig : model.rigs()) {
                 assertEquals(skipped.getNode(rig.container()).translation, instance.getNode(rig.container()).translation,
                       "Skipping during staggered takeoff clears every child's temporary offset");
@@ -204,7 +204,7 @@ final class GpuPlaybackReview {
     }
 
     private static void measureVehicles(GpuUnitModel model, BoardScene.Unit unit) {
-        var instance = new ModelInstance(model.instance.model);
+        var instance = new GpuUnitInstance(model.instance.model);
         var animator = new UnitAnimator();
         var camera = new OrthographicCamera();
         var motion = new UnitMotion(new BoardScene.Waypoint(new Coords(2, 5), 0, 0));
@@ -220,7 +220,7 @@ final class GpuPlaybackReview {
             for (int frame = 0; frame < 600; frame++) {
                 motion.advance(frame == 0 ? 0 : dt, 1);
                 var sample = motion.sample();
-                animator.apply(model, instance, unit, sample, frame * dt, dt, false, 0);
+                animator.apply(model, instance.pose(), unit, sample, frame * dt, dt, false, 0);
                 model.place(instance, camera, motion.position(), 0, unit);
                 for (var rig : model.rigs()) {
                     var container = instance.getNode(rig.container());
@@ -269,7 +269,7 @@ final class GpuPlaybackReview {
             var feet = rig.joints().entrySet().stream().filter(joint -> joint.getKey().endsWith("Foot"))
                   .map(Map.Entry::getValue).toList();
             if (feet.size() < 2) { continue; }
-            var instance = new ModelInstance(model.instance.model);
+            var instance = new GpuUnitInstance(model.instance.model);
             var animator = new UnitAnimator();
             var start = new BoardScene.Waypoint(new Coords(2, 5), 0, 0);
             var motion = new UnitMotion(start);
@@ -292,7 +292,7 @@ final class GpuPlaybackReview {
             float drift = 0, travel = 0;
             for (int frame = 0; frame < frames; frame++) {
                 motion.advance(dt, 1);
-                animator.apply(model, instance, unit, motion.sample(), frame * dt, dt, false, 0);
+                animator.apply(model, instance.pose(), unit, motion.sample(), frame * dt, dt, false, 0);
                 model.place(instance, camera, motion.position(), 0, unit);
                 var container = rig.container() == null ? instance.nodes : instance.getNode(rig.container()).getChildren();
                 Vector3 planted = null;
@@ -325,14 +325,14 @@ final class GpuPlaybackReview {
         var to = new BoardScene.Waypoint(unit.location().coords().translated(0, 3), 0, 0);
         motion.append(List.of(unit.location(), to), mode, mode == EntityMovementType.MOVE_JUMP ? 3 : 0, false, speed);
         var animator = new UnitAnimator();
-        var instance = new ModelInstance(model.instance.model);
+        var instance = new GpuUnitInstance(model.instance.model);
         var jets = new GpuJumpJets();
         var originalView = renderer.viewOffset.cpy();
         float dt = (float) motion.remainingSeconds() / 48;
         try {
             for (int frame = 0; frame <= 48; frame++) {
                 motion.advance(frame == 0 ? 0 : dt, 1);
-                animator.apply(model, instance, unit, motion.sample(), frame * dt, dt, false, 0);
+                animator.apply(model, instance.pose(), unit, motion.sample(), frame * dt, dt, false, 0);
                 model.place(instance, renderer.camera, motion.position(), motion.facing(), unit);
                 jets.beginFrame();
                 jets.update(name, model, instance, unit, motion.sample());
@@ -362,20 +362,20 @@ final class GpuPlaybackReview {
         var motion = new UnitMotion(start);
         motion.append(List.of(start, new BoardScene.Waypoint(corner, 0, 0), new BoardScene.Waypoint(corner, 0, 1),
               new BoardScene.Waypoint(unit.location().coords(), 0, 1), unit.location()), EntityMovementType.MOVE_WALK, 0, transports, 4);
-        var instance = new ModelInstance(model.instance.model);
+        var instance = new GpuUnitInstance(model.instance.model);
         var animator = new UnitAnimator();
         double duration = motion.remainingSeconds() / UnitMotion.Speed.NORMAL.rate + UnitPlayback.COMPLETION_HOLD_SECONDS;
         int frames = (int) Math.ceil(duration * 24);
         for (int frame = 0; frame <= frames; frame++) {
             motion.advance(frame == 0 ? 0 : 1.0 / 24, UnitMotion.Speed.NORMAL.rate);
-            animator.apply(model, instance, unit, motion.sample(), frame / 48f, 1f / 48, false, 0);
+            animator.apply(model, instance.pose(), unit, motion.sample(), frame / 48f, 1f / 48, false, 0);
             model.place(instance, renderer.camera, motion.position(), motion.facing(), unit);
             renderer.frame(List.of(instance), motion.position(), null);
         }
     }
 
     private static void attacks(ReviewRenderer renderer, GpuUnitModels library, GpuUnitModel model, BoardScene.Unit unit) {
-        var attacker = new ModelInstance(model.instance.model);
+        var attacker = new GpuUnitInstance(model.instance.model);
         var target = new ModelInstance(model.instance.model);
         var victimPose = GpuUnitInstance.pose(target);
         var animator = new UnitAnimator();
@@ -398,7 +398,8 @@ final class GpuPlaybackReview {
                 var attack = new UnitAttack(combat);
                 for (int frame = 0; frame < 50; frame++) {
                     attack.seconds = Math.min(attack.duration, frame / 48f);
-                    animator.apply(model, attacker, unit, UnitMotion.Sample.STILL, frame / 48f, 1f / 48, false, 0);
+                    animator.apply(model, attacker.pose(), unit, UnitMotion.Sample.STILL,
+                          frame / 48f, 1f / 48, false, 0);
                     animator.attack(model, unit, attack);
                     model.place(attacker, renderer.camera, origin, 0, unit);
                     var center = UnitAttack.center(victimPose, victim.location(), new Vector3());
@@ -408,7 +409,7 @@ final class GpuPlaybackReview {
                 }
                 if (kind == ResolvedAttack.Kind.SHOT) {
                     attack.seconds = UnitAttack.ANTICIPATION_SECONDS;
-                    animator.apply(model, attacker, unit, UnitMotion.Sample.STILL, 2, 0, true, 0);
+                    animator.apply(model, attacker.pose(), unit, UnitMotion.Sample.STILL, 2, 0, true, 0);
                     model.place(attacker, renderer.camera, origin, 0, unit);
                     var binding = model.equipment().stream().filter(attack::fires).findFirst().orElseThrow();
                     var emitter = binding.emitters().getFirst();
@@ -424,7 +425,7 @@ final class GpuPlaybackReview {
                     assertTrue(direction.dot(aimPoint.cpy().sub(muzzle).nor()) > .97f,
                           "The resting arm must turn its muzzle onto the shot's target; before " + originalAlignment);
                 }
-                animator.apply(model, attacker, unit, UnitMotion.Sample.STILL, 2, .1f, false, 0);
+                animator.apply(model, attacker.pose(), unit, UnitMotion.Sample.STILL, 2, .1f, false, 0);
                 animator.attack(model, unit, null);
                 for (var binding : model.equipment()) {
                     assertEquals(model.instance.getNode(binding.node()).translation, attacker.getNode(binding.node()).translation,

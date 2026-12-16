@@ -78,7 +78,7 @@ final class GpuJumpJetReview {
         for (Entity entity : List.of(infantry, armor, mek)) {
             var selection = UnitModelSelection.capture(entity, -1, false, tileset);
             var model = library.get(selection, entity.getId());
-            var instance = new ModelInstance(model.instance.model);
+            var instance = new GpuUnitInstance(model.instance.model);
             var unit = unit(entity, selection, false);
             var animator = new UnitAnimator();
             var motion = jump();
@@ -91,7 +91,8 @@ final class GpuJumpJetReview {
                     if (frame > 0) {
                         motion.advance(step, 1);
                     }
-                    animator.apply(model, instance, unit, motion.sample(), (float) (frame * step), (float) step, false, 0);
+                    animator.apply(model, instance.pose(), unit, motion.sample(),
+                          (float) (frame * step), (float) step, false, 0);
                     model.place(instance, camera, motion.position(), 0, unit);
                     if (frame == 10) {
                         assertThrustFollowsTravel(model, instance);

@@ -7,9 +7,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
@@ -47,7 +47,6 @@ final class UnitAnimator {
     private final Map<String, Quaternion> retainedTurretYaw = new HashMap<>();
     private record TurretTurn(Object group, Quaternion start) { }
     private final Map<String, TurretTurn> turretTurns = new HashMap<>();
-    private ModelInstance instance;
     private UnitPose pose;
     private UnitLandingSupports landingSupports;
     private UnitGroundContact groundContact;
@@ -229,15 +228,14 @@ final class UnitAnimator {
     }
 
     /** A material replacement rebinds nodes but keeps playback; a new/revealed unit starts directly in its pose. */
-    void apply(GpuUnitModel model, ModelInstance placed, BoardScene.Unit unit, UnitMotion.Sample motion,
+    void apply(GpuUnitModel model, UnitPose placed, BoardScene.Unit unit, UnitMotion.Sample motion,
           float clock, float seconds, boolean instant, float twist, float growth) {
         // World units per model unit of travel; a grown unit's strides and wheel turns cover more (UnitScreenScale).
         float groundScale = model.horizontalScale(unit) * growth;
         mountRecoil.clear();
         mountSpin.clear();
-        if (instance != placed) {
-            instance = placed;
-            pose = GpuUnitInstance.pose(placed);
+        if (pose != placed) {
+            pose = placed;
             List<Body> previous = new ArrayList<>(bodies);
             bodies.clear();
             var rest = model.restPose();
@@ -451,10 +449,10 @@ final class UnitAnimator {
     }
 
     /**
-     * {@link #apply(GpuUnitModel, ModelInstance, BoardScene.Unit, UnitMotion.Sample, float, float, boolean, float,
+     * {@link #apply(GpuUnitModel, UnitPose, BoardScene.Unit, UnitMotion.Sample, float, float, boolean, float,
      * float)} without zoom-out growth: the gait of a unit drawn at its size, or of one that does not walk now.
      */
-    void apply(GpuUnitModel model, ModelInstance placed, BoardScene.Unit unit, UnitMotion.Sample motion,
+    void apply(GpuUnitModel model, UnitPose placed, BoardScene.Unit unit, UnitMotion.Sample motion,
           float clock, float seconds, boolean instant, float twist) {
         apply(model, placed, unit, motion, clock, seconds, instant, twist, 1);
     }
@@ -727,7 +725,7 @@ final class UnitAnimator {
     }
 
     private void attack(GpuUnitModel model, BoardScene.Unit unit, UnitAttack attack, boolean bodyPose, boolean impactPose) {
-        if (attack == null || instance == null) {
+        if (attack == null || pose == null) {
             return;
         }
         var event = attack.event;
@@ -820,28 +818,23 @@ final class UnitAnimator {
 
     /** Aim a whole salvo together, once the attacker and its victims have their world poses. */
     void aimAttack(GpuUnitModel model, UnitAttack attack, List<UnitAttack> attacks,
-          Map<String, ModelInstance> instances, UnitPicking picking) {
+          Function<UnitAttack, UnitPose> victims, UnitPicking picking) {
         var unit = attack.event.attacker();
-        var victim = victim(attack, instances);
+        var victim = victims.apply(attack);
         var origin = UnitAttack.center(pose, unit.location(), new Vector3());
         if (attack.shot()) {
             // Prime the shared impact point before the individual mounts correct their aim.
             attack.endpoint(victim, origin, new Vector3());
-            aimShots(model, unit, attacks, shot -> victim(shot, instances));
+            aimShots(model, unit, attacks, victims);
         } else {
             aim(model, unit, attack, attack.contact(victim, origin, picking, new Vector3()), victim);
         }
     }
 
-    private static UnitPose victim(UnitAttack attack, Map<String, ModelInstance> instances) {
-        var target = attack.event.target();
-        return target == null ? null : GpuUnitInstance.pose(instances.get(target.id() + ":" + target.part()));
-    }
-
     /** Add constrained target tracking after both participants have their final world placement. */
     void aim(GpuUnitModel model, BoardScene.Unit unit, UnitAttack attack, Vector3 target, UnitPose victim) {
         if (attack.removal()) { return; }
-        if (instance == null || attack == null || attack.event.entityId() != unit.id() || attack.aimWeight() <= 0
+        if (pose == null || attack == null || attack.event.entityId() != unit.id() || attack.aimWeight() <= 0
               || dying) { return; }
         if (attack.shot()) {
             aimShots(model, unit, List.of(attack), ignored -> victim);
@@ -864,8 +857,8 @@ final class UnitAnimator {
 
     /** One target pass poses each shared joint once, then each gun corrects for its own hit/miss point. */
     void aimShots(GpuUnitModel model, BoardScene.Unit unit, List<UnitAttack> attacks,
-          java.util.function.Function<UnitAttack, UnitPose> victims) {
-        if (instance == null || dying) { return; }
+          Function<UnitAttack, UnitPose> victims) {
+        if (pose == null || dying) { return; }
         Map<UnitPose.Joint, List<Aim>> requests = new java.util.LinkedHashMap<>();
         for (var attack : attacks) {
             if (!attack.shot() || attack.event.entityId() != unit.id()) { continue; }

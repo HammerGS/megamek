@@ -33,7 +33,7 @@ final class GpuFamilyMotionReview {
             var selection = GpuFamilyAssemblyReview.selection(family, List.of());
             var model = library.get(selection, id++);
             assertNotNull(model, family);
-            var instance = new ModelInstance(model.instance.model);
+            var instance = new GpuUnitInstance(model.instance.model);
             var animator = new UnitAnimator();
             boolean airborne = List.of("wige", "vtol", "airship", "fighter", "aerodyne", "spheroid", "small-spheroid",
                   "jumpship", "warship", "station", "glider-proto", "missile").contains(family);
@@ -50,7 +50,7 @@ final class GpuFamilyMotionReview {
             boolean contact = false;
             for (int frame = 0; frame <= 120; frame++) {
                 motion.advance(frame == 0 ? 0 : seconds, 1);
-                animator.apply(model, instance, unit, motion.sample(), frame * seconds, seconds, false, 0);
+                animator.apply(model, instance.pose(), unit, motion.sample(), frame * seconds, seconds, false, 0);
                 model.place(instance, camera, airborne ? motion.position() : motion.surfacePosition(scene), motion.facing(), unit);
                 contact |= animator.groundSupports(scene, unit, motion.sample());
                 var bounds = UnitBounds.world(instance);
@@ -75,7 +75,7 @@ final class GpuFamilyMotionReview {
             // A stray Mek-only observation on a non-Mek fixture cannot make an aircraft, tank or ship fall over.
             var forced = new UnitMotion.Sample(false, EntityMovementType.MOVE_NONE, 1, 0, 0, 1, 0,
                   Float.POSITIVE_INFINITY, ProneCause.FORCED);
-            animator.apply(model, instance, unit, forced, 0, 0, true, 60);
+            animator.apply(model, instance.pose(), unit, forced, 0, 0, true, 60);
             for (var rig : model.rigs()) {
                 assertFalse(rig.mek(), family);
                 var container = rig.container() == null ? instance.nodes : instance.getNode(rig.container()).getChildren();
@@ -140,8 +140,9 @@ final class GpuFamilyMotionReview {
                         transition.seconds = UnitConversion.DURATION_SECONDS * frame / 24;
                         var unit = transition.displayed();
                         var model = library.get(unit.model(), id);
-                        var instance = new ModelInstance(model.instance.model);
-                        animator.apply(model, instance, unit, UnitMotion.Sample.STILL, transition.seconds, 1f / 30, true, 0);
+                        var instance = new GpuUnitInstance(model.instance.model);
+                        animator.apply(model, instance.pose(), unit, UnitMotion.Sample.STILL,
+                              transition.seconds, 1f / 30, true, 0);
                         animator.conversion(transition, unit);
                         var origin = BoardGeometry.center(unit.location().coords(), 0);
                         model.place(instance, renderer.camera, origin, 0, unit);
