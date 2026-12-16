@@ -142,6 +142,11 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
     static VulkanModel from(RigidGlb.Data data) { return from(data, new Matrix4()); }
 
     static VulkanModel from(RigidGlb.Data data, Matrix4 parent) {
+        return from(data, parent, null);
+    }
+
+    /** As in Builder.add, separate blended materials without losing authored node transforms. */
+    static VulkanModel from(RigidGlb.Data data, Matrix4 parent, Builder glass) {
         // Match generated geometry's material order without expanding every shared vertex into triangle lists.
         var groups = new LinkedHashMap<String, List<Part>>();
         GeneratedMesh.PartConsumer collect = (material, vertices, indices, frame, normals, mirror) -> {
@@ -169,14 +174,19 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
         int[] remap = new int[largest];
         groups.forEach((id, parts) -> {
             var surface = Objects.requireNonNull(materials.get(id), id);
+            var target = glass != null && surface.blended() ? glass : builder;
             // Even coincident corners must retain the optical volume of their own prism.
             if (surface.ruby()) {
-                for (var part : parts) { builder.placed(surface, List.of(part), remap); }
+                for (var part : parts) { target.placed(surface, List.of(part), remap); }
             } else {
-                builder.placed(surface, parts, remap);
+                target.placed(surface, parts, remap);
             }
         });
         // Normalize signed zero as in the baked path only after welding has preserved the seams.
+        if (glass != null && !glass.empty()) {
+            glass.translate(0, Vector3.Zero);
+            if (builder.empty()) { return null; }
+        }
         builder.translate(0, Vector3.Zero);
         return builder.build();
     }

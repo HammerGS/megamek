@@ -180,6 +180,17 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     private record Group(VulkanModel model, Map<Integer, FloatArray> runs) { }
+
+    /** A kit's glass and frame share every placement and LOD transition, but draw in different passes. */
+    private record Shared(VulkanModel solid, VulkanModel glass, Map<Integer, FloatArray> runs) {
+        VulkanModel shape() { return solid == null ? glass : solid; }
+
+        static Shared of(RigidGlb.Data source, Matrix4 frame) {
+            var panes = source.blends.isEmpty() ? null : new VulkanModel.Builder();
+            var solid = VulkanModel.from(source, frame, panes);
+            return new Shared(solid, panes == null || panes.empty() ? null : panes.build(), new LinkedHashMap<>());
+        }
+    }
     private record Draw(int start, int count, int base, int first, int instances, int mask) { }
     private record Surface(VulkanModel.Material material, float scale, int index) { }
 
@@ -196,7 +207,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final Map<String, Surface> surfaces = new LinkedHashMap<>();
     private final Map<String, VulkanModel.Material> boardMaterials = new HashMap<>();
     private int cliffFamilies;
-    private final Map<RigidGlb.Data, Group> shared = new HashMap<>();
+    private final Map<RigidGlb.Data, Shared> shared = new HashMap<>();
     private final List<Group> placements = new ArrayList<>();
     private final Map<VulkanStone, FloatArray> stones = new HashMap<>();
     private final VulkanDecals decals = new VulkanDecals();
@@ -1373,27 +1384,32 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     @Override
     public void add(Coords at, RigidGlb.Data source, Matrix4 transform, boolean baked, int mask) {
+        Shared group;
         if (!GpuTreeInstances.instanceable(transform)) {
             // Tilt and unequal scales do not fit the instance format. Transform indexed primitives directly,
             // keeping each crystal closed and avoiding a triangle-list copy at large world coordinates.
             var local = new Matrix4(transform).setTranslation(0, 0, 0);
-            var position = new Matrix4().setToTranslation(transform.getTranslation(new Vector3()));
-            placements.add(baked(at, VulkanModel.from(source, local), position, mask));
-            return;
+            transform = new Matrix4().setToTranslation(transform.getTranslation(new Vector3()));
+            group = Shared.of(source, local);
+        } else {
+            group = sharedModel(source, baked);
         }
-        var group = sharedModel(source, baked);
-        if (group.runs().isEmpty()) { placements.add(group); }
-        prop(group.runs().computeIfAbsent(mask, ignored -> new FloatArray()), at, transform, group.model(), mask);
+        if (group.runs().isEmpty()) {
+            if (group.solid() != null) { placements.add(new Group(group.solid(), group.runs())); }
+            if (group.glass() != null) { panes.add(new Group(group.glass(), group.runs())); }
+        }
+        prop(group.runs().computeIfAbsent(mask, ignored -> new FloatArray()), at, transform, group.shape(),
+              group.solid() == null ? 0 : mask);
     }
 
-    private Group sharedModel(RigidGlb.Data source, boolean baked) {
-        return shared.computeIfAbsent(source, data ->
-              new Group(baked ? VulkanModel.baked(data) : VulkanModel.from(data), new LinkedHashMap<>()));
+    private Shared sharedModel(RigidGlb.Data source, boolean baked) {
+        return shared.computeIfAbsent(source, data -> baked
+              ? new Shared(VulkanModel.baked(data), null, new LinkedHashMap<>()) : Shared.of(data, identity));
     }
 
     @Override
     public BoundingBox localBounds(RigidGlb.Data source) {
-        return sharedModel(source, false).model().box();
+        return sharedModel(source, false).shape().box();
     }
 
     /** Routed pipes and baked transforms are used once. Release the unwelded input after conversion. */
