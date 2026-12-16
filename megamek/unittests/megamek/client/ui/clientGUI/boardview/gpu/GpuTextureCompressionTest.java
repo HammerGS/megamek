@@ -194,6 +194,38 @@ class GpuTextureCompressionTest {
     }
 
     @Test
+    void aNewMaterialOnlyInvalidatesTheMatchingModelImage() throws IOException {
+        var sources = new HashSet<GpuTextureCompression.Source>();
+        var image = cache.resolve("depot_albedo.png").toFile();
+        BoardMaterialFiles.write(cache, image.getName(), new BufferedImage(4, 4, BufferedImage.TYPE_INT_RGB));
+        var key = GpuTextureCompression.cookKey(List.of("depot"));
+        var layers = twoLayers(ByteBuffer.allocate(24));
+        var bytes = Files.readAllBytes(image.toPath());
+        GpuTextureCompression.recording(sources, () -> {
+            assertNull(GpuMaterialMaps.modelMap(image, ModelTexture.USAGE_DIFFUSE, cache.toFile()));
+            GpuTextureCompression.used(image, bytes);
+            return null;
+        });
+        GpuTextureCompression.writeArray(key, layers, sources);
+        BoardMaterialFiles.tres(cache, "warehouse");
+        var scratch = new GpuTextureCompression.ReadBuffer(4096);
+        assertNotNull(GpuTextureCompression.readArray(key, layers[0].format(), 2, 1, 2, 2, scratch));
+        BoardMaterialFiles.tres(cache, "depot");
+        assertNull(GpuTextureCompression.readArray(key, layers[0].format(), 2, 1, 2, 2, scratch),
+              "the image now has an authored material");
+        sources.clear();
+        GpuTextureCompression.recording(sources, () -> {
+            var map = GpuMaterialMaps.modelMap(image, ModelTexture.USAGE_DIFFUSE, cache.toFile());
+            return GpuMaterialMaps.packPixels(map.material(), map.layout());
+        });
+        GpuTextureCompression.writeArray(key, layers, sources);
+        assertNotNull(GpuTextureCompression.readArray(key, layers[0].format(), 2, 1, 2, 2, scratch));
+        Files.writeString(cache.resolve("depot.gdshader"), "shader_type spatial;");
+        assertNull(GpuTextureCompression.readArray(key, layers[0].format(), 2, 1, 2, 2, scratch),
+              "a standard material cannot have an adjacent shader");
+    }
+
+    @Test
     void packedChannelSharesArraySourcesAndReaderLifetime() throws IOException {
         var source = Files.writeString(cache.resolve("finish.bin"), "a");
         var sources = new HashSet<GpuTextureCompression.Source>();

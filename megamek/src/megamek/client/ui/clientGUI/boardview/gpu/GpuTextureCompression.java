@@ -242,9 +242,12 @@ final class GpuTextureCompression {
 
     private static final AtomicLong COOKED_HITS = new AtomicLong(), COOKED = new AtomicLong();
 
+    private static final String ABSENT = "absent";
+
     /** Verify the source contents with one bounded buffer shared by the files of a cache entry. */
     record Source(File file, String digest) {
         boolean unchanged(byte[] buffer) {
+            if (digest.equals(ABSENT)) { return !file.isFile(); }
             var crc = new CRC32();
             var castagnoli = new CRC32C();
             try (var in = Files.newInputStream(file.toPath())) {
@@ -263,6 +266,12 @@ final class GpuTextureCompression {
 
     /** The files {@link #used} notes while {@link #recording} work runs on this thread. */
     private static final ThreadLocal<Set<Source>> USED = new ThreadLocal<>();
+
+    /** Plain model images and standard materials depend on an optional side file remaining absent. */
+    static void absent(File file) {
+        var used = USED.get();
+        if (used != null) { used.add(new Source(file.getAbsoluteFile(), ABSENT)); }
+    }
 
     /** Record the definition as parsed, even if the file changed before the texture was packed. */
     static void used(GodotMaterial.Source source) {
@@ -641,6 +650,8 @@ final class GpuTextureCompression {
      * level's size and data, every layer's in turn where {@code array}. One texture is a file of no array elements.
      */
     private static void write(String key, Levels[] layers, boolean array, Collection<Source> sources, byte[] auxiliary) {
+        // Unreadable declarations fall back to raw images. Never cache the fallback over a present declaration.
+        if (sources.stream().anyMatch(source -> source.digest.equals(ABSENT) && source.file.isFile())) { return; }
         Path temporary = null;
         try {
             Path directory = directory();

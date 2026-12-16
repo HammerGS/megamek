@@ -223,12 +223,17 @@ final class GpuMaterialMaps {
         int split = file.lastIndexOf('_');
         if (split <= 0 || !file.endsWith(".png")) { return null; }
         File resource = new File(path.getParentFile(), file.substring(0, split) + ".tres");
-        if (!resource.isFile()) { return null; }
+        if (!resource.isFile()) {
+            GpuTextureCompression.absent(resource);
+            return null;
+        }
         GodotMaterial material;
         try {
             material = read(resource, textures);
         } catch (IllegalArgumentException | java.io.UncheckedIOException error) {
             // As boardMaterial: the model keeps its own images, as they are.
+            // A repaired declaration must be considered again even if the raw image did not change.
+            GpuTextureCompression.absent(resource);
             LOGGER.warn("Model maps load as they are: unreadable board material {}: {}", resource, error.getMessage());
             return null;
         }
@@ -242,7 +247,11 @@ final class GpuMaterialMaps {
             case HEIGHT_USAGE -> same(path, material.heightmap()) ? Layout.HEIGHT : null;
             default -> null;
         };
-        if (layout == null) { return null; }
+        if (layout == null) {
+            // A subsequent edit can give this image a role in the material.
+            recordSources(material);
+            return null;
+        }
         return new ModelMap(material, layout);
     }
 
@@ -266,8 +275,15 @@ final class GpuMaterialMaps {
         return GpuColorTexture.pixmap(packPixels(material, layout));
     }
 
-    static MaterialPixels packPixels(GodotMaterial material, Layout layout) {
+    private static void recordSources(GodotMaterial material) {
         material.sources().forEach(GpuTextureCompression::used);
+        if (material.kind == GodotMaterial.Kind.STANDARD) {
+            GpuTextureCompression.absent(material.adjacentShader());
+        }
+    }
+
+    static MaterialPixels packPixels(GodotMaterial material, Layout layout) {
+        recordSources(material);
         Packer packer = new Packer(material, layout);
         byte[] rgba = packer.pack();
         return new MaterialPixels(packer.width, packer.height, rgba);
