@@ -727,6 +727,7 @@ void bankDeposits(vec3 p, vec3 fields, float desert, float earth, int apron, vec
         float foot = exp(-above / (1.5 + 6.0 * variation));
         float scatter = foot * smoothstep(.28, .64, variation);
         float rubble = scatter;
+        bool bedrock = false;
         if (apron == 0 || apron == int(TROPICAL_FAMILY)) {
             rubble *= mix(.25, 1.0, rockiness(lowerCover.x));
         } else if (apron == 5) {
@@ -740,12 +741,15 @@ void bankDeposits(vec3 p, vec3 fields, float desert, float earth, int apron, vec
             bare *= (1.0 - scatter) * (1.0 - .75 * foot) * smoothstep(.82, .97, up);
             float crest = 1.0 - smoothstep(.12, 1.6 + 3.8 * fields.x, below);
             float chips = crest * smoothstep(.26, .69, pockets) * rockiness(lowerCover.x);
-            rubble = max(rubble, max(.82 * chips, .9 * bare));
+            // Worn level dirt opens onto solid rock. Keep loose debris along the crest and foot.
+            rubble = max(rubble, .82 * chips);
+            bedrock = apron == 1 && bankProfile.y == 0.0 && .9 * bare > rubble;
+            rubble = max(rubble, .9 * bare);
         }
         float settled = 1.0 - smoothstep(-u_levelHeight, 0.0, world.z);
         float worn = rubble * smoothstep(.50, .88, share) * (1.0 - .37 * settled);
         if (worn > want) {
-            slot = u_cliffLayers[apron].z;
+            slot = bedrock ? u_cliffLayers[apron].w : u_cliffLayers[apron].z;
             want = worn;
         }
     }

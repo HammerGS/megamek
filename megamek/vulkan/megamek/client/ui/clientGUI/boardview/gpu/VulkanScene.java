@@ -1777,7 +1777,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                   || family == BoardScene.Surface.DIRT) {
                 cliffs[4 * id + 2] = terrainSlot(GpuTerrain.debrisMaterial(family));
             }
-            if (wall) { cliffs[4 * id + 3] = terrainSlot(id, true); }
+            // Worn dirt exposes this rock even on boards without a cliff.
+            if (wall || family == BoardScene.Surface.DIRT) { cliffs[4 * id + 3] = terrainSlot(id, true); }
         }
         // A match can receive an area strike without another terrain installation.
         int scorch = -1;
