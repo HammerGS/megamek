@@ -195,6 +195,7 @@ final class VulkanRoads {
         }
         int first = coats.size();
         Coords owner = run.owner();
+        var normals = new GpuRoads.Normals();
         for (var p : run.patches()) {
             String texture = p.patch().texture();
             String road = GpuRoads.material(p.source(), p.flat(), texture);
@@ -206,7 +207,7 @@ final class VulkanRoads {
             GpuRoads.write(() -> {
                 if (mesh.size() + 4 > 65536) { save(owner, material, p, cell); }
                 return mesh;
-            }, p.triangles(), p.patch(), p.surface(), p.source().coords(), p.flat(), false, null,
+            }, p.triangles(), p.patch(), p.surface(), p.source().coords(), p.flat() ? null : normals, false, null,
                   (target, point, sample, normal, ground) -> {
                       GpuRoads.corner(corner, 6, point, sample, normal, repeat, p.mask(), owner);
                       return target.vertex(corner);

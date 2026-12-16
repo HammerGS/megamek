@@ -900,6 +900,11 @@ final class GpuRoads {
      * none unless one reaches its shape: a whole-hex fan can span the patch's bounds without touching it, and paint nothing.
      */
     static List<BoardTacticalGeometry.Triangle> drape(BoardScene.Tile tile, BoardSurface surface, Patch patch) {
+        return drape(tile, surface, patch, surface.coatingFaces());
+    }
+
+    static List<BoardTacticalGeometry.Triangle> drape(BoardScene.Tile tile, BoardSurface surface, Patch patch,
+          List<BoardSurface.Face> faces) {
         List<BoardTacticalGeometry.Triangle> result = new ArrayList<>();
         float scale = BoardGeometry.hexScale();
         float cx = BoardGeometry.centerX(tile.coords()), cy = BoardGeometry.centerY(tile.coords());
@@ -915,7 +920,7 @@ final class GpuRoads {
         boolean bed = wet;
         boolean reached = tile.coords().equals(surface.tile.coords());
         float[] outline = null;
-        for (var face : surface.coatingFaces()) {
+        for (var face : faces) {
             boolean ground = bed || face.finish() != BoardSurface.Finish.BED && face.finish() != BoardSurface.Finish.SHORE;
             if (!ground || apart && !surface.carries(face, tile)) { continue; }
             float area = (face.b().x - face.a().x) * (face.c().y - face.a().y)
@@ -1190,34 +1195,73 @@ final class GpuRoads {
         vertex[uv + 3] = maskV(at, mask, sample);
     }
 
+    /** Layers of one street share a roadbed. Accumulate its area-weighted normals once, before applying coat lifts. */
+    static final class Normals {
+        private final Map<Vector3, Vector3> values = new HashMap<>();
+        private final Vector3 key = new Vector3();
+        private BoardSurface bed;
+
+        private void prepare(BoardSurface surface) {
+            // Mineral paint can use the live surface even when a cut street keeps its original grade.
+            if (surface == bed) { return; }
+            bed = surface;
+            values.clear();
+            var normal = new Vector3();
+            var edge = new Vector3();
+            for (var face : surface.coatingFaces()) {
+                if (face.finish() == BoardSurface.Finish.BED || face.finish() == BoardSurface.Finish.SHORE) { continue; }
+                normal.set(face.b()).sub(face.a()).crs(edge.set(face.c()).sub(face.a()));
+                add(face.a(), normal);
+                add(face.b(), normal);
+                add(face.c(), normal);
+            }
+            values.values().forEach(Vector3::nor);
+        }
+
+        private void add(Vector3 point, Vector3 normal) {
+            Vector3 position = key(point, 0);
+            Vector3 sum = values.get(position);
+            if (sum == null) {
+                sum = new Vector3();
+                values.put(position.cpy(), sum);
+            }
+            sum.add(normal);
+        }
+
+        private Vector3 at(Vector3 p, float lift) {
+            return values.get(key(p, lift));
+        }
+
+        private Vector3 key(Vector3 p, float lift) {
+            return key.set(p.x, p.y, Math.round((p.z - lift) / (.001f * BoardGeometry.hexScale())));
+        }
+    }
+
     /** Curved coats follow their support's final triangles after water clipping and material subdivision. */
     static void write(Supplier<BoardMeshWriter> meshes, List<BoardTacticalGeometry.Triangle> triangles, Patch patch,
-          BoardSurface surface, Coords source, boolean flat, boolean tessellated,
+          BoardSurface surface, Coords source, Normals normals, boolean tessellated,
           Function<BoardSurface.Face, List<TerrainVertex>> supports, Corner corner) {
-        Map<Vector3, Vector3> normals = new HashMap<>();
         Map<BoardTacticalGeometry.Triangle, BoardSurface.Face> ground = tessellated ? new HashMap<>() : Map.of();
         float lift = patch.lift() * BoardGeometry.hexScale();
-        for (var face : flat ? List.<BoardSurface.Face>of() : surface.coatingFaces()) {
-            if (tessellated) {
-                // A rim and its top can share a position with different normals. Preserve the source face and its
-                // original corner identities, rather than choosing one normal for every occurrence of that position.
-                ground.put(lifted(face, lift), face);
-                continue;
-            }
-            if (face.finish() == BoardSurface.Finish.BED || face.finish() == BoardSurface.Finish.SHORE) { continue; }
-            Vector3 normal = new Vector3(face.b()).sub(face.a()).crs(new Vector3(face.c()).sub(face.a()));
-            for (var p : List.of(face.a(), face.b(), face.c())) {
-                normals.computeIfAbsent(normalKey(p, 0), unused -> new Vector3()).add(normal);
-            }
+        if (tessellated) {
+            // A rim and its top can share a position with different normals. Keep their original corner identities.
+            for (var face : surface.coatingFaces()) { ground.put(lifted(face, lift), face); }
+        } else if (normals != null) {
+            normals.prepare(surface);
         }
         if (slab(patch) && patch.lift() >= SLAB_RISE) {
             sides(meshes, patch.shape(), source, triangles, surface, lift, corner);
         }
         for (var t : triangles) {
-            Vector3 fallback = new Vector3(t.b()).sub(t.a()).crs(new Vector3(t.c()).sub(t.a())).nor();
-            Vector3 a = flat ? fallback : new Vector3(normals.getOrDefault(normalKey(t.a(), lift), fallback)).nor();
-            Vector3 b = flat ? fallback : new Vector3(normals.getOrDefault(normalKey(t.b(), lift), fallback)).nor();
-            Vector3 c = flat ? fallback : new Vector3(normals.getOrDefault(normalKey(t.c(), lift), fallback)).nor();
+            var a = normals == null ? null : normals.at(t.a(), lift);
+            var b = normals == null ? null : normals.at(t.b(), lift);
+            var c = normals == null ? null : normals.at(t.c(), lift);
+            if (a == null || b == null || c == null) {
+                Vector3 fallback = new Vector3(t.b()).sub(t.a()).crs(new Vector3(t.c()).sub(t.a())).nor();
+                if (a == null) { a = fallback; }
+                if (b == null) { b = fallback; }
+                if (c == null) { c = fallback; }
+            }
             var support = tessellated ? ground.get(t) : null;
             var pieces = support == null || supports == null ? null : supports.apply(support);
             if (pieces != null) {
@@ -1227,9 +1271,9 @@ final class GpuRoads {
                     var pb = pieces.get(i + 1);
                     var pc = pieces.get(i + 2);
                     BoardMeshWriter mesh = meshes.get();
-                    mesh.triangle(corner.write(mesh, pa.position, pa.position, fallback, pa),
-                          corner.write(mesh, pb.position, pb.position, fallback, pb),
-                          corner.write(mesh, pc.position, pc.position, fallback, pc));
+                    mesh.triangle(corner.write(mesh, pa.position, pa.position, a, pa),
+                          corner.write(mesh, pb.position, pb.position, b, pb),
+                          corner.write(mesh, pc.position, pc.position, c, pc));
                 }
                 continue;
             }
@@ -1332,10 +1376,6 @@ final class GpuRoads {
         Vector3 p = corner == 0 ? support.a() : corner == 1 ? support.b() : support.c();
         float shore = surface.tile.liquid().present() ? GpuWaterShader.palette(surface.tile.liquid()) : Float.NaN;
         return TerrainSculpt.sculptVertex(p, surface.relief.shade(p), shore, surface);
-    }
-
-    private static Vector3 normalKey(Vector3 p, float lift) {
-        return new Vector3(p.x, p.y, Math.round((p.z - lift) / (.001f * BoardGeometry.hexScale())));
     }
 
     /** Where the point {@code p} of the hex at {@code at} lies across {@code mask}: 0 at its left edge, 1 at its right. */

@@ -206,7 +206,8 @@ final class GpuRoadMaterial {
         vertex[13] = mask.scaleU;
         vertex[14] = mask.scaleV;
         float repeat = patch.textureRepeat(coverage);
-        GpuRoads.write(meshes, triangles, patch, surface, source, flat, tessellated, supports,
+        var normals = flat || tessellated ? null : new GpuRoads.Normals();
+        GpuRoads.write(meshes, triangles, patch, surface, source, normals, tessellated, supports,
               (mesh, p, sample, normal, ground) -> {
                   // Lift curved control points in the evaluation stage, after choosing the same splits as the terrain.
                   GpuRoads.corner(vertex, 7, p, sample, ground == null ? normal : ground.normal, repeat, mask.data,

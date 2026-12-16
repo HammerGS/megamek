@@ -111,6 +111,7 @@ final class TerrainRoutes {
                 }
             }
             var batches = streets == scene ? paints : originalPaint;
+            List<BoardSurface.Face> faces = null;
             for (BoardRoad shared : bed == null ? List.<BoardRoad>of() : painting(streets, bed.tile, columns)) {
                 // The far level paints a road on its own hex only: what spills past the hex's edge is under a pixel.
                 if (lod == TerrainLod.FAR && !shared.coords().equals(tile.coords())) { continue; }
@@ -125,7 +126,8 @@ final class TerrainRoutes {
                 for (var coat : paint.coats()) {
                     check.run();
                     var patch = coat.patch();
-                    var triangles = GpuRoads.drape(source, bed, patch);
+                    if (faces == null) { faces = bed.coatingFaces(); }
+                    var triangles = GpuRoads.drape(source, bed, patch, faces);
                     if (!triangles.isEmpty() && !patch.shape().isEmpty()) {
                         var mask = masks.mask(coat.maskKey(), () -> GpuRoads.mask(paint.road(), patch, coat.density()), check);
                         float scale = BoardGeometry.hexScale();
