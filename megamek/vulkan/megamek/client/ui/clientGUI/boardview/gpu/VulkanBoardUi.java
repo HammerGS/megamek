@@ -273,6 +273,10 @@ final class VulkanBoardUi implements AutoCloseable {
         return active.route(colors);
     }
 
+    GpuRoutePulse plottedPulse() {
+        return active == null ? null : active.plottedPulse();
+    }
+
     private void prepareGhosts() throws IOException {
         if (ghosts != null) { return; }
         prepareOutline();
@@ -428,7 +432,7 @@ final class VulkanBoardUi implements AutoCloseable {
         if (batch != null) { batch.draw(cmd, target, view.board() == null ? null : view.board().ink().inverse()); }
         if (battle != null) { battle.preview = preview; }
         if (renderer != null) {
-            if (pulse == null && active != null) { pulse = active.plottedPulse(); }
+            if (pulse == null) { pulse = plottedPulse(); }
             renderer.draw(cmd, battle, camera.camera, pulse, camera.tactical() ? view.units() : null);
         }
     }

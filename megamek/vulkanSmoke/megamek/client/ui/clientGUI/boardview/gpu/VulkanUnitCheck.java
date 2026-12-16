@@ -701,9 +701,11 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             var bases = copyFrame();
             units.marks(view.ui(), presented, state, Entity.NONE, null, BoardSource.UiPreferences.Overlays.DEFAULTS);
             if (!bases.equals(copyFrame())) { throw new AssertionError("Unstable first tactical frame"); }
-            var badges = new VulkanUiCheck(view, readback, bases).draw();
+            var check = new VulkanUiCheck(view, readback, bases);
+            var badges = check.draw();
             if (badges.equals(bases)) { throw new AssertionError("Missing tactical badges"); }
             save(badges, output);
+            check.tacticalOverlays(presented, state, badges);
             units.clearMarks();
             var plain = copyFrame();
             int bytes = target.width() * target.height() * 4;

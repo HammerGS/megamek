@@ -430,6 +430,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
             }
             System.out.printf("Verified %d range wall and %d firing arrow pixels, including combat suppression%n",
                   walls, arrows);
+            plotted(clear, state, shot.attacker());
             illumination(frame, timeline, to.coords());
         } finally {
             timeline.playback.review(null);
@@ -458,8 +459,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         System.out.println("Verified illumination and burnout without a unit change");
     }
 
-    /** Hover opens a field on the same terrain. Removing the field must leave no draped geometry. */
-    private void field(BoardSource.Frame frame, GpuHudState state, BoardScene.Unit unit) throws IOException {
+    private static BoardSource.Frame jammed(BoardSource.Frame frame, BoardScene.Unit unit) {
         var s = frame.scene();
         var hex = unit.location().coords();
         var source = new BoardElectronicWarfare.Source(unit.id(), hex, false, true, false, false, Set.of(hex));
@@ -467,9 +467,15 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         cells.set(hex.getX() * s.height() + hex.getY(), BoardElectronicWarfare.ENEMY_ECM
               | BoardElectronicWarfare.JAMMED | (1 << BoardElectronicWarfare.COUNT_SHIFT));
         var field = new BoardElectronicWarfare(s.width(), s.height(), cells, List.of(source), 128);
-        var active = frame.withScene(new BoardScene(s.boardId(), s.width(), s.height(), s.tiles(), s.units(),
+        return frame.withScene(new BoardScene(s.boardId(), s.width(), s.height(), s.tiles(), s.units(),
               s.plannedPath(), s.selectedId(), s.phase(), s.commands(), s.light(), s.firingLines(), s.rangeBorders(),
               s.markers(), s.tactical(), s.rangeLabels(), s.fieldOfView(), field));
+    }
+
+    /** Hover opens a field on the same terrain. Removing the field must leave no draped geometry. */
+    private void field(BoardSource.Frame frame, GpuHudState state, BoardScene.Unit unit) throws IOException {
+        var active = jammed(frame, unit);
+        var hex = unit.location().coords();
         marks(active, state);
         int bytes = view.target().width() * view.target().height() * 4;
         var closed = ByteBuffer.allocate(bytes).put(0, draw(), 0, bytes);
@@ -481,6 +487,32 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         marks(frame, state);
         if (!clean.equals(draw())) { throw new AssertionError("Stale E(C)CM field"); }
         System.out.println("Verified E(C)CM field hover and removal with unchanged picks and depth");
+    }
+
+    /** Change one tactical setting at a time. Every draw also compares both picking planes against the base frame. */
+    void tacticalOverlays(BoardSource.Frame frame, GpuHudState state, ByteBuffer image) throws IOException {
+        int bytes = view.target().width() * view.target().height() * 4;
+        var badges = ByteBuffer.allocate(bytes).put(0, image, 0, bytes);
+        var units = view.units();
+        units.marks(view.ui(), frame, state, Entity.NONE, null,
+              new BoardSource.UiPreferences.Overlays(false, true, true, true, false, true, false, false, true, true));
+        if (badges.equals(draw().slice(0, bytes))) { throw new AssertionError("Status badges switch ignored"); }
+        marks(frame, state);
+        if (!badges.equals(draw().slice(0, bytes))) { throw new AssertionError("Status badges did not return"); }
+
+        var active = jammed(frame, frame.scene().units().getFirst());
+        marks(active, state);
+        var hatched = ByteBuffer.allocate(bytes).put(0, draw(), 0, bytes);
+        units.marks(view.ui(), active, state, Entity.NONE, null,
+              new BoardSource.UiPreferences.Overlays(true, true, true, false, false, true, false, false, true, true));
+        var border = ByteBuffer.allocate(bytes).put(0, draw(), 0, bytes);
+        if (hatched.equals(border) || badges.equals(border)) { throw new AssertionError("Missing ECM hatch or edge"); }
+        units.marks(view.ui(), active, state, Entity.NONE, null,
+              new BoardSource.UiPreferences.Overlays(true, true, false, false, false, true, false, false, true, true));
+        if (border.equals(draw().slice(0, bytes))) { throw new AssertionError("ECM fields switch ignored"); }
+        marks(frame, state);
+        if (!badges.equals(draw().slice(0, bytes))) { throw new AssertionError("Stale tactical ECM field"); }
+        System.out.println("Verified tactical status badges, ECM outlines and jamming hatch with unchanged picks");
     }
 
     /** A route and a planned mission are independent overlays. Both must disappear on the next clear snapshot. */
@@ -585,17 +617,57 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
               outline);
     }
 
+    /** Advance only the route clock. The board without its HUD then isolates the ghost's landing surge. */
+    private void plotted(BoardSource.Frame frame, GpuHudState state, BoardScene.Unit unit) throws IOException {
+        var scene = frame.scene();
+        var at = unit.location().coords().translated(0);
+        var band = GpuMovePlan.Band.WALK;
+        var step = new GpuMovePlan.Step(at, scene.boardId(), scene.tile(at).elevation(), 0, band, false);
+        var move = new GpuMovePlan.Snapshot(true, true, false, unit.id(), GpuMovePlan.Mode.AUTO, false, "",
+              List.of(step), List.of(), List.of(), at, 2, 1, 1, EntityMovementType.MOVE_WALK, "", true, 0, 0, true,
+              List.of(), true, true, true, Map.of(), Set.of(), 0, false);
+        var route = planned(frame, move);
+        var colors = Map.of(band, Color.rgb888(Color.GREEN));
+        marks(route, state);
+        var ui = view.ui();
+        var ghost = ui.route(route, GpuEditorPreview.Data.NONE, colors);
+        var pulse = ui.plottedPulse();
+        if (ghost == null || ghost.arrival().facing() != 2 || pulse == null || pulse.length() <= 0) {
+            throw new AssertionError("Missing plotted destination, facing or pulse");
+        }
+        view.units().route(ghost);
+        int bytes = view.target().width() * view.target().height() * 4;
+        var start = ByteBuffer.allocate(bytes).put(0, draw(), 0, bytes);
+        pulse.advance(.1f);
+        if (start.equals(draw().slice(0, bytes))) { throw new AssertionError("Stationary plotted pulse"); }
+        var quiet = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), readback, 0);
+        start.put(0, quiet, 0, bytes);
+        for (int i = 0; i < 20 && pulse.surge() < .9f; i++) { pulse.advance(.1f); }
+        var peak = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), readback, 0);
+        if (pulse.surge() < .9f || start.equals(peak.slice(0, bytes))) {
+            throw new AssertionError("No ghost surge on arrival");
+        }
+        marks(frame, state);
+        view.units().route(ui.route(frame, GpuEditorPreview.Data.NONE, colors));
+        if (ui.plottedPulse() != null || !clean.equals(draw())) { throw new AssertionError("Stale plotted route"); }
+        System.out.println("Verified plotted route pulse, facing override, ghost surge and clearing");
+    }
+
     /** The battle loop's marks update, with no pointer and the default Overlays settings. */
     private void marks(BoardSource.Frame frame, GpuHudState state) throws IOException {
         view.units().marks(view.ui(), frame, state, Entity.NONE, null, BoardSource.UiPreferences.Overlays.DEFAULTS);
     }
 
     private static BoardSource.Frame planned(BoardSource.Frame frame, int unit, GpuFlight flight) {
-        var p = frame.panels();
         var move = new GpuMovePlan.Snapshot(true, false, false, unit, GpuMovePlan.Mode.AUTO, false, "", List.of(),
               List.of(), List.of(), null, -1, 0, 0, EntityMovementType.MOVE_SAFE_THRUST, "", true, 0, 0, true,
               List.of(), true, false, true, Map.of(), Set.of(), 0, false, false,
               new GpuMovePlan.Traits(false, false, false, 0, false, flight));
+        return planned(frame, move);
+    }
+
+    private static BoardSource.Frame planned(BoardSource.Frame frame, GpuMovePlan.Snapshot move) {
+        var p = frame.panels();
         return withPanels(frame, new GpuHudData(p.phase(), move, p.fire(), p.physical(), p.record(), p.preview(),
               p.chat(), p.toasts(), p.los(), p.players(), p.ownRecord(), p.bots()));
     }
