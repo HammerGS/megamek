@@ -9,16 +9,11 @@ import java.util.List;
 
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.common.board.Coords;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 class BoardCameraFirstPersonTest {
-    @BeforeAll
-    static void loadMathNatives() { GdxNativesLoader.load(); }
-
     @Test
     void freeFlightRestoresTheTacticalPoseAndStopsAnUnfinishedTurn() {
         BoardCamera camera = camera();

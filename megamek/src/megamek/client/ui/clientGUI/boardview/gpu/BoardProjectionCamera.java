@@ -52,7 +52,28 @@ final class BoardProjectionCamera extends Camera {
         if (updateFrustum) {
             invProjectionView.set(combined);
             Matrix4.inv(invProjectionView.val);
-            frustum.update(invProjectionView);
+            updateFrustum(this);
         }
+    }
+
+    /** Unproject both clip faces directly into the existing corners, including any screen offset or crop. */
+    static void updateFrustum(Camera camera) {
+        var corners = camera.frustum.planePoints;
+        for (int face = 0; face < 2; face++) {
+            int first = face * 4;
+            float z = face == 0 ? -1 : 1;
+            corners[first].set(-1, -1, z).prj(camera.invProjectionView);
+            corners[first + 1].set(1, -1, z).prj(camera.invProjectionView);
+            corners[first + 2].set(1, 1, z).prj(camera.invProjectionView);
+            corners[first + 3].set(-1, 1, z).prj(camera.invProjectionView);
+        }
+        // Inward normals. Picking tests near first and instance culling consumes the last four planes.
+        var planes = camera.frustum.planes;
+        planes[0].set(corners[1], corners[0], corners[2]); // near
+        planes[1].set(corners[4], corners[5], corners[7]); // far
+        planes[2].set(corners[0], corners[4], corners[3]); // left
+        planes[3].set(corners[5], corners[1], corners[6]); // right
+        planes[4].set(corners[2], corners[3], corners[6]); // top
+        planes[5].set(corners[4], corners[0], corners[1]); // bottom
     }
 }

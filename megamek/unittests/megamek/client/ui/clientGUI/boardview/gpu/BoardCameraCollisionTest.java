@@ -7,15 +7,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.board.Coords;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 class BoardCameraCollisionTest {
-    @BeforeAll
-    static void loadMathNatives() { GdxNativesLoader.load(); }
-
     @Test
     void aLargeDownwardMoveStopsAboveTheSharedGroundAndCanSlideOrLeaveIt() {
         var scene = scene();

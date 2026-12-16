@@ -67,7 +67,7 @@ final class VulkanCamera {
         sun.normalizeUp();
         sun.near = 0;
         sun.far = 2 * span;
-        sun.update();
+        sun.update(false);
         lightRows();
     }
 
@@ -121,13 +121,13 @@ final class VulkanCamera {
         }
         matrix[12] += crop[0];
         matrix[13] += crop[1];
-        sun.invProjectionView.set(sun.combined).inv();
-        sun.frustum.update(sun.invProjectionView);
         lightRows();
         return true;
     }
 
     private void lightRows() {
+        sun.invProjectionView.set(sun.combined).inv();
+        BoardProjectionCamera.updateFrustum(sun);
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 4; col++) {
                 camera[20 + row * 4 + col] = sun.combined.val[col * 4 + row];
