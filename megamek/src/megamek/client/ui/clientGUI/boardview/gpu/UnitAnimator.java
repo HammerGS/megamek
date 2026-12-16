@@ -815,7 +815,7 @@ final class UnitAnimator {
         float weight = attack.dodgeWeight();
         if (weight <= 0) { return; }
         boolean standing = fallen < .01f && crouch < .01f && kneel < .01f;
-        float facing = bodies.stream().allMatch(body -> body.rig.trooper() || body.rig.transport()) ? 0 : unit.location().facing() * 60;
+        float facing = model.placedFacing(unit.location().facing() * 60);
         var away = attack.dodgeOffset(new Vector3()).rotate(Vector3.Z, facing).scl(1 / model.horizontalScale(unit));
         for (Body body : bodies) {
             var root = body.joints.get("root");

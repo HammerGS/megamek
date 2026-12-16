@@ -2093,9 +2093,6 @@ class GpuBattleView extends ApplicationAdapter {
             var door = bayDoor(bayMotion);
             boolean walkedBay = false;
             if (authored && unit.model().state() != null && !visual.rigs().isEmpty()) {
-                if (visual.rigs().stream().allMatch(rig -> rig.trooper() || "infantry-transport".equals(rig.family()))) {
-                    facing = 0; // Troops and their transports have cosmetic member headings, no gameplay facing.
-                }
                 var turn = upperBodyTurns.get(key);
                 var posed = animators.computeIfAbsent(key, ignored -> newAnimator());
                 posed.bay(door, bayMotion == null ? 0 : bayMotion.progress(),

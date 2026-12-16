@@ -753,7 +753,7 @@ final class VulkanUnits implements AutoCloseable {
         if (!eid && !tactical) {
             var bounds = UnitBounds.world(instance);
             casters.ext(bounds);
-            if (assembly != null) { searchlights.add(ground, unit.model(), instance, bounds); }
+            if (assembly != null) { searchlights.add(ground, unit.model(), assembly.rig(), bounds); }
             // Keep physical poses separate from the camera-dependent sensor and marker layout.
             if (physical != null && !unit.sensorContact()) { physical.add(bounds); }
             if (wake != null && !unit.sensorContact()) { wake.pose(unit, id, instance, bounds); }

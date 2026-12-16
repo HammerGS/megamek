@@ -65,6 +65,19 @@ class UnitFamilyScaleTest {
     }
 
     @ParameterizedTest
+    @CsvSource({ "INFANTRY, 1", "BATTLE_ARMOR, 1", "PROTOMEK, -1", "MEK, -1", "VEHICLE, -1" })
+    void facingSouthTurnsEveryUnitButTroopsWhoseFiguresTurnThemselves(UnitFamilyScale family, float north) {
+        GdxNativesLoader.load();
+        var model = model(family);
+        try {
+            model.place(model.instance, new OrthographicCamera(), new Vector3(), 180, unit(false));
+            assertEquals(north, new Vector3(Vector3.Y).rot(model.instance.transform).nor().y, .0001f);
+        } finally {
+            model.dispose();
+        }
+    }
+
+    @ParameterizedTest
     @ValueSource(booleans = { false, true })
     void familyScaleStacksWithBoardTuningWithoutMovingTheUnitOrChangingOtherFamilies(boolean multiHex) {
         GdxNativesLoader.load();

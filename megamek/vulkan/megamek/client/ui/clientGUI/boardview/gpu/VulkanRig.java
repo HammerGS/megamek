@@ -12,6 +12,8 @@ import com.badlogic.gdx.math.Vector3;
 /** One unit's pose and paint. The unit library owns the shared meshes, and the view owns the playback clock. */
 final class VulkanRig {
     final GpuUnitInstance instance;
+    /** The unit's facing in the last pose, which troops are not turned to ({@link GpuUnitModel#placedFacing}). */
+    float facing;
     private final UnitAnimator animator;
     private boolean focused;
     private final Supplier<BoardScene> scene;
@@ -35,6 +37,7 @@ final class VulkanRig {
         var visual = instance.visual();
         var placement = travel.placement();
         var sample = travel.sample();
+        facing = travel.facing();
         boolean moving = travel.motion() != null && travel.motion().isMoving();
         float twist = visual.turnsUpperBody() && !moving ? unit.model().twist() * 60f : 0;
         float growth = camera.unitGrowth();

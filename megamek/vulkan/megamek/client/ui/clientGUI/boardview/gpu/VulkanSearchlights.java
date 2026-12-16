@@ -18,7 +18,8 @@ final class VulkanSearchlights {
 
     void write(VulkanMaterials materials) { materials.searchlights(data.items, data.size); }
 
-    void add(VulkanScene.Picking ground, BoardScene.UnitModel model, GpuUnitInstance instance, BoundingBox bounds) {
+    void add(VulkanScene.Picking ground, BoardScene.UnitModel model, VulkanRig rig, BoundingBox bounds) {
+        var instance = rig.instance;
         var appearance = model.state().appearance();
         if (appearance == null || !appearance.searchlightOn() && appearance.fighters().isEmpty()) { return; }
         boolean fitted = false;
@@ -38,7 +39,9 @@ final class VulkanSearchlights {
         if (!fitted && appearance.searchlightOn() && !model.damage().wrecked().contains("*")) {
             bounds.getCenter(origin);
             origin.z = bounds.min.z + .78f * bounds.getDepth(); // Z is up on the board.
-            forward.set(Vector3.Y).rot(instance.transform).nor();
+            // The light points along the facing even of troops, which are not turned to it themselves.
+            forward.set(Vector3.Y).rot(instance.transform).nor()
+                  .rotate(Vector3.Z, instance.visual().placedFacing(rig.facing) - rig.facing);
             if (instance.visual().turnsUpperBody()) { forward.rotate(Vector3.Z, -60f * model.twist()); }
             project(ground);
         }

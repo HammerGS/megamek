@@ -369,7 +369,7 @@ final class GpuPlaybackReview {
         for (int frame = 0; frame <= frames; frame++) {
             motion.advance(frame == 0 ? 0 : 1.0 / 24, UnitMotion.Speed.NORMAL.rate);
             animator.apply(model, instance, unit, motion.sample(), frame / 48f, 1f / 48, false, 0);
-            model.place(instance, renderer.camera, motion.position(), transports ? 0 : motion.facing(), unit);
+            model.place(instance, renderer.camera, motion.position(), motion.facing(), unit);
             renderer.frame(List.of(instance), motion.position(), null);
         }
     }

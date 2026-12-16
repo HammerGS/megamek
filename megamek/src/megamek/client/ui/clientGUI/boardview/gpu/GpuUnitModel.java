@@ -366,7 +366,14 @@ final class GpuUnitModel implements Disposable {
         return placeScaled(placed, camera, ground, facing, scale, thickness);
     }
 
+    /**
+     * The facing {@link #place} turns the whole model to. Troops and their transports have cosmetic member headings
+     * ({@link InfantryMotion}), no gameplay facing.
+     */
+    float placedFacing(float facing) { return infantry() ? 0 : facing; }
+
     Vector3 place(ModelInstance placed, Camera camera, Vector3 ground, float facing, BoardScene.Unit unit) {
+        facing = placedFacing(facing);
         var scaleTuning = familyScale.forUnit(unit);
         if (!modularCoordinates) {
             return place(placed, camera, ground, facing, unit.height(), unit.part() >= 0, scaleTuning);
