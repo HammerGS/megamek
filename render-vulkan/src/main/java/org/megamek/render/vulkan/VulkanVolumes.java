@@ -13,7 +13,7 @@ import org.lwjgl.vulkan.*;
 /** One immutable noise field and the current read-only scene depth for volume ray marching. */
 public final class VulkanVolumes implements AutoCloseable {
     private static final int FLOATS = 60;
-    private static final int LENS_FLOATS = 12;
+    private static final int LENS_FLOATS = 16;
     private static final int STAGES = VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
     private final VulkanDevice gpu;
     private final IdentityHashMap<VkCommandBuffer, VulkanBuffer> slots = new IdentityHashMap<>();
@@ -23,6 +23,7 @@ public final class VulkanVolumes implements AutoCloseable {
     private final VulkanImage noise;
     private VulkanImage depth;
     private long layout, pool, set, sampler, nearest, focusPipeline;
+    private long shadowLayout, shadowSet;
     private VulkanBuffer focus;
 
     /** The board uploads this field once. Offscreen sessions only sample it. */
@@ -56,17 +57,27 @@ public final class VulkanVolumes implements AutoCloseable {
                   .descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
             var sizes = VkDescriptorPoolSize.calloc(3, stack);
             sizes.get(0).type(VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT).descriptorCount(1);
-            sizes.get(1).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(3);
+            sizes.get(1).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(4);
             sizes.get(2).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1);
             check(vkCreateDescriptorSetLayout(device, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
                   .pBindings(bindings), null, result), "Create volume descriptor layout");
             layout = result.get(0);
+            // Only the air column samples the terrain shadow. Keep it out of the descriptor layout
+            // shared with spray and particle pipelines, which also bind their own scene materials.
+            var shadow = VkDescriptorSetLayoutBinding.calloc(1, stack).binding(0).descriptorCount(1)
+                  .stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+            check(vkCreateDescriptorSetLayout(device, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default()
+                  .pBindings(shadow), null, result), "Create shaft shadow layout");
+            shadowLayout = result.get(0);
             check(vkCreateDescriptorPool(device, VkDescriptorPoolCreateInfo.calloc(stack).sType$Default()
-                  .pPoolSizes(sizes).maxSets(1), null, result), "Create volume descriptor pool");
+                  .pPoolSizes(sizes).maxSets(2), null, result), "Create volume descriptor pool");
             pool = result.get(0);
+            var layouts = stack.longs(layout, shadowLayout);
+            var sets = stack.mallocLong(2);
             check(vkAllocateDescriptorSets(device, VkDescriptorSetAllocateInfo.calloc(stack).sType$Default()
-                  .descriptorPool(pool).pSetLayouts(stack.longs(layout)), result), "Allocate volume descriptors");
-            set = result.get(0);
+                  .descriptorPool(pool).pSetLayouts(layouts), sets), "Allocate volume descriptors");
+            set = sets.get(0);
+            shadowSet = sets.get(1);
             check(vkCreateSampler(device, VkSamplerCreateInfo.calloc(stack).sType$Default()
                   .minFilter(VK_FILTER_LINEAR).magFilter(VK_FILTER_LINEAR), null, result), "Create noise sampler");
             sampler = result.get(0);
@@ -78,7 +89,7 @@ public final class VulkanVolumes implements AutoCloseable {
             nearest = result.get(0);
             var range = VkPushConstantRange.calloc(1, stack).stageFlags(STAGES).size((16 + LENS_FLOATS) * Float.BYTES);
             check(vkCreatePipelineLayout(device, VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
-                  .pSetLayouts(stack.longs(layout)).pPushConstantRanges(range), null, result), "Create layer layout");
+                  .pSetLayouts(layouts).pPushConstantRanges(range), null, result), "Create layer layout");
             pipelineLayout = result.get(0);
             focusPipeline = VulkanDevice.computePipeline(device, cache, pipelineLayout, measure);
             var stream = VkVertexInputBindingDescription.calloc(1, stack).stride(FLOATS * Float.BYTES)
@@ -168,6 +179,17 @@ public final class VulkanVolumes implements AutoCloseable {
         vkUpdateDescriptorSets(device, write, null);
     }
 
+    /** The previous installation has retired. The wide map stays resident across pans and near-crop changes. */
+    public void geometryShadow(VulkanShadow shadow) {
+        try (var stack = MemoryStack.stackPush()) {
+            var write = VkWriteDescriptorSet.calloc(1, stack).sType$Default().dstSet(shadowSet).dstBinding(0)
+                  .descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+                  .pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(shadow.view()).sampler(nearest)
+                        .imageLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL));
+            vkUpdateDescriptorSets(device, write, null);
+        }
+    }
+
     /** Draw once per recording. The retired slot supplies the layer and light to a screen triangle. */
     public void draw(VkCommandBuffer cmd, VulkanTarget target, float[] data, float[] pixelToWorld, float[] lens,
           boolean measureFocus, VulkanCloudField clouds) {
@@ -189,7 +211,8 @@ public final class VulkanVolumes implements AutoCloseable {
             target.beginLines(cmd);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
             VulkanGraphicsPipeline.viewport(cmd, target.width(), target.height(), stack);
-            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, stack.longs(descriptor), null);
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0,
+                  stack.longs(descriptor, shadowSet), null);
             vkCmdBindVertexBuffers(cmd, 0, stack.longs(slot.handle()), stack.longs(0));
             vkCmdDraw(cmd, 3, 1, 0, 0);
             target.end(cmd);
@@ -206,6 +229,7 @@ public final class VulkanVolumes implements AutoCloseable {
         vkDestroySampler(device, nearest, null);
         vkDestroySampler(device, sampler, null);
         vkDestroyDescriptorSetLayout(device, layout, null);
+        vkDestroyDescriptorSetLayout(device, shadowLayout, null);
         if (focus != null) { focus.close(); }
     }
 }

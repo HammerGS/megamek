@@ -4,6 +4,7 @@ layout(push_constant) uniform Camera {
     vec4 projection; // far, near - far, pivot depth, perspective scale (zero in orthographic views)
     vec4 haze;       // exposed depth haze and its strength
     vec4 lens;       // inverse depth span, focus blend, scattering enabled, vignette enabled
+    vec4 lightDepth; // depth row of the wide shadow projection for sun shafts
 };
 
 // Linearize native reversed depth without subtracting a small value from one in flight.

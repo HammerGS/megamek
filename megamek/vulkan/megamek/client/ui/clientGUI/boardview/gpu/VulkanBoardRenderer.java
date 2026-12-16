@@ -207,6 +207,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             var cmd = uploads.finish();
             renderer.shadow(cmd);
             uploads.submit();
+            renderer.weather.volumes.geometryShadow(renderer.shadow);
             return renderer;
         } catch (IOException | RuntimeException | Error failure) {
             if (batch != null) { batch.close(); }

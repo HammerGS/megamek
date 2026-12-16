@@ -35,7 +35,7 @@ final class VulkanWeather {
     private boolean scattering;
     boolean depthCues, vignette;
     private final Color haze = new Color();
-    private final float[] lens = new float[12];
+    private final float[] lens = new float[16];
     private boolean focused;
     private float elapsedFocus;
 
@@ -99,13 +99,21 @@ final class VulkanWeather {
         layer[48] = sun.r * exposure;
         layer[49] = sun.g * exposure;
         layer[50] = sun.b * exposure;
-        layer[52] = -lighting.direction().x;
-        layer[53] = -lighting.direction().y;
-        layer[54] = -lighting.direction().z;
+        layer[52] = lighting.shadowStrength();
         direct = lighting.hasDirectLight();
         if (cloudy) {
             clouds.configure(settings, lighting, scene, clouds.strength());
-            System.arraycopy(clouds.projection.val, 0, layer, 32, 16);
+            // BoardClouds projects X and Y along height. Pack the eight variable coefficients
+            // to leave two light rows without exceeding the minimum vertex attribute count.
+            float[] cloud = clouds.projection.val;
+            layer[32] = cloud[Matrix4.M00];
+            layer[33] = cloud[Matrix4.M11];
+            layer[34] = cloud[Matrix4.M02];
+            layer[35] = cloud[Matrix4.M12];
+            layer[36] = cloud[Matrix4.M22];
+            layer[37] = cloud[Matrix4.M03];
+            layer[38] = cloud[Matrix4.M13];
+            layer[39] = cloud[Matrix4.M23];
             layer[55] = clouds.parameters[8];
         }
         if (settings.effects().hasParticles()) { precipitation.configure(settings.effects(), lighting, exposure); }
@@ -135,6 +143,10 @@ final class VulkanWeather {
         int calls = 0;
         boolean measure = showWeather && depthCues;
         layer[51] = showWeather && direct && oriented.sunlight() ? scatteringDensity * options.rays() : 0;
+        if (layer[51] > 0) {
+            System.arraycopy(projection, 20, layer, 40, 8);
+            System.arraycopy(projection, 28, lens, 12, 4);
+        }
         boolean scatter = showWeather && (scattering || layer[51] > 0);
         float flare = GpuAtmosphere.sunGlare(camera.camera, showWeather, settings, options, source, oriented, glareRight, glare);
         System.arraycopy(glare, 0, layer, 56, 4);
