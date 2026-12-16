@@ -16,7 +16,7 @@ record VulkanSurfaceMaps(int size, int levels, int layers, ByteBuffer color, Byt
     record Surface(GodotMaterial material, float coverage, float metres, Layout properties, Layout detail) {
         private static final String COOKING_CODE = GpuTextureCompression.cookingCode(VulkanSurfaceMaps.class,
               GpuTextureCompression.class, GpuAssets.class, GpuColorTexture.class, GpuLinearImage.class, GpuColor.class,
-              GpuMaterialMaps.class, GodotMaterial.class);
+              GpuMaterialMaps.class, GodotMaterial.class, ColorMipmaps.class);
 
         List<Layout> maps() { return List.of(Layout.COLOR, Layout.NORMAL, properties, detail); }
 

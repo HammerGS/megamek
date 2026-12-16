@@ -108,13 +108,7 @@ final class GpuTextureCompression {
         }
 
         GpuColorTexture.Cutout colorLevels(Pixmap image) {
-            return switch (this) {
-                case CANOPY -> GpuColorTexture.canopyLevels(image);
-                case CONIFER -> GpuColorTexture.coniferLevels(image);
-                case FROND -> GpuColorTexture.frondLevels(image);
-                case COLOR, PAINT -> GpuColorTexture.allLevels(image, this == PAINT);
-                default -> throw new IllegalArgumentException("Expected a colour texture");
-            };
+            return GpuColorTexture.levels(image, this, true);
         }
     }
 
@@ -208,10 +202,11 @@ final class GpuTextureCompression {
             }
         }
         long start = System.nanoTime();
+        image.dispose();
         byte[][] levels = switch (kind) {
-            case COLOR, CANOPY, CONIFER, FROND, PAINT -> colorLevels(image, rgba, kind);
-            case NORMAL -> unit(dataLevels(image, rgba));
-            case DATA, HEIGHT -> dataLevels(image, rgba);
+            case COLOR, CANOPY, CONIFER, FROND, PAINT -> ColorMipmaps.levels(rgba, width, height, kind);
+            case NORMAL -> unit(boxLevels(rgba, width, height, false));
+            case DATA, HEIGHT -> boxLevels(rgba, width, height, false);
         };
         ByteBuffer[] data = new ByteBuffer[levels.length];
         for (int level = 0, w = width, h = height; level < levels.length; level++, w = Math.max(1, w / 2), h = Math.max(1, h / 2)) {
@@ -555,28 +550,6 @@ final class GpuTextureCompression {
         return levels;
     }
 
-    /** Level 0 and the colour levels below it as today's texture makes them (GpuColorTexture#allLevels); takes the image. */
-    private static byte[][] colorLevels(Pixmap image, byte[] rgba, Kind kind) {
-        var cutout = kind.colorLevels(image);
-        try {
-            byte[][] levels = new byte[cutout.levels().length + 1][];
-            levels[0] = rgba;
-            for (int level = 1; level < levels.length; level++) {
-                ByteBuffer below = cutout.levels()[level - 1];
-                levels[level] = new byte[below.remaining()];
-                below.get(below.position(), levels[level]);
-            }
-            return levels;
-        } finally { cutout.image().dispose(); }
-    }
-
-    /** Level 0 and box-filtered levels below it, as glGenerateMipmap makes them; takes the image. */
-    private static byte[][] dataLevels(Pixmap image, byte[] rgba) {
-        int width = image.getWidth(), height = image.getHeight();
-        image.dispose();
-        return boxLevels(rgba, width, height, false);
-    }
-
     /** Level 0 and box-filtered levels below it; {@code srgb}: RGB averaged in linear light. */
     static byte[][] boxLevels(byte[] rgba, int width, int height, boolean srgb) {
         var levels = new ArrayList<byte[]>();
@@ -592,11 +565,11 @@ final class GpuTextureCompression {
                     int at = (y * w + x) * 4;
                     for (int channel = 0; channel < 4; channel++) {
                         if (srgb && channel < 3) {
-                            float sum = GpuColorTexture.linearCode(from[a + channel])
-                                  + GpuColorTexture.linearCode(from[b + channel])
-                                  + GpuColorTexture.linearCode(from[c + channel])
-                                  + GpuColorTexture.linearCode(from[d + channel]);
-                            next[at + channel] = (byte) GpuColorTexture.srgbCode(.25f * sum);
+                            float sum = ColorMipmaps.linearCode(from[a + channel])
+                                  + ColorMipmaps.linearCode(from[b + channel])
+                                  + ColorMipmaps.linearCode(from[c + channel])
+                                  + ColorMipmaps.linearCode(from[d + channel]);
+                            next[at + channel] = (byte) ColorMipmaps.srgbCode(.25f * sum);
                         } else {
                             next[at + channel] = (byte) (((from[a + channel] & 255) + (from[b + channel] & 255)
                                   + (from[c + channel] & 255) + (from[d + channel] & 255) + 2) >> 2);

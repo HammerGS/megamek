@@ -65,9 +65,9 @@ final class ModelTextures {
         GpuColorTexture.Cutout levels() { return levels(pixels.get()); }
 
         GpuColorTexture.Cutout levels(Pixmap image) {
-            if (usage == CANOPY) { return GpuColorTexture.canopyLevels(image); }
-            if (usage == CONIFER) { return GpuColorTexture.coniferLevels(image); }
-            if (usage == FROND) { return GpuColorTexture.frondLevels(image); }
+            if (usage == CANOPY) { return GpuTextureCompression.Kind.CANOPY.colorLevels(image); }
+            if (usage == CONIFER) { return GpuTextureCompression.Kind.CONIFER.colorLevels(image); }
+            if (usage == FROND) { return GpuTextureCompression.Kind.FROND.colorLevels(image); }
             return usage == PAINT ? GpuColorTexture.paintLevels(image) : GpuColorTexture.cutoutLevels(image);
         }
 

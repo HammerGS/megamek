@@ -39,7 +39,7 @@ final class VulkanTextures {
     // Include new cooking dependencies here. HUD, shader and device changes reuse the same files.
     private static final String COOKING_CODE = GpuTextureCompression.cookingCode(VulkanTextures.class,
           GpuTextureCompression.class, GpuAssets.class, GpuColorTexture.class, GpuLinearImage.class, GpuColor.class,
-          GpuMaterialMaps.class, GodotMaterial.class);
+          GpuMaterialMaps.class, GodotMaterial.class, ColorMipmaps.class);
 
     private final AtomicInteger hits = new AtomicInteger();
     private final Map<Maps, Integer> slots = new HashMap<>();
@@ -179,6 +179,10 @@ final class VulkanTextures {
             int channels = 4;
             int bytes = Math.max(1, width >> level) * Math.max(1, height >> level) * channels;
             return plane.slice(offset(width, height, level, layers, channels) + slot * bytes, bytes);
+        }
+
+        void write(ByteBuffer plane, int slot, byte[][] chain) {
+            for (int i = 0; i < levels; i++) { layer(plane, i, slot).put(chain[i]); }
         }
     }
 
@@ -404,28 +408,34 @@ final class VulkanTextures {
 
     /** Filter covered samples in linear light before generating the trilinear mip chain. */
     private static void cutout(Planes target, int slot, Pixmap source) {
+        byte[] rgba;
         try {
+            rgba = new byte[target.width * target.height * 4];
             if (source.getWidth() == target.width && source.getHeight() == target.height
                   && source.getFormat() == Pixmap.Format.RGBA8888) {
-                colorLevels(target, slot, source, GpuTextureCompression.Kind.COLOR);
+                source.getPixels().get(0, rgba);
             } else {
                 var scaled = new GpuLinearImage(target.width, target.height);
                 scaled.drawCutout(new GpuLinearImage(source), 0, 0, source.getWidth(), source.getHeight(),
                       0, 0, target.width, target.height);
                 var image = scaled.ldr();
-                try { colorLevels(target, slot, image, GpuTextureCompression.Kind.COLOR); }
+                try { image.getPixels().get(0, rgba); }
                 finally { image.dispose(); }
             }
         } finally { source.dispose(); }
+        target.write(target.color, slot,
+              ColorMipmaps.levels(rgba, target.width, target.height, GpuTextureCompression.Kind.COLOR));
     }
 
     /** The atlases are authored together. Preserve coverage in the colour and all four linear shape channels. */
     private void atlas(int slot, VulkanModel.Material m) {
         cutout(trees, slot, decode(m.albedo()));
+        var rgba = new byte[trees.width * trees.height * 4];
         var shape = decode(m.normal());
         try {
-            box(trees, slot, trees.finish, GpuColorTexture.arrayPixels(shape, trees.width, trees.height, false));
+            GpuColorTexture.arrayPixels(shape, trees.width, trees.height, false).get(0, rgba);
         } finally { shape.dispose(); }
+        trees.write(trees.finish, slot, GpuTextureCompression.boxLevels(rgba, trees.width, trees.height, false));
     }
 
     private void color(int slot, VulkanModel.Material m, ByteBuffer scratch) {
@@ -433,35 +443,16 @@ final class VulkanTextures {
             cutout(standard, slot, GpuMaterialMaps.color(GpuBiomeVegetation.SEDGE));
             return;
         }
-        var image = new Pixmap(SIZE, SIZE, Pixmap.Format.RGBA8888);
-        try {
-            var rgba = image.getPixels();
-            var layout = pixels(rgba, m.albedo(), ModelTexture.USAGE_DIFFUSE);
-            if (m.height() != null && layout != GpuMaterialMaps.Layout.COLOR_HEIGHT) {
-                // HEIGHT applies the authored inversion. Filter height linearly, independently of colour coverage.
-                pixels(scratch, m.height(), GpuMaterialMaps.HEIGHT_USAGE);
-                for (int at = 0; at < rgba.capacity(); at += 4) { rgba.put(at + 3, scratch.get(at)); }
-            }
-            if (layout == GpuMaterialMaps.Layout.COLOR_HEIGHT || m.height() != null) {
-                box(standard, slot, standard.color, rgba);
-            } else {
-                colorLevels(standard, slot, image, colorKind(m));
-            }
-        } finally { image.dispose(); }
-    }
-
-    private static void colorLevels(Planes target, int slot, Pixmap image, GpuTextureCompression.Kind kind) {
-        target.layer(target.color, 0, slot).put(image.getPixels().duplicate());
-        var chain = kind.colorLevels(image).levels();
-        for (int i = 1; i < target.levels; i++) { target.layer(target.color, i, slot).put(chain[i - 1]); }
-    }
-
-    /** Alpha is data (height or depth). Only albedo RGB needs sRGB conversion. */
-    private static void box(Planes target, int slot, ByteBuffer plane, ByteBuffer pixels) {
-        byte[] rgba = new byte[target.width * target.height * 4];
-        pixels.get(0, rgba);
-        var chain = GpuTextureCompression.boxLevels(rgba, target.width, target.height, plane == target.color);
-        for (int i = 0; i < target.levels; i++) { target.layer(plane, i, slot).put(chain[i]); }
+        var rgba = new byte[SIZE * SIZE * 4];
+        var layout = pixels(ByteBuffer.wrap(rgba), m.albedo(), ModelTexture.USAGE_DIFFUSE);
+        if (m.height() != null && layout != GpuMaterialMaps.Layout.COLOR_HEIGHT) {
+            // HEIGHT applies the authored inversion. Filter height linearly, independently of colour coverage.
+            pixels(scratch, m.height(), GpuMaterialMaps.HEIGHT_USAGE);
+            for (int at = 0; at < rgba.length; at += 4) { rgba[at + 3] = scratch.get(at); }
+        }
+        standard.write(standard.color, slot, layout == GpuMaterialMaps.Layout.COLOR_HEIGHT || m.height() != null
+              ? GpuTextureCompression.boxLevels(rgba, SIZE, SIZE, true)
+              : ColorMipmaps.levels(rgba, SIZE, SIZE, colorKind(m)));
     }
 
     private ByteBuffer[] finish(int slot, VulkanModel.Material m, ByteBuffer auxiliary) {

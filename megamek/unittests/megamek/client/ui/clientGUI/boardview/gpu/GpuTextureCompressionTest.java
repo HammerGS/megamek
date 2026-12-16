@@ -48,6 +48,15 @@ class GpuTextureCompressionTest {
     }
 
     @Test
+    void oddCutoutsIncludeTheLastTexelWithoutTintingItsColour() {
+        byte[] rgba = { -1, 0, 0, 0, 0, 0, -1, 0, 0, -1, 0, -1 };
+        var levels = ColorMipmaps.levels(rgba, 3, 1, Kind.COLOR);
+        assertSame(rgba, levels[0]);
+        assertArrayEquals(new byte[] { 0, -1, 0, 85 }, levels[1]);
+        assertEquals(2, levels.length);
+    }
+
+    @Test
     void lowCutoffCanopiesKeepGapsWithoutChangingColourOrSharingOrdinaryMips() {
         assertEquals(Kind.CANOPY, Kind.albedo("canopy-cutout", .30f, null));
         assertEquals(Kind.COLOR, Kind.albedo("canopy-snow-cutout", .30f, null));
@@ -57,7 +66,7 @@ class GpuTextureCompressionTest {
         // Alternating three leaves and five holes per row. Plain averaging closes every gap at mip four.
         Texel leaf = i -> i % 8 < 3 ? new int[] { 10, 90, 15, 255 } : new int[] { 220, 0, 0, 0 };
         var plain = GpuColorTexture.allLevels(image(128, 128, leaf), false);
-        var canopy = GpuColorTexture.canopyLevels(image(128, 128, leaf));
+        var canopy = Kind.CANOPY.colorLevels(image(128, 128, leaf));
         try {
             assertEquals(plain.image().getPixels(), canopy.image().getPixels());
             for (int level = 0; level < plain.levels().length; level++) {
@@ -132,7 +141,7 @@ class GpuTextureCompressionTest {
         // One third of a spray survives in each quadrant. The 2x2 mip must still show needles.
         Texel needles = i -> i % 32 < 11
               ? new int[] { 20, 60, 10, 255 } : new int[] { 80, 0, 0, 0 };
-        var chain = GpuColorTexture.coniferLevels(image(128, 128, needles));
+        var chain = Kind.CONIFER.colorLevels(image(128, 128, needles));
         var plain = GpuColorTexture.allLevels(image(128, 128, needles), false);
         try {
             assertEquals(plain.image().getPixels(), chain.image().getPixels());
