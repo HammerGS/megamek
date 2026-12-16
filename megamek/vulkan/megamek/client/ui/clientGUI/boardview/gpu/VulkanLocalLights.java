@@ -1,14 +1,20 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.util.Arrays;
+import java.util.List;
+import java.util.function.IntConsumer;
+
+import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.ByteArray;
 import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.IntArray;
 import megamek.client.ui.clientGUI.boardview.BoardFieldOfView;
+import org.megamek.render.vulkan.VulkanMaterials;
 
 /**
- * Finite lights fixed to the installed board. A cell holds indices into one packed source list.
- * The camera, wind and visual LOD never rebuild that list. Molten lights can move within their reserved reach.
+ * A board cell references one installed list. Molten lights can move within their reserved reach.
+ * A separate small grid bins the current effects without rebuilding the board's list.
  */
 final class VulkanLocalLights {
     // Bound the index in each in-flight storage buffer. A denser board can use larger cells
@@ -136,6 +142,60 @@ final class VulkanLocalLights {
             }
             return mask;
         }
+    }
+
+    /**
+     * The moving list is independent of the fixed board bins. Two 32-bit words select the brightest 64 emitters
+     * touching a cell. Each point or beam is packed once, even when it covers the entire view.
+     */
+    static final class Effects implements IntConsumer {
+        private static final int HEADER = 8;
+        private static final int SOURCE = 12;
+        private int[] data;
+        private int word, bit;
+
+        void write(VulkanMaterials materials, int[] hidden, List<GpuLavaLighting.Source> sources) {
+            if (sources.isEmpty()) {
+                materials.localLights(hidden, null, 0);
+                return;
+            }
+            if (sources.size() > 2 * Integer.SIZE) { throw new IllegalArgumentException("Too many effect lights"); }
+            // Bound the moving directory to 128 KiB even when distant attacks span thousands of hexes.
+            var grid = GpuLavaLighting.Grid.covering(sources, 127);
+            int first = HEADER + ((2 * grid.columns() * grid.rows() + 3) & ~3);
+            int size = first + sources.size() * SOURCE;
+            if (data == null || data.length < size) { data = new int[Integer.highestOneBit(size - 1) * 2]; }
+            else { Arrays.fill(data, HEADER, first, 0); }
+            data[0] = Float.floatToRawIntBits(grid.originX());
+            data[1] = Float.floatToRawIntBits(grid.originY());
+            data[2] = Float.floatToRawIntBits(1 / grid.cell());
+            data[3] = first / 4;
+            data[4] = grid.columns();
+            data[5] = grid.rows();
+            for (int i = 0; i < sources.size(); i++) {
+                var source = sources.get(i);
+                word = HEADER + (i >> 5);
+                bit = 1 << (i & 31);
+                grid.overlapped(source, this);
+                int at = first + i * SOURCE;
+                vector(at, source.position(), source.end() == null ? source.power() : -source.power());
+                vector(at + 4, source.color(), source.size());
+                if (source.end() != null) {
+                    vector(at + 8, source.end(), source.radius() / Math.max(.001f, source.size()));
+                }
+            }
+            materials.localLights(hidden, data, size);
+        }
+
+        private void vector(int at, Vector3 p, float w) {
+            data[at] = Float.floatToRawIntBits(p.x);
+            data[at + 1] = Float.floatToRawIntBits(p.y);
+            data[at + 2] = Float.floatToRawIntBits(p.z);
+            data[at + 3] = Float.floatToRawIntBits(w);
+        }
+
+        @Override
+        public void accept(int cell) { data[2 * cell + word] |= bit; }
     }
 
     private int bins(int[] starts, int width, int height, float scale, float[] output, int data, int sources) {

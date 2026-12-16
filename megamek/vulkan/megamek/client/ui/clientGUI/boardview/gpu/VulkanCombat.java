@@ -166,6 +166,10 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         return effects == null || effects.artilleryBlastCount() == 0 ? 0 : effects.shocks(parameters);
     }
 
+    List<GpuLavaLighting.Source> lights() {
+        return active ? effects.lights() : List.of();
+    }
+
     GpuArtilleryBlast.Flash flash() {
         return effects == null ? GpuArtilleryBlast.Flash.NONE : effects.nuclearFlash();
     }

@@ -525,6 +525,9 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         if (missiles && (board.combatModels() == 0 || board.combatDraws() < 2)) {
             throw new AssertionError("Expected missile bodies and a separate exhaust pass");
         }
+        if (!missiles && board.combat().lights().stream().noneMatch(source -> source.end() != null)) {
+            throw new AssertionError("Missing light along the beam");
+        }
         int bytes = target.width() * target.height() * 4;
         if (!pose.slice(bytes, 2 * bytes).equals(image.slice(bytes, 2 * bytes))) {
             throw new AssertionError("Shot changed picking IDs or depth");
@@ -569,6 +572,9 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         var image = copyFrame();
         int bytes = target.width() * target.height() * 4;
         int volumes = board.combat().drawnVolumes;
+        if (board.combat().lights().stream().noneMatch(source -> source.end() == null)) {
+            throw new AssertionError("Impact did not illuminate its surroundings");
+        }
         if (volumes == 0 || !under.slice(bytes, 2 * bytes).equals(image.slice(bytes, 2 * bytes))) {
             throw new AssertionError("Missing impact volumes or changed picking IDs or depth");
         }

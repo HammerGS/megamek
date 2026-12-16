@@ -612,28 +612,36 @@ public final class VulkanMaterials implements AutoCloseable {
         current.board.mapped().putFloat((REFLECTION_OFFSET + 2) * Float.BYTES, shade);
     }
 
-    /** Place the light mask after the immutable surface table and optional damage directory in this retired slot. */
-    public void localLights(int[] hidden) {
-        if (current.hidden == hidden) { return; }
+    /** Append the visibility bits and this frame's moving lights after the static table and damage directory. */
+    public void localLights(int[] hidden, int[] effects, int count) {
+        if (current.hidden == hidden && count == 0 && !current.movingLights) { return; }
         int start = 0;
-        if (hidden != null) {
+        if (hidden != null || count != 0) {
             int entries = current.directory == null ? 0 : current.directory.length;
             start = Math.max(4, (relief.length + entries + 3) & ~3);
-            int words = OVERLAY_FLOATS + start + hidden.length;
+            int mask = hidden == null ? 4 : hidden.length;
+            int words = OVERLAY_FLOATS + start + mask + count;
             var params = VulkanBuffer.fit(gpu, current.params, words * Integer.BYTES,
                   VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, (OVERLAY_FLOATS + relief.length) * Integer.BYTES);
             if (params != current.params) {
                 current.params = params;
                 params.mapped().asFloatBuffer().put(current.overlay).put(relief);
+                current.hidden = null;
                 if (current.directory != null) {
                     params.mapped().asIntBuffer().position(OVERLAY_FLOATS + relief.length).put(current.directory);
                 }
                 current.write(current.image);
             }
-            params.mapped().asIntBuffer().position(OVERLAY_FLOATS + start).put(hidden);
+            var data = params.mapped().asIntBuffer();
+            int base = OVERLAY_FLOATS + start;
+            if (hidden == null) { data.put(base, -1); }
+            else if (current.hidden != hidden) { data.position(base).put(hidden); }
+            data.put(base + 1, count == 0 ? 0 : mask / 4);
+            if (count != 0) { data.position(base + mask).put(effects, 0, count); }
         }
         current.board.mapped().putInt((REFLECTION_OFFSET + 3) * Integer.BYTES, start / 4);
         current.hidden = hidden;
+        current.movingLights = count != 0;
     }
 
     /** Three vectors per active lamp in the same retired frame slot as the other board lighting. */
@@ -735,6 +743,7 @@ public final class VulkanMaterials implements AutoCloseable {
         private int[] directory;
         private float[] overlay = EMPTY_OVERLAY;
         private int[] hidden;
+        private boolean movingLights;
         private VulkanBuffer board;
         private VulkanShadow near = shadow;
         private VulkanBuffer params = new VulkanBuffer(gpu, (OVERLAY_FLOATS + relief.length) * Float.BYTES,

@@ -243,7 +243,7 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
         indirect += vec3(.47, .68, 1.0) * reflected * (pulse / (.5 + d2));
     }
 #ifdef LOCAL_LIGHTS
-    if (u_lightGrid.w > 0.0) {
+    if (localLights()) {
         vec3 glint;
         vec3 local = lavaIrradiance(world, N, V, rough, f0, glint);
         indirect += local * diffuse * (1.0 - specular) + glint * compensation;
