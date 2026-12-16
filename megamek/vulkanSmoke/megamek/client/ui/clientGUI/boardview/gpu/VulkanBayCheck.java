@@ -28,7 +28,7 @@ import org.megamek.render.vulkan.VulkanBuffer;
 
 /** A squad boards, disembarks, rides and swarms the same carrier with each choice of models. */
 record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardSource.Frame unloaded,
-      BoardSource.Frame reduced, int squad, Coords carrier) {
+      BoardSource.Frame reduced, int squad, Coords carrier, VulkanFamilyCheck families) {
     /** The squad's pixels on screen and their middle. */
     private record Shown(int pixels, Vector2 middle) { }
 
@@ -63,7 +63,9 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
                 var unloaded = source.takeFrame();
                 squad.initializeInternal(0, 4);
                 source.refresh();
-                return new VulkanBayCheck(parked, loaded, unloaded, source.takeFrame(), squad.getId(), at);
+                var reduced = source.takeFrame();
+                return new VulkanBayCheck(parked, loaded, unloaded, reduced, squad.getId(), at,
+                      VulkanFamilyCheck.capture(game, owner, at, spot, source));
             }
         }
     }
@@ -94,6 +96,9 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
                 }
                 riders(view, readback, path.resolve(name + "-swarm-" + mode.name() + ".png"));
             }
+            families.verify(view, readback, camera, scene);
+            view.replaceUnits(scene);
+            present(view, readback, new VulkanPlayback(), parked.withTimeline(List.of()), 0);
         } finally {
             camera.endLook(scene);
         }
