@@ -270,8 +270,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             var sky = assets.horizon(revision);
             if (retain) {
                 var pixels = revision.textures();
-                var masks = revision.masks();
-                var roads = masks == null ? null : masks.pixels();
+                var roads = revision.masks();
                 if (pixels.resident()) {
                     assets.textures.reusePalette(gpu, roads, revision.water(), revision.cover());
                 } else if (pixels.insertion >= 0) {

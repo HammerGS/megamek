@@ -163,9 +163,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             uploads.begin();
             if (weather.volumes.uploadBytes() != 0) { weather.volumes.upload(uploads, GpuAtmosphere.noiseRg()); }
             var textures = revision.textures();
-            var masks = revision.masks();
             materials.upload(uploads, textures.albedo(), textures.finish(), textures.metal(),
-                  masks == null ? null : masks.pixels(), revision.water(), textures.atlas(), units.artwork(), revision.cover());
+                  revision.masks(), revision.water(), textures.atlas(), units.artwork(), revision.cover());
             if (volcanic != null) {
                 var lava = revision.magma();
                 volcanic.upload(uploads, lava.maps().color(), lava.maps().data(), null, null, lava.field(), null, null, null);

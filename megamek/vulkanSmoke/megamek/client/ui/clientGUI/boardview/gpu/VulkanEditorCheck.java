@@ -283,7 +283,7 @@ final class VulkanEditorCheck {
               || cached.picking().buildings().stream().noneMatch(p -> p.owner().equals(remote)
                     && p != frame && p.shell().indices() == frame.shell().indices())
               || cached.picking().buildings().stream().anyMatch(p -> p.owner().equals(falling))
-              || !Objects.equals(cached.masks(), fresh.masks()) || cached.firstRoad() == cached.afterRoad()) {
+              || cached.masks() == null || cached.firstRoad() == cached.afterRoad()) {
             throw new AssertionError("City crater reused " + cache.reused() + " sections, with "
                   + (cached.afterRoad() - cached.firstRoad()) + " road draws and "
                   + cached.picking().buildings().size() + " building parts");
@@ -363,8 +363,7 @@ final class VulkanEditorCheck {
                 throw new AssertionError("Rebuilt unchanged tunnel supports");
             }
             var fresh = new VulkanScene.Load(scene, camera, BoardAtmosphere.DEFAULTS, state, false).build();
-            if (retained.masks() == null || !retained.masks().equals(fresh.masks())
-                  || !retained.water().field().equals(fresh.water().field())) {
+            if (retained.masks() == null || !retained.water().field().equals(fresh.water().field())) {
                 throw new AssertionError("Cached tunnel approach or nearby water differs at stage " + stage);
             }
             compareBatch(retained, fresh);
@@ -372,6 +371,13 @@ final class VulkanEditorCheck {
     }
 
     private static void compareBatch(VulkanScene.Revision cached, VulkanScene.Revision fresh) {
+        var roads = cached.masks();
+        var masks = fresh.masks();
+        if (roads != masks && (roads == null || masks == null || roads.width() != masks.width()
+              || roads.height() != masks.height() || roads.layers() != masks.layers()
+              || !roads.pixels().equals(masks.pixels()))) {
+            throw new AssertionError("Cached road mask layout or BC4 data differs from fresh build");
+        }
         var sky = cached.sky();
         var other = fresh.sky();
         if (sky != other && (sky == null || other == null || sky.width() != other.width()

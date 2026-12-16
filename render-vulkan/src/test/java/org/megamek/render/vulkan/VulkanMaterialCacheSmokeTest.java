@@ -4,6 +4,7 @@ package org.megamek.render.vulkan;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.nio.ByteBuffer;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -59,6 +60,44 @@ class VulkanMaterialCacheSmokeTest {
         }
     }
 
+    @Test
+    void onlyAssembleMasksOnResidentMisses() {
+        try (var gpu = VulkanDevice.open(System.getProperty("vulkanDevice", ""));
+              var commands = new VulkanCommands(gpu);
+              var shadow = new VulkanShadow(gpu, 64);
+              var sky = new VulkanSkyVisibility(gpu)) {
+            var initial = gpu.memoryUsage();
+            try (var cache = new VulkanMaterials.TextureCache()) {
+                var board = new Board(gpu, commands, shadow, new VulkanMaterials.Sky(sky, new float[8]));
+                var terrain = board.maps(1);
+                var calls = new AtomicInteger();
+                var lane = mask(1, calls);
+                var bend = mask(2, calls);
+                assertTrue(board.install(cache, terrain, lane, true) > 2 * LAYER_BYTES);
+                assertEquals(1, calls.get());
+                assertEquals(0, board.install(cache, terrain, mask(1, calls), true));
+                try (var print = cache.fork()) {
+                    assertTrue(board.install(cache, terrain, bend, false) > 0);
+                    assertEquals(0, board.install(print, terrain, lane, true));
+                    assertEquals(2, calls.get());
+                }
+                assertTrue(board.install(cache, terrain, bend, true) > 0);
+                assertEquals(0, board.install(cache, terrain, true));
+                assertTrue(board.install(cache, terrain, lane, true) > 0);
+                assertEquals(0, board.install(cache, terrain, mask(1, calls), true));
+                assertEquals(4, calls.get());
+            }
+            assertEquals(initial, gpu.memoryUsage());
+        }
+    }
+
+    private static VulkanMaterials.Masks mask(int id, AtomicInteger calls) {
+        return new VulkanMaterials.Masks(4, 4, 1, () -> {
+            calls.incrementAndGet();
+            return ByteBuffer.allocateDirect(8).putLong(id).flip();
+        }, new byte[] { (byte) id });
+    }
+
     private record Board(VulkanDevice gpu, VulkanCommands commands, VulkanShadow shadow, VulkanMaterials.Sky sky) {
         VulkanMaterials.Atlas maps(int... ids) {
             var color = ByteBuffer.allocateDirect(ids.length * LAYER_BYTES);
@@ -75,24 +114,29 @@ class VulkanMaterialCacheSmokeTest {
         }
 
         int install(VulkanMaterials.TextureCache cache, VulkanMaterials.Atlas maps, boolean publish) {
+            return install(cache, maps, null, publish);
+        }
+
+        int install(VulkanMaterials.TextureCache cache, VulkanMaterials.Atlas maps, VulkanMaterials.Masks roads,
+              boolean publish) {
             var layout = VulkanMaterials.Layers.paired(maps.width(), maps.levels(), maps.layers(), 0);
-            cache.prepare(gpu, layout, maps.color(), maps.shape(), null, null, null, null, null);
-            return upload(cache, maps, layout, publish);
+            cache.prepare(gpu, layout, maps.color(), maps.shape(), null, roads, null, null, null);
+            return upload(cache, maps, layout, roads, publish);
         }
 
         int insert(VulkanMaterials.TextureCache cache, VulkanMaterials.Atlas added) {
             var layout = VulkanMaterials.Layers.paired(added.width(), added.levels(), 9, 0);
             cache.insertPalette(gpu, layout, 4, added.color(), added.shape(), null, null, null);
-            return upload(cache, added, layout, true);
+            return upload(cache, added, layout, null, true);
         }
 
         int upload(VulkanMaterials.TextureCache cache, VulkanMaterials.Atlas maps,
-              VulkanMaterials.Layers layout, boolean publish) {
-            try (var materials = new VulkanMaterials(gpu, layout, shadow, sky, 1, cache, null, null,
-                  VulkanMaterials.Terrain.NONE);
+              VulkanMaterials.Layers layout, VulkanMaterials.Masks roads, boolean publish) {
+            var terrain = new VulkanMaterials.Terrain(roads, null, null, false, null, null, null);
+            try (var materials = new VulkanMaterials(gpu, layout, shadow, sky, 1, cache, null, null, terrain);
                   var uploads = new VulkanUploads(gpu, commands, Math.max(4, materials.uploadBytes()))) {
                 uploads.begin();
-                materials.upload(uploads, maps.color(), maps.shape(), null);
+                materials.upload(uploads, maps.color(), maps.shape(), null, roads, null, null, null, null);
                 uploads.finish();
                 uploads.submit();
                 uploads.await();

@@ -67,7 +67,7 @@ final class VulkanRoads {
             for (var coat : coats) { bytes += 96L + 4L * coat.data().length + 2L * coat.indices().length; }
             for (var mask : masks) {
                 if (!counted.contains(mask.pixels())) {
-                    bytes += 128L + 4L * mask.pixels().stored() + mask.mask().blocks().capacity()
+                    bytes += 176L + 4L * mask.pixels().stored() + mask.mask().blocks().capacity()
                           + mask.coverage().bytes();
                 }
             }
@@ -182,7 +182,7 @@ final class VulkanRoads {
             patches.sort(Comparator.comparingDouble(p -> p.patch().lift()));
             sorted.add(new Run(owner, prepared.surfaces().get(owner), patches, null));
             for (var p : patches) {
-                cells.computeIfAbsent(p.mask().pixels(), pixels -> new Cell(pixels, workers));
+                cells.computeIfAbsent(p.mask().pixels(), pixels -> new Cell(pixels, workers, slots != null));
             }
         }
         return sorted;
@@ -251,20 +251,27 @@ final class VulkanRoads {
               compact.toArray(), indices));
     }
 
-    private record Encoded(BoardScene.Pixels pixels, GpuRoadMaskAtlas.Cell mask, GpuRoadMaskAtlas.Coverage coverage) { }
+    private record Encoded(BoardScene.Pixels pixels, GpuRoadMaskAtlas.Cell mask, GpuRoadMaskAtlas.Coverage coverage,
+          byte[] digest) { }
 
     /** Compress each unique mask once while later terrain sections are preparing. */
     private static final class Cell {
         final int width, height;
         final CompletableFuture<Encoded> task;
-        int x, y, layer;
+        Placement placement;
 
-        Cell(BoardScene.Pixels pixels, ForkJoinPool workers) {
+        Cell(BoardScene.Pixels pixels, ForkJoinPool workers, boolean retain) {
             width = pixels.width();
             height = pixels.height();
             task = CompletableFuture.supplyAsync(() -> {
                 var mask = GpuRoadMaskAtlas.encode(pixels);
-                return new Encoded(pixels, mask, new GpuRoadMaskAtlas.Coverage(mask, width, height));
+                byte[] digest = null;
+                if (retain) {
+                    var hash = GpuTextureCompression.sha256();
+                    hash.update(mask.blocks().duplicate());
+                    digest = hash.digest();
+                }
+                return new Encoded(pixels, mask, new GpuRoadMaskAtlas.Coverage(mask, width, height), digest);
             }, workers);
         }
 
@@ -273,21 +280,52 @@ final class VulkanRoads {
             height = ready.pixels().height();
             task = CompletableFuture.completedFuture(ready);
         }
+    }
 
+    /** A deferred upload retains only the encoded blocks and their placement. */
+    private record Placement(GpuRoadMaskAtlas.Cell mask, int x, int y, int layer) {
         // One exact 24-bit tint (0xRRGGBB) or the negative stride to the three wear channels, in texels.
         float region() {
-            var mask = task.join().mask();
             return mask.tint() >= 0 ? mask.tint() : -((mask.width() / 2 << 12) | mask.height() / 2);
         }
 
         void write(ByteBuffer out, int pageWidth, int pageHeight) {
-            var mask = task.join().mask();
             int bytes = mask.width() / 4 * 8;
             int at = ((layer * pageHeight + y - 1) / 4 * (pageWidth / 4) + (x - 1) / 4) * 8;
             for (int row = 0; row < mask.height() / 4; row++) {
                 out.put(at + row * (pageWidth / 4 * 8), mask.blocks(), row * bytes, bytes);
             }
         }
+    }
+
+    private static ByteBuffer assemble(List<Placement> placements, int width, int height, int layers) {
+        var pixels = ByteBuffer.allocateDirect(Math.multiplyExact(width * height / 2, layers));
+        for (var item : placements) { item.write(pixels, width, height); }
+        return pixels;
+    }
+
+    private VulkanMaterials.Masks atlas(List<Cell> ordered, int width, int height, int layers) {
+        var placements = ordered.stream().map(cell -> cell.placement).toList();
+        byte[] digest = null;
+        if (slots != null) {
+            // A retained coat may move between or within pages. The geometry carries its tint separately.
+            var hash = GpuTextureCompression.sha256();
+            var region = ByteBuffer.allocate(5 * Integer.BYTES);
+            for (var cell : ordered) {
+                var place = cell.placement;
+                hash.update(region.clear().putInt(place.layer()).putInt(place.x()).putInt(place.y())
+                      .putInt(place.mask().width()).putInt(place.mask().height()).flip());
+                hash.update(cell.task.join().digest());
+            }
+            digest = hash.digest();
+        }
+        if (!previous.isEmpty()) {
+            // The loader may supersede a board that was never installed. Repack if the actual GPU image differs.
+            return new VulkanMaterials.Masks(width, height, layers,
+                  () -> assemble(placements, width, height, layers), digest);
+        }
+        var pixels = assemble(placements, width, height, layers);
+        return new VulkanMaterials.Masks(width, height, layers, pixels::duplicate, digest);
     }
 
     // Keep the axial distance linear across large triangles. The fraction below half a tag step
@@ -336,30 +374,27 @@ final class VulkanRoads {
             if (w > PAGE || h > PAGE) { throw new IllegalArgumentException("Road mask exceeds atlas page"); }
             if (x + w > PAGE) { x = 0; y = bottom; }
             if (y + h > PAGE) { x = y = bottom = 0; layer++; }
-            cell.x = x + 1;
-            cell.y = y + 1;
-            cell.layer = layer;
+            cell.placement = new Placement(mask, x + 1, y + 1, layer);
             x += w;
             bottom = Math.max(bottom, y + h);
             width = Math.max(width, x);
             height = Math.max(height, bottom);
         }
-        var pixels = ByteBuffer.allocateDirect(Math.multiplyExact(width * height / 2, layer + 1));
-        for (Cell cell : ordered) { cell.write(pixels, width, height); }
+        var atlas = atlas(ordered, width, height, layer + 1);
         for (Coat coat : coats) {
             var cell = cells.get(coat.mask());
             var mouths = entrances.get(coat.owner());
             // A negative cutoff marks a coat. Five fractional bits below .5 keep array sampling on the same layer.
-            float tag = -1 - cell.layer - coat.metadata() / 64f;
-            float region = cell.region();
+            float tag = -1 - cell.placement.layer() - coat.metadata() / 64f;
+            float region = cell.placement.region();
             int count = coat.vertexCount();
             if (scratch.length < count * 16) { scratch = new float[count * 16]; }
             for (int i = 0; i < count; i++) {
                 int at = i * 16, source = i * COAT_FLOATS;
                 System.arraycopy(coat.data(), source, scratch, at, 8);
                 float u = coat.data()[source + 8], v = coat.data()[source + 9];
-                scratch[at + 8] = (cell.x + u * cell.width) / width;
-                scratch[at + 9] = (cell.y + v * cell.height) / height;
+                scratch[at + 8] = (cell.placement.x() + u * cell.width) / width;
+                scratch[at + 9] = (cell.placement.y() + v * cell.height) / height;
                 scratch[at + 10] = u;
                 scratch[at + 11] = v;
                 scratch[at + 13] = region;
@@ -369,6 +404,6 @@ final class VulkanRoads {
         }
         cells.clear();
         coats.clear();
-        return new VulkanMaterials.Masks(width, height, layer + 1, pixels);
+        return atlas;
     }
 }

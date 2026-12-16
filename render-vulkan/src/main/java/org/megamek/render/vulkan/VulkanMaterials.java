@@ -229,7 +229,7 @@ public final class VulkanMaterials implements AutoCloseable {
         }
 
         /** Keep this owner's verified colour, finish, metal and impostor planes. Terrain fields can still change. */
-        public void reusePalette(VulkanDevice gpu, ByteBuffer masks, Water water, Cover cover) {
+        public void reusePalette(VulkanDevice gpu, Masks masks, Water water, Cover cover) {
             if (device != gpu || entries[0] == null || entries[1] == null) {
                 throw new IllegalStateException("No installed material palette");
             }
@@ -246,7 +246,7 @@ public final class VulkanMaterials implements AutoCloseable {
 
         /** Extend a verified colour and finish pair with a single range of new, interleaved mip chains. */
         public void insertPalette(VulkanDevice gpu, Layers layout, int first, ByteBuffer albedo, ByteBuffer finish,
-              ByteBuffer masks, Water water, Cover cover) {
+              Masks masks, Water water, Cover cover) {
             if (device != gpu || first < 0 || layout.colors != layout.data || layout.colors > paletteCapacity()) {
                 throw new IllegalStateException("No writable material palette");
             }
@@ -260,12 +260,12 @@ public final class VulkanMaterials implements AutoCloseable {
 
         /** Fingerprint all mip levels in layer order without retaining the source buffers. */
         public void prepare(VulkanDevice gpu, Layers layout, ByteBuffer albedo, ByteBuffer finish, ByteBuffer metal,
-              ByteBuffer masks, Water water, Atlas atlas, Cover cover) {
+              Masks masks, Water water, Atlas atlas, Cover cover) {
             prepare(gpu, layout, albedo, finish, metal, masks, water, atlas, cover, -1);
         }
 
         private void prepare(VulkanDevice gpu, Layers layout, ByteBuffer albedo, ByteBuffer finish, ByteBuffer metal,
-              ByteBuffer masks, Water water, Atlas atlas, Cover cover, int first) {
+              Masks masks, Water water, Atlas atlas, Cover cover, int first) {
             if (borrower != null) { throw new IllegalStateException("Material arrays still in use"); }
             if (device != gpu) { close(); }
             device = gpu;
@@ -274,7 +274,6 @@ public final class VulkanMaterials implements AutoCloseable {
             pixels[0] = albedo;
             pixels[1] = finish;
             pixels[2] = metal;
-            pixels[MASK] = masks;
             if (cover != null) {
                 pixels[NOISE] = cover.noise;
                 pixels[HEXES] = cover.hexes;
@@ -284,6 +283,10 @@ public final class VulkanMaterials implements AutoCloseable {
                 pixels[SHAPE] = atlas.shape;
             }
             var hashes = new byte[entries.length][][];
+            if (masks != null) {
+                if (masks.digest != null) { hashes[MASK] = new byte[][] { masks.digest }; }
+                else { pixels[MASK] = masks.pixels(); }
+            }
             if (layout == null || first >= 0) {
                 for (int i : SLOTS) {
                     if (entries[i] != null && (i < MATERIAL_PLANES || i == ATLAS || i == SHAPE)) {
@@ -415,7 +418,9 @@ public final class VulkanMaterials implements AutoCloseable {
     }
 
     /** BC4 road masks. Each uses one cell for coverage and adjacent cells for variable colour or wear. */
-    public record Masks(int width, int height, int layers, ByteBuffer pixels) { }
+    public record Masks(int width, int height, int layers, Supplier<ByteBuffer> blocks, byte[] digest) {
+        public ByteBuffer pixels() { return blocks.get(); }
+    }
 
     /**
      * Reserve artwork when a scene can receive its first sprites later. The optional ground pass borrows another
@@ -1109,7 +1114,7 @@ public final class VulkanMaterials implements AutoCloseable {
 
     /** Record once before sampling. Each mip holds all layers, tightly packed. Masks always contain BC4 blocks. */
     public void upload(VulkanUploads uploads, ByteBuffer albedo, ByteBuffer finish, ByteBuffer metal,
-          ByteBuffer masks, Water water, Atlas atlas, Artwork artwork, Cover cover) {
+          Masks masks, Water water, Atlas atlas, Artwork artwork, Cover cover) {
         if ((metal == null && !borrowed[2]) != (planes[2] == null)
               || (cover == null) != (planes[NOISE] == null)
               || (cover == null || cover.hexes == null) != (planes[HEXES] == null)
@@ -1127,7 +1132,7 @@ public final class VulkanMaterials implements AutoCloseable {
             case 0 -> albedo;
             case 1 -> finish;
             case 2 -> metal;
-            case MASK -> masks;
+            case MASK -> masks.pixels();
             case FIELD -> water.field();
             case DETAIL -> water.detail;
             case ATLAS -> atlas.color;
