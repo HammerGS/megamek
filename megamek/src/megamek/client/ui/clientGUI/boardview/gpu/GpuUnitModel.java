@@ -39,7 +39,6 @@ final class GpuUnitModel implements Disposable {
     private final Model model;
     final ModelInstance instance;
     private UnitPose rest;
-    private final BoundingBox bounds;
     /** The arm nodes an authored Mek body carries, named as the game names those locations. */
     private static final String[] ARM_NODES = { "LA", "RA" };
 
@@ -163,11 +162,12 @@ final class GpuUnitModel implements Disposable {
         damageLocations = java.util.Arrays.stream(UnitDamageDisplay.Location.values())
               .anyMatch(location -> location != UnitDamageDisplay.Location.ALL && model.getNode(location.node) != null);
         instance = new ModelInstance(model);
-        bounds = instance.calculateBoundingBox(new BoundingBox());
-        if (!bounds.isValid()) {
-            bounds.set(Vector3.Zero, Vector3.Zero);
+        if (restDimensions != null) {
+            this.restDimensions = new Vector3(restDimensions);
+        } else {
+            var bounds = instance.calculateBoundingBox(new BoundingBox());
+            this.restDimensions = bounds.isValid() ? bounds.getDimensions(new Vector3()) : new Vector3();
         }
-        this.restDimensions = restDimensions == null ? bounds.getDimensions(new Vector3()) : new Vector3(restDimensions);
     }
 
     /** Flat artwork for unavailable models in 3D Models mode. */
@@ -473,9 +473,6 @@ final class GpuUnitModel implements Disposable {
     Vector3 anchor(UnitPose placed, Vector3 cameraUp) {
         var point = new Vector3();
         var posed = placed.local(new BoundingBox(), point);
-        if (!posed.isValid()) {
-            posed.set(bounds);
-        }
         float top = -Float.MAX_VALUE;
         for (int corner = 0; corner < 8; corner++) {
             point.set((corner & 1) == 0 ? posed.min.x : posed.max.x,
