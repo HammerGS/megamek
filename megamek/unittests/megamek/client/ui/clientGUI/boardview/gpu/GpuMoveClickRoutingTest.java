@@ -73,6 +73,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.mockito.ArgumentCaptor;
 
 /**
  * Movement clicks into occupied hexes: the picks the 3D board hands the HUD
@@ -258,7 +259,7 @@ class GpuMoveClickRoutingTest {
     /**
      * A Mek may end in an own tank's hex: a click on the tank's model plans the move there. Hexes holding a Mek stay
      * outside the Mek's envelope, so there a click selects or inspects as before, and a Ctrl+click that the rules cut
-     * there says the hex is occupied.
+     * there names the stacking limit.
      */
     @Test
     void aMekPlansIntoATanksHexButNotIntoAMeksHex() throws Exception {
@@ -284,10 +285,7 @@ class GpuMoveClickRoutingTest {
 
         // Ctrl pins a waypoint on a unit too: the rules cut the walk where it would enter the enemy Mek's hex.
         click(archerHex, ARCHER, InputEvent.CTRL_DOWN_MASK, Float.NaN);
-        verify(moving.gui).addToast(ToastLevel.WARNING, Messages.getString("GpuBoard.hud.move.hexOccupied",
-              archerHex.getBoardNum()));
-        verify(moving.gui, never()).addToast(ToastLevel.WARNING,
-              Messages.getString("GpuBoard.hud.move.beyondRunningMp"));
+        assertWarning(mekStackingWarning(archerHex));
 
         selectAndMode(SAGITTAIRE, GpuMovePlan.Mode.AUTO);
         click(atlasHex, ATLAS, 0, ground(atlasHex));
@@ -386,34 +384,29 @@ class GpuMoveClickRoutingTest {
         String beyond = Messages.getString("GpuBoard.hud.move.beyondRunningMp");
         selectAndMode(SAGITTAIRE, GpuMovePlan.Mode.AUTO);
         click(far, Entity.NONE, 0, ground(far));
-        verify(moving.gui).addToast(ToastLevel.WARNING, beyond);
+        assertWarning(beyond);
         Coords reached = onSwing(() -> moving.display.getPlannedMovement().getFinalCoords());
         assertEquals(GpuMovementFixture.START.translated(0, 5), reached, "run MP along the column");
         Coords next = reached.translated(0);
-        String nextOccupied = Messages.getString("GpuBoard.hud.move.hexOccupied", next.getBoardNum());
 
         // The MP run out entering an own tank's hex on the way.
         Entity tank = addUnit("Bulldog Medium Tank.blk", BULLDOG, LOCAL, next);
         selectAndMode(SAGITTAIRE, GpuMovePlan.Mode.AUTO);
         click(far, Entity.NONE, 0, ground(far));
-        verify(moving.gui).addToast(ToastLevel.WARNING, beyond);
-        verify(moving.gui, never()).addToast(ToastLevel.WARNING, nextOccupied);
+        assertWarning(beyond);
 
         // The MP run out entering the own Atlas's hex, the destination.
         place(tank, new Coords(3, 3));
         place(moving.board.entity, next);
         selectAndMode(SAGITTAIRE, GpuMovePlan.Mode.AUTO);
         click(next, ATLAS, InputEvent.CTRL_DOWN_MASK, Float.NaN);
-        verify(moving.gui).addToast(ToastLevel.WARNING, beyond);
-        verify(moving.gui, never()).addToast(ToastLevel.WARNING, nextOccupied);
+        assertWarning(beyond);
 
         // Within the MP a Mek may not end in the own Atlas's hex.
         place(moving.board.entity, reached);
         selectAndMode(SAGITTAIRE, GpuMovePlan.Mode.AUTO);
         click(reached, ATLAS, InputEvent.CTRL_DOWN_MASK, Float.NaN);
-        verify(moving.gui).addToast(ToastLevel.WARNING, Messages.getString("GpuBoard.hud.move.hexOccupied",
-              reached.getBoardNum()));
-        verify(moving.gui, never()).addToast(ToastLevel.WARNING, beyond);
+        assertWarning(mekStackingWarning(reached));
     }
 
     /**
@@ -910,6 +903,18 @@ class GpuMoveClickRoutingTest {
                 rows(child, rows);
             }
         }
+    }
+
+    private static String mekStackingWarning(Coords at) {
+        return Messages.getString("GpuBoard.hud.move.hexStacked", at.getBoardNum(),
+              Messages.getString("GpuBoard.hud.move.stack.mek"));
+    }
+
+    /** A truncated plan gives one warning, even when the first hex beyond the MP is also occupied. */
+    private void assertWarning(String expected) {
+        var warning = ArgumentCaptor.forClass(String.class);
+        verify(moving.gui).addToast(eq(ToastLevel.WARNING), warning.capture());
+        assertEquals(expected, warning.getValue());
     }
 
     /** The toasts the gui was asked to show, for the assertions' messages. */
