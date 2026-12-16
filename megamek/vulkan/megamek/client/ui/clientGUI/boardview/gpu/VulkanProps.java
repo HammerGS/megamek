@@ -49,6 +49,7 @@ final class VulkanProps {
         void beginObjects();
         default void feature(BoardScene.Tile tile, BoardScene.Feature feature) { }
         void object(Coords at, BoardDecoration object, Matrix4 transform);
+        default void placed(String id, float side, boolean small) { }
         void endObjects();
         void flag(Coords at, BoardDecoration object, Matrix4 pose, Map<Coords, BoardTacticalGeometry.Surface> terrain);
         void beginStructure(BoardScene.Feature feature);
@@ -273,7 +274,9 @@ final class VulkanProps {
                 if (object != null && BoardBillboard.ASSET.equals(feature.asset())) {
                     float legs = BoardBillboardMesh.legs(object, tile.elevation());
                     for (int i = 0; i < 3; i++) {
-                        sink.add(at, BoardBillboardMesh.data(object.billboard(), legs, i), pose, false, levelMask(i, i, 2));
+                        var mesh = BoardBillboardMesh.data(object.billboard(), legs, i);
+                        if (i == 0) { measure(object, mesh, pose); }
+                        sink.add(at, mesh, pose, false, levelMask(i, i, 2));
                     }
                     continue;
                 }
@@ -288,7 +291,12 @@ final class VulkanProps {
                         continue;
                     }
                 }
-                emit(at, key.path(), objects.computeIfAbsent(key, this::object), pose, false);
+                var levels = objects.computeIfAbsent(key, this::object);
+                var near = (RigidGlb.Data) levels.getFirst();
+                boolean measured = object != null && !BoardRail.route(feature) && !key.path().startsWith(GpuGeysers.GEYSERS)
+                      && !near.meshes.isEmpty() && near.nodes.size > 0 && !foliage(near);
+                int last = measured ? measure(object, near, pose) : 2;
+                emit(at, key.path(), levels, pose, false, last);
             }
             sink.endObjects();
         }
@@ -296,9 +304,21 @@ final class VulkanProps {
         objects.clear();
     }
 
-    /** Duplicate and empty LOD slots keep using the previous mesh through the next real transition. */
+    /** Register the near mesh's world dimensions and return the coarsest level its size allows. */
+    private int measure(BoardDecoration object, RigidGlb.Data near, Matrix4 pose) {
+        var bounds = VulkanModel.transformBounds(placed.set(sink.localBounds(near)), pose);
+        boolean small = TreeLod.small(bounds);
+        sink.placed(object.id(), TreeLod.propSide(bounds, true), small);
+        return small ? 3 : 2;
+    }
+
     private void emit(Coords at, String path, List<ModelData> levels, Matrix4 pose, boolean baked) {
-        int last = Math.min(2, levels.size() - 1);
+        emit(at, path, levels, pose, baked, 2);
+    }
+
+    /** Duplicate and empty LOD slots keep using the previous mesh through the next real transition. */
+    private void emit(Coords at, String path, List<ModelData> levels, Matrix4 pose, boolean baked, int limit) {
+        int last = Math.min(limit, levels.size() - 1);
         for (int level = 0; level <= last; ) {
             int end = endLevel(levels, level, last);
             var mesh = (RigidGlb.Data) levels.get(level);
@@ -347,7 +367,11 @@ final class VulkanProps {
 
     private boolean foliage(String path) {
         var key = new Asset(path, BoardDecoration.Colours.NONE, "", 0);
-        for (var material : objects.computeIfAbsent(key, this::object).getFirst().materials) {
+        return foliage(objects.computeIfAbsent(key, this::object).getFirst());
+    }
+
+    private static boolean foliage(ModelData data) {
+        for (var material : data.materials) {
             if (BoardFeatures.foliageMaterial(material.id)) { return true; }
         }
         return false;
@@ -743,7 +767,8 @@ final class VulkanProps {
     private static int levelMask(int first, int end, int last) {
         int mask = first == 0 ? VulkanLod.NEAR | VulkanLod.FINE : 0;
         if (first <= 1 && (end >= 1 || end == last)) { mask |= VulkanLod.MIDDLE; }
-        if (end == last) { mask |= VulkanLod.FAR | VulkanLod.MACHINES; }
+        if (first <= 2 && (end >= 2 || end == last)) { mask |= VulkanLod.FAR; }
+        if (end == last) { mask |= VulkanLod.MACHINES; }
         return mask;
     }
 

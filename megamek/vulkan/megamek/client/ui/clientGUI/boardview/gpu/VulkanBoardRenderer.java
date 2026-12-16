@@ -907,16 +907,17 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         float pixels = perspective ? 0 : sceneScale / board.camera.zoom;
         if (!perspective) { lod.update(pixels, now, !eid); }
         boolean dressing = !eid && !board.tactical();
-        boolean visible = false, hidden = false;
+        boolean visible = false, hidden = false, placed = false;
         for (var group : groups) {
             group.measure(board, pixels, sceneScale, dressing);
+            placed |= group.placed != null;
             if (group.stoneDiameter > 0) {
                 if (group.stones()) { visible = true; }
                 else { hidden = true; }
             }
         }
-        // Keep the uniform fast path unless distance or different stone sizes require per-chunk masks.
-        grouped = perspective ? groups.length > 0 : visible && hidden;
+        // Keep the uniform fast path unless projected distances or different object sizes require masks.
+        grouped = placed || (perspective ? groups.length > 0 : visible && hidden);
         scatter = dressing ? VulkanLod.SHRUBS | (visible ? VulkanLod.STONES : 0) : 0;
         boolean changed = false;
         if (grouped) {

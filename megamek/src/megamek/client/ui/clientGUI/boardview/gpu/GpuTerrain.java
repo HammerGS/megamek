@@ -1955,7 +1955,7 @@ final class GpuTerrain implements Disposable {
             int count = lodCount();
             if (count < 2 || standTree()) { return false; }
             float side = building != null || cachedPlant ? BoardGeometry.width()
-                  : Math.max(Math.max(bounds.getWidth(), bounds.getHeight()), placed ? bounds.getDepth() : 0);
+                  : TreeLod.propSide(bounds, placed);
             lod = cachedPlant ? BoardIndustrial.level(pixelsPerUnit, lod)
                   : Math.min(count - 1, TreeLod.prop(side, pixelsPerUnit, lod, small));
             Model next = building != null ? building.model(lod) : levels.get(lod);
@@ -5995,8 +5995,7 @@ final class GpuTerrain implements Disposable {
             // Placed objects, from either file format, under a quarter hex: zoomed-out views skip them (drawn).
             prop.placed = authored == null && object != null && !BoardRail.route(feature)
                   && !standTree && !foliageModel(model) && geyser == null;
-            prop.small = prop.placed
-                  && bounds.getDimensions(new Vector3()).len() < TreeLod.SMALL_OBJECT * BoardGeometry.width();
+            prop.small = prop.placed && TreeLod.small(bounds);
             prop.decorationId = editable ? object.id() : null;
             if (authored != null) {
                 prop.decorationOwner = authoredLayout.anchor(); prop.supportTriangles = authored.roof();

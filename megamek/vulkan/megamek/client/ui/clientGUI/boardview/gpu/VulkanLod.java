@@ -14,14 +14,28 @@ final class VulkanLod {
     static int authored(int levels) { return levels << 7; }
     static int display(int level) { return level | authored(level) | FLOORS; }
 
+    /** Equal-sized objects in a chunk can share a transition. The editor can pin a small object independently. */
+    record Placed(float side, boolean small, String id) { }
+
     /** Keep each plant and its pipework at the same detail level within a prepared chunk. */
     static final class Group {
-        final BoundingBox box = new BoundingBox().inf();
+        final BoundingBox box;
+        final Placed placed;
+        final int index;
         boolean hasStructures;
         float stoneDiameter, shrubDiameter;
         private final VulkanLod structures = new VulkanLod();
         private float pixels;
         private int scatter;
+
+        Group() { this(new BoundingBox().inf(), null, -1); }
+
+        Group(BoundingBox box, Placed placed, int index) {
+            this.box = box;
+            this.placed = placed;
+            this.index = index;
+            hasStructures = placed != null;
+        }
 
         float pixels() { return pixels; }
         boolean stones() { return (scatter & STONES) != 0; }
@@ -40,8 +54,9 @@ final class VulkanLod {
         boolean select(VulkanLod parallel, float now, boolean dissolve, float[] masks, int at) {
             if (!hasStructures && shrubDiameter == 0 && stoneDiameter == 0) { return false; }
             boolean levels = hasStructures || stoneDiameter > 0;
-            if (levels && parallel == null) { structures.update(pixels, now, dissolve); }
-            var lod = levels && parallel != null ? parallel : structures;
+            boolean shared = levels && parallel != null && placed == null;
+            if (levels && !shared) { structures.update(pixels, now, dissolve, placed); }
+            var lod = shared ? parallel : structures;
             // Shrubs carry their own per-instance timestamps. Stones use the shared dissolve.
             int current = lod.current(scatter), previous = lod.previous(scatter);
             if (masks[at] == current && masks[at + 1] == previous && masks[at + 2] == lod.began) { return false; }
@@ -57,13 +72,21 @@ final class VulkanLod {
     private int current, previous;
     private float began, clock;
 
-    /** Finish a pair before accepting the latest zoom. A fresh view or a replay rewind has no outgoing frame. */
     void update(float pixelsPerUnit, float now, boolean dissolve) {
+        update(pixelsPerUnit, now, dissolve, null);
+    }
+
+    /** Finish a pair before accepting the latest zoom. A fresh view or a replay rewind has no outgoing frame. */
+    private void update(float pixelsPerUnit, float now, boolean dissolve, Placed placed) {
         boolean instant = current == 0 || now <= 0 || now < clock;
         clock = now;
         if (dissolve && !instant && previous != 0 && now < began + TreeLod.DISSOLVE) { return; }
-        level = BoardIndustrial.level(pixelsPerUnit, instant ? 0 : level);
-        fine = BoardIndustrial.finePipes(BoardGeometry.width() * pixelsPerUnit, !instant && fine);
+        if (placed == null) {
+            level = BoardIndustrial.level(pixelsPerUnit, instant ? 0 : level);
+            fine = BoardIndustrial.finePipes(BoardGeometry.width() * pixelsPerUnit, !instant && fine);
+        } else {
+            level = TreeLod.prop(placed.side(), pixelsPerUnit, instant ? 0 : level, placed.small());
+        }
         int next = fine ? FINE : 1 << level;
         previous = instant || !dissolve || current == next ? 0 : current;
         began = previous == 0 ? 0 : now;

@@ -228,6 +228,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final VulkanElevators elevators = new VulkanElevators();
     private final VulkanCutaways cutaways = new VulkanCutaways();
     private boolean building;
+    private final Map<VulkanLod.Placed, VulkanLod.Group> sizes = new LinkedHashMap<>();
+    private VulkanLod.Group placedGroup;
     private final BoundingBox structure = new BoundingBox().inf();
     private final List<VulkanLod.Group> groups = new ArrayList<>();
     private VulkanLod.Group chunk;
@@ -1299,7 +1301,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (building) { output.items[first + 11] = 1; }
         // Negative x marks structures for surface damage. White retains the original -1.
         output.items[first + 12] = buildingPaint - (1 << 24);
-        output.items[first + 15] = groups.size();
+        output.items[first + 15] = placedGroup == null ? groups.size() : placedGroup.index;
         float[] sphere = model.bounds();
         center.set(sphere[0], sphere[1], sphere[2]).mul(transform);
         float radius = sphere[3] * Math.max(Math.abs(output.items[first + 3]), output.items[first + 6]);
@@ -1330,6 +1332,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     @Override
     public void object(Coords at, BoardDecoration object, Matrix4 transform) {
+        placedGroup = null;
         terrainOwned = object != null && BoardFeatures.terrainOwned(object);
         if (editor != null) { editor.begin(at, object, transform); }
         if (object != null && BoardBillboard.ASSET.equals(object.asset())) {
@@ -1338,9 +1341,21 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     @Override
+    public void placed(String id, float side, boolean small) {
+        String pin = editor != null && small && !terrainOwned ? id : null;
+        var size = new VulkanLod.Placed(side, small, pin);
+        // The chunk's own group comes first. Keep batching by shared mesh, even for different object scales.
+        placedGroup = sizes.computeIfAbsent(size,
+              key -> new VulkanLod.Group(chunk.box, key, groups.size() + 1 + sizes.size()));
+    }
+
+    @Override
     public void endObjects() {
         if (editor != null) { editor.end(); }
         if (chunk.box.isValid()) { groups.add(chunk); }
+        groups.addAll(sizes.values());
+        sizes.clear();
+        placedGroup = null;
         receiver = null;
         terrainOwned = false;
         structure.inf();

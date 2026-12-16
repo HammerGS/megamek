@@ -98,6 +98,17 @@ final class TreeLod {
         return BoardTreeCoverage.broadleaf(species) ? BROADLEAF : PIXELS;
     }
 
+    /** A placed mast counts its height, but a building's kit follows its footprint. */
+    static float propSide(BoundingBox world, boolean placed) {
+        return Math.max(Math.max(world.getWidth(), world.getHeight()), placed ? world.getDepth() : 0);
+    }
+
+    static boolean small(BoundingBox world) {
+        float width = world.getWidth(), height = world.getHeight(), depth = world.getDepth();
+        float limit = SMALL_OBJECT * BoardGeometry.width();
+        return width * width + height * height + depth * depth < limit * limit;
+    }
+
     /** The level of a building or placed object, small or not, with this larger side (world units) at this scale. */
     static int prop(float side, float pixelsPerUnit, int previous, boolean small) {
         return level(small ? SMALL_PROPS : PROPS, Math.min(side, PROPS_SIDE) * pixelsPerUnit, previous);

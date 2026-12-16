@@ -2,6 +2,8 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -93,6 +95,19 @@ class TreeLodTest {
         // The same scale leaves a smaller building as it was.
         assertEquals(0, TreeLod.prop(300, .25f, 0, false));
         assertEquals(1, TreeLod.prop(150, .45f, 0, false));
+    }
+
+    @Test
+    void placedMastsCountHeightAndBenchesUseTheirWorldDiagonal() {
+        float limit = TreeLod.SMALL_OBJECT * BoardGeometry.width();
+        var mast = new BoundingBox(Vector3.Zero, new Vector3(4, 5, 2 * limit));
+        assertEquals(5, TreeLod.propSide(mast, false));
+        assertEquals(2 * limit, TreeLod.propSide(mast, true));
+        assertFalse(TreeLod.small(mast));
+        var bench = new BoundingBox(Vector3.Zero, new Vector3(.6f * limit, .4f * limit, .2f * limit));
+        assertTrue(TreeLod.small(bench));
+        var crate = new BoundingBox(Vector3.Zero, new Vector3(.6f * limit, .6f * limit, .6f * limit));
+        assertFalse(TreeLod.small(crate));
     }
 
     @Test
