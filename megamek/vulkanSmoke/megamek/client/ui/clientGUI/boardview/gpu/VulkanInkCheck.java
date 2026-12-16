@@ -10,6 +10,7 @@ import java.util.List;
 import com.badlogic.gdx.math.Matrix4;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.clientGUI.boardview.BoardHexText;
+import megamek.client.ui.clientGUI.boardview.BoardTactical;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.common.board.Coords;
 import org.lwjgl.system.MemoryStack;
@@ -34,6 +35,7 @@ record VulkanInkCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffer 
             for (boolean top : new boolean[] { false, true }) {
                 camera.setIsometric(!top);
                 board.camera().update(camera);
+                if (!top) { check.ruler(at); }
                 view.ui().update(board, marked, false, false, "", 1, RulerModel.Snapshot.NONE);
                 var matrix = new Matrix4(board.projection());
                 float own = BoardGeometry.center(at, 1.25f).prj(matrix).z;
@@ -58,6 +60,29 @@ record VulkanInkCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffer 
             }
         }
         System.out.println("Verified roof labels through their own hex, foreground occlusion and stable grid and label ink");
+    }
+
+    /** The ruler's crosshair stays over a foreground obstruction. Only a raised end's stem goes behind it. */
+    private void ruler(Coords at) throws IOException {
+        int ground = view.board().scene().tile(at).elevation();
+        for (int height : new int[] { 0, 3 }) {
+            var end = new RulerModel.Endpoint(at, -1, "", height, ground, ground + height, "", "", false, List.of());
+            var ruler = new BoardTactical.Ruler(at, null, end.absoluteHeight(), 0, null, null, 0xffffffff, 0);
+            var los = new RulerModel.Snapshot(true, 0, end, null, 0, "", "", "", "", true, false, ruler, List.of());
+            view.ui().update(view.board(), false, false, "", 1, los);
+            int exposed = rulerBrightness(0), behind = rulerBrightness(1);
+            if (behind <= 0 || (height == 0 ? exposed != behind : exposed <= behind)) {
+                throw new AssertionError("Ruler height " + height + ", exposed " + exposed + ", hidden " + behind);
+            }
+        }
+        System.out.println("Verified raised ruler stem, depth occlusion and ground-level crosshair");
+    }
+
+    private int rulerBrightness(float depth) {
+        var cmd = clear(0, depth);
+        view.ui().draw(cmd, view, null);
+        copy(cmd);
+        return green();
     }
 
     private void hysteresis(VulkanHexInk ink, float depth) {
@@ -102,6 +127,10 @@ record VulkanInkCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffer 
         stems.clear();
         marks.draw(cmd, view.target(), view.board().projection(), stems);
         copy(cmd);
+        return green();
+    }
+
+    private int green() {
         var pixels = readback.mapped();
         int green = 0;
         for (int i = 0; i < view.target().width() * view.target().height(); i++) {
