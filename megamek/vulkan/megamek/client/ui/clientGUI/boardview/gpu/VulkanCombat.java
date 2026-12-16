@@ -27,6 +27,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     private int sceneryCount, plumeCount;
     private GpuAttackEffects effects;
     private Color light;
+    private BoardAtmosphere.Lighting sun;
     private BoardAtmosphere.Settings atmosphere;
     private final Matrix4 pixelToWorld = new Matrix4();
     private float[] volumes;
@@ -53,7 +54,6 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     private float lastTime = Float.NaN;
     /** Illumination rounds' flares, their parachutes and their pools of light. */
     private final VulkanStarShells starShells = new VulkanStarShells();
-    private float daylight = 1;
 
     boolean install(VulkanDevice gpu, long cache, VulkanTarget target, VulkanVolumes field,
           VulkanScene.Revision revision, boolean dynamic) throws IOException {
@@ -115,13 +115,13 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         this.exposure = exposure;
         // Jump smoke and pilot flames need the light before any attack starts the attack effects.
         light = GpuAtmosphere.sceneParticleLight(sun);
-        daylight = sun.daylight();
+        this.sun = sun;
         if (scenery != null) { scenery.lighting(sun, exposure, settings); }
         if (terrain != null) { terrain.lighting(sun); }
-        if (effects != null) { lighting(sun); }
+        if (effects != null) { lightEffects(); }
     }
 
-    private void lighting(BoardAtmosphere.Lighting sun) {
+    private void lightEffects() {
         effects.setSmokeLight(light);
         effects.setLightDirection(sun.direction());
         effects.setFuelAirStrength(AreaEffectHelper.fuelAirStrength(atmosphere.pressure(), false));
@@ -130,7 +130,8 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     private void start() {
         if (effects == null) {
             effects = new GpuAttackEffects();
-            lighting(BoardAtmosphere.lighting(atmosphere));
+            // The renderer may already have turned the tuned light into camera space for a fixed sun.
+            lightEffects();
         }
     }
 
@@ -201,7 +202,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
             // A round can open in the same frame that publishes its flare.
             if (starShells.visible() || !scene.starShells().isEmpty()) {
                 starShells.collect(scene, effects == null ? Map.of() : effects.starShellOpenings(), elapsed,
-                      camera.camera, daylight);
+                      camera.camera, sun.daylight());
             }
         }
     }
