@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 
 import com.badlogic.gdx.files.FileHandle;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -22,7 +21,6 @@ public final class BlenderAssetPreview {
         var mapper = new ObjectMapper();
         Map<String, Object> result;
         try {
-            GdxNativesLoader.load();
             result = preview(mapper.readTree(Path.of(args[0]).toFile()));
         } catch (Exception error) {
             result = Map.of("ok", false, "error", error.getMessage() == null ? error.toString() : error.getMessage());
