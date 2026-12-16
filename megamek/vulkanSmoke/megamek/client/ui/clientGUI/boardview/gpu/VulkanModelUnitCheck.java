@@ -14,6 +14,7 @@ import java.util.UUID;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.Ray;
 import megamek.common.NuclearDetonation;
 import megamek.common.ResolvedAttack;
 import megamek.common.units.Targetable;
@@ -271,6 +272,12 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
             var full = reviewPose(playback, live, UnitPlayback.BUILD_SECONDS * .7f / speed.rate);
             if (view.units().modelsDrawn() != scene.units().size() || playback.attack().seconds != 0) {
                 throw new AssertionError("A review started before the lost participant finished rebuilding");
+            }
+            var at = victim.location();
+            var ray = new Ray(BoardGeometry.center(at.coords(), at.elevation() + 6), new Vector3(0, 0, -1));
+            var pick = view.board().selection(ray, view.units().pick(ray));
+            if (!at.coords().equals(pick.coords()) || pick.entityId() == victim.id()) {
+                throw new AssertionError("A review ghost took a pick " + pick);
             }
             int count = view.target().width() * view.target().height();
             int built = 0, pending = 0;

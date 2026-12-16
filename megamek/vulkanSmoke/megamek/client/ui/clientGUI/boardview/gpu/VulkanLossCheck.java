@@ -82,6 +82,15 @@ final class VulkanLossCheck {
         try {
             int bytes = view.target().width() * view.target().height() * 4;
             var plain = ByteBuffer.allocate(bytes).put(0, frame(view, readback, 0), 0, bytes);
+            var wreck = units.casualties().getFirst().unit;
+            var at = wreck.location();
+            var point = BoardGeometry.center(at.coords(), at.elevation()).prj(camera.camera.combined);
+            int w = view.target().width(), h = view.target().height();
+            int x = (int) ((1 + point.x) * .5f * w), y = (int) ((1 - point.y) * .5f * h);
+            var pick = view.board().selection(x, y, w, h);
+            if (!pick.onTerrain() || !at.coords().equals(pick.coords()) || pick.entityId() != Entity.NONE) {
+                throw new AssertionError("Wreck intercepted its terrain pick " + pick);
+            }
             var state = new GpuHudState(new GpuPlaybackHistory(new UnitPlayback()));
             units.marks(view.ui(), gone.withScene(scene.withUnits(List.of())), state,
                   Entity.NONE, null, BoardSource.UiPreferences.Overlays.DEFAULTS);

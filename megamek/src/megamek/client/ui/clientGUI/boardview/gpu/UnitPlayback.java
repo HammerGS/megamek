@@ -519,6 +519,11 @@ final class UnitPlayback {
 
     boolean reviewedDead(BoardScene.Unit unit) { return gone.contains(unit.id()); }
 
+    /** The live pose and the occupied-hex pick retire together, on the fatal contact or before a review rebuild. */
+    boolean destroyed(BoardScene.Unit unit, UnitAttack death) {
+        return death == null ? unit.dead() || reviewedDead(unit) : death.seconds >= 0;
+    }
+
     private static final float GHOST_FADE_SECONDS = .25f;
 
     /**

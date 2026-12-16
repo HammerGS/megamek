@@ -476,6 +476,7 @@ final class VulkanUnits implements AutoCloseable {
     }
 
     GpuBattleStatus.Snapshot status() { return status; }
+    UnitPlayback playback() { return playback; }
 
     void arrivals(GpuBattleCues next, GpuMovePlan.Snapshot move) {
         cues = next;
@@ -676,7 +677,7 @@ final class VulkanUnits implements AutoCloseable {
                 var image = image(unit);
                 if (image == null) { continue; }
                 var death = playback.death(unit);
-                boolean destroyed = death == null ? unit.dead() || playback.reviewedDead(unit) : death.seconds >= 0;
+                boolean destroyed = playback.destroyed(unit, death);
                 boolean rebuilt = destroyed && death == null && playback.builds();
                 float ghost = destroyed ? playback.ghost(unit, death, rebuilt) : 0;
                 if (destroyed && ghost == 0) { continue; }

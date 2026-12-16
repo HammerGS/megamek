@@ -556,14 +556,13 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         var hit = pick.surface();
         var under = pick.floor();
         if (unit != null) {
-            return GpuBoardClicks.Pick.resolve(scene(), ray, unit.location().coords(), unit.id(), false, under, units.status());
+            return GpuBoardClicks.Pick.resolve(scene(), ray, unit.location().coords(), unit.id(), false, under,
+                  units.status(), units.playback());
         }
         var marker = units.pickMarker(ray, hit == null ? Float.POSITIVE_INFINITY : hit.distance());
-        if (marker != null) {
-            return GpuBoardClicks.Pick.resolve(scene(), ray, marker.coords(), Entity.NONE, false, under, units.status());
-        }
-        return hit == null ? GpuBoardClicks.Pick.NONE
-              : GpuBoardClicks.Pick.resolve(scene(), ray, hit.coords(), Entity.NONE, true, under, units.status());
+        if (marker == null && hit == null) { return GpuBoardClicks.Pick.NONE; }
+        return GpuBoardClicks.Pick.resolve(scene(), ray, marker == null ? hit.coords() : marker.coords(), Entity.NONE,
+              marker == null, under, units.status(), units.playback());
     }
 
     private void shadow(VkCommandBuffer cmd) {

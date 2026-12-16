@@ -1922,7 +1922,7 @@ class GpuBattleView extends ApplicationAdapter {
             String key = unit.id() + ":" + unit.part();
             ModelInstance instance = unitInstances.get(key);
             // Its death begins as the hit that killed it lands, or as a death no hit caused starts to play.
-            boolean destroyed = death == null ? dead || reviewedDead : death.seconds >= 0;
+            boolean destroyed = playback.destroyed(unit, death);
             boolean dying = destroyed && deadUnits.add(key) && !reviewedDead;
             if (!destroyed && deadUnits.remove(key)) { casualties.revived(unit); }
             if (!destroyed && death != null && !death.event.result().crewLoss()
@@ -2974,7 +2974,7 @@ class GpuBattleView extends ApplicationAdapter {
                 }
             }
             var floor = coords == null ? null : terrain.walkableHit(scene, ray);
-            return Pick.resolve(scene, ray, coords, entityId, onTerrain, floor, shownStatus);
+            return Pick.resolve(scene, ray, coords, entityId, onTerrain, floor, shownStatus, playback);
         }
 
         @Override
