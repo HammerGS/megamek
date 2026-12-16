@@ -34,6 +34,21 @@ class RigidGlbTest {
     private final ObjectMapper json = new ObjectMapper();
 
     @Test
+    void printedColourAndEmissionShareOneClampedImage() {
+        var data = new RigidGlb.Data();
+        RigidGlb.pictureMaterial(data, "print", directory.resolve("sub/../print.png").toFile());
+        var path = directory.resolve("print.png").toAbsolutePath().normalize().toString();
+        assertEquals(1, data.images.size());
+        assertEquals(new RigidGlb.Image(path, null, path, 9987, 9729, 33071, 33071), data.images.get(path));
+        var textures = data.materials.first().textures;
+        assertEquals(2, textures.size);
+        assertEquals(ModelTexture.USAGE_DIFFUSE, textures.first().usage);
+        assertEquals(ModelTexture.USAGE_EMISSIVE, textures.peek().usage);
+        assertEquals(path, textures.first().fileName);
+        assertEquals(path, textures.peek().fileName);
+    }
+
+    @Test
     void emissionOffPreservesTheAuthoredLightAndSurvivesLodCopies() throws Exception {
         var document = levels();
         var material = (ObjectNode) document.get("materials").get(0);

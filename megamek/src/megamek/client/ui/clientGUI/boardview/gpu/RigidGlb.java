@@ -1,6 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static de.javagl.jgltf.model.GltfConstants.*;
+
 import java.io.File;
 import java.io.IOException;
 import java.net.URI;
@@ -17,7 +19,6 @@ import java.util.Set;
 
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelMaterial;
@@ -57,6 +58,11 @@ import megamek.common.board.BoardDecoration;
  */
 final class RigidGlb {
     static final int STRIDE = 12;
+    private static final Set<Integer> MIN_FILTERS = Set.of(GL_NEAREST, GL_LINEAR, GL_NEAREST_MIPMAP_NEAREST,
+          GL_LINEAR_MIPMAP_NEAREST, GL_NEAREST_MIPMAP_LINEAR, GL_LINEAR_MIPMAP_LINEAR);
+    private static final Set<Integer> MAG_FILTERS = Set.of(GL_NEAREST, GL_LINEAR);
+    private static final Set<Integer> WRAPS = Set.of(GL_CLAMP_TO_EDGE, GL_MIRRORED_REPEAT, GL_REPEAT);
+    private static final Set<Integer> INDEX_TYPES = Set.of(GL_UNSIGNED_BYTE, GL_UNSIGNED_SHORT, GL_UNSIGNED_INT);
     /** The shared recolourable mesh's extra vertex attribute ({@link #colourSlotMesh}). */
     static final String COLOUR_SLOT = "a_colourSlot";
     /** A placement passes its colours as one vec4 (model-colour-slots.glsl): one float per slot, -1 for its own. */
@@ -72,7 +78,12 @@ final class RigidGlb {
     private RigidGlb() { }
 
     /** Encoded bytes are retained for managed GPU texture recreation; external files keep a shared path key. */
-    record Image(String key, byte[] encoded, String file, int minFilter, int magFilter, int wrapS, int wrapT) { }
+    record Image(String key, byte[] encoded, String file, int minFilter, int magFilter, int wrapS, int wrapT) {
+        static Image external(File file, int wrap) {
+            String path = file.toPath().toAbsolutePath().normalize().toString();
+            return new Image(path, null, path, GL_LINEAR_MIPMAP_LINEAR, GL_LINEAR, wrap, wrap);
+        }
+    }
 
     /**
      * A finite night light: file positions are glTF Y-up; decoded positions use the board's Z-up model units. With an
@@ -441,7 +452,7 @@ final class RigidGlb {
                 var index = primitive.getIndices();
                 AccessorData indices = index == null ? null : index.getAccessorData();
                 int count = index == null ? positions.getCount() : index.getCount();
-                require(primitive.getMode() == GL20.GL_TRIANGLES && count % 3 == 0, "Expected triangles");
+                require(primitive.getMode() == GL_TRIANGLES && count % 3 == 0, "Expected triangles");
                 Vector3[] triangle = new Vector3[3];
                 for (int i = 0; i < count; i++) {
                     int vertex = indices == null ? i : (int) component(indices, i, 0);
@@ -736,15 +747,13 @@ final class RigidGlb {
                 }
                 Integer samplerIndex = document.getTextures().get(model.getTextureModels().indexOf(texture)).getSampler();
                 var sampler = samplerIndex == null ? null : document.getSamplers().get(samplerIndex);
-                int min = sampler == null || sampler.getMinFilter() == null ? 9987 : sampler.getMinFilter();
-                int mag = sampler == null || sampler.getMagFilter() == null ? 9729 : sampler.getMagFilter();
-                int wrapS = sampler == null || sampler.getWrapS() == null ? 10497 : sampler.getWrapS();
-                int wrapT = sampler == null || sampler.getWrapT() == null ? 10497 : sampler.getWrapT();
-                require(Set.of(9728, 9729, 9984, 9985, 9986, 9987).contains(min)
-                      && Set.of(9728, 9729).contains(mag)
-                      && Set.of(33071, 33648, 10497).contains(wrapS)
-                      && Set.of(33071, 33648, 10497).contains(wrapT), "Unsupported texture sampler");
-                if (min != 9987 || mag != 9729 || wrapS != 10497 || wrapT != 10497) {
+                int min = sampler == null || sampler.getMinFilter() == null ? GL_LINEAR_MIPMAP_LINEAR : sampler.getMinFilter();
+                int mag = sampler == null || sampler.getMagFilter() == null ? GL_LINEAR : sampler.getMagFilter();
+                int wrapS = sampler == null || sampler.getWrapS() == null ? GL_REPEAT : sampler.getWrapS();
+                int wrapT = sampler == null || sampler.getWrapT() == null ? GL_REPEAT : sampler.getWrapT();
+                require(MIN_FILTERS.contains(min) && MAG_FILTERS.contains(mag) && WRAPS.contains(wrapS)
+                      && WRAPS.contains(wrapT), "Unsupported texture sampler");
+                if (min != GL_LINEAR_MIPMAP_LINEAR || mag != GL_LINEAR || wrapS != GL_REPEAT || wrapT != GL_REPEAT) {
                     key += "#sampler-" + min + "-" + mag + "-" + wrapS + "-" + wrapT;
                 }
                 images.put(texture, new Image(key, encoded, path, min, mag, wrapS, wrapT));
@@ -771,8 +780,7 @@ final class RigidGlb {
      */
     static void boardMaterial(Data result, String id, String name) {
         var board = GpuMaterialMaps.board(name);
-        String path = board.albedo().toPath().toAbsolutePath().normalize().toString();
-        var base = new Image(path, null, path, GL20.GL_LINEAR_MIPMAP_LINEAR, GL20.GL_LINEAR, GL20.GL_REPEAT, GL20.GL_REPEAT);
+        var base = Image.external(board.albedo(), GL_REPEAT);
         result.images.put(base.key(), base);
         var target = new ModelMaterial();
         target.id = id;
@@ -832,8 +840,7 @@ final class RigidGlb {
     /** Matte printed vinyl. The same clamped picture supplies both the daytime colour and the night light. */
     static void pictureMaterial(Data result, String id, File file) {
         var target = plainMaterial(result, id, new Color(Color.WHITE), .85f);
-        String path = file.toPath().toAbsolutePath().normalize().toString();
-        var image = new Image(path, null, path, GL20.GL_LINEAR_MIPMAP_LINEAR, GL20.GL_LINEAR, GL20.GL_CLAMP_TO_EDGE, GL20.GL_CLAMP_TO_EDGE);
+        var image = Image.external(file, GL_CLAMP_TO_EDGE);
         result.images.put(image.key(), image);
         texture(target, ModelTexture.USAGE_DIFFUSE, image.key());
         texture(target, ModelTexture.USAGE_EMISSIVE, image.key());
@@ -1017,7 +1024,7 @@ final class RigidGlb {
             for (var root : roots) { collectMeshes(root, meshes, collected); }
             for (var mesh : meshes) {
                 for (var primitive : mesh.getMeshPrimitiveModels()) {
-                    require(primitive.getMode() == GL20.GL_TRIANGLES && primitive.getTargets().isEmpty(),
+                    require(primitive.getMode() == GL_TRIANGLES && primitive.getTargets().isEmpty(),
                           "Expected rigid triangle primitives");
                     var attributes = primitive.getAttributes();
                     int base = offsets.computeIfAbsent(attributes, key -> append(vertices, slots, key));
@@ -1027,12 +1034,12 @@ final class RigidGlb {
                     require(count > 0 && count % 3 == 0, "Incomplete triangle");
                     AccessorData indices = index == null ? null : index.getAccessorData();
                     require(index == null || !index.isNormalized() && indices.getNumComponentsPerElement() == 1
-                          && Set.of(5121, 5123, 5125).contains(index.getComponentType()), "Invalid index accessor");
+                          && INDEX_TYPES.contains(index.getComponentType()), "Invalid index accessor");
                     ModelMeshPart part = new ModelMeshPart();
                     Object authored = primitive.getExtras() instanceof Map<?, ?> extras ? extras.get("mmPart") : null;
                     part.id = authored instanceof String partId ? partId : "part-" + parts.size();
                     require(names.add(part.id), "Duplicate mesh part: " + part.id);
-                    part.primitiveType = GL20.GL_TRIANGLES;
+                    part.primitiveType = GL_TRIANGLES;
                     part.indices = new short[count];
                     for (int i = 0; i < count; i++) {
                         long value = index == null ? i : (long) component(indices, i, 0);
@@ -1168,10 +1175,10 @@ final class RigidGlb {
                 float value = component(data, i, j);
                 if (accessor.isNormalized()) {
                     value = switch (accessor.getComponentType()) {
-                        case 5120 -> Math.max(value / 127, -1);
-                        case 5121 -> value / 255;
-                        case 5122 -> Math.max(value / 32767, -1);
-                        case 5123 -> value / 65535;
+                        case GL_BYTE -> Math.max(value / 127, -1);
+                        case GL_UNSIGNED_BYTE -> value / 255;
+                        case GL_SHORT -> Math.max(value / 32767, -1);
+                        case GL_UNSIGNED_SHORT -> value / 65535;
                         default -> throw new IllegalArgumentException("Invalid normalized accessor");
                     };
                 }

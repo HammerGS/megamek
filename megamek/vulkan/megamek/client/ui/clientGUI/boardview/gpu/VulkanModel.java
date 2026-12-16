@@ -1,6 +1,9 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static de.javagl.jgltf.model.GltfConstants.GL_CLAMP_TO_EDGE;
+import static de.javagl.jgltf.model.GltfConstants.GL_TRIANGLES;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -10,7 +13,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelMaterial;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelTexture;
 import com.badlogic.gdx.math.Matrix3;
@@ -227,7 +229,7 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                     var material = Objects.requireNonNull(parts.get(part.id), part.id);
                     // Floor caps are metadata for the interior builder, excluded from the exterior by GpuBuilding.
                     if (material.id().endsWith(GeneratedMesh.BUILDING_FLOOR) || part.indices.length == 0) { continue; }
-                    if (part.primitiveType != GL20.GL_TRIANGLES || part.indices.length % 3 != 0) {
+                    if (part.primitiveType != GL_TRIANGLES || part.indices.length % 3 != 0) {
                         throw new IllegalArgumentException("Expected indexed triangles in " + part.id);
                     }
                     var target = glass != null && material.blended() ? glass : this;
@@ -376,7 +378,7 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
             // for mesh UVs across the color, depth and shadow passes. Impostors use their own clamped atlas.
             var image = material.albedo();
             if (!projected && !VulkanTextures.impostor(material.id()) && image != null
-                  && image.wrapS() == GL20.GL_CLAMP_TO_EDGE && image.wrapT() == GL20.GL_CLAMP_TO_EDGE) {
+                  && image.wrapS() == GL_CLAMP_TO_EDGE && image.wrapT() == GL_CLAMP_TO_EDGE) {
                 layer += .5f;
             }
             // Dielectric branch cards use the metal selector for transmission.

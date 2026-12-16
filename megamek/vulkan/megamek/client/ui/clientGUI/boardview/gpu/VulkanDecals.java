@@ -1,6 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static de.javagl.jgltf.model.GltfConstants.GL_CLAMP_TO_EDGE;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -8,7 +10,6 @@ import java.util.List;
 import java.util.Map;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.FloatArray;
@@ -128,9 +129,7 @@ final class VulkanDecals {
     private Layer image(String id) {
         var file = BoardDecalArt.image(id);
         if (!file.isFile()) { return null; }
-        String path = file.toPath().toAbsolutePath().normalize().toString();
-        var picture = new RigidGlb.Image(path, null, path, GL20.GL_LINEAR_MIPMAP_LINEAR, GL20.GL_LINEAR,
-              GL20.GL_CLAMP_TO_EDGE, GL20.GL_CLAMP_TO_EDGE);
+        var picture = RigidGlb.Image.external(file, GL_CLAMP_TO_EDGE);
         var material = new VulkanModel.Material(id, new float[] { 1, 1, 1, 1 }, .86f, 0, 0, picture, null, null, null,
               0, true, false);
         return new Layer(layers.size(), material);
