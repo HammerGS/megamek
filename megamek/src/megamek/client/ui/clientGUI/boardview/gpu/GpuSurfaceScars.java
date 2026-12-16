@@ -233,7 +233,7 @@ final class GpuSurfaceScars implements Disposable {
         batches.begin(camera);
         for (Page page : tiles.values()) {
             Coords at = page.key.receiver().coords();
-            int span = GpuTerrain.CHUNK_SIZE * GpuTerrainPages.CHUNKS_PER_PAGE;
+            int span = TerrainLod.CHUNK_SIZE * GpuTerrainPages.CHUNKS_PER_PAGE;
             int group = at.getX() / span * ((boardRows + span - 1) / span) + at.getY() / span;
             batches.add(page.parts, group, camera.frustum.boundsInFrustum(page.bounds) && shown.test(page.key.receiver()));
         }

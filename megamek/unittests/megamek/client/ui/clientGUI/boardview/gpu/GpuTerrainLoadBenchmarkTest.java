@@ -52,7 +52,7 @@ class GpuTerrainLoadBenchmarkTest {
         assumeTrue(file.isFile(), "Benchmark board " + file);
         int[] region = Arrays.stream(System.getProperty("megamek.gpu.benchmarkRegion", "64,16,32,32").split(","))
               .mapToInt(value -> Integer.parseInt(value.trim())).toArray();
-        int workers = Integer.getInteger("megamek.gpu.benchmarkWorkers", GpuTerrain.DEFAULT_WORKERS);
+        int workers = Integer.getInteger("megamek.gpu.benchmarkWorkers", TerrainSettings.DEFAULT_WORKERS);
         int repeats = Integer.getInteger("megamek.gpu.benchmarkRepeats", 2);
         BoardGraphics graphics = BoardGraphics.parse(System.getProperty("megamek.gpu.benchmarkGraphics"));
         // As a game loads a sheet: converted (its placed objects and car-park lane roads are part of the board).

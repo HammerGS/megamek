@@ -17,8 +17,7 @@ public final class GpuBoardState {
     private TerrainSettings settings;
 
     BoardScene update(BoardScene scene, TerrainSettings settings) {
-        boolean other = previous == null || previous.boardId() != scene.boardId() || previous.width() != scene.width()
-              || previous.height() != scene.height();
+        boolean other = previous == null || !TerrainEdits.sameBoard(previous, scene);
         ground = BoardGround.since(other ? null : ground, scene.tiles(), other ? null : planting.scene);
         if (other) {
             planting = new BoardPlanting(scene.withGround(ground));
@@ -26,7 +25,7 @@ public final class GpuBoardState {
             planting.remove(scene);
         }
         // Placed poses are world positions: a change of the board's geometry places every model again.
-        if (this.settings != null && !GpuTerrain.sameSettings(this.settings, settings)) { planting.poses.clear(); }
+        if (this.settings != null && !TerrainEdits.sameSettings(this.settings, settings)) { planting.poses.clear(); }
         this.settings = settings;
         previous = scene;
         return scene.withGround(ground);

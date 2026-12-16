@@ -55,12 +55,12 @@ class BoardFlowTest {
         Coords middle = new Coords(2, 5);
         assertDownstream(BoardFlow.calculate(before).get(middle), middle, new Coords(2, 6));
         assertDownstream(BoardFlow.calculate(raised).get(middle), middle, new Coords(2, 4));
-        assertTrue(GpuTerrain.changesFlow(raised, before.tile(bank), raised.tile(bank)));
-        assertTrue(GpuTerrain.changesFlow(before, raised.tile(bank), before.tile(bank)));
+        assertTrue(TerrainEdits.changesFlow(raised, before.tile(bank), raised.tile(bank)));
+        assertTrue(TerrainEdits.changesFlow(before, raised.tile(bank), before.tile(bank)));
 
         var other = scene(12, 12, water, Map.of(), Set.of(), Map.of(beyond, 2, inland, 2));
-        assertFalse(GpuTerrain.changesFlow(other, before.tile(beyond), other.tile(beyond)));
-        assertFalse(GpuTerrain.changesFlow(other, before.tile(inland), other.tile(inland)));
+        assertFalse(TerrainEdits.changesFlow(other, before.tile(beyond), other.tile(beyond)));
+        assertFalse(TerrainEdits.changesFlow(other, before.tile(inland), other.tile(inland)));
     }
 
     @Test

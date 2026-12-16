@@ -1,6 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static megamek.client.ui.clientGUI.boardview.gpu.TerrainLod.CHUNK_SIZE;
+
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -98,7 +100,6 @@ final class GpuTerrain implements Disposable {
         // And their attribute types take their bits in one fixed order, not in the order threads first use them.
         GpuAttributeTypes.registerAll();
     }
-    static final int CHUNK_SIZE = TerrainLod.CHUNK_SIZE;
     /** A sculpt vertex's kind (terrain-sculpt.frag, dry ground below .125) on a natural bridge's muddy deck top. */
     static final float DECK_MUD_KIND = .1f;
     /** Muddy rock shell; its occlusion byte carries depth below the local top edge for the shader's draining fade. */
@@ -1306,19 +1307,13 @@ final class GpuTerrain implements Disposable {
     private final float[] shocks = new float[GpuArtilleryBlast.MAX_SHOCKS * 4];
     private int shockCount;
     private final List<Chunk> chunks = new ArrayList<>();
-    // At most four in-flight chunks (two for the camera) and eight replaced chunks. Half the cores, at most eight,
-    // build terrain: each chunk spreads its hexes across the pool, while the other half keeps rendering, input and
-    // garbage collection responsive. All GL ownership stays on the render thread.
-    static final int DEFAULT_WORKERS = Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors() / 2));
-    /** Sections built at once, so also the most task lines the loading screen shows. */
-    static final int BUILD_JOBS = 4;
     /**
      * Camera refinements in flight: the next chunk prepares on the workers while this one's render-thread stages run.
      * Its hexes already spread across the pool, so a third or fourth only shared the busy workers, delayed the first
      * installs and lengthened frames.
      */
     static final int REFINE_JOBS = 2;
-    private final ExecutorService detailWorker = TerrainSettings.workers(DEFAULT_WORKERS);
+    private final ExecutorService detailWorker = TerrainSettings.workers(TerrainSettings.DEFAULT_WORKERS);
     private final Map<Integer, Chunk> detailCache = new LinkedHashMap<>();
     /**
      * Each chunk's far level (TerrainLod#FAR) once built, while another level is installed: kept for the board's life,
@@ -3141,8 +3136,8 @@ final class GpuTerrain implements Disposable {
         TerrainSettings targetSettings = requested == null ? installedSettings : requested.settings();
         boolean targetColumns = requested == null ? installedColumns : requested.columns();
         boolean targetTessellated = requested == null ? installedTessellation : requested.tessellated();
-        if (target == null || !sameBoard(target, scene) || !sameTerrain(target.tiles(), scene.tiles(), columns)
-              || !sameSettings(targetSettings, settings) || targetColumns != columns
+        if (target == null || !TerrainEdits.sameBoard(target, scene) || !TerrainEdits.sameTerrain(target.tiles(), scene.tiles(), columns)
+              || !TerrainEdits.sameSettings(targetSettings, settings) || targetColumns != columns
               || targetTessellated != tessellation
               || targetSettings.geometry().unitScale() != settings.geometry().unitScale()
                     && scene.tiles().stream().anyMatch(BoardScene.Tile::hasLimb)) {
@@ -3153,12 +3148,12 @@ final class GpuTerrain implements Disposable {
             // for both, once, instead of two rebuilds and two commits in a row.
             boolean joins = !editable && coverScene != null && rebuild != null && rebuild.plan == null
                   && rebuild.request.generation() == meshGeneration && meshGeneration != joinedGeneration;
-            if (requested == null || joins || !sameBoard(target, scene) || target.environment() != scene.environment()
-                  || !sameSettings(targetSettings, settings)
+            if (requested == null || joins || !TerrainEdits.sameBoard(target, scene) || target.environment() != scene.environment()
+                  || !TerrainEdits.sameSettings(targetSettings, settings)
                   || targetColumns != columns || targetTessellated != tessellation) { meshGeneration++; }
             if (joins) { joinedGeneration = meshGeneration; }
             // These show the loading stage: their family programs build behind it. Edits keep the built ones.
-            if (target == null || !sameBoard(target, scene) || !sameSettings(targetSettings, settings)
+            if (target == null || !TerrainEdits.sameBoard(target, scene) || !TerrainEdits.sameSettings(targetSettings, settings)
                   || targetColumns != columns || targetTessellated != tessellation) {
                 startFamilySession();
                 curvedFamilies.clear();
@@ -3166,7 +3161,7 @@ final class GpuTerrain implements Disposable {
                 // board's report lists what it draws as marked boxes (GpuAssets#takeMissing); a graphics switch adds none.
                 if (!borrowedAssets) {
                     assets.prepareModels(featureModels(scene));
-                    if (target == null || !sameBoard(target, scene)) { assets.newBoard(scene); }
+                    if (target == null || !TerrainEdits.sameBoard(target, scene)) { assets.newBoard(scene); }
                 }
             }
             requested = new Request(meshGeneration, scene, settings, columns, tessellation);
@@ -3271,7 +3266,7 @@ final class GpuTerrain implements Disposable {
      */
     boolean ready(BoardScene scene) {
         return (materialsReady() || !familySession && sameMaterialConfiguration()) && coverScene != null
-              && sameBoard(coverScene, scene) && installedColumns == columns && atlasColumns == columns
+              && TerrainEdits.sameBoard(coverScene, scene) && installedColumns == columns && atlasColumns == columns
               && installedTessellation == tessellation && !familiesPending();
     }
 
@@ -3410,14 +3405,6 @@ final class GpuTerrain implements Disposable {
         crystalStage = crystals;
     }
 
-    static boolean sameBoard(BoardScene a, BoardScene b) {
-        return a.boardId() == b.boardId() && a.width() == b.width() && a.height() == b.height();
-    }
-
-    static boolean sameSettings(TerrainSettings a, TerrainSettings b) {
-        return a != null && a.geometry().sameTerrain(b.geometry()) && a.terrainRevision() == b.terrainRevision();
-    }
-
     private void checkBuild(long generation) {
         if (meshGeneration != generation || Thread.currentThread().isInterrupted()) { throw new CancellationException(); }
     }
@@ -3425,28 +3412,6 @@ final class GpuTerrain implements Disposable {
     private void checkBuild(long generation, AtomicBoolean stale) {
         if (stale.get()) { throw new CancellationException(); }
         checkBuild(generation);
-    }
-
-    /** Inputs to BoardFlow, including the land that determines a level river's outlet. */
-    static boolean changesFlow(BoardScene scene, BoardScene.Tile before, BoardScene.Tile tile) {
-        if (!before.coords().equals(tile.coords()) || !before.liquid().equals(tile.liquid())) { return true; }
-        if (tile.liquid().present()) {
-            return before.elevation() != tile.elevation() || before.frozen() != tile.frozen()
-                  || HexAppearance.current(before.appearance()) != HexAppearance.current(tile.appearance());
-        }
-        if (before.elevation() == tile.elevation()) { return false; }
-        // BoardFlow.outlet compares mean land elevations within two hexes of each unfrozen edge mouth.
-        Coords at = tile.coords();
-        int lastX = scene.width() - 1, lastY = scene.height() - 1;
-        if (at.getX() > 2 && at.getX() < lastX - 2 && at.getY() > 2 && at.getY() < lastY - 2) { return false; }
-        for (int x = Math.max(0, at.getX() - 2); x <= Math.min(lastX, at.getX() + 2); x++) {
-            for (int y = Math.max(0, at.getY() - 2); y <= Math.min(lastY, at.getY() + 2); y++) {
-                var mouth = scene.tile(x, y);
-                if (mouth.liquid().present() && !mouth.frozen() && TerrainEdits.boundary(scene, mouth.coords())
-                      && at.distance(x, y) <= 2) { return true; }
-            }
-        }
-        return false;
     }
 
     private UpdatePlan prepareUpdate(Request request, BoardScene beforeScene, float previousFloor,
@@ -3462,7 +3427,7 @@ final class GpuTerrain implements Disposable {
         Map<Coords, BoardScene.Pixels> sceneryPixels = new ConcurrentHashMap<>(scene.tiles().size());
         float nextFloor = BoardGeometry.floor(scene);
         // An airless chunk has no planted shrubs. Never inherit its empty scatter stand when air returns.
-        boolean rebuildAll = changedTuning || beforeScene == null || !sameBoard(beforeScene, scene)
+        boolean rebuildAll = changedTuning || beforeScene == null || !TerrainEdits.sameBoard(beforeScene, scene)
               || beforeScene.environment() != scene.environment();
         // The recent road masks' keys tell them apart within one set of settings, not the settings a full rebuild may bring.
         if (rebuildAll) { roadMaskData.forget(); }
@@ -3516,8 +3481,8 @@ final class GpuTerrain implements Disposable {
                       || !before.appearance().equals(tile.appearance()))) { changedTiles.add(tile.coords()); }
                 // Artwork is recomposed for dirtied chunks only, so a hex whose decal or tileset artwork changed is
                 // dirtied here; the atlas comparison that used to notice it now sees just those chunks.
-                if (!same && request.columns() && !sameColumnArt(before, tile)) { changedTiles.add(tile.coords()); }
-                if (!changedFlow && !same) { changedFlow = changesFlow(scene, before, tile); }
+                if (!same && request.columns() && !TerrainEdits.sameColumnArt(before, tile)) { changedTiles.add(tile.coords()); }
+                if (!changedFlow && !same) { changedFlow = TerrainEdits.changesFlow(scene, before, tile); }
                 // A dome is fitted to its whole building: a change to one of its hexes refits every hex of it.
                 if (!same && before.coords().equals(tile.coords())) {
                     changedTiles.addAll(BoardMultiHexBuilding.domed(beforeScene, before));
@@ -3656,11 +3621,6 @@ final class GpuTerrain implements Disposable {
         if (capArt != null) { colors.put(cap, capArt); } else { colors.remove(cap); }
         if (tile.tilesetScenery() != null) { scenery.put(tile.coords(), tile.tilesetScenery()); }
         else { scenery.remove(tile.coords()); }
-    }
-
-    /** The art only a Classic build draws: the tileset ground and terrain sprites. */
-    private static boolean sameColumnArt(BoardScene.Tile a, BoardScene.Tile b) {
-        return Objects.equals(a.tileset(), b.tileset()) && Objects.equals(a.tilesetScenery(), b.tilesetScenery());
     }
 
     /** Authored paint does not change the solid terrain or its neighbour dependencies. */
@@ -4057,7 +4017,7 @@ final class GpuTerrain implements Disposable {
         Map<Coords, BoardScene.Pixels> overlays = sceneryPixels;
         BoardScene.Pixels incline = assets.inclineMask(), highIncline = assets.highInclineMask();
         // A graphics switch rebuilds every chunk, as a new board does; so does one reversed after its atlases.
-        boolean changedTuning = installedSettings == null || !sameSettings(installedSettings, request.settings())
+        boolean changedTuning = installedSettings == null || !TerrainEdits.sameSettings(installedSettings, request.settings())
               || installedColumns != request.columns() || atlasColumns != request.columns()
               || installedTessellation != request.tessellated();
         boolean changedLimbScale = installedSettings != null
@@ -4076,7 +4036,7 @@ final class GpuTerrain implements Disposable {
             int columns = (snapshot.width() + CHUNK_SIZE - 1) / CHUNK_SIZE;
             int rows = (snapshot.height() + CHUNK_SIZE - 1) / CHUNK_SIZE;
             boolean loading = !ready(snapshot);
-            while (pending.size() + (detailJob == null ? 0 : 1) < BUILD_JOBS) {
+            while (pending.size() + (detailJob == null ? 0 : 1) < TerrainSettings.BUILD_JOBS) {
                 int candidate = -1;
                 float priority = -Float.MAX_VALUE;
                 for (int index : rebuild.remaining) {
@@ -4762,18 +4722,6 @@ final class GpuTerrain implements Disposable {
         // (GpuTerrainShadows.render): drawing every chunk and tree again for each one cost 3-6 ms a time on an Iris Xe.
         shadowMap.refined(next.bounds);
         fitShadowBounds();
-    }
-
-    /** Whether a build from {@code next} would draw the same as {@code tiles}'; {@code columns} for a Classic build. */
-    static boolean sameTerrain(List<BoardScene.Tile> tiles, List<BoardScene.Tile> next, boolean columns) {
-        if (tiles == next) { return true; }
-        if (tiles == null || tiles.size() != next.size()) { return false; }
-        for (int i = 0; i < tiles.size(); i++) {
-            BoardScene.Tile before = tiles.get(i), after = next.get(i);
-            if (!before.sameGeometry(after) || before.blackIce() != after.blackIce()
-                  || columns && !sameColumnArt(before, after)) { return false; }
-        }
-        return true;
     }
 
     /** Initial CPU build of one chunk. All chunks of a revision share its decal index and road masks. */

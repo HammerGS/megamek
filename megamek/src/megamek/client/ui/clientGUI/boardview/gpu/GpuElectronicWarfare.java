@@ -244,7 +244,7 @@ final class GpuElectronicWarfare implements Disposable {
                     int texel = texels[x * shown.height() + y];
                     pixels.drawPixel(x, y, texel);
                     if (texel >>> 24 != 0) {
-                        covered.add(new Coords(x / GpuTerrain.CHUNK_SIZE, y / GpuTerrain.CHUNK_SIZE));
+                        covered.add(new Coords(x / TerrainLod.CHUNK_SIZE, y / TerrainLod.CHUNK_SIZE));
                     }
                 }
             }

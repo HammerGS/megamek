@@ -22,7 +22,7 @@ import org.megamek.render.vulkan.VulkanTarget;
 record VulkanPlacedWindCheck(VulkanBoardSession view, VulkanBuffer readback) {
     private static final int WIDTH = 960, HEIGHT = 720;
     private static final int BYTES = WIDTH * HEIGHT * Integer.BYTES;
-    private static final Coords TREE = new Coords(GpuTerrain.CHUNK_SIZE, 1);
+    private static final Coords TREE = new Coords(TerrainLod.CHUNK_SIZE, 1);
     private static final Coords LEFT = new Coords(TREE.getX() - 1, 1), RIGHT = new Coords(TREE.getX() + 1, 1);
 
     static void verify(String device, boolean offsets) throws IOException {

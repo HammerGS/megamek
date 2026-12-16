@@ -133,7 +133,7 @@ final class GpuHexMasks implements Disposable {
                 parameters[offset] = tint ? 0 : (float) entry.fill().border().padding();
                 parameters[offset + 1] = tint ? BoardGeometry.TILE_WIDTH : (float) entry.fill().border().width();
                 parameters[offset + 2] = tint ? 0 : BoardTacticalGeometry.layerLift(entry.layer());
-                chunks.add(new Coords(x / GpuTerrain.CHUNK_SIZE, y / GpuTerrain.CHUNK_SIZE));
+                chunks.add(new Coords(x / TerrainLod.CHUNK_SIZE, y / TerrainLod.CHUNK_SIZE));
             }
             color = new Texture(colors);
             values = new Texture(scene.width(), scene.height(), Pixmap.Format.RGBA8888);

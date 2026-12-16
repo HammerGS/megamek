@@ -129,8 +129,8 @@ class GpuIndustrialSmokeTest {
                 for (Coords coords : sites.keySet()) {
                     List<?> chunks = GpuTestSupport.field(terrain, "chunks");
                     int rows = GpuTestSupport.field(terrain, "chunkRows");
-                    Map<?, ?> meshes = GpuTestSupport.field(chunks.get(coords.getX() / GpuTerrain.CHUNK_SIZE * rows
-                          + coords.getY() / GpuTerrain.CHUNK_SIZE), "tileMeshes");
+                    Map<?, ?> meshes = GpuTestSupport.field(chunks.get(coords.getX() / TerrainLod.CHUNK_SIZE * rows
+                          + coords.getY() / TerrainLod.CHUNK_SIZE), "tileMeshes");
                     List<?> props = GpuTestSupport.field(meshes.get(coords), "props");
                     for (int index = 0; index < props.size(); index++) {
                         if (GpuTestSupport.field(props.get(index), "plantLayout") == null) { continue; }

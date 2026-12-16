@@ -50,7 +50,7 @@ final class VulkanLoadingPanel {
         if (state == null) { return; }
 
         // Reserve all worker rows and the task meter even when idle, so progress never shifts the grid.
-        float rows = GpuTerrain.BUILD_JOBS * title.getLineMetrics("H", GlyphAtlas.CONTEXT).getHeight();
+        float rows = TerrainSettings.BUILD_JOBS * title.getLineMetrics("H", GlyphAtlas.CONTEXT).getHeight();
         float detailsTop = Math.round(height - edge - rows);
         float meterTop = detailsTop - 38 * scale;
         float legendTop = meterTop - 30 * scale;

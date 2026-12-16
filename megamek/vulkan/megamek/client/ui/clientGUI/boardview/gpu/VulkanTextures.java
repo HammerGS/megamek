@@ -286,7 +286,7 @@ final class VulkanTextures {
         relief = reliefParameters(unique);
         unique.addAll(atlases);
         // Limit simultaneous decodes of full-size source maps. Workers write disjoint absolute layer slices.
-        int workers = Math.min(unique.size(), Math.min(4, GpuTerrain.DEFAULT_WORKERS));
+        int workers = Math.min(unique.size(), Math.min(4, TerrainSettings.DEFAULT_WORKERS));
         progress.begin("textures", unique.size());
         var keys = new String[unique.size()];
         if (previous != null && previous.keys.length == keys.length

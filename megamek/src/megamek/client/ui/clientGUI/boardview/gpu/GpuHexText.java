@@ -627,7 +627,7 @@ final class GpuHexText implements Disposable {
 
     /** The terrain chunk of a hex: its labels' glyphs are kept, and culled, by it. */
     private static Coords cell(Coords hex) {
-        return new Coords(hex.getX() / GpuTerrain.CHUNK_SIZE, hex.getY() / GpuTerrain.CHUNK_SIZE);
+        return new Coords(hex.getX() / TerrainLod.CHUNK_SIZE, hex.getY() / TerrainLod.CHUNK_SIZE);
     }
 
     /**

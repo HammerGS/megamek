@@ -64,7 +64,7 @@ class GpuTilesetTerrainSmokeTest {
 
     private static void verify(GpuTerrain terrain) throws Exception {
         BoardScene.Pixels art = pixels(0xff60a040);
-        int size = GpuTerrain.CHUNK_SIZE, rows = (HEIGHT + size - 1) / size;
+        int size = TerrainLod.CHUNK_SIZE, rows = (HEIGHT + size - 1) / size;
         BoardScene scene = scene(Map.of(), Map.of(), art);
         terrain.setColumns(true);
         terrain.update(scene);

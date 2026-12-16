@@ -38,7 +38,7 @@ final class GpuHexSurface implements Disposable {
     private final Map<Coords, BoardTacticalGeometry.Surface> dependencies = new HashMap<>();
     private final BoundingBox bounds = new BoundingBox().inf();
 
-    /** Chunk coordinates, not tile coordinates: (1, 0) begins at column {@link GpuTerrain#CHUNK_SIZE}. */
+    /** Chunk coordinates, not tile coordinates: (1, 0) begins at column {@link TerrainLod#CHUNK_SIZE}. */
     GpuHexSurface(BoardScene scene, Coords chunk, Function<Coords, BoardTacticalGeometry.Surface> surfaces) {
         this(scene, chunk, surfaces, null);
     }
@@ -55,10 +55,10 @@ final class GpuHexSurface implements Disposable {
         float[] vertex = new float[5];
         List<BoardSurface.Face> near = new ArrayList<>();
         Function<Coords, BoardTacticalGeometry.Surface> tracked = source -> dependencies.computeIfAbsent(source, surfaces);
-        int startX = chunk.getX() * GpuTerrain.CHUNK_SIZE, startY = chunk.getY() * GpuTerrain.CHUNK_SIZE;
+        int startX = chunk.getX() * TerrainLod.CHUNK_SIZE, startY = chunk.getY() * TerrainLod.CHUNK_SIZE;
         try {
-            for (int x = startX; x < Math.min(scene.width(), startX + GpuTerrain.CHUNK_SIZE); x++) {
-                for (int y = startY; y < Math.min(scene.height(), startY + GpuTerrain.CHUNK_SIZE); y++) {
+            for (int x = startX; x < Math.min(scene.width(), startX + TerrainLod.CHUNK_SIZE); x++) {
+                for (int y = startY; y < Math.min(scene.height(), startY + TerrainLod.CHUNK_SIZE); y++) {
                     indices.clear();
                     vertex[3] = x;
                     vertex[4] = y;
@@ -154,9 +154,9 @@ final class GpuHexSurface implements Disposable {
 
     static BoundingBox bounds(BoardScene scene, Coords chunk, Function<Coords, BoardTacticalGeometry.Surface> surfaces,
           Function<Coords, BoardBridge.Shape> bridges) {
-        int startX = chunk.getX() * GpuTerrain.CHUNK_SIZE, startY = chunk.getY() * GpuTerrain.CHUNK_SIZE;
-        int endX = Math.min(scene.width(), startX + GpuTerrain.CHUNK_SIZE);
-        int endY = Math.min(scene.height(), startY + GpuTerrain.CHUNK_SIZE);
+        int startX = chunk.getX() * TerrainLod.CHUNK_SIZE, startY = chunk.getY() * TerrainLod.CHUNK_SIZE;
+        int endX = Math.min(scene.width(), startX + TerrainLod.CHUNK_SIZE);
+        int endY = Math.min(scene.height(), startY + TerrainLod.CHUNK_SIZE);
         float minX = startX * BoardGeometry.TILE_WIDTH * .75f * BoardGeometry.hexScale();
         float maxX = ((endX - 1) * BoardGeometry.TILE_WIDTH * .75f + BoardGeometry.TILE_WIDTH) * BoardGeometry.hexScale();
         float minY = -(endY + .5f) * BoardGeometry.TILE_HEIGHT * BoardGeometry.hexScale();

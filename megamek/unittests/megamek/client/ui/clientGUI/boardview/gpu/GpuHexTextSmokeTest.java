@@ -964,8 +964,8 @@ class GpuHexTextSmokeTest {
         try {
             for (BoardScene.Tile tile : scene.tiles()) {
                 for (BoardHexText text : tile.text()) {
-                    Coords cell = new Coords(tile.coords().getX() / GpuTerrain.CHUNK_SIZE,
-                          tile.coords().getY() / GpuTerrain.CHUNK_SIZE);
+                    Coords cell = new Coords(tile.coords().getX() / TerrainLod.CHUNK_SIZE,
+                          tile.coords().getY() / TerrainLod.CHUNK_SIZE);
                     LegacyChunk chunk = chunks.computeIfAbsent(cell,
                           key -> new LegacyChunk(new BitmapFontCache(font, false), new BoundingBox().inf()));
                     LegacyChunk outline = outlines.computeIfAbsent(cell,

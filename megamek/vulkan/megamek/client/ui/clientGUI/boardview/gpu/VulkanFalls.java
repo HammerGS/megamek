@@ -135,7 +135,7 @@ final class VulkanFalls {
     /** Runs on the loader. A cancelled job may read these immutable inputs but never consumes a playback event. */
     void prepare(Source old, Map<Coords, BoardBridge.Shape> bridges, GpuAssets assets,
           BiConsumer<VulkanModel, FloatArray> append) {
-        if (scene == null || old == null || !GpuTerrain.sameBoard(old.scene(), scene)
+        if (scene == null || old == null || !TerrainEdits.sameBoard(old.scene(), scene)
               || old.scene().environment() != scene.environment()) { return; }
         old.moving().forEach((key, moving) -> {
             if (!standing.containsKey(key)) {

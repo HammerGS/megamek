@@ -407,8 +407,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                     if (result.containsKey(at)) { roofs.put(at, roof); }
                 });
             } else {
-                changed.forEach(key -> result.remove(new Coords(key.getX() * GpuTerrain.CHUNK_SIZE,
-                      key.getY() * GpuTerrain.CHUNK_SIZE)));
+                changed.forEach(key -> result.remove(new Coords(key.getX() * TerrainLod.CHUNK_SIZE,
+                      key.getY() * TerrainLod.CHUNK_SIZE)));
             }
             return result;
         }
@@ -574,14 +574,14 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             // Record real losses even during a lunar preview. Never seed the airless ground with the game's reeds.
             var live = state == null || reviewing ? landscape.source() : state.update(landscape.source(), settings);
             roots = state == null || landscape.airless() ? null : state.planting();
-            if (reviewing && roots != null && GpuTerrain.sameBoard(roots.scene, live)) {
+            if (reviewing && roots != null && TerrainEdits.sameBoard(roots.scene, live)) {
                 // Reconstruct the recorded road cuts without advancing live damage or plant history.
                 live = live.withGround(BoardGround.since(null, live.tiles(), roots.scene));
             }
             playing = state != null || !live.units().isEmpty();
             scene = landscape.airless() ? landscape.shown() : live;
             hasLimbs = scene.tiles().stream().anyMatch(BoardScene.Tile::hasLimb);
-            boolean splitRim = playing && !classic && Math.max(scene.width(), scene.height()) > GpuTerrain.CHUNK_SIZE;
+            boolean splitRim = playing && !classic && Math.max(scene.width(), scene.height()) > TerrainLod.CHUNK_SIZE;
             columns = divisions(scene.width(), splitRim);
             rows = divisions(scene.height(), splitRim);
             progress = new VulkanLoadProgress(columns.length - 1, rows.length - 1);
@@ -594,9 +594,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
          * new minimum does not also invalidate the next seven rows of intact buildings and roads. */
         private static int[] divisions(int size, boolean splitRim) {
             int rim = splitRim && size > 2 ? 1 : 0;
-            int middle = Math.ceilDiv(size - 2 * rim, GpuTerrain.CHUNK_SIZE);
+            int middle = Math.ceilDiv(size - 2 * rim, TerrainLod.CHUNK_SIZE);
             int[] edges = new int[middle + 2 * rim + 1];
-            for (int i = 0; i < middle; i++) { edges[i + rim] = rim + i * GpuTerrain.CHUNK_SIZE; }
+            for (int i = 0; i < middle; i++) { edges[i + rim] = rim + i * TerrainLod.CHUNK_SIZE; }
             edges[middle + rim] = size - rim;
             edges[edges.length - 1] = size;
             return edges;
@@ -746,7 +746,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         };
         BoardSkyVisibility.Field sky;
         // Prepare at most one chunk ahead. Only the caller packs meshes, in board order.
-        try (var workers = TerrainSettings.workers(GpuTerrain.DEFAULT_WORKERS)) {
+        try (var workers = TerrainSettings.workers(TerrainSettings.DEFAULT_WORKERS)) {
             // Kit generation uses this same pool. Finish it before parallel terrain jobs contend for
             // the kit while calculating building footprints.
             load.progress.task.begin("models", scene.tiles().size());

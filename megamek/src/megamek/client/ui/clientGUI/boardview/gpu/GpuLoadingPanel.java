@@ -75,7 +75,7 @@ final class GpuLoadingPanel extends Table {
         add(legend).padTop(10).row();
         add(meter).width(Value.percentWidth(.9f, this)).maxWidth(420).padTop(14).row();
         add(details).width(Value.percentWidth(.9f, this)).maxWidth(900)
-              .height(details.getStyle().font.getLineHeight() * GpuTerrain.BUILD_JOBS).padTop(14);
+              .height(details.getStyle().font.getLineHeight() * TerrainSettings.BUILD_JOBS).padTop(14);
     }
 
     void message(String text) { message.setText(text); }

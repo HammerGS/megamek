@@ -54,7 +54,7 @@ class TerrainSettingsTest {
             BoardGeometry.tune(geometry.withGridShade(shade));
             // Vulkan compares the revision and OpenGL the settings before rebuilding a board.
             assertEquals(installed.revision(), BoardGeometry.liveRevision());
-            assertTrue(GpuTerrain.sameSettings(installed, TerrainSettings.capture()));
+            assertTrue(TerrainEdits.sameSettings(installed, TerrainSettings.capture()));
             float drawn = installed.call(BoardGeometry::gridShade);
             assertEquals(shade, drawn, "The installed build's programs draw the new shade");
         } finally {
@@ -69,7 +69,7 @@ class TerrainSettingsTest {
         try (var ignored = TerrainSettings.use(installed)) {
             BoardGeometry.tune(new BoardGeometry.Tuning(g.hexScale(), g.unitScale(), g.unitHeightScale() * .75f,
                   g.levelHeight(), g.gridShade(), g.multiHexUnitScale() * .8f, g.transitions(), g.padding()));
-            assertTrue(GpuTerrain.sameSettings(installed, TerrainSettings.capture()));
+            assertTrue(TerrainEdits.sameSettings(installed, TerrainSettings.capture()));
             assertEquals(installed.revision(), BoardGeometry.liveRevision());
             assertTrue(installed.geometryCurrent(true));
             assertEquals(g.unitHeightScale() * .75f, BoardGeometry.unitHeightScale());

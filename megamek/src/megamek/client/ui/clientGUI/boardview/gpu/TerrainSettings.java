@@ -10,10 +10,14 @@ import java.util.function.Supplier;
 /**
  * Immutable presentation settings shared by a terrain build and the frames displaying its result. {@code switches}: the
  * quality switches of the terrain that asked for the build, which its detail reads (TerrainLod#formations); a change of
- * them rebuilds nothing (GpuTerrain.sameSettings leaves them out).
+ * them rebuilds nothing (TerrainEdits.sameSettings leaves them out).
  */
 record TerrainSettings(BoardGeometry.Tuning geometry, BoardRelief.Tuning relief, int revision, int terrainRevision,
       BoardSwitches switches) {
+    // Leave cores for rendering and input while each chunk spreads its hexes across the terrain pool.
+    static final int DEFAULT_WORKERS = Math.max(1, Math.min(8, Runtime.getRuntime().availableProcessors() / 2));
+    /** Sections built at once, so also the most task lines the loading screen shows. */
+    static final int BUILD_JOBS = 4;
     private static final ThreadLocal<TerrainSettings> CURRENT = new ThreadLocal<>();
     private static final AtomicInteger WORKERS = new AtomicInteger();
 

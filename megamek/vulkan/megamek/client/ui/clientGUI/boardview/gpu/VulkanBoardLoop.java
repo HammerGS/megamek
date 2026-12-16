@@ -349,7 +349,7 @@ final class VulkanBoardLoop {
         var next = timeline.scene();
         // A changed label, CF or turn number alone needs no geometry. Compare each publication just once.
         return next != null && (next.tiles() == installed.tiles() || (source.isGameplay() || host != null && host.preview())
-              && GpuTerrain.sameTerrain(installed.tiles(), next.tiles(), classic)
+              && TerrainEdits.sameTerrain(installed.tiles(), next.tiles(), classic)
               && BoardPlumes.sameSources(installed.tiles(), next.tiles()));
     }
 

@@ -278,7 +278,7 @@ class BoardLunarTest {
         var b = after.shown().tile(ORIGIN);
         assertFalse(a.water() || b.water());
         assertEquals(a.elevation(), b.elevation());
-        assertFalse(GpuTerrain.sameTerrain(before.shown().tiles(), after.shown().tiles(), false));
+        assertFalse(TerrainEdits.sameTerrain(before.shown().tiles(), after.shown().tiles(), false));
         assertSame(before.shown().tile(1, 1), after.shown().tile(1, 1));
         var cache = new BoardSurface.Cache();
         var oldSurface = cache.get(before.shown(), a);
