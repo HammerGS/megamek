@@ -201,7 +201,7 @@ public final class GpuBoardWindow {
     /** Volatile so that {@link #ask} and {@link #dialogPendingFor} read it without the class monitor. */
     private static volatile GpuBoardWindow active;
     /** Installed by the Vulkan launcher for every board window, including editors and previews. */
-    static Consumer<GpuBoardWindow> gameRenderer;
+    static volatile Consumer<GpuBoardWindow> gameRenderer;
     /**
      * The Swing windows the user kept over the battle window (rebuild plan R9, closed by Z1). The last, Client Settings
      * (R6), is native now, so none is left. Message boxes and file choosers have no class of their own;
@@ -626,7 +626,7 @@ public final class GpuBoardWindow {
     /** The board, the editor or a map preview as a scene of the one native window. */
     private final class HostScene implements GpuHost.Scene {
         @Override
-        public Runnable standalone() { return standalone; }
+        public Runnable standalone() { return gameRenderer == null ? null : standalone; }
 
         @Override
         public ApplicationListener listener() {
@@ -657,7 +657,12 @@ public final class GpuBoardWindow {
                     boolean tell = droppedArtDue;
                     long drawn = frames();
                     super.render();
-                    if (frames() > drawn) { boardDrawn(tell); }
+                    if (frames() > drawn) {
+                        if (drawn == 0 && standalone != null) {
+                            cards().message(title(), Messages.getString("GpuBoard.vulkanFallback"));
+                        }
+                        boardDrawn(tell);
+                    }
                     if (!presentationRequested) {
                         presentationRequested = true;
                         SwingUtilities.invokeLater(GpuBoardWindow.this::present);

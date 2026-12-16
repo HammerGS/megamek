@@ -36,7 +36,6 @@ public final class VulkanClient implements GpuHost.DesktopRenderer {
         System.getProperties().putIfAbsent("org.lwjgl.system.stackSize", "256");
         // A direct connection can skip the lobby. Select the same Cocoa main-thread dispatch before GLFW loads.
         Lwjgl3ApplicationConfiguration.useGlfwAsync();
-        System.getProperties().putIfAbsent(GpuShaderWarmup.PROPERTY, "false");
         var client = new VulkanClient();
         GpuHost.desktopRenderer = client;
         GpuBoardWindow.gameRenderer = client::play;

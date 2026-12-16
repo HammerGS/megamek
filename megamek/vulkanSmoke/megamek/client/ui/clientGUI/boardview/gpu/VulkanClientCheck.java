@@ -105,7 +105,12 @@ final class VulkanClientCheck {
                 while (!complete.isDone()) {
                     GpuHost.post(() -> {
                         if (GpuHost.sceneListener() instanceof GpuBattleView battle && battle.frames() > 2) {
-                            complete.complete(0);
+                            if (GpuHost.desktopRenderer != null || GpuBoardWindow.gameRenderer != null
+                                  || !battle.cards().isOpen()) {
+                                complete.completeExceptionally(new AssertionError("Missing fallback notice or retry still armed"));
+                            } else {
+                                complete.complete(0);
+                            }
                         }
                     });
                     java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(50));

@@ -3,10 +3,13 @@ package megamek.client.ui.clientGUI.boardview;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import javax.swing.JFrame;
 
@@ -21,6 +24,22 @@ import org.junit.jupiter.api.Test;
  * MegaMek's GPU package as they would: this only compiles while that part stays public. Nothing here opens the window.
  */
 class GpuHostPublicApiTest {
+    @Test
+    void standaloneLoaderErrorReachesTheSceneOwner() throws Exception {
+        var error = new OutOfMemoryError("Simulated direct buffer exhaustion");
+        var result = new CompletableFuture<Throwable>();
+        GpuHost.Scene scene = new GpuHost.Scene() {
+            @Override public String title() { return "Board loader"; }
+            @Override public Runnable standalone() { return () -> { throw error; }; }
+            @Override public ApplicationListener listener() { throw new AssertionError("Unexpected desktop retry"); }
+            @Override public void closeRequested() { GpuHost.end(this); }
+            @Override public void ended(Throwable failure) { result.complete(failure); }
+        };
+        GpuHost.show(scene);
+        assertSame(error, result.get(10, TimeUnit.SECONDS));
+        assertFalse(GpuHost.isShowing(scene));
+    }
+
     @Test
     void anotherProgramCanDescribeShowAndEndAScene() {
         List<Throwable> ended = new ArrayList<>();

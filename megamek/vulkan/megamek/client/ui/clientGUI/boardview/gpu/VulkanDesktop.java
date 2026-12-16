@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.lwjgl.glfw.GLFW.*;
 import static org.lwjgl.vulkan.VK11.*;
 
+import java.io.Closeable;
 import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -142,18 +143,17 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
               var sprites = new VulkanSprites(gpu, cache.handle(), target);
               var chain = new VulkanSwapchain(gpu)) {
             var desktop = new VulkanDesktop(sprites, chain, cache, target);
-            try (desktop; var services = new VulkanHudServices(window, target, desktop.textures.api())) {
+            // Retire submissions before disposing the listener. Cleanup failures stay suppressed on
+            // the original submit, allocation or presentation failure, including after device loss.
+            try (desktop; var services = new VulkanHudServices(window, target, desktop.textures.api());
+                  Closeable scene = root::releaseDesktop;
+                  Closeable retire = chain::await;
+                  Closeable callbacks = () -> Callbacks.glfwFreeCallbacks(window.handle())) {
                 GpuHost.desktop = desktop;
                 desktop.input(window.handle(), services);
                 chain.vsync(GpuBoardWindow.DEFAULT_VSYNC);
-                try {
-                    root.create();
-                    desktop.loop(root, window, gpu, target, sprites, services, null);
-                } finally {
-                    Callbacks.glfwFreeCallbacks(window.handle());
-                    chain.await();
-                    root.dispose();
-                }
+                root.create();
+                desktop.loop(root, window, gpu, target, sprites, services, null);
             }
         } catch (IOException failure) {
             throw new UncheckedIOException("Could not load desktop shaders", failure);

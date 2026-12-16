@@ -121,7 +121,7 @@ public final class GpuHost {
         @Override void close();
     }
 
-    static DesktopRenderer desktopRenderer;
+    static volatile DesktopRenderer desktopRenderer;
     static Desktop desktop;
 
     interface Desktop {
@@ -488,10 +488,10 @@ public final class GpuHost {
                     try {
                         desktopRenderer.render(root);
                     } catch (RuntimeException | LinkageError desktopFailure) {
-                        if (root.started) { throw desktopFailure; }
-                        LOGGER.warn(desktopFailure, "Could not initialize Vulkan desktop, using OpenGL");
-                        desktopRenderer.close();
-                        desktopRenderer = null;
+                        // First presentation can fail long after listener.create(). Keep an active request
+                        // alive for OpenGL without sending an intervening ended(null) to the lobby.
+                        fallback(desktopFailure);
+                        if (current != null) { finishStandalone(current, true); }
                         continue;
                     } finally {
                         desktop = null;
@@ -503,7 +503,10 @@ public final class GpuHost {
                 }
                 if (!root.handoff) { return; }
             }
-        } catch (RuntimeException | LinkageError error) {
+        } catch (VirtualMachineError error) {
+            // Do not allocate another context or ask GLFW for diagnostics after exhausting JVM resources.
+            failure = error;
+        } catch (RuntimeException | Error error) {
             failure = error;
             try {
                 String detail = GpuGlsl.glfwError();
@@ -518,6 +521,19 @@ public final class GpuHost {
         }
     }
 
+    /** Retry the same request once, then stay on the working backend across future scene changes. */
+    private static void fallback(Throwable failure) {
+        var renderer = desktopRenderer;
+        desktopRenderer = null;
+        GpuBoardWindow.gameRenderer = null;
+        try {
+            if (renderer != null) { renderer.close(); }
+        } catch (RuntimeException | LinkageError disposal) {
+            failure.addSuppressed(disposal);
+        }
+        LOGGER.warn(failure, "Vulkan failed, using OpenGL for the rest of this session");
+    }
+
     /** On a failed standalone launch, let the regular listener retry the still active scene. */
     private static boolean runStandalone(Scene scene, Runnable runner) {
         synchronized (LOCK) {
@@ -529,11 +545,16 @@ public final class GpuHost {
             LOGGER.info("Standalone window scene starts: {}", scene.title());
             runner.run();
         } catch (RuntimeException | LinkageError failure) {
-            LOGGER.warn(failure, "Standalone window failed, using OpenGL if the scene is still active");
+            if (scene.board()) { fallback(failure); }
+            else { LOGGER.warn(failure, "Standalone window failed, retrying with the regular listener"); }
             failed = true;
         } finally {
             application = null;
         }
+        return finishStandalone(scene, failed);
+    }
+
+    private static boolean finishStandalone(Scene scene, boolean failed) {
         synchronized (LOCK) {
             current = null;
             if (requested == scene) {
@@ -791,7 +812,6 @@ public final class GpuHost {
         private static final InputProcessor GUARD = new Guard();
         private Scene fallback;
         private boolean handoff;
-        private boolean started;
 
         boolean closeRequested() {
             if (current == null) { return !keepOpen; }
@@ -808,7 +828,6 @@ public final class GpuHost {
             // Before any screen or worker builds a material: attribute types take their bits in one fixed order.
             GpuAttributeTypes.registerAll();
             application = Gdx.app;
-            started = true;
             // Its one program links as the window opens, never beside a board's frames.
             if (desktop == null) { marker = new LinkMarker(); }
             tooltipDelay();
@@ -820,6 +839,7 @@ public final class GpuHost {
                 try {
                     listener.resize(width, height);
                 } catch (RuntimeException | LinkageError failure) {
+                    if (desktop != null) { throw failure; }
                     stop(failure);
                 }
             }
@@ -864,6 +884,7 @@ public final class GpuHost {
                 try {
                     listener.render();
                 } catch (RuntimeException | LinkageError failure) {
+                    if (desktop != null) { throw failure; }
                     stop(failure);
                 }
             }
@@ -899,6 +920,7 @@ public final class GpuHost {
                     listener.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
                 }
             } catch (RuntimeException | LinkageError failure) {
+                if (desktop != null) { throw failure; }
                 stop(failure);
             }
         }
@@ -909,22 +931,12 @@ public final class GpuHost {
             if (scene != null) {
                 LOGGER.info("Native window scene ends: {}", scene.title());
             }
-            ApplicationListener ending = listener;
-            listener = null;
-            if (ending != null) {
-                try {
-                    ending.pause();
-                    ending.dispose();
-                } catch (RuntimeException | LinkageError disposal) {
-                    if (failure == null) {
-                        failure = disposal;
-                    } else {
-                        failure.addSuppressed(disposal);
-                    }
-                }
+            try {
+                releaseListener();
+            } catch (RuntimeException | LinkageError disposal) {
+                if (failure == null) { failure = disposal; }
+                else { failure.addSuppressed(disposal); }
             }
-            Gdx.input.setInputProcessor(null);
-            sceneInput = null;
             if (desktop == null) { resetGl(); }
             synchronized (LOCK) {
                 current = null;
@@ -938,6 +950,19 @@ public final class GpuHost {
             }
         }
 
+        private void releaseListener() {
+            ApplicationListener ending = listener;
+            listener = null;
+            try {
+                if (ending != null) {
+                    try { ending.pause(); }
+                    finally { ending.dispose(); }
+                }
+            } finally {
+                Gdx.input.setInputProcessor(null);
+                sceneInput = null;
+            }
+        }
 
         /** Keeps the scene's input behind the guard, whichever processor the scene set last. */
         private void guardInput() {
@@ -967,6 +992,16 @@ public final class GpuHost {
             if (current != null) {
                 stop(null);
             }
+            releaseAssets();
+        }
+
+        /** On a Vulkan failure the host still owns the request until it retries or reports the failure. */
+        void releaseDesktop() {
+            try { releaseListener(); }
+            finally { releaseAssets(); }
+        }
+
+        private void releaseAssets() {
             // The shared skin's textures go with the window's OpenGL context, and the asset library's.
             if (skin != null) {
                 skin.dispose();
