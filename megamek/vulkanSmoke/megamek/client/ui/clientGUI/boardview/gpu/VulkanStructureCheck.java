@@ -121,7 +121,8 @@ final class VulkanStructureCheck {
                     expect(board.scene(), heights, SALVAGE, .1f, 2, width);
                     expect(board.scene(), heights, ORE, .1f, 1, width);
                     expect(board.scene(), heights, TEETH, .15f, .45f, width);
-                    expect(board.scene(), heights, TIMBER, .1f, 1, width);
+                    // The standing stumps among the felled trunks are 1.8–2.1 levels tall before burial.
+                    expect(board.scene(), heights, TIMBER, 1.6f, 2.2f, width);
                 }
             }
         }
