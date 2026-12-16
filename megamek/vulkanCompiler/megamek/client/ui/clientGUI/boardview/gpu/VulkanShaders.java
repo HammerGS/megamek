@@ -479,6 +479,15 @@ public final class VulkanShaders {
             compiler.compile("flare-pool.frag", shaderc_fragment_shader, flarePool());
             compiler.compile("ecm-field.vert", shaderc_vertex_shader, electronicWarfare("ecm-field.vert"));
             compiler.compile("ecm-field.frag", shaderc_fragment_shader, electronicWarfare("ecm-field.frag"));
+            String grid = String.join("\n", "#version 450", "#define VK_BOARD", BOARD_HEX,
+                  "layout(push_constant) uniform Grid { mat4 u_projTrans; vec3 u_hexSize; float u_gridShade;",
+                  "    vec2 u_planes; int rows; vec3 u_levels; };");
+            compiler.compile("hex-grid.vert", shaderc_vertex_shader, once(read("hex-grid.vert"), "#version 330 core", grid));
+            compiler.compile("hex-grid.frag", shaderc_fragment_shader, once(read("hex-grid.frag"), "#version 330 core",
+                  String.join("\n", grid, read("color-space.glsl"), read("terrain-patterns.glsl"))));
+            compiler.compile("wall-dash.vert", shaderc_vertex_shader, read("wall-dash.vert"));
+            compiler.compile("wall-dash.frag", shaderc_fragment_shader, read("wall-dash.frag")
+                  .replace("// COLOR_SPACE", read("color-space.glsl")));
             compiler.compile("unit-mask.frag", shaderc_fragment_shader, read("unit-mask.frag"));
             compiler.compile("cut-mask.frag", shaderc_fragment_shader, read("cut-mask.frag"));
             compiler.compile("unit-outline.frag", shaderc_fragment_shader, read("unit-outline.frag")
