@@ -55,18 +55,6 @@ final class GpuTerrainShadows implements Disposable {
     private static final int SHADOW_TILE = 64;
     /** Copies per restore before one copy of the whole map is the cheaper (an estimate, not measured). */
     private static final int SHADOW_RUNS = 32;
-    private static final float SHADOW_GUARD_SCALE = 1.1f;
-    /**
-     * A refit keeps the map's texel while the view's fit still has this much room in it and needs a texel at most
-     * SHADOW_MAX_SCALE finer (the map moves by whole texels only), and a map is kept while its texel is so fine: the
-     * texel grid stays put under the casters through pans and orbits and changes only past this band. Fresh maps take
-     * the ladder's texel for the guarded fit, 1.1 to 1.124 times the fit's.
-     */
-    private static final float SHADOW_KEEP_SCALE = 1.02f;
-    private static final float SHADOW_MAX_SCALE = 1.2f;
-    /** Texel sizes lie on a fixed ladder, this many steps an octave. */
-    private static final int SHADOW_LADDER = 32;
-
     private final Casters casters;
     private final List<Model> shadowModels = new ArrayList<>();
     private final List<Matrix4> shadowTransforms = new ArrayList<>();
@@ -79,15 +67,8 @@ final class GpuTerrainShadows implements Disposable {
     private boolean shadowEmpty;
     private boolean shadowViewPresent;
     private GpuShadowLight shadow;
-    /**
-     * The near map's texel in scene pixels at the view's focus: 0.11 m at the user's Mines 1 zoom, where one map fitted
-     * to the view took 0.09 m top-down, 0.14 m at a 55 degree tilt and 0.28 m at 79.
-     */
-    static final float NEAR_PIXELS = 1.6f;
     /** The outer map's side in near maps' sides: it holds what an orthographic view shows at its lowest tilt. */
     private static final float OUTER = 3;
-    /** A map stays while the focus stays within this share of its side from its middle. */
-    static final float NEAR_KEEP = .1f;
     // Each map's terrain without units and whether it holds its camera's; the cache whose terrain each half of the
     // texture holds under its units (null after a render no cache holds); refined chunks the outer map redraws once
     // refinement settles; whether both maps are one (the board-wide fit), drawn once.
@@ -295,7 +276,7 @@ final class GpuTerrainShadows implements Disposable {
 
     /**
      * The two maps: the near map, the light's own camera, centred on the view's focus with its texel
-     * {@link #NEAR_PIXELS} scene pixels at the focus's zoom, so neither a turn nor a tilt changes it; and the outer
+     * {@link ShadowGrid#NEAR_PIXELS} scene pixels at the focus's zoom, so neither a turn nor a tilt changes it; and the outer
      * map, {@link #OUTER} times as wide round the same focus, for what a low view shows beyond it. Each takes the
      * board-wide fit where its side would hold the board (both: one map, drawn once). Each keeps its terrain in a cache
      * of its own; the texture holds the near map in its lower half and the outer map in its upper half, each copied
@@ -425,13 +406,13 @@ final class GpuTerrainShadows implements Disposable {
     }
 
     /**
-     * The near map's side (world units) for this view: its texels {@link #NEAR_PIXELS} scene pixels each at the focus's
+     * The near map's side (world units) for this view: its texels {@link ShadowGrid#NEAR_PIXELS} scene pixels each at the focus's
      * zoom, which the perspective view shows its pivot's plane at too; NaN for a view without one.
      */
     private float nearSide(Camera view) {
         if (!(view instanceof BoardProjectionCamera board)) { return Float.NaN; }
         float viewport = Math.max(board.viewportWidth, board.viewportHeight);
-        return resolution * NEAR_PIXELS * board.zoom * viewport / (scenePixels > 0 ? scenePixels : viewport);
+        return resolution * ShadowGrid.NEAR_PIXELS * board.zoom * viewport / (scenePixels > 0 ? scenePixels : viewport);
     }
 
     /** The view's focus: its orbit pivot. */
@@ -441,7 +422,7 @@ final class GpuTerrainShadows implements Disposable {
 
     /**
      * One map's fit (two maps): a square of {@code side} world units centred on {@code focus}, snapped to its texels
-     * and kept while the focus stays within NEAR_KEEP of its side and the side within the keep band; the board-wide
+     * and kept while the focus stays within the central band and the side within the keep band; the board-wide
      * fit (wholeFit) where that square would hold the board (a tenth less to leave it). Without a focus: {@code view}'s
      * receivers' fit, as one map takes it, or without a view the board-wide fit. Whether the camera kept its fit.
      */
@@ -452,8 +433,8 @@ final class GpuTerrainShadows implements Disposable {
             fitShadowCamera(view, layerFit, bounds, shadow.direction);
             if (shadowProjectionValid && canReuseShadowCamera(camera, layerFit)) { return true; }
             remember(camera, layerFit);
-            camera.viewportWidth = ladderExtent(layerFit.viewportWidth, resolution);
-            camera.viewportHeight = ladderExtent(layerFit.viewportHeight, resolution);
+            camera.viewportWidth = ShadowGrid.ladderExtent(layerFit.viewportWidth, resolution);
+            camera.viewportHeight = ShadowGrid.ladderExtent(layerFit.viewportHeight, resolution);
             snapShadowCamera(camera);
             return false;
         }
@@ -466,20 +447,20 @@ final class GpuTerrainShadows implements Disposable {
         fitShadowToReceivers(new BoundingBox(focus, focus), layerFit, bounds, shadow.direction);
         if (shadowProjectionValid && !whole && camera.direction.equals(layerFit.direction)
               && camera.up.equals(layerFit.up) && camera.near == layerFit.near && camera.far == layerFit.far
-              && keepsTexel(camera.viewportWidth, side) && centred(camera, layerFit)) {
+              && ShadowGrid.keepsTexel(camera.viewportWidth, side) && centred(camera, layerFit)) {
             return true;
         }
         remember(camera, layerFit);
-        camera.viewportWidth = camera.viewportHeight = ladderExtent(side, resolution);
+        camera.viewportWidth = camera.viewportHeight = ShadowGrid.ladderExtent(side, resolution);
         snapShadowCamera(camera);
         return false;
     }
 
-    /** Whether the near map still has the focus within NEAR_KEEP of its side from its middle. */
+    /** Whether the near map still has the focus within the central band from its middle. */
     private static boolean centred(Camera current, Camera required) {
         Vector3 right = new Vector3(current.direction).crs(current.up).nor();
         Vector3 shift = new Vector3(required.position).sub(current.position);
-        float reach = NEAR_KEEP * Math.min(current.viewportWidth, current.viewportHeight);
+        float reach = ShadowGrid.NEAR_KEEP * Math.min(current.viewportWidth, current.viewportHeight);
         return Math.abs(shift.dot(right)) <= reach && Math.abs(shift.dot(current.up)) <= reach;
     }
 
@@ -896,8 +877,8 @@ final class GpuTerrainShadows implements Disposable {
     /** Keep the existing projection only while it covers all receivers/caster depths at the required detail. */
     static boolean canReuseShadowCamera(Camera cached, Camera required) {
         if (!cached.direction.equals(required.direction) || !cached.up.equals(required.up)
-              || cached.viewportWidth > required.viewportWidth * SHADOW_MAX_SCALE
-              || cached.viewportHeight > required.viewportHeight * SHADOW_MAX_SCALE) { return false; }
+              || cached.viewportWidth > required.viewportWidth * ShadowGrid.MAX_SCALE
+              || cached.viewportHeight > required.viewportHeight * ShadowGrid.MAX_SCALE) { return false; }
         Vector3 point = new Vector3();
         for (Vector3 corner : required.frustum.planePoints) {
             point.set(corner).prj(cached.combined);
@@ -905,17 +886,6 @@ final class GpuTerrainShadows implements Disposable {
             if (Math.abs(point.x) > 1 || Math.abs(point.y) > 1 || Math.abs(point.z) > 1.00001f) { return false; }
         }
         return true;
-    }
-
-    /** Whether the light's extent across one axis still serves a fit needing {@code required} there. */
-    static boolean keepsTexel(float current, float required) {
-        return current >= required * SHADOW_KEEP_SCALE && current <= required * SHADOW_MAX_SCALE;
-    }
-
-    /** The light's extent across one axis for a fit needing {@code required}: the guarded fit's, its texel on the ladder. */
-    static float ladderExtent(float required, int resolution) {
-        double steps = Math.ceil(Math.log(required * SHADOW_GUARD_SCALE / resolution) / Math.log(2) * SHADOW_LADDER);
-        return (float) Math.pow(2, steps / SHADOW_LADDER) * resolution;
     }
 
     @Override

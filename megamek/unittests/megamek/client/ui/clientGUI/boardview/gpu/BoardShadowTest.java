@@ -20,6 +20,19 @@ class BoardShadowTest {
     }
 
     @Test
+    void nearShadowGridIsStableAcrossSmallZoomChanges() {
+        for (int resolution : new int[] { 1024, 2304, 4608, 8192 }) {
+            for (float side = 1; side <= 8192; side *= 1.05f) {
+                float fitted = ShadowGrid.ladderExtent(side, resolution);
+                assertTrue(ShadowGrid.keepsTexel(fitted, side * 1.05f));
+                assertTrue(ShadowGrid.keepsTexel(fitted, side * .95f));
+                assertFalse(ShadowGrid.keepsTexel(fitted, side * 1.25f));
+                assertFalse(ShadowGrid.keepsTexel(fitted, side * .75f));
+            }
+        }
+    }
+
+    @Test
     void closeupDetailIsIndependentOfMapSizeAndIncludesOffscreenCasters() {
         BoardCamera view = new BoardCamera();
         view.resize(1000, 700);

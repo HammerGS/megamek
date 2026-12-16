@@ -85,7 +85,7 @@ final class VulkanCamera {
         } else {
             corner.set(board.focus);
         }
-        float required = size * GpuTerrainShadows.NEAR_PIXELS * pixel * (high ? .5f : 1);
+        float required = size * ShadowGrid.NEAR_PIXELS * pixel * (high ? .5f : 1);
         float span = whole.lightSpan();
         // Fade out before the two maps have the same resolution.
         crop[3] = Math.clamp((span / required - 1.25f) * 2, 0, 1);
@@ -95,14 +95,14 @@ final class VulkanCamera {
         }
         var source = whole.sun;
         corner.prj(source.combined);
-        boolean keep = crop[2] > 0 && GpuTerrainShadows.keepsTexel(lightSpan(), required);
-        float side = keep ? lightSpan() : GpuTerrainShadows.ladderExtent(required, size);
+        boolean keep = crop[2] > 0 && ShadowGrid.keepsTexel(lightSpan(), required);
+        float side = keep ? lightSpan() : ShadowGrid.ladderExtent(required, size);
         float scale = span / side;
         // Blend about the actual focus, including while reusing a map. Across a snapped refit only the texel
         // address changes. The outer radius leaves room for the full allowed move and the sample footprint.
         crop[4] = corner.x * scale;
         crop[5] = corner.y * scale;
-        float margin = 2 * GpuTerrainShadows.NEAR_KEEP;
+        float margin = 2 * ShadowGrid.NEAR_KEEP;
         crop[6] = .72f - margin;
         crop[7] = .98f - margin;
         if (keep && Math.abs(crop[4] + crop[0]) <= margin && Math.abs(crop[5] + crop[1]) <= margin) { return false; }

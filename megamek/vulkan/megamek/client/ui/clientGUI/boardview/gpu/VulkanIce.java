@@ -103,7 +103,7 @@ final class VulkanIce {
             }
             return 0;
         }
-        return GpuIceShader.coat(scene, tile, road || tile.surface() == BoardScene.Surface.CONCRETE
+        return BoardIce.coat(scene, tile, road || tile.surface() == BoardScene.Surface.CONCRETE
               || BoardBridge.feature(tile) != null);
     }
 
