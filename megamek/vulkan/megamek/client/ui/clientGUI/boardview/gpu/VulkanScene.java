@@ -164,7 +164,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
           VulkanMagma magma, VulkanIce.Plan ice, VulkanMaterials.Water water,
           BoundingBox waterBox, Map<Coords, BoardFlow.Current> currents, VulkanWater.Spray spray, VulkanFlags flags,
           VulkanTrees trees, BitSet transmitting, BitSet fading, VulkanLod.Group[] groups,
-          Map<Coords, BoundingBox> roofs,
+          Map<Coords, BoundingBox> roofs, VulkanElevators elevators,
           BoardAtmosphere.Settings atmosphere, VulkanMaterials.Cover cover, GroundCoverPlan planting,
           VulkanReeds.Plan reeds, BoardSkyVisibility.Field sky,
           List<GpuGeysers.Emitter> geysers, List<GpuFungus.Emitter> spores) {
@@ -214,6 +214,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private int buildingPaint = 0xffffff;
     private final VulkanEditorObjects.Builder editor;
     private final Map<Coords, BoundingBox> roofs = new HashMap<>();
+    private final VulkanElevators elevators = new VulkanElevators();
     private final BoundingBox structure = new BoundingBox().inf();
     private final List<VulkanLod.Group> groups = new ArrayList<>();
     private VulkanLod.Group chunk;
@@ -500,7 +501,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             if (!load.classic && snapshot != null && snapshot.bytes < Snapshot.LIMIT && builder.cacheable(prepared, owners)) {
                 builder.capture = builder.new Capture();
             }
-            if (classic == null) { VulkanGround.emit(scene, prepared, owners, builder, load.planting); }
+            if (classic == null) {
+                VulkanGround.emit(scene, prepared, owners, builder, load.planting, builder.elevators);
+            }
             else { classic.emit(scene, prepared, owners, builder); }
             builder.endHex();
             var mesh = new GroundMesh(builder.vertices.toArray(), builder.indices.toArray());
@@ -2008,6 +2011,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
               paintDraws, volcanic, frozen, liquid,
               waterBox, currents, water.spray(), flags, trees, transmitting, fading,
               groups.toArray(VulkanLod.Group[]::new),
-              Collections.unmodifiableMap(roofs), atmosphere, groundCover, planting, reeds, sky, scenery.geysers(), scenery.spores());
+              Collections.unmodifiableMap(roofs), elevators, atmosphere, groundCover, planting, reeds, sky,
+              scenery.geysers(), scenery.spores());
     }
 }

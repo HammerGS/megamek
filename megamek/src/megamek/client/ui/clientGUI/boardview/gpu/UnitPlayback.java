@@ -866,6 +866,19 @@ final class UnitPlayback {
         return active instanceof BoardScene.TileTransition ? (float) Math.min(1, combatSeconds / combatDuration) : 0;
     }
 
+    /** A passenger's captured position already includes the platform's destination height. */
+    float liftOffset(megamek.common.board.Coords at) {
+        var lifts = transition();
+        if (lifts != null) {
+            for (var change : lifts.changes()) {
+                if (change.coords().equals(at)) {
+                    return change.height(transitionProgress()) - BoardGeometry.surfaceZ(change.after());
+                }
+            }
+        }
+        return 0;
+    }
+
     UnitConversion conversion() { return conversion; }
 
     UnitAttachmentMotion attachment() { return attachment; }

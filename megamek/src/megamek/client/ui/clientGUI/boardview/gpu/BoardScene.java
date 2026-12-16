@@ -1204,7 +1204,16 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
         static final double COLLAPSE_SECONDS = 1;
 
         /** An elevator's hex. */
-        record Change(Coords coords, Tile before, Tile after) { }
+        record Change(Coords coords, Tile before, Tile after) {
+            /** The endpoint with the fully extended lift, including all the machinery under the deck. */
+            Tile high() { return before.elevation() > after.elevation() ? before : after; }
+
+            float height(float progress) {
+                float eased = progress * progress * (3 - 2 * progress);
+                return com.badlogic.gdx.math.MathUtils.lerp(BoardGeometry.surfaceZ(before), BoardGeometry.surfaceZ(after),
+                      eased);
+            }
+        }
 
         /**
          * A building, fuel tank or bridge span coming down at {@code coords}, as its tile stood {@code before}: pushed

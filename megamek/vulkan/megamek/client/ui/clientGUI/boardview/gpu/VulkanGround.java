@@ -112,7 +112,7 @@ final class VulkanGround {
     }
 
     static void emit(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners, Sink sink,
-          VulkanProps.Planting planting) {
+          VulkanProps.Planting planting, VulkanElevators elevators) {
         var waters = new IdentityHashMap<BoardSurface, GpuWaterCover>();
         for (Coords owner : owners) {
             var tile = scene.tile(owner);
@@ -122,13 +122,7 @@ final class VulkanGround {
                 sink.plane(tile, surface);
             } else if (BoardFeatures.shaft(tile)) {
                 // The solid hex is retained for picking. Draw only the platform and the lift beneath it.
-                var lift = GpuTerrain.elevator(scene, prepared, tile);
-                lift.parts().forEach((part, faces) -> {
-                    for (var face : faces) {
-                        var corners = GpuTerrain.liftPanel(lift, part, face);
-                        sink.textured(owner, part.material, corners[0], corners[1], corners[2]);
-                    }
-                });
+                elevators.emit(tile, GpuTerrain.elevator(scene, prepared, tile), sink);
             } else {
                 var plan = prepared.sculpts().get(owner);
                 if (plan == null) {

@@ -827,6 +827,7 @@ final class VulkanUnits implements AutoCloseable {
         var under = BoardGeometry.tile(scene, position.x, position.y);
         boolean airborne = travel.sample().airborne(unit);
         float deck = UnitPlacement.ground(scene, tile, under, position, airborne, ground.bridges()::get);
+        position.z += playback.liftOffset(unit.location().coords());
         if (!airborne && !decks.isEmpty()) { position.z += UnitPlacement.roofLift(under, position, this::roofDeck); }
         position.z += deck;
         if (wake != null && !tactical && !eid && deck == 0 && BoardSwell.canFloat(unit, travel.sample())

@@ -15,6 +15,7 @@ final class VulkanPlayback {
     private VulkanUnits units;
     private BoardSource.Frame frame, shown;
     private BoardScene.Landscape landscape;
+    private final VulkanElevators.Terrain elevators = new VulkanElevators.Terrain();
     private boolean replaced, dirty, playing;
     /** A minefield the move just laid is landing. The HUD and the camera hold as they do for a playback. */
     private boolean landing;
@@ -139,7 +140,8 @@ final class VulkanPlayback {
             presented = hud.state.presented(presented);
         }
         // Conditions can change without a new capture, including while playback is paused.
-        landscape = BoardScene.Landscape.of(presented.scene(), atmosphere(), landscape);
+        var terrain = elevators.present(presented.scene(), playback.transition(), landscape);
+        landscape = BoardScene.Landscape.of(terrain, atmosphere(), landscape);
         presented = presented.withScene(landscape.shown());
         // Locating a unit or hex can change only the focus request, with no new geometry or motion.
         if (focus != null) {

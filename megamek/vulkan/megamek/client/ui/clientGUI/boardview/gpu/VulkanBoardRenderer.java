@@ -117,6 +117,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final float[] coverParameters;
     private BoardSwitches switches;
     private final Map<Coords, BoundingBox> roofs;
+    private final VulkanElevators elevators;
 
     private final long uploadBytes;
     private final int stagingBytes;
@@ -254,6 +255,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         switches = picking.settings().switches();
         coverParameters = revision.cover().parameters();
         roofs = revision.roofs();
+        elevators = revision.elevators();
+        elevators.index(revision);
         trees = revision.trees();
         transmitting = revision.transmitting();
         fading = revision.fading();
@@ -463,7 +466,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     void status(GpuBattleStatus.Snapshot status) { units.status(status); }
 
-    boolean units(BoardScene presented, UnitPlayback playback) { return units.present(presented, playback); }
+    boolean units(BoardScene presented, UnitPlayback playback) {
+        elevators.track(playback);
+        return units.present(presented, playback);
+    }
 
     BoardScene.Unit pickUnit(int x, int y, int width, int height) {
         return units.pick(VulkanCamera.ray(board, x, y, width, height));
@@ -625,6 +631,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         materials.clearOverlay();
         camera.update(board);
         camera.camera[19] = seconds;
+        geometryMoved |= elevators.apply(cmd, batch);
         if (timings != null) { timings.begin(cmd); }
         orientSun();
         boolean showWeather = !eid && !board.tactical();

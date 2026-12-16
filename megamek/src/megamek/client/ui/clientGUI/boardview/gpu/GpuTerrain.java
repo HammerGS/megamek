@@ -9059,8 +9059,7 @@ final class GpuTerrain implements Disposable {
             this.transition = transition;
             installedSettings.run(() -> {
                 for (var change : transition.changes()) {
-                    var high = change.before().elevation() > change.after().elevation() ? change.before() : change.after();
-                    var surface = new BoardSurface(coverScene, high);
+                    var surface = new BoardSurface(coverScene, change.high());
                     walls.put(change.coords(), surface.straightWalls(surface.sides(coverScene, floor)));
                 }
             });
@@ -9068,10 +9067,9 @@ final class GpuTerrain implements Disposable {
 
         /** The platforms at {@code progress} of the change, eased in and out, and their lifts at those heights. */
         void move(float progress) {
-            float eased = progress * progress * (3 - 2 * progress);
             boolean moved = false;
             for (var change : transition.changes()) {
-                float top = MathUtils.lerp(BoardGeometry.surfaceZ(change.before()), BoardGeometry.surfaceZ(change.after()), eased);
+                float top = change.height(progress);
                 Float previous = heights.put(change.coords(), top);
                 moved |= previous == null || previous != top;
             }

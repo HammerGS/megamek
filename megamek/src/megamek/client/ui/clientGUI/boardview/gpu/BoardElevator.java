@@ -40,7 +40,21 @@ final class BoardElevator {
      * An elevator's platform and lift: its faces by finish, and where wear gathers on it, round its pins and joints and
      * low in its pit, not spread evenly over its paint.
      */
-    record Lift(Map<Part, List<BoardSurface.Face>> parts, List<Vector3> joints, float pit, float metre) {
+    enum Section { PLATFORM, TABLE, LINING }
+
+    record Lift(Map<Part, List<BoardSurface.Face>> parts, List<Vector3> joints, float pit, float metre,
+          float ceiling, int girders, int stripes) {
+        /** The rigid platform moves as one. The scissor table beneath contracts towards the fixed pit. */
+        Section section(Part part, int index) {
+            return switch (part) {
+                case PLATE -> Section.PLATFORM;
+                case HAZARD -> index < stripes ? Section.PLATFORM : Section.LINING;
+                case STEEL -> index < girders ? Section.PLATFORM : Section.TABLE;
+                case PIT -> Section.LINING;
+                default -> Section.TABLE;
+            };
+        }
+
         /** How worn the finish at {@code p} is, 0 (clean paint) to 1: grime and rust round the joints and toward the pit floor. */
         float wear(Vector3 p) {
             if (joints.isEmpty()) { return 0; }
@@ -56,6 +70,8 @@ final class BoardElevator {
     private final Map<Part, List<BoardSurface.Face>> parts = new EnumMap<>(Part.class);
     private final List<Vector3> joints = new ArrayList<>();
     private float pit = Float.NaN;
+    private float ceiling = Float.NaN;
+    private int girders, stripes;
 
     private BoardElevator(Coords coords) {
         this.coords = coords;
@@ -70,6 +86,7 @@ final class BoardElevator {
     static Lift build(BoardScene scene, Coords coords, float top, List<BoardSurface.Face> walls) {
         BoardElevator lift = new BoardElevator(coords);
         lift.top(top);
+        lift.stripes = lift.parts.get(Part.HAZARD).size();
         float[] ground = new float[6];
         java.util.Arrays.fill(ground, Float.NaN);
         float bottom = top;
@@ -82,7 +99,7 @@ final class BoardElevator {
         }
         // Even a platform barely risen stands on its lift: the deck and the pit's lining close its sides as it moves.
         if (top > bottom) { lift.build(scene, top, bottom, ground); }
-        return new Lift(lift.parts, lift.joints, lift.pit, BoardRelief.metres(1));
+        return new Lift(lift.parts, lift.joints, lift.pit, BoardRelief.metres(1), lift.ceiling, lift.girders, lift.stripes);
     }
 
     private static float lowest(BoardSurface.Face face) { return Math.min(face.a().z, Math.min(face.b().z, face.c().z)); }
@@ -129,7 +146,10 @@ final class BoardElevator {
             Vector3 along = new Vector3((float) Math.cos(angle), (float) Math.sin(angle), 0);
             box(Part.STEEL, at(centre, top - deck - girder / 2), along, apothem * .94f, .25f * m, girder / 2);
         }
-        float pit = bottom - 1.2f * m, curb = .3f * m, ceiling = top - deck - girder;
+        girders = parts.get(Part.STEEL).size();
+        stripes = parts.get(Part.HAZARD).size();
+        float pit = bottom - 1.2f * m, curb = .3f * m;
+        ceiling = top - deck - girder;
         this.pit = pit;
         // The machinery pit, sunk below the lowest ground beside it: a diamond-plate floor, its walls lined with diamond
         // plate up to each side's ground behind a hazard-striped curb. A side by another raised lift stops at the pit's

@@ -5,6 +5,7 @@ import static org.lwjgl.vulkan.VK11.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -23,6 +24,7 @@ import org.megamek.render.vulkan.VulkanTarget;
 /** A single installation must keep lights independent of shared textures and update them as the sun sets. */
 final class VulkanMaterialCheck {
     private static final int WIDTH = 960, HEIGHT = 640;
+    private static final Coords PLATFORM = new Coords(8, 8);
     private static final Coords HANGAR = new Coords(10, 6);
     private static final BoardAtmosphere.Settings DAY = new BoardAtmosphere.Settings(11, 0, 0, 2, 0, 0);
     private static final BoardAtmosphere.Settings NIGHT = new BoardAtmosphere.Settings(23, 0, 0, 2, 0, 0);
@@ -44,7 +46,7 @@ final class VulkanMaterialCheck {
         }
         var platform = new Hex(2, "", "grass");
         platform.addTerrain(new Terrain(Terrains.SOLARIS_ELEVATOR, 0, true, 1));
-        board.setHex(8, 8, platform);
+        board.setHex(PLATFORM, platform);
         var hangar = new Hex(0, "building:2:0;bldg_elev:2;bldg_cf:40", "grass");
         hangar.setAppearance(Map.of("building", new HexAppearance(null, "buildings/standard/hangar-medium", null, null)));
         board.setHex(HANGAR, hangar);
@@ -93,6 +95,8 @@ final class VulkanMaterialCheck {
             try (var buffer = new VulkanBuffer(view.gpu(), view.target().readbackBytes(),
                   VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
                 camera.camera.zoom = .27f;
+                camera.center(BoardGeometry.center(PLATFORM, 0));
+                checkElevator(view, buffer, scene);
                 camera.center(BoardGeometry.center(new Coords(5, 8), 0));
                 checkGrid(view, buffer);
                 checkRoof(view.units(), scene.tile(HANGAR));
@@ -131,6 +135,57 @@ final class VulkanMaterialCheck {
             return false;
         });
         System.out.println("Verified billboard lighting, elevator finishes, wet mud, beach sand and colony road lights");
+    }
+
+    /** The same installed records travel in both directions, including a held frame and the return to rest. */
+    private static void checkElevator(VulkanBoardSession view, VulkanBuffer buffer, BoardScene high) {
+        int id = VulkanScene.id(high, PLATFORM);
+        var tiles = new ArrayList<>(high.tiles());
+        var top = high.tile(PLATFORM);
+        var ground = BoardScene.Tile.Ground.plain(0, -1, top.surface());
+        tiles.set(id - 1, new BoardScene.Tile(PLATFORM, ground, top.features(), top.cover(), false, false,
+              top.text(), null, null, top.fireSmoke(), false, top.minimap()));
+        var low = high.withTiles(List.copyOf(tiles));
+        var landscape = BoardScene.Landscape.of(high, DAY, null);
+        var terrain = new VulkanElevators.Terrain();
+        var distances = new float[5];
+        for (var destination : List.of(high, low)) {
+            var playback = new UnitPlayback();
+            var trip = BoardScene.TileTransition.of(destination == low ? high : low, destination);
+            playback.accept(List.of(trip), destination, ignored -> false);
+            for (int sample = 0; sample <= 4; sample++) {
+                playback.advance(sample == 0 ? 0 : trip.seconds() / 4 / UnitMotion.Speed.NORMAL.rate,
+                      UnitMotion.Speed.NORMAL);
+                var posed = terrain.present(destination, playback.transition(), landscape);
+                if (posed.tiles() != high.tiles() || !view.board().units(posed, playback)) {
+                    throw new AssertionError("Replaced the terrain or its passengers during a lift");
+                }
+                float depth = platformDepth(view, buffer, id);
+                if (platformDepth(view, buffer, id) != depth) { throw new AssertionError("Paused lift moved"); }
+                int step = destination == low ? 4 - sample : sample;
+                if (destination == high) { distances[step] = depth; }
+                else if (Math.abs(depth - distances[step]) > 1e-5f) { throw new AssertionError("Lift did not return"); }
+                float z = BoardGeometry.surfaceZ(destination.tile(PLATFORM)) + playback.liftOffset(PLATFORM);
+                float fraction = step / 4f;
+                float expected = fraction * fraction * (3 - 2 * fraction) * BoardGeometry.surfaceZ(top);
+                if (Math.abs(z - expected) > .001f) { throw new AssertionError("Passenger left the platform"); }
+            }
+        }
+        float span = distances[4] - distances[0];
+        if (Math.abs(span) < 1e-5f || Math.abs((distances[1] - distances[0]) / span - .15625f) > .01f
+              || Math.abs((distances[2] - distances[0]) / span - .5f) > .01f) {
+            throw new AssertionError("Incorrect elevator depth curve " + java.util.Arrays.toString(distances));
+        }
+        view.board().units(high, new UnitPlayback());
+        if (platformDepth(view, buffer, id) != distances[4]) { throw new AssertionError("Stale elevator transform"); }
+        System.out.println("Verified double lift trip at depth samples " + java.util.Arrays.toString(distances));
+    }
+
+    private static float platformDepth(VulkanBoardSession view, VulkanBuffer buffer, int id) {
+        var pixels = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), buffer, 0);
+        int centre = (HEIGHT / 2) * WIDTH + WIDTH / 2;
+        if (pixels.getInt((WIDTH * HEIGHT + centre) * 4) != id) { throw new AssertionError("Lost lift ID"); }
+        return pixels.getFloat((2 * WIDTH * HEIGHT + centre) * 4);
     }
 
     /** The crest carries the unit, not any of the shell's fittings. Leave the game height alone. */
