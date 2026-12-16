@@ -4227,7 +4227,7 @@ final class GpuTerrain implements Disposable {
               .filter(tile -> tile.features().stream().anyMatch(GpuTerrain::naturalPlant)).toList();
         return new Prepared(surfaces, null, null, support, Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), bridges,
               Map.of(), reused, paint, false, GpuAuthoredBuilding.prepare(scene, rebuilt),
-              plantSupports(scene, planted, lod, surfaces, reused, settings, check, planting), true);
+              plantSupports(scene, planted, lod, surfaces, reused, settings, check, planting, true), true);
     }
 
     /**
@@ -4894,9 +4894,12 @@ final class GpuTerrain implements Disposable {
         var lava = obstacles.call(() -> GpuWaterShader.Field.prepare(scene, currents, surfaces, true));
         progress.advance();
         progress.begin("masks", 3);
+        // Persistent meshes take field stones and shrubs from their own relief. Only the separate
+        // scatter pass in collectFieldScatter needs the original field surface after a ground change.
+        boolean separateFields = keptRoads == null;
         return new Prepared(surfaces, water, lava, topography, plants, sculpts, currents, infrastructure.roads(),
               infrastructure.bridges(), infrastructure.bridgeShapes(), walls, reused, paint, false, infrastructure.authored(),
-              plantSupports(scene, chunkTiles, lod, surfaces, reused, settings, check, planting));
+              plantSupports(scene, chunkTiles, lod, surfaces, reused, settings, check, planting, separateFields));
     }
 
     /**
@@ -4906,14 +4909,13 @@ final class GpuTerrain implements Disposable {
      */
     private static Map<Coords, BoardSurface> plantSupports(BoardScene scene, List<BoardScene.Tile> chunkTiles, TerrainLod lod,
           Map<Coords, BoardSurface> surfaces, Set<Coords> reused, TerrainSettings settings, Runnable check,
-          BoardPlanting planting) {
+          BoardPlanting planting, boolean separateFields) {
+        boolean original = planting == null || scene.ground().tiles() == planting.scene.tiles();
+        boolean restoreFields = separateFields && !original && lod != TerrainLod.FAR;
         Map<Coords, BoardScene.Tile> needed = new HashMap<>();
         for (var tile : chunkTiles) {
             if (planting != null && planting.cleared(tile.coords()) && tile.features().isEmpty()) { continue; }
-            // Field scatter is already on the chunk's own surface at each detail. Only changed ground
-            // needs the original support reconstructed for it.
-            if (planting != null && lod != TerrainLod.FAR && scene.ground().tiles() != planting.scene.tiles()
-                  && planting.retainsField(tile.coords())) {
+            if (restoreFields && planting.retainsField(tile.coords())) {
                 needed.put(tile.coords(), tile);
             }
             for (var feature : BoardMultiHexBuilding.withTrees(scene, tile, tile.features())) {
@@ -4937,7 +4939,6 @@ final class GpuTerrain implements Disposable {
             check.run();
             var own = lod == TerrainLod.FULL && !reused.contains(tile.coords()) ? surfaces.get(tile.coords()) : null;
             // A game's plants stand on the original ground: this chunk's own surface while no ground has changed.
-            boolean original = planting == null || scene.ground().tiles() == planting.scene.tiles();
             result.put(tile.coords(), own != null && original ? own
                   : planting != null ? planting.support(tile.coords())
                   : new BoardSurface(scene, tile));
