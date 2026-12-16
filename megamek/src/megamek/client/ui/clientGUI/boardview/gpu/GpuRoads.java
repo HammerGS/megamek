@@ -599,11 +599,16 @@ final class GpuRoads {
 
     /** Destroyed edges apply to both terrain modes; Classic keeps its ordinary cliff edges unchanged. */
     static BoardRoad painted(BoardScene scene, BoardScene.Tile tile, BoardRoad road, boolean columns) {
-        int ends = tile.roadCuts();
+        return painted(scene, tile, road, columns, tile.roadCuts());
+    }
+
+    /** Persistent streets shade the severed ends at draw time and keep the original paint up to the border. */
+    static BoardRoad painted(BoardScene scene, BoardScene.Tile tile, BoardRoad road, boolean columns, int bakedCuts) {
+        int ends = bakedCuts;
         List<Float> past = new ArrayList<>(List.of(0f, 0f, 0f, 0f, 0f, 0f));
         if (columns) { return ends == 0 ? road : road.extended(past, ends); }
+        int drawn = BoardRoad.roadExits(scene, tile);
         for (int d = 0; d < 6; d++) {
-            int drawn = BoardRoad.roadExits(scene, tile);
             if ((tile.roadCuts() & 1 << d) == 0 && (drawn & 1 << d) != 0 && BoardRoadGrade.overDrop(tile, scene.neighbor(tile, d), d)) {
                 ends |= 1 << d;
                 past.set(d, BoardRelief.metres(CRUMBLE) / BoardGeometry.hexScale());
@@ -625,12 +630,12 @@ final class GpuRoads {
      * (BoardRoadGrade#poured) stands on its cast base, whose top shows beside the paint.
      */
     static List<Patch> patches(BoardScene scene, BoardScene.Tile tile, BoardRoad painted, BoardRoad road) {
-        return patches(scene, tile, painted, road, TerrainLod.FULL);
+        return patches(scene, tile, painted, road, TerrainLod.FULL, tile.roadCuts());
     }
 
     /** A road's paint at a level: its markings as that level builds them (#paint, #clearBox). */
     static List<Patch> patches(BoardScene scene, BoardScene.Tile tile, BoardRoad painted, BoardRoad road,
-          TerrainLod lod) {
+          TerrainLod lod, int bakedCuts) {
         var patches = new ArrayList<>(patches(tile, painted, lod));
         var grade = BoardRoadGrade.of(scene, tile, true);
         if (grade != null && grade.poured()) {
@@ -641,15 +646,15 @@ final class GpuRoads {
         }
         boolean shore = painted == road && paved(tile.road()) && BoardRoad.shoreEnd(scene, tile) && !slabs(tile, false);
         var result = painted == road && !shore ? patches : bare(patches, painted, paved(tile.road()), shore);
-        if (tile.roadCuts() == 0) { return result; }
+        if (bakedCuts == 0) { return result; }
         result = result.stream().map(p -> p.fade() != null && p.fade().landing() && p.fade().join() == null
-              ? new Patch(p.shape(), p.texture(), p.tint(), p.repeat(), p.lift(), p.fade().withCuts(tile.roadCuts())) : p).toList();
+              ? new Patch(p.shape(), p.texture(), p.tint(), p.repeat(), p.lift(), p.fade().withCuts(bakedCuts)) : p).toList();
         Area scorch = painted.footprint(BoardRoad.SHOULDER * 2);
         scorch.intersect(painted.endZone(14));
         result = new ArrayList<>(result);
         result.add(new Patch(scorch, "ground-scorch", new Color(.22f, .19f, .17f, 1), 1,
               slabs(tile, false) ? SLAB_RISE + .01f : .08f,
-              new Fade(0, 0, 14, false, null, 0, false, Deposit.NONE, tile.roadCuts())));
+              new Fade(0, 0, 14, false, null, 0, false, Deposit.NONE, bakedCuts)));
         return result;
     }
 

@@ -4168,7 +4168,7 @@ final class GpuTerrain implements Disposable {
                           : prepare(scene, chunkTiles(scene, x, y, x + CHUNK_SIZE, y + CHUNK_SIZE, reuse),
                           bottom, buildLod, flow, settings, reuse, waterShapes,
                           () -> checkBuild(generation, stale), progress, roadMaskData, paint, paintSurfaces, plants,
-                          keptPlants, buildLod, surface -> false)))), detailWorker),
+                          keptPlants, buildLod, null)))), detailWorker),
               null, null, progress, stale);
         // The job in a render-thread stage keeps it; this one waits its turn (advanceBuild).
         if (detailJob == null) { detailJob = job; } else { pending.add(job); }
@@ -4274,7 +4274,7 @@ final class GpuTerrain implements Disposable {
             progress.advance();
         }
         Infrastructure infrastructure = prepareInfrastructure(scene, chunkTiles, lod, settings, surfaces, check,
-              progress, masks, true, surface -> false);
+              progress, masks, true, null);
         return new Prepared(surfaces, null, null, columns, Map.of(), Map.of(), currents, infrastructure.roads(),
               infrastructure.bridges(), infrastructure.bridgeShapes(), Map.of(), reused, paint, false, infrastructure.authored(),
               Map.of());
@@ -4792,7 +4792,7 @@ final class GpuTerrain implements Disposable {
           Runnable check, TerrainLoadProgress progress, GpuRoads.Masks masks) {
         return prepare(scene, chunkTiles(scene, startX, startY, startX + CHUNK_SIZE, startY + CHUNK_SIZE, Set.of()),
               floor, lod, currents, settings, Set.of(), Map.of(), check, progress, masks, paint, Map.of(), null,
-              Map.of(), lod, surface -> false);
+              Map.of(), lod, null);
     }
 
     /** One installation serves all zoom levels. Keep the full reed lattice for camera-selected density prefixes. */
@@ -4966,7 +4966,7 @@ final class GpuTerrain implements Disposable {
         return result;
     }
 
-    /** Shared carriageways, paint and rail supports; Classic natural decks use a full hex cap. */
+    /** Shared carriageways, paint and rail supports. Classic natural decks use a full hex cap. */
     private record Infrastructure(Map<Coords, List<RoadPatch>> roads, Map<Coords, BoardBridge.Deck> bridges,
           Map<Coords, BoardBridge.Shape> bridgeShapes, Map<GpuAuthoredBuilding.Layout, GpuAuthoredBuilding.Prepared> authored) { }
 
@@ -4979,11 +4979,11 @@ final class GpuTerrain implements Disposable {
     private record RoadCoat(GpuRoads.Patch patch, int density, Object maskKey) { }
 
     private static RoadPaint roadPaint(BoardScene scene, BoardScene.Tile source, BoardRoad shared, TerrainLod lod,
-          boolean columns, Function<BoardScene.Tile, BoardBridgeFooting> footings) {
+          boolean columns, int bakedCuts, Function<BoardScene.Tile, BoardBridgeFooting> footings) {
         // A road ending on a cliff's top wears out to gravel at the rim (Enhanced).
-        BoardRoad road = GpuRoads.painted(scene, source, shared, columns);
+        BoardRoad road = GpuRoads.painted(scene, source, shared, columns, bakedCuts);
         List<RoadCoat> coats = new ArrayList<>();
-        var patches = GpuRoads.patches(scene, source, road, shared, lod);
+        var patches = GpuRoads.patches(scene, source, road, shared, lod, bakedCuts);
         GpuRoads.clipBridges(scene, source, patches, footings);
         for (var patch : patches) {
             road.clipPaint(patch.shape());
@@ -4997,6 +4997,8 @@ final class GpuTerrain implements Disposable {
         return new RoadPaint(road, coats);
     }
 
+    /** Persistent road buffers can reuse a complete receiver and apply cut ends at draw time. Other
+     * builders pass no retention predicate and bake their damaged ends into the paint. */
     private static Infrastructure prepareInfrastructure(BoardScene scene, List<BoardScene.Tile> chunkTiles,
           TerrainLod lod, TerrainSettings settings, Map<Coords, BoardSurface> surfaces, Runnable check,
           TerrainLoadProgress progress, GpuRoads.Masks masks, boolean columns, Predicate<BoardSurface> keptRoads) {
@@ -5012,7 +5014,7 @@ final class GpuTerrain implements Disposable {
         chunkTiles.parallelStream().forEach(tile -> settings.run(() -> {
             check.run();
             BoardSurface surface = surfaces.get(tile.coords());
-            if (surface != null && keptRoads.test(surface)) {
+            if (keptRoads != null && surface != null && keptRoads.test(surface)) {
                 progress.advance();
                 return;
             }
@@ -5027,7 +5029,11 @@ final class GpuTerrain implements Disposable {
                 // The far level paints a road on its own hex only: what spills past the hex's edge is under a pixel.
                 if (lod == TerrainLod.FAR && !shared.coords().equals(tile.coords())) { continue; }
                 var source = scene.tile(shared.coords());
-                var paint = paints.computeIfAbsent(source.coords(), at -> roadPaint(scene, source, shared, lod, columns, footings));
+                // No overlap from the surviving lane may bring paint back onto the destroyed side.
+                if (source != tile && source.roadCuts() != 0
+                      && (source.roadCuts() & 1 << source.coords().direction(tile.coords())) != 0) { continue; }
+                var paint = paints.computeIfAbsent(source.coords(), at -> roadPaint(scene, source, shared, lod, columns,
+                      keptRoads == null ? source.roadCuts() : 0, footings));
                 for (var coat : paint.coats()) {
                     check.run();
                     var patch = coat.patch();
@@ -9249,7 +9255,7 @@ final class GpuTerrain implements Disposable {
             tiles.parallelStream().forEach(tile -> settings.run(() -> surfaces.put(tile.coords(),
                   columns ? BoardSurface.columns(scene, tile, lod) : new BoardSurface(scene, tile, lod))));
             return new RouteSide(scene, surfaces, prepareInfrastructure(scene, tiles, lod, settings, surfaces, () -> { },
-                  new TerrainLoadProgress(), new GpuRoads.Masks(), columns, surface -> false));
+                  new TerrainLoadProgress(), new GpuRoads.Masks(), columns, null));
         }
     }
 

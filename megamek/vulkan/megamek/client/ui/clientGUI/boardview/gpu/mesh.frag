@@ -1106,6 +1106,7 @@ void main() {
     vec2 dx = dFdx(texels), dy = dFdy(texels);
     float footprint = max(dot(dx, dx), dot(dy, dy));
     float lod = 0.5 * log2(max(1.0, footprint));
+    float burned = 0.0;
 #ifdef ROAD_PASS
     const bool mixed = false, coat = true;
     float roadOpacity, roadWater, roadResponse;
@@ -1309,6 +1310,7 @@ void main() {
         // Anchor cutouts to the unshifted height so changing parallax never changes depth or IDs.
         float grain = all(equal(uv.xy, anchored.xy)) ? base.a : textureLod(u_albedo, anchored, lod).a;
         roadOpacity = roadCoat(mask, tag, metres, pixel, anchored, lod, grain, base, orm, bump, roadWater, roadResponse);
+        if (surfaceOwner > 0) { burned = brokenEnd(surfaceOwner, world.xy, metres, pixel, roadOpacity); }
 #endif
         if (mapped) {
 #ifdef ROAD_PASS
@@ -1505,7 +1507,7 @@ void main() {
 #endif
     // Only terrain and road coats receive ground marks. Use the continuous world gradients computed above
     // even at sparse tile boundaries, where adjacent fragments may sample different layers.
-    if ((projected || coat) && (u_groundDamageSize.x > 0.0 || u_groundScorch.x > 0.0)) {
+    if ((projected || coat) && (u_groundDamageSize.x > 0.0 || u_groundScorch.x > 0.0 || burned > 0.0)) {
         float exposed = 1.0;
 #ifdef CRUST_PASS
         exposed -= volcanic;
@@ -1529,7 +1531,7 @@ void main() {
             orm.b *= 1.0 - scar.r;
         }
         vec2 scorch = groundScorches(world.xy) * exposed;
-        float severity = max(scorch.x, scorch.y);
+        float severity = max(max(scorch.x, scorch.y), burned);
         if (severity > 0.0) {
             float top = smoothstep(.35, .65, face.z);
             float height = .5, referenceRoughness = .28, ao = 1.0;

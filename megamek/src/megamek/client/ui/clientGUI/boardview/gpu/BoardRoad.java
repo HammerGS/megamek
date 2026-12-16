@@ -527,6 +527,9 @@ final class BoardRoad {
      */
     BoardRoad meet(BoardScene scene, BoardScene.Tile tile) {
         boolean loose = !paved(tile.road());
+        // A severed arm still ends where two coats met. Removing the neighbour must not extend its mask.
+        if (loose) { tracked |= tile.roadCuts(); }
+        else { carried |= tile.roadCuts(); }
         List<BoardRoad> roads = new ArrayList<>();
         for (int d = 0; d < 6; d++) {
             var next = scene.neighbor(tile, d);

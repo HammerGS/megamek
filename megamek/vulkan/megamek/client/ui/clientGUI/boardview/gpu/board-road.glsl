@@ -1,5 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 layout(constant_id=0) const bool blendRoad = false;
+layout(location=10) flat in vec2 roadCentre;
 
 // The shared noise tile is also sampled by vegetation. Fade unresolved cells to their mean without
 // requiring a second copy of the tile or implicit derivatives in material-dependent branches.
@@ -8,6 +9,33 @@ vec4 wearNoise(vec2 m, float size, float offset, float pixel) {
     if (footprint >= 2.0) { return vec4(.5); }
     vec4 noise = textureLod(u_surfaceNoise, rainNoiseAt(m / size + offset), 0.0);
     return mix(noise, vec4(.5), smoothstep(.65, 2.0, footprint));
+}
+
+// Distances use the same tile pixels as RailRoute.border. A junction can lose several arms in one edit.
+// Sample the charred ground material across every layer, including the former lane markings.
+float brokenEnd(int cuts, vec2 position, vec2 metres, float pixel, inout float opacity) {
+    const vec2 edge[6] = vec2[](vec2(0, .5), vec2(.375, .25), vec2(.375, -.25),
+          vec2(0, -.5), vec2(-.375, -.25), vec2(-.375, .25));
+    float scale = BOARD_HEX.x / u_boardScale.x;
+    vec2 p = (position - roadCentre) * scale;
+    float inward = 100.0;
+    while (cuts != 0) {
+        int side = findLSB(cuts);
+        cuts &= cuts - 1;
+        vec2 border = edge[side] * BOARD_HEX;
+        vec2 normal = normalize(border);
+        float across = abs(dot(p, vec2(normal.y, -normal.x)));
+        // Keep the adjacent arm of a tight turn intact.
+        if (across < BOARD_HEX.y * .25) { inward = min(inward, dot(border - p, normal)); }
+    }
+    if (inward >= 14.0) { return 0.0; }
+    // A broken slab has a coarse, uneven edge with small chips along it. Filter both at distance.
+    vec2 chips = wearNoise(metres, 19.0, .17, pixel).rg;
+    float fracture = wearNoise(metres, 78.0, .67, pixel).r;
+    float split = .25 + 2.7 * fracture * fracture + 1.15 * chips.x;
+    float aa = max(.08, .5 * pixel * u_boardScale.z * scale);
+    opacity *= smoothstep(split - aa, split + aa, inward);
+    return (.78 + .22 * chips.x) * (1.0 - smoothstep(split, 7.0 + 4.0 * chips.y + 3.0 * fracture, inward));
 }
 
 // ROAD_WEAR

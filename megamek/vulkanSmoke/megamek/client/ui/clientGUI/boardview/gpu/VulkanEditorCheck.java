@@ -246,6 +246,22 @@ final class VulkanEditorCheck {
         var load = new VulkanScene.Load(changed, camera, BoardAtmosphere.DEFAULTS, state, false);
         var cached = load.build(cache);
         var fresh = new VulkanScene.Load(changed, camera, BoardAtmosphere.DEFAULTS, state, false).build();
+        int burned = 0;
+        var batch = cached.batch();
+        for (int draw = cached.firstRoad(); draw < cached.afterRoad(); draw++) {
+            int offset = batch.jobs()[draw * InstancePass.JOB_WORDS] * InstancePass.INSTANCE_FLOATS;
+            var owner = changed.tiles().get((int) batch.instances()[offset + 13] - 1);
+            if (owner.coords().equals(crossing) || batch.instances()[offset + 10] != owner.roadCuts()) {
+                throw new AssertionError("Misplaced road or burned end at " + owner.coords());
+            }
+            if (owner.roadCuts() == 0) { continue; }
+            if (batch.instances()[offset + 8] != BoardGeometry.centerX(owner.coords())
+                  || batch.instances()[offset + 9] != BoardGeometry.centerY(owner.coords())) {
+                throw new AssertionError("Wrong origin for broken road at " + owner.coords());
+            }
+            burned++;
+        }
+        if (burned != 2) { throw new AssertionError("Expected two burned approaches, got " + burned); }
         // Both outside walls get deeper, but the two whole streets still keep their end hexes.
         if (cache.reused() == 0 || cache.keptRoads() < 10 || cache.keptRoads() >= streets
               || cached.picking().surfaces().get(remote) != before.picking().surfaces().get(remote)

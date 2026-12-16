@@ -2043,7 +2043,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         // A match can receive an area strike without another terrain installation.
         int scorch = -1;
         if (!backdropOnly && (load.playing
-              || scene.tiles().stream().anyMatch(t -> HexAppearance.scorch(t.appearance()) > 0))) {
+              || scene.tiles().stream().anyMatch(t -> t.roadCuts() != 0 || HexAppearance.scorch(t.appearance()) > 0))) {
             scorch = terrainSlot("ground-scorch");
         }
         if (terrainSlots > 64) { throw new IllegalArgumentException("Too many terrain palette slots"); }
@@ -2249,6 +2249,17 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 if (wall != null) { section.layer(family, textures, wall.material(), wall.scale()); }
             }
             picking.objects().section = section;
+        }
+        // Use the static coats' spare wind lanes once the editor has consumed its temporary ownership tags.
+        if (classic == null) {
+            for (int i = firstRoad; i < afterRoad; i++) {
+                int record = draws.get(i).first() * InstancePass.INSTANCE_FLOATS;
+                var tile = scene.tiles().get((int) batch.instances()[record + 13] - 1);
+                if (tile.roadCuts() == 0) { continue; }
+                batch.instances()[record + 8] = BoardGeometry.centerX(tile.coords());
+                batch.instances()[record + 9] = BoardGeometry.centerY(tile.coords());
+                batch.instances()[record + 10] = tile.roadCuts();
+            }
         }
         bridges.forEach((at, span) -> {
             var props = roofs.putIfAbsent(at, span.bounds());

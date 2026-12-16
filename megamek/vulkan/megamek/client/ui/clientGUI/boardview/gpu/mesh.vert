@@ -193,6 +193,13 @@ void main() {
     // Do not project structure damage onto foliage, road coats or scatter with the same picking ID.
     surfaceOwner = structureInk(recordData) < 0.0 ? -int(objectID)
           : (material.x < 0.0 || material.w < 0.0) ? int(objectID) : 0;
+#if defined(CROWN_WIND) && !defined(CRYSTAL_PASS)
+    // Static road coats need neither stone rotation nor a structure damage page.
+    if (material.z < 0.0 && material.x >= 0.0 && crownWavesData.z > 0.0) {
+        stoneTurn = crownWavesData.xy;
+        surfaceOwner = int(crownWavesData.z);
+    }
+#endif
 #endif
     lightPosition = light;
     v_levelDissolve = turn.w;
