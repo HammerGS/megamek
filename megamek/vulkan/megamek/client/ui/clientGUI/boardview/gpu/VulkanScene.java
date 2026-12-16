@@ -42,11 +42,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     record Picking(BoardScene scene, Map<Coords, BoardTacticalGeometry.Surface> surfaces,
           Map<Coords, BoardBridge.Shape> bridges, List<VulkanBuildingPick> buildings, float floor, TerrainSettings settings,
           List<VulkanBuildingPick.Group> structures, VulkanEditorObjects objects, Map<String, String> missing,
-          boolean classic) {
+          boolean classic, boolean hasLimbs) {
         Picking(BoardScene scene, Map<Coords, BoardTacticalGeometry.Surface> surfaces, Map<Coords, BoardBridge.Shape> bridges,
               List<VulkanBuildingPick> buildings, float floor, TerrainSettings settings) {
             this(scene, surfaces, bridges, buildings, floor, settings, VulkanBuildingPick.groups(buildings), null,
-                  Map.of(), false);
+                  Map.of(), false, scene.tiles().stream().anyMatch(BoardScene.Tile::hasLimb));
         }
 
         record Pointed(BoardGeometry.Hit surface, BoardGeometry.Hit floor) { }
@@ -386,8 +386,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
 
         Map<Coords, Section> candidates(Snapshot previous, VulkanRoads roads) {
+            // Grid shade and unit sizes do not affect saved sections. VulkanProps.collect leaves a section
+            // containing a fallen limb out of the cache so its scale is always applied afresh.
             if (previous == null || lod != previous.lod || profile != previous.profile || riverbed != previous.riverbed
-                  || playing != previous.playing || !settings.equals(previous.settings)) { return Map.of(); }
+                  || playing != previous.playing || settings.revision() != previous.settings.revision()
+                  || !settings.switches().equals(previous.settings.switches())) { return Map.of(); }
             var changed = playing ? TerrainEdits.gameTiles(previous.scene, scene)
                   : TerrainEdits.changedChunks(previous.scene, scene, previous.floor, floor);
             if (changed == null) { return Map.of(); }
@@ -548,7 +551,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         VulkanFalls.Source fallSource;
         Palettes palette = Palettes.EMPTY;
         final TerrainLod lod;
-        final boolean classic;
+        final boolean classic, hasLimbs;
         private final boolean playing;
         private final BoardAtmosphere.Settings atmosphere;
         private final TerrainSettings settings;
@@ -572,6 +575,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             var live = state == null || reviewing ? landscape.source() : state.update(landscape.source(), settings);
             playing = state != null || !live.units().isEmpty();
             scene = landscape.airless() ? landscape.shown() : live;
+            hasLimbs = scene.tiles().stream().anyMatch(BoardScene.Tile::hasLimb);
             boolean splitRim = playing && !classic && Math.max(scene.width(), scene.height()) > GpuTerrain.CHUNK_SIZE;
             columns = divisions(scene.width(), splitRim);
             rows = divisions(scene.height(), splitRim);
@@ -600,7 +604,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
 
         boolean current(BoardSwitches switches) {
-            return settings.revision() == BoardGeometry.liveRevision() && sameLayers(settings.switches(), switches)
+            return settings.geometryCurrent(hasLimbs) && sameLayers(settings.switches(), switches)
                   && settings.switches().get(BoardSwitch.DETAIL_SCALE) == switches.get(BoardSwitch.DETAIL_SCALE);
         }
 
@@ -809,7 +813,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         builder.buildings.addAll(builder.placedPlants);
         var hits = new Picking(scene, Collections.unmodifiableMap(picking), Collections.unmodifiableMap(builder.bridges),
               List.copyOf(builder.buildings), floor, settings, VulkanBuildingPick.groups(builder.buildings),
-              builder.editor == null ? null : builder.editor.build(), props.missing(), load.classic);
+              builder.editor == null ? null : builder.editor.build(), props.missing(), load.classic, load.hasLimbs);
         if (cache != null && cache.last != null) { water.layout = cache.last.water; }
         var revision = builder.finish(hits, roads, water, magma, load, sky, currents, props, previousGeometry);
         load.check();

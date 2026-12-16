@@ -100,6 +100,7 @@ final class BoardGeometry {
     private static Tuning tuning;
     private static int revision;
     private static int terrainRevision;
+    static int unitRevision;
 
     static {
         tune(DEFAULTS);
@@ -119,9 +120,10 @@ final class BoardGeometry {
         Tuning settings = tuning();
         return settings.levelHeight() * settings.hexScale();
     }
-    static float unitScale() { return tuning().unitScale(); }
-    static float multiHexUnitScale() { return tuning().multiHexUnitScale(); }
-    static float unitHeightScale() { return tuning().unitHeightScale(); }
+    // Poses use the live controls, even while drawing a board whose geometry was captured earlier.
+    static float unitScale() { return tuning.unitScale(); }
+    static float multiHexUnitScale() { return tuning.multiHexUnitScale(); }
+    static float unitHeightScale() { return tuning.unitHeightScale(); }
 
     /**
      * The hex frame shade the board draws with now. Unlike {@link #tuning()} it ignores a build's captured settings:
@@ -133,8 +135,9 @@ final class BoardGeometry {
         if (next.equals(tuning)) {
             return;
         }
-        // A new frame shade alone keeps the revision: nothing built from the geometry changes.
-        boolean shadeOnly = tuning != null && tuning.withGridShade(next.gridShade()).equals(next);
+        if (tuning == null || !tuning.sameTerrain(next)) { revision++; }
+        if (next.unitScale() != UNIT_SCALE || next.multiHexUnitScale() != MULTI_HEX_UNIT_SCALE
+              || next.unitHeightScale() != UNIT_HEIGHT_SCALE) { unitRevision++; }
         tuning = next;
         HEX_SCALE = next.hexScale();
         WIDTH = TILE_WIDTH * HEX_SCALE;
@@ -143,7 +146,6 @@ final class BoardGeometry {
         UNIT_SCALE = next.unitScale();
         MULTI_HEX_UNIT_SCALE = next.multiHexUnitScale();
         UNIT_HEIGHT_SCALE = next.unitHeightScale();
-        if (!shadeOnly) { revision++; }
     }
 
     /** Current controls even inside the scope of a previously installed terrain build. */

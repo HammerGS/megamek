@@ -14,6 +14,7 @@ import java.util.UUID;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.math.collision.Ray;
 import megamek.common.NuclearDetonation;
 import megamek.common.ResolvedAttack;
@@ -77,6 +78,7 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
             }
             camera.setTactical(false, scene);
             check.switches(models, tokens);
+            check.sizes(scene, mover, models);
             check.flash(models, mover.location());
             check.upperBody(scene, mover);
             check.rebuild(scene, mover, models);
@@ -150,6 +152,62 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
         if (before.mismatch(draw()) >= 0 || units.uploadedRuns() != runs || units.shadowPasses() != shadows) {
             throw new AssertionError("Showing and clearing a destination changed the scene, uploads or shadows");
         }
+    }
+
+    /** The render thread holds the installed terrain's settings, even while a size slider moves. */
+    private void sizes(BoardScene scene, BoardScene.Unit mover, ByteBuffer models) {
+        var board = view.board();
+        var installed = board.picking().settings();
+        var g = installed.geometry();
+        var family = UnitFamilyScale.MEK;
+        float original = family.UNIT_SCALE;
+        var playback = new UnitPlayback();
+        var at = mover.location();
+        var wide = mover.at(at.withFootprint(List.of(at.coords(), at.coords().translated(0))));
+        var roster = new ArrayList<>(scene.units());
+        roster.set(roster.indexOf(mover), wide);
+        try (var ignored = TerrainSettings.use(installed)) {
+            var before = UnitBounds.world(view.units().posed(mover.id()));
+            BoardGeometry.tune(new BoardGeometry.Tuning(g.hexScale(), g.unitScale() * .8f, g.unitHeightScale(),
+                  g.levelHeight(), g.gridShade(), g.multiHexUnitScale(), g.transitions(), g.padding()));
+            resized(mover, before, .8f, .8f);
+            BoardGeometry.tune(new BoardGeometry.Tuning(g.hexScale(), g.unitScale(), g.unitHeightScale() * .75f,
+                  g.levelHeight(), g.gridShade(), g.multiHexUnitScale(), g.transitions(), g.padding()));
+            resized(mover, before, 1, .75f);
+            BoardGeometry.tune(g);
+            family.tune(original * .9f);
+            resized(mover, before, .9f, .9f);
+            family.tune(original);
+            if (!board.units(scene.withUnits(roster), playback)) { throw new AssertionError("Lost the wide rig"); }
+            draw();
+            var occupied = UnitBounds.world(view.units().posed(wide.id()));
+            BoardGeometry.tune(new BoardGeometry.Tuning(g.hexScale(), g.unitScale(), g.unitHeightScale(),
+                  g.levelHeight(), g.gridShade(), g.multiHexUnitScale() * .8f, g.transitions(), g.padding()));
+            resized(wide, occupied, .8f, .8f);
+            if (!installed.geometryCurrent(false)) { throw new AssertionError("Unit sizing rebuilt the board"); }
+        } finally {
+            family.tune(original);
+            BoardGeometry.tune(g);
+            if (!board.units(scene, playback)) { throw new AssertionError("Lost the resized roster"); }
+        }
+        if (models.mismatch(draw()) >= 0) { throw new AssertionError("Size reset changed the held frame"); }
+    }
+
+    private void resized(BoardScene.Unit unit, BoundingBox before, float width, float height) {
+        var frame = draw();
+        var units = view.units();
+        var bounds = UnitBounds.world(units.posed(unit.id()));
+        if (Math.abs(bounds.getWidth() - before.getWidth() * width) > .01f
+              || Math.abs(bounds.getDepth() - before.getDepth() * height) > .01f
+              || Math.abs(bounds.min.z - before.min.z) > .01f) {
+            throw new AssertionError("Wrong scale or ground contact " + before + " -> " + bounds);
+        }
+        var support = bounds.getCenter(new Vector3());
+        support.z = bounds.min.z;
+        sample(frame, unit.id(), support);
+        int runs = units.uploadedRuns();
+        draw();
+        if (units.uploadedRuns() != runs) { throw new AssertionError("Held size kept uploading"); }
     }
 
     private void switches(ByteBuffer models, ByteBuffer tokens) {

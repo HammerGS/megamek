@@ -60,6 +60,12 @@ record TerrainSettings(BoardGeometry.Tuning geometry, BoardRelief.Tuning relief,
     /** As {@link #capture(BoardSwitches)} for a build no terrain asks for: the switches of a terrain given none. */
     static TerrainSettings capture() { return capture(BoardSwitches.BASE); }
 
+    /** A unit-scale edit changes the mesh only when the board contains a detached limb. */
+    boolean geometryCurrent(boolean hasLimbs) {
+        return revision == BoardGeometry.liveRevision()
+              && (!hasLimbs || geometry.unitScale() == BoardGeometry.unitScale());
+    }
+
     /** The switches of the build in this thread's scope, or of a terrain given none outside any build. */
     static BoardSwitches switchesInScope() {
         TerrainSettings settings = current();

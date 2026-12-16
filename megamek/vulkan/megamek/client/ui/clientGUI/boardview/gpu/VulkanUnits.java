@@ -146,6 +146,7 @@ final class VulkanUnits implements AutoCloseable {
     private boolean instant;
     private boolean dirty = true, tactical, eid, overhead, visible;
     private int poseRevision;
+    private int sizeRevision;
     VulkanUnitVisibility outlines;
     private float growth;
     private int uploadedRuns, shadowPasses;
@@ -616,6 +617,10 @@ final class VulkanUnits implements AutoCloseable {
         clock += step;
         losses.advance(step, instant);
         if (pages.isEmpty()) { return false; }
+        if (sizeRevision != BoardGeometry.unitRevision) {
+            sizeRevision = BoardGeometry.unitRevision;
+            dirty = true;
+        }
         float factor = camera.unitGrowth();
         boolean bob = afloat && wavesChanged;
         boolean rebuild = dirty || bob || transitioning || step > 0 && (modelsDrawn > 0 || previewAssembly != null || hovering || riders)

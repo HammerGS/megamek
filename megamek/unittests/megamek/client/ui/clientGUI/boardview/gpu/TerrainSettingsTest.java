@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -58,6 +59,49 @@ class TerrainSettingsTest {
             assertEquals(shade, drawn, "The installed build's programs draw the new shade");
         } finally {
             BoardGeometry.tune(geometry);
+        }
+    }
+
+    @Test
+    void unitSlidersApplyToExistingPosesAndOnlyFallenLimbsDependOnTheirWidth() {
+        var installed = TerrainSettings.capture();
+        var g = installed.geometry();
+        try (var ignored = TerrainSettings.use(installed)) {
+            BoardGeometry.tune(new BoardGeometry.Tuning(g.hexScale(), g.unitScale(), g.unitHeightScale() * .75f,
+                  g.levelHeight(), g.gridShade(), g.multiHexUnitScale() * .8f, g.transitions(), g.padding()));
+            assertTrue(GpuTerrain.sameSettings(installed, TerrainSettings.capture()));
+            assertEquals(installed.revision(), BoardGeometry.liveRevision());
+            assertTrue(installed.geometryCurrent(true));
+            assertEquals(g.unitHeightScale() * .75f, BoardGeometry.unitHeightScale());
+            assertEquals(g.multiHexUnitScale() * .8f, BoardGeometry.multiHexUnitScale());
+
+            BoardGeometry.tune(new BoardGeometry.Tuning(g.hexScale(), g.unitScale() * 1.2f, g.unitHeightScale(),
+                  g.levelHeight(), g.gridShade(), g.multiHexUnitScale(), g.transitions(), g.padding()));
+            assertTrue(installed.geometryCurrent(false));
+            assertFalse(installed.geometryCurrent(true));
+            assertEquals(g.unitScale() * 1.2f, BoardGeometry.unitScale());
+            assertEquals(g.unitScale(), BoardGeometry.tuning().unitScale(), "Limb packing uses its captured width");
+            assertEquals(installed.revision(), BoardGeometry.liveRevision());
+        } finally {
+            BoardGeometry.tune(g);
+        }
+    }
+
+    @Test
+    void pendingBoardDimensionsLeavePoseGrowthAndLevelHeightOnTheInstalledMesh() {
+        var installed = TerrainSettings.capture();
+        var g = installed.geometry();
+        try (var ignored = TerrainSettings.use(installed)) {
+            float pixels = UnitScreenScale.hexPixels(.75f, 1);
+            float level = BoardGeometry.level();
+            BoardGeometry.tune(new BoardGeometry.Tuning(g.hexScale() * 1.5f, g.unitScale(), g.unitHeightScale(),
+                  g.levelHeight() + 4, g.gridShade(), g.multiHexUnitScale(), g.transitions(), g.padding()));
+            assertNotEquals(installed.revision(), BoardGeometry.liveRevision());
+            assertFalse(installed.geometryCurrent(false));
+            assertEquals(pixels, UnitScreenScale.hexPixels(.75f, 1));
+            assertEquals(level, BoardGeometry.level());
+        } finally {
+            BoardGeometry.tune(g);
         }
     }
 

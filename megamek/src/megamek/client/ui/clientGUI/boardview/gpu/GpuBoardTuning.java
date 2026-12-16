@@ -1557,8 +1557,9 @@ final class GpuBoardTuning {
     }
 
     private void applyFamilySizes() {
+        var families = UnitFamilyScale.values();
         for (int index = 0; index < familySizes.size(); index++) {
-            UnitFamilyScale.values()[index].UNIT_SCALE = value(familySizes, index);
+            families[index].tune(value(familySizes, index));
         }
         updateReadings(familySizes);
     }

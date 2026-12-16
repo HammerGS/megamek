@@ -56,6 +56,12 @@ enum UnitFamilyScale {
         this.meepleHeightScale = meepleHeightScale;
     }
 
+    void tune(float scale) {
+        if (UNIT_SCALE == scale) { return; }
+        UNIT_SCALE = scale;
+        BoardGeometry.unitRevision++;
+    }
+
     float unitScale() {
         return UNIT_SCALE * (parent == null ? 1 : parent.UNIT_SCALE);
     }

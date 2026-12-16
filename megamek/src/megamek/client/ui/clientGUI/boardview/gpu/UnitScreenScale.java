@@ -31,7 +31,7 @@ final class UnitScreenScale {
      * of {@code scale} window pixels per HUD pixel: BoardCamera keeps their product as the zoom across display scales.
      */
     static float hexPixels(float zoom, float scale) {
-        return BoardGeometry.WIDTH / (zoom * scale);
+        return BoardGeometry.width() / (zoom * scale);
     }
 
     /** The growth for a hex {@code hexPixels} HUD pixels wide, at the values in use. */

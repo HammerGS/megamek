@@ -177,7 +177,7 @@ final class VulkanBoardLoop {
             // A terrain edit during preparation supersedes this work before it reaches the device.
             timeline.take(source, 0);
             if (source.isClosed() || !events(view)) { return null; }
-            if (!matches(scene, revision.picking().settings(), state, view.ui().switches(source.uiPreferences()))) {
+            if (!matches(scene, revision.picking(), state, view.ui().switches(source.uiPreferences()))) {
                 continue;
             }
             installedDetail = request.lod;
@@ -340,9 +340,11 @@ final class VulkanBoardLoop {
         return source.isEditor() ? null : timeline.frame().boardState();
     }
 
-    private boolean matches(BoardScene installed, TerrainSettings settings, GpuBoardState state, BoardSwitches switches) {
+    private boolean matches(BoardScene installed, VulkanScene.Picking picking, GpuBoardState state,
+          BoardSwitches switches) {
+        var settings = picking.settings();
         if (classic != (source.uiPreferences().graphics() == BoardGraphics.CLASSIC)
-              || timeline.replaced() || state != boardState() || settings.revision() != BoardGeometry.liveRevision()
+              || timeline.replaced() || state != boardState() || !settings.geometryCurrent(picking.hasLimbs())
               || !VulkanScene.sameLayers(settings.switches(), switches)) { return false; }
         var next = timeline.scene();
         // A changed label, CF or turn number alone needs no geometry. Compare each publication just once.
@@ -451,7 +453,7 @@ final class VulkanBoardLoop {
                   && (installedDetail != VulkanScene.Load.detail(camera, scale)
                   || installedDetail == TerrainLod.COARSE && (detailScale > 1) != (scale > 1));
             if (!rebuild && !view.ui().draggingDetail()) { detailScale = scale; }
-            boolean upToDate = !rebuild && matches(installed, settings, state, switches);
+            boolean upToDate = !rebuild && matches(installed, board.picking(), state, switches);
             boolean changing = !upToDate && !timeline.replaced() && !reload.running() && state == boardState()
                   && classic == (preferences.graphics() == BoardGraphics.CLASSIC)
                   && timeline.scene() != null;
