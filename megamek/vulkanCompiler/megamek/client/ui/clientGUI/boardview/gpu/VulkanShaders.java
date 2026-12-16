@@ -16,7 +16,7 @@ public final class VulkanShaders {
     private VulkanShaders() { }
 
     static String placement() throws IOException {
-        return read("instance-place.glsl");
+        return read("instance-place.glsl") + "\n" + read("board-placement.glsl") + "\n";
     }
 
     private static String read(String name) throws IOException {

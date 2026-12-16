@@ -50,7 +50,11 @@ void main() {
     // An indirect model draw can contain a trunk and leaves. Only authored fade triangles need a replay.
     if (material.z <= 1.0) { gl_Position = vec4(0.0, 0.0, -1.0, 1.0); return; }
 #endif
+#ifdef CROWN_WIND
+    precise vec3 placed = boardPoint(place, turn, crownWavesData, recordData, position);
+#else
     precise vec3 placed = placePoint(place, turn, position);
+#endif
     vec4 p = vec4(placed, 1.0);
 #ifdef CROWN_WIND
     // Camera and light compact the same travelling wind at the foot of each living plant.
@@ -71,6 +75,12 @@ void main() {
     // Each instanced volume stays in its small local frame, even on the far side of a large board.
     crystalLocal = position;
     crystalFrame = vec4(turn.xy, place.w, turn.z);
+#ifdef CROWN_WIND
+    if (fullPose(recordData)) {
+        crystalLocal = linearPose(place, turn, crownWavesData, recordData) * position;
+        crystalFrame = vec4(1.0, 0.0, 1.0, 1.0);
+    }
+#endif
 #endif
     tint = color;
 #ifdef SOIL_PASS
@@ -136,7 +146,7 @@ void main() {
 #else
     world = p.xyz;
     // Scatter carries a signed brightness variation derived once from the plant's turn.
-    tint.rgb *= 1.0 + recordData.z;
+    if (!fullPose(recordData)) { tint.rgb *= 1.0 + recordData.z; }
 #ifdef CROWN_WIND
     if (material.y == -2.0 && material.x >= 0.0 && material.z > 0.0) { tint.rgb *= crownPigment(turn.xy); }
 #endif
@@ -152,12 +162,14 @@ void main() {
         texCoord /= -color.a;
         tint.a = 1.0;
     }
-    direction = placeTurn(turn, normal / placeScale(place, turn));
 #ifdef CROWN_WIND
+    direction = boardNormal(place, turn, crownWavesData, recordData, normal);
     direction.z -= dot(direction.xy, shear);
+#else
+    direction = placeTurn(turn, normal / placeScale(place, turn));
 #endif
 #if defined(VK_BOARD) && !defined(LIQUID_PASS)
-    structurePaint = recordData.x;
+    structurePaint = structureInk(recordData);
 #endif
     objectID = uint(recordData.y);
 #ifdef VK_BOARD

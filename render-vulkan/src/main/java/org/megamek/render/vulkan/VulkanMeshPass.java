@@ -168,7 +168,8 @@ public final class VulkanMeshPass implements AutoCloseable {
                   .inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
             bindings.get(1).binding(1).stride(INSTANCE_SIZE).inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
             int instance = wireframe ? 1 : 5;
-            boolean extra = units || input == Input.MESH || input == Input.PREPASS
+            boolean extra = units || input == Input.MESH || input == Input.PREPASS || input == Input.MASK
+                  || input == Input.WIREFRAME || input == Input.TRANSMISSION
                   || input == Input.COVERAGE || input == Input.TRANSLUCENT || input == Input.FRINGE;
             var attributes = VkVertexInputAttributeDescription.calloc(instance + (extra ? 4 : 3), stack);
             attributes.get(0).binding(0).location(0).offset(0)

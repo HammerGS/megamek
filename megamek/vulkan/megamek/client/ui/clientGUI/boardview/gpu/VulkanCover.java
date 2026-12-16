@@ -104,7 +104,7 @@ final class VulkanCover implements AutoCloseable {
             if (map == null) { return; }
             var mapVertex = shader("map.vert");
             var mapFragment = shader("map.frag");
-            ground = VulkanMeshPass.rigid(gpu, cache, map.renderPass(), materials, mapVertex, mapFragment);
+            ground = VulkanMeshPass.specialized(gpu, cache, map.renderPass(), materials, mapVertex, mapFragment);
             if (structureDraws > 0) {
                 structures = VulkanMeshPass.behindSurface(gpu, cache, map.renderPass(), materials, mapVertex, mapFragment);
             }

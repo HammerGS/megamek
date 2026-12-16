@@ -145,12 +145,24 @@ public final class InstancePass {
 
           bool visible(int at, vec4 sphere, int mask, inout float stamp) {
               vec4 place = source[at], turn = source[at + 1];
-          #ifdef INSTANCE_LEVEL_MASKS
-              // Disabling both scales suppresses a sparse placement in every Vulkan pass, including shadows.
-              if (place.w == 0.0 && turn.z == 0.0) { return false; }
+              vec3 centre;
+              float radius;
+          #ifdef INSTANCE_AFFINE
+              if (fullPose(source[at + 3])) {
+                  mat3 pose = linearPose(place, turn, source[at + 2], source[at + 3]);
+                  centre = pose * sphere.xyz + place.xyz;
+                  // The Frobenius norm bounds even a sheared, nonuniform replacement pose.
+                  radius = sphere.w * sqrt(dot(pose[0], pose[0]) + dot(pose[1], pose[1]) + dot(pose[2], pose[2]));
+              } else
           #endif
-              vec3 centre = placePoint(place, turn, sphere.xyz);
-              float radius = sphere.w * max(abs(place.w), turn.z) * (source[at + 3].x > 0.5 ? SWAY_ROOM : 1.0);
+              {
+          #ifdef INSTANCE_LEVEL_MASKS
+                  // Disabling both scales suppresses a sparse placement in every Vulkan pass, including shadows.
+                  if (place.w == 0.0 && turn.z == 0.0) { return false; }
+          #endif
+                  centre = placePoint(place, turn, sphere.xyz);
+                  radius = sphere.w * max(abs(place.w), turn.z) * (source[at + 3].x > 0.5 ? SWAY_ROOM : 1.0);
+              }
               bool shown = radius >= u_minRadius;
               for (int p = 0; p < 4; p++) { shown = shown && dot(u_planes[p].xyz, centre) + u_planes[p].w >= -radius; }
           #ifdef INSTANCE_LEVEL_MASKS
