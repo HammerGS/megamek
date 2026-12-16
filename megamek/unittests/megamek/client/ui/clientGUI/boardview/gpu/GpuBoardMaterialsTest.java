@@ -581,7 +581,6 @@ class GpuBoardMaterialsTest {
 
     @Test
     void lavaEmissionUsesTheEmissionMapAndEnergy() throws Exception {
-        GdxNativesLoader.load();
         var heat = new BufferedImage(2, 1, BufferedImage.TYPE_INT_ARGB);
         heat.setRGB(0, 0, 0x00ff0000); // Emitted RGB is independent of the coverage mask.
         heat.setRGB(1, 0, 0xff008040);

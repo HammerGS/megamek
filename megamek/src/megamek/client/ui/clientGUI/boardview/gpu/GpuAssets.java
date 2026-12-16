@@ -222,27 +222,21 @@ final class GpuAssets implements Disposable {
         GodotMaterial lava = definition(magmaName(true));
         File emission = lava.emission();
         if (emission == null) { throw new IllegalArgumentException("Molten lava needs its emission map: " + lava.file); }
-        FileHandle image = new FileHandle(emission);
-        requireFiles(List.of(image));
         // The Godot material's emission energy is the exported linear emission's scale.
         float scale = lava.emissionEnergy();
         if (scale < 0) { throw new IllegalArgumentException("Lava emission energy must be nonnegative: " + lava.file); }
-        Pixmap pixels = GpuColorTexture.decode(image);
-        try {
-            long red = 0, green = 0, blue = 0;
-            for (int y = 0; y < pixels.getHeight(); y++) {
-                for (int x = 0; x < pixels.getWidth(); x++) {
-                    int rgba = pixels.getPixel(x, y);
-                    red += rgba >>> 24;
-                    green += (rgba >>> 16) & 255;
-                    blue += (rgba >>> 8) & 255;
-                }
-            }
-            // RGB already contains the authored heat/crack/exposed coverage. Alpha must not weight it again.
-            double factor = scale / (255.0 * pixels.getWidth() * pixels.getHeight());
-            lavaEmission = new LavaEmission(scale, (float) (red * factor), (float) (green * factor), (float) (blue * factor));
-            return lavaEmission;
-        } finally { pixels.dispose(); }
+        // Unlike a colour map, this RGB is already linear and includes crack coverage. Ignore alpha.
+        var pixels = MaterialPixels.read(emission, 0);
+        int texels = pixels.width() * pixels.height();
+        long red = 0, green = 0, blue = 0;
+        for (int pixel = 0; pixel < texels; pixel++) {
+            red += pixels.value(pixel, 0);
+            green += pixels.value(pixel, 1);
+            blue += pixels.value(pixel, 2);
+        }
+        double factor = scale / (255.0 * texels);
+        lavaEmission = new LavaEmission(scale, (float) (red * factor), (float) (green * factor), (float) (blue * factor));
+        return lavaEmission;
     }
 
     /**
