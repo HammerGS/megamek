@@ -44,6 +44,25 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
 
     record Range(int first, int end, Material material, float[] facets) { }
 
+    /** Model-space geometry only. Glass follows the frame's placements in a separate pass. */
+    record Parts(VulkanModel solid, VulkanModel glass) {
+        static Parts of(RigidGlb.Data source, Matrix4 frame) {
+            var panes = source.blends.isEmpty() ? null : new Builder();
+            var solid = VulkanModel.from(source, frame, panes);
+            return new Parts(solid, panes == null || panes.empty() ? null : panes.build());
+        }
+
+        VulkanModel shape() { return solid == null ? glass : solid; }
+
+        long bytes() { return (solid == null ? 0 : solid.bytes()) + (glass == null ? 0 : glass.bytes()); }
+    }
+
+    long bytes() {
+        long size = 192L + 4L * (vertices.length + indices.length);
+        for (var range : ranges) { size += 256L + (range.facets() == null ? 0 : 4L * range.facets().length); }
+        return size;
+    }
+
     /** OpenGL combines the glTF factor with the material tint before adding the untextured glow. */
     record Light(RigidGlb.Image map, float[] tint, float[] glow, RigidGlb.Emission mode) {
         static Light read(RigidGlb.Data source, ModelMaterial model, RigidGlb.Surface surface) {

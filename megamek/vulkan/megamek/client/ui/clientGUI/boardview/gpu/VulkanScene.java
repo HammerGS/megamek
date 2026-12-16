@@ -181,16 +181,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     private record Group(VulkanModel model, Map<Integer, FloatArray> runs) { }
 
-    /** A kit's glass and frame share every placement and LOD transition, but draw in different passes. */
-    private record Shared(VulkanModel solid, VulkanModel glass, Map<Integer, FloatArray> runs) {
-        VulkanModel shape() { return solid == null ? glass : solid; }
-
-        static Shared of(RigidGlb.Data source, Matrix4 frame) {
-            var panes = source.blends.isEmpty() ? null : new VulkanModel.Builder();
-            var solid = VulkanModel.from(source, frame, panes);
-            return new Shared(solid, panes == null || panes.empty() ? null : panes.build(), new LinkedHashMap<>());
-        }
-    }
     private record Draw(int start, int count, int base, int first, int instances, int mask) { }
     private record Surface(VulkanModel.Material material, float scale, int index) { }
 
@@ -207,7 +197,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final Map<String, Surface> surfaces = new LinkedHashMap<>();
     private final Map<String, VulkanModel.Material> boardMaterials = new HashMap<>();
     private int cliffFamilies;
-    private final Map<RigidGlb.Data, Shared> shared = new HashMap<>();
+    private final Map<RigidGlb.Data, VulkanModel.Parts> shared = new IdentityHashMap<>();
+    private final Map<VulkanModel.Parts, Map<Integer, FloatArray>> placementsByModel = new IdentityHashMap<>();
     private final List<Group> placements = new ArrayList<>();
     private final List<Group> falling = new ArrayList<>();
     private final Map<VulkanStone, FloatArray> stones = new HashMap<>();
@@ -361,7 +352,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         private final boolean playing;
         private long bytes;
         private int reused;
-        private Map<String, VulkanProps.Tree> plants;
+        private VulkanProps.Models models;
         private final VulkanGeometry geometry = new VulkanGeometry();
         private VulkanWater.Layout water;
 
@@ -381,6 +372,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             var changed = playing ? TerrainEdits.gameTiles(previous.scene, scene)
                   : TerrainEdits.changedChunks(previous.scene, scene, previous.floor, floor);
             if (changed == null) { return Map.of(); }
+            // Even when the entire footprint was hit, its shared kit can supply the next set of ruins.
+            models = previous.models;
             var result = new HashMap<>(previous.sections);
             if (playing) {
                 streetSlots.or(previous.streetSlots);
@@ -606,7 +599,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
               keepStreets ? snapshot.streetSlots : null);
         var candidates = snapshot == null || load.classic ? Map.<Coords, Section>of()
               : snapshot.candidates(cache.last, roads);
-        var props = new VulkanProps(builder, candidates.isEmpty() ? Map.of() : cache.last.plants);
+        var props = new VulkanProps(builder, snapshot == null ? null : snapshot.models);
         if (snapshot != null) { builder.geometry = snapshot.geometry; }
         // Map viewers use the same fingerprints, with one dense section and no editor CPU cache.
         else if (printable) { builder.geometry = new VulkanGeometry(); }
@@ -787,7 +780,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         load.check();
         if (cache != null) {
             // Terrain takes priority. Retain only models actually used here, within the existing editor budget.
-            snapshot.plants = props.retainTrees(Snapshot.LIMIT - snapshot.bytes);
+            snapshot.models = props.retain(Snapshot.LIMIT - snapshot.bytes);
             snapshot.water = water.layout;
             snapshot.keptRoads = roads.retained();
             cache.last = snapshot;
@@ -1584,22 +1577,28 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     @Override
     public void add(Coords at, RigidGlb.Data source, Matrix4 transform, boolean baked, int mask) {
-        Shared group;
+        VulkanModel.Parts group;
         if (!GpuTreeInstances.instanceable(transform)) {
             // Tilt and unequal scales do not fit the instance format. Transform indexed primitives directly,
             // keeping each crystal closed and avoiding a triangle-list copy at large world coordinates.
             var local = new Matrix4(transform).setTranslation(0, 0, 0);
             transform = new Matrix4().setToTranslation(transform.getTranslation(new Vector3()));
-            group = Shared.of(source, local);
+            group = VulkanModel.Parts.of(source, local);
         } else {
             group = sharedModel(source, baked);
         }
-        if (group.runs().isEmpty()) {
-            if (group.solid() != null) { placements.add(new Group(group.solid(), group.runs())); }
-            if (group.glass() != null) { panes.add(new Group(group.glass(), group.runs())); }
+        add(at, group, transform, mask);
+    }
+
+    @Override
+    public void add(Coords at, VulkanModel.Parts group, Matrix4 transform, int mask) {
+        var runs = placementsByModel.computeIfAbsent(group, ignored -> new LinkedHashMap<>());
+        if (runs.isEmpty()) {
+            if (group.solid() != null) { placements.add(new Group(group.solid(), runs)); }
+            if (group.glass() != null) { panes.add(new Group(group.glass(), runs)); }
         }
         int key = placedGroup != null && placedGroup.placed.small() ? VulkanLod.small(mask) : mask;
-        prop(group.runs().computeIfAbsent(key, ignored -> new FloatArray()), at, transform, group.shape(),
+        prop(runs.computeIfAbsent(key, ignored -> new FloatArray()), at, transform, group.shape(),
               group.solid() == null ? 0 : mask);
         falls.structure(at, currentFeature, group.solid(), transform, mask, buildingPaint);
         // Open kits use one set of slabs at every detail level, independent of the shell's near parts.
@@ -1608,9 +1607,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
     }
 
-    private Shared sharedModel(RigidGlb.Data source, boolean baked) {
+    private VulkanModel.Parts sharedModel(RigidGlb.Data source, boolean baked) {
         return shared.computeIfAbsent(source, data -> baked
-              ? new Shared(VulkanModel.baked(data), null, new LinkedHashMap<>()) : Shared.of(data, identity));
+              ? new VulkanModel.Parts(VulkanModel.baked(data), null) : VulkanModel.Parts.of(data, identity));
     }
 
     @Override
@@ -1988,6 +1987,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         load.check();
         var atmosphere = load.atmosphere;
         shared.clear();
+        placementsByModel.clear();
         Surface soil = null;
         if (planting.wetland()) { GpuWaterShader.prepareDetail(); }
         if (planting.needsSoil()) {

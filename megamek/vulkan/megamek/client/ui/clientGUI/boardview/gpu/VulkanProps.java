@@ -38,6 +38,7 @@ final class VulkanProps {
     interface Sink {
         /** Models are shared and read-only. Consume the transform before returning. */
         void add(Coords owner, RigidGlb.Data model, Matrix4 transform, boolean baked, int mask);
+        void add(Coords owner, VulkanModel.Parts model, Matrix4 transform, int mask);
         BoundingBox localBounds(RigidGlb.Data model);
         VulkanModel unique(Coords owner, RigidGlb.Data model, Matrix4 transform, int mask);
         void glass(Coords owner, RigidGlb.Data model, Matrix4 transform);
@@ -107,8 +108,7 @@ final class VulkanProps {
     private record Modular(Coords at, BoardScene.Feature feature, Matrix4 pose, KitDoors.Layout doors)
           implements Structure { }
 
-    /** Replay tunnel approaches and fitted buildings in draw order. Rebuild shared models once per asset
-     * and resolve decorations against the new board's final roofs, including adjacent chunks. */
+    /** Replay fitted placements in draw order and resolve decorations against the new board's final roofs. */
     static final class Section {
         private final List<Structure> structures = new ArrayList<>();
         private List<Pending> objects;
@@ -144,13 +144,16 @@ final class VulkanProps {
           Section section) {
         var owner = tile.coords();
         if (section != null) { section.structures.add(new Modular(owner, feature, new Matrix4(world), doors)); }
+        var key = new KitKey(feature.asset(), feature.footprintScale());
+        var building = buildings.computeIfAbsent(key, Building::new);
         if (feature.buildingRubble()) {
-            emit(owner, feature.asset(), ruins.computeIfAbsent(BuildingRubble.layout(feature, owner),
-                  VulkanProps::rubble), world, true);
+            var layout = BuildingRubble.layout(feature, owner);
+            for (int i = 0; i < BuildingRubble.LODS; i++) {
+                building.place(owner, new RuinKey(i, layout), world, levelMask(i, i, BuildingRubble.LODS - 1));
+            }
         } else {
             sink.beginStructure(feature);
-            var key = new KitKey(feature.asset(), feature.footprintScale());
-            buildings.computeIfAbsent(key, Building::new).add(scene, tile, feature, doors);
+            building.add(scene, tile, feature, doors);
             sink.endStructure(owner);
         }
     }
@@ -162,7 +165,6 @@ final class VulkanProps {
     private final Map<String, String> missing = new HashMap<>();
     private List<ModelData> marker;
     private final Map<BoardWall.Layout, List<ModelData>> walls = new HashMap<>();
-    private final Map<BuildingRubble, List<ModelData>> ruins = new HashMap<>();
     private final List<List<Pending>> deferred = new ArrayList<>();
     private Map<String, Float> vents;
     private final List<GpuGeysers.Emitter> geysers = new ArrayList<>();
@@ -374,12 +376,6 @@ final class VulkanProps {
         sink.endStructure(at);
     }
 
-    private static List<ModelData> rubble(BuildingRubble layout) {
-        List<ModelData> result = new ArrayList<>(BuildingRubble.LODS);
-        for (int lod = 0; lod < BuildingRubble.LODS; lod++) { result.add(layout.model(lod)); }
-        return result;
-    }
-
     private static List<ModelData> wall(BoardWall.Layout layout) {
         var result = new ArrayList<ModelData>(BoardWall.LODS);
         for (int lod = 0; lod < BoardWall.LODS; lod++) { result.add(BoardWall.model(layout, lod)); }
@@ -477,40 +473,62 @@ final class VulkanProps {
             long bytes = length;
             VulkanModel last = null;
             for (var model : levels) {
-                if (model != last) { bytes += 4L * (model.vertices().length + model.indices().length); }
+                if (model != last) { bytes += model.bytes(); }
                 last = model;
             }
             return bytes;
         }
     }
-    private record PieceKey(int level, String name) { }
-    private record DoorKey(int level, GpuBuilding.Recipe recipe) { }
+    private sealed interface Component { }
+    private record PieceKey(int level, String name) implements Component { }
+    private record DoorKey(int level, GpuBuilding.Recipe recipe) implements Component { }
+    private record SlabKey(GpuBuilding.Recipe recipe) implements Component { }
+    private record RuinKey(int level, BuildingRubble layout) implements Component { }
     private record KitKey(String asset, float scale) { }
+    private record KitModels(ConnectedKit.Kit kit, Map<Component, VulkanModel.Parts> parts) { }
+
+    /** Only the preceding revision's local geometry. Poses, picking and fall records belong to the new scene. */
+    static final class Models {
+        private final Map<String, Tree> trees = new HashMap<>();
+        private final Map<KitKey, KitModels> kits = new HashMap<>();
+    }
 
     private final File root = new File(Configuration.dataDir(), "models/board");
-    private final Map<String, Tree> previousTrees;
+    private final Models previous;
     private final Map<String, Tree> trees = new LinkedHashMap<>();
     private final Map<String, BoardPlantColony.Roots> roots = new HashMap<>();
     private final Map<BoardRail.Layout, RigidGlb.Data> rails = new HashMap<>();
     private final Map<PieceKey, RigidGlb.Data> machines = new HashMap<>();
-    private final Map<KitKey, Building> buildings = new HashMap<>();
+    private final Map<KitKey, Building> buildings = new LinkedHashMap<>();
     private final Matrix4 world = new Matrix4(), module = new Matrix4();
     private final BoundingBox placed = new BoundingBox();
     private final Sink sink;
 
-    VulkanProps(Sink sink, Map<String, Tree> previousTrees) {
+    VulkanProps(Sink sink, Models previous) {
         this.sink = sink;
-        this.previousTrees = previousTrees;
+        this.previous = previous == null ? new Models() : previous;
     }
 
-    Map<String, Tree> retainTrees(long room) {
-        var retained = new HashMap<String, Tree>();
+    Models retain(long room) {
+        var retained = new Models();
         for (var entry : trees.entrySet()) {
             long size = entry.getValue().bytes();
             if (size <= room) {
-                retained.put(entry.getKey(), entry.getValue());
+                retained.trees.put(entry.getKey(), entry.getValue());
                 room -= size;
             }
+        }
+        for (var entry : buildings.entrySet()) {
+            var building = entry.getValue();
+            var parts = new HashMap<Component, VulkanModel.Parts>();
+            for (var item : building.parts.entrySet()) {
+                long size = 256L + item.getValue().bytes();
+                if (size <= room) {
+                    parts.put(item.getKey(), item.getValue());
+                    room -= size;
+                }
+            }
+            if (!parts.isEmpty()) { retained.kits.put(entry.getKey(), new KitModels(building.kit, parts)); }
         }
         return retained;
     }
@@ -874,7 +892,7 @@ final class VulkanProps {
             return null;
         }
         if (!file.isRegularFile()) { return null; }
-        var previous = previousTrees.get(asset);
+        var previous = this.previous.trees.get(asset);
         if (previous != null && previous.source().equals(source)
               && previous.modified().equals(file.lastModifiedTime()) && previous.length() == file.size()) {
             return previous;
@@ -911,14 +929,16 @@ final class VulkanProps {
     private final class Building {
         private final ConnectedKit.Kit kit;
         private final boolean junctions;
-        private final Map<PieceKey, RigidGlb.Data> pieces = new HashMap<>();
-        private final Map<DoorKey, RigidGlb.Data> doors = new HashMap<>();
-        private final Map<GpuBuilding.Recipe, RigidGlb.Data> interiors = new HashMap<>();
+        private final Map<Component, VulkanModel.Parts> retained;
+        private final Map<Component, VulkanModel.Parts> parts = new LinkedHashMap<>();
         private BoardKitGeometry geometry;
 
         Building(KitKey key) {
             kit = GpuBuilding.kit(key.asset(), key.scale());
             junctions = GpuBuilding.hasJunctions(kit);
+            // Reloading an authored or generated kit publishes a new source, even under the same file name.
+            var saved = previous.kits.get(key);
+            retained = saved != null && saved.kit() == kit ? saved.parts() : Map.of();
         }
 
         void add(BoardScene scene, BoardScene.Tile tile, BoardScene.Feature feature, KitDoors.Layout doors) {
@@ -934,8 +954,7 @@ final class VulkanProps {
             }
             if (recipe.interiors() != BuildingInteriors.NO && !BoardWall.building(tile.cover(), feature)
                   && ConnectedKit.open(scene, tile, height)) {
-                var slabs = interiors.computeIfAbsent(recipe, this::interior);
-                if (slabs != null) { sink.add(tile.coords(), slabs, world, true, VulkanLod.FLOORS); }
+                place(tile.coords(), new SlabKey(recipe), world, VulkanLod.FLOORS);
             }
         }
 
@@ -952,15 +971,42 @@ final class VulkanProps {
 
         private void add(Coords owner, GpuBuilding.Recipe recipe, int level, int mask) {
             if (!recipe.doors().isEmpty()) {
-                var model = doors.computeIfAbsent(new DoorKey(level, recipe), k -> KitDoors.model(kit, level,
-                      GpuBuilding.placements(kit, recipe, level), recipe.doors(), kit.lods().getFirst().id + "-doored-lod" + level));
-                sink.add(owner, model, world, false, mask);
+                place(owner, new DoorKey(level, recipe), world, mask);
                 return;
             }
             for (var part : GpuBuilding.placements(kit, recipe, level)) {
-                var model = pieces.computeIfAbsent(new PieceKey(level, part.node()), this::piece);
-                if (model != null) { sink.add(owner, model, module.set(world).mul(part.matrix()), false, mask); }
+                place(owner, new PieceKey(level, part.node()), module.set(world).mul(part.matrix()), mask);
             }
+        }
+
+        private void place(Coords owner, Component key, Matrix4 pose, int mask) {
+            boolean baked = key instanceof SlabKey || key instanceof RuinKey;
+            if (!GpuTreeInstances.instanceable(pose)) {
+                // The scene bakes uneven stretches into an individual model.
+                var source = build(key);
+                if (source != null) { sink.add(owner, source, pose, baked, mask); }
+                return;
+            }
+            var model = parts.computeIfAbsent(key, component -> {
+                var saved = retained.get(component);
+                if (saved != null) { return saved; }
+                var source = build(component);
+                if (source == null) { return null; }
+                return baked ? new VulkanModel.Parts(VulkanModel.baked(source), null)
+                      : VulkanModel.Parts.of(source, new Matrix4());
+            });
+            if (model != null) { sink.add(owner, model, pose, mask); }
+        }
+
+        private RigidGlb.Data build(Component key) {
+            return switch (key) {
+                case RuinKey ruin -> ruin.layout().model(ruin.level());
+                case SlabKey slab -> interior(slab.recipe());
+                case PieceKey part -> piece(part);
+                case DoorKey door -> KitDoors.model(kit, door.level(),
+                      GpuBuilding.placements(kit, door.recipe(), door.level()), door.recipe().doors(),
+                      kit.lods().getFirst().id + "-doored-lod" + door.level());
+            };
         }
 
         /** Borrow the selected node and its mesh buffers. The model loader applies the authored node frame. */

@@ -235,6 +235,7 @@ final class VulkanEditorCheck {
         var cache = new VulkanScene.EditCache();
         var original = GpuEditorTerrainPreviews.scene(board);
         var before = new VulkanScene.Load(original, camera, BoardAtmosphere.DEFAULTS, state, false).build(cache).picking();
+        var frame = before.buildings().stream().filter(p -> p.owner().equals(remote)).findFirst().orElseThrow();
         new VulkanScene.Load(original, camera, BoardAtmosphere.DEFAULTS, state, false).build(cache);
         int streets = cache.keptRoads();
         if (streets < 15) { throw new AssertionError("Missing original street coats " + streets); }
@@ -275,7 +276,8 @@ final class VulkanEditorCheck {
               || cached.picking().surfaces().get(street) != before.surfaces().get(street)
               || !cached.picking().bridges().get(span).facets().equals(fresh.picking().bridges().get(span).facets())
               || cached.picking().floor() >= before.floor()
-              || cached.picking().buildings().stream().noneMatch(p -> p.owner().equals(remote))
+              || cached.picking().buildings().stream().noneMatch(p -> p.owner().equals(remote)
+                    && p != frame && p.shell().indices() == frame.shell().indices())
               || cached.picking().buildings().stream().anyMatch(p -> p.owner().equals(falling))
               || !Objects.equals(cached.masks(), fresh.masks()) || cached.firstRoad() == cached.afterRoad()) {
             throw new AssertionError("City crater reused " + cache.reused() + " sections, with "

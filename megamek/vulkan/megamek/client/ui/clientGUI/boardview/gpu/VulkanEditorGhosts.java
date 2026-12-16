@@ -146,7 +146,7 @@ final class VulkanEditorGhosts implements AutoCloseable {
 
         Set<Coords> build() {
             var scene = board.scene();
-            var props = new VulkanProps(this, Map.of());
+            var props = new VulkanProps(this, null);
             erase = brush.erase();
             int count = 0;
             for (var entry : brush.objects().entrySet()) {
@@ -185,7 +185,7 @@ final class VulkanEditorGhosts implements AutoCloseable {
         private void routes(GpuTerrain.RouteSide side, List<Coords> cells) {
             if (cells.isEmpty()) { return; }
             var prepared = side.prepared();
-            var props = new VulkanProps(this, Map.of());
+            var props = new VulkanProps(this, null);
             props.preview(side.scene(), prepared, cells);
             props.decorations(side.scene(), board.surfaces(), prepared.bridgeShapes(), board.buildings());
             for (var at : cells) {
@@ -243,6 +243,11 @@ final class VulkanEditorGhosts implements AutoCloseable {
         @Override public void add(Coords at, RigidGlb.Data data, Matrix4 pose, boolean baked, int mask) {
             if (mask != 0 && (mask & VulkanLod.display(VulkanLod.NEAR)) == 0) { return; }
             emit(at, models.computeIfAbsent(data, key -> baked ? VulkanModel.baked(key) : VulkanModel.from(key)), pose);
+        }
+        @Override public void add(Coords at, VulkanModel.Parts parts, Matrix4 pose, int mask) {
+            if (mask != 0 && (mask & VulkanLod.display(VulkanLod.NEAR)) == 0) { return; }
+            if (parts.solid() != null) { emit(at, parts.solid(), pose); }
+            if (parts.glass() != null) { emit(at, parts.glass(), pose); }
         }
         @Override public BoundingBox localBounds(RigidGlb.Data data) {
             return models.computeIfAbsent(data, VulkanModel::from).box();
