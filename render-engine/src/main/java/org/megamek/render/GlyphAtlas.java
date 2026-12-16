@@ -4,9 +4,11 @@ package org.megamek.render;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.Shape;
 import java.awt.font.FontRenderContext;
+import java.awt.font.GlyphVector;
 import java.awt.font.LineBreakMeasurer;
 import java.awt.font.TextAttribute;
 import java.awt.image.BufferedImage;
@@ -32,7 +34,8 @@ public final class GlyphAtlas {
     public static final int LEVELS = 4;
     private static final int GUTTER = 1 << (LEVELS - 1);
     private static final int RUN_LIMIT = 1024;
-    private static final FontRenderContext CONTEXT = new FontRenderContext(null, true, true);
+    /** Measurements and glyph outlines share fractional, antialiased metrics in unscaled pixel coordinates. */
+    public static final FontRenderContext CONTEXT = new FontRenderContext(null, true, true);
 
     @FunctionalInterface
     public interface Sink {
@@ -238,7 +241,26 @@ public final class GlyphAtlas {
         }
         if (y + h + GUTTER > SIZE) { throw new Full(); }
 
-        var image = new BufferedImage(w, h, BufferedImage.TYPE_BYTE_GRAY);
+        var bytes = coverage(shape, box, border);
+        for (int i = 0; i < h; i++) { masks[0].put((y + i) * SIZE + x, bytes, i * w, w); }
+        for (int i = 1; i < LEVELS; i++) { reduce(i, w, h); }
+        var result = new Glyph(box.x, box.y, w, h, (float) x / SIZE, (float) y / SIZE,
+              (float) (x + w) / SIZE, (float) (y + h) / SIZE);
+        x += w + 2 * GUTTER;
+        rows = Math.max(rows, y + h + GUTTER);
+        revision++;
+        return result;
+    }
+
+    /** A single unshaped symbol for an icon sheet or a bitmap font. Use layout for complete strings. */
+    public static GlyphVector symbol(Font font, int codePoint) {
+        char[] chars = Character.toChars(codePoint);
+        return font.layoutGlyphVector(CONTEXT, chars, 0, chars.length, Font.LAYOUT_LEFT_TO_RIGHT);
+    }
+
+    /** Top-down, one byte per pixel. The caller chooses the margins around the baseline-relative outline. */
+    public static byte[] coverage(Shape shape, Rectangle box, float border) {
+        var image = new BufferedImage(box.width, box.height, BufferedImage.TYPE_BYTE_GRAY);
         var ink = image.createGraphics();
         try {
             ink.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
@@ -253,15 +275,7 @@ public final class GlyphAtlas {
         } finally {
             ink.dispose();
         }
-        byte[] bytes = ((DataBufferByte) image.getRaster().getDataBuffer()).getData();
-        for (int i = 0; i < h; i++) { masks[0].put((y + i) * SIZE + x, bytes, i * w, w); }
-        for (int i = 1; i < LEVELS; i++) { reduce(i, w, h); }
-        var result = new Glyph(box.x, box.y, w, h, (float) x / SIZE, (float) y / SIZE,
-              (float) (x + w) / SIZE, (float) (y + h) / SIZE);
-        x += w + 2 * GUTTER;
-        rows = Math.max(rows, y + h + GUTTER);
-        revision++;
-        return result;
+        return ((DataBufferByte) image.getRaster().getDataBuffer()).getData();
     }
 
     /** Filter only the new glyph. The gutters isolate its footprint even for an unaligned origin. */

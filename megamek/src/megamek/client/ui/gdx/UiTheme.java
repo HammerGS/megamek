@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.gdx;
 
+import java.awt.Font;
 import java.io.File;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -46,6 +47,8 @@ import com.badlogic.gdx.utils.GdxRuntimeException;
 import megamek.client.ui.design.ColorMath;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.DesignTokens.Mode;
+import megamek.client.ui.design.HudFonts;
+import org.megamek.render.GlyphAtlas;
 
 /**
  * Theme for every native view: its color tokens, the Roboto type scale, the icon sheet
@@ -300,6 +303,7 @@ public final class UiTheme implements Disposable {
     public final Skin skin = new Skin();
     private boolean refreshing;
     private final File fonts;
+    private final HudFonts faces;
     private final List<FreeTypeFontGenerator> generators = new ArrayList<>();
     /** How long a new display scale holds before the HUD's glyphs are rasterised for it: a window drag settles. */
     private static final long SETTLE_NANOS = 300_000_000L;
@@ -333,6 +337,7 @@ public final class UiTheme implements Disposable {
     /** Builds the theme from the shipped faces in {@code fonts} (MegaMek's fonts directory), on the GL thread. */
     public UiTheme(File fonts) {
         this.fonts = fonts;
+        faces = new HudFonts(fonts);
         Pixmap white = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
         white.setColor(Color.WHITE);
         white.fill();
@@ -2145,32 +2150,28 @@ public final class UiTheme implements Disposable {
         sheet.setColor(1, 1, 1, 0);
         sheet.fill();
         int margin = (ICON_CELL - ICON_SIZE) / 2;
-        FreeType.Library library = FreeType.initFreeType();
-        try {
-            FreeType.Face face = library.newFace(fontFile(fonts, ICON_FONT), 0);
-            try {
-                face.setPixelSizes(0, ICON_SIZE);
-                for (int i = 0; i < names.size(); i++) {
-                    int codepoint = ICONS.get(names.get(i));
-                    if (face.getCharIndex(codepoint) == 0 || !face.loadChar(codepoint, FreeType.FT_LOAD_DEFAULT)
-                          || !face.getGlyph().renderGlyph(FreeType.FT_RENDER_MODE_NORMAL)) {
-                        throw new IllegalStateException("The icon font has no glyph for icon-" + names.get(i));
-                    }
-                    FreeType.GlyphSlot slot = face.getGlyph();
-                    Pixmap glyph = slot.getBitmap().getPixmap(Pixmap.Format.RGBA8888, Color.WHITE, 1);
-                    if (FILLED_ICONS.contains(names.get(i))) {
-                        closeOutline(glyph);
-                    }
-                    // Icons are drawn on the em square above the baseline; keep that box and its margins.
-                    sheet.drawPixmap(glyph, i % columns * ICON_CELL + margin + slot.getBitmapLeft(),
-                          i / columns * ICON_CELL + margin + ICON_SIZE - slot.getBitmapTop());
-                    glyph.dispose();
-                }
-            } finally {
-                face.dispose();
+        Font font = faces.face(ICON_FONT).deriveFont((float) ICON_SIZE);
+        for (int i = 0; i < names.size(); i++) {
+            String name = names.get(i);
+            int codepoint = ICONS.get(name);
+            if (!font.canDisplay(codepoint)) {
+                throw new IllegalStateException("The icon font has no glyph for icon-" + name);
             }
-        } finally {
-            library.dispose();
+            var outline = GlyphAtlas.symbol(font, codepoint).getOutline();
+            var box = outline.getBounds();
+            byte[] coverage = GlyphAtlas.coverage(outline, box, 0);
+            Pixmap glyph = new Pixmap(box.width, box.height, Pixmap.Format.RGBA8888);
+            try {
+                glyph.setBlending(Pixmap.Blending.None);
+                for (int p = 0; p < coverage.length; p++) {
+                    glyph.drawPixel(p % box.width, p / box.width, 0xFFFFFF00 | (coverage[p] & 255));
+                }
+                if (FILLED_ICONS.contains(name)) { closeOutline(glyph); }
+                sheet.drawPixmap(glyph, i % columns * ICON_CELL + margin + box.x,
+                      i / columns * ICON_CELL + margin + ICON_SIZE + box.y);
+            } finally {
+                glyph.dispose();
+            }
         }
         Texture texture = new Texture(sheet, true);
         sheet.dispose();
