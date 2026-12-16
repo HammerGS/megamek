@@ -25,8 +25,8 @@ import megamek.common.units.Tank;
 import org.megamek.render.vulkan.VulkanBuffer;
 
 /** A squad boards, disembarks, rides and swarms the same carrier with each choice of models. */
-record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardSource.Frame unloaded, int squad,
-      Coords carrier) {
+record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardSource.Frame unloaded,
+      BoardSource.Frame reduced, int squad, Coords carrier) {
     /** The squad's pixels on screen and their middle. */
     private record Shown(int pixels, Vector2 middle) { }
 
@@ -58,7 +58,10 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
                 squad.setTransportId(Entity.NONE);
                 squad.setPosition(spot);
                 source.refresh();
-                return new VulkanBayCheck(parked, loaded, source.takeFrame(), squad.getId(), at);
+                var unloaded = source.takeFrame();
+                squad.initializeInternal(0, 4);
+                source.refresh();
+                return new VulkanBayCheck(parked, loaded, unloaded, source.takeFrame(), squad.getId(), at);
             }
         }
     }
@@ -76,11 +79,41 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
             for (var mode : UnitDisplayMode.values()) {
                 view.display(mode);
                 verify(view, readback, way, mode, path.resolve(name + "-bay-" + mode.name() + ".png"));
+                var tank = scene.units().stream().filter(unit -> unit.id() != squad).findFirst().orElseThrow();
+                if (mode != UnitDisplayMode.MEK_MEEPLES) {
+                    VulkanLossCheck.verify(view, readback, scene, tank,
+                          path.resolve(name + "-death-" + mode.name() + ".png"));
+                }
+                if (mode == UnitDisplayMode.ALL_MEEPLES) {
+                    VulkanLossCheck.verify(view, readback, scene, unit(scene), path.resolve(name + "-lost-squad.png"));
+                    individualLoss(view, readback);
+                }
                 riders(view, readback, path.resolve(name + "-swarm-" + mode.name() + ".png"));
             }
         } finally {
             camera.endLook(scene);
         }
+    }
+
+    private void individualLoss(VulkanBoardSession view, VulkanBuffer readback) {
+        var timeline = new VulkanPlayback();
+        var image = present(view, readback, timeline, reduced.withTimeline(List.of()), 0);
+        var survivors = (GpuUnitInstance) view.units().posed(squad);
+        var losses = view.units().casualties();
+        if (shown(view, image) == null || survivors.visual().rigs().size() != 3 || losses.size() != 1
+              || losses.getFirst().pose != null || losses.getFirst().instance.nodes.size != 1) {
+            throw new AssertionError("A single loss should leave three survivors and one fallen figure");
+        }
+        var previous = losses.getFirst().instance.nodes.first().globalTransform.cpy();
+        view.units().advance(.65f, false, null);
+        render(view.board(), view.target(), view.commands(), readback, 0);
+        if (java.util.Arrays.equals(previous.val, losses.getFirst().instance.nodes.first().globalTransform.val)) {
+            throw new AssertionError("The lost suit did not fall");
+        }
+        view.units().advance(4, false, null);
+        render(view.board(), view.target(), view.commands(), readback, 0);
+        if (!losses.isEmpty()) { throw new AssertionError("The fallen figure outlived its fade"); }
+        System.out.println("Retained one falling figure and three standing squad members");
     }
 
     private void verify(VulkanBoardSession view, VulkanBuffer readback, Vector2 way, UnitDisplayMode mode, Path path)

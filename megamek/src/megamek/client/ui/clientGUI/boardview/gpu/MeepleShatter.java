@@ -749,7 +749,7 @@ final class MeepleShatter {
                     model.meshParts.add(part);
                     nodes.get(piece).parts.add(new NodePart(part, channel.material));
                 }
-                    first += length;
+                first += length;
             }
         }
         model.calculateTransforms();

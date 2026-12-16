@@ -57,6 +57,7 @@ final class MeepleCasualties implements Disposable {
         private boolean carbonized;
         private float seconds;
         private float opacity = 1;
+        private int revision;
 
         private Casualty(GpuUnitInstance instance, BoardScene.Unit unit, UnitFootprint.Pose pose) {
             this.instance = instance;
@@ -65,6 +66,7 @@ final class MeepleCasualties implements Disposable {
         }
 
         float opacity() { return opacity; }
+        int revision() { return revision; }
 
         /** Infantry transports have internal explosions; infantry figures never do. */
         void explosions(GpuExplosionEffects effects) {
@@ -295,6 +297,7 @@ final class MeepleCasualties implements Disposable {
         pieces.isAnimated = true;
         pieces.localTransform.set(pending.drawn().globalTransform);
         casualty.instance.nodes.add(pieces);
+        casualty.revision++;
         casualty.debris.add(new Debris(model, new MeepleDebris(casualty.instance, pieces, cut.supports(), pending.hit(),
               pending.seed())));
     }

@@ -35,6 +35,7 @@ public final class VulkanTarget implements AutoCloseable {
     private final int depthIndex;
     private final VulkanImage[] images;
     private long pass, primedPass, framebuffer, uiPass, uiFramebuffer, linePass, lineFramebuffer;
+    private long fragmentPass, fragmentFramebuffer;
     private Samples vertexSamples;
     private Snapshot snapshot;
 
@@ -74,7 +75,7 @@ public final class VulkanTarget implements AutoCloseable {
             for (int i = 0; i < images.length; i++) {
                 int usage = (sampled ? VK_IMAGE_USAGE_SAMPLED_BIT : VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
                       | (i == depthIndex ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
-                if (filtered) { usage |= VK_IMAGE_USAGE_SAMPLED_BIT; }
+                if (filtered || i == 0 && depthIndex >= 0) { usage |= VK_IMAGE_USAGE_SAMPLED_BIT; }
                 if (!sampled && i == depthIndex) {
                     usage |= VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
                 }
@@ -172,36 +173,51 @@ public final class VulkanTarget implements AutoCloseable {
     }
 
     void beginLines(VkCommandBuffer cmd) {
-        if (lineFramebuffer == 0) {
-            try (var stack = MemoryStack.stackPush()) {
-                var out = stack.mallocLong(1);
-                var info = VkFramebufferCreateInfo.calloc(stack).sType$Default().renderPass(linePass())
-                      .pAttachments(stack.longs(images[0].alternateView(), images[depthIndex].view()))
-                      .width(width).height(height).layers(1);
-                check(vkCreateFramebuffer(device, info, null, out), "Create world line framebuffer");
-                lineFramebuffer = out.get(0);
-            }
-        }
+        if (lineFramebuffer == 0) { lineFramebuffer = worldFramebuffer(linePass()); }
         begin(cmd, linePass, lineFramebuffer, false, 0, 0, width, height, 0, 0, 0);
     }
 
+    /** Pieces occlude one another but never replace the ID of a live unit or tile. */
+    long fragmentPass() {
+        requireDisplay();
+        if (fragmentPass == 0) { fragmentPass = createRenderPass(LINE_FORMATS, Load.FRAGMENTS); }
+        return fragmentPass;
+    }
+
+    void beginFragments(VkCommandBuffer cmd) {
+        if (fragmentFramebuffer == 0) { fragmentFramebuffer = worldFramebuffer(fragmentPass()); }
+        begin(cmd, fragmentPass, fragmentFramebuffer, false, 0, 0, width, height, 0, 0, 0);
+    }
+
+    private long worldFramebuffer(long renderPass) {
+        try (var stack = MemoryStack.stackPush()) {
+            var out = stack.mallocLong(1);
+            var info = VkFramebufferCreateInfo.calloc(stack).sType$Default().renderPass(renderPass)
+                  .pAttachments(stack.longs(images[0].alternateView(), images[depthIndex].view()))
+                  .width(width).height(height).layers(1);
+            check(vkCreateFramebuffer(device, info, null, out), "Create world overlay framebuffer");
+            return out.get(0);
+        }
+    }
+
     // The board and refraction passes share a framebuffer. UI binds the sRGB view of the same color image.
-    private enum Load { CLEAR, DEPTH, ALL }
+    private enum Load { CLEAR, DEPTH, ALL, FRAGMENTS }
 
     private long createRenderPass(int[] formats, Load load) {
         boolean hasDepth = formats.length > 1;
         boolean mesh = hasDepth && formats == this.formats;
-        boolean lines = formats == LINE_FORMATS;
+        boolean lines = formats == LINE_FORMATS && load == Load.ALL;
+        boolean preserve = load == Load.ALL || load == Load.FRAGMENTS;
         int depthSlot = formats.length - 1;
         try (var stack = MemoryStack.stackPush()) {
             int endLayout = sampled ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
             var attachments = VkAttachmentDescription.calloc(formats.length, stack);
             for (int i = 0; i < formats.length; i++) {
                 attachments.get(i).format(formats[i]).samples(VK_SAMPLE_COUNT_1_BIT)
-                      .loadOp(load == Load.ALL ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR)
+                      .loadOp(preserve ? VK_ATTACHMENT_LOAD_OP_LOAD : VK_ATTACHMENT_LOAD_OP_CLEAR)
                       .storeOp(VK_ATTACHMENT_STORE_OP_STORE)
                       .stencilLoadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE).stencilStoreOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)
-                      .initialLayout(load == Load.ALL ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED)
+                      .initialLayout(preserve ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED)
                       .finalLayout(endLayout);
             }
             if (load == Load.DEPTH) {
@@ -495,6 +511,8 @@ public final class VulkanTarget implements AutoCloseable {
         if (vertexSamples != null) { vertexSamples.close(); vertexSamples = null; }
         vkDestroyFramebuffer(device, lineFramebuffer, null);
         lineFramebuffer = 0;
+        vkDestroyFramebuffer(device, fragmentFramebuffer, null);
+        fragmentFramebuffer = 0;
         vkDestroyFramebuffer(device, uiFramebuffer, null);
         vkDestroyFramebuffer(device, framebuffer, null);
         uiFramebuffer = framebuffer = 0;
@@ -508,6 +526,8 @@ public final class VulkanTarget implements AutoCloseable {
         releaseAttachments();
         vkDestroyRenderPass(device, linePass, null);
         linePass = 0;
+        vkDestroyRenderPass(device, fragmentPass, null);
+        fragmentPass = 0;
         vkDestroyRenderPass(device, uiPass, null);
         vkDestroyRenderPass(device, primedPass, null);
         vkDestroyRenderPass(device, pass, null);

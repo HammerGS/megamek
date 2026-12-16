@@ -93,7 +93,8 @@ final class VulkanUnits implements AutoCloseable {
     private final List<VulkanUnitRun> runs = new ArrayList<>();
     private final List<CombatPose> pending = new ArrayList<>();
     private final Map<String, ModelInstance> combat = new HashMap<>();
-    private final MeepleCasualties casualties = new MeepleCasualties(null);
+    private final VulkanUnitLosses losses;
+    private VulkanCasualtyPass fragments;
     private final BoardSurface.Cache surfaces = new BoardSurface.Cache();
     private final HexCrowds crowds = new HexCrowds();
     private final UnitAttachments attachments = new UnitAttachments(surfaces);
@@ -221,7 +222,11 @@ final class VulkanUnits implements AutoCloseable {
 
     List<UnitAttack> attacks() { return playback.attacks(); }
 
-    List<MeepleCasualties.Casualty> casualties() { return casualties.casualties(); }
+    List<MeepleCasualties.Casualty> casualties() { return losses.casualties(); }
+
+    void casualtyPass(VulkanDevice gpu, long cache, VulkanTarget target, VulkanMaterials materials) throws IOException {
+        fragments = new VulkanCasualtyPass(gpu, cache, target, materials);
+    }
 
     List<UnitAttack> takeCompletedAttacks() {
         var completed = playback.takeCompletedAttacks();
@@ -304,6 +309,7 @@ final class VulkanUnits implements AutoCloseable {
         this.streaming = streaming;
         this.mode = mode;
         this.ground = ground;
+        losses = new VulkanUnitLosses(ground);
         this.library = library;
         landscape = ground::hit;
         segment = ground::segment;
@@ -567,6 +573,7 @@ final class VulkanUnits implements AutoCloseable {
     }
 
     void waves(Vector3 wind, Vector3 breeze, float gravity, float time) {
+        losses.gravity(gravity);
         wavesChanged = wake != null && swell.update(wind, breeze, gravity, time);
     }
 
@@ -576,6 +583,7 @@ final class VulkanUnits implements AutoCloseable {
         float step = elapsed;
         elapsed = 0;
         clock += step;
+        losses.advance(step, instant);
         boolean redraw = refit || restored;
         restored = false;
         if (refit) { previous.setBounds(0, 0, 0, 0); }
@@ -639,6 +647,7 @@ final class VulkanUnits implements AutoCloseable {
             if (markPoses) { marks.clearPoses(); }
             var stacks = UnitPlacement.stackOffsets(scene, unit -> unit == placing);
             var attacks = playback.attacks();
+            losses.begin(scene, playback, library, mode, clock, instant);
             combat.clear();
             animators.clear();
             grips.clear();
@@ -652,8 +661,7 @@ final class VulkanUnits implements AutoCloseable {
                 id++;
                 var image = image(unit);
                 if (image == null) { continue; }
-                var death = attacks.stream().filter(attack -> attack.death() && attack.event.entityId() == unit.id())
-                      .findFirst().orElse(null);
+                var death = VulkanUnitLosses.death(attacks, unit);
                 boolean destroyed = death == null ? unit.dead() || playback.reviewedDead(unit) : death.seconds >= 0;
                 boolean rebuilt = destroyed && death == null && playback.builds();
                 float ghost = destroyed ? playback.ghost(unit, death, rebuilt) : 0;
@@ -837,6 +845,7 @@ final class VulkanUnits implements AutoCloseable {
         } else {
             group.active[slot] = instance;
             group.assemblies[slot] = assembly;
+            losses.shown(unit, instance, travel);
             if (outlines != null && !tactical) { outlines.add(id, unit, under, instance); }
         }
         if (defer) {
@@ -970,6 +979,12 @@ final class VulkanUnits implements AutoCloseable {
 
     int drawOverlays(VkCommandBuffer cmd, VulkanTarget target, VulkanCamera camera) {
         int calls = visible && outlines != null && !tactical ? outlines.draw(cmd, target, camera, this) : 0;
+        if (fragments != null) {
+            calls += fragments.draw(cmd, target, camera, casualties(), image -> {
+                var group = groups.get(image);
+                return group == null ? -1 : group.run.draw;
+            });
+        }
         if (marks != null) { calls += marks.draw(cmd, target, camera, tactical); }
         if (batch == null || preview == null && plotted == null && holograms.isEmpty()) { return calls; }
         // A route ghost and a walk-on preview share the retained geometry. Neither changes IDs or shadows.
@@ -1154,7 +1169,8 @@ final class VulkanUnits implements AutoCloseable {
 
     @Override
     public void close() {
-        casualties.dispose();
+        if (fragments != null) { fragments.close(); }
+        losses.close();
         releaseBatch();
     }
 
@@ -1179,7 +1195,7 @@ final class VulkanUnits implements AutoCloseable {
         combat.clear();
         pending.clear();
         if (marks != null) { marks.clearPoses(); }
-        groups.values().forEach(group -> group.model.dispose());
+        groups.values().forEach(group -> losses.release(group.model));
         groups.clear();
         markers(List.of());
         symbols.values().forEach(symbol -> symbol.model().dispose());

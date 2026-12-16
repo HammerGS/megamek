@@ -55,6 +55,12 @@ final class GpuUnitInstance extends ModelInstance {
 
     GpuUnitInstance(Model model) { super(model); }
 
+    /** A detached casualty keeps its own posed hierarchy even when the live slot is reused or repaired. */
+    GpuUnitInstance(GpuUnitInstance posed) {
+        super(posed);
+        visual = posed.visual;
+    }
+
     GpuUnitInstance(GpuUnitModel model) {
         this(model.instance.model);
         visual = model;
