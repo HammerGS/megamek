@@ -13,7 +13,7 @@ sourceSets {
         // not invalidate its JavaExec classpath or cause every shader to be baked again.
         resources.srcDirs = ['resources', 'vulkan']
         resources.include '**/*.vert', '**/*.frag', '**/*.glsl'
-        compileClasspath += sourceSets.main.output + sourceSets.vulkan.output
+        compileClasspath += sourceSets.main.output + sourceSets.vulkan.output.classesDirs
     }
     vulkanSmoke {
         java.srcDirs = ['vulkanSmoke']
@@ -25,8 +25,12 @@ sourceSets {
 configurations {
     vulkanImplementation.extendsFrom implementation
     vulkanRuntimeOnly.extendsFrom runtimeOnly
-    // The battle HUD uses the shared FreeType skin. GL comparisons alone need the OpenGL bindings.
-    vulkanRuntimeClasspath {
+    // The preview needs the shared FreeType skin. Keep the complete desktop runtime available to
+    // IDE launches of the Vulkan source set, including the bindings needed for OpenGL recovery.
+    vulkanPreviewRuntime {
+        canBeConsumed = false
+        extendsFrom vulkanImplementation, vulkanRuntimeOnly
+        attributes { attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME)) }
         ['opengl', 'openal', 'stb', 'jemalloc', 'jawt', 'nfd'].each { name ->
             exclude group: 'org.lwjgl', module: "lwjgl-${name}"
         }
@@ -55,6 +59,10 @@ tasks.register('bakeVulkanShaders', JavaExec) {
     args output.asFile
 }
 
+tasks.named('processVulkanResources') {
+    from(tasks.named('bakeVulkanShaders')) { include '**/*.spv' }
+}
+
 // The readout and audio defaults look up these two files relative to the working directory.
 tasks.register('stageVulkanClientData', Copy) {
     dependsOn 'stageDataFiles'
@@ -72,10 +80,9 @@ tasks.register('stageVulkanBoardConfig', Copy) {
     into layout.buildDirectory.dir('vulkan/mmconf')
 }
 
-// The desktop client seals its Java packages. Keep the game and board in one JAR in every launch mode.
+// Distribution JARs seal their Java packages, so keep the game and board together.
 def includeVulkanBoard = { Jar archive ->
-    archive.from(sourceSets.vulkan.output) { include '**/*.class', 'META-INF/services/**' }
-    archive.from(tasks.named('bakeVulkanShaders')) { include '**/*.spv' }
+    archive.from(sourceSets.vulkan.output) { include '**/*.class', '**/*.spv', 'META-INF/services/**' }
 }
 tasks.named('jar', Jar, includeVulkanBoard)
 
@@ -106,7 +113,7 @@ def vulkanPackage = { String mode, String name, String main, libraries ->
 }
 
 def previewMain = 'megamek.client.ui.clientGUI.boardview.gpu.VulkanMapPreview'
-def previewJar = vulkanPackage('Preview', 'MegaMekVulkanPreview.jar', previewMain, configurations.vulkanRuntimeClasspath)
+def previewJar = vulkanPackage('Preview', 'MegaMekVulkanPreview.jar', previewMain, configurations.vulkanPreviewRuntime)
 def clientMain = application.mainClass.get()
 def clientLibraries = configurations.runtimeClasspath
 def clientJar = vulkanPackage('Client', 'MegaMekVulkan.jar', clientMain, clientLibraries)
@@ -166,9 +173,9 @@ tasks.register('vulkanClientZip', Zip) {
     }
 }
 
-// Exercise the packaged class path during development too.
+// Run from the source sets during development. Only distribution tasks need to stamp and seal a JAR.
 def useVulkanClient = { JavaExec launch ->
-    launch.classpath = files(clientJar)
+    launch.classpath = sourceSets.vulkan.runtimeClasspath
     launch.mainClass = clientMain
     launch.systemProperty 'org.lwjgl.system.stackSize', 256
     launch.systemProperty 'megamek.vulkan.device', providers.gradleProperty('vulkanDevice').getOrElse('')
@@ -178,6 +185,7 @@ tasks.named('run', JavaExec) { launch ->
     description = 'Launch MegaMek with Vulkan by default. Use -Popengl for OpenGL.'
     if (providers.gradleProperty('opengl').isPresent()) {
         mainClass = 'megamek.MegaMek'
+        systemProperty 'megamek.renderer', 'opengl'
     } else {
         useVulkanClient(launch)
     }
@@ -189,7 +197,6 @@ tasks.register('vulkanClient', JavaExec) { launch ->
     dependsOn 'stageDataFiles'
     jvmArgs project.ext.mmJvmOptions
     useVulkanClient(launch)
-    systemProperty 'megamek.renderer', 'vulkan'
 }
 
 tasks.register('vulkanPreview', JavaExec) {
@@ -221,7 +228,6 @@ tasks.register('vulkanPreview', JavaExec) {
         description = board ? 'Render an existing game board with Vulkan.' : present ? 'Test Vulkan presentation and resizing.' :
                 kits ? 'Render real kits and verify indirect color, ID and depth.' :
                         'Compare GPU instance buffers and indirect commands with the board reference.'
-        dependsOn 'bakeVulkanShaders'
         if (kits) {
             dependsOn 'stageDataFiles'
             systemProperty 'megamek.vulkan.data', file('data').absolutePath
@@ -234,12 +240,11 @@ tasks.register('vulkanPreview', JavaExec) {
         workingDir layout.buildDirectory.dir('vulkan').get().asFile
         systemProperty 'log4j2.configurationFile', file('mmconf/log4j2.xml').absolutePath
         // Use only the preview runtime unless the board check intentionally exercises OpenGL fallback.
-        classpath = (board ? sourceSets.vulkanSmoke.output + sourceSets.vulkan.runtimeClasspath
-                : sourceSets.vulkanSmoke.runtimeClasspath) + files(shaders)
+        classpath = board ? sourceSets.vulkanSmoke.output + sourceSets.vulkan.output + sourceSets.main.output +
+                configurations.vulkanPreviewRuntime : sourceSets.vulkanSmoke.runtimeClasspath
         mainClass = 'megamek.client.ui.clientGUI.boardview.gpu.' + (board ? 'VulkanBoardPreview' : kits ? 'VulkanKitSmoke' : 'VulkanBoardSmoke')
         // LWJGL 3.3.3 constructs VkInstance with a stack array of every driver extension.
         systemProperty 'org.lwjgl.system.stackSize', 256
-        systemProperty 'megamek.renderer', 'vulkan'
         systemProperty 'present', present
         for (def flag : ['compareOpenGl', 'explicitOffsets', 'showWindow', 'checkLevels', 'checkFlight', 'checkUi', 'checkAuthored', 'checkWeather', 'checkSpace', 'checkSmaa', 'checkScale', 'checkNormals', 'eid']) {
             systemProperty flag, providers.gradleProperty(flag).getOrElse('false')
