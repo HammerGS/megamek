@@ -482,7 +482,7 @@ final class VulkanBoardLoop {
                     var field = battle.fieldOfView;
                     board.fieldOfView(field.prepare(current.scene().fieldOfView(), tuning, battle.hud) ? field : null);
                     view.units().marks(view.ui(), current, hud, battle.hovered(), pick.coords(), preferences.overlays());
-                    view.units().route(view.ui().route(current, game));
+                    view.units().route(view.ui().route(current, game.workGhosts(), preferences.movementColors()));
                 } else {
                     view.ui().mapMarks(board, frame, overlays, elapsed);
                 }

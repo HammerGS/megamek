@@ -265,11 +265,12 @@ final class VulkanBoardUi implements AutoCloseable {
         }
     }
 
-    GpuMoveRoute.Ghost route(BoardSource.Frame frame, GpuBoardSource game) throws IOException {
+    GpuMoveRoute.Ghost route(BoardSource.Frame frame, GpuEditorPreview.Data engineering,
+          Map<GpuMovePlan.Band, Integer> colors) throws IOException {
         annotations(frame.scene());
-        work = game.workGhosts();
+        work = engineering;
         if (work != GpuEditorPreview.Data.NONE) { prepareGhosts(); }
-        return active.route(game.uiPreferences().movementColors());
+        return active.route(colors);
     }
 
     private void prepareGhosts() throws IOException {
