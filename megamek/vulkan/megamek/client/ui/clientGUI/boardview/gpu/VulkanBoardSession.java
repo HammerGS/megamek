@@ -156,6 +156,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             textures = board.textures.fork();
             iceTextures = board.iceTextures.fork();
             lavaTextures = board.lavaTextures.fork();
+            palette = board.palette;
             geometry = board.geometry.fork();
             signature = board.signature;
             sky = board.sky == null ? null : board.sky.retain();

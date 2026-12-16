@@ -45,7 +45,8 @@ record VulkanFlagCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffer
                   try (var print = new VulkanBoardSession.Assets(view.assets());
                         var readback = new VulkanBuffer(view.gpu(), view.target().readbackBytes(),
                               VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
-                      if (print.geometry.sharedBytes() != 0 || print.textures.sharedBytes() == 0) {
+                      if (print.geometry.sharedBytes() != 0 || print.textures.sharedBytes() == 0
+                            || print.palette != view.assets().palette || print.palette.board() == null) {
                           throw new AssertionError("A print must share the textures and leave the animated mesh private");
                       }
                       new VulkanFlagCheck(view, camera, readback).check();
