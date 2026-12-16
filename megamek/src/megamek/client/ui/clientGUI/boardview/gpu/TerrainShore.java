@@ -23,7 +23,7 @@ final class TerrainShore {
 
     /** Open clear water (neither frozen nor molten, the clear palette): what a beach and a body of open water are of. */
     static boolean clearWater(BoardScene.Tile tile) {
-        return openWater(tile) != null && GpuWaterShader.palette(tile.liquid()) == GpuWaterShader.CLEAR;
+        return openWater(tile) != null && WaterField.palette(tile.liquid()) == WaterField.CLEAR;
     }
 
     /**
@@ -37,7 +37,7 @@ final class TerrainShore {
         if (!clearWater(tile)) { return false; }
         BoardFlow.Current current = currents.getOrDefault(tile.coords(), BoardFlow.Current.STILL);
         // A river's tail passes through exactly .05 (surfaceCurrents' fade): that hex runs, whatever the rounding.
-        return GpuWaterShader.speed(current) < .0499f;
+        return WaterField.speed(current) < .0499f;
     }
 
     /**

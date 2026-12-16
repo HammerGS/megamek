@@ -1374,7 +1374,7 @@ final class GpuRoads {
     private static TerrainVertex sculpted(BoardSurface.Face support, int corner, BoardSurface surface) {
         if (support == null) { return null; }
         Vector3 p = corner == 0 ? support.a() : corner == 1 ? support.b() : support.c();
-        float shore = surface.tile.liquid().present() ? GpuWaterShader.palette(surface.tile.liquid()) : Float.NaN;
+        float shore = surface.tile.liquid().present() ? WaterField.palette(surface.tile.liquid()) : Float.NaN;
         return TerrainSculpt.sculptVertex(p, surface.relief.shade(p), shore, surface);
     }
 

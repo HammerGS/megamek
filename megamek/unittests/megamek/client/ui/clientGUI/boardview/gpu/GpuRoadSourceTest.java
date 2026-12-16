@@ -265,7 +265,7 @@ class GpuRoadSourceTest {
                 var drawn = new MeshBuilder();
                 drawn.begin(layout, GL20.GL_TRIANGLES);
                 GpuTerrain.sculptedFaces(() -> drawn, surface, plan.formed(), tile.liquid().present()
-                      ? GpuWaterShader.palette(tile.liquid()) : Float.NaN, scene, surfaces);
+                      ? WaterField.palette(tile.liquid()) : Float.NaN, scene, surfaces);
                 int size = layout.vertexSize / Float.BYTES, normal = layout.getOffset(VertexAttributes.Usage.Normal);
                 int color = layout.getOffset(VertexAttributes.Usage.ColorPacked);
                 int uv = layout.getOffset(VertexAttributes.Usage.TextureCoordinates);

@@ -116,7 +116,7 @@ class GpuWaterWavesTest {
     void pageAtlasPreservesWorldCoordinatesAcrossOverlappingPadding() {
         var left = field(-4, -3, 8, 9);
         var right = field(1, -5, 7, 8);
-        var atlas = GpuWaterShader.Field.atlas(List.of(left, right));
+        var atlas = WaterField.atlas(List.of(left, right));
         for (var source : List.of(left, right)) {
             for (int y = 0; y < source.height(); y++) {
                 for (int x = 0; x < source.width(); x++) {
@@ -200,7 +200,7 @@ class GpuWaterWavesTest {
         }
     }
 
-    private static GpuWaterShader.Field.Prepared field(int firstX, int firstY, int width, int height) {
+    private static WaterField field(int firstX, int firstY, int width, int height) {
         byte[] pixels = new byte[width * height * 4];
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
@@ -209,7 +209,7 @@ class GpuWaterWavesTest {
                 }
             }
         }
-        return new GpuWaterShader.Field.Prepared(width, height, 4.5f, firstX, firstY, pixels, null);
+        return new WaterField(width, height, 4.5f, firstX, firstY, pixels, null);
     }
 
     private static BoardSurface.Face face(Vector3 a, Vector3 b, Vector3 c) { return new BoardSurface.Face(a, b, c, BoardSurface.Finish.TOP); }

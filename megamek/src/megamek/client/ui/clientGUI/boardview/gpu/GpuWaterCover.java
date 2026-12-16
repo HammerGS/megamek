@@ -119,7 +119,7 @@ final class GpuWaterCover {
             if (water.misses(corners)) { continue; }
             BoardScene.Tile tile = water.water().tile;
             boolean same = water.nx() == 0 && water.ny() == 0 && water.top().a().z == level
-                  && GpuWaterShader.palette(tile.liquid()) == GpuWaterShader.palette(own.tile.liquid())
+                  && WaterField.palette(tile.liquid()) == WaterField.palette(own.tile.liquid())
                   && (tile.waterDepth() == 0) == (own.tile.waterDepth() == 0);
             if (!same) { return false; }
         }
@@ -329,7 +329,7 @@ final class GpuWaterCover {
             // The pool's vertical bed boundaries also retain this reference: their projection can lie behind an
             // undercut, where an XY coverage test cannot decide submersion. Exterior cliffs still use clipping.
             // Frozen banks need the same material reference, including when neighbouring ground materials blend.
-            float shore = GpuWaterShader.palette(basin.tile.liquid());
+            float shore = WaterField.palette(basin.tile.liquid());
             polygonConsumer.accept(List.of(TerrainSculpt.sculptVertex(face.a(), a, shore, basin),
                   TerrainSculpt.sculptVertex(face.b(), b, shore, basin),
                   TerrainSculpt.sculptVertex(face.c(), c, shore, basin)));
@@ -416,7 +416,7 @@ final class GpuWaterCover {
                         float kind = vertex.color.b;
                         boolean ground = kind < .125f;
                         Color data = TerrainShore.waterColor(vertex.color.r, height,
-                              TerrainShore.shoreTint(GpuWaterShader.palette(water.water().tile.liquid()),
+                              TerrainShore.shoreTint(WaterField.palette(water.water().tile.liquid()),
                                     ground ? (vertex.color.a - .3f) / .1f : 0));
                         var shaded = new TerrainVertex(vertex.position, vertex.normal, vertex.uv.x, vertex.uv.y, data);
                         if (ground) {

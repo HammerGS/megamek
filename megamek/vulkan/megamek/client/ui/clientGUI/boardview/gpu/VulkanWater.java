@@ -34,13 +34,13 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
 
     /** Local mesh indices and field pixels survive atlas moves without retaining the pool samplers or their scene. */
     static final class Section {
-        private final GpuWaterShader.Field.Prepared field;
+        private final WaterField field;
         private final List<Patch> patches;
         private final List<Fan> fans;
         private final long bytes;
         private final byte[] digest;
 
-        private Section(GpuWaterShader.Field.Prepared field, List<Patch> patches, List<Fan> fans, byte[] digest) {
+        private Section(WaterField field, List<Patch> patches, List<Fan> fans, byte[] digest) {
             this.field = field;
             this.digest = digest;
             this.patches = List.copyOf(patches);
@@ -62,7 +62,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
     private final boolean molten;
     private final GpuLavaMotion motion;
     private int pool;
-    private final List<GpuWaterShader.Field.Prepared> fields = new ArrayList<>();
+    private final List<WaterField> fields = new ArrayList<>();
     private final List<Patch> patches = new ArrayList<>();
     private final List<Patch> curtains = new ArrayList<>();
     final Map<Coords, Integer> sprayRates = new HashMap<>();
@@ -75,8 +75,8 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
     private float[] vertices;
     private int next, palette;
     private float top;
-    private List<GpuWaterShader.Impact> impacts;
-    private GpuWaterShader.Field.Prepared field;
+    private List<WaterField.Impact> impacts;
+    private WaterField field;
 
     /** The editor retains just the placement and digest. No previous atlas pixels or pool samplers. */
     record Layout(int width, int height, float spacing, int firstX, int firstY, byte[] digest) { }
@@ -91,7 +91,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
     }
 
     // Source order breaks ties in overlapping margins. Include placement as well as the RGBA samples.
-    private static byte[] fingerprint(GpuWaterShader.Field.Prepared image) {
+    private static byte[] fingerprint(WaterField image) {
         var hash = GpuTextureCompression.sha256();
         hash.update(ByteBuffer.allocate(20).putInt(image.width()).putInt(image.height()).putFloat(image.spacing())
               .putInt(image.firstX()).putInt(image.firstY()).flip());
@@ -101,10 +101,8 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
     void collect(BoardScene scene, PreparedTerrain prepared, List<Coords> owners) {
         field = molten ? prepared.lava() : prepared.water();
         if (field == null) { return; }
-        if (!molten) { GpuWaterShader.prepareDetail(); }
-        // Keep the pixels only. Pools retain the chunk's surface builders.
-        fields.add(new GpuWaterShader.Field.Prepared(field.width(), field.height(), field.spacing(),
-              field.firstX(), field.firstY(), field.pixels(), null));
+        if (!molten) { WaterDetail.prepareDetail(); }
+        fields.add(field.withoutPools());
         if (atlasHash != null) {
             lastDigest = fingerprint(field);
             atlasHash.update(lastDigest);
@@ -114,7 +112,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
             if (prepared.reused().contains(owner) || !tile.liquid().present() || tile.liquid().molten() != molten) { continue; }
             var surface = prepared.surfaces().get(owner);
             if (surface == null || (surface.water.isEmpty() && surface.waterFaces.isEmpty())) { continue; }
-            impacts = molten ? List.of() : GpuWaterShader.impacts(scene, tile, field.pools());
+            impacts = molten ? List.of() : WaterField.impacts(scene, tile, field.pools());
             emit(tile, surface, prepared.topography().get(owner));
         }
         field = null;
@@ -133,7 +131,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
 
     void append(Section section) {
         if (section == null) { return; }
-        GpuWaterShader.prepareDetail();
+        WaterDetail.prepareDetail();
         atlasHash.update(section.digest);
         fields.add(section.field);
         patches.addAll(section.patches);
@@ -202,8 +200,8 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
         return VulkanMagma.prepare(assets, atlas, crust, motion, previous);
     }
 
-    private static GpuWaterShader.Field.Prepared join(List<GpuWaterShader.Field.Prepared> sources) {
-        return sources.size() == 1 ? sources.getFirst() : GpuWaterShader.Field.atlas(sources);
+    private static WaterField join(List<WaterField> sources) {
+        return sources.size() == 1 ? sources.getFirst() : WaterField.atlas(sources);
     }
 
     private void emit(Sink sink, Layout atlas) {
@@ -212,8 +210,8 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
 
     /** Surface pools share the ripple mip chain even on boards without any open water. */
     private VulkanMaterials.Water water(Supplier<ByteBuffer> field, VulkanMaterials.Exposure exposure) {
-        int size = GpuWaterShader.DETAIL_SIZE;
-        var levels = GpuTextureCompression.boxLevels(GpuWaterShader.prepareDetail().join(), size, size, false);
+        int size = WaterDetail.DETAIL_SIZE;
+        var levels = GpuTextureCompression.boxLevels(WaterDetail.prepareDetail().join(), size, size, false);
         int bytes = 0;
         for (var level : levels) { bytes += level.length; }
         var detail = ByteBuffer.allocate(bytes);
@@ -304,7 +302,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
         var faces = GpuWaterWaves.faces(picking.water(), surface.lod(), molten);
         var normals = BoardSurface.vertexNormals(faces);
         var cuts = surface.cutFaces;
-        palette = molten ? 0 : GpuWaterShader.palette(tile.liquid());
+        palette = molten ? 0 : WaterField.palette(tile.liquid());
         top = BoardGeometry.waterZ(tile);
         if (molten) {
             pool = motion.register(tile.coords());
@@ -405,11 +403,11 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
             return next++;
         }
         if (mode == CUT) {
-            vertices[i + 9] = Math.clamp((top - p.z) / BoardGeometry.level(), 0, GpuWaterShader.DEPTH_RANGE);
+            vertices[i + 9] = Math.clamp((top - p.z) / BoardGeometry.level(), 0, WaterField.DEPTH_RANGE);
         } else {
             // Project the shared landing segments onto the existing wave lattice. A distance in radii lets
             // the moving foam cross a hex boundary without a per-fragment search through all the falls.
-            float gap = GpuWaterShader.BOIL_REACH;
+            float gap = WaterField.BOIL_REACH;
             for (var hit : impacts) {
                 var a = hit.from();
                 var b = hit.to();

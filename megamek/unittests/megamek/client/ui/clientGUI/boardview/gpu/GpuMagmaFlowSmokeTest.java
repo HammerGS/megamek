@@ -274,7 +274,7 @@ class GpuMagmaFlowSmokeTest {
         // Texel centres at 5, 7 and 9 metres. Use the board's signed current format and linear sampler.
         byte[] pixels = { -1, 0, (byte) (128 + inflow), -128, -1, 0, (byte) 178, -128, -1, 0, (byte) 178, -128 };
         Gdx.gl.glActiveTexture(GL20.GL_TEXTURE3);
-        var field = new GpuWaterShader.Field.Prepared(3, 1, 2, 2, 0, pixels, null).upload(false);
+        var field = GpuWaterShader.Field.upload(new WaterField(3, 1, 2, 2, 0, pixels, null), false);
         try {
             field.texture.bind(3);
             shader.setUniformf("u_magmaFieldMap", field.scaleX, field.scaleY, field.offsetX, field.offsetY);

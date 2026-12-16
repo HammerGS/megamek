@@ -120,7 +120,7 @@ final class VulkanSplashes {
         rings[at + 10] = Math.min(1, age * 14) * (1 - BoardRelief.smooth(age / lifetime));
         rings[at + 11] = size;
         if (age > 3.1f) { return; }
-        crown(seed, GpuWaterShader.palette(pool.liquid()), p, z, age, size, forwardX, forwardY);
+        crown(seed, WaterField.palette(pool.liquid()), p, z, age, size, forwardX, forwardY);
     }
 
     private void crown(int key, int palette, Vector3 p, float z, float age, float size, float forwardX, float forwardY) {

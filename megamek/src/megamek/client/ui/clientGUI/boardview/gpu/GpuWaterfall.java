@@ -286,7 +286,7 @@ final class GpuWaterfall {
             return Landing.at(landings, s);
         }
 
-        void draw(BoardMeshWriter mesh, BoardSurface surface, BoardSurface.Side drop, GpuWaterShader.Pools pools) {
+        void draw(BoardMeshWriter mesh, BoardSurface surface, BoardSurface.Side drop, WaterField.Pools pools) {
             for (Stream stream : streams) {
                 strip(mesh, surface, drop, pools, stream, this);
             }
@@ -372,7 +372,7 @@ final class GpuWaterfall {
     // Red is distance down the fall, green local thickness, blue supply and alpha the pool's agitation.
     // U follows the crest and V measures flight in seconds at 1 g, without clipping tall falls to pool depth.
     private static void strip(BoardMeshWriter mesh, BoardSurface surface, BoardSurface.Side drop,
-          GpuWaterShader.Pools pools, Stream stream, Sheet sheet) {
+          WaterField.Pools pools, Stream stream, Sheet sheet) {
         float[] across = sheet.across;
         var crest = surface.crest(drop);
         Vector3[][] grid = stream.columns();
@@ -381,7 +381,7 @@ final class GpuWaterfall {
         boolean freeA = stream.freeA(), freeB = stream.freeB();
         boolean lava = surface.tile.liquid().molten();
         float[] times = lava ? new float[rows] : null;
-        Color data = new Color(0, 0, lava ? Math.min(1, height / (GpuWaterShader.DEPTH_RANGE * BoardGeometry.level()))
+        Color data = new Color(0, 0, lava ? Math.min(1, height / (WaterField.DEPTH_RANGE * BoardGeometry.level()))
               : sheet.rate, 0);
         int[][] index = new int[columns + 1][rows];
         Vector3 alongMouth = new Vector3(), alongPath = new Vector3(), normal = new Vector3();

@@ -335,7 +335,7 @@ class GpuTerrainLodSmokeTest {
 
     private static void verifiesPreparedWaterTextureUpload() {
         byte[] rgba = { -1, 0, 0, -1, 0, -1, 0, -1, 0, 0, -1, -1, 17, 29, 41, -1 };
-        var field = new GpuWaterShader.Field.Prepared(2, 2, 1, 0, 0, rgba, null).upload();
+        var field = GpuWaterShader.Field.upload(new WaterField(2, 2, 1, 0, 0, rgba, null), true);
         try {
             field.texture.bind();
             var pixels = BufferUtils.newByteBuffer(rgba.length);

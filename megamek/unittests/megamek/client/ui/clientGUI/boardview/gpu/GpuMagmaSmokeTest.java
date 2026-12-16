@@ -175,8 +175,8 @@ class GpuMagmaSmokeTest {
         var assets = new GpuAssets();
         var meshes = new ArrayList<Mesh>();
         // R=121 represents shore=-0.0204 hex widths, inside the actual 0.08-hex bank margin.
-        var shore = new GpuWaterShader.Field.Prepared(1, 1, 1, 0, 0,
-              new byte[] { 121, 0, (byte) 128, (byte) 128 }, null).upload(false);
+        var shore = GpuWaterShader.Field.upload(new WaterField(1, 1, 1, 0, 0,
+              new byte[] { 121, 0, (byte) 128, (byte) 128 }, null), false);
         try (var output = new GpuSceneTestOutput(128, 128)) {
             terrain.setAtmosphere(null);
             // This isolated provider has no board pass; initialize its owned inactive biome sentinel.

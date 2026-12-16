@@ -32,7 +32,7 @@ record VulkanMagma(VulkanSurfaceMaps maps, float[] parameters,
               molten ? Layout.MOLTEN_HEAT : Layout.CRUST_HEAT);
     }
 
-    static VulkanMagma prepare(GpuAssets assets, GpuWaterShader.Field.Prepared atlas, boolean crust,
+    static VulkanMagma prepare(GpuAssets assets, WaterField atlas, boolean crust,
           GpuLavaMotion motion, VulkanSurfaceMaps.Palette previous) {
         if (atlas == null && !crust) { return null; }
         var surfaces = new ArrayList<Surface>(2);

@@ -88,7 +88,7 @@ class GpuWaterShaderSmokeTest {
                 GpuReviewFrame.settle(terrain, null, scene, camera);
                 terrain.setWaterEffects(true);
                 // The independent physical current is sampled before byte packing, not reconstructed by a test decoder.
-                var pools = new GpuWaterShader.Pools(scene, BoardFlow.calculate(scene), Map.of());
+                var pools = new WaterField.Pools(scene, BoardFlow.calculate(scene), Map.of());
                 float[] expected = new float[4];
                 pools.sample(center.x, center.y, expected);
                 if (drop == 0) { assertEquals(0, expected[1]); assertEquals(0, expected[2]); }

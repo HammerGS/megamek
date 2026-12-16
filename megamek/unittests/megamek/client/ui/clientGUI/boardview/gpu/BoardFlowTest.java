@@ -153,7 +153,7 @@ class BoardFlowTest {
         assertEquals(59, lava.tiles().stream().filter(tile -> tile.liquid().molten()).count());
         for (BoardScene scene : List.of(lava, BoardWaterfallTest.withWater(lava))) {
             var currents = BoardFlow.calculate(scene);
-            var field = new GpuWaterShader.Pools(scene, currents, new HashMap<>(), scene.tile(new Coords(14, 8)).liquid().molten());
+            var field = new WaterField.Pools(scene, currents, new HashMap<>(), scene.tile(new Coords(14, 8)).liquid().molten());
             // User-marked arms: 1509 -> 1608, 1305 -> 1404 -> 1403, and 0805 -> 0706 -> 0606.
             for (Coords[] reach : List.of(
                   new Coords[] { new Coords(14, 8), new Coords(15, 7) },
@@ -187,7 +187,7 @@ class BoardFlowTest {
 
     private static void assertJunctionFlow(BoardScene scene, boolean molten, float speed) {
         var currents = BoardFlow.calculate(scene);
-        var field = new GpuWaterShader.Pools(scene, currents, Map.of(), molten);
+        var field = new WaterField.Pools(scene, currents, Map.of(), molten);
         // Both sides of the fork used to stop completely in the level-3 basin.
         for (List<Coords> path : List.of(
               List.of(new Coords(12, 10), new Coords(12, 9), new Coords(11, 9), new Coords(10, 9)),
@@ -222,9 +222,9 @@ class BoardFlowTest {
         BoardScene scene = BoardScenes.scene(new File("data/boards/Map Pack Volcanic/16x17 Dome Vent 1.board"));
         var currents = BoardFlow.calculate(scene);
         Coords upper = new Coords(12, 9), lower = new Coords(12, 10);
-        var a = GpuWaterShader.Field.prepare(scene, currents,
+        var a = WaterField.prepare(scene, currents,
               Map.of(upper, new BoardSurface(scene, scene.tile(upper))), true);
-        var b = GpuWaterShader.Field.prepare(scene, currents,
+        var b = WaterField.prepare(scene, currents,
               Map.of(lower, new BoardSurface(scene, scene.tile(lower))), true);
         // Trace at the common edge, including the far taps needed by bilinear interpolation.
         float x = BoardGeometry.centerX(upper), y = (BoardGeometry.centerY(upper) + BoardGeometry.centerY(lower)) / 2;
@@ -239,7 +239,7 @@ class BoardFlowTest {
         }
     }
 
-    private static int fieldIndex(GpuWaterShader.Field.Prepared field, int col, int row) {
+    private static int fieldIndex(WaterField field, int col, int row) {
         int x = col - field.firstX(), y = row - field.firstY();
         assertTrue(x >= 0 && x < field.width() && y >= 0 && y < field.height(), "Trace left the current field");
         return 4 * (y * field.width() + x);
@@ -258,7 +258,7 @@ class BoardFlowTest {
             surfaces.put(at, new BoardSurface(scene, tile));
         }
         // Check the rendered field too, including the wide pools beyond the local pull of the falls.
-        var field = GpuWaterShader.Field.prepare(scene, GpuWaterShader.surfaceCurrents(scene, currents), surfaces);
+        var field = WaterField.prepare(scene, WaterField.surfaceCurrents(scene, currents), surfaces);
         for (int row : new int[] { 1, 2, 3, 7, 9, 12, 14, 16, 17 }) {
             var at = new Coords(7, row - 1);
             var flow = sampledCurrent(field, BoardGeometry.center(at, 0));
@@ -286,7 +286,7 @@ class BoardFlowTest {
         var at = new Coords(6, 4);
         var surface = new BoardSurface(scene, scene.tile(at));
         assertEquals(3, surface.waterfalls.size());
-        var field = GpuWaterShader.Field.prepare(scene, GpuWaterShader.surfaceCurrents(scene, BoardFlow.calculate(scene)),
+        var field = WaterField.prepare(scene, WaterField.surfaceCurrents(scene, BoardFlow.calculate(scene)),
               Map.of(at, surface));
         var center = BoardGeometry.center(at, 5);
         float step = field.spacing();
@@ -310,12 +310,12 @@ class BoardFlowTest {
     @Test
     void lagomortisDrawsWaterTowardsEveryNearbyDropEvenWithinOneHex() throws Exception {
         var scene = BoardScenes.capturedScene("buildingsnobasement/lagomortis.board");
-        var currents = GpuWaterShader.surfaceCurrents(scene, BoardFlow.calculate(scene));
+        var currents = WaterField.surfaceCurrents(scene, BoardFlow.calculate(scene));
         // 4037 spills on five sides. 4336 also feeds the steep chute to 4235 between two falls.
         // 4243 and 4344 put grades and free falls in competition around a single source.
         for (var at : List.of(new Coords(39, 36), new Coords(42, 35), new Coords(41, 42), new Coords(42, 43))) {
             var source = new BoardSurface(scene, scene.tile(at));
-            var field = GpuWaterShader.Field.prepare(scene, currents, Map.of(at, source));
+            var field = WaterField.prepare(scene, currents, Map.of(at, source));
             var center = BoardGeometry.center(at, 0);
             int outlets = 0;
             for (int edge = 0; edge < 6; edge++) {
@@ -356,7 +356,7 @@ class BoardFlowTest {
     }
 
     /** Bilinear filtering of the two signed bytes, including slope steering and bank drag. */
-    static Vector2 sampledCurrent(GpuWaterShader.Field.Prepared field, Vector3 p) {
+    static Vector2 sampledCurrent(WaterField field, Vector3 p) {
         float x = p.x / field.spacing() - .5f, y = p.y / field.spacing() - .5f;
         int col = (int) Math.floor(x), row = (int) Math.floor(y);
         Vector2 velocity = new Vector2();
@@ -377,7 +377,7 @@ class BoardFlowTest {
         Coords high = new Coords(26, 20), low = new Coords(25, 19);
         var upper = new BoardSurface(scene, scene.tile(high));
         var lower = new BoardSurface(scene, scene.tile(low));
-        var field = GpuWaterShader.Field.prepare(scene, GpuWaterShader.surfaceCurrents(scene, BoardFlow.calculate(scene)),
+        var field = WaterField.prepare(scene, WaterField.surfaceCurrents(scene, BoardFlow.calculate(scene)),
               Map.of(high, upper, low, lower));
         // Follow the fitted wall across the one-level drop from 2721 to 2620, including
         // texels just inside the concrete. They contribute to filtering at the waterline.
@@ -412,7 +412,7 @@ class BoardFlowTest {
                 if (tile.liquid().molten()) { surfaces.put(tile.coords(), new BoardSurface(scene, tile)); }
             }
             var currents = BoardFlow.calculate(scene);
-            var field = GpuWaterShader.Field.prepare(scene, currents, surfaces, true);
+            var field = WaterField.prepare(scene, currents, surfaces, true);
             for (var surface : surfaces.values()) {
                 var at = surface.tile.coords();
                 var center = BoardGeometry.center(at, 0);
@@ -464,7 +464,7 @@ class BoardFlowTest {
     void fastBendAboveDomeVentFallsKeepsNeighbouringLavaMovingTogether() {
         var scene = BoardScenes.scene(new File("data/boards/Map Pack Volcanic/16x17 Dome Vent 2.board"));
         var bend = new Coords(9, 1);
-        var field = GpuWaterShader.Field.prepare(scene, BoardFlow.calculate(scene),
+        var field = WaterField.prepare(scene, BoardFlow.calculate(scene),
               Map.of(bend, new BoardSurface(scene, scene.tile(bend))), true);
         var center = BoardGeometry.center(bend, scene.tile(bend).elevation());
         int x = (int) Math.floor(center.x / field.spacing()), y = (int) Math.floor(center.y / field.spacing());

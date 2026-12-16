@@ -403,7 +403,7 @@ class GpuTerrainLoadBenchmarkTest {
         }
     }
 
-    private static void field(Sink out, GpuWaterShader.Field.Prepared field) {
+    private static void field(Sink out, WaterField field) {
         out.writeInt(field == null ? -1 : field.width());
         if (field == null) { return; }
         out.writeInt(field.height());

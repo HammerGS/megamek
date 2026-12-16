@@ -653,7 +653,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         else if (printable) { builder.geometry = new VulkanGeometry(); }
         // Even a change to the board-wide fit can keep the same device addresses for unmodified chunks.
         var previousGeometry = cache == null || cache.last == null ? null : cache.last.geometry;
-        var currents = GpuWaterShader.surfaceCurrents(scene, BoardFlow.calculate(scene));
+        var currents = WaterField.surfaceCurrents(scene, BoardFlow.calculate(scene));
         var water = new VulkanWater(false, cache != null);
         var magma = new VulkanWater(true, false);
         var masks = cache == null ? new GpuRoads.Masks() : cache.masks;
@@ -1832,7 +1832,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
           int gravel, int arid, int cap, int hardpan, float[] cliffs, Surface[] variants, FloatArray beaches,
           VulkanWater water) {
         // Rain can start after installation even on a bare board. Walls also need neighbouring water levels.
-        var noise = GpuWaterShader.rainNoisePixels();
+        var noise = WaterDetail.rainNoisePixels();
         int size = noise.width();
         ByteBuffer copy = ByteBuffer.wrap(noise.bytes());
         if (reeds.empty() && !planting.has(GroundCoverPlan.Kind.GRASS) && !planting.needsProfile()) {
@@ -2043,7 +2043,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         shared.clear();
         placementsByModel.clear();
         Surface soil = null;
-        if (planting.wetland()) { GpuWaterShader.prepareDetail(); }
+        if (planting.wetland()) { WaterDetail.prepareDetail(); }
         if (planting.needsSoil()) {
             soil = surfaces.computeIfAbsent("terrain/surfaces/biome-soil", this::surface);
             terrainSlot(soil);

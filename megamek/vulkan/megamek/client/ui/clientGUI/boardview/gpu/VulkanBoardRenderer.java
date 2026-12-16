@@ -179,7 +179,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
                 else { river = true; }
                 if (river && melt) { break; }
             }
-            float density = BoardGeometry.width() / GpuWaterShader.Field.spacing();
+            float density = BoardGeometry.width() / WaterField.defaultSpacing();
             if (passes.liquids.water != null && revision.water() != null && revision.water().hasField()) {
                 materials.prepareTransport(filters.cache(), shader("liquid-transport"), density,
                       revision.water(), false, river);

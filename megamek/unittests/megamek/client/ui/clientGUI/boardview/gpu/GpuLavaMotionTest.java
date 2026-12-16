@@ -24,7 +24,7 @@ class GpuLavaMotionTest {
         var surface = new BoardSurface(scene, scene.tile(at));
         var motion = new GpuLavaMotion();
         motion.register(at);
-        motion.seedGas(surface, new GpuWaterShader.Pools(scene, Map.of(), Map.of(at, surface), true));
+        motion.seedGas(surface, new WaterField.Pools(scene, Map.of(), Map.of(at, surface), true));
         motion.install(scene, List.of());
         var camera = new OrthographicCamera(90, 90);
         camera.position.set(BoardGeometry.center(at, 0)).add(0, 0, 50);

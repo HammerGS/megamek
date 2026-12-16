@@ -249,7 +249,7 @@ class BoardFrozenWaterfallTest {
         assertEquals(lower.tile.coords(), hit.coords());
         assertTrue(lower.tile.frozen());
         Map<Coords, BoardSurface> surfaces = Map.of(upper.tile.coords(), upper, lower.tile.coords(), lower);
-        var pools = new GpuWaterShader.Pools(scene, Map.of(), surfaces);
+        var pools = new WaterField.Pools(scene, Map.of(), surfaces);
         float[] sample = new float[4];
         pools.sample(centre.x, centre.y, sample);
         assertTrue(sample[0] < 0, "The retained central slab must not become open water in the field");
@@ -257,7 +257,7 @@ class BoardFrozenWaterfallTest {
         Vector3 wet = new Vector3(face.a()).add(face.b()).add(face.c()).scl(1f / 3);
         pools.sample(wet.x, wet.y, sample);
         assertTrue(sample[0] > 0, "The actual pocket is liquid inside its ice bank");
-        assertFalse(GpuWaterShader.impacts(scene, lower.tile, pools).isEmpty(),
+        assertFalse(WaterField.impacts(scene, lower.tile, pools).isEmpty(),
               "The existing waterfall impact/foam inputs must reach the pocket");
     }
 
@@ -269,8 +269,8 @@ class BoardFrozenWaterfallTest {
             for (var tile : scene.tiles()) {
                 if (tile.liquid().present()) { surfaces.put(tile.coords(), new BoardSurface(scene, tile)); }
             }
-            var pools = new GpuWaterShader.Pools(scene, BoardFlow.calculate(scene), surfaces);
-            var impacts = GpuWaterShader.impacts(scene, scene.tile(HIGH.translated(3)), pools);
+            var pools = new WaterField.Pools(scene, BoardFlow.calculate(scene), surfaces);
+            var impacts = WaterField.impacts(scene, scene.tile(HIGH.translated(3)), pools);
             assertEquals(frozen, impacts.isEmpty(), "Only flowing sources agitate the receiving pool");
         }
     }

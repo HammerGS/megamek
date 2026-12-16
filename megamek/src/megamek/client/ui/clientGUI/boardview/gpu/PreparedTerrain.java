@@ -16,8 +16,8 @@ import java.util.function.Function;
 import megamek.common.board.Coords;
 
 /** A terrain chunk assembled on CPU workers for rendering, picking and draped overlays. */
-record PreparedTerrain(Map<Coords, BoardSurface> surfaces, GpuWaterShader.Field.Prepared water,
-      GpuWaterShader.Field.Prepared lava,
+record PreparedTerrain(Map<Coords, BoardSurface> surfaces, WaterField water,
+      WaterField lava,
       Map<Coords, BoardTacticalGeometry.Surface> topography, Map<Coords, BoardPlants> plants,
       Map<Coords, TerrainSculpt.Plan> sculpts,
       Map<Coords, BoardFlow.Current> currents, Map<Coords, List<TerrainRoutes.RoadPatch>> roads,
@@ -27,8 +27,8 @@ record PreparedTerrain(Map<Coords, BoardSurface> surfaces, GpuWaterShader.Field.
       Map<GpuAuthoredBuilding.Layout, GpuAuthoredBuilding.Prepared> authored,
       Map<Coords, BoardSurface> plantSupports, boolean objectsOnly) {
 
-    PreparedTerrain(Map<Coords, BoardSurface> surfaces, GpuWaterShader.Field.Prepared water,
-          GpuWaterShader.Field.Prepared lava,
+    PreparedTerrain(Map<Coords, BoardSurface> surfaces, WaterField water,
+          WaterField lava,
           Map<Coords, BoardTacticalGeometry.Surface> topography, Map<Coords, BoardPlants> plants,
           Map<Coords, TerrainSculpt.Plan> sculpts, Map<Coords, BoardFlow.Current> currents,
           Map<Coords, List<TerrainRoutes.RoadPatch>> roads,
@@ -167,9 +167,9 @@ record PreparedTerrain(Map<Coords, BoardSurface> surfaces, GpuWaterShader.Field.
         var infrastructure = TerrainRoutes.prepare(scene, chunkTiles, lod, settings, surfaces, check,
               progress, masks, false, planting, keptRoads);
         progress.begin("water", 2);
-        var water = obstacles.call(() -> GpuWaterShader.Field.prepare(scene, currents, surfaces, false));
+        var water = obstacles.call(() -> WaterField.prepare(scene, currents, surfaces, false));
         progress.advance();
-        var lava = obstacles.call(() -> GpuWaterShader.Field.prepare(scene, currents, surfaces, true));
+        var lava = obstacles.call(() -> WaterField.prepare(scene, currents, surfaces, true));
         progress.advance();
         progress.begin("masks", 3);
         // Persistent meshes take field stones and shrubs from their own relief. Only the separate

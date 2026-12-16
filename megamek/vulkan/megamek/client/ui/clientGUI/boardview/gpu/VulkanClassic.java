@@ -243,7 +243,7 @@ final class VulkanClassic {
         float atlas = Region.FRAMES + Region.STEP;
         float rate = 1 / pool.art().duration();
         var style = new Style(index, atlas, -11, pool.current().u(), pool.current().v(), rate,
-              molten ? 1 : GpuWaterShader.SURFACE_OPACITY);
+              molten ? 1 : WaterField.SURFACE_OPACITY);
         for (var face : pool.column().water()) {
             for (var p : List.of(face.a(), face.b(), face.c())) {
                 float u = .5f + (p.x - BoardGeometry.centerX(at)) / BoardGeometry.width() * BoardRim.GROUND_UV_SCALE;

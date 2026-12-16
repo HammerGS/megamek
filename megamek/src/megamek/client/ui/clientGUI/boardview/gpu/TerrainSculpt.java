@@ -104,7 +104,7 @@ final class TerrainSculpt {
                       waters, polygon -> GpuSurfaceBlend.appendPolygon(pieces, surface.family(face), polygon,
                             p -> sampler.sample(p.x, p.y, p.z), spacing)));
             }
-            float shore = surface.bedUnderLevelWater() ? GpuWaterShader.palette(tile.liquid()) : Float.NaN;
+            float shore = surface.bedUnderLevelWater() ? WaterField.palette(tile.liquid()) : Float.NaN;
             Function<Vector3, TerrainVertex> vertices = p -> bedVertex(p, surface, bedNormals, shore);
             for (var face : bed) {
                 Consumer<List<TerrainVertex>> blend = polygon -> {
@@ -115,7 +115,7 @@ final class TerrainSculpt {
                             if (vertex.color.a < .25f) { continue; }
                             var p = vertex.position;
                             vertex.color.set(TerrainShore.waterColor(vertex.color.r, surface.waterHeight(p.x, p.y),
-                                  TerrainShore.shoreTint(GpuWaterShader.palette(tile.liquid()), (vertex.color.a - .3f) / .1f)));
+                                  TerrainShore.shoreTint(WaterField.palette(tile.liquid()), (vertex.color.a - .3f) / .1f)));
                             vertex.uv.set(vertex.uv.y, TerrainShore.shoreRim(vertex.uv.x, tile));
                         }
                     }

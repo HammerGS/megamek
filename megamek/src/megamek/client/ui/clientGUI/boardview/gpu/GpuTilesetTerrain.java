@@ -284,7 +284,7 @@ final class GpuTilesetTerrain {
         material.set(new GpuLiquidShader.Frame(frame));
         if (!key.liquid().molten()) {
             material.set(new BlendingAttribute(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA,
-                  key.falling() ? .8f : GpuWaterShader.SURFACE_OPACITY));
+                  key.falling() ? .8f : WaterField.SURFACE_OPACITY));
             material.set(new DepthTestAttribute(GL20.GL_LEQUAL, false));
         }
         GpuTerrain.liquidColour(material, key.liquid(), frame);

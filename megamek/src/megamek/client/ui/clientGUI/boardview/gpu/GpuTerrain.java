@@ -1585,7 +1585,7 @@ final class GpuTerrain implements Disposable {
 
     /** The rain noise as a 2D texture, allocated once: what its readers sample is the copy in {@link #surfaceNoise}. */
     private static Texture rainNoise() {
-        Pixmap pixels = GpuColorTexture.pixmap(GpuWaterShader.rainNoisePixels());
+        Pixmap pixels = GpuColorTexture.pixmap(WaterDetail.rainNoisePixels());
         try {
             Texture texture = new Texture(pixels, true);
             texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
@@ -3422,7 +3422,7 @@ final class GpuTerrain implements Disposable {
         }
         if (changedFlow) {
             progress.begin("currents", 1);
-            Map<Coords, BoardFlow.Current> next = GpuWaterShader.surfaceCurrents(scene, BoardFlow.calculate(scene));
+            Map<Coords, BoardFlow.Current> next = WaterField.surfaceCurrents(scene, BoardFlow.calculate(scene));
             // An outlet edit can reverse a distant flat reach, beyond the edited hex's immediate neighbors.
             Set<Coords> affected = new HashSet<>(previousCurrents.keySet());
             affected.addAll(next.keySet());
@@ -4719,7 +4719,7 @@ final class GpuTerrain implements Disposable {
             smoothTop.add(face);
         }
         for (var group : byFamily(surface, outcrops).entrySet()) {
-            float shore = tile.liquid().present() ? GpuWaterShader.palette(tile.liquid()) : Float.NaN;
+            float shore = tile.liquid().present() ? WaterField.palette(tile.liquid()) : Float.NaN;
             solid.addTriangles(shoreSand(sculptMaterial(group.getKey()), beach),
                   mesh -> sculptedFaces(mesh, surface, group.getValue(), shore, scene, surfaces));
         }
@@ -4975,7 +4975,7 @@ final class GpuTerrain implements Disposable {
         for (var group : byFamily(surface, fieldScatter).entrySet()) {
             Material material = sculptMaterial(group.getKey());
             if (surface.relief.sculpted() && !tile.liquid().present()) { material = GpuIceShader.ground(material, build.scene, tile); }
-            float shore = tile.liquid().present() ? GpuWaterShader.palette(tile.liquid()) : Float.NaN;
+            float shore = tile.liquid().present() ? WaterField.palette(tile.liquid()) : Float.NaN;
             build.layers.get(Layer.SCATTER).addTriangles(material, mesh -> sculptedFaces(mesh, original, group.getValue(), shore,
                   build.scene, build.prepared.surfaces()));
         }
@@ -5651,9 +5651,9 @@ final class GpuTerrain implements Disposable {
                 }
             }
             try {
-                chunk.ground.waterField = prepared.water() == null ? null : prepared.water().upload();
+                chunk.ground.waterField = prepared.water() == null ? null : GpuWaterShader.Field.upload(prepared.water(), true);
                 progress.advance();
-                chunk.ground.lavaField = prepared.lava() == null ? null : prepared.lava().upload(false);
+                chunk.ground.lavaField = prepared.lava() == null ? null : GpuWaterShader.Field.upload(prepared.lava(), false);
                 progress.advance();
                 // The board's atlas holds each mask once: a rebuild that keeps its roads, and a chunk whose roads are
                 // like another's, pack and upload nothing.
@@ -6446,7 +6446,7 @@ final class GpuTerrain implements Disposable {
         List<BoardSurface.Face> walls = plan.walls(), ground = plan.ground(), formed = plan.formed();
         List<BoardSurface.Face> bed = plan.bed();
         // In vacuum the sheet reaches the dry rock. Leave out the wet gravel fringe and the liquid tint.
-        float shore = tile.liquid().present() && !tile.vacuumIce() ? GpuWaterShader.palette(tile.liquid()) : Float.NaN;
+        float shore = tile.liquid().present() && !tile.vacuumIce() ? WaterField.palette(tile.liquid()) : Float.NaN;
         // Built for tessellation, a full-detail chunk's triangles that curve take a material of their own
         // (sculptedTriangles).
         boolean split = chunk.tessellated && chunk.lod == TerrainLod.FULL && GpuTessellation.available();
@@ -6982,7 +6982,7 @@ final class GpuTerrain implements Disposable {
     }
 
     private static MeshPartBuilder.VertexInfo cutVertex(Vector3 p, float top) {
-        float below = Math.clamp((top - p.z) / (GpuWaterShader.DEPTH_RANGE * BoardGeometry.level()), 0, 1);
+        float below = Math.clamp((top - p.z) / (WaterField.DEPTH_RANGE * BoardGeometry.level()), 0, 1);
         return vertex(p, Vector3.Z, p.x / BoardGeometry.width(), -p.y / BoardGeometry.width(), new Color(0, below, 1, 1));
     }
 
@@ -7065,7 +7065,7 @@ final class GpuTerrain implements Disposable {
         if (!liquid.molten()) {
             // Premultiplied: the shader adds reflected and scattered light and removes only what the column absorbs.
             material.set(new BlendingAttribute(GL20.GL_ONE, GL20.GL_ONE_MINUS_SRC_ALPHA,
-                  procedural ? 1 : falling ? 0.8f : GpuWaterShader.SURFACE_OPACITY));
+                  procedural ? 1 : falling ? 0.8f : WaterField.SURFACE_OPACITY));
             GpuWaterShader water = new GpuWaterShader(scene, surface, procedural, falling, field);
             material.set(water);
             if (!water.impacts.isEmpty()) { material.id += ":splash:" + surface.tile.coords(); }

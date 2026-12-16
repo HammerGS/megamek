@@ -299,7 +299,7 @@ class GpuBattleView extends ApplicationAdapter {
         this.source = source;
         fieldOfView = new GpuFieldOfView();
         // Its terrain's water detail maps compute on the common pool while the window and GL context open.
-        GpuWaterShader.prepareDetail();
+        WaterDetail.prepareDetail();
     }
 
     void setLoadingMessage(String message) {
