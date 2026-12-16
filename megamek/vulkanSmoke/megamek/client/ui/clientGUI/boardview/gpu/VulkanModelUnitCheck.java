@@ -57,6 +57,7 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
                 if (unit.id() == enemy) { start = sample; }
             }
             if (start == null) { throw new AssertionError("Missing identified opponent"); }
+            check.smoke(scene, mover);
 
             int runs = units.uploadedRuns(), shadows = units.shadowPasses();
             check.apply(timeline);
@@ -365,6 +366,52 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
 
     private void apply(VulkanPlayback timeline) {
         if (!timeline.apply(view.board(), true)) { throw new AssertionError("Atlas roster did not fit its own batch"); }
+    }
+
+    /** The smoke ray stops at the model. Visible body pixels can gain an outline without losing picks or depth. */
+    private void smoke(BoardScene scene, BoardScene.Unit mover) throws IOException {
+        var board = view.board();
+        var pick = board.picking();
+        var tiles = new ArrayList<>(scene.tiles());
+        var smoke = new BoardFireSmoke(0, megamek.server.SmokeCloud.SMOKE_HEAVY);
+        for (var tile : scene.tiles()) {
+            if (tile.coords().distance(mover.location().coords()) > 1) { continue; }
+            tiles.set(VulkanScene.id(scene, tile.coords()) - 1, new BoardScene.Tile(tile.coords(), tile.ground(),
+                  tile.features(), tile.cover(), tile.footing(), tile.barren(), tile.blackIce(), tile.text(),
+                  tile.tileset(), tile.tilesetScenery(), smoke, tile.impassable(), tile.minimap()));
+        }
+        var cloud = new VulkanScene.Picking(scene.withTiles(List.copyOf(tiles)), pick.surfaces(), pick.bridges(),
+              pick.buildings(), pick.floor(), pick.settings());
+        int id = scene.tiles().size() + 1 + scene.units().indexOf(mover);
+        var outlines = view.units().outlines;
+        boolean aa = board.antiAliasing();
+        float scale = (float) view.sceneTarget().width() / view.target().width();
+        int bytes = view.target().width() * view.target().height() * 4;
+        try {
+            board.combat().installTerrain(view.filters().cache(), view.target(), cloud);
+            for (float fraction : new float[] { 1, .7f, .8f }) {
+                view.resolution(fraction);
+                board.antiAliasing(fraction < 1);
+                var outlined = copy();
+                view.units().outlines = null;
+                var plain = draw();
+                view.units().outlines = outlines;
+                if (!outlined.slice(bytes, bytes * 2).equals(plain.slice(bytes, bytes * 2))) {
+                    throw new AssertionError("Smoke outline changed picks or depth");
+                }
+                int changed = 0;
+                for (int p = 0; p < bytes; p += 4) {
+                    if (plain.getInt(bytes + p) == id && outlined.getInt(p) != plain.getInt(p)) { changed++; }
+                }
+                if (changed < 16) { throw new AssertionError("Missing smoke outline at scale " + fraction); }
+                System.out.printf("Verified %d smoke outline pixels at %.0f%% resolution%n", changed, fraction * 100);
+            }
+        } finally {
+            view.units().outlines = outlines;
+            view.resolution(scale);
+            board.antiAliasing(aa);
+            board.combat().installTerrain(view.filters().cache(), view.target(), pick);
+        }
     }
 
     /** Count only pixels belonging to units. Terrain and shadow differences must not pass this check. */

@@ -36,6 +36,10 @@ public final class VulkanTarget implements AutoCloseable {
     private final VulkanImage[] images;
     private long pass, primedPass, framebuffer, uiPass, uiFramebuffer, linePass, lineFramebuffer;
     private long fragmentPass, fragmentFramebuffer;
+    private long plumePass, plumeFramebuffer;
+    private int opacityFormat;
+    private VulkanImage opacity;
+    private boolean plumes;
     private Samples vertexSamples;
     private Snapshot snapshot;
 
@@ -177,6 +181,34 @@ public final class VulkanTarget implements AutoCloseable {
         begin(cmd, linePass, lineFramebuffer, false, 0, 0, width, height, 0, 0, 0);
     }
 
+    /** Accumulate the opacity of the visible smoke along the same rays that colour the scene. */
+    long plumePass() {
+        requireDisplay();
+        if (plumePass == 0) {
+            try (var stack = MemoryStack.stackPush()) {
+                opacityFormat = gpu.imageFormat(stack, VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT
+                      | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT,
+                      VK_FORMAT_R8_UNORM, VK_FORMAT_R8G8B8A8_UNORM);
+            }
+            plumePass = createRenderPass(new int[] { LINE_FORMATS[0], opacityFormat, LINE_FORMATS[1] }, Load.PLUMES);
+        }
+        return plumePass;
+    }
+
+    void beginPlumes(VkCommandBuffer cmd) {
+        if (plumeFramebuffer == 0) {
+            long pass = plumePass();
+            opacity = new VulkanImage(gpu, width, height, opacityFormat,
+                  VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+            plumeFramebuffer = worldFramebuffer(pass);
+        }
+        begin(cmd, plumePass, plumeFramebuffer, true, 0, 0, width, height, 0, 0, 0);
+        plumes = true;
+    }
+
+    public boolean hasPlumes() { return plumes; }
+    VulkanImage plumeOpacity() { return plumes ? opacity : null; }
+
     /** Pieces occlude one another but never replace the ID of a live unit or tile. */
     long fragmentPass() {
         requireDisplay();
@@ -192,8 +224,10 @@ public final class VulkanTarget implements AutoCloseable {
     private long worldFramebuffer(long renderPass) {
         try (var stack = MemoryStack.stackPush()) {
             var out = stack.mallocLong(1);
+            long color = images[0].alternateView(), depth = images[depthIndex].view();
             var info = VkFramebufferCreateInfo.calloc(stack).sType$Default().renderPass(renderPass)
-                  .pAttachments(stack.longs(images[0].alternateView(), images[depthIndex].view()))
+                  .pAttachments(renderPass == plumePass ? stack.longs(color, opacity.view(), depth)
+                        : stack.longs(color, depth))
                   .width(width).height(height).layers(1);
             check(vkCreateFramebuffer(device, info, null, out), "Create world overlay framebuffer");
             return out.get(0);
@@ -201,13 +235,14 @@ public final class VulkanTarget implements AutoCloseable {
     }
 
     // The board and refraction passes share a framebuffer. UI binds the sRGB view of the same color image.
-    private enum Load { CLEAR, DEPTH, ALL, FRAGMENTS }
+    private enum Load { CLEAR, DEPTH, ALL, FRAGMENTS, PLUMES }
 
     private long createRenderPass(int[] formats, Load load) {
         boolean hasDepth = formats.length > 1;
         boolean mesh = hasDepth && formats == this.formats;
-        boolean lines = formats == LINE_FORMATS && load == Load.ALL;
-        boolean preserve = load == Load.ALL || load == Load.FRAGMENTS;
+        boolean plume = load == Load.PLUMES;
+        boolean lines = formats == LINE_FORMATS && load == Load.ALL || plume;
+        boolean preserve = load == Load.ALL || load == Load.FRAGMENTS || plume;
         int depthSlot = formats.length - 1;
         try (var stack = MemoryStack.stackPush()) {
             int endLayout = sampled ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
@@ -224,10 +259,14 @@ public final class VulkanTarget implements AutoCloseable {
                 attachments.get(depthSlot).loadOp(VK_ATTACHMENT_LOAD_OP_LOAD)
                       .initialLayout(VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
             }
+            if (plume) {
+                attachments.get(1).loadOp(VK_ATTACHMENT_LOAD_OP_CLEAR).initialLayout(VK_IMAGE_LAYOUT_UNDEFINED)
+                      .finalLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            }
             // Keep the same mesh shaders and blend states. Display discards output 1 without an ID attachment.
-            var colors = VkAttachmentReference.calloc(mesh ? 2 : 1, stack);
+            var colors = VkAttachmentReference.calloc(mesh || plume ? 2 : 1, stack);
             colors.get(0).attachment(0).layout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-            if (mesh) {
+            if (mesh || plume) {
                 colors.get(1).attachment(depthSlot == 1 ? VK_ATTACHMENT_UNUSED : 1)
                       .layout(VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
             }
@@ -248,6 +287,10 @@ public final class VulkanTarget implements AutoCloseable {
             int consumer = sampled ? VK_PIPELINE_STAGE_VERTEX_SHADER_BIT : VK_PIPELINE_STAGE_TRANSFER_BIT;
             if (formats == MASK) { consumer = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT; }
             int access = sampled ? VK_ACCESS_SHADER_READ_BIT : VK_ACCESS_TRANSFER_READ_BIT;
+            if (plume) {
+                consumer |= VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+                access |= VK_ACCESS_SHADER_READ_BIT;
+            }
             int stages = hasDepth ? DRAW_STAGES : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
             int writes = hasDepth ? WRITES : VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
             int reads = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT
@@ -293,6 +336,7 @@ public final class VulkanTarget implements AutoCloseable {
 
     private void begin(VkCommandBuffer cmd, long renderPass, long target, boolean clear, int x, int y, int w, int h,
           float red, float green, float blue) {
+        if (clear && renderPass != plumePass) { plumes = false; }
         try (var stack = MemoryStack.stackPush()) {
             var info = VkRenderPassBeginInfo.calloc(stack).sType$Default().renderPass(renderPass).framebuffer(target);
             if (clear) {
@@ -513,6 +557,10 @@ public final class VulkanTarget implements AutoCloseable {
         lineFramebuffer = 0;
         vkDestroyFramebuffer(device, fragmentFramebuffer, null);
         fragmentFramebuffer = 0;
+        vkDestroyFramebuffer(device, plumeFramebuffer, null);
+        plumeFramebuffer = 0;
+        if (opacity != null) { opacity.close(); opacity = null; }
+        plumes = false;
         vkDestroyFramebuffer(device, uiFramebuffer, null);
         vkDestroyFramebuffer(device, framebuffer, null);
         uiFramebuffer = framebuffer = 0;
@@ -528,6 +576,8 @@ public final class VulkanTarget implements AutoCloseable {
         linePass = 0;
         vkDestroyRenderPass(device, fragmentPass, null);
         fragmentPass = 0;
+        vkDestroyRenderPass(device, plumePass, null);
+        plumePass = 0;
         vkDestroyRenderPass(device, uiPass, null);
         vkDestroyRenderPass(device, primedPass, null);
         vkDestroyRenderPass(device, pass, null);

@@ -13,7 +13,7 @@ import org.lwjgl.vulkan.*;
 /**
  * Fullscreen triangle over a completed scene. Fragment set 0 provides an optional table of 32-bit words at binding 0,
  * reversed depth at binding 1 (input attachment 0) and the encoded UNORM scene color at binding 2.
- * For a mask overlay, bindings 1 through 3 are sampled scene depth, mask IDs and mask depth.
+ * For a mask overlay, bindings 1 through 4 are sampled scene depth, mask IDs, mask depth and plume opacity.
  * Output linear color to the sRGB view. Depth and IDs are preserved.
  */
 public final class VulkanComposite implements AutoCloseable {
@@ -38,7 +38,7 @@ public final class VulkanComposite implements AutoCloseable {
         this.mask = mask;
         types = mask == null
               ? new int[] { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT, SAMPLE }
-              : new int[] { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, SAMPLE, SAMPLE, SAMPLE };
+              : new int[] { VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, SAMPLE, SAMPLE, SAMPLE, SAMPLE };
         this.gpu = gpu;
         device = gpu.handle();
         try (var stack = MemoryStack.stackPush()) {
@@ -81,21 +81,22 @@ public final class VulkanComposite implements AutoCloseable {
 
     /** Borrow the table just written by the scene sampling pass. */
     public void draw(VkCommandBuffer cmd, VulkanTarget target, float[] parameters, VulkanSceneSamples samples) {
-        draw(cmd, target, parameters, NO_TABLE, 0, 0, 0, target.width(), target.height(), samples.table());
+        draw(cmd, target, parameters, NO_TABLE, 0, 0, 0, target.width(), target.height(), samples.table(), null);
     }
 
     /** Call once per command recording outside a pass. Change revision whenever the table contents change. */
     public void draw(VkCommandBuffer cmd, VulkanTarget target, float[] parameters, int[] data, long revision) {
-        draw(cmd, target, parameters, data, revision, 0, 0, target.width(), target.height());
+        draw(cmd, target, parameters, data, revision, 0, 0, target.width(), target.height(), null, null);
     }
 
-    public void draw(VkCommandBuffer cmd, VulkanTarget target, float[] parameters, int[] data, long revision,
-          int x, int y, int width, int height) {
-        draw(cmd, target, parameters, data, revision, x, y, width, height, null);
+    /** The mask is at display resolution. Its plume image belongs to the scene before any upscaling. */
+    public void drawMask(VkCommandBuffer cmd, VulkanTarget target, VulkanTarget scene, float[] parameters,
+          int[] data, long revision, int x, int y, int width, int height) {
+        draw(cmd, target, parameters, data, revision, x, y, width, height, null, scene.plumeOpacity());
     }
 
     private void draw(VkCommandBuffer cmd, VulkanTarget target, float[] parameters, int[] data, long revision,
-          int x, int y, int width, int height, VulkanBuffer shared) {
+          int x, int y, int width, int height, VulkanBuffer shared, VulkanImage opacity) {
         if (parameters.length != FLOATS || (mask != null && data.length == 0)) {
             throw new IllegalArgumentException("Invalid composite data");
         }
@@ -106,7 +107,7 @@ public final class VulkanComposite implements AutoCloseable {
                 slots.put(cmd, slot);
             }
             var color = mask == null ? target.copyColor(cmd) : mask.mask();
-            slot.update(stack, target.depth(), color, data, revision, shared);
+            slot.update(stack, target.depth(), color, data, revision, shared, opacity);
             target.beginLines(cmd);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
             VulkanGraphicsPipeline.viewport(cmd, target.width(), target.height(), stack);
@@ -128,7 +129,7 @@ public final class VulkanComposite implements AutoCloseable {
         private long pool, set, version;
         private VulkanBuffer table, shared;
         private int words;
-        private VulkanImage depth, color;
+        private VulkanImage depth, color, opacity;
 
         Slot(MemoryStack stack) {
             var sizes = VkDescriptorPoolSize.calloc(types.length, stack);
@@ -148,14 +149,16 @@ public final class VulkanComposite implements AutoCloseable {
             }
         }
 
-        void update(MemoryStack stack, VulkanImage depth, VulkanImage color, int[] data, long revision, VulkanBuffer shared) {
+        void update(MemoryStack stack, VulkanImage depth, VulkanImage color, int[] data, long revision,
+              VulkanBuffer shared, VulkanImage opacity) {
             int bytes = Math.multiplyExact(data.length, Integer.BYTES);
             if (data.length > 0 && (words != data.length || version != revision)) {
                 table = VulkanBuffer.fit(gpu, table, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
                 table.mapped().asIntBuffer().put(data);
                 version = revision;
             }
-            if (words == data.length && this.depth == depth && this.color == color && this.shared == shared) { return; }
+            if (words == data.length && this.depth == depth && this.color == color && this.shared == shared
+                  && this.opacity == opacity) { return; }
             var writes = VkWriteDescriptorSet.calloc(types.length, stack);
             for (int i = 0; i < types.length; i++) {
                 writes.get(i).sType$Default().dstSet(set).dstBinding(i).descriptorCount(1).descriptorType(types[i]);
@@ -175,12 +178,17 @@ public final class VulkanComposite implements AutoCloseable {
             if (mask != null) {
                 writes.get(3).pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(mask.depth().view())
                       .sampler(sampler).imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
+                // Bind the already sampled depth as a valid unused descriptor on frames without plumes.
+                writes.get(4).pImageInfo(VkDescriptorImageInfo.calloc(1, stack)
+                      .imageView((opacity == null ? mask.depth() : opacity).view())
+                      .sampler(sampler).imageLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL));
             }
             vkUpdateDescriptorSets(device, writes, null);
             words = data.length;
             this.shared = shared;
             this.depth = depth;
             this.color = color;
+            this.opacity = opacity;
         }
 
         @Override

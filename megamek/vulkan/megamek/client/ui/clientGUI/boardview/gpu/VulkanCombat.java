@@ -96,7 +96,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         lastTime = Float.NaN;
     }
 
-    private void installTerrain(long cache, VulkanTarget target, VulkanScene.Picking picking) throws IOException {
+    void installTerrain(long cache, VulkanTarget target, VulkanScene.Picking picking) throws IOException {
         if (!quads.terrainReady()) {
             quads.prepareTerrain(cache, target, shader("terrain-effects.vert"), shader("terrain-effects.frag"));
         }
@@ -104,6 +104,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         try (var ignored = TerrainSettings.use(picking.settings())) {
             terrain.install(picking);
         }
+        if (sun != null) { terrain.lighting(sun); }
     }
 
     void advanceTerrain(float delta, float windSeconds) {

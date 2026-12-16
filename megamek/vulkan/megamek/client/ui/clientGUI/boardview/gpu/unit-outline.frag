@@ -6,12 +6,13 @@ layout(std430, set=0, binding=0) readonly buffer Units { uint colors[]; };
 layout(set=0, binding=1) uniform sampler2D sceneDepth;
 layout(set=0, binding=2) uniform usampler2D owners;
 layout(set=0, binding=3) uniform sampler2D unitDepth;
+layout(set=0, binding=4) uniform sampler2D plumes;
 layout(push_constant) uniform Outline {
     mat4 pixelToWorld;
     vec4 board;  // hex size (signed), level, first unit ID
     vec4 effect; // pixel step, world bias, intensity, number of IDs
     vec4 clip;   // near, far, perspective, columns in the 32-pixel tile map
-    vec4 water;  // board dimensions, first open-water word (zero if no unit crosses the surface)
+    vec4 water;  // board dimensions, first open-water word, whether this frame has plume opacity
 };
 layout(location=0) out vec4 outColor;
 
@@ -30,22 +31,37 @@ vec3 worldAt(ivec2 pixel, float depth) {
 const ivec2 directions[8] = ivec2[](ivec2(-1,0), ivec2(1,0), ivec2(0,-1), ivec2(0,1),
       ivec2(-1,-1), ivec2(1,-1), ivec2(-1,1), ivec2(1,1));
 
+bool behindSmoke(ivec2 p, float unit, ivec2 last) {
+    ivec2 size = textureSize(plumes, 0);
+    if (size == last + 1) return texelFetch(plumes, p, 0).r >= 0.5;
+    // A lower-resolution ray may have missed a thin limb and instead hit a smoky background.
+    ivec2 source = ivec2((vec2(p) + 0.5) * vec2(size) / vec2(last + 1));
+    if (texelFetch(plumes, source, 0).r < 0.5) return false;
+    ivec2 centre = ivec2((vec2(source) + 0.5) * vec2(last + 1) / vec2(size));
+    float tolerance = max(effect.y, 2.0 * length(worldAt(centre, unit) - worldAt(p, unit)));
+    return abs(distanceAt(texelFetch(sceneDepth, centre, 0).r) - distanceAt(unit)) <= tolerance;
+}
+
 uint hidden(ivec2 p, float unit, ivec2 last) {
     if (unit <= 0.0) return 0u;
     float scene = texelFetch(sceneDepth, p, 0).r;
-    if (scene <= unit) return 0u;
-    float distance = distanceAt(unit), gap = distance - distanceAt(scene);
-    if (gap <= effect.y) return 0u;
-    // A steep face may differ slightly between the two rasterizations. Reject its own depth span.
-    for (int i = 0; i < 4; ++i) {
-        float next = texelFetch(unitDepth, clamp(p + directions[i], ivec2(0), last), 0).r;
-        if (next > 0.0 && abs(distanceAt(next) - distance) >= gap) return 0u;
+    bool smoke = water.w > 0.0 && behindSmoke(p, unit, last);
+    if (!smoke) {
+        if (scene <= unit) return 0u;
+        float distance = distanceAt(unit), gap = distance - distanceAt(scene);
+        if (gap <= effect.y) return 0u;
+        // A steep face may differ slightly between the two rasterizations. Reject its own depth span.
+        for (int i = 0; i < 4; ++i) {
+            float next = texelFetch(unitDepth, clamp(p + directions[i], ivec2(0), last), 0).r;
+            if (next > 0.0 && abs(distanceAt(next) - distance) >= gap) return 0u;
+        }
     }
     uint owner = texelFetch(owners, p, 0).r;
     if ((owner & 0x80000000u) != 0u) return owner;
     uint id = owner - uint(board.w);
     if (id >= uint(effect.w)) return 0u;
     uint color = colors[2u * id];
+    if (smoke) return color;
     vec3 surface = worldAt(p, scene);
     vec2 hex = boardHex(surface.xy / board.xy);
     // In an oblique view the ray to a submerged foot may enter the same pool several hexes away.

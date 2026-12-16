@@ -82,6 +82,17 @@ public final class VulkanDevice implements AutoCloseable {
     public VkPhysicalDevice physical() { return physical; }
     public boolean indirectFirstInstance() { return indirectFirstInstance; }
     public boolean independentBlend() { return independentBlend; }
+
+    /** First optimal-tiling image format with every required operation on this driver. */
+    int imageFormat(MemoryStack stack, int required, int... choices) {
+        var properties = VkFormatProperties.malloc(stack);
+        for (int format : choices) {
+            vkGetPhysicalDeviceFormatProperties(physical, format, properties);
+            if ((properties.optimalTilingFeatures() & required) == required) { return format; }
+        }
+        throw new IllegalStateException("Missing image format for features " + required);
+    }
+
     public boolean bc4() { return bc4; }
     public int indirectLimit() { return indirectLimit; }
     public float maxAnisotropy() { return maxAnisotropy; }

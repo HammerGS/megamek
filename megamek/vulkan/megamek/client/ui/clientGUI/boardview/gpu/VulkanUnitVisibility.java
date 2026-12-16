@@ -143,7 +143,7 @@ final class VulkanUnitVisibility implements AutoCloseable {
         }
     }
 
-    int draw(VkCommandBuffer cmd, VulkanTarget target, VulkanCamera frame, VulkanUnits units) {
+    int draw(VkCommandBuffer cmd, VulkanTarget target, VulkanTarget rendered, VulkanCamera frame, VulkanUnits units) {
         if (count == 0 && coins == 0) { return 0; }
         int width = target.width(), height = target.height();
         var camera = board.camera;
@@ -213,7 +213,8 @@ final class VulkanUnitVisibility implements AutoCloseable {
         capture.bind(cmd, width, height, frame.camera);
         int calls = units.draw(cmd, capture);
         mask.end(cmd);
-        composite.draw(cmd, target, parameters, data, version, area.x, area.y, area.width, area.height);
+        parameters[31] = rendered.hasPlumes() ? 1 : 0;
+        composite.drawMask(cmd, target, rendered, parameters, data, version, area.x, area.y, area.width, area.height);
         return calls + 1;
     }
 

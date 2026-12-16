@@ -857,7 +857,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         calls += ink().draw(cmd, target, output, board, camera.camera, picking.scene(), eid);
         if (target != output) { calls += filters.fsr().draw(cmd, output); }
         if (measureFilters) { timings.mark(cmd); }
-        calls += combatDraws + units.drawOverlays(cmd, output, camera);
+        calls += combatDraws + units.drawOverlays(cmd, output, target, camera);
         VulkanInstancePass.beforeRewrite(cmd);
         if (timings != null) { timings.mark(cmd); }
         return calls;
