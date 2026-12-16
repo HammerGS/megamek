@@ -14,7 +14,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.EventListener;
 import com.badlogic.gdx.scenes.scene2d.Touchable;
 import com.badlogic.gdx.scenes.scene2d.ui.Cell;
 import com.badlogic.gdx.scenes.scene2d.ui.CheckBox;
@@ -24,7 +23,6 @@ import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
 import com.badlogic.gdx.scenes.scene2d.ui.Slider;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import com.badlogic.gdx.utils.Align;
@@ -280,7 +278,7 @@ final class GpuTuningPanel implements GpuHud.Component {
             if (model instanceof Slider slider) {
                 page.add(slider(slider)).colspan(span).growX().minWidth(0).pad(4, 8, 4, 8);
             } else if (model instanceof CheckBox box) {
-                var shown = checkbox(box.getName(), box.getText().toString(), tooltip(box), box::isChecked,
+                var shown = checkbox(box.getName(), box.getText().toString(), tuning.help(box), box::isChecked,
                       value -> { if (!box.isDisabled()) { box.setChecked(value); } });
                 shows.add(() -> shown.getColor().a = box.isDisabled() ? .5f : 1);
                 page.add(shown).colspan(span).minWidth(shown.getPrefWidth()).left().pad(5, 0, 5, 0);
@@ -501,20 +499,10 @@ final class GpuTuningPanel implements GpuHud.Component {
 
     /** The model control's tooltip on the shown widget, when it has one. */
     private void tip(Actor shown, Actor model) {
-        String help = tooltip(model);
+        String help = tuning.help(model);
         if (help != null) {
             ui.tip(shown).getActor().setText(help);
         }
-    }
-
-    /** The text of the model control's tooltip, or null. */
-    private static String tooltip(Actor model) {
-        for (EventListener listener : model.getListeners()) {
-            if (listener instanceof TextTooltip tooltip) {
-                return tooltip.getActor().getText().toString();
-            }
-        }
-        return null;
     }
 
     /**

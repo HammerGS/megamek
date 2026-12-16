@@ -43,6 +43,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
 import com.badlogic.gdx.scenes.scene2d.ui.Slider;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
+import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import com.badlogic.gdx.utils.Pools;
 import com.badlogic.gdx.utils.ScreenUtils;
@@ -1106,7 +1107,16 @@ class GpuTuningPanelSmokeTest {
         for (Actor model : controls) {
             Class<?> kind = model instanceof Slider ? Slider.class
                   : model instanceof CheckBox ? UiKit.Checkbox.class : UiButton.class;
-            assertInstanceOf(kind, hud.find(model.getName()), model.getName());
+            Actor shown = hud.find(model.getName());
+            assertInstanceOf(kind, shown, model.getName());
+            String help = hud.tuning.help(model);
+            if (help != null) {
+                String displayed = null;
+                for (var listener : shown.getListeners()) {
+                    if (listener instanceof TextTooltip tip) { displayed = tip.getActor().getText().toString(); }
+                }
+                assertEquals(help, displayed, model.getName());
+            }
         }
     }
 

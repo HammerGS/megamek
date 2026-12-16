@@ -31,7 +31,6 @@ import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
 import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import com.badlogic.gdx.scenes.scene2d.ui.Slider;
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import com.badlogic.gdx.scenes.scene2d.utils.TiledDrawable;
 import com.badlogic.gdx.utils.Disposable;
@@ -192,8 +191,6 @@ final class GpuBoardSkin implements Disposable {
               skin.get("hud-list", ScrollPane.ScrollPaneStyle.class), items), SelectBox.SelectBoxStyle.class);
         theme.add("menu", new Slider.SliderStyle(skin.getDrawable("rule"), skin.getDrawable("rule")),
               Slider.SliderStyle.class);
-        theme.add("menu", new TextTooltip.TextTooltipStyle(skin.get("hud-small", Label.LabelStyle.class), null),
-              TextTooltip.TextTooltipStyle.class);
     }
 
     /**
