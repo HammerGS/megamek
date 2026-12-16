@@ -256,6 +256,7 @@ void main() {
     vec3 color;
     if (cut) {
         // A board-edge section shows the column below its surface, without surface glints.
+        if (localLights()) light += lavaIrradiance(world, vec3(0.0, 0.0, 1.0));
         vec3 kept = waterTransmission(palette, tint.y);
         float alpha = 1.0 - (1.0 - WATER_MAX_OPACITY) * max(max(kept.r, kept.g), kept.b);
         vec3 scatter = waterScatter(palette) * light * kept;
@@ -590,17 +591,34 @@ void main() {
             rough = waterSlopeRoughness(tilt, max(rough, .22 * running));
             rough = mix(rough, .52, submergedAir);
         }
+        vec3 poolNormal = N;
+        float poolRoughness = rough;
+        vec3 sheetNormal = N;
+        float sheetRoughness = rough;
         if (fall) {
-            N = normalize(mix(N, fallNormal(baseNormal, stream.ripple), spill));
+            sheetNormal = fallNormal(baseNormal, stream.ripple);
+            sheetRoughness = mix(.16, .45, stream.air);
+            N = normalize(mix(N, sheetNormal, spill));
             edge = stream.cover * mix(edge, 1.0, spill);
             foam = mix(foam, stream.white * mix(.35, 1.0, u_waterEffects), spill);
             froth = mix(froth, stream.light, spill);
-            rough = mix(rough, mix(.16, .45, stream.air), spill);
+            rough = mix(rough, sheetRoughness, spill);
             light = mix(light, sheetLight, spill);
         }
         N = shadingNormal(N, face, V);
         rough = max(rough, boardRoughness(.16, variance));
         const vec3 f0 = vec3(.02037);
+        vec3 localGlint = vec3(0.0);
+        if (localLights()) {
+            // Walk the cell once for the pool and the falling sheet. Only the sun needs the orthographic glare cap.
+            vec3 sheetGlint;
+            vec3 ambient = lavaLighting(world, vec3(0.0, 0.0, 1.0), V, f0, fall ? 2 : 1,
+                  fall ? shadingNormal(poolNormal, face, V) : N, fall ? poolRoughness : rough, localGlint,
+                  shadingNormal(sheetNormal, face, V), sheetRoughness, sheetGlint);
+            if (fall) localGlint = mix(localGlint, sheetGlint, spill);
+            light += ambient;
+            sky += ambient;
+        }
         float fresnel = specularAlbedo(max(dot(N, V), 0.0), rough, f0).r;
         vec3 reflected = reflect(-V, N);
         vec3 ground = groundBounce(sunlight, L);
@@ -700,7 +718,7 @@ void main() {
             through = spill * clarity * (1.0 - foam) * (1.0 - fresnel);
             column = mix(column, scatter * light * (1.0 - clarity), spill);
         }
-        vec3 water = mix(column, reflection, fresnel) + sun * glint * float(dot(face, L) > 0.0);
+        vec3 water = mix(column, reflection, fresnel) + sun * glint * float(dot(face, L) > 0.0) + localGlint;
         vec3 lit = mix(water, white * froth, foam);
         if (pool) { lit *= mix(grid, 1.0, spill); }
         if (fall) {

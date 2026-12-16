@@ -15,6 +15,7 @@ import org.megamek.render.vulkan.VulkanBuffer;
 final class VulkanLightingCheck {
     private static final Coords CRUST = new Coords(1, 4);
     private static final Coords FIRE = new Coords(6, 4);
+    private static final Coords WATER = new Coords(6, 3);
     private static final BoardFieldOfView.Hex BLOCKED = new BoardFieldOfView.Hex(BoardFieldOfView.Visibility.BLOCKED, 0);
     private static final BoardFieldOfView.Hex SENSOR = new BoardFieldOfView.Hex(BoardFieldOfView.Visibility.SENSOR, 0);
 
@@ -27,6 +28,7 @@ final class VulkanLightingCheck {
         }
         board.setHex(CRUST, new Hex(0, "magma:1", ""));
         board.setHex(FIRE, new Hex(0, "pavement:1;fire:1", ""));
+        board.setHex(WATER, new Hex(0, "water:4", ""));
         return GpuEditorTerrainPreviews.scene(board);
     }
 
@@ -43,15 +45,27 @@ final class VulkanLightingCheck {
             var crust = sample(view, readback, scene, BoardFieldOfView.Hex.VISIBLE, BLOCKED);
             int firelight = visible(clear, fire, scene, FIRE);
             int glow = visible(clear, crust, scene, CRUST);
+            int lake = changed(clear, fire, scene, WATER);
+            if (lake < 100) { throw new AssertionError("Missing local light on deep water: " + lake); }
             if (firelight < 100 || glow < 100 || !board.units(scene, new UnitPlayback())
                   || !Arrays.equals(all, sample(view, readback))) {
                 throw new AssertionError("Local light visibility or restoration: fire " + firelight + ", crust " + glow);
             }
-            System.out.printf("Verified fire and crust spill on %d and %d adjacent pixels, LOS and restoration%n",
-                  firelight, glow);
+            System.out.printf("Verified fire and crust spill on %d and %d adjacent pixels, %d on water, LOS and restoration%n",
+                  firelight, glow, lake);
         } finally {
             board.combat(effects);
         }
+    }
+
+    private static int changed(int[] first, int[] second, BoardScene scene, Coords at) {
+        int id = VulkanScene.id(scene, at);
+        int count = first.length / 3;
+        int changed = 0;
+        for (int p = 0; p < count; p++) {
+            if (first[count + p] == id && first[p] != second[p]) { changed++; }
+        }
+        return changed;
     }
 
     private static int visible(int[] clear, int[] lit, BoardScene scene, Coords source) {
