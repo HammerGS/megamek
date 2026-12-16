@@ -91,8 +91,6 @@ class GpuBattleView extends ApplicationAdapter {
     static final boolean DRAMATIC_DEATH = true;
     /** Floating units are tied to their hex with this faint solid stem; solid, so it needs no blending state. */
     static final Color TETHER_COLOR = Color.valueOf("A9B8B8");
-    /** How near the board area's edge (unscaled window pixels) a route's drag scrolls the board ({@link #edgePan}). */
-    private static final float EDGE_PAN_MARGIN = 48;
     /** The zoom factor of one ZOOM_IN or ZOOM_OUT bind; the Menu's View zoom items use it as well. */
     static final float ZOOM_STEP = 1.2f;
     /** Degrees a middle drag orbits the camera per layout unit, on the board and on the minimap (C.4). */
@@ -512,13 +510,13 @@ class GpuBattleView extends ApplicationAdapter {
             public boolean touchDown(int x, int y, int pointer, int button) {
                 if (UiCursorCapture.pointerHidden()) { return true; }
                 // Finish wheel edits before a toolbar or menu action can consume the click.
-                boardInput.finishElevationScroll();
+                boardInput.gestures.finishElevation(source);
                 return super.touchDown(x, y, pointer, button);
             }
 
             @Override
             public boolean keyDown(int key) {
-                boardInput.finishElevationScroll();
+                boardInput.gestures.finishElevation(source);
                 return fullscreenKey.keyDown(key) || boardInput.keyDown(key);
             }
 
@@ -2862,8 +2860,7 @@ class GpuBattleView extends ApplicationAdapter {
         private int gestureModifiers;
         private int startX;
         private int startY;
-        private Coords elevationScrollHex;
-        private float elevationScroll;
+        private final GpuEditorGestures gestures = new GpuEditorGestures();
         private void editorPointer(int x, int y, boolean drag) {
             if (scene == null || terrain == null) { return; }
             var ray = boardCamera.camera.getPickRay(x, y, 0, 0,
@@ -3158,7 +3155,7 @@ class GpuBattleView extends ApplicationAdapter {
             measurementGesture = button == Input.Buttons.LEFT && (GpuBoardSource.isMeasurement(gestureModifiers)
                   || ui instanceof GpuMapHud map && map.measuring());
             brushPickerGesture = source.isEditor() && button == Input.Buttons.LEFT && !measurementGesture
-                  && gestureModifiers == 0 && Gdx.input.isKeyPressed(Input.Keys.B);
+                  && GpuEditorGestures.sampling(gestureModifiers);
             gestureBoardGeneration = boardGeneration;
             dragged = false;
             panning = BoardCameraControls.cameraButton(button);
@@ -3322,12 +3319,7 @@ class GpuBattleView extends ApplicationAdapter {
                 } else if (measurementGesture) {
                     source.measure(picked.coords(), gestureModifiers, pointedZ);
                 } else if (brushPickerGesture) {
-                    Coords at = picked.coords();
-                    if (at != null) {
-                        source.editorCommand(new Command(Action.SELECT_AT, at.getX() + "," + at.getY(), ""),
-                              gestureBoardGeneration);
-                        source.editorCommand(new Command(Action.SAMPLE), gestureBoardGeneration);
-                    }
+                    GpuEditorGestures.sample(source, picked.coords(), gestureBoardGeneration);
                 } else {
                     source.setHover(picked.coords());
                 }
@@ -3351,7 +3343,7 @@ class GpuBattleView extends ApplicationAdapter {
             if (markers != null) { markers.drop(); }
             marquee = false;
             editorGrab = null; editorHexGrab = null; rotationGrab = null;
-            clearElevationScroll();
+            gestures.finishElevation(source);
         }
 
         /**
@@ -3385,19 +3377,15 @@ class GpuBattleView extends ApplicationAdapter {
 
         /**
          * Each frame of a route's drag ({@link #drawingRoute}) with the pointer near or past the edge of the board area
-         * the panels leave free (as Fit board frames it): the board scrolls towards that edge ({@link #edgePan}), at most
+         * the panels leave free, the board scrolls towards that edge ({@link GpuEditorGestures#edgePan}), at most
          * as fast as the keyboard scrolls it, and the route follows the hex then under the pointer. Over a panel the drag
          * sends no events, so the route could not follow: there the board stays.
          */
         void autoPan(float seconds) {
-            if (!dragged || ui == null || !drawingRoute() || ui.hit(dragX, dragY)) { return; }
-            // The drag's last pointer, which stays where it is while the board scrolls under it.
-            Vector2 pan = edgePan(dragX, dragY, ui.framingLeft(), ui.framingTop(), ui.framingLeft() + ui.framingWidth(),
-                  Gdx.graphics.getHeight() - ui.framingBottom(), EDGE_PAN_MARGIN * layoutScale,
-                  BoardCameraControls.PAN_PIXELS_PER_SECOND * seconds);
-            if (pan.isZero()) { return; }
-            boardCamera.pan(pan.x, pan.y);
-            editorPointer(dragX, dragY, true);
+            if (dragged && ui != null && drawingRoute()
+                  && GpuEditorGestures.autoPan(boardCamera, ui, dragX, dragY, layoutScale, seconds)) {
+                editorPointer(dragX, dragY, true);
+            }
         }
 
         /**
@@ -3446,11 +3434,6 @@ class GpuBattleView extends ApplicationAdapter {
             source.editorSelect(List.copyOf(hits), mode, gestureBoardGeneration);
         }
 
-        private void clearElevationScroll() {
-            elevationScrollHex = null;
-            elevationScroll = 0;
-        }
-
         @Override
         public boolean mouseMoved(int x, int y) {
             // Camera refreshes must not replace an editor drag's projected destination, or the hex of a route drawn by
@@ -3478,13 +3461,6 @@ class GpuBattleView extends ApplicationAdapter {
             return false;
         }
 
-        private void finishElevationScroll() {
-            if (elevationScrollHex != null) {
-                source.endEditorStroke();
-                clearElevationScroll();
-            }
-        }
-
         @Override
         public boolean scrolled(float amountX, float amountY) {
             if (reloadingAssets || assetReloadFailed) { return true; }
@@ -3495,26 +3471,14 @@ class GpuBattleView extends ApplicationAdapter {
             if (!hudUnderPointer()) {
                 if (source.isEditor() && modifiers() == InputEvent.CTRL_DOWN_MASK) {
                     if (!boardGesture && !ui.isTextEditing()) {
-                        Coords coords = pick(Gdx.input.getX(), Gdx.input.getY());
-                        if (coords != null) {
-                            if (!coords.equals(elevationScrollHex)) {
-                                elevationScroll = 0;
-                                elevationScrollHex = coords;
-                            }
-                            elevationScroll -= amountY;
-                            int levels = (int) elevationScroll;
-                            elevationScroll -= levels;
-                            if (levels != 0) {
-                                source.adjustEditorElevation(coords, levels, boardGeneration);
-                            }
-                        }
+                        gestures.elevate(source, pick(Gdx.input.getX(), Gdx.input.getY()), -amountY, boardGeneration);
                     }
                     return true;
                 }
                 if (modifiers() == InputEvent.CTRL_DOWN_MASK && ui instanceof GpuHud hud && hud.wheelHeight(amountY)) {
                     return true;
                 }
-                finishElevationScroll();
+                gestures.finishElevation(source);
                 boardCamera.zoomAt(wheelZoom(amountY), Gdx.input.getX(), Gdx.graphics.getHeight() - Gdx.input.getY());
                 return true;
             }
@@ -3543,7 +3507,7 @@ class GpuBattleView extends ApplicationAdapter {
         @Override
         public boolean keyUp(int key) {
             if (key == Input.Keys.CONTROL_LEFT || key == Input.Keys.CONTROL_RIGHT) {
-                finishElevationScroll();
+                gestures.finishElevation(source);
             }
             return keys.up(key, source, ui);
         }
@@ -3553,20 +3517,6 @@ class GpuBattleView extends ApplicationAdapter {
             return ui.keyTyped(character);
         }
     }
-
-    /**
-     * An edge scroll's pan (window pixels, as {@link BoardCamera#pan} takes a drag's) for the pointer at x, y (input
-     * coordinates, y down) in the area from {@code left, top} to {@code right, bottom}: towards each edge the pointer lies
-     * within {@code margin} of, or past, by up to {@code distance}, in proportion to how deep it is in the margin; zero
-     * farther inside. A positive pan moves the board right or down, bringing in what lies beyond the left or top edge.
-     */
-    static Vector2 edgePan(float x, float y, float left, float top, float right, float bottom, float margin, float distance) {
-        return new Vector2((depth(left + margin - x, margin) - depth(x - right + margin, margin)) * distance,
-              (depth(top + margin - y, margin) - depth(y - bottom + margin, margin)) * distance);
-    }
-
-    /** How deep (0 to 1) a point lies {@code into} a margin of {@code margin}. */
-    private static float depth(float into, float margin) { return MathUtils.clamp(into / margin, 0, 1); }
 
     /**
      * The board's pointer at x, y (input coordinates): a hand over the unit a click there takes, over an allied bot's
