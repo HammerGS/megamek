@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
 
+import java.io.Closeable;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.function.BiConsumer;
@@ -87,6 +88,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
 
     /** Each session owns its cache entries. A print takes references to the last completed uploads only. */
     static final class Assets implements AutoCloseable {
+        final GpuUnitModels models = GpuUnitModels.cpu();
         final VulkanDevice gpu;
         final VulkanPipelineCache cache;
         final VulkanVolumes.Noise noise;
@@ -151,6 +153,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
 
         @Override
         public void close() {
+            models.dispose();
             geometry.close();
             textures.close();
             iceTextures.close();
@@ -216,7 +219,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var visibility = new VulkanInstancePass(gpu.handle(), cache.handle(), 3 + revision.batch().wire().pages(),
                         shader("compact"), shader("cull"));
                   var wake = refractive && dynamic ? new VulkanWake(gpu, cache.handle(), revision) : null;
-                  var units = new VulkanUnits(revision.picking(), ui.unitDisplayMode());
+                  var units = new VulkanUnits(revision.picking(), ui.unitDisplayMode(), assets.models);
                   var shadow = new VulkanShadow(gpu, 2048, dynamic || revision.flags() != null || revision.trees().sways());
                   var volcanic = lava == null ? null : new VulkanMaterials(gpu, lava.size(), lava.levels(),
                         lava.layers(), 3 * lava.layers(), 0, shadow, 0, 0, 0, lava.field(), null, null, false, null,
@@ -286,17 +289,16 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                 camera.terrainHit = picking::hit;
                 camera.flightCollision = (eye, movement) -> BoardCameraCollision.move(scene, picking.surfaces()::get,
                       eye, movement, camera.collisionRadius());
-                try {
+                // Retire every submission even after a failed present. Keep the original failure if a wait also fails.
+                try (Closeable detach = damage::detach;
+                      Closeable finish = commands::await;
+                      Closeable retire = chain == null ? null : chain::await) {
                     camera.terrainChanged(scene);
                     return frames.run(new VulkanBoardSession(gpu, commands, target, board, units,
                           window, chain, input, ui, filters, assets, printer));
                 } finally {
                     camera.terrainHit = previousPicker;
                     camera.flightCollision = previousCollision;
-                    // Even an out-of-date present can have submitted commands referencing this revision.
-                    if (chain != null) { chain.await(); }
-                    commands.await();
-                    damage.detach();
                 }
             }
         }
@@ -312,6 +314,14 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               masks == null ? 0 : masks.height(), masks == null ? 0 : masks.layers(),
               revision.water(), revision.textures().atlas(), artwork, dynamic, revision.cover(), anisotropy, detail, ocean,
               sky, textures.surfaceData(), cache);
+    }
+
+    void display(BoardDisplaySettings display) throws IOException {
+        resolution(display.resolution());
+        board.antiAliasing(display.antiAliasing());
+        board.normalMaps(display.normalMaps());
+        board.depthCues(display.depthCues());
+        board.vignette(display.vignette());
     }
 
     /** Change only the installed unit pass. Keep the terrain, camera, pipeline cache and playback. */

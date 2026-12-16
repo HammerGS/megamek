@@ -18,7 +18,6 @@ import java.util.function.UnaryOperator;
 
 import megamek.client.ui.boardeditor.BoardEditorSession.Tool;
 import megamek.client.ui.clientGUI.BoardGraphics;
-import megamek.client.ui.util.LauncherReadySignal;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanPipelineCache;
 import org.megamek.render.vulkan.VulkanTarget;
@@ -87,6 +86,7 @@ final class VulkanBoardLoop {
     private VulkanBoardSession.Prepare prepare(Future<? extends BoardSource> opening, UnitDisplayMode gameplay) {
         openingGame = gameplay != null;
         return view -> {
+            view.input().standalone(host == null && gameplay == null);
             if (source == null) {
                 source = await(view, opening, null);
                 openingGame = false;
@@ -324,7 +324,7 @@ final class VulkanBoardLoop {
 
     private void showWindow() {
         window.show();
-        if (host != null) { LauncherReadySignal.nativeWindowOpened(); }
+        if (host != null) { GpuHost.windowOpened(); }
     }
 
     private boolean frames(VulkanBoardSession view) throws IOException {
@@ -351,6 +351,7 @@ final class VulkanBoardLoop {
     private boolean draw(VulkanBoardSession view, EditLoad update) throws IOException {
         var board = view.board();
         view.ui().prepareOutline();
+        timeline.units(view.units());
         boolean withHud = source instanceof GpuBoardSource || host != null;
         if (withHud) {
             var battle = view.ui().battle(view, source, timeline.history, host);
@@ -376,6 +377,7 @@ final class VulkanBoardLoop {
             float preference = preferences.scale();
             double animationRate = timeline.playback.clockRunning() ? timeline.history.speed().rate : 0;
             float elapsed = view.update(preference, animationRate);
+            if (host != null && shown == 0 && first) { camera.enter(installed); }
             boolean checkArtwork = host != null && host.droppedArtDue();
             timeline.take(source, first ? 0 : elapsed);
             if (source.isClosed()) { return false; }
@@ -443,8 +445,7 @@ final class VulkanBoardLoop {
                     mapHud.print(printer.current());
                     mapHud.editing(editing);
                 }
-                var pick = timeline.playback.movement() == null
-                      ? view.input().hovered() : GpuBoardClicks.Pick.NONE;
+                var pick = view.input().hovered();
                 battle.prepare(frame, view.units(), pick, timeline.hudBusy(), elapsed, factor);
                 var tuning = battle.tuning;
                 tuning.syncCamera();
@@ -467,19 +468,14 @@ final class VulkanBoardLoop {
                 }
                 view.input().battle(battle);
             } else {
-                var display = preferences.display();
-                view.resolution(display.resolution());
-                board.antiAliasing(display.antiAliasing());
-                board.normalMaps(display.normalMaps());
-                board.depthCues(display.depthCues());
-                board.vignette(display.vignette());
+                view.display(preferences.display());
             }
             if (!view.present(source, frame)) { continue; }
             if (battle != null) { battle.services.frameRate.presented(System.nanoTime()); }
             if (host != null) { host.boardDrawn(checkArtwork); }
             var pointer = view.input().hover(source, size, board, timeline.playback.movement() != null);
             var tool = source.isEditor() ? source.editorState() : null;
-            if (tool != null && tool.tool() != Tool.SELECT
+            if (tool != null && (tool.tool() != Tool.SELECT || view.input().control())
                   && pointer.coords() != null) {
                 view.ui().brush(board, pointer.coords(), source.editorBrush(pointer.coords(), frame.boardGeneration()),
                       source.editorPreview());
