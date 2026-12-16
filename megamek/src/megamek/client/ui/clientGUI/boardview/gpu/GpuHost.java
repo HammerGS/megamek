@@ -151,10 +151,17 @@ public final class GpuHost {
         LobbyBoardPreview.Inset preview(BoardCamera camera, BoardSource.Frame frame, BoardSource.UiPreferences preferences);
     }
 
+    /** Scene2D uses a zero near plane. Reuse the board's Java projection for both drawing and pointer picks. */
+    static ScreenViewport screenViewport() {
+        var camera = new BoardProjectionCamera();
+        camera.near = 0;
+        return new ScreenViewport(camera);
+    }
+
     /** Keep each scene's widget tree and the lobby's scroll focus identical across hosts. */
     static Stage stage(boolean focusScroll) {
         boolean ownsBatch = desktop == null;
-        return new Stage(new ScreenViewport(), ownsBatch ? new SpriteBatch() : desktop.batch()) {
+        return new Stage(screenViewport(), ownsBatch ? new SpriteBatch() : desktop.batch()) {
             @Override
             public boolean scrolled(float amountX, float amountY) {
                 if (focusScroll) { UiKit.focusScrollAt(this, Gdx.input.getX(), Gdx.input.getY()); }
