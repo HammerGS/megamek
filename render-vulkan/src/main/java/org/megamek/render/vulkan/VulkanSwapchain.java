@@ -233,7 +233,20 @@ public final class VulkanSwapchain implements AutoCloseable {
 
             int i = index.get(0);
             var cmd = frames[slot].begin();
-            render.accept(cmd, target);
+            try {
+                render.accept(cmd, target);
+            } catch (RuntimeException failure) {
+                // An embedded renderer can fail midway through recording. Discard the partial commands,
+                // consume the acquire semaphore and retire the unpresented image with this swapchain.
+                dirty = true;
+                try {
+                    frames[slot].begin();
+                    frames[slot].submit(acquired[slot], 0);
+                } catch (RuntimeException cleanup) {
+                    failure.addSuppressed(cleanup);
+                }
+                throw failure;
+            }
             blit(cmd, target, images[i]);
             frames[slot].submit(acquired[slot], ready[i]);
 

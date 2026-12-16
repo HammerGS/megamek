@@ -270,6 +270,7 @@ public final class VulkanKitSmoke {
         if (index == 3) { window.resize(800, 600); }
         if (index == 6) { window.resize(WIDTH, HEIGHT); }
         int shown = 0;
+        boolean interrupt = index == 0;
         int frames = Boolean.getBoolean("showWindow") ? 90 : 5;
         BiConsumer<VkCommandBuffer, VulkanTarget> render = (cmd, target) -> {
             view.resize(target.width(), target.height());
@@ -282,6 +283,21 @@ public final class VulkanKitSmoke {
             commands.submit(); // Static shadow, once per revision. Subsequent draws use the same queue.
             for (int i = 0; i < frames + 20 && shown < frames; i++) {
                 if (!window.poll(output, swapchain)) { return false; }
+                if (interrupt) {
+                    // A failed map inset can leave a render pass open after acquisition. The lobby must
+                    // still be able to draw the very next frame on this same window and device.
+                    var problem = new IllegalStateException("Simulated preview failure");
+                    try {
+                        swapchain.present(output, (cmd, target) -> {
+                            target.begin(cmd, 0, 0, 0);
+                            throw problem;
+                        });
+                    } catch (IllegalStateException failure) {
+                        if (failure != problem || failure.getSuppressed().length != 0) { throw failure; }
+                        interrupt = false;
+                    }
+                    continue;
+                }
                 boolean sync = shown < 1 || shown >= 3;
                 // Exercise the actual startup mode before the first manual toggle.
                 if (index != 0 || shown != 0) { swapchain.vsync(sync); }

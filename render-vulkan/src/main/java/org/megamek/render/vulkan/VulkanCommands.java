@@ -55,9 +55,9 @@ public final class VulkanCommands implements AutoCloseable {
             var submit = VkSubmitInfo.calloc(stack).sType$Default().pCommandBuffers(stack.pointers(cmd));
             if (acquired != 0) {
                 submit.waitSemaphoreCount(1).pWaitSemaphores(stack.longs(acquired))
-                      .pWaitDstStageMask(stack.ints(VK_PIPELINE_STAGE_TRANSFER_BIT))
-                      .pSignalSemaphores(stack.longs(complete));
+                      .pWaitDstStageMask(stack.ints(VK_PIPELINE_STAGE_TRANSFER_BIT));
             }
+            if (complete != 0) { submit.pSignalSemaphores(stack.longs(complete)); }
             check(vkResetFences(device, fence), "Reset frame fence");
             // Board and preview workers own separate command pools but submit to one queue.
             synchronized (gpu.queue()) {
