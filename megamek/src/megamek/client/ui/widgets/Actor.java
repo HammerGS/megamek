@@ -19,6 +19,8 @@ public class Actor {
     private String name;
     private Object userObject;
     private boolean visible = true;
+    boolean fillParent;
+    boolean layoutDirty = true;
     private Touchable touchable = Touchable.enabled;
     private final Color color = new Color(Color.WHITE);
     private float x;
