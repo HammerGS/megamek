@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
 
 import com.badlogic.gdx.math.Intersector;
@@ -9,6 +10,7 @@ import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.math.collision.Ray;
+import com.badlogic.gdx.utils.IntArray;
 import megamek.common.board.Coords;
 
 /** Borrowed near geometry, independent of camera LOD. Distinguish authored roof helpers from the visible shell. */
@@ -89,6 +91,13 @@ record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, Boun
         }
     }
 
+    /** Restrict the support query to kit roof triangles. Authored shells use their game's height. */
+    VulkanBuildingPick deck() {
+        if (roof != null || shell.deck == null) { return null; }
+        return new VulkanBuildingPick(owner, transform, receiver, bounds, new Faces(shell.xyz, shell.deck),
+              null, null, terrainOwned);
+    }
+
     /** Cast only against the requested receiver, including its authored roof helper. */
     float support(float x, float y) {
         if (x < bounds.min.x || x > bounds.max.x || y < bounds.min.y || y > bounds.max.y) {
@@ -111,13 +120,29 @@ record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, Boun
     }
 
     /** Retain the welded indices and positions alone after upload. */
-    record Faces(float[] xyz, int[] indices) {
+    record Faces(float[] xyz, int[] indices, int[] deck) {
+        Faces(float[] xyz, int[] indices) { this(xyz, indices, null); }
+
         static Faces of(VulkanModel model) {
             var positions = new float[model.vertices().length / RigidGlb.STRIDE * 3];
             for (int at = 0, src = 0; at < positions.length; at += 3, src += RigidGlb.STRIDE) {
                 System.arraycopy(model.vertices(), src, positions, at, 3);
             }
-            return new Faces(positions, model.indices());
+            // A material range owns the vertices it introduced. Keep just the roof deck's indices,
+            // sharing the same positions and part transform as the shell used for picking.
+            BitSet marked = null;
+            for (var range : model.ranges()) {
+                if (!range.material().id().contains(GeneratedMesh.ROOF_DECK)) { continue; }
+                if (marked == null) { marked = new BitSet(); }
+                marked.set(range.first(), range.end());
+            }
+            int[] order = model.indices();
+            if (marked == null) { return new Faces(positions, order); }
+            var deck = new IntArray();
+            for (int i = 0; i < order.length; i += 3) {
+                if (marked.get(order[i])) { deck.addAll(order, i, 3); }
+            }
+            return new Faces(positions, order, deck.shrink());
         }
 
         Vector3 vertex(int index, Vector3 target) {

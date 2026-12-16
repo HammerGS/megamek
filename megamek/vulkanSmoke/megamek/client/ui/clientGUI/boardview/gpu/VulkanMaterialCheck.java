@@ -23,6 +23,7 @@ import org.megamek.render.vulkan.VulkanTarget;
 /** A single installation must keep lights independent of shared textures and update them as the sun sets. */
 final class VulkanMaterialCheck {
     private static final int WIDTH = 960, HEIGHT = 640;
+    private static final Coords HANGAR = new Coords(10, 6);
     private static final BoardAtmosphere.Settings DAY = new BoardAtmosphere.Settings(11, 0, 0, 2, 0, 0);
     private static final BoardAtmosphere.Settings NIGHT = new BoardAtmosphere.Settings(23, 0, 0, 2, 0, 0);
 
@@ -44,6 +45,9 @@ final class VulkanMaterialCheck {
         var platform = new Hex(2, "", "grass");
         platform.addTerrain(new Terrain(Terrains.SOLARIS_ELEVATOR, 0, true, 1));
         board.setHex(8, 8, platform);
+        var hangar = new Hex(0, "building:2:0;bldg_elev:2;bldg_cf:40", "grass");
+        hangar.setAppearance(Map.of("building", new HexAppearance(null, "buildings/standard/hangar-medium", null, null)));
+        board.setHex(HANGAR, hangar);
         for (int x : new int[] { 1, 3 }) {
             var sign = BoardBillboard.DEFAULT.with("decal0", "decal/billboards/3_1/test-card")
                   .with("lights", Boolean.toString(x == 1));
@@ -91,6 +95,7 @@ final class VulkanMaterialCheck {
                 camera.camera.zoom = .27f;
                 camera.center(BoardGeometry.center(new Coords(5, 8), 0));
                 checkGrid(view, buffer);
+                checkRoof(view.units(), scene.tile(HANGAR));
                 var pixels = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), buffer, 0);
                 // The mud patch has a dark wet finish. Exposed dry soil is much brighter.
                 float mud = mean(pixels, 60, 180, 200, 200);
@@ -126,6 +131,20 @@ final class VulkanMaterialCheck {
             return false;
         });
         System.out.println("Verified billboard lighting, elevator finishes, wet mud, beach sand and colony road lights");
+    }
+
+    /** The crest carries the unit, not any of the shell's fittings. Leave the game height alone. */
+    private static void checkRoof(VulkanUnits units, BoardScene.Tile tile) {
+        var position = BoardGeometry.center(HANGAR, tile.elevation() + tile.cover().height());
+        float level = BoardGeometry.level();
+        float seated = UnitPlacement.roofLift(tile, position, units::roofDeck);
+        position.z += .125f * level;
+        float stepping = UnitPlacement.roofLift(tile, position, units::roofDeck);
+        position.z += .125f * level;
+        if (seated <= 0 || seated > .5f * level || Math.abs(stepping - seated * .5f) > .001f
+              || UnitPlacement.roofLift(tile, position, units::roofDeck) > .001f) {
+            throw new AssertionError("Hangar deck height " + seated + " while leaving " + stepping);
+        }
     }
 
     /** The live grid setting must reach the installed board without replacing its textures. */

@@ -1891,8 +1891,7 @@ class GpuBattleView extends ApplicationAdapter {
             float deckLift = UnitPlacement.ground(scene, tile, underfoot, position, airborne, terrain::tacticalBridge);
             // A unit on an elevator the server moved rides its platform (GpuTerrain#present).
             position.z += terrain.liftOffset(unit.location().coords());
-            // On a kit building's roof it stands on the roof as drawn (GpuTerrain#roofLift): looks only.
-            if (!airborne) { position.z += terrain.roofLift(scene, position); }
+            if (!airborne) { position.z += UnitPlacement.roofLift(underfoot, position, terrain::roofDeck); }
             // A unit on the bridge stays on the deck while the water moves underneath.
             if (deckLift > 0) { position.z += deckLift; }
             else if (!boardCamera.tactical() && !tuning.wireframe() && BoardSwell.canFloat(unit, sample)) {

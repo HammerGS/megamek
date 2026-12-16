@@ -62,6 +62,26 @@ record UnitPlacement(Vector3 position, float facing, UnitMotion.Sample sample, U
         return deckLift;
     }
 
+    @FunctionalInterface
+    interface Roof {
+        float deck(Coords at, float x, float y);
+    }
+
+    /** Follow only the roof deck, fading the rise over a quarter level as a unit steps or jumps off it. */
+    static float roofLift(BoardScene.Tile tile, Vector3 position, Roof roof) {
+        if (tile == null || tile.cover().structure() == 0 || tile.cover().height() <= 0) { return 0; }
+        float level = BoardGeometry.level();
+        float z = (tile.elevation() + tile.cover().height()) * level;
+        float near = 1 - Math.abs(position.z - z) / (.25f * level);
+        if (near <= 0) { return 0; }
+        float aside = .3f * BoardGeometry.hexScale();
+        for (float[] offset : GpuTerrain.SEAM_ASIDE) {
+            float height = roof.deck(tile.coords(), position.x + offset[0] * aside, position.y + offset[1] * aside);
+            if (Float.isFinite(height)) { return near * MathUtils.clamp(height - z, 0, level / 2); }
+        }
+        return 0;
+    }
+
     /** Unrigged tokens have no feet to sample a strongpoint's cut floor. */
     static void pit(BoardScene scene, BoardScene.Tile tile, BoardSurface.Cache surfaces, Vector3 position) {
         if (!surfaces.get(scene, tile).dug()) { return; }

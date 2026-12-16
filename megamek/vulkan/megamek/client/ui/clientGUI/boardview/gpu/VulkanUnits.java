@@ -100,6 +100,7 @@ final class VulkanUnits implements AutoCloseable {
     private int modelsDrawn, culledDraws;
     private long poseView = -1;
     private final VulkanScene.Picking ground;
+    private final Map<Coords, List<VulkanBuildingPick>> decks = new HashMap<>();
     private final UnitPicking picking = new UnitPicking();
     private VulkanMarks marks;
     private BoardScene.Pixels contact;
@@ -297,6 +298,10 @@ final class VulkanUnits implements AutoCloseable {
     VulkanUnits(VulkanScene.Picking ground, UnitDisplayMode mode, GpuUnitModels library, boolean streaming) {
         this.mode = mode;
         this.ground = ground;
+        for (var part : ground.buildings()) {
+            var deck = part.deck();
+            if (deck != null) { decks.computeIfAbsent(part.owner(), ignored -> new ArrayList<>()).add(deck); }
+        }
         losses = new VulkanUnitLosses(ground);
         this.library = library;
         streaming(streaming);
@@ -800,6 +805,15 @@ final class VulkanUnits implements AutoCloseable {
         if (casters.isValid() || foliage.active) { VulkanInstancePass.beforeRewrite(cmd); }
     }
 
+    float roofDeck(Coords at, float x, float y) {
+        float z = Float.NEGATIVE_INFINITY;
+        var raised = decks.get(at);
+        if (raised != null) {
+            for (var part : raised) { z = Math.max(z, part.support(x, y)); }
+        }
+        return z;
+    }
+
     private void pose(BoardCamera camera, Group group, BoardScene.Unit unit, UnitPlacement travel,
           int id, float seconds, boolean defer, float ghost, float built, UnitAttack death) {
         int slot = group.used;
@@ -813,6 +827,7 @@ final class VulkanUnits implements AutoCloseable {
         var under = BoardGeometry.tile(scene, position.x, position.y);
         boolean airborne = travel.sample().airborne(unit);
         float deck = UnitPlacement.ground(scene, tile, under, position, airborne, ground.bridges()::get);
+        if (!airborne && !decks.isEmpty()) { position.z += UnitPlacement.roofLift(under, position, this::roofDeck); }
         position.z += deck;
         if (wake != null && !tactical && !eid && deck == 0 && BoardSwell.canFloat(unit, travel.sample())
               && BoardSwell.afloat(under, position)) {

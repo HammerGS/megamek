@@ -8992,45 +8992,21 @@ final class GpuTerrain implements Disposable {
         });
     }
 
-    /**
-     * How far a unit's height may lie from a roof's for it to stand on that roof, drawn on it ({@link #roofLift}), in
-     * levels.
-     */
-    private static final float ROOF_REACH = .25f;
-
-    /**
-     * How far over its game height a unit at {@code position} is drawn so that it stands on the roof under it: on a kit
-     * building's roof as drawn, its own surface (GpuBuilding.Assembly#roof: a vault, a raised deck), never its parapets,
-     * fittings or lights. Presentation only: the unit plays at its roof's level. 0 off a roof, on a roof that marks no
-     * surface, and on an authored building, whose roof for a unit is its volumes' top, the game's height. It fades out
-     * as the unit leaves the roof's level (climbing, jumping), so nothing jumps.
-     */
-    float roofLift(BoardScene scene, Vector3 position) {
-        BoardScene.Tile tile = BoardGeometry.tile(scene, position.x, position.y);
-        if (tile == null || tile.cover().structure() == 0 || tile.cover().height() <= 0) { return 0; }
-        float roof = (tile.elevation() + tile.cover().height()) * BoardGeometry.level();
-        float near = 1 - Math.abs(position.z - roof) / (ROOF_REACH * BoardGeometry.level());
-        Coords at = tile.coords();
+    /** The marked kit roof surface. Skip parapets, fittings, floors and authored buildings. */
+    float roofDeck(Coords at, float x, float y) {
         int index = at.getX() / CHUNK_SIZE * chunkRows + at.getY() / CHUNK_SIZE;
-        if (near <= 0 || index >= chunks.size()) { return 0; }
+        if (index >= chunks.size()) { return Float.NEGATIVE_INFINITY; }
         TileMesh mesh = chunks.get(index).tileMeshes.get(at);
-        if (mesh == null) { return 0; }
+        if (mesh == null) { return Float.NEGATIVE_INFINITY; }
         var hit = new Vector3();
-        float aside = .3f * BoardGeometry.hexScale();
         for (Prop prop : mesh.props) {
             if (prop.building == null || prop.supportTriangles != null || prop.floors) { continue; }
             Matrix4 inverse = new Matrix4(prop.instance().transform).inv();
-            // A hair aside where the roof's pieces meet under the unit, as hitProp looks.
-            for (float[] offset : SEAM_ASIDE) {
-                Ray local = new Ray(new Vector3(position.x + offset[0] * aside, position.y + offset[1] * aside, prop.bounds().max.z + 1)
-                      .mul(inverse), new Vector3(0, 0, -1).rot(inverse));
-                if (prop.building.roof(local, hit)) {
-                    // A roof rises half a level at the most over its game height (BayKit.Vault).
-                    return near * MathUtils.clamp(hit.mul(prop.instance().transform).z - roof, 0, BoardGeometry.level() / 2);
-                }
-            }
+            Ray local = new Ray(new Vector3(x, y, prop.bounds().max.z + 1).mul(inverse),
+                  new Vector3(0, 0, -1).rot(inverse));
+            if (prop.building.roof(local, hit)) { return hit.mul(prop.instance().transform).z; }
         }
-        return 0;
+        return Float.NEGATIVE_INFINITY;
     }
 
     /** How far the moving elevator platform at {@code coords} stands from its after height; 0 where none moves. */
@@ -10049,7 +10025,7 @@ final class GpuTerrain implements Disposable {
     }
 
     /** Where {@link #hitProp} casts again, in turn, when its ray finds nothing: the ray itself first. */
-    private static final float[][] SEAM_ASIDE = { { 0, 0 }, { .6f, .8f }, { -.8f, .6f }, { -.6f, -.8f }, { .8f, -.6f } };
+    static final float[][] SEAM_ASIDE = { { 0, 0 }, { .6f, .8f }, { -.8f, .6f }, { -.6f, -.8f }, { .8f, -.6f } };
 
     static List<Vector3> triangles(Model model) { return triangles(model.nodes, part -> true); }
 
