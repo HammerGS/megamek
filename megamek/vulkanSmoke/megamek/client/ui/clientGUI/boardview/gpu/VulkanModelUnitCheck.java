@@ -70,6 +70,7 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
             }
             camera.setTactical(false, scene);
             check.switches(models, tokens);
+            check.missing(scene, mover, models, tokens);
             check.closeup(fixture, path.resolve(name + "-units-models-close.png"));
             VulkanDamageCheck.verify(view, readback, fixture, camera, path, name);
             check.walk(fixture, timeline, enemy, start, path.resolve(name + "-units-models-walk.png"));
@@ -115,6 +116,42 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
         }
         System.out.printf("Resident token and model round trip with two readbacks in %.1f ms%n",
               (System.nanoTime() - start) / 1e6);
+    }
+
+    /** An absent recipe keeps the clean artwork but has neither a rig nor the token's raised side wall. */
+    private void missing(BoardScene scene, BoardScene.Unit unit, ByteBuffer models, ByteBuffer tokens) {
+        int index = scene.units().indexOf(unit);
+        var roster = new java.util.ArrayList<>(scene.units());
+        var missing = new BoardScene.Unit(unit.id(), unit.part(), unit.name(), unit.location(), unit.image(),
+              false, unit.annotations(), unit.height(), unit.airborne(), null, unit.outlineRgb(),
+              unit.footprint(), unit.attachment(), unit.heat());
+        roster.set(index, missing);
+        var status = view.units().status();
+        try {
+            if (!view.board().units(scene.withUnits(roster), new UnitPlayback())) {
+                throw new AssertionError("Missing recipe requested a second artwork upload");
+            }
+            var image = draw();
+            if (view.units().modelsDrawn() != roster.size() - 1) {
+                throw new AssertionError("Missing model changed another unit's rig");
+            }
+            int count = view.target().width() * view.target().height();
+            int id = scene.tiles().size() + 1 + index;
+            int lower = 0;
+            for (int p = 0; p < count; p++) {
+                int at = 4 * (count + p), z = 4 * (2 * count + p);
+                if (image.getInt(at) == id && tokens.getInt(at) == id
+                      && image.getFloat(z) < tokens.getFloat(z)) { lower++; }
+            }
+            if (lower < 64) { throw new AssertionError("Missing recipe left a raised token"); }
+            var at = unit.location();
+            sample(image, unit.id(), BoardGeometry.center(at.coords(), at.elevation()));
+            System.out.printf("Missing recipe kept a pickable flat card with %d lower pixels%n", lower);
+        } finally {
+            if (!view.board().units(scene, new UnitPlayback())) { throw new AssertionError("Missing resident model"); }
+            view.board().status(status);
+        }
+        if (models.mismatch(draw()) >= 0) { throw new AssertionError("Restoring a recipe changed its model"); }
     }
 
     private void closeup(VulkanUnitFixture fixture, Path path) throws IOException {
