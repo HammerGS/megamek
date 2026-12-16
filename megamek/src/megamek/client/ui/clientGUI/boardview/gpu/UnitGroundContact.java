@@ -5,8 +5,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
 
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
@@ -15,29 +13,28 @@ import megamek.common.units.EntityMovementType;
 
 /** Small rigid support-plane adjustment after world placement; the board's existing surfaces remain authoritative. */
 final class UnitGroundContact {
-    private record Contact(Node node, Vector3 point) { }
-    private record Body(UnitRig rig, Node root, BoundingBox bounds, List<Contact> contacts) { }
-    private final ModelInstance instance;
+    private record Contact(UnitPose.Joint node, Vector3 point) { }
+    private record Body(UnitRig rig, UnitPose.Joint root, BoundingBox bounds, List<Contact> contacts) { }
+    private final UnitPose instance;
     private final BoardSurface.Cache surfaces;
     private final List<Body> bodies = new ArrayList<>();
 
-    UnitGroundContact(ModelInstance instance, ModelInstance rest, List<UnitRig> rigs, BoardSurface.Cache surfaces) {
+    UnitGroundContact(UnitPose instance, UnitPose rest, List<UnitRig> rigs, BoardSurface.Cache surfaces) {
         this.instance = instance;
         this.surfaces = surfaces;
         for (var rig : rigs) {
             if (!(rig.mek() || rig.trooper() || rig.transport() || "vehicle-v1".equals(rig.type()) || "proto-v1".equals(rig.type()))) {
                 continue;
             }
-            var nodes = rig.container() == null ? instance.nodes : instance.getNode(rig.container()).getChildren();
-            var originals = rig.container() == null ? rest.nodes : rest.getNode(rig.container()).getChildren();
-            Node root = UnitAnimator.find(nodes, rig.joints().get("root"));
+            String rootId = rig.joints().get("root");
+            var root = instance.joint(rig, rootId);
             var local = new Matrix4();
-            var bounds = UnitBounds.subtree(UnitAnimator.find(originals, rig.joints().get("root")), local);
+            var bounds = rest.joint(rig, rootId).bounds(local);
             List<Contact> contacts = new ArrayList<>();
             rig.joints().forEach((role, id) -> {
                 if (role.endsWith("Foot")) {
-                    var sole = UnitBounds.subtree(UnitAnimator.find(originals, id), local);
-                    contacts.add(new Contact(UnitAnimator.find(nodes, id), new Vector3(sole.getCenterX(), sole.getCenterY(), sole.min.z)));
+                    var sole = rest.joint(rig, id).bounds(local);
+                    contacts.add(new Contact(instance.joint(rig, id), new Vector3(sole.getCenterX(), sole.getCenterY(), sole.min.z)));
                 }
             });
             if (contacts.isEmpty()) {
@@ -61,7 +58,7 @@ final class UnitGroundContact {
         boolean changed = false;
         for (var body : bodies) {
             var member = motion.member(unit.id(), body.rig.container());
-            if (member.type() == EntityMovementType.MOVE_JUMP || !UnitBounds.subtree(body.root).isValid()) { continue; }
+            if (member.type() == EntityMovementType.MOVE_JUMP || !body.root.visible()) { continue; }
             if (body.rig.mek() && (member.posture() != null
                   ? member.posture().crouch() > 0 || member.posture().fallen() > 0 || member.posture().kneel() > 0
                   : unit.model().state().pose().proneCause() != megamek.common.units.ProneCause.NONE
@@ -100,8 +97,8 @@ final class UnitGroundContact {
                 if (Float.isFinite(surface)) { lift = Math.max(lift, surface - point.z); }
             }
             if (Float.isFinite(lift) && Math.abs(lift) <= BoardGeometry.level()) {
-                float parentUp = body.root.getParent() == null ? instance.transform.getScaleZ()
-                      : new Vector3(Vector3.Z).rot(body.root.getParent().globalTransform).rot(instance.transform).z;
+                float parentUp = body.root.parent == null ? instance.transform.getScaleZ()
+                      : new Vector3(Vector3.Z).rot(body.root.parent.globalTransform).rot(instance.transform).z;
                 body.root.translation.z += lift / parentUp;
             }
             instance.calculateTransforms();
@@ -148,8 +145,8 @@ final class UnitGroundContact {
         // Up onto a boulder, and in dug ground down to its floor too; never further than a level.
         if (!Float.isFinite(lift) || lift > BoardGeometry.level()
               || (dug ? lift < -BoardGeometry.level() : lift <= .001f)) { return false; }
-        float parentUp = body.root.getParent() == null ? instance.transform.getScaleZ()
-              : new Vector3(Vector3.Z).rot(body.root.getParent().globalTransform).rot(instance.transform).z;
+        float parentUp = body.root.parent == null ? instance.transform.getScaleZ()
+              : new Vector3(Vector3.Z).rot(body.root.parent.globalTransform).rot(instance.transform).z;
         if (parentUp <= .0001f) { return false; }
         body.root.translation.z += lift / parentUp;
         instance.calculateTransforms();

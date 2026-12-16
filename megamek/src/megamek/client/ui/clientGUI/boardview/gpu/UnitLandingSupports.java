@@ -6,27 +6,24 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.graphics.g3d.model.Node;
-import com.badlogic.gdx.graphics.g3d.model.NodePart;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
 
 /** Per-instance landing gear. Hull placement is finished before contacts are sampled; no game state is changed. */
 final class UnitLandingSupports {
-    private final ModelInstance instance;
+    private final UnitPose instance;
     private final BoardSurface.Cache surfaces;
     private final List<Support> supports = new ArrayList<>();
 
     private static final class Support {
         final UnitModelDescriptor.LandingSupport definition;
-        final Node parent, shaft, foot;
+        final UnitPose.Joint parent, shaft, foot;
         final Vector3 restParent, restFoot, restScale;
-        final Map<NodePart, Boolean> parts = new IdentityHashMap<>();
+        final Map<UnitPose.Part, Boolean> parts = new IdentityHashMap<>();
 
-        Support(UnitModelDescriptor.LandingSupport definition, Node parent, Node shaft, Node foot,
-              Node restParent, Node restFoot, Node restShaft) {
+        Support(UnitModelDescriptor.LandingSupport definition, UnitPose.Joint parent, UnitPose.Joint shaft, UnitPose.Joint foot,
+              UnitPose.Joint restParent, UnitPose.Joint restFoot, UnitPose.Joint restShaft) {
             this.definition = definition;
             this.parent = parent;
             this.shaft = shaft;
@@ -34,16 +31,11 @@ final class UnitLandingSupports {
             this.restParent = new Vector3(restParent.translation);
             this.restFoot = new Vector3(restFoot.translation);
             restScale = new Vector3(restShaft.scale);
-            remember(parent);
-        }
-
-        private void remember(Node node) {
-            node.parts.forEach(part -> parts.put(part, part.enabled));
-            node.getChildren().forEach(this::remember);
+            parent.forParts(part -> parts.put(part, part.enabled()));
         }
 
         void visible(boolean visible) {
-            parts.forEach((part, enabled) -> part.enabled = visible && enabled);
+            parts.forEach((part, enabled) -> part.enabled(visible && enabled));
         }
 
         void reset() {
@@ -61,22 +53,16 @@ final class UnitLandingSupports {
         }
     }
 
-    UnitLandingSupports(ModelInstance instance, ModelInstance rest, List<UnitRig> rigs, BoardSurface.Cache surfaces) {
+    UnitLandingSupports(UnitPose instance, UnitPose rest, List<UnitRig> rigs, BoardSurface.Cache surfaces) {
         this.instance = instance;
         this.surfaces = surfaces;
         for (var rig : rigs) {
-            Node container = rig.container() == null ? null : instance.getNode(rig.container());
-            Node original = rig.container() == null ? null : rest.getNode(rig.container());
-            if (rig.container() != null && (container == null || original == null)) {
-                continue;
-            }
-            var nodes = container == null ? instance.nodes : container.getChildren();
-            var originals = original == null ? rest.nodes : original.getChildren();
+            if (rig.container() != null
+                  && (instance.joint(rig.container()) == null || rest.joint(rig.container()) == null)) { continue; }
             for (var definition : rig.landingSupports()) {
-                supports.add(new Support(definition, UnitAnimator.find(nodes, definition.node()),
-                      UnitAnimator.find(nodes, definition.shaft()), UnitAnimator.find(nodes, definition.foot()),
-                      UnitAnimator.find(originals, definition.node()), UnitAnimator.find(originals, definition.foot()),
-                      UnitAnimator.find(originals, definition.shaft())));
+                supports.add(new Support(definition, instance.joint(rig, definition.node()),
+                      instance.joint(rig, definition.shaft()), instance.joint(rig, definition.foot()),
+                      rest.joint(rig, definition.node()), rest.joint(rig, definition.foot()), rest.joint(rig, definition.shaft())));
             }
         }
     }

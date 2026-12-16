@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -19,7 +20,9 @@ import megamek.common.Configuration;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.loaders.MekFileParser;
 import megamek.common.units.BipedMek;
+import megamek.common.units.EntityMovementMode;
 import megamek.common.units.Mek;
+import megamek.common.units.ProneCause;
 import org.junit.jupiter.api.Test;
 
 class GpuUnitModelsCpuTest {
@@ -110,6 +113,48 @@ class GpuUnitModelsCpuTest {
     }
 
     @Test
+    void repeatedJointsInAFormationStayWithTheirTrooper() {
+        var structure = new UnitModelState.Structure(EntityMovementMode.INF_LEG, List.of(), List.of(), 3, false,
+              null, null, UnitFamilyScale.INFANTRY);
+        var state = new UnitModelState(structure, new UnitModelState.Appearance(Set.of(), false, null),
+              new UnitModelState.Pose(ProneCause.NONE, 0, 0));
+        var selection = new BoardScene.UnitModel("units/modular/infantry.json", null, "platoon", 3, 0,
+              BoardScene.LocationDamage.NONE, state);
+        var models = GpuUnitModels.cpu();
+        try {
+            var model = models.get(selection, 1);
+            assertNotNull(model);
+            var drawn = new GpuUnitInstance(model);
+            var pose = GpuUnitInstance.pose(drawn);
+            var first = model.rigs().getFirst();
+            var second = model.rigs().get(1);
+            String shin = first.joints().get("leftShin");
+            String foot = first.joints().get("leftFoot");
+            var moving = pose.joint(first, foot);
+            var still = pose.joint(second, foot);
+            var rest = model.restPose().joint(first, foot);
+            float[] original = moving.globalTransform.val.clone();
+            float[] other = still.globalTransform.val.clone();
+            pose.joint(first, shin).rotation.set(Vector3.X, 25);
+            pose.calculateTransforms();
+            float[] bent = moving.globalTransform.val.clone();
+            assertFalse(java.util.Arrays.equals(original, bent));
+            assertArrayEquals(other, still.globalTransform.val);
+            assertArrayEquals(original, rest.globalTransform.val);
+            drawn.calculateTransforms();
+            assertArrayEquals(bent, moving.globalTransform.val);
+
+            assertTrue(moving.visible());
+            pose.joint(first, shin).forParts(part -> part.enabled(false));
+            assertFalse(moving.visible());
+            assertTrue(still.visible());
+            assertTrue(rest.visible());
+        } finally {
+            models.dispose();
+        }
+    }
+
+    @Test
     void twoAtlasesShareGeometryAndPoseIndependentlyWithoutGl() throws Exception {
         var atlas = new MekFileParser(new File("testresources/megamek/common/units/Atlas AS7-D.mtf")).getEntity();
         var selection = new BoardScene.UnitModel("units/modular/meks/atlas.json", null, "Atlas AS7-D", 1, 0,
@@ -138,7 +183,7 @@ class GpuUnitModelsCpuTest {
             a.calculateTransforms();
             assertNotEquals(x, torso.globalTransform.val[Matrix4.M03]);
             // Fit the resting torso and attachments in the moving torso's frame without moving the second Atlas.
-            var projected = UnitBounds.subtree(other, torso.globalTransform);
+            var projected = GpuUnitInstance.pose(b).joint("CT").bounds(torso.globalTransform);
             var posed = UnitBounds.subtree(torso);
             assertEquals(posed.min, projected.min);
             assertEquals(posed.max, projected.max);

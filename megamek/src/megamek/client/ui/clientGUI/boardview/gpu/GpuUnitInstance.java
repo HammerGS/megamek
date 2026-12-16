@@ -20,7 +20,9 @@ import com.badlogic.gdx.graphics.g3d.attributes.FloatAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.IntAttribute;
 import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.graphics.g3d.model.NodePart;
+import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.Pool;
 import megamek.logging.MMLogger;
@@ -52,6 +54,37 @@ final class GpuUnitInstance extends ModelInstance {
     private GpuUnitModel visual;
 
     GpuUnitModel visual() { return visual; }
+
+    /** Bind the live transform storage once. Animation, picking and the draw calls then see the same matrices. */
+    static UnitPose pose(ModelInstance instance) {
+        var pose = new UnitPose(instance.transform);
+        for (var root : instance.nodes) { bind(pose, null, root); }
+        return pose;
+    }
+
+    private static void bind(UnitPose pose, UnitPose.Joint parent, Node node) {
+        List<UnitPose.Part> parts = node.parts.isEmpty() ? List.of() : new ArrayList<>(node.parts.size);
+        for (var part : node.parts) {
+            if (part.meshPart.size > 0) { parts.add(new Surface(part)); }
+        }
+        var joint = pose.new Joint(node.id, parent, node.translation, node.rotation, node.scale,
+              node.localTransform, node.globalTransform, node.inheritTransform, node.isAnimated, parts);
+        for (var child : node.getChildren()) { bind(pose, joint, child); }
+        joint.finish();
+    }
+
+    private record Surface(NodePart source) implements UnitPose.Part {
+        @Override
+        public boolean enabled() { return source.enabled; }
+
+        @Override
+        public void enabled(boolean shown) { source.enabled = shown; }
+
+        @Override
+        public void extend(BoundingBox bounds, Vector3 corner, Matrix4 frame) {
+            UnitBounds.extendPart(bounds, corner, frame, source.meshPart);
+        }
+    }
 
     GpuUnitInstance(Model model) { super(model); }
 

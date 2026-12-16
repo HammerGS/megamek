@@ -7,9 +7,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.graphics.g3d.model.Node;
-import com.badlogic.gdx.graphics.g3d.model.NodePart;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Polygon;
@@ -48,11 +45,11 @@ final class InfantryMotion {
 
     private static final class Member {
         final UnitRig rig;
-        final Node node;
+        final UnitPose.Joint node;
         final Vector3 rest, scale, door;
         final BoundingBox footprint;
         final float restHeading;
-        final List<NodePart> visibleParts = new ArrayList<>();
+        final List<UnitPose.Part> visibleParts = new ArrayList<>();
         final Vector3 start = new Vector3();
         final Vector3 goal = new Vector3();
         final Vector3 lastDrivePosition = new Vector3();
@@ -70,21 +67,21 @@ final class InfantryMotion {
         /** The heading it had as it set off into or out of a carrier's bay ({@link #bay}); NaN otherwise. */
         float bayHeading = Float.NaN;
 
-        Member(UnitRig rig, Node node, Node rest, Member previous) {
+        Member(UnitRig rig, UnitPose.Joint node, UnitPose.Joint rest, Member previous) {
             this.rig = rig;
             this.node = node;
             this.rest = new Vector3(rest.translation);
             scale = new Vector3(rest.scale);
-            footprint = UnitBounds.subtree(rest, new Matrix4().setToScaling(rest.scale));
+            footprint = rest.bounds(new Matrix4().setToScaling(rest.scale));
             heading = -rest.rotation.getAngleAround(Vector3.Z);
             restHeading = heading;
-            Node marker = rig.joints().containsKey("boarding")
-                  ? UnitAnimator.find(rest.getChildren(), rig.joints().get("boarding")) : null;
+            UnitPose.Joint marker = rig.joints().containsKey("boarding")
+                  ? rest.child(rig.joints().get("boarding")) : null;
             door = marker == null ? new Vector3(0, -15, 0)
                   : marker.globalTransform.getTranslation(new Vector3()).mul(rest.globalTransform.cpy().inv());
             start.set(this.rest);
             goal.set(this.rest);
-            visibleParts(node, visibleParts);
+            node.forParts(part -> { if (part.enabled()) { visibleParts.add(part); } });
             if (previous != null) {
                 start.set(previous.start);
                 goal.set(previous.goal);
@@ -103,13 +100,8 @@ final class InfantryMotion {
             }
         }
 
-        private static void visibleParts(Node node, List<NodePart> result) {
-            node.parts.forEach(part -> { if (part.enabled) { result.add(part); } });
-            node.getChildren().forEach(child -> visibleParts(child, result));
-        }
-
         void visible(boolean visible) {
-            visibleParts.forEach(part -> part.enabled = visible);
+            visibleParts.forEach(part -> part.enabled(visible));
         }
 
         void orient(float value) {
@@ -132,15 +124,15 @@ final class InfantryMotion {
         }
     }
 
-    void bind(GpuUnitModel model, ModelInstance placed) {
+    void bind(GpuUnitModel model, UnitPose placed) {
         Map<String, Member> previous = new LinkedHashMap<>(members);
         members.clear();
         restLayoutScale = Float.NaN;
         roughSurface = null;
         for (var rig : model.rigs()) {
             if (rig.container() != null && (rig.trooper() || rig.transport())) {
-                var rest = model.instance.getNode(rig.container());
-                members.put(rig.container(), new Member(rig, placed.getNode(rig.container()), rest, previous.get(rig.container())));
+                var rest = model.restPose().joint(rig.container());
+                members.put(rig.container(), new Member(rig, placed.joint(rig.container()), rest, previous.get(rig.container())));
             }
         }
     }
@@ -420,7 +412,7 @@ final class InfantryMotion {
     }
 
     /** Standing infantry seek gaps in the rendered Rough mesh; vehicles keep their fitted positions. */
-    boolean roughGround(ModelInstance instance, BoardScene scene, BoardScene.Unit unit, UnitMotion.Sample motion,
+    boolean roughGround(UnitPose instance, BoardScene scene, BoardScene.Unit unit, UnitMotion.Sample motion,
           BoardSurface.Cache surfaces, float[] room) {
         if (members.isEmpty() || walking || motion.moving() || motion.boarding() != null || motion.airborne(unit)) { return false; }
         BoardScene.Tile tile = scene.tile(unit.location().coords());
@@ -557,7 +549,7 @@ final class InfantryMotion {
         int order = 0;
         for (Member member : members.values()) {
             var toMember = new Matrix4(transform);
-            if (member.node.hasParent()) { toMember.mul(member.node.getParent().globalTransform); }
+            if (member.node.parent != null) { toMember.mul(member.node.parent.globalTransform); }
             Vector3 spot = new Vector3(member.node.translation);
             Vector3 entrance = new Vector3(door).mul(toMember.inv());
             entrance.z = spot.z;

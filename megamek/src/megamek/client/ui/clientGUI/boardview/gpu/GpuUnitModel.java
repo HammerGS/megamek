@@ -39,6 +39,7 @@ final class GpuUnitModel implements Disposable {
 
     private final Model model;
     final ModelInstance instance;
+    private UnitPose rest;
     private final BoundingBox bounds;
     /** The arm nodes an authored Mek body carries, named as the game names those locations. */
     private static final String[] ARM_NODES = { "LA", "RA" };
@@ -207,6 +208,11 @@ final class GpuUnitModel implements Disposable {
 
     List<UnitEquipmentAssembly.Binding> equipment() {
         return equipment;
+    }
+
+    UnitPose restPose() {
+        if (rest == null) { rest = GpuUnitInstance.pose(instance); }
+        return rest;
     }
 
     List<UnitRig> rigs() {

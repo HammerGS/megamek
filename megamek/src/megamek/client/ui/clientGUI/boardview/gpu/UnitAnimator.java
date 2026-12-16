@@ -49,6 +49,7 @@ final class UnitAnimator {
     private record TurretTurn(Object group, Quaternion start) { }
     private final Map<String, TurretTurn> turretTurns = new HashMap<>();
     private ModelInstance instance;
+    private UnitPose pose;
     private UnitLandingSupports landingSupports;
     private UnitGroundContact groundContact;
     private final BoardSurface.Cache surfaces;
@@ -252,6 +253,7 @@ final class UnitAnimator {
         mountSpin.clear();
         if (instance != placed) {
             instance = placed;
+            pose = GpuUnitInstance.pose(placed);
             List<Body> previous = new ArrayList<>(bodies);
             bodies.clear();
             model.rigs().forEach(rig -> bodies.add(new Body(rig, placed, model.instance)));
@@ -274,9 +276,9 @@ final class UnitAnimator {
                     body.movementSequence = old.movementSequence;
                 });
             }
-            formation.bind(model, placed);
-            landingSupports = new UnitLandingSupports(placed, model.instance, model.rigs(), surfaces);
-            groundContact = new UnitGroundContact(placed, model.instance, model.rigs(), surfaces);
+            formation.bind(model, pose);
+            landingSupports = new UnitLandingSupports(pose, model.restPose(), model.rigs(), surfaces);
+            groundContact = new UnitGroundContact(pose, model.restPose(), model.rigs(), surfaces);
         }
         ProneCause observed = motion.moving() ? motion.proneCause() : unit.location().proneCause();
         if (!motion.moving() && observed == null) {
@@ -528,7 +530,7 @@ final class UnitAnimator {
             body.rotate("leftShin", Vector3.X, -60 * landing);
             body.rotate("rightShin", Vector3.X, -60 * landing);
         }
-        instance.calculateTransforms();
+        pose.calculateTransforms();
     }
 
     /** One planted boot and the opposite knee carry a biped; quadrupeds lower onto all four knees. */
@@ -573,7 +575,7 @@ final class UnitAnimator {
     }
 
     private void settleContacts() {
-        instance.calculateTransforms();
+        pose.calculateTransforms();
         // Preserve each body's authored contact level (including naval waterlines); only articulated land bodies settle.
         for (Body body : bodies) {
             if (body.rig.trooper() || "proto-v1".equals(body.rig.type())
@@ -595,7 +597,7 @@ final class UnitAnimator {
                 }
             }
         }
-        instance.calculateTransforms();
+        pose.calculateTransforms();
     }
 
     private void fallenPose(Body body, boolean rising, float progress) {
@@ -658,7 +660,7 @@ final class UnitAnimator {
     /** Called after footprint fitting and world placement, before final bounds, picking, shadows and drawing. */
     boolean groundSupports(BoardScene scene, BoardScene.Unit unit, UnitMotion.Sample motion) {
         if (dying) { return false; }
-        boolean rough = formation.roughGround(instance, scene, unit, motion, surfaces, stepRoom(unit));
+        boolean rough = formation.roughGround(pose, scene, unit, motion, surfaces, stepRoom(unit));
         boolean contact = groundContact != null && groundContact.apply(scene, unit, motion,
               container -> container == null ? !waiting(unit) : formation.parked(container));
         boolean lifted = liftMembers();
@@ -676,7 +678,7 @@ final class UnitAnimator {
             root.translation.z += lift / (root.getParent() == null ? 1 : root.getParent().globalTransform.getScaleZ());
             lifted = true;
         }
-        if (lifted) { instance.calculateTransforms(); }
+        if (lifted) { pose.calculateTransforms(); }
         return lifted;
     }
 
@@ -762,7 +764,7 @@ final class UnitAnimator {
                     body.rotate(brush ? arm : "leftArm", Vector3.X, (90 + 25 * shake) * envelope);
                     body.rotate(brush ? arm.replace("Arm", "Forearm") : "rightArm", Vector3.X, 65 * envelope);
                 }
-                instance.calculateTransforms();
+                pose.calculateTransforms();
             }
             return;
         }
@@ -806,7 +808,7 @@ final class UnitAnimator {
             }
             dodge(model, unit, attack);
         }
-        instance.calculateTransforms();
+        pose.calculateTransforms();
         applyRecoil(model);
     }
 
@@ -921,16 +923,16 @@ final class UnitAnimator {
                     turretTurns.put(joint.id, turn);
                 }
                 joint.rotation.set(turn.start());
-                instance.calculateTransforms();
+                pose.calculateTransforms();
                 joint.rotation.mulLeft(new Quaternion().slerp(aimRotation(current, joint, 180), current.turn()));
                 if (current.turn() >= .999f) { retainedTurretYaw.put(joint.id, new Quaternion(joint.rotation)); }
-                instance.calculateTransforms();
+                pose.calculateTransforms();
                 for (var request : entry.getValue()) {
                     var binding = request.binding();
                     Node aim = instance.getNode(binding.aimNode() == null ? binding.node() : binding.aimNode());
                     if (request.group() == current.group() && aim != joint) {
                         aim.rotation.mulLeft(new Quaternion().slerp(aimRotation(request, aim, 25), current.turn()));
-                        instance.calculateTransforms();
+                        pose.calculateTransforms();
                     }
                 }
                 continue;
@@ -943,13 +945,13 @@ final class UnitAnimator {
             var rotation = from.slerp(aimRotation(current, current.joint(), current.limit()), current.turn());
             float weight = current.recovery(current.clock());
             entry.getKey().rotation.mulLeft(new Quaternion().slerp(rotation, weight));
-            instance.calculateTransforms();
+            pose.calculateTransforms();
             for (var request : entry.getValue()) {
                 var attachment = instance.getNode(request.binding().aimNode() == null
                       ? request.binding().node() : request.binding().aimNode());
                 if (request.group() == current.group() && attachment != request.joint()) {
                     attachment.rotation.mulLeft(new Quaternion().slerp(aimRotation(request, attachment, 25), current.turn() * weight));
-                    instance.calculateTransforms();
+                    pose.calculateTransforms();
                 }
             }
         }
@@ -973,7 +975,7 @@ final class UnitAnimator {
             UnitModelAttachment.barrelDirection(instance, node, emitter, recoilDirection);
             node.translation.set(rest.translation).mulAdd(recoilDirection, -UnitAttack.RECOIL_DISTANCE * recoil);
         }
-        instance.calculateTransforms();
+        pose.calculateTransforms();
     }
 
     /** Local -Y travel of the barrel/breech; the fixed collar and attachment datum do not move. */
@@ -1239,7 +1241,7 @@ final class UnitAnimator {
 
     private void track(Node joint, Vector3 forward, Vector3 target, float limit, float weight) {
         joint.rotation.mulLeft(new Quaternion().slerp(trackingRotation(joint, forward, target, limit), weight));
-        instance.calculateTransforms();
+        pose.calculateTransforms();
     }
 
     private Quaternion trackingRotation(Node joint, Vector3 forward, Vector3 target, float limit) {

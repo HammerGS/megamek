@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
+import com.badlogic.gdx.graphics.g3d.model.MeshPart;
 import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
@@ -82,50 +83,29 @@ final class UnitBounds {
         return bounds;
     }
 
-    /** Measure an authored subtree in another root frame without moving or cloning the shared joints. */
-    static BoundingBox subtree(Node node, Matrix4 rootFrame) {
-        var bounds = new BoundingBox().inf();
-        measure(bounds, node, new Vector3(), rootFrame);
-        return bounds;
-    }
-
-    private static void measure(BoundingBox result, Node node, Vector3 corner, Matrix4 frame) {
-        extendParts(result, node, corner, frame);
-        if (node.getChildCount() == 0) { return; }
-        var childFrame = new Matrix4();
-        for (var child : node.getChildren()) {
-            measure(result, child, corner, child.inheritTransform
-                  ? childFrame.set(frame).mul(child.localTransform) : child.localTransform);
-        }
-    }
-
     private static void extend(BoundingBox result, Node node, Vector3 corner) {
-        extendParts(result, node, corner, node.globalTransform);
+        for (var part : node.parts) {
+            if (part.enabled && part.meshPart.size > 0) { extendPart(result, corner, node.globalTransform, part.meshPart); }
+        }
         for (var child : node.getChildren()) { extend(result, child, corner); }
     }
 
-    private static void extendParts(BoundingBox result, Node node, Vector3 corner, Matrix4 frame) {
-        for (var part : node.parts) {
-            if (!part.enabled || part.meshPart.size == 0) {
-                continue;
-            }
-            var mesh = part.meshPart;
-            // Model import supplies these bounds. Procedural/sprite fallback parts initialize them once on demand.
-            if (mesh.radius < 0) {
-                mesh.update();
-            }
-            // An affine box transform is its transformed center plus the absolute basis times its half extents.
-            // This produces the same eight-corner bounds with one point transform per rigid part.
-            corner.set(mesh.center).mul(frame);
-            float[] matrix = frame.val;
-            float x = Math.abs(matrix[Matrix4.M00]) * mesh.halfExtents.x + Math.abs(matrix[Matrix4.M01]) * mesh.halfExtents.y
-                  + Math.abs(matrix[Matrix4.M02]) * mesh.halfExtents.z;
-            float y = Math.abs(matrix[Matrix4.M10]) * mesh.halfExtents.x + Math.abs(matrix[Matrix4.M11]) * mesh.halfExtents.y
-                  + Math.abs(matrix[Matrix4.M12]) * mesh.halfExtents.z;
-            float z = Math.abs(matrix[Matrix4.M20]) * mesh.halfExtents.x + Math.abs(matrix[Matrix4.M21]) * mesh.halfExtents.y
-                  + Math.abs(matrix[Matrix4.M22]) * mesh.halfExtents.z;
-            result.ext(corner.x - x, corner.y - y, corner.z - z);
-            result.ext(corner.x + x, corner.y + y, corner.z + z);
+    static void extendPart(BoundingBox result, Vector3 corner, Matrix4 frame, MeshPart mesh) {
+        // Model import supplies these bounds. Procedural/sprite fallback parts initialize them once on demand.
+        if (mesh.radius < 0) {
+            mesh.update();
         }
+        // An affine box transform is its transformed center plus the absolute basis times its half extents.
+        // This produces the same eight-corner bounds with one point transform per rigid part.
+        corner.set(mesh.center).mul(frame);
+        float[] matrix = frame.val;
+        float x = Math.abs(matrix[Matrix4.M00]) * mesh.halfExtents.x + Math.abs(matrix[Matrix4.M01]) * mesh.halfExtents.y
+              + Math.abs(matrix[Matrix4.M02]) * mesh.halfExtents.z;
+        float y = Math.abs(matrix[Matrix4.M10]) * mesh.halfExtents.x + Math.abs(matrix[Matrix4.M11]) * mesh.halfExtents.y
+              + Math.abs(matrix[Matrix4.M12]) * mesh.halfExtents.z;
+        float z = Math.abs(matrix[Matrix4.M20]) * mesh.halfExtents.x + Math.abs(matrix[Matrix4.M21]) * mesh.halfExtents.y
+              + Math.abs(matrix[Matrix4.M22]) * mesh.halfExtents.z;
+        result.ext(corner.x - x, corner.y - y, corner.z - z);
+        result.ext(corner.x + x, corner.y + y, corner.z + z);
     }
 }
