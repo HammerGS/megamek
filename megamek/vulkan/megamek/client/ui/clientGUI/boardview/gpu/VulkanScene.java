@@ -1780,14 +1780,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
           VulkanWater water) {
         // Rain can start after installation even on a bare board. Walls also need neighbouring water levels.
         var noise = GpuWaterShader.rainNoisePixels();
-        int size = noise.getWidth();
-        ByteBuffer copy;
-        try {
-            var data = noise.getPixels();
-            copy = ByteBuffer.allocateDirect(data.remaining()).put(data).flip();
-        } finally {
-            noise.dispose();
-        }
+        int size = noise.width();
+        ByteBuffer copy = ByteBuffer.wrap(noise.bytes());
         if (reeds.empty() && !planting.has(GroundCoverPlan.Kind.GRASS) && !planting.needsProfile()) {
             return new VulkanMaterials.Cover(size, copy, 0, 0, null, new float[0]);
         }

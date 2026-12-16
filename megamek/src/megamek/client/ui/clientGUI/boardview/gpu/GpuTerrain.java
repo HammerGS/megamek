@@ -1619,7 +1619,7 @@ final class GpuTerrain implements Disposable {
 
     /** The rain noise as a 2D texture, allocated once: what its readers sample is the copy in {@link #surfaceNoise}. */
     private static Texture rainNoise() {
-        Pixmap pixels = GpuWaterShader.rainNoisePixels();
+        Pixmap pixels = GpuColorTexture.pixmap(GpuWaterShader.rainNoisePixels());
         try {
             Texture texture = new Texture(pixels, true);
             texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);

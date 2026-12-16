@@ -300,17 +300,17 @@ final class GpuWaterShader extends Attribute {
     }
 
     /** The rain noise: the red channel is the puddle field; water borrows the independent green and blue noise. */
-    static Pixmap rainNoisePixels() {
-        Pixmap pixels = new Pixmap(RAIN_NOISE_SIZE, RAIN_NOISE_SIZE, Pixmap.Format.RGBA8888);
+    static MaterialPixels rainNoisePixels() {
+        byte[] pixels = new byte[RAIN_NOISE_SIZE * RAIN_NOISE_SIZE * 4];
         Random random = new Random(0x7261696eL);
         Random waterRandom = new Random(0x7761746572L);
-        for (int y = 0; y < RAIN_NOISE_SIZE; y++) {
-            for (int x = 0; x < RAIN_NOISE_SIZE; x++) {
-                int value = random.nextInt(256);
-                pixels.drawPixel(x, y, (value << 24) | (waterRandom.nextInt(256) << 16) | (waterRandom.nextInt(256) << 8) | 255);
-            }
+        for (int i = 0; i < pixels.length; i += 4) {
+            pixels[i] = (byte) random.nextInt(256);
+            pixels[i + 1] = (byte) waterRandom.nextInt(256);
+            pixels[i + 2] = (byte) waterRandom.nextInt(256);
+            pixels[i + 3] = (byte) 255;
         }
-        return pixels;
+        return new MaterialPixels(RAIN_NOISE_SIZE, RAIN_NOISE_SIZE, pixels);
     }
 
     /**
@@ -323,14 +323,12 @@ final class GpuWaterShader extends Attribute {
     static TextureArray surfaceNoise() {
         ByteBuffer layers = BufferUtils.newByteBuffer(DETAIL_SIZE * DETAIL_SIZE * 4 * 2);
         layers.put(GpuAssets.joined(prepareDetail()));
-        Pixmap noise = rainNoisePixels();
+        byte[] noise = rainNoisePixels().bytes();
+        int stride = RAIN_NOISE_SIZE * 4;
         for (int y = 0; y < DETAIL_SIZE; y++) {
-            for (int x = 0; x < DETAIL_SIZE; x++) {
-                int at = (y % RAIN_NOISE_SIZE * RAIN_NOISE_SIZE + x % RAIN_NOISE_SIZE) * 4;
-                for (int channel = 0; channel < 4; channel++) { layers.put(noise.getPixels().get(at + channel)); }
-            }
+            int row = (y % RAIN_NOISE_SIZE) * stride;
+            for (int x = 0; x < DETAIL_SIZE; x += RAIN_NOISE_SIZE) { layers.put(noise, row, stride); }
         }
-        noise.dispose();
         layers.flip();
         var array = new TextureArray(new TextureArrayData() {
             @Override public boolean isPrepared() { return true; }
