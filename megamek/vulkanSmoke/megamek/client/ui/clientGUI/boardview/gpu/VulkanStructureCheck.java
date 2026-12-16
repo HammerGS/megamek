@@ -12,6 +12,7 @@ import com.badlogic.gdx.math.collision.Ray;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardDecoration;
+import megamek.common.board.BoardSceneryLayouts;
 import megamek.common.board.Coords;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanTarget;
@@ -22,6 +23,7 @@ final class VulkanStructureCheck {
     private static final Coords TANK = new Coords(2, 2), REPEAT = new Coords(2, 3);
     private static final Coords WALL = new Coords(3, 2), HIGH = new Coords(3, 1);
     private static final Coords ORE = new Coords(1, 2), SALVAGE = new Coords(1, 1);
+    private static final Coords TEETH = new Coords(1, 3), TIMBER = new Coords(3, 3);
 
     private static BoardScene scene() {
         var board = Board.createEmptyBoard(5, 5);
@@ -35,6 +37,9 @@ final class VulkanStructureCheck {
         board.setHex(HIGH, new Hex(0, "building:5:12;bldg_elev:3;bldg_cf:120", ""));
         board.setHex(ORE, new Hex(0, "metal_deposit:5", ""));
         board.setHex(SALVAGE, new Hex(0, "arms:1;legs:1", ""));
+        board.setHex(TEETH, new Hex(0, "rough:1;fluff:1", ""));
+        board.setHex(TIMBER, new Hex(0, "rough:1;fluff:2", ""));
+        BoardSceneryLayouts.convert(board, List.of(TEETH, TIMBER));
         return GpuEditorTerrainPreviews.scene(board);
     }
 
@@ -115,6 +120,8 @@ final class VulkanStructureCheck {
                     }
                     expect(board.scene(), heights, SALVAGE, .1f, 2, width);
                     expect(board.scene(), heights, ORE, .1f, 1, width);
+                    expect(board.scene(), heights, TEETH, .15f, .45f, width);
+                    expect(board.scene(), heights, TIMBER, .1f, 1, width);
                 }
             }
         }

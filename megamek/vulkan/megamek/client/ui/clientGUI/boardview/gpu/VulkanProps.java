@@ -469,7 +469,14 @@ final class VulkanProps {
                     sink.add(owner, model, tunnel.transform(), false, 0);
                 }
             }
-            if (!routes) { GpuGeysers.addLava(geysers, scene, surface); }
+            if (!routes) {
+                GpuGeysers.addLava(geysers, scene, surface);
+                // Picking and support use these same fitted pieces, including the stacked logs after clearing.
+                for (var piece : surface.roughModels()) {
+                    var key = new Asset(piece.asset(), BoardDecoration.Colours.NONE, "", 0);
+                    emit(owner, key.path(), objects.computeIfAbsent(key, this::object), piece.transform(), false);
+                }
+            }
             if (!routes && !surface.columns() && planting.field(tile)) {
                 for (var shrub : surface.relief.shrubs()) { complete &= plant(owner, shrub.asset(), shrub.transform()); }
             }
