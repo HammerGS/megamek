@@ -1670,18 +1670,14 @@ void main() {
         float snow = (flags & 4) != 0 ? smoothstep(.45, .7, dot(base.rgb, vec3(.2126, .7152, .0722))) : 0.0;
         vec3 graded = levelGrade(base.rgb, level, 0.0, dry);
         base.rgb = snow > 0.0 ? mix(graded, snowLevelGrade(base.rgb, level), snow) : graded;
-        // Only the bed receives focused sunlight. Its refracted image stays attached to the actual
-        // ground, and a unit or bridge in front of the bed receives none of this extra light.
+        // Only the clipped bed receives the sediment and submerged colour treatment.
         if (hasShore && bankProfile.y < 0.0 && bankProfile.x < 0.0) {
             bedDepth = -bankProfile.x * u_metre / u_levelHeight;
             float grains = bankProfile.y < -1.75 ? 1.0 : gravelCover;
             base.rgb *= washedGravel(bedDepth, 1.0 - grains);
-            mat2 footprint = mat2(wx.xy, wy.xy) / u_boardScale.x;
-            float detail = rainRippleDetail(footprint[0], footprint[1]);
-            // An interpolated frozen-bed tag needs a tolerance. Tinted open water still focuses light.
-            if (detail > 0.0 && abs(bankProfile.y + 1.5) > .25 && u_wavePixels > 0.0) {
-                caustic = waterBedCaustics(u_detail, world.xy / u_boardScale.x, footprint, bedDepth, u_fallTime) * detail;
-            }
+        }
+        if (hasShore && !topOnly && u_wavePixels > 0.0 && abs(bankProfile.y + 1.5) > .25) {
+            waterLight(u_detail, face, wx, wy, bankProfile.xy);
         }
 #else
         base.rgb = levelGrade(base.rgb, level);

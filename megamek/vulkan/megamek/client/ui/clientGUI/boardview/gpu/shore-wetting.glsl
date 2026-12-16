@@ -17,6 +17,75 @@ float cliffSpray(int owner, ivec2 pool) {
     return float((pair >> ((side & 1) * 4)) & 15) / 15.0;
 }
 
+// Green's low nibble excludes ice, lava and dry ground. Sample just outside
+// the face to clear overhanging rock, or directly below a bridge deck.
+bool waterBelow(vec3 position, vec2 outward, out ivec2 pool, out float level) {
+    vec2 point = position.xy / u_boardScale.x + outward * .29;
+    pool = ivec2(boardHex(point * vec2(1.0, -BOARD_HEX.x / BOARD_HEX.y)));
+    if (any(lessThan(pool, ivec2(0))) || any(greaterThanEqual(pool, u_board))) return false;
+    vec4 tile = boardHex(pool);
+    level = round(tile.a * 255.0) - 64.0;
+    return (int(tile.g * 255.0 + .5) & 15) != 0;
+}
+
+// Trace from the receiver back to the water plane. Snell's law compresses
+// the sun angle underwater. Above water the reflected ray rises at the sun angle.
+void waterLight(sampler2DArray detail, vec3 face, vec3 wx, vec3 wy, vec2 profile) {
+    vec3 sun = normalize(-u_light[2].xyz);
+    float pixel = max(length(wx), length(wy)) / u_metre;
+    if (sun.z <= .025 || pixel > .52) return;
+    float height = profile.x;
+    if (profile.y >= 0.0) {
+        if (face.z > .45) return;
+        ivec2 pool;
+        float level;
+        if (!waterBelow(world, face.xy, pool, level)) return;
+        height = (world.z - level * u_levelHeight + u_boardScale.x / BOARD_HEX.x) / u_metre;
+    }
+    if (abs(height) > 14.0) return;
+    bool reflected = height > 0.0;
+    vec2 ray = sun.xy / (reflected ? max(.30, sun.z) : sqrt(1.333 * 1.333 - dot(sun.xy, sun.xy)));
+    vec3 toward = normalize(vec3(ray, reflected ? -1.0 : 1.0));
+    float incidence = max(dot(face, toward), 0.0);
+    if (incidence < .015) return;
+    vec3 offset = vec3(ray * abs(height), -height) * u_metre;
+    vec2 at = (world.xy + offset.xy) / u_boardScale.x;
+    float energy = smoothstep(.025, .35, sun.z) * (1.0 - smoothstep(.18, .52, pixel))
+          * smoothstep(.025, .46, abs(height)) * (1.0 - smoothstep(8.0, 14.0, abs(height)));
+    if (reflected) {
+        // The receiving face can itself be in shadow. Test the patch of water
+        // feeding it so a deck casts a gap into its own reflected light.
+        ivec2 pool;
+        float level;
+        if (!waterBelow(world + offset, vec2(0.0), pool, level)) return;
+        if (abs(world.z + offset.z - level * u_levelHeight + u_boardScale.x / BOARD_HEX.x) > u_metre) return;
+        if (u_illumination[0].w > 0.0) {
+            vec3 probe = lightPosition + vec3(dot(u_light[0].xyz, offset), dot(u_light[1].xyz, offset),
+                  dot(u_light[2].xyz, offset));
+            vec4 depths = textureGather(u_shadow, probe.xy * vec2(.5, -.5) + .5);
+            float bias = max(.00001, u_metre * length(u_light[2].xyz));
+            float visible = dot(smoothstep(-bias, 0.0, depths - (.5 * probe.z + .5)), vec4(.25));
+            energy *= mix(1.0, visible, u_illumination[0].w);
+        }
+    }
+    // Project the pixel footprint too. This keeps patterns on a vertical
+    // support from stretching into stripes or sparkling at grazing angles.
+    vec2 slope = sign(height) * ray;
+    mat2 footprint = mat2(wx.xy + slope * wx.z, wy.xy + slope * wy.z) / u_boardScale.x;
+    vec2 drift = (vec2(.012, .008) + .041 * u_seaWind.xy * u_seaWind.z) * u_fallTime;
+    vec4 ripple = textureGrad(detail, vec3(at * 1.16 + drift, 0.0), footprint[0] * 1.16, footprint[1] * 1.16);
+    float bend = .033 + .042 * u_seaWind.z + .005 * abs(height);
+    vec2 focus = at * 1.58 - drift.yx * .54 + bend * (ripple.rg - .5);
+    float lines = textureGrad(detail, vec3(focus, 0.0), footprint[0] * 1.58, footprint[1] * 1.58).a;
+    float flux = lines * (.27 + .73 * ripple.a) + .18 * ripple.a;
+    energy *= exp(-abs(height) * (reflected ? .15 : .24)) * (1.0 - .46 * u_seaWind.z);
+    if (reflected) {
+        waterBounce = incidence * energy * (.025 + .58 * flux);
+    } else {
+        caustic = energy * (3.2 * flux - .23);
+    }
+}
+
 // Pigment stays dark after the reflective film drains. Reconstruct the last wash from the same
 // phase as the breakers so pause, rewind and camera motion need no persistent wetness buffer.
 vec4 shoreWetting(vec3 position, vec3 normal, vec2 profile, int owner, float rim, float pixel,
@@ -29,12 +98,9 @@ vec4 shoreWetting(vec3 position, vec3 normal, vec2 profile, int owner, float rim
     if (profile.y > 0.0) {
         // Exposed concrete and rock carry cliff distances. Find the water on the outside
         // of the face, past the irregular shoreline and any overhanging lip.
-        vec2 samplePoint = p + normal.xy * .29;
-        ivec2 pool = ivec2(boardHex(samplePoint * vec2(1.0, -BOARD_HEX.x / BOARD_HEX.y)));
-        if (any(lessThan(pool, ivec2(0))) || any(greaterThanEqual(pool, u_board))) return vec4(0.0);
-        vec4 tile = boardHex(pool);
-        if ((int(tile.g * 255.0 + .5) & 15) == 0) return vec4(0.0);
-        float level = round(tile.a * 255.0) - 64.0;
+        ivec2 pool;
+        float level;
+        if (!waterBelow(position, normal.xy, pool, level)) return vec4(0.0);
         above = (position.z - level * u_levelHeight + u_boardScale.x / BOARD_HEX.x) / u_metre;
         spray = cliffSpray(owner, pool);
         // Taller falls throw spray higher. A wind blowing into the cliff carries more mist onto it.

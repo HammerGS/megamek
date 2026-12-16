@@ -1,6 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 #ifdef SOIL_PASS
-float bedDepth = 0.0, caustic = 0.0, terrainCavity = 1.0;
+float bedDepth = 0.0, caustic = 0.0, waterBounce = 0.0, terrainCavity = 1.0;
 #endif
 #ifdef CRUST_PASS
 float volcanic = 0.0;
@@ -262,10 +262,11 @@ vec3 boardSurface(vec3 base, vec3 N, vec3 face, vec3 V, float rough, float metal
     if (bedDepth > 0.0) {
         // A bank shadows direct light on the bed. Scattered daylight comes from the water column,
         // so applying the same shadow to it would outline the bed triangles through the water.
-        float focus = 1.0 + caustic;
-        vec3 scattered = sky * occlusion + sunlight * max(L.z, 0.0) * focus;
-        return submergedLight(indirect + sun * focus * (matte + sheen), base, scattered, bedDepth);
+        vec3 scattered = sky * occlusion + (sunlight + sun * caustic) * max(L.z, 0.0);
+        return submergedLight(indirect + sun * (1.0 + caustic) * (matte + sheen), base, scattered, bedDepth);
     }
+    indirect += sunlight * diffuse * vec3(.73, .95, 1.0) * (waterBounce * occlusion);
+    sun *= 1.0 + caustic;
 #endif
     return indirect + sun * (matte + sheen);
 #endif
