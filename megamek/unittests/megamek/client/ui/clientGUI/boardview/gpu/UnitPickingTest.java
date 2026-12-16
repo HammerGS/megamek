@@ -18,11 +18,35 @@ import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.model.MeshPart;
 import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.graphics.g3d.model.NodePart;
+import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.math.collision.Ray;
 import org.junit.jupiter.api.Test;
 
 class UnitPickingTest {
+    @Test
+    void partBoundsUseTheSelectedRangeIncludingUnsignedIndicesAndTransformedCutFaces() {
+        int last = 40_000;
+        var vertices = new float[(last + 1) * 5];
+        // The first surface and the UV channel are outside the requested extent.
+        System.arraycopy(new float[] { 300, 300, 100, 100, 100, 300, 300, 1, -2, 4,
+              300, 300, -5, 8, 3 }, 0, vertices, 0, 15);
+        System.arraycopy(new float[] { 300, 300, 7, 1, -6 }, 0, vertices, last * 5, 5);
+        var indices = UnitGeometry.pack(new short[][] { { 0, 1, 2 }, { 1, 2, (short) last } });
+        var mesh = new UnitGeometry(vertices, indices, 5, 2, -1, 0, -1);
+        var bounds = UnitBounds.extend(new BoundingBox().inf(), mesh, 3, 3, null);
+        assertEquals(new Vector3(-5, -2, -6), bounds.min);
+        assertEquals(new Vector3(7, 8, 4), bounds.max);
+        assertEquals(new Vector3(1, 3, -1), bounds.getCenter(new Vector3()));
+
+        var cut = new UnitGeometry(new float[] { -99, 0, 0, 1, -2, 4, -5, 8, 3, 7, 1, -6 },
+              new short[0], 3, 0, -1, -1, -1);
+        UnitBounds.extend(bounds, cut, 1, 3, new Matrix4().translate(20, 0, 0).scale(-2, 1, 1));
+        assertEquals(new Vector3(-5, -2, -6), bounds.min);
+        assertEquals(new Vector3(30, 8, 4), bounds.max);
+    }
+
     @Test
     void hiddenAttachmentLetsTheRayReachTheBodyUntilFocusRestoresIt() {
         var model = new Model();

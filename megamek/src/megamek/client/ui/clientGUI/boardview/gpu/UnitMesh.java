@@ -9,9 +9,12 @@ import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.VertexAttributes.Usage;
 import com.badlogic.gdx.graphics.g3d.model.NodePart;
+import com.badlogic.gdx.graphics.g3d.model.data.ModelMesh;
 import com.badlogic.gdx.graphics.glutils.IndexData;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.graphics.glutils.VertexData;
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.collision.BoundingBox;
 
 /**
  * The shared pose graph needs a Mesh for each node's bounds. Its CPU models borrow the decoded arrays directly,
@@ -27,6 +30,21 @@ final class UnitMesh extends Mesh {
         // immediately on the same render thread. Both array views have no native or GL resources to release.
         super.dispose();
         geometry = geometry(attributes, vertices, indices);
+    }
+
+    static UnitMesh rigid(ModelMesh source) {
+        var attributes = new VertexAttributes(source.attributes);
+        if (source.parts.length == 1) {
+            return new UnitMesh(attributes, source.vertices, source.parts[0].indices);
+        }
+        var groups = new short[source.parts.length][];
+        for (int i = 0; i < groups.length; i++) { groups[i] = source.parts[i].indices; }
+        return new UnitMesh(attributes, source.vertices, UnitGeometry.pack(groups));
+    }
+
+    @Override
+    public BoundingBox extendBoundingBox(BoundingBox box, int first, int count, Matrix4 transform) {
+        return UnitBounds.extend(box, geometry, first, count, transform);
     }
 
     @Override

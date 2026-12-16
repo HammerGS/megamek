@@ -19,7 +19,6 @@ import java.util.function.Function;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.Model;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.model.MeshPart;
@@ -287,15 +286,11 @@ final class GpuUnitModels implements Disposable {
 
         @Override
         protected void convertMesh(ModelMesh source) {
-            int count = 0;
-            for (var part : source.parts) { count = Math.addExact(count, part.indices.length); }
-            short[] indices = source.parts.length == 1 ? source.parts[0].indices : new short[count];
-            var mesh = new UnitMesh(new VertexAttributes(source.attributes), source.vertices, indices);
+            var mesh = UnitMesh.rigid(source);
             manageDisposable(mesh);
             meshes.add(mesh);
             int offset = 0;
             for (var part : source.parts) {
-                if (indices != part.indices) { System.arraycopy(part.indices, 0, indices, offset, part.indices.length); }
                 var range = new MeshPart(part.id, mesh, offset, part.indices.length, part.primitiveType);
                 range.update();
                 meshParts.add(range);

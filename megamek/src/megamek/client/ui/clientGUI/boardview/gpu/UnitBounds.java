@@ -16,6 +16,29 @@ import com.badlogic.gdx.math.collision.BoundingBox;
 final class UnitBounds {
     private UnitBounds() { }
 
+    /** Exact bounds for one imported or cut surface. Only referenced vertices contribute to a part's extents. */
+    static BoundingBox extend(BoundingBox box, UnitGeometry mesh, int first, int count, Matrix4 transform) {
+        int length = mesh.indices().length == 0 ? mesh.count() : mesh.indices().length;
+        if (count <= 0 || first < 0 || first > length - count) {
+            throw new IllegalArgumentException("Invalid unit part range " + first + " + " + count + " of " + length);
+        }
+        float[] vertices = mesh.vertices();
+        var point = new Vector3();
+        for (int i = first, end = first + count; i < end; i++) {
+            int at = mesh.offset(i) + mesh.position();
+            point.set(vertices[at], vertices[at + 1], vertices[at + 2]);
+            if (transform != null) { point.mul(transform); }
+            if (point.x < box.min.x) { box.min.x = point.x; }
+            if (point.y < box.min.y) { box.min.y = point.y; }
+            if (point.z < box.min.z) { box.min.z = point.z; }
+            if (point.x >= box.max.x) { box.max.x = point.x; }
+            if (point.y >= box.max.y) { box.max.y = point.y; }
+            if (point.z >= box.max.z) { box.max.z = point.z; }
+        }
+        box.update();
+        return box;
+    }
+
     static BoundingBox local(ModelInstance instance) {
         return local(instance, new BoundingBox(), new Vector3());
     }
