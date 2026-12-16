@@ -1,8 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import java.awt.geom.AffineTransform;
-import java.awt.geom.Area;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -55,21 +53,9 @@ final class GpuBuilding implements Disposable {
     // Whether the kit holds junctions or notch twins where its walls meet the neighbours' at a corner, or crown twins
     // for its roofs' corners inside a building (ConnectedKit#junctions).
     private boolean junctions;
-    // Per piece in its authored frame: near for picking and roof outlines, far for wall sections; its box. Filled on the
-    // render thread as asked for: a kit holds a thousand pieces, a board shows few of them.
-    private final Map<String, List<Vector3>> triangles = new HashMap<>();
-    private final Map<String, List<Vector3>> farTriangles = new HashMap<>();
-    private final Map<String, BoundingBox> bounds = new HashMap<>();
+    private final BoardKitGeometry geometry;
     // Per roof piece in its authored frame: its own surface (Assembly#roof); filled on the render thread as asked for.
     private final Map<String, List<Vector3>> decks = new HashMap<>();
-    // Per piece and slab height in its authored frame: its wall faces beside a floor slab there (faces).
-    private final Map<String, Faces> faces = new HashMap<>();
-    // Per piece in its authored frame: its floor cap (cap).
-    private final Map<String, List<Vector3>> caps = new HashMap<>();
-    // Per placement of the pieces that shape a storey: its floor (storey).
-    private final Map<String, GpuBuildingInterior.Storey> storeys = new HashMap<>();
-    // Per roof piece's placement on the plan: the outline it covers (roof).
-    private final Map<String, Area> roofs = new HashMap<>();
     private final Map<Interior, Model> interiors = new HashMap<>();
     // Per assembly whose interior was asked for (Assembly#interior): its model, one for all of the same storeys.
     private final Map<Assembly, Model> shown = new java.util.IdentityHashMap<>();
@@ -82,7 +68,9 @@ final class GpuBuilding implements Disposable {
      * large doors and wall bays blocked by terrain.
      */
     record Recipe(List<String> modules, List<Integer> reach, BuildingInteriors interiors, boolean stepped,
-          List<Integer> junctions, KitDoors.Layout doors, boolean brokenRoof) { }
+          List<Integer> junctions, KitDoors.Layout doors, boolean brokenRoof) {
+        int floors() { return interiors == BuildingInteriors.NO_FLOORS ? 1 : modules.size() - 1; }
+    }
 
     /**
      * No expanded Model is cached: each level of detail places the shared kit's nodes ({@link #instance}). A hex with
@@ -118,6 +106,7 @@ final class GpuBuilding implements Disposable {
 
     GpuBuilding(ConnectedKit.Kit kit, Function<ModelData, Model> upload) {
         this.kit = kit;
+        geometry = new BoardKitGeometry(kit);
         this.upload = upload;
         data = lods(kit.lods());
         try {
@@ -269,9 +258,8 @@ final class GpuBuilding implements Disposable {
         if (recipe.interiors() == BuildingInteriors.NO) { return null; }
         Model known = shown.get(assembly);
         if (known != null) { return known; }
-        var storeys = volumes(recipe, assembly.near());
-        // The recipe's modules are its levels and its roof.
-        int floors = recipe.interiors() == BuildingInteriors.NO_FLOORS ? 1 : recipe.modules().size() - 1;
+        var storeys = geometry.volumes(recipe, assembly.near());
+        int floors = recipe.floors();
         var footprints = storeys.stream().map(GpuBuildingInterior.Storey::triangles).toList();
         Model interior = interiors.computeIfAbsent(new Interior(footprints, floors),
               ignored -> GpuBuildingInterior.buildStoreys(storeys, LEVEL_HEIGHT, floors));
@@ -321,147 +309,14 @@ final class GpuBuilding implements Disposable {
     }
 
     static List<ConnectedKit.Placement> placements(ConnectedKit.Kit kit, Recipe recipe, int lod) {
-        var parts = ConnectedKit.placements(kit, lod, recipe.modules(), recipe.reach().stream().mapToInt(Integer::intValue).toArray(),
-              0, recipe.stepped(), recipe.junctions().isEmpty() ? null : recipe.junctions().stream().mapToInt(Integer::intValue).toArray());
+        var parts = modules(kit, recipe, lod);
         // The broken slab replaces only the top roof. Keep any roofs over the lower, stepped wings.
         return recipe.brokenRoof() ? parts.stream().filter(p -> p.level() < recipe.modules().size() - 1).toList() : parts;
     }
 
-    /**
-     * The occupied volume: the roof projection within each storey's generated floor cap. Authored kits without caps
-     * use their closed mid-storey wall outlines from the simplest LOD. A storey whose walls close nothing (open towards
-     * connected neighbours) leaves the roof projection as it is.
-     */
-    private List<GpuBuildingInterior.Storey> volumes(Recipe recipe, List<ConnectedKit.Placement> pieces) {
-        // These caps fit behind the facade, including open connection ends. Closed panel boxes describe wall strips,
-        // not rooms, so only kits without floor caps need the wall-section fallback.
-        boolean floorCaps = pieces.stream().anyMatch(piece -> !piece.role().startsWith("roof") && !cap(piece).isEmpty());
-        var far = floorCaps ? null : placements(recipe, models.size() - 1);
-        List<GpuBuildingInterior.Storey> result = new ArrayList<>();
-        for (int level = 0; level < recipe.modules().size() - 1; level++) { result.add(storey(pieces, far, level)); }
-        return List.copyOf(result);
-    }
-
-    /**
-     * Storey {@code level}'s floor outline ({@link #volumes}), its edge kept clear of the walls beside its slab
-     * ({@link #clear}). Worked out once per placement of the pieces that shape it (its storey's, the roofs above and
-     * those beside its slab), for every storey and assembly of the kit alike; {@code far}: the wall-section fallback's
-     * pieces, or null with caps.
-     */
-    private GpuBuildingInterior.Storey storey(List<ConnectedKit.Placement> pieces, List<ConnectedKit.Placement> far, int level) {
-        float top = level * LEVEL_HEIGHT;
-        StringBuilder key = new StringBuilder(far == null ? "caps|" : "walls|");
-        for (var piece : pieces) {
-            boolean roof = piece.role().startsWith("roof");
-            // A roof shapes the floor by its plan alone.
-            if (roof ? piece.level() > level : piece.level() == level || level > 0 && faces(piece, top) != null) {
-                key.append(placement(piece, roof ? null : top)).append('|');
-            }
-        }
-        return storeys.computeIfAbsent(key.toString(), ignored -> {
-            Area storey = new Area();
-            for (var piece : far == null ? pieces : far) {
-                if (piece.role().startsWith("roof") || piece.level() != level) { continue; }
-                if (far == null) {
-                    storey.add(GpuBuildingInterior.area(placed(piece, cap(piece))));
-                    continue;
-                }
-                var shape = farTriangles.computeIfAbsent(piece.node(),
-                      node -> GpuTerrain.triangles(List.of(models.getLast().getNode(node)),
-                            part -> !part.material.id.equals(GeneratedMesh.BUILDING_BODY)));
-                storey.add(GpuBuildingInterior.walls(placed(piece, shape), (level + .5f) * LEVEL_HEIGHT));
-            }
-            Area roof = new Area();
-            for (var piece : pieces) {
-                if (piece.role().startsWith("roof") && piece.level() > level) {
-                    roof.add(roofs.computeIfAbsent(placement(piece, null),
-                          plan -> GpuBuildingInterior.area(placed(piece, triangles(piece.node())))));
-                }
-            }
-            require(!roof.isEmpty(), kit.lods().getFirst().id + " requires a roof footprint above storey " + level);
-            // Each floor follows its own shell. A lower terrace must not enlarge the floors above it.
-            if (!storey.isEmpty()) { roof.intersect(storey); }
-            // The ground floor's slab lies under the terrain.
-            return GpuBuildingInterior.Storey.of(GpuBuildingInterior.triangles(level == 0 ? roof : clear(roof, top, pieces)));
-        });
-    }
-
-    /** A piece's floor cap in its authored frame, cached. */
-    private List<Vector3> cap(ConnectedKit.Placement piece) {
-        return caps.computeIfAbsent(piece.node(), node -> GpuTerrain.triangles(List.of(models.getFirst().getNode(node)),
-              part -> part.material.id.endsWith(GeneratedMesh.BUILDING_FLOOR)));
-    }
-
-    /** A piece's near triangles but its floors' in its authored frame, for picking and roof outlines, cached. */
-    private List<Vector3> triangles(String node) {
-        return triangles.computeIfAbsent(node, id -> GpuTerrain.triangles(List.of(models.getFirst().getNode(id)),
-              part -> !part.material.id.endsWith(GeneratedMesh.BUILDING_FLOOR)));
-    }
-
-    /** A piece's near box in its authored frame, cached. */
-    private BoundingBox bounds(String node) {
-        return bounds.computeIfAbsent(node, id -> models.getFirst().getNode(id).calculateBoundingBox(new BoundingBox()));
-    }
-
-    /**
-     * {@code floor}, topped at {@code top}, kept clear of the faces of the pieces beside its slab
-     * ({@link GpuBuildingInterior#keepClear}): its edge never lies on a wall's outside, at an open end either.
-     */
-    private Area clear(Area floor, float top, List<ConnectedKit.Placement> pieces) {
-        var bounds = floor.getBounds2D();
-        List<float[]> placed = new ArrayList<>();
-        for (var piece : pieces) {
-            Faces faces = piece.role().startsWith("roof") ? null : faces(piece, top);
-            if (faces == null || !transform(piece).createTransformedShape(faces.bounds()).getBounds2D().intersects(bounds)) { continue; }
-            float[] m = piece.matrix().val;
-            for (float[] face : faces.segments()) {
-                placed.add(new float[] { m[Matrix4.M00] * face[0] + m[Matrix4.M01] * face[1] + m[Matrix4.M03],
-                      m[Matrix4.M10] * face[0] + m[Matrix4.M11] * face[1] + m[Matrix4.M13],
-                      m[Matrix4.M00] * face[2] + m[Matrix4.M01] * face[3] + m[Matrix4.M03],
-                      m[Matrix4.M10] * face[2] + m[Matrix4.M11] * face[3] + m[Matrix4.M13] });
-            }
-        }
-        return placed.isEmpty() ? floor : GpuBuildingInterior.keepClear(floor, placed);
-    }
-
-    /** A piece's wall faces in its authored frame, and their bounds widened by the clearance a floor keeps from them. */
-    private record Faces(List<float[]> segments, java.awt.geom.Rectangle2D bounds) { }
-
-    /** A piece's faces beside a slab topped at {@code top} ({@link GpuBuildingInterior#faces}), cached; null without any. */
-    private Faces faces(ConnectedKit.Placement piece, float top) {
-        float local = top - piece.matrix().val[Matrix4.M23];
-        BoundingBox box = bounds(piece.node());
-        if (box.min.z > local || box.max.z < local - GpuBuildingInterior.SLAB) { return null; }
-        var faces = this.faces.computeIfAbsent(piece.node() + "@" + local, ignored -> {
-            var segments = GpuBuildingInterior.faces(triangles(piece.node()), local);
-            var path = new java.awt.geom.Path2D.Float();
-            for (float[] face : segments) { path.moveTo(face[0], face[1]); path.lineTo(face[2], face[3]); }
-            var bounds = path.getBounds2D();
-            float reach = GpuBuildingInterior.CLEARANCE;
-            bounds.setRect(bounds.getX() - reach, bounds.getY() - reach, bounds.getWidth() + 2 * reach, bounds.getHeight() + 2 * reach);
-            return new Faces(segments, bounds);
-        });
-        return faces.segments().isEmpty() ? null : faces;
-    }
-
-    /**
-     * A placement's identity for {@link #storeys}: its piece, how it stands on the plan and its height against the
-     * slab topped at {@code top} (null: its plan alone), so every storey alike shares one entry.
-     */
-    private static String placement(ConnectedKit.Placement piece, Float top) {
-        float[] m = piece.matrix().val;
-        return piece.node() + ' ' + m[Matrix4.M00] + ' ' + m[Matrix4.M01] + ' ' + m[Matrix4.M03] + ' ' + m[Matrix4.M10]
-              + ' ' + m[Matrix4.M11] + ' ' + m[Matrix4.M13] + (top == null ? "" : " " + (m[Matrix4.M23] - top));
-    }
-
-    /** The plan transform of a placement: its turn, squash and offset. */
-    private static AffineTransform transform(ConnectedKit.Placement piece) {
-        float[] m = piece.matrix().val;
-        return new AffineTransform(m[Matrix4.M00], m[Matrix4.M10], m[Matrix4.M01], m[Matrix4.M11], m[Matrix4.M03], m[Matrix4.M13]);
-    }
-
-    private static List<Vector3> placed(ConnectedKit.Placement piece, List<Vector3> triangles) {
-        return triangles.stream().map(point -> new Vector3(point).mul(piece.matrix())).toList();
+    static List<ConnectedKit.Placement> modules(ConnectedKit.Kit kit, Recipe recipe, int lod) {
+        return ConnectedKit.placements(kit, lod, recipe.modules(), recipe.reach().stream().mapToInt(Integer::intValue).toArray(),
+              0, recipe.stepped(), recipe.junctions().isEmpty() ? null : recipe.junctions().stream().mapToInt(Integer::intValue).toArray());
     }
 
     /** Create only the scene instance, at load/edit or a LOD transition; mesh buffers stay in the shared kit. */
@@ -520,8 +375,8 @@ final class GpuBuilding implements Disposable {
             local.origin.set(ray.origin).mul(inverse);
             local.direction.set(ray.direction).rot(inverse);
             if (deck && !piece.role().startsWith("roof")) { continue; }
-            if (!Intersector.intersectRayBoundsFast(local, bounds(piece.node()))) { continue; }
-            var shape = !deck ? triangles(piece.node()) : decks.computeIfAbsent(piece.node(),
+            if (!Intersector.intersectRayBoundsFast(local, geometry.bounds(piece.node()))) { continue; }
+            var shape = !deck ? geometry.triangles(piece.node()) : decks.computeIfAbsent(piece.node(),
                   node -> GpuTerrain.triangles(List.of(models.getFirst().getNode(node)),
                         part -> part.material.id.contains(GeneratedMesh.ROOF_DECK)));
             if (!shape.isEmpty() && Intersector.intersectRayTriangles(local, shape, point)) {
@@ -564,10 +419,8 @@ final class GpuBuilding implements Disposable {
         assemblies.values().stream().filter(assembly -> assembly.doored() != null)
               .forEach(assembly -> assembly.doored().stream().distinct().forEach(Model::dispose));
         assemblies.clear();
-        triangles.clear();
         decks.clear();
-        farTriangles.clear();
-        bounds.clear();
+        geometry.clear();
     }
 
     private static void require(boolean condition, String message) {

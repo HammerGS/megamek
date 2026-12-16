@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -291,7 +292,7 @@ final class ConnectedKit {
     }
 
     /** The box of {@code node}'s triangles as {@code view} places them ({@link #triangles(RigidGlb.Data, ModelNode, Matrix4)}). */
-    private static BoundingBox bounds(Map<String, List<RigidGlb.MeshPart>> meshParts, ModelNode node, Matrix4 view) {
+    static BoundingBox bounds(Map<String, List<RigidGlb.MeshPart>> meshParts, ModelNode node, Matrix4 view) {
         Matrix4 placement = new Matrix4(view).mul(new Matrix4(node.translation, node.rotation, node.scale));
         var result = new BoundingBox().inf();
         var point = new Vector3();
@@ -314,11 +315,17 @@ final class ConnectedKit {
     }
 
     static List<Vector3> triangles(RigidGlb.Data data, ModelNode node, Matrix4 view) {
+        return triangles(data, node, view, material -> true);
+    }
+
+    static List<Vector3> triangles(RigidGlb.Data data, ModelNode node, Matrix4 view, Predicate<String> include) {
         Matrix4 placement = new Matrix4(view).mul(new Matrix4(node.translation, node.rotation, node.scale));
         // Clearance visits each source part once in file order, even when the node repeats or reorders IDs.
         var index = data.meshParts();
         var parts = new ArrayList<RigidGlb.MeshPart>(node.parts.length);
-        for (var part : node.parts) { parts.addAll(index.getOrDefault(part.meshPartId, List.of())); }
+        for (var part : node.parts) {
+            if (include.test(part.materialId)) { parts.addAll(index.getOrDefault(part.meshPartId, List.of())); }
+        }
         parts.sort(Comparator.comparingInt(RigidGlb.MeshPart::order));
         List<Vector3> result = new ArrayList<>();
         int previous = -1;

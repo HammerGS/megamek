@@ -353,11 +353,15 @@ final class GpuBuildingInterior {
             if (storey.triangles().isEmpty()) { continue; }
             // Separate parts let ModelBuilder split tall structures before a mesh exceeds its vertex limit.
             MeshPartBuilder floors = builder.part("floor-" + level, GL20.GL_TRIANGLES, ATTRIBUTES, floorMaterial);
-            // Ground floor clears the terrain; upper floors sit at the game's level boundaries.
-            float z = (level == 0 ? 0.002f : level) * levelHeight;
-            floor(floors, storey.triangles(), storey.triangles(), storey.outline(), z);
+            floor(floors, storey, level, levelHeight);
         }
         return builder.end();
+    }
+
+    /** Ground floor clears the terrain. Upper floors sit at the game's level boundaries. */
+    static void floor(MeshPartBuilder floors, Storey storey, int level, float levelHeight) {
+        float z = (level == 0 ? 0.002f : level) * levelHeight;
+        floor(floors, storey.triangles(), storey.triangles(), storey.outline(), z);
     }
 
     /** Column positions across the storey; only their plan position matters. */
