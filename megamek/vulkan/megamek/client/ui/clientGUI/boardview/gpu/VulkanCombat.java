@@ -165,6 +165,10 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         return effects == null || effects.artilleryBlastCount() == 0 ? 0 : effects.shocks(parameters);
     }
 
+    GpuArtilleryBlast.Flash flash() {
+        return effects == null ? GpuArtilleryBlast.Flash.NONE : effects.nuclearFlash();
+    }
+
     /** Resolve contacts against the current poses before drawing any ground, including completed-only frames. */
     void collect(BoardCamera camera, VulkanUnits units, VulkanDamage ground, float windSeconds, float magmaSeconds,
           BoardWind.Motion wind) {

@@ -164,7 +164,7 @@ final class GpuAtmosphere implements Disposable {
     private final float[] glare = new float[4];
     /** A nuclear flash for the next composite (setFlash); NONE without one. */
     private GpuArtilleryBlast.Flash flash = GpuArtilleryBlast.Flash.NONE;
-    private final Vector3 flashScreen = new Vector3();
+    private final float[] flashParameters = new float[7];
     private FrameBuffer sceneColor;
     /** Disposable presentation history: R is binary ink, G says an in-viewport sample initialized it. */
     private FrameBuffer contrastRead;
@@ -750,6 +750,20 @@ final class GpuAtmosphere implements Disposable {
     /** A nuclear flash over the next composited view: a whiteout that glares most around its fireball. */
     void setFlash(GpuArtilleryBlast.Flash next) { flash = next; }
 
+    /** Display-linear RGB with glare falloff, then the fireball in bottom-up UVs and the viewport aspect. */
+    static void projectFlash(Camera camera, GpuArtilleryBlast.Flash flash, Vector3 screen, float[] out, int offset) {
+        out[offset] = flash.intensity();
+        if (flash.intensity() == 0) { return; }
+        out[offset + 1] = flash.intensity() * (.97f - .37f * flash.warmth());
+        out[offset + 2] = flash.intensity() * (.9f - .62f * flash.warmth());
+        out[offset + 3] = 7;
+        boolean ahead = camera.direction.dot(screen.set(flash.centre()).sub(camera.position)) > 0;
+        if (ahead) { camera.project(screen.set(flash.centre()), 0, 0, 1, 1); }
+        out[offset + 4] = ahead ? screen.x : -10;
+        out[offset + 5] = ahead ? screen.y : -10;
+        out[offset + 6] = camera.viewportWidth / camera.viewportHeight;
+    }
+
     /** The depth cues' haze strength for the next board views ({@link GpuDepthCues}), 0 to 1; 0 is off. */
     void setDepthCues(float strength) { depthCueStrength = MathUtils.clamp(strength, 0, 1); }
 
@@ -862,15 +876,9 @@ final class GpuAtmosphere implements Disposable {
             if (fovActive) {
                 fieldOfView.bind(compositeShader, camera);
             }
-            // White-hot at once, warming to the fireball's orange; its glare stays round whatever the view's shape.
-            float warmth = flash.warmth();
-            compositeShader.setUniformf("u_flash", flash.intensity(), flash.intensity() * (.97f - .37f * warmth),
-                  flash.intensity() * (.9f - .62f * warmth), 7);
-            camera.project(flashScreen.set(flash.centre()), 0, 0, camera.viewportWidth, camera.viewportHeight);
-            boolean ahead = camera.direction.dot(flash.centre().x - camera.position.x,
-                  flash.centre().y - camera.position.y, flash.centre().z - camera.position.z) > 0;
-            compositeShader.setUniformf("u_flashCentre", ahead ? flashScreen.x / camera.viewportWidth : -10,
-                  ahead ? flashScreen.y / camera.viewportHeight : -10, camera.viewportWidth / camera.viewportHeight);
+            projectFlash(camera, flash, glareRight, flashParameters, 0);
+            compositeShader.setUniform4fv("u_flash", flashParameters, 0, 4);
+            compositeShader.setUniform3fv("u_flashCentre", flashParameters, 4, 3);
             if (water != null) { water.bind(6); }
             compositeShader.setUniformi("u_waterDepth", water == null ? 1 : 6);
             if (cued != null) {

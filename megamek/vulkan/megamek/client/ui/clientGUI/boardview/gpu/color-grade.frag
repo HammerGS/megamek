@@ -8,6 +8,8 @@ layout(push_constant) uniform ColorGrade {
     float u_vignette;
     vec2 u_colorAdjust;
     float u_nightVision;
+    vec4 u_flash;
+    vec3 u_flashCentre;
 };
 layout(location=0) out vec4 outColor;
 
@@ -19,8 +21,9 @@ void main() {
     vec3 linear = inverseShoulder(toLinear(scene.rgb));
     // Reversed depth clears to zero. The sky already carries the time-of-day palette.
     if (u_nightVision > 0.0 && subpassLoad(u_depth).r > 0.0) linear = nightVision(linear, u_nightVision);
-    vec3 display = displayScene(linear);
     vec2 uv = gl_FragCoord.xy / vec2(textureSize(u_color, 0));
+    if (u_flash.r > 0.0) linear += flashGlare(vec2(uv.x, 1.0 - uv.y), u_flash, u_flashCentre);
+    vec3 display = displayScene(linear);
     display *= vignetteGain((uv - 0.5) * 2.0, u_vignette);
     // The destination is the sRGB view of the scene attachment.
     outColor = vec4(toLinear(display), scene.a);

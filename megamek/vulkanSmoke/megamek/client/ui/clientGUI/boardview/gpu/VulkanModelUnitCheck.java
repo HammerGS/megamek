@@ -14,6 +14,7 @@ import java.util.UUID;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
+import megamek.common.NuclearDetonation;
 import megamek.common.ResolvedAttack;
 import megamek.common.units.Targetable;
 import megamek.common.units.UnitLocation;
@@ -74,6 +75,7 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
             }
             camera.setTactical(false, scene);
             check.switches(models, tokens);
+            check.flash(models, mover.location());
             check.upperBody(scene, mover);
             check.rebuild(scene, mover, models);
             check.closeup(fixture, path.resolve(name + "-units-models-close.png"));
@@ -161,6 +163,46 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
         }
         System.out.printf("Resident token and model round trip with two readbacks in %.1f ms%n",
               (System.nanoTime() - start) / 1e6);
+    }
+
+    /** Hide the fireball itself so only the lens effect can brighten the far edges of the frame. */
+    private void flash(ByteBuffer models, BoardScene.Waypoint at) {
+        var board = view.board();
+        var combat = board.combat();
+        var event = NuclearDetonation.orbitalBombardment(new UUID(7, 62), board.scene().boardId(), at.coords(),
+              Math.round(at.elevation()), 20, 2);
+        combat.showVolumes = false;
+        try {
+            combat.advance(0, true, List.of(new BoardScene.Detonation(event)), false, board.damage());
+            combat.advance(.05f, false, List.of(), false, board.damage());
+            int width = view.target().width(), height = view.target().height();
+            float peak = edgeGain(models, draw(), width, height);
+            combat.advance(1.2f, false, List.of(), false, board.damage());
+            float after = edgeGain(models, draw(), width, height);
+            if (peak < 32 || after < 1 || after >= peak * .8f) {
+                throw new AssertionError("Whiteout edge brightness " + peak + " then " + after);
+            }
+            System.out.printf("Verified flash and afterglow (mean edge red gain %.1f then %.1f)%n", peak, after);
+        } finally {
+            combat.showVolumes = true;
+            combat.advance(0, true, List.of(), false, board.damage());
+            board.resetDamage();
+        }
+        if (models.mismatch(draw()) >= 0) { throw new AssertionError("Flash survived reset"); }
+    }
+
+    private static float edgeGain(ByteBuffer before, ByteBuffer frame, int width, int height) {
+        long gain = 0;
+        int samples = 0;
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < width; x++) {
+                if (x >= width / 16 && x < width * 15 / 16 && y >= height / 16 && y < height * 15 / 16) { continue; }
+                int p = (y * width + x) * 4;
+                gain += (frame.get(p) & 255) - (before.get(p) & 255);
+                samples++;
+            }
+        }
+        return (float) gain / samples;
     }
 
     /** Check the local joints halfway through a turn, on a held frame, and at their settled angles. */

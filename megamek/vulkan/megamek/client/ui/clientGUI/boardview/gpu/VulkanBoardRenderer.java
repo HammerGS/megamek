@@ -844,7 +844,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (shimmer != null && !eid && !tacticalShadow && fieldOfView == null && !atmosphere.pressure().isVacuum()) {
             calls += drawHeat(cmd, target, seconds, hexPixels);
         }
-        calls += weather.draw(cmd, target, board, camera.camera, picking.scene(), atmosphere, seconds, showWeather);
+        calls += weather.draw(cmd, target, board, camera.camera, picking.scene(), atmosphere, seconds, showWeather,
+              combat == null ? GpuArtilleryBlast.Flash.NONE : combat.flash());
         boolean measureFilters = timings != null && (antiAliasing || scaling());
         if (measureFilters) { timings.mark(cmd); }
         calls += filters.smaa().draw(cmd, target, antiAliasing && !eid);

@@ -131,7 +131,7 @@ final class VulkanWeather {
     }
 
     int draw(VkCommandBuffer cmd, VulkanTarget target, BoardCamera camera, float[] projection, BoardScene scene,
-          BoardAtmosphere.Settings settings, float seconds, boolean showWeather) {
+          BoardAtmosphere.Settings settings, float seconds, boolean showWeather, GpuArtilleryBlast.Flash flash) {
         int calls = 0;
         boolean measure = showWeather && depthCues;
         layer[51] = showWeather && direct && oriented.sunlight() ? scatteringDensity * options.rays() : 0;
@@ -165,7 +165,8 @@ final class VulkanWeather {
         }
         // The vignette follows display contrast. Without a grade it can stay in the cheaper weather blend.
         float night = showWeather ? source.nightVision(settings.moonlight()) : 0;
-        boolean grading = night > 0 || !whiteBalanceShift.isZero() || options.saturation() != 1 || options.contrast() != 1;
+        boolean grading = night > 0 || !whiteBalanceShift.isZero() || options.saturation() != 1
+              || options.contrast() != 1 || flash.intensity() > 0;
         boolean blendVignette = vignette && !grading;
         if (measure || scatter || blendVignette || flare > 0) {
             lens[7] = measure ? GpuDepthCues.STRENGTH : 0;
@@ -186,6 +187,7 @@ final class VulkanWeather {
             gradeParameters[4] = options.saturation() - 1;
             gradeParameters[5] = options.contrast() - 1;
             gradeParameters[6] = night;
+            GpuAtmosphere.projectFlash(camera.camera, flash, glareRight, gradeParameters, 8);
             grade.draw(cmd, target, gradeParameters);
             calls++;
         }
