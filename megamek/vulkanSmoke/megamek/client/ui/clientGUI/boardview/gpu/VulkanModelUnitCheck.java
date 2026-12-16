@@ -171,6 +171,13 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
             BoardGeometry.tune(new BoardGeometry.Tuning(g.hexScale(), g.unitScale() * .8f, g.unitHeightScale(),
                   g.levelHeight(), g.gridShade(), g.multiHexUnitScale(), g.transitions(), g.padding()));
             resized(mover, before, .8f, .8f);
+            view.display(UnitDisplayMode.ALL_MEEPLES);
+            draw();
+            var token = UnitBounds.world(view.units().posed(mover.id()));
+            BoardGeometry.tune(g);
+            resized(mover, token, 1 / .8f, 1);
+            view.display(UnitDisplayMode.MODELS);
+            draw();
             BoardGeometry.tune(new BoardGeometry.Tuning(g.hexScale(), g.unitScale(), g.unitHeightScale() * .75f,
                   g.levelHeight(), g.gridShade(), g.multiHexUnitScale(), g.transitions(), g.padding()));
             resized(mover, before, 1, .75f);
@@ -188,6 +195,7 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
         } finally {
             family.tune(original);
             BoardGeometry.tune(g);
+            view.display(UnitDisplayMode.MODELS);
             if (!board.units(scene, playback)) { throw new AssertionError("Lost the resized roster"); }
         }
         if (models.mismatch(draw()) >= 0) { throw new AssertionError("Size reset changed the held frame"); }
@@ -330,6 +338,19 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
             var full = reviewPose(playback, live, UnitPlayback.BUILD_SECONDS * .7f / speed.rate);
             if (view.units().modelsDrawn() != scene.units().size() || playback.attack().seconds != 0) {
                 throw new AssertionError("A review started before the lost participant finished rebuilding");
+            }
+            // A paused attack must retain its timing, ghost and aim while its real participant changes size.
+            var family = UnitFamilyScale.MEK_ASSAULT;
+            float scale = family.UNIT_SCALE;
+            var before = UnitBounds.world(view.units().posed(actor.id()));
+            try {
+                family.tune(scale * .9f);
+                resized(actor, before, .9f, .9f);
+            } finally {
+                family.tune(scale);
+            }
+            if (full.mismatch(draw()) >= 0 || playback.attack().seconds != 0) {
+                throw new AssertionError("Resizing advanced or changed the held review");
             }
             var at = victim.location();
             var ray = new Ray(BoardGeometry.center(at.coords(), at.elevation() + 6), new Vector3(0, 0, -1));
