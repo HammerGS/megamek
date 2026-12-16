@@ -1102,7 +1102,7 @@ public final class VulkanBoardPreview {
             var first = ByteBuffer.allocate(pixels.remaining()).order(pixels.order()).put(pixels.duplicate()).flip();
             // Isolate liquid motion from vegetation, rain and wetland highlights.
             var later = render(board, target, commands, readback, 0, 1.25f);
-            animated = verifyLiquids(scene, first, later, picks);
+            animated = verifyLiquids(scene, camera, first, later, picks);
             var replay = render(board, target, commands, readback, 0);
             int mismatch = first.mismatch(replay);
             if (mismatch >= 0) {
@@ -1131,25 +1131,46 @@ public final class VulkanBoardPreview {
               animated, board.snapshotPixels());
     }
 
-    private static int verifyLiquids(BoardScene scene, ByteBuffer first, ByteBuffer later, Picks picks) {
+    private static int verifyLiquids(BoardScene scene, BoardCamera camera, ByteBuffer first, ByteBuffer later, Picks picks) {
         int count = WIDTH * HEIGHT;
-        if (first.slice(4 * count, 8 * count).mismatch(later.slice(4 * count, 8 * count)) != -1) {
-            throw new AssertionError("Liquid motion changed IDs or depth");
+        if (!first.slice(4 * count, 4 * count).equals(later.slice(4 * count, 4 * count))) {
+            throw new AssertionError("Liquid motion changed ownership");
         }
         var wet = new BitSet();
         var molten = new BitSet();
+        var banks = new BitSet();
         for (var tile : scene.tiles()) {
             if (tile.liquid().present()) {
                 (tile.liquid().molten() ? molten : wet).set(VulkanScene.id(scene, tile.coords()));
+                // shoreWetting follows the water clock even on the dry side of a shared edge.
+                if (!tile.liquid().molten()) {
+                    for (int side = 0; side < 6; side++) {
+                        var bank = scene.neighbor(tile, side);
+                        if (bank != null) { banks.set(VulkanScene.id(scene, bank.coords())); }
+                    }
+                }
             }
         }
+        var position = new Vector3();
         int water = 0, lava = 0;
         for (int p = 0; p < count; p++) {
-            if (first.getInt(4 * p) == later.getInt(4 * p)) { continue; }
             int owner = first.getInt(4 * (count + p));
+            int z = 4 * (2 * count + p);
+            if (first.getInt(z) != later.getInt(z)) {
+                // The river rises and falls by at most half a metre either side of the nominal plane.
+                // Test in world units, retaining exact depth everywhere else, including the bank.
+                float x = (2f * (p % WIDTH) + 1) / WIDTH - 1, y = 1 - (2f * (p / WIDTH) + 1) / HEIGHT;
+                var inverse = camera.camera.invProjectionView;
+                float before = position.set(x, y, 1 - 2 * first.getFloat(z)).prj(inverse).z;
+                float after = position.set(x, y, 1 - 2 * later.getFloat(z)).prj(inverse).z;
+                if (!wet.get(owner) || !(Math.abs(before - after) <= BoardRelief.metres(1))) {
+                    throw new AssertionError("Unexpected liquid depth change at pixel " + p + ": " + before + " to " + after);
+                }
+            }
+            if (first.getInt(4 * p) == later.getInt(4 * p)) { continue; }
             if (wet.get(owner)) { water++; }
             else if (molten.get(owner)) { lava++; }
-            else { throw new AssertionError("Liquid animation changed dry pixel " + p); }
+            else if (!banks.get(owner)) { throw new AssertionError("Liquid animation changed inland pixel " + p); }
         }
         if (picks.water() > 0 && water == 0) { throw new AssertionError("No water motion"); }
         if (picks.lava() > 0 && lava == 0) { throw new AssertionError("No lava motion"); }
