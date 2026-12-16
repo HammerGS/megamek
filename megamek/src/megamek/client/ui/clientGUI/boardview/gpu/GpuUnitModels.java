@@ -193,7 +193,9 @@ final class GpuUnitModels implements Disposable {
     private JsonValue parse(Path file, String asset) {
         try {
             UnitModelDescriptor.contained(root, file);
-            return new JsonReader().parse(new FileHandle(file.toFile()));
+            try (var reader = Files.newBufferedReader(file)) {
+                return new JsonReader().parse(reader);
+            }
         } catch (IOException error) {
             throw new IllegalArgumentException("Cannot read model descriptor: " + asset, error);
         }

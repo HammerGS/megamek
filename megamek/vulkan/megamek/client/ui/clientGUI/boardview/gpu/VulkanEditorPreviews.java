@@ -10,7 +10,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.BoardFlag;
 import megamek.common.board.RailRoute;
@@ -94,8 +93,7 @@ final class VulkanEditorPreviews implements GpuEditorPreviews {
         var mesh = source.meshes.first();
         var cloth = mesh.vertices;
         mesh.vertices = new float[cloth.length / 8 * RigidGlb.STRIDE];
-        mesh.attributes = new VertexAttribute[] { VertexAttribute.Position(), VertexAttribute.Normal(),
-              VertexAttribute.ColorUnpacked(), VertexAttribute.TexCoords(0) };
+        mesh.attributes = RigidGlb.attributes();
         for (int i = 0, j = 0; i < cloth.length; i += 8, j += RigidGlb.STRIDE) {
             System.arraycopy(cloth, i, mesh.vertices, j, 6);
             java.util.Arrays.fill(mesh.vertices, j + 6, j + 10, 1);

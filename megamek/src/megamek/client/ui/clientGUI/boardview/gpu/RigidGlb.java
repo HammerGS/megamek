@@ -19,6 +19,7 @@ import java.util.Set;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.VertexAttribute;
+import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelMaterial;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelMesh;
@@ -58,6 +59,7 @@ import org.apache.commons.io.FilenameUtils;
  */
 final class RigidGlb {
     static final int STRIDE = 12;
+    private static final VertexAttributes LAYOUT = new VertexAttributes(attributes());
     private static final Set<Integer> MIN_FILTERS = Set.of(GL_NEAREST, GL_LINEAR, GL_NEAREST_MIPMAP_NEAREST,
           GL_LINEAR_MIPMAP_NEAREST, GL_NEAREST_MIPMAP_LINEAR, GL_LINEAR_MIPMAP_LINEAR);
     private static final Set<Integer> MAG_FILTERS = Set.of(GL_NEAREST, GL_LINEAR);
@@ -76,6 +78,20 @@ final class RigidGlb {
     private static final Matrix4 Y_UP = new Matrix4(Z_UP).tra();
 
     private RigidGlb() { }
+
+    /** Imported and generated rigid meshes share this layout. Each mesh owns its mutable attribute offsets. */
+    static VertexAttribute[] attributes() {
+        return new VertexAttribute[] { VertexAttribute.Position(), VertexAttribute.Normal(),
+              VertexAttribute.ColorUnpacked(), VertexAttribute.TexCoords(0) };
+    }
+
+    /** Number of floats in a modular asset vertex, before any renderer-specific attributes. */
+    static int modularStride(ModelMesh mesh) {
+        var layout = new VertexAttributes(mesh.attributes);
+        require(layout.size() == LAYOUT.size() && layout.getMask() == LAYOUT.getMask(),
+              "Modular meshes need POSITION, NORMAL, COLOR and TEXCOORD0");
+        return layout.vertexSize / Float.BYTES;
+    }
 
     /** Encoded bytes are retained for managed GPU texture recreation; external files keep a shared path key. */
     record Image(String key, byte[] encoded, String file, int minFilter, int magFilter, int wrapS, int wrapT) {
@@ -600,7 +616,7 @@ final class RigidGlb {
         slotted.parts = mesh.parts;
         slotted.attributes = java.util.Arrays.copyOf(mesh.attributes, mesh.attributes.length + 1);
         slotted.attributes[mesh.attributes.length] = new VertexAttribute(
-              com.badlogic.gdx.graphics.VertexAttributes.Usage.Generic, 4, COLOUR_SLOT);
+              VertexAttributes.Usage.Generic, 4, COLOUR_SLOT);
         int count = mesh.vertices.length / STRIDE, stride = STRIDE + 4;
         slotted.vertices = new float[count * stride];
         for (int vertex = 0; vertex < count; vertex++) {
@@ -623,7 +639,7 @@ final class RigidGlb {
     }
 
     /** Whether a mesh is a recolourable model's shared mesh ({@link #colourSlotMesh}). */
-    static boolean colourSlotted(com.badlogic.gdx.graphics.VertexAttributes attributes) {
+    static boolean colourSlotted(VertexAttributes attributes) {
         for (VertexAttribute attribute : attributes) {
             if (attribute.alias.equals(COLOUR_SLOT)) { return true; }
         }
@@ -1059,8 +1075,7 @@ final class RigidGlb {
             if (!parts.isEmpty()) {
                 var mesh = new ModelMesh();
                 mesh.id = "geometry";
-                mesh.attributes = new VertexAttribute[] { VertexAttribute.Position(), VertexAttribute.Normal(),
-                      VertexAttribute.ColorUnpacked(), VertexAttribute.TexCoords(0) };
+                mesh.attributes = attributes();
                 mesh.vertices = vertices.toArray();
                 mesh.parts = parts.toArray(ModelMeshPart[]::new);
                 result.meshes.add(mesh);

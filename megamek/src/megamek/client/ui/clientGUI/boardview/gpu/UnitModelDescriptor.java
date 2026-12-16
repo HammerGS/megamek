@@ -1,6 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static de.javagl.jgltf.model.GltfConstants.GL_TRIANGLES;
+
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -9,8 +11,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.VertexAttributes;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelNode;
 import com.badlogic.gdx.math.Matrix4;
@@ -124,18 +124,13 @@ record UnitModelDescriptor(int schema, String kind, String family, String mesh, 
             }
         }
         for (var meshData : data.meshes) {
-            long attributes = new VertexAttributes(meshData.attributes).getMask();
-            long expected = VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal
-                  | VertexAttributes.Usage.ColorUnpacked | VertexAttributes.Usage.TextureCoordinates;
-            require((attributes == expected) && (meshData.attributes.length == 4),
-                  "Modular meshes need POSITION, NORMAL, COLOR and TEXCOORD0");
-            int stride = new VertexAttributes(meshData.attributes).vertexSize / Float.BYTES;
+            int stride = RigidGlb.modularStride(meshData);
             require(meshData.vertices.length % stride == 0, "Incomplete vertex");
             for (float vertex : meshData.vertices) {
                 require(Float.isFinite(vertex), "Non-finite mesh vertex");
             }
             for (var part : meshData.parts) {
-                require(part.primitiveType == GL20.GL_TRIANGLES, "Expected triangle mesh parts");
+                require(part.primitiveType == GL_TRIANGLES, "Expected triangle mesh parts");
                 require(part.indices.length % 3 == 0, "Incomplete triangle");
                 for (short index : part.indices) {
                     require(Short.toUnsignedInt(index) < meshData.vertices.length / stride, "Invalid vertex index");
