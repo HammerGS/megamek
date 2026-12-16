@@ -5,6 +5,7 @@ import static org.lwjgl.vulkan.VK11.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
@@ -14,6 +15,7 @@ import megamek.common.board.Board;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.BoardSceneryLayouts;
 import megamek.common.board.Coords;
+import megamek.common.board.HexAppearance;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanTarget;
 
@@ -73,7 +75,38 @@ final class VulkanStructureCheck {
                   checkLevels(view, camera);
                   return false;
               });
-        System.out.println("Verified Vulkan walls, repeated tanks, deposits and salvage at all structure levels");
+        greenhouses(camera);
+        System.out.println("Verified Vulkan structure levels, glass and open kit floors");
+    }
+
+    /** A missing neighbour exposes all three slabs, but the adjacent intact greenhouse stays empty. */
+    private static void greenhouses(BoardCamera camera) {
+        var board = Board.createEmptyBoard(5, 5);
+        var open = new Coords(2, 2);
+        var closed = new Coords(3, 2);
+        for (var at : List.of(open, closed)) {
+            int exits = at.equals(open) ? 8 : 0;
+            var hex = new Hex(0, "building:2:" + exits + ";bldg_elev:3;bldg_cf:40", "grass");
+            hex.setAppearance(Map.of("building",
+                  new HexAppearance(null, "buildings/frontier/frontier@greenhouse", null, null)));
+            board.setHex(at, hex);
+        }
+        var scene = GpuEditorTerrainPreviews.scene(board);
+        var revision = new VulkanScene.Load(scene, camera, BoardAtmosphere.DEFAULTS).build();
+        if (revision.translucentDraws() <= revision.paintDraws()) {
+            throw new AssertionError("Frontier panes missing from the translucent pass");
+        }
+        for (int level = 0; level < 3; level++) {
+            for (var at : List.of(open, closed)) {
+                var ray = new Ray(BoardGeometry.center(at, level + .5f), new Vector3(0, 0, -1));
+                var hit = revision.picking().pointed(ray).floor();
+                boolean slab = hit != null && "building".equals(hit.receiver()) && at.equals(hit.coords())
+                      && Math.abs(Math.sqrt(hit.distance()) / BoardGeometry.level() - .5) < .005;
+                if (slab != at.equals(open)) {
+                    throw new AssertionError("Unexpected floor at " + at + " level " + level + ": " + hit);
+                }
+            }
+        }
     }
 
     private static void checkLevels(VulkanBoardSession view, BoardCamera camera) {

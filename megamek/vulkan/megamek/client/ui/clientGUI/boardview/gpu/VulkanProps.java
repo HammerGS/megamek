@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.ObjIntConsumer;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
@@ -29,6 +30,7 @@ import megamek.common.board.BoardBillboard;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.BoardFlag;
 import megamek.common.board.BoardModelBounds;
+import megamek.common.board.BuildingInteriors;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 import megamek.common.board.TilesetScenery;
@@ -635,22 +637,26 @@ final class VulkanProps {
             first = end + 1;
         }
         if (!slice.floors().isEmpty() && GpuAuthoredBuilding.open(scene, layout)) {
-            var slabs = floors(slice);
+            var slabs = floors(slice.floors().size(), (mesh, i) -> {
+                var top = slice.floors().get(i);
+                if (!top.isEmpty()) {
+                    GpuBuildingInterior.floor(mesh, top, slice.bodies().get(i),
+                          GpuAuthoredBuilding.floorHeight(slice.layout(), i));
+                }
+            });
             if (slabs != null) { floors = sink.unique(at, slabs, world, VulkanLod.FLOORS); }
         }
         sink.authored(layout, world, shell, layout.height() == 0 ? null : slice.roof(), floors);
     }
 
     /** Use the same slab faces and cut edges as the interior model. Only its floors are visible. */
-    private static RigidGlb.Data floors(GpuAuthoredBuilding.Prepared slice) {
+    private static RigidGlb.Data floors(int count, ObjIntConsumer<MeshBuilder> draw) {
         var mesh = new MeshBuilder();
         mesh.begin(VertexAttributes.Usage.Position | VertexAttributes.Usage.Normal, GL20.GL_TRIANGLES);
         var triangles = new FloatArray();
-        for (int i = 0; i < slice.floors().size(); i++) {
-            var top = slice.floors().get(i);
-            if (top.isEmpty()) { continue; }
-            GpuBuildingInterior.floor(mesh, top, slice.bodies().get(i),
-                  GpuAuthoredBuilding.floorHeight(slice.layout(), i));
+        for (int i = 0; i < count; i++) {
+            draw.accept(mesh, i);
+            if (mesh.getNumIndices() == 0) { continue; }
             int stride = mesh.getFloatsPerVertex();
             float[] vertices = new float[mesh.getNumVertices() * stride];
             short[] indices = new short[mesh.getNumIndices()];
@@ -673,7 +679,7 @@ final class VulkanProps {
         source.surfaces.put(material.id, new RigidGlb.Surface(.85f, 0, null));
         var result = new GeneratedMesh();
         result.parts.put(material.id, triangles);
-        return result.data("authored-floors", source);
+        return result.data("building-floors", source);
     }
 
     /** Keep a visible slice when a coarser model has no triangles in this cell. */
@@ -793,6 +799,8 @@ final class VulkanProps {
         private final boolean junctions;
         private final Map<PieceKey, RigidGlb.Data> pieces = new HashMap<>();
         private final Map<DoorKey, RigidGlb.Data> doors = new HashMap<>();
+        private final Map<GpuBuilding.Recipe, RigidGlb.Data> interiors = new HashMap<>();
+        private BoardKitGeometry geometry;
 
         Building(KitKey key) {
             kit = GpuBuilding.kit(key.asset(), key.scale());
@@ -810,6 +818,22 @@ final class VulkanProps {
                 add(tile.coords(), recipe, first, levelMask(first, end, last));
                 first = end + 1;
             }
+            if (recipe.interiors() != BuildingInteriors.NO && !BoardWall.building(tile.cover(), feature)
+                  && ConnectedKit.open(scene, tile, height)) {
+                var slabs = interiors.computeIfAbsent(recipe, this::interior);
+                if (slabs != null) { sink.add(tile.coords(), slabs, world, true, VulkanLod.FLOORS); }
+            }
+        }
+
+        private RigidGlb.Data interior(GpuBuilding.Recipe recipe) {
+            if (geometry == null) { geometry = new BoardKitGeometry(kit); }
+            var storeys = geometry.volumes(recipe, GpuBuilding.placements(kit, recipe, 0));
+            return floors(recipe.floors(), (mesh, i) -> {
+                var storey = storeys.get(i);
+                if (!storey.triangles().isEmpty()) {
+                    GpuBuildingInterior.floor(mesh, storey, i, GpuBuilding.LEVEL_HEIGHT);
+                }
+            });
         }
 
         private void add(Coords owner, GpuBuilding.Recipe recipe, int level, int mask) {

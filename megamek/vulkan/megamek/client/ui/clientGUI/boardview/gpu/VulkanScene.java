@@ -1400,6 +1400,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
         prop(group.runs().computeIfAbsent(mask, ignored -> new FloatArray()), at, transform, group.shape(),
               group.solid() == null ? 0 : mask);
+        // Open kits use one set of slabs at every detail level, independent of the shell's near parts.
+        if (mask == VulkanLod.FLOORS && receiver != null && group.solid() != null) {
+            buildings.add(pick(at, transform, group.solid()));
+        }
     }
 
     private Shared sharedModel(RigidGlb.Data source, boolean baked) {
