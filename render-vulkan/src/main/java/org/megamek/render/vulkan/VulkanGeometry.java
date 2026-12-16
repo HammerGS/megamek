@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiConsumer;
 import java.util.stream.IntStream;
 
 /**
@@ -152,7 +153,8 @@ public final class VulkanGeometry {
         }
     }
 
-    private static final int BLOCK_WORDS = 1 << 19;
+    // A typical model edit touches a few hundred KiB of a much larger instanced mesh section.
+    static final int BLOCK_WORDS = 1 << 16;
     private static final int SHA256_BYTES = 32;
 
     private record Block(int slot, int offset, int first, int count) { }
@@ -204,6 +206,27 @@ public final class VulkanGeometry {
         return previous.indexBase + old.target == indexBase + current.target
               && old.count == current.count
               && Arrays.equals(previous.fingerprints[2 * section + 1], fingerprints[2 * section + 1]);
+    }
+
+    /** Keep matching blocks at the same device address. Coalesce adjacent changes into one transfer. */
+    int retainedBytes(VulkanGeometry previous, int slot, BiConsumer<Integer, Integer> copy) {
+        var section = sections.get(slot / 2);
+        int words = (slot & 1) == 0 ? section.vertices.count * STRIDE : section.indices.count;
+        int start = 0, saved = 0;
+        if (previous != null) {
+            var old = previous.fingerprints[slot];
+            var next = fingerprints[slot];
+            int common = Math.min(old.length, next.length);
+            for (int hash = 0, at = 0; hash < common; hash += SHA256_BYTES, at += BLOCK_WORDS) {
+                if (!Arrays.equals(old, hash, hash + SHA256_BYTES, next, hash, hash + SHA256_BYTES)) { continue; }
+                if (copy != null && start < at) { copy.accept(start, at - start); }
+                int count = Math.min(BLOCK_WORDS, words - at);
+                saved += count;
+                start = at + count;
+            }
+        }
+        if (copy != null && start < words) { copy.accept(start, words - start); }
+        return saved * Integer.BYTES;
     }
 
     /**
@@ -286,21 +309,26 @@ public final class VulkanGeometry {
             int saved = 0;
             for (int i = 0; i < layout.sections.size(); i++) {
                 var entry = layout.sections.get(i);
-                boolean present = resident != null && i < resident.sections.size();
+                var old = resident != null && i < resident.sections.size() ? resident.sections.get(i) : null;
                 Span v = entry.vertices;
-                if (!changed.get(i) && present && layout.sameVertices(resident, i)) {
+                boolean retained = old != null && !changed.get(i);
+                if (retained && layout.sameVertices(resident, i)) {
                     saved += v.count * STRIDE * Float.BYTES;
-                } else if (uploads != null && v.count != 0) {
-                    uploads.copyTo(arena.get(), v.target * STRIDE * Float.BYTES, v.count * STRIDE,
-                          (dst, start, n) -> dst.asFloatBuffer().put(vertices, v.first * STRIDE + start, n));
+                } else if (v.count != 0) {
+                    var previous = retained && old.vertices.target == v.target ? resident : null;
+                    saved += layout.retainedBytes(previous, 2 * i, uploads == null ? null
+                          : (at, words) -> uploads.copyTo(arena.get(), (v.target * STRIDE + at) * Float.BYTES, words,
+                                (dst, start, n) -> dst.asFloatBuffer().put(vertices, v.first * STRIDE + at + start, n)));
                 }
                 Span t = entry.indices;
                 int target = layout.indexBase + t.target;
-                if (present && layout.sameIndices(resident, i)) {
+                if (old != null && layout.sameIndices(resident, i)) {
                     saved += t.count * Integer.BYTES;
-                } else if (uploads != null && t.count != 0) {
-                    uploads.copyTo(arena.get(), target * Integer.BYTES, t.count,
-                          (dst, start, n) -> dst.asIntBuffer().put(indices, t.first + start, n));
+                } else if (t.count != 0) {
+                    var previous = old != null && resident.indexBase + old.indices.target == target ? resident : null;
+                    saved += layout.retainedBytes(previous, 2 * i + 1, uploads == null ? null
+                          : (at, words) -> uploads.copyTo(arena.get(), (target + at) * Integer.BYTES, words,
+                                (dst, start, n) -> dst.asIntBuffer().put(indices, t.first + at + start, n)));
                 }
             }
             return saved;

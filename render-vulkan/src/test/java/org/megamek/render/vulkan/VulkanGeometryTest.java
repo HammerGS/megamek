@@ -6,6 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.megamek.render.InstancePass.COMMAND_WORDS;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 
 class VulkanGeometryTest {
@@ -54,6 +57,32 @@ class VulkanGeometryTest {
         for (int i = 0; i < 3; i++) { indices[count + i] = vertices + i; }
         int[] commands = { count, 1, 0, 0, 0, 3, 1, count, 0, 1 };
         return pack(geometry, indices, commands, vertices + 3, 2);
+    }
+
+    @Test
+    void uploadOnlyChangedRunsAndCountStagingBytesExactly() {
+        int block = VulkanGeometry.BLOCK_WORDS;
+        var vertices = new float[4 * block + 16];
+        var indices = new int[3 * block];
+        var original = sealed(vertices, indices);
+        vertices[block] = 1;
+        vertices[2 * block + 1] = 2;
+        vertices[4 * block] = 3;
+        indices[block + 1] = 4;
+        var edit = sealed(vertices, indices);
+        record Copy(int start, int words) { }
+        var copies = new ArrayList<Copy>();
+        int estimate = edit.retainedBytes(original, 0, null);
+        assertEquals(2 * block * Float.BYTES, estimate);
+        assertEquals(estimate, edit.retainedBytes(original, 0, (start, n) -> copies.add(new Copy(start, n))));
+        assertEquals(List.of(new Copy(block, 2 * block), new Copy(4 * block, 16)), copies);
+        copies.clear();
+        int saved = edit.retainedBytes(original, 1, (start, n) -> copies.add(new Copy(start, n)));
+        assertEquals(2 * block * Integer.BYTES, saved);
+        assertEquals(List.of(new Copy(block, block)), copies);
+        copies.clear();
+        assertEquals(0, edit.retainedBytes(null, 0, (start, n) -> copies.add(new Copy(start, n))));
+        assertEquals(List.of(new Copy(0, vertices.length)), copies);
     }
 
     @Test
