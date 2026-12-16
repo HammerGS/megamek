@@ -468,7 +468,7 @@ final class BoardRelief {
      * its own where no such neighbour exists.
      */
     private static BoardScene.Surface waterFamily(BoardScene scene, BoardScene.Tile tile) {
-        int[] counts = new int[BoardScene.Surface.values().length];
+        int[] counts = new int[BoardScene.Surface.FAMILIES.size()];
         BoardScene.Surface best = null;
         for (int direction = 0; direction < 6; direction++) {
             BoardScene.Tile land = scene.tile(tile.coords().translated(direction));
@@ -4535,7 +4535,7 @@ final class BoardRelief {
               .filter(feature -> feature.kind() == BoardScene.FeatureKind.BOULDER).toList();
         if (boulders.isEmpty()) { return; }
         boolean ridge = roughRidge();
-        BoardScene.Surface family = BoardScene.Surface.values()[self.family()];
+        BoardScene.Surface family = BoardScene.Surface.FAMILIES.get(self.family());
         List<BoardSurface.Face> ground = new ArrayList<>(destination.stream()
               .filter(face -> face.finish() != BoardSurface.Finish.OUTCROP
                     && face.finish() != BoardSurface.Finish.DRESSING && face.finish() != BoardSurface.Finish.ICE).toList());
@@ -4653,7 +4653,7 @@ final class BoardRelief {
         // Cosmetic field scatter has its own stricter water rule; coarse tiers carry these only on a late level.
         if (!detail.formations() || !self.sculpted() || tile.liquid().volcanic()) { return; }
         float m = metres(1);
-        BoardScene.Surface family = BoardScene.Surface.values()[self.family()];
+        BoardScene.Surface family = BoardScene.Surface.FAMILIES.get(self.family());
         boolean paved = tile.surface() == BoardScene.Surface.CONCRETE;
         for (int e = 0; e < 6; e++) {
             Edge edge = edge(e);
@@ -4809,7 +4809,7 @@ final class BoardRelief {
           int mouths) {
         if (!detail.formations() || !self.sculpted() || tile.liquid().volcanic()) { return; }
         float m = metres(1);
-        BoardScene.Surface family = BoardScene.Surface.values()[self.family()];
+        BoardScene.Surface family = BoardScene.Surface.FAMILIES.get(self.family());
         int perEdge = crests.length / 6;
         List<BoardSurface.Face> bed = destination.stream()
               .filter(face -> face.finish() == BoardSurface.Finish.BED).toList();

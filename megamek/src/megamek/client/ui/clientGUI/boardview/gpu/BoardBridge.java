@@ -388,8 +388,8 @@ final class BoardBridge {
         var pending = new ArrayDeque<BoardScene.Tile>();
         var visited = new HashSet<Coords>();
         var banks = new HashSet<Coords>();
-        var surfaces = BoardScene.Surface.values();
-        int[] votes = new int[surfaces.length];
+        var surfaces = BoardScene.Surface.FAMILIES;
+        int[] votes = family == Family.NATURAL ? new int[surfaces.size()] : null;
         pending.add(tile);
         visited.add(tile.coords());
         while (!pending.isEmpty()) {

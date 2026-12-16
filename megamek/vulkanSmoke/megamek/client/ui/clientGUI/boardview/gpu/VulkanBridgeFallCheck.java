@@ -92,8 +92,8 @@ final class VulkanBridgeFallCheck {
         if (steel) {
             var face = source.facets().stream().filter(f -> f.part() == BoardBridge.Part.STEEL)
                   .findFirst().orElseThrow();
-            var expected = GpuTerrain.steelPanel(face)[0];
-            int first = mesh.ranges().stream().filter(r -> r.material().id().equals(GpuTerrain.BRIDGE_STEEL))
+            var expected = TerrainPanels.steelPanel(face)[0];
+            int first = mesh.ranges().stream().filter(r -> r.material().id().equals(TerrainPanels.BRIDGE_STEEL))
                   .findFirst().orElseThrow().first() * STRIDE;
             var p = mesh.vertices();
             if (p[first + 6] != expected.color.r || p[first + 7] != expected.color.g || p[first + 8] != expected.color.b

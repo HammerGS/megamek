@@ -4039,7 +4039,7 @@ final class BoardSurface {
         }
         // A crust tile can have an arbitrary ground theme. Its exposed bank is cooled basalt.
         if (land != null && BoardSurfaceBlend.family(land) == BoardSurfaceBlend.CRUST) { return BoardScene.Surface.VOLCANO; }
-        return land != null && !land.liquid().present() ? land.surface() : BoardScene.Surface.values()[relief.family()];
+        return land != null && !land.liquid().present() ? land.surface() : BoardScene.Surface.FAMILIES.get(relief.family());
     }
 
     float height(float x, float y) {

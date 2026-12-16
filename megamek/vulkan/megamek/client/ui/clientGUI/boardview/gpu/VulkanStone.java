@@ -91,7 +91,7 @@ record VulkanStone(BoardScene.Surface family, String shape) {
     static String material(BoardScene.Surface family) {
         if (arid(family.ordinal())) { return "terrain/surfaces/" + SANDSTONE; }
         return switch (family) {
-            case LUNAR, FUNGUS, MARS, VOLCANO -> "terrain/surfaces/" + GpuTerrain.wallMaterial(family);
+            case LUNAR, FUNGUS, MARS, VOLCANO -> "terrain/surfaces/" + family.wallMaterial();
             default -> GpuScatter.GRANITE;
         };
     }

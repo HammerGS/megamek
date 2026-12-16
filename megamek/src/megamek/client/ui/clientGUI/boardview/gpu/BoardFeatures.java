@@ -1000,6 +1000,14 @@ final class BoardFeatures {
               || asset.equals(BoardBillboard.ASSET) || !foliage.test(asset));
     }
 
+    /** A scatter plant's shade by its turn, as the bake shaded each bush: 0.88 to 1.12 (tree-instances.glsl). */
+    static final float SCATTER_TINT = .12f;
+
+    /** The normal represents a crown envelope independent of the card carrying its cutout. */
+    static boolean canopyCard(String role) {
+        return "canopy-cutout".equals(role) || "canopy-snow-cutout".equals(role);
+    }
+
     /** Plant material roles come from the authored GLB and apply equally to native and placed plants. */
     static boolean foliageMaterial(String id) {
         return id.startsWith("bark") || id.startsWith("canopy") || id.equals("cactus")

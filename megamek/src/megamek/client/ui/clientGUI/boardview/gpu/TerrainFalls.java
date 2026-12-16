@@ -1090,8 +1090,8 @@ final class TerrainFalls {
                 return null;
             }
             var caps = new MeepleShatter.Caps(
-                  GpuTerrain.material(assets.material(GpuTerrain.BRIDGE_CONCRETE), false),
-                  MeshBatch.STANDARD, BoardGeometry.width() / 5 * assets.coverage(GpuTerrain.BRIDGE_CONCRETE));
+                  GpuTerrain.material(assets.material(TerrainPanels.BRIDGE_CONCRETE), false),
+                  MeshBatch.STANDARD, BoardGeometry.width() / 5 * assets.coverage(TerrainPanels.BRIDGE_CONCRETE));
             // Their programs are made ready now, ahead of its fall, as any material the terrain is about to draw.
             for (var source : sources) { terrain.prepareTerrainMaterial(source.material(), source.part().mesh.getVertexAttributes()); }
             terrain.prepareTerrainMaterial(caps.material(), caps.attributes());

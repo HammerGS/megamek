@@ -20,7 +20,7 @@ public final class BoardSurfaceBlend {
     /** How far lava, molten or crusted, melts snow and burns turf beside it. */
     static final float HEAT_METRES = 5f;
     // Render-only covers derived from BoardLiquid; the board's terrain families and rules remain unchanged.
-    static final int CRUST = BoardScene.Surface.values().length, BANK = CRUST + 1, FAMILIES = BANK + 1;
+    static final int CRUST = BoardScene.Surface.FAMILIES.size(), BANK = CRUST + 1, FAMILIES = BANK + 1;
 
     record Cover(float grass, float dirt, float sand, float rock, float concrete, float snow, float lunar,
           float fungus, float desert, float mars, float volcano, float tropical, float crust, float bank, float interpolation) {

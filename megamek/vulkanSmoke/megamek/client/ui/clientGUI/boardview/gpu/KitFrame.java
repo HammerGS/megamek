@@ -130,7 +130,7 @@ final class KitFrame {
         int[] expected = { 0 };
         for (var node : source.nodes) {
             GeneratedMesh.visit(source, node, new Matrix4(), (id, vertices, indices, frame, normals, mirror) ->
-                  expected[0] += GpuTerrain.canopyCard(id) ? indices.length / 2 : indices.length);
+                  expected[0] += BoardFeatures.canopyCard(id) ? indices.length / 2 : indices.length);
         }
         var model = VulkanModel.from(source);
         if (model.indices().length != expected[0]) {

@@ -49,7 +49,7 @@ final class VulkanBridgeFall {
             // As in VulkanGround.bridge, the maglev beam itself is a separate route model.
             if (guideway && face.part() != BoardBridge.Part.PIER) { continue; }
             if (!standing.isEmpty() && standing.contains(corners(face))) { continue; }
-            String name = face.part() == BoardBridge.Part.STEEL ? GpuTerrain.BRIDGE_STEEL
+            String name = face.part() == BoardBridge.Part.STEEL ? TerrainPanels.BRIDGE_STEEL
                   : VulkanGround.material(family, face.part() != BoardBridge.Part.TOP).name();
             finishes.computeIfAbsent(name, ignored -> new ArrayList<>()).add(face);
         }
@@ -63,7 +63,7 @@ final class VulkanBridgeFall {
             String name = entry.getKey();
             int first = mesh.vertices.size / STRIDE;
             mesh.weld.clear();
-            if (name.equals(GpuTerrain.BRIDGE_STEEL)) {
+            if (name.equals(TerrainPanels.BRIDGE_STEEL)) {
                 for (var face : entry.getValue()) { mesh.steel(face); }
             } else {
                 float scale = 1 / BoardRelief.metres(assets.sculptTile(name.substring("terrain/surfaces/".length())));
@@ -80,7 +80,7 @@ final class VulkanBridgeFall {
     }
 
     private void steel(BoardBridge.Facet face) {
-        for (var v : GpuTerrain.steelPanel(face)) {
+        for (var v : TerrainPanels.steelPanel(face)) {
             vertices.add(v.position.x, v.position.y, v.position.z);
             vertices.add(v.normal.x, v.normal.y, v.normal.z);
             vertices.add(v.color.r, v.color.g, v.color.b, v.color.a);

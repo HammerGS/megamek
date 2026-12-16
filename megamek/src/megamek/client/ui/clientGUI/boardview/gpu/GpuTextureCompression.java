@@ -99,7 +99,7 @@ final class GpuTextureCompression {
             boolean canopy = "canopy-cutout".equals(material);
             if (canopy && cutoff == .30f) { return CANOPY; }
             if (cutoff != .5f || image == null || image.file() == null
-                  || !(canopy || "canopy-snow-cutout".equals(material))) { return COLOR; }
+                  || !BoardFeatures.canopyCard(material)) { return COLOR; }
             return switch (new File(image.file()).getName()) {
                 case "conifer-cutout_albedo.png", "conifer-snow-cutout_albedo.png" -> CONIFER;
                 case "palm-frond-cutout_albedo.png", "date-palm-frond-cutout_albedo.png" -> canopy ? FROND : COLOR;

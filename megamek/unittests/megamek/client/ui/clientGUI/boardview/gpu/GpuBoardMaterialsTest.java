@@ -51,13 +51,9 @@ class GpuBoardMaterialsTest {
     void groundMaterialsSupplyTheirSurfaceAndReliefMaps() throws Exception {
         File shipped = new File(previousData, "models/board/textures");
         var roles = new HashSet<String>();
-        for (String field : List.of("SCULPT_MATERIALS", "FLOORS")) {
-            var names = GpuTerrain.class.getDeclaredField(field);
-            names.setAccessible(true);
-            Object value = names.get(null);
-            Stream<String> flat = value instanceof String[][] families
-                  ? Stream.of(families).flatMap(Stream::of) : Stream.of((String[]) value);
-            flat.filter(role -> role != null).forEach(roles::add);
+        for (var family : BoardScene.Surface.FAMILIES) {
+            roles.addAll(family.layers);
+            if (family.floorMaterial != null) { roles.add(family.floorMaterial); }
         }
         assertTrue(roles.size() > 20, "The ground's roles were found: " + roles);
         for (String role : roles) {

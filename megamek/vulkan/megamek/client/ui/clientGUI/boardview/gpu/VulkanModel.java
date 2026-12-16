@@ -108,13 +108,13 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
             // The terrain branch of mesh.frag handles its own projection.
             var relief = surface.relief();
             if (relief != null && (blended || paint || c.a < 1 || source.alphaTests.containsKey(id)
-                  || GpuTerrain.canopyCard(id) || VulkanTextures.impostor(id) || id.startsWith("flag:")
+                  || BoardFeatures.canopyCard(id) || VulkanTextures.impostor(id) || id.startsWith("flag:")
                   || GpuBiomeVegetation.SEDGE.equals(id)
                   || (relief.depthU() == 0 && relief.depthV() == 0))) {
                 relief = null;
             }
             var height = relief == null ? null : Objects.requireNonNull(source.images.get(relief.map()), relief.map());
-            float scatter = surface.dielectricScatter() && !GpuTerrain.canopyCard(id) && !"crystal".equals(id)
+            float scatter = surface.dielectricScatter() && !BoardFeatures.canopyCard(id) && !"crystal".equals(id)
                   ? surface.scatter() : 0;
             return new Material(id, new float[] { c.r, c.g, c.b, c.a }, surface.roughness(),
                   scatter > 0 ? 0 : surface.metallic(),
@@ -134,7 +134,7 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
 
         boolean ruby() { return "crystal".equals(id); }
 
-        boolean canopy() { return GpuTerrain.canopyCard(id); }
+        boolean canopy() { return BoardFeatures.canopyCard(id); }
 
         // A palm frond can contain sixteen triangles before the exporter repeats it in reverse.
         int reverseWindow() {

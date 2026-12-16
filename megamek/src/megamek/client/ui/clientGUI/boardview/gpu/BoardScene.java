@@ -307,25 +307,40 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
 
     /** Render materials. A tile's surface supplies its geology; groundCover can put shared SAND over any theme. */
     enum Surface {
-        GRASS("terrain/classic/rock"),
-        DIRT("terrain/classic/dirt"),
-        SAND("terrain/classic/sand"),
-        ROCK("terrain/classic/rock"),
-        CONCRETE("terrain/classic/concrete"),
-        SNOW("terrain/classic/snow"),
-        LUNAR("terrain/classic/lunar"),
-        FUNGUS("terrain/classic/fungus"),
-        DESERT("terrain/classic/sand"),
-        MARS("terrain/classic/mars"),
-        VOLCANO("terrain/classic/volcano"),
-        TROPICAL("terrain/classic/rock");
+        GRASS("rock", "grassland-ground", "temperate-debris", "temperate-cliff", "temperate-bank", "grassland-floor", 0.25f),
+        DIRT("dirt", "dirt-ground", "dirt-debris", "temperate-cliff", "temperate-bank", "dirt-floor", 0.15f),
+        SAND("sand", "sand-ground", "arid-debris", "arid-cliff", "arid-cliff", null, 0.05f),
+        ROCK("rock", "rock-ground", "temperate-debris", "temperate-cliff", "temperate-cliff", "rock-floor", 0.7f),
+        CONCRETE("concrete", "concrete-ground", "temperate-debris", "temperate-cliff", "concrete-bank", null, 1),
+        SNOW("snow", "snow-ground", "temperate-debris", "temperate-cliff", "snow-ground", null, -1),
+        LUNAR("lunar", "lunar-ground", "lunar-debris", "lunar-cliff", "lunar-cliff", "lunar-floor", 0.7f),
+        FUNGUS("fungus", "fungus-ground", "fungus-debris", "fungus-cliff", "fungus-bank", "fungus-floor", 0.35f),
+        DESERT("sand", "desert-ground", "arid-debris", "arid-cliff", "desert-cap", "desert-floor", 0.12f),
+        MARS("mars", "mars-ground", "mars-ground", "mars-cliff", "mars-cap", "mars-floor", 0.12f),
+        VOLCANO("volcano", "volcano-ground", "volcano-ground", "volcano-cliff", "volcano-cap", "volcano-floor", 0.7f),
+        TROPICAL("rock", "tropical-ground", "dirt-ground", "temperate-cliff", "temperate-bank", "tropical-floor", 0.35f);
 
-        /** The Classic column wall artwork; Enhanced uses the physical family materials. */
+        static final List<Surface> FAMILIES = List.of(values());
+        static final boolean SUBLEVEL_FLOORS = true;
         final String classicWall;
+        /** The four shader roles, in order of their layer slots. Concrete uses its mantle on vertical walls. */
+        final List<String> layers;
+        /** Exposed below level zero. Null keeps the same material as on level ground. */
+        final String floorMaterial;
+        /** Response to a film of water. Negative excludes snow. */
+        final float waterFilm;
 
-        Surface(String classicWall) {
-            this.classicWall = classicWall;
+        Surface(String classic, String ground, String debris, String cliff, String mantle, String floor, float waterFilm) {
+            classicWall = "terrain/classic/" + classic;
+            layers = List.of(ground, debris, cliff, mantle);
+            floorMaterial = SUBLEVEL_FLOORS ? floor : null;
+            this.waterFilm = waterFilm;
         }
+
+        String groundMaterial() { return layers.get(0); }
+        String debrisMaterial() { return layers.get(1); }
+        String wallMaterial() { return this == CONCRETE ? mantleMaterial() : layers.get(2); }
+        String mantleMaterial() { return layers.get(3); }
     }
 
     /**

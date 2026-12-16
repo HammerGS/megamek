@@ -340,7 +340,8 @@ final class GpuTerrain implements Disposable {
                   + "#define VOLCANIC_BANK_FAMILY " + BoardSurfaceBlend.BANK + ".0\n"
                   + "#define FOOT_METRES " + BoardSurfaceBlend.FOOT_METRES + "\n"
                   + "#define CLOSE_PIXEL " + GpuAssets.CLOSE_PIXEL + "\n"
-                  + (SUBLEVEL_FLOORS ? "#define sublevelFloorFlag\n#define FLOOR_FAMILIES " + FLOORS.length + "\n" : "")
+                  + (BoardScene.Surface.SUBLEVEL_FLOORS ? "#define sublevelFloorFlag\n#define FLOOR_FAMILIES "
+                        + BoardScene.Surface.FAMILIES.size() + "\n" : "")
                   + GpuIceShader.prefix(renderable.material)
                   // Procedural water reads no authored colour: it spares that texture unit.
                   + (proceduralWater ? "" : "#define authoredWaterFlag\n")
@@ -696,10 +697,10 @@ final class GpuTerrain implements Disposable {
                             program.setUniform2fv("u_finishRelief[0]", relief, 0, relief.length);
                         }
                     }
-                    if (SUBLEVEL_FLOORS && program.hasUniform("u_floorMaterials[0]")) {
-                        float[] floors = new float[2 * FLOORS.length];
-                        for (int family = 0; family < FLOORS.length; family++) {
-                            String floor = FLOORS[family];
+                    if (BoardScene.Surface.SUBLEVEL_FLOORS && program.hasUniform("u_floorMaterials[0]")) {
+                        float[] floors = new float[2 * BoardScene.Surface.FAMILIES.size()];
+                        for (int family = 0; family < BoardScene.Surface.FAMILIES.size(); family++) {
+                            String floor = BoardScene.Surface.FAMILIES.get(family).floorMaterial;
                             floors[2 * family] = floor == null ? -1 : 2f * SCULPT_LAYERS.indexOf(floor);
                             floors[2 * family + 1] = floor == null ? 0 : assets.sculptTile(floor);
                         }
@@ -907,7 +908,7 @@ final class GpuTerrain implements Disposable {
                 result.register("u_beachMaterial", new BaseShader.LocalSetter() {
                     @Override
                     public void set(BaseShader target, int id, Renderable renderable, Attributes attributes) {
-                        target.set(id, sandLayer, sandTile, groundResponse(BoardScene.Surface.SAND));
+                        target.set(id, sandLayer, sandTile, BoardScene.Surface.SAND.waterFilm);
                     }
                 });
                 result.register("u_bankMaterials", new BaseShader.LocalSetter() {
@@ -1022,7 +1023,7 @@ final class GpuTerrain implements Disposable {
                 @Override
                 public void set(BaseShader target, int id, Renderable renderable, Attributes attributes) {
                     String role = renderable.material.id;
-                    target.set(id, canopyCard(role) ? 1f : 0f);
+                    target.set(id, BoardFeatures.canopyCard(role) ? 1f : 0f);
                 }
             });
             result.register("u_sculptTiles", new BaseShader.LocalSetter() {
@@ -2194,15 +2195,7 @@ final class GpuTerrain implements Disposable {
         if (level >= TreeLod.pixels(name).length) { return null; }
         if (TreeLod.pixels(name) != TreeLod.SCATTER) { return foliage(assets.lodModel(name, level)); }
         List<Model> levels = assets.levels(name);
-        return foliage(levels.get(Math.min(level, levels.size() - 1)), SCATTER_TINT);
-    }
-
-    /** A scatter plant's shade by its turn, as the bake shaded each bush: 0.88 to 1.12 (tree-instances.glsl). */
-    static final float SCATTER_TINT = .12f;
-
-    /** The normal represents a crown envelope independent of the card carrying its cutout. */
-    static boolean canopyCard(String role) {
-        return "canopy-cutout".equals(role) || "canopy-snow-cutout".equals(role);
+        return foliage(levels.get(Math.min(level, levels.size() - 1)), BoardFeatures.SCATTER_TINT);
     }
 
     private static Model foliage(Model model) { return foliage(model, 0); }
@@ -2269,56 +2262,7 @@ final class GpuTerrain implements Disposable {
         public Sculpt copy() { return new Sculpt(value); }
     }
 
-    /**
-     * The four materials of each surface family, by ordinal: ground on open tops, debris on rims, cliff feet, talus
-     * and slopes, the wall on cliffs and the rock kit, and the mantle that covers low steps of grassland (earth),
-     * snowfields (snow) and pavement (cast concrete) and caps their high cliffs. Names refer to
-     * {@code textures/terrain/surfaces}.
-     */
-    private static final String[][] SCULPT_MATERIALS = {
-          { "grassland-ground", "temperate-debris", "temperate-cliff", "temperate-bank" },
-          { "dirt-ground", "dirt-debris", "temperate-cliff", "temperate-bank" },
-          { "sand-ground", "arid-debris", "arid-cliff", "arid-cliff" },
-          { "rock-ground", "temperate-debris", "temperate-cliff", "temperate-cliff" },
-          { "concrete-ground", "temperate-debris", "temperate-cliff", "concrete-bank" },
-          { "snow-ground", "temperate-debris", "temperate-cliff", "snow-ground" },
-          { "lunar-ground", "lunar-debris", "lunar-cliff", "lunar-cliff" },
-          { "fungus-ground", "fungus-debris", "fungus-cliff", "fungus-bank" },
-          { "desert-ground", "arid-debris", "arid-cliff", "desert-cap" },
-          { "mars-ground", "mars-ground", "mars-cliff", "mars-cap" },
-          { "volcano-ground", "volcano-ground", "volcano-cliff", "volcano-cap" },
-          { "tropical-ground", "dirt-ground", "temperate-cliff", "temperate-bank" },
-    };
-
-    /** A surface family's ground material, as its open tops are drawn: a name in {@code textures/terrain/surfaces}. */
-    static String groundMaterial(BoardScene.Surface family) {
-        return SCULPT_MATERIALS[family.ordinal()][0];
-    }
-
-    static String debrisMaterial(BoardScene.Surface family) {
-        return SCULPT_MATERIALS[family.ordinal()][1];
-    }
-
-    static String mantleMaterial(BoardScene.Surface family) {
-        return SCULPT_MATERIALS[family.ordinal()][3];
-    }
-
-    static String wallMaterial(BoardScene.Surface family) {
-        return SCULPT_MATERIALS[family.ordinal()][family == BoardScene.Surface.CONCRETE ? 3 : 2];
-    }
-
-    private static final String PAVEMENT = "terrain/surfaces/" + groundMaterial(BoardScene.Surface.CONCRETE);
-    static final String BRIDGE_CONCRETE = "terrain/surfaces/" + wallMaterial(BoardScene.Surface.CONCRETE);
-    static final String BRIDGE_STEEL = "structures/common/painted-steel";
-    static final String RETAINING_CONCRETE = "scenery/tunnel-concrete";
-
-    /** Whether sunken ground (level -1 and below) takes its family's floor material from {@link #FLOORS}. */
-    static final boolean SUBLEVEL_FLOORS = true;
-
-    static String floorMaterial(BoardScene.Surface family) {
-        return SUBLEVEL_FLOORS ? FLOORS[family.ordinal()] : null;
-    }
-
+    private static final String PAVEMENT = "terrain/surfaces/" + BoardScene.Surface.CONCRETE.groundMaterial();
     /**
      * Whether buildings show their interiors: generated floors, drawn where a building stands open.
      * Off, every building is built and drawn closed (BoardScene.Cover#interiors is NO); the rules' interiors are
@@ -2326,23 +2270,13 @@ final class GpuTerrain implements Disposable {
      */
     static final boolean VISIBLE_BUILDING_INTERIORS = true;
 
-    /**
-     * Each surface family's floor, by ordinal: what gathers in its hollows, in place of its ground from level -1 down
-     * (terrain-materials.glsl floorShare). Null keeps the ground: concrete stays paved, sand stays rippled sand and snow
-     * stays snow (their level grade marks the hollow).
-     */
-    private static final String[] FLOORS = {
-          "grassland-floor", "dirt-floor", null, "rock-floor", null, null, "lunar-floor", "fungus-floor", "desert-floor",
-          "mars-floor", "volcano-floor", "tropical-floor",
-    };
-
     static final String BEACH_MATERIAL = "beach-ground";
     private static final List<String> SCULPT_LAYERS = java.util.stream.Stream.of(
-          Arrays.stream(SCULPT_MATERIALS).flatMap(Arrays::stream),
+          BoardScene.Surface.FAMILIES.stream().flatMap(family -> family.layers.stream()),
           java.util.stream.Stream.of("tundra-crust", "tundra-ground", "tundra-mat", "biome-soil",
                 "tundra-ground-variant",
                 "concrete-mulch", "ground-scorch", "biome-mud"),
-          Arrays.stream(FLOORS).filter(floor -> SUBLEVEL_FLOORS && floor != null),
+          BoardScene.Surface.FAMILIES.stream().map(family -> family.floorMaterial).filter(Objects::nonNull),
           java.util.stream.Stream.of(BEACH_MATERIAL))
           .flatMap(names -> names).distinct().toList();
     /**
@@ -5289,9 +5223,9 @@ final class GpuTerrain implements Disposable {
         if (!surface.containmentWalls.isEmpty()) {
             var panels = surface.containmentWalls;
             // Precast retaining walls share the tunnel portals' concrete.
-            solid.add(material(assets.material(RETAINING_CONCRETE), false), mesh -> {
+            solid.add(material(assets.material(TerrainPanels.RETAINING_CONCRETE), false), mesh -> {
                 for (var face : panels) {
-                    var corners = precastPanel(face);
+                    var corners = TerrainPanels.precastPanel(face);
                     GpuMeshWriter.triangle(mesh, corners[0], corners[1], corners[2]);
                 }
             });
@@ -5339,8 +5273,8 @@ final class GpuTerrain implements Disposable {
                   mesh -> sculptedFaces(mesh, surface, wallFaces, Float.NaN, scene, surfaces));
         }
         if (!bridgeSupports.isEmpty()) {
-            float coverage = assets.coverage(BRIDGE_CONCRETE);
-            solid.addTriangles(material(assets.material(BRIDGE_CONCRETE), false), meshes -> {
+            float coverage = assets.coverage(TerrainPanels.BRIDGE_CONCRETE);
+            solid.addTriangles(material(assets.material(TerrainPanels.BRIDGE_CONCRETE), false), meshes -> {
                 for (var face : bridgeSupports) {
                     var normal = new Vector3(face.b()).sub(face.a()).crs(new Vector3(face.c()).sub(face.a())).nor();
                     bridgeFace(meshes.get(), face.a(), face.b(), face.c(), normal, coverage);
@@ -5479,7 +5413,7 @@ final class GpuTerrain implements Disposable {
      */
     private void scatterPlant(Chunk chunk, Coords at, String asset, Matrix4 transform) {
         List<Model> levels = assets.levels(asset);
-        float tint = TreeLod.pixels(asset) == TreeLod.SCATTER ? SCATTER_TINT : 0;
+        float tint = TreeLod.pixels(asset) == TreeLod.SCATTER ? BoardFeatures.SCATTER_TINT : 0;
         levels.forEach(level -> foliage(level, tint));
         ModelInstance instance = new ModelInstance(levels.getFirst());
         instance.transform.set(transform);
@@ -7275,7 +7209,7 @@ final class GpuTerrain implements Disposable {
      */
     private void builtBridge(GpuTerrainLayer solid, BoardBridge.Shape shape, BoardBridge.Deck bridge,
           BoardScene scene, BoardScene.Tile tile) {
-        Material concrete = material(assets.material(BRIDGE_CONCRETE), false);
+        Material concrete = material(assets.material(TerrainPanels.BRIDGE_CONCRETE), false);
         if (BoardBridge.guideway(tile)) {
             // The route model draws the beam; these same bridge facets own its picking and its piers.
             var piers = BoardBridge.shape(shape.surface(), shape.level(),
@@ -7299,7 +7233,7 @@ final class GpuTerrain implements Disposable {
     private void bridgeFooting(GpuTerrainLayer solid, BoardBridge.Shape shape, Material deck, Material structure) {
         for (var part : List.of(BoardBridge.Part.TOP, BoardBridge.Part.STRUCTURE)) {
             boolean top = part == BoardBridge.Part.TOP;
-            float coverage = assets.coverage(top ? PAVEMENT : BRIDGE_CONCRETE);
+            float coverage = assets.coverage(top ? PAVEMENT : TerrainPanels.BRIDGE_CONCRETE);
             solid.addTriangles(top ? deck : structure, meshes -> {
                 for (var face : shape.facets()) {
                     if (face.part() == BoardBridge.Part.STEEL || (face.part() == BoardBridge.Part.TOP) != top) { continue; }
@@ -7308,12 +7242,12 @@ final class GpuTerrain implements Disposable {
             });
         }
         if (shape.facets().stream().noneMatch(f -> f.part() == BoardBridge.Part.STEEL)) { return; }
-        Material steel = assets.finish(BRIDGE_STEEL, material(assets.material(BRIDGE_STEEL), false));
+        Material steel = assets.finish(TerrainPanels.BRIDGE_STEEL, material(assets.material(TerrainPanels.BRIDGE_STEEL), false));
         steel.set(ColorAttribute.createDiffuse(Color.WHITE), new GpuLinearColors());
         solid.addTriangles(steel, meshes -> {
             for (var face : shape.facets()) {
                 if (face.part() != BoardBridge.Part.STEEL) { continue; }
-                var corners = steelPanel(face);
+                var corners = TerrainPanels.steelPanel(face);
                 GpuMeshWriter.triangle(meshes.get(), corners[0], corners[1], corners[2]);
             }
         });
@@ -7511,7 +7445,7 @@ final class GpuTerrain implements Disposable {
         Material material = new Material("sculpt-" + family, TextureAttribute.createDiffuse(rainNoise),
               IntAttribute.createCullFace(GL20.GL_BACK));
         material.set(new Sculpt(family.ordinal()), new Ground(family == BoardScene.Surface.SNOW ? -1
-              : groundResponse(family)));
+              : family.waterFilm));
         material.set(new SculptTiles(sculptTiles(family)),
               new SculptLayers(terrainLayers(), sculptLayers(family)));
         return material;
@@ -7520,14 +7454,14 @@ final class GpuTerrain implements Disposable {
     /** Metres per repeat of the family's ground, debris, wall and mantle maps. */
     private float[] sculptTiles(BoardScene.Surface family) {
         float[] tiles = new float[4];
-        for (int role = 0; role < 4; role++) { tiles[role] = assets.sculptTile(SCULPT_MATERIALS[family.ordinal()][role]); }
+        for (int role = 0; role < 4; role++) { tiles[role] = assets.sculptTile(family.layers.get(role)); }
         return tiles;
     }
 
     /** The colour/height layers of the family's ground, debris, wall and mantle maps in the sculpt array. */
     private static float[] sculptLayers(BoardScene.Surface family) {
         float[] layers = new float[4];
-        for (int role = 0; role < 4; role++) { layers[role] = 2 * SCULPT_LAYERS.indexOf(SCULPT_MATERIALS[family.ordinal()][role]); }
+        for (int role = 0; role < 4; role++) { layers[role] = 2 * SCULPT_LAYERS.indexOf(family.layers.get(role)); }
         return layers;
     }
 
@@ -7684,7 +7618,7 @@ final class GpuTerrain implements Disposable {
     }
 
     private Material sculptMaterial(int family) {
-        if (family < BoardSurfaceBlend.CRUST) { return sculptMaterial(BoardScene.Surface.values()[family]); }
+        if (family < BoardSurfaceBlend.CRUST) { return sculptMaterial(BoardScene.Surface.FAMILIES.get(family)); }
         Material material = sculptMaterial(BoardScene.Surface.ROCK);
         Material volcanic = GpuMagmaShader.material(assets,
               family == BoardSurfaceBlend.BANK ? GpuMagmaShader.BANK : GpuMagmaShader.CRUST, null);
@@ -7701,8 +7635,8 @@ final class GpuTerrain implements Disposable {
         for (int i = 0; i < families.size(); i++) {
             var family = families.get(i);
             ids[i] = family;
-            var ordinary = family >= BoardSurfaceBlend.CRUST ? BoardScene.Surface.ROCK : BoardScene.Surface.values()[family];
-            responses[i] = family >= BoardSurfaceBlend.CRUST ? -1 : groundResponse(ordinary);
+            var ordinary = family >= BoardSurfaceBlend.CRUST ? BoardScene.Surface.ROCK : BoardScene.Surface.FAMILIES.get(family);
+            responses[i] = family >= BoardSurfaceBlend.CRUST ? -1 : ordinary.waterFilm;
             tiles[i] = sculptTiles(ordinary);
             layers[i] = sculptLayers(ordinary);
         }
@@ -7904,20 +7838,6 @@ final class GpuTerrain implements Disposable {
 
     static float roadResponse(String road) { return "dirt".equals(road) ? .15f : .65f; }
 
-    /** How much water film a surface's exposed material takes. Negative excludes snow. */
-    static float groundResponse(BoardScene.Surface surface) {
-        return switch (surface) {
-            case SNOW -> -1;
-            case SAND -> 0.05f;
-            case DESERT, MARS -> 0.12f;
-            case DIRT -> 0.15f;
-            case GRASS -> 0.25f;
-            case ROCK, LUNAR, VOLCANO -> 0.7f;
-            case FUNGUS, TROPICAL -> 0.35f;
-            case CONCRETE -> 1;
-        };
-    }
-
     /** Opaque black, without terrain pigment, specular response or transparency: the pit cannot reveal the sky. */
     static Material pitMaterial() {
         return new Material("pit", new Pit(), ColorAttribute.createDiffuse(Color.BLACK),
@@ -8015,25 +7935,10 @@ final class GpuTerrain implements Disposable {
               surfaceVertex(face.b(), coords, normal, art, lift), surfaceVertex(face.c(), coords, normal, art, lift));
     }
 
-    /** One flat face of a precast wall; its concrete repeats every three metres along and up the wall. */
-    static TerrainVertex[] precastPanel(BoardSurface.Face face) {
-        return panel(face, BoardRelief.metres(3), p -> Color.WHITE);
-    }
-
-    static TerrainVertex[] steelPanel(BoardBridge.Facet face) {
-        var triangle = new BoardSurface.Face(face.a(), face.b(), face.c(), BoardSurface.Finish.WALL);
-        return panel(triangle, BoardRelief.metres(3), p -> face.colour());
-    }
-
     static BoardElevator.Lift elevator(BoardScene scene, Prepared prepared, BoardScene.Tile tile) {
         List<BoardSurface.Face> walls = new ArrayList<>();
         prepared.walls().getOrDefault(tile.coords(), Map.of()).values().forEach(walls::addAll);
         return BoardElevator.build(scene, tile.coords(), BoardGeometry.surfaceZ(tile), walls);
-    }
-
-    static TerrainVertex[] liftPanel(BoardElevator.Lift lift, BoardElevator.Part part, BoardSurface.Face face) {
-        return panel(face, BoardRelief.metres(part.metres),
-              p -> part.worn ? Color.WHITE.cpy().lerp(LIFT_GRIME, lift.wear(p)) : Color.WHITE);
     }
 
     /**
@@ -8048,7 +7953,7 @@ final class GpuTerrain implements Disposable {
             // The whole board material: its normals, finish, occlusion and relief, not its colour alone.
             solid.add(assets.finish(finish, material(assets.material(finish), false)), mesh -> {
                 for (var face : faces) {
-                    var corners = liftPanel(lift, part.getKey(), face);
+                    var corners = TerrainPanels.liftPanel(lift, part.getKey(), face);
                     GpuMeshWriter.triangle(mesh, corners[0], corners[1], corners[2]);
                 }
             });
@@ -8100,31 +8005,6 @@ final class GpuTerrain implements Disposable {
             }
             meshes.get().triangle(corners[0], corners[1], corners[2]);
         }
-    }
-
-    /** The grime a Solaris lift's paint, steel and iron take where wear gathers (BoardElevator.Lift#wear). */
-    private static final Color LIFT_GRIME = new Color(.5f, .41f, .32f, 1);
-
-    /**
-     * A face of precast or plated work, its material mapped by the face's axis at {@code repeat} world units, each corner
-     * tinted by {@code tint}. A lying face on a hex edge ({@code landEdge}), as a band along a platform's rim, runs its
-     * material along that edge.
-     */
-    private static TerrainVertex[] panel(BoardSurface.Face face, float repeat,
-          java.util.function.Function<Vector3, Color> tint) {
-        Vector3 normal = new Vector3(face.b()).sub(face.a()).crs(new Vector3(face.c()).sub(face.a())).nor();
-        boolean lying = Math.abs(normal.z) > .7f;
-        Vector3 along = lying && face.landEdge() >= 0 ? BoardGeometry.corner(new Coords(0, 0), 0, face.landEdge() + 1)
-              .sub(BoardGeometry.corner(new Coords(0, 0), 0, face.landEdge())).nor() : new Vector3(1, 0, 0);
-        TerrainVertex[] corners = new TerrainVertex[3];
-        Vector3[] points = { face.a(), face.b(), face.c() };
-        for (int i = 0; i < 3; i++) {
-            Vector3 p = points[i];
-            float u = lying ? p.x * along.x + p.y * along.y : Math.abs(normal.y) > Math.abs(normal.x) ? p.x : p.y;
-            float v = lying ? p.y * along.x - p.x * along.y : -p.z;
-            corners[i] = new TerrainVertex(p, normal, u / repeat, v / repeat, tint.apply(p));
-        }
-        return corners;
     }
 
     private static MeshPartBuilder.VertexInfo surfaceVertex(Vector3 point, Coords coords, Vector3 normal,
@@ -10123,7 +10003,7 @@ final class GpuTerrain implements Disposable {
 
     /**
      * Whether a program of these families (bits by ordinal, -1 any) reads no authored finish: no emission (map or
-     * glow), metallic or scattering. A family's own materials (SCULPT_MATERIALS, FLOORS) count for its programs only;
+     * glow), metallic or scattering. A family's own materials count for its programs only;
      * every other sculpt layer counts for all. The shared cliff,
      * bank and meadow materials other programs read are role materials too: a finish on one counts for its owners'
      * programs. The direct shader then discards those channels before live effects (plainSculptFinishFlag); volcanic
@@ -10146,11 +10026,11 @@ final class GpuTerrain implements Disposable {
               || finish.surface()[material * 4 + 1] != 0 || finish.surface()[material * 4 + 2] != 0;
     }
 
-    /** The families whose own materials (SCULPT_MATERIALS, FLOORS) a sculpt layer is, bits by ordinal; 0 for none. */
+    /** The families whose own materials a sculpt layer is, bits by ordinal; 0 for none. */
     private static int ownedBy(String layer) {
         int owners = 0;
-        for (BoardScene.Surface family : BoardScene.Surface.values()) {
-            if (Arrays.asList(SCULPT_MATERIALS[family.ordinal()]).contains(layer) || layer.equals(FLOORS[family.ordinal()])) {
+        for (BoardScene.Surface family : BoardScene.Surface.FAMILIES) {
+            if (family.layers.contains(layer) || layer.equals(family.floorMaterial)) {
                 owners |= 1 << family.ordinal();
             }
         }

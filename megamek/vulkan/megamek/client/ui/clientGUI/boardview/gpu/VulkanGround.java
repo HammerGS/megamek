@@ -1,6 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static megamek.client.ui.clientGUI.boardview.gpu.BoardScene.Surface.FAMILIES;
+
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.IdentityHashMap;
@@ -18,15 +20,14 @@ final class VulkanGround {
     // Several families borrow the same cliff texture but retain different surface properties.
     record Layer(String name, int family, boolean stone) { }
 
-    private static final BoardScene.Surface[] FAMILIES = BoardScene.Surface.values();
     private static final Layer[] GROUND = new Layer[BoardSurfaceBlend.FAMILIES];
     private static final Layer[] WALL = new Layer[GROUND.length];
     private static final Layer[] STONE = new Layer[GROUND.length];
     static {
         for (int i = 0; i < GROUND.length; i++) {
-            var family = i < FAMILIES.length ? FAMILIES[i] : BoardScene.Surface.VOLCANO;
-            GROUND[i] = new Layer("terrain/surfaces/" + GpuTerrain.groundMaterial(family), i, false);
-            WALL[i] = new Layer("terrain/surfaces/" + GpuTerrain.wallMaterial(family), i, false);
+            var family = i < FAMILIES.size() ? FAMILIES.get(i) : BoardScene.Surface.VOLCANO;
+            GROUND[i] = new Layer("terrain/surfaces/" + family.groundMaterial(), i, false);
+            WALL[i] = new Layer("terrain/surfaces/" + family.wallMaterial(), i, false);
             STONE[i] = new Layer(VulkanStone.material(family), i, true);
         }
     }
@@ -140,8 +141,8 @@ final class VulkanGround {
                     for (var face : plan.bed()) { sculpt(sink, surface, face, plan.bedNormals()); }
                 }
                 for (var face : surface.containmentWalls) {
-                    var corners = GpuTerrain.precastPanel(face);
-                    sink.textured(owner, GpuTerrain.RETAINING_CONCRETE, corners[0], corners[1], corners[2]);
+                    var corners = TerrainPanels.precastPanel(face);
+                    sink.textured(owner, TerrainPanels.RETAINING_CONCRETE, corners[0], corners[1], corners[2]);
                 }
                 for (var face : surface.pouredWalls) {
                     sink.triangle(owner, CONCRETE_WALL, face.a(), face.b(), face.c(), null, null, null, surface);
@@ -155,7 +156,7 @@ final class VulkanGround {
             }
             if (!surface.relief.stones().isEmpty() && planting.field(tile)) {
                 // Match the sculpted bed, including the adjacent land adopted by shallow water.
-                var family = FAMILIES[surface.relief.family()];
+                var family = FAMILIES.get(surface.relief.family());
                 for (var stone : surface.relief.stones()) { sink.stone(owner, family, stone); }
             } else if (!tile.liquid().present() && surface.ramps == 0) {
                 List<BoardSurface.Face> terrain = null;
@@ -165,7 +166,7 @@ final class VulkanGround {
                     if (BoardScatter.stone(feature.asset())) {
                         if (terrain == null) { terrain = surface.foundation(); }
                         var stone = VulkanStone.scatter(surface, terrain, feature);
-                        if (stone != null) { sink.stone(owner, FAMILIES[surface.relief.family()], stone); }
+                        if (stone != null) { sink.stone(owner, FAMILIES.get(surface.relief.family()), stone); }
                         continue;
                     }
                     if (!feature.asset().equals("scatter-dry-grass")) { continue; }
@@ -286,8 +287,8 @@ final class VulkanGround {
             // The route mesh includes its own elevated guideway. Only the supports are concrete.
             if (guideway && f.part() != BoardBridge.Part.PIER) { continue; }
             if (f.part() == BoardBridge.Part.STEEL) {
-                var corners = GpuTerrain.steelPanel(f);
-                sink.textured(owner, GpuTerrain.BRIDGE_STEEL, corners[0], corners[1], corners[2]);
+                var corners = TerrainPanels.steelPanel(f);
+                sink.textured(owner, TerrainPanels.BRIDGE_STEEL, corners[0], corners[1], corners[2]);
                 continue;
             }
             // Use the cast finish on the whole parapet, including its cap. The deck's directional paving

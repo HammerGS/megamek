@@ -75,7 +75,7 @@ final class BoardGroundCut {
         var cover = tile.groundCover() == null ? BoardSurfaceBlend.solid(tile.surface()) : tile.groundCover();
         float[] colour = new float[3];
         float total = 0;
-        for (var family : BoardScene.Surface.values()) {
+        for (var family : BoardScene.Surface.FAMILIES) {
             float weight = cover.weight(family);
             if (weight <= 0) { continue; }
             float[] ground = GROUNDS.computeIfAbsent(family, BoardGroundCut::ground);
@@ -98,8 +98,8 @@ final class BoardGroundCut {
 
     private static float[] ground(BoardScene.Surface family) {
         if (SOIL.contains(family)) { return new float[] { 1, 1, 1 }; }
-        float[] dirt = albedo(GpuTerrain.groundMaterial(BoardScene.Surface.DIRT));
-        float[] ground = albedo(GpuTerrain.groundMaterial(family));
+        float[] dirt = albedo(BoardScene.Surface.DIRT.groundMaterial());
+        float[] ground = albedo(family.groundMaterial());
         return new float[] { ground[0] / dirt[0], ground[1] / dirt[1], ground[2] / dirt[2] };
     }
 

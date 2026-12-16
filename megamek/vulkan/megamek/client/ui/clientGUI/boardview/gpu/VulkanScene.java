@@ -1726,7 +1726,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (TreeLod.pixels(species) == TreeLod.SCATTER) {
             diameter = placed.getDimensions(center).len();
             double turns = Math.atan2(placement.items[5], placement.items[4]) / (2 * Math.PI);
-            placement.items[14] = GpuTerrain.SCATTER_TINT * (float) (2 * (turns - Math.floor(turns)) - 1);
+            placement.items[14] = BoardFeatures.SCATTER_TINT * (float) (2 * (turns - Math.floor(turns)) - 1);
         } else {
             diameter = TreeLod.diameter(levels[0].box(), transform);
         }
@@ -1867,7 +1867,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         params[17] = params[16] - extent.max.z - metres;
         System.arraycopy(GpuBiomeVegetation.CROP_KEEP, 0, params, 18, 2);
         System.arraycopy(GpuBiomeVegetation.CROP_FADE, 0, params, 20, 2);
-        for (var family : BoardScene.Surface.values()) {
+        for (var family : BoardScene.Surface.FAMILIES) {
             var surface = surfaces.get(VulkanGround.material(family.ordinal(), false).name());
             if (surface == null) { continue; }
             int layer = textures.layer(surface.material());
@@ -2042,27 +2042,27 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         boolean relief = planting.highest > planting.lowest && switches.on(BoardSwitch.GROUND_SECOND_LAYER);
         boolean grass = surfaces.containsKey(VulkanGround.material(BoardScene.Surface.GRASS.ordinal(), false).name());
         int gravel = planting.riverbed() || (relief && grass)
-              ? terrainSlot(GpuTerrain.debrisMaterial(BoardScene.Surface.DIRT)) : -1;
+              ? terrainSlot(BoardScene.Surface.DIRT.debrisMaterial()) : -1;
         int arid = -1, cap = -1, hardpan = -1;
         if (surfaces.containsKey(VulkanGround.material(BoardScene.Surface.DESERT.ordinal(), false).name())) {
             // Both uniform and mixed tops use the same physical scale and albedo layer.
             terrainSlot(BoardScene.Surface.DESERT.ordinal(), false);
-            cap = terrainSlot(GpuTerrain.mantleMaterial(BoardScene.Surface.DESERT));
+            cap = terrainSlot(BoardScene.Surface.DESERT.mantleMaterial());
             if (switches.on(BoardSwitch.GROUND_SECOND_LAYER)) {
                 hardpan = terrainSlot("desert-floor");
             }
             if (planting.riverbed() || relief) {
-                arid = terrainSlot(GpuTerrain.debrisMaterial(BoardScene.Surface.DESERT));
+                arid = terrainSlot(BoardScene.Surface.DESERT.debrisMaterial());
             }
         }
         int mantle = -1;
         if (grass && switches.on(BoardSwitch.GROUND_SECOND_LAYER) && switches.on(BoardSwitch.GROUND_WEAR_THROUGH)) {
-            mantle = terrainSlot(GpuTerrain.mantleMaterial(BoardScene.Surface.GRASS));
+            mantle = terrainSlot(BoardScene.Surface.GRASS.mantleMaterial());
         }
         // Resolve the roles used on each bank, including cached editor sections and boards without relief.
         float[] cliffs = new float[4 * BoardSurfaceBlend.FAMILIES];
         Arrays.fill(cliffs, -1);
-        var families = BoardScene.Surface.values();
+        var families = BoardScene.Surface.FAMILIES;
         for (int id = 0; id < BoardSurfaceBlend.FAMILIES; id++) {
             boolean wall = (cliffFamilies & (1 << id)) != 0;
             if (id >= BoardSurfaceBlend.CRUST) {
@@ -2070,17 +2070,17 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 if (wall) { cliffs[4 * id] = terrainSlot(id, true); }
                 continue;
             }
-            var family = families[id];
+            var family = families.get(id);
             if (!wall && !surfaces.containsKey(VulkanGround.material(id, false).name())) { continue; }
             // Wind exposes the same cap on a plain and on a plateau. Adding the first cliff
             // in the editor must not change the ground across the rest of the board.
             if (wall || family == BoardScene.Surface.MARS || family == BoardScene.Surface.VOLCANO) {
                 cliffs[4 * id] = terrainSlot(id, false);
-                cliffs[4 * id + 1] = terrainSlot(GpuTerrain.mantleMaterial(family));
+                cliffs[4 * id + 1] = terrainSlot(family.mantleMaterial());
             }
             if (wall || family == BoardScene.Surface.LUNAR || family == BoardScene.Surface.ROCK
                   || family == BoardScene.Surface.DIRT) {
-                cliffs[4 * id + 2] = terrainSlot(GpuTerrain.debrisMaterial(family));
+                cliffs[4 * id + 2] = terrainSlot(family.debrisMaterial());
             }
             // Worn dirt exposes this rock even on boards without a cliff.
             if (wall || family == BoardScene.Surface.DIRT) { cliffs[4 * id + 3] = terrainSlot(id, true); }
@@ -2094,22 +2094,22 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (terrainSlots > 64) { throw new IllegalArgumentException("Too many terrain palette slots"); }
         // Keep the 6-bit cliff palette free for mixed ground. Direct layers in board-parameters.glsl
         // follow the per-family floors with fungal crust, exposed rock and the four tundra carpets.
-        int tundraStart = families.length + 2;
+        int tundraStart = families.size() + 2;
         var variants = new Surface[tundraStart + 6];
         int altitudeLayers = switches.on(BoardSwitch.GROUND_SECOND_LAYER)
               && (cliffs[4 * BoardScene.Surface.VOLCANO.ordinal() + 1] >= 0
               || cliffs[4 * BoardScene.Surface.MARS.ordinal() + 1] >= 0) ? 4 : 0;
         for (var family : families) {
             if ((planting.lowerFamilies() & (1 << family.ordinal())) == 0) { continue; }
-            String floor = GpuTerrain.floorMaterial(family);
+            String floor = family.floorMaterial;
             if (floor != null) {
                 variants[family.ordinal()] = terrainSurface(floor);
                 altitudeLayers |= 1;
             }
         }
         if (surfaces.containsKey(VulkanGround.material(BoardScene.Surface.FUNGUS.ordinal(), false).name())) {
-            variants[families.length] = terrainSurface(GpuTerrain.debrisMaterial(BoardScene.Surface.FUNGUS));
-            variants[families.length + 1] = terrainSurface(GpuTerrain.wallMaterial(BoardScene.Surface.FUNGUS));
+            variants[families.size()] = terrainSurface(BoardScene.Surface.FUNGUS.debrisMaterial());
+            variants[families.size() + 1] = terrainSurface(BoardScene.Surface.FUNGUS.wallMaterial());
             altitudeLayers |= 2;
         }
         if (planting.has(GroundCoverPlan.Kind.TUSSOCK)) {
@@ -2163,8 +2163,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var terrain = new FloatArray(8 + 16 + terrainSlots * 4);
         terrain.setSize(8 + 16);
         Arrays.fill(terrain.items, 8, 24, -1);
-        for (var family : BoardScene.Surface.values()) {
-            terrain.items[8 + family.ordinal()] = GpuTerrain.groundResponse(family);
+        for (var family : BoardScene.Surface.FAMILIES) {
+            terrain.items[8 + family.ordinal()] = family.waterFilm;
         }
         boolean terrainMetalMaps = false;
         float[] roadLights = new float[layers.length];

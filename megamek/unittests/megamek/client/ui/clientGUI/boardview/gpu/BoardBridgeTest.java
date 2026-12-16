@@ -267,7 +267,7 @@ class BoardBridgeTest {
               .filter(face -> face.part() == BoardBridge.Part.STEEL).toList();
         assertFalse(steel.isEmpty());
         for (var face : steel) {
-            var corners = GpuTerrain.steelPanel(face);
+            var corners = TerrainPanels.steelPanel(face);
             for (var corner : corners) {
                 assertEquals(face.colour(), corner.color);
                 assertTrue(corner.normal.epsilonEquals(face.normal(), .0001f));

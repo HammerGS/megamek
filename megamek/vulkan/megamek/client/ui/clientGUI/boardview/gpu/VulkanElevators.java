@@ -99,7 +99,7 @@ final class VulkanElevators {
                 var faces = entry.getValue();
                 for (int i = 0; i < faces.size(); i++) {
                     if (lift.section(part, i) != section) { continue; }
-                    var corners = GpuTerrain.liftPanel(lift, part, faces.get(i));
+                    var corners = TerrainPanels.liftPanel(lift, part, faces.get(i));
                     sink.textured(at, part.material, corners[0], corners[1], corners[2]);
                 }
             }
