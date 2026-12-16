@@ -225,8 +225,9 @@ public final class VulkanGeometry {
               && Arrays.equals(previous.fingerprints[2 * section + 1], fingerprints[2 * section + 1]);
     }
 
-    /** Keep matching blocks at the same device address. Coalesce adjacent changes into one transfer. */
-    int retainedBytes(VulkanGeometry previous, int slot, BiConsumer<Integer, Integer> copy) {
+    /** A matching block can remain at its old address or travel directly between two arenas. */
+    int retainedBytes(VulkanGeometry previous, int slot, BiConsumer<Integer, Integer> copy,
+          BiConsumer<Integer, Integer> move) {
         var section = sections.get(slot / 2);
         int words = (slot & 1) == 0 ? section.vertices.count * STRIDE : section.indices.count;
         int start = 0, saved = 0;
@@ -238,6 +239,7 @@ public final class VulkanGeometry {
                 if (!Arrays.equals(old, hash, hash + SHA256_BYTES, next, hash, hash + SHA256_BYTES)) { continue; }
                 if (copy != null && start < at) { copy.accept(start, at - start); }
                 int count = Math.min(BLOCK_WORDS, words - at);
+                if (move != null) { move.accept(at, count); }
                 saved += count;
                 start = at + count;
             }
@@ -278,13 +280,14 @@ public final class VulkanGeometry {
     public static final class Cache implements AutoCloseable {
         private VulkanDevice device;
         private VulkanShared<VulkanBuffer> arena;
+        private VulkanBuffer source;
         private VulkanGeometry resident, pending;
         private boolean borrowed, deforming;
         private final BitSet changed = new BitSet();
 
         public Cache fork() {
             var copy = new Cache();
-            if (resident != null && !deforming) {
+            if (resident != null && source == null && !deforming) {
                 copy.device = device;
                 copy.arena = arena.retain();
                 copy.resident = resident;
@@ -292,10 +295,14 @@ public final class VulkanGeometry {
             return copy;
         }
 
+        public boolean relocating() { return source != null; }
+
         public int sharedBytes() { return arena != null && arena.shared() ? arena.get().size() : 0; }
 
         /** Detach before any upload or in-place animation could overwrite another session's mesh. */
         public void prepare(VulkanGeometry layout, boolean deforming) {
+            // A reservation can be abandoned before a batch takes ownership.
+            if (source != null) { close(); }
             if (arena != null && arena.shared() && (deforming || resident.indexBase != layout.indexBase
                   || !resident.sections.equals(layout.sections)
                   || !Arrays.deepEquals(resident.fingerprints, layout.fingerprints))) {
@@ -308,29 +315,64 @@ public final class VulkanGeometry {
             return device == gpu && arena != null && bytes <= arena.get().size() && bytes > arena.get().size() / 2;
         }
 
-        VulkanBuffer acquire(VulkanDevice gpu, int bytes, int usage, VulkanGeometry layout) {
+        /** Keep the same spare capacity whether growing by device copies or a complete replacement. */
+        private static int capacity(int bytes, VulkanGeometry layout) {
+            int gap = (layout.indexBase - layout.vertices() * STRIDE) * Integer.BYTES;
+            int allowance = Math.min(8 << 20, (bytes - gap) / 8);
+            return bytes + Math.min(Integer.MAX_VALUE - bytes, Math.max(0, allowance - gap));
+        }
+
+        private static VulkanShared<VulkanBuffer> mesh(VulkanDevice gpu, int size) {
+            var buffer = new VulkanBuffer(gpu, size, VulkanIndexedBatch.MESH_USAGE, false);
+            return new VulkanShared<>(buffer, VulkanBuffer::close);
+        }
+
+        VulkanBuffer acquire(VulkanDevice gpu, int bytes, VulkanGeometry layout) {
             if (borrowed) { throw new IllegalStateException("Previous batch still installed"); }
             if (!fits(gpu, bytes)) {
                 close();
-                // Grow once for small topology changes, with a ceiling on unused memory.
-                int gap = (layout.indexBase - layout.vertices() * STRIDE) * Integer.BYTES;
-                int allowance = Math.min(8 << 20, (bytes - gap) / 8);
-                int reserve = Math.min(Integer.MAX_VALUE - bytes, Math.max(0, allowance - gap));
-                arena = new VulkanShared<>(new VulkanBuffer(gpu, bytes + reserve, usage, false), VulkanBuffer::close);
+                arena = mesh(gpu, capacity(bytes, layout));
                 device = gpu;
             }
             borrowed = true;
             return arena.get();
         }
 
-        int savedBytes(VulkanDevice gpu, int bytes, VulkanGeometry layout) {
-            return !fits(gpu, bytes) ? 0 : transfer(layout, null, null, null);
+        /** Count only the guaranteed reduction in staging. Materials and instance records can only add to it. */
+        static boolean fitsGrowth(long old, int raw, long replacement) {
+            int staging = Math.min(raw, VulkanUploads.stagingLimit(false));
+            long extra = old - Math.max(0, staging - VulkanUploads.stagingLimit(true));
+            return extra * 5L <= replacement + staging;
+        }
+
+        /** Reserve before sizing the staging buffer. On allocation pressure, replace the old mesh as usual. */
+        int reserve(VulkanDevice gpu, int bytes, VulkanGeometry layout) {
+            if (borrowed) { throw new IllegalStateException("Previous batch still installed"); }
+            if (fits(gpu, bytes)) { return transfer(layout, null, null, null, relocating()); }
+            if (device != gpu || arena == null || arena.shared() || resident == null || bytes <= arena.get().size()) {
+                return 0;
+            }
+            long old = arena.get().allocatedBytes();
+            int saved = transfer(layout, null, null, null, true);
+            if (saved < (1 << 20)) { return 0; }
+            // Retaining the source through upload may increase transient device bytes by at most a fifth.
+            int size = capacity(bytes, layout);
+            int raw = (layout.vertexEnd * STRIDE + layout.indexEnd) * Integer.BYTES;
+            if (!fitsGrowth(old, raw, gpu.memoryUsage().bytes() - old + size)) { return 0; }
+            try {
+                var replacement = mesh(gpu, size);
+                source = arena.take();
+                arena = replacement;
+                return saved;
+            } catch (VulkanDevice.MemoryFull unavailable) {
+                return 0;
+            }
         }
 
         void upload(VulkanGeometry layout, VulkanUploads uploads, float[] vertices, int[] indices) {
             // A failed recording or submission can leave the arena partly overwritten.
             try {
-                transfer(layout, uploads, vertices, indices);
+                transfer(layout, uploads, vertices, indices, relocating());
                 pending = layout;
             } finally {
                 resident = null;
@@ -341,12 +383,14 @@ public final class VulkanGeometry {
         public void commit() {
             if (!borrowed) { return; }
             if (pending == null) { throw new IllegalStateException("No recorded geometry"); }
+            retireSource();
             resident = pending;
             pending = null;
             changed.clear();
         }
 
-        private int transfer(VulkanGeometry layout, VulkanUploads uploads, float[] vertices, int[] indices) {
+        private int transfer(VulkanGeometry layout, VulkanUploads uploads, float[] vertices, int[] indices,
+              boolean relocating) {
             if (layout.fingerprints == null) { throw new IllegalStateException("Unsealed geometry"); }
             var points = uploads == null ? null : new Copies((first, at, words) ->
                   uploads.copyTo(arena.get(), at * Float.BYTES, words,
@@ -354,29 +398,38 @@ public final class VulkanGeometry {
             var order = uploads == null ? null : new Copies((first, at, words) ->
                   uploads.copyTo(arena.get(), at * Integer.BYTES, words,
                         (dst, start, n) -> dst.asIntBuffer().put(indices, first + start, n)));
+            var moves = !relocating || uploads == null ? null : new Copies((first, at, words) ->
+                  uploads.copy(source, arena.get(), first, at, words));
+            if (moves != null) { uploads.readTransfers(source); }
             int saved = 0;
             for (int i = 0; i < layout.sections.size(); i++) {
                 var entry = layout.sections.get(i);
                 var old = resident != null && i < resident.sections.size() ? resident.sections.get(i) : null;
                 Span v = entry.vertices;
                 boolean retained = old != null && !changed.get(i);
-                if (retained && layout.sameVertices(resident, i)) {
+                if (!relocating && retained && layout.sameVertices(resident, i)) {
                     saved += v.count * STRIDE * Float.BYTES;
                 } else if (v.count != 0) {
-                    var previous = retained && old.vertices.target == v.target ? resident : null;
+                    var previous = retained && (relocating || old.vertices.target == v.target) ? resident : null;
                     saved += layout.retainedBytes(previous, 2 * i, points == null ? null
-                          : (at, words) -> points.add(v.first * STRIDE + at, v.target * STRIDE + at, words));
+                          : (at, words) -> points.add(v.first * STRIDE + at, v.target * STRIDE + at, words),
+                          moves == null ? null : (at, words) ->
+                                moves.add(old.vertices.target * STRIDE + at, v.target * STRIDE + at, words));
                 }
                 Span t = entry.indices;
                 int target = layout.indexBase + t.target;
-                if (old != null && layout.sameIndices(resident, i)) {
+                if (!relocating && old != null && layout.sameIndices(resident, i)) {
                     saved += t.count * Integer.BYTES;
                 } else if (t.count != 0) {
-                    var previous = old != null && resident.indexBase + old.indices.target == target ? resident : null;
+                    var previous = old != null && (relocating || resident.indexBase + old.indices.target == target)
+                          ? resident : null;
                     saved += layout.retainedBytes(previous, 2 * i + 1, order == null ? null
-                          : (at, words) -> order.add(t.first + at, target + at, words));
+                          : (at, words) -> order.add(t.first + at, target + at, words),
+                          moves == null ? null : (at, words) ->
+                                moves.add(resident.indexBase + old.indices.target + at, target + at, words));
                 }
             }
+            if (moves != null) { moves.flush(); }
             if (points != null) { points.flush(); }
             if (order != null) { order.flush(); }
             return saved;
@@ -392,7 +445,17 @@ public final class VulkanGeometry {
             }
         }
 
+        private void retireSource() {
+            if (source != null) {
+                source.close();
+                source = null;
+                // A binding failure between acquire and upload can leave the destination completely empty.
+                resident = null;
+            }
+        }
+
         void release() {
+            retireSource();
             pending = null;
             borrowed = false;
         }
@@ -400,6 +463,7 @@ public final class VulkanGeometry {
         @Override
         public void close() {
             if (borrowed) { throw new IllegalStateException("Retire the installed batch first"); }
+            retireSource();
             if (arena != null) { arena.close(); }
             arena = null;
             resident = null;

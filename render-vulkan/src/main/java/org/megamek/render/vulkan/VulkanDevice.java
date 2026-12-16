@@ -410,6 +410,7 @@ public final class VulkanDevice implements AutoCloseable {
         }
 
         long handle() { return handle; }
+        long bytes() { return bytes; }
 
         @Override
         public void close() {
@@ -444,8 +445,15 @@ public final class VulkanDevice implements AutoCloseable {
     }
 
     public static void check(int status, String operation) {
+        if (status == VK_ERROR_OUT_OF_DEVICE_MEMORY || status == VK_ERROR_OUT_OF_HOST_MEMORY) {
+            throw new MemoryFull(operation, status);
+        }
         if (status == VK_ERROR_SURFACE_LOST_KHR) { throw new SurfaceLost(operation); }
         if (status != VK_SUCCESS) { throw new IllegalStateException(operation + " returned VkResult " + status); }
+    }
+
+    static final class MemoryFull extends IllegalStateException {
+        MemoryFull(String operation, int status) { super(operation + " returned VkResult " + status); }
     }
 
     static final class SurfaceLost extends IllegalStateException {

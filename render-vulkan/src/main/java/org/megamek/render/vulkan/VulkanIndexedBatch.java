@@ -22,6 +22,9 @@ import org.megamek.render.vulkan.VulkanInstancePass.Slice;
  * must retire the last draw before overwriting the visibility ranges or closing this batch.
  */
 public final class VulkanIndexedBatch implements AutoCloseable {
+    private static final int USAGE = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
+          | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
+    static final int MESH_USAGE = USAGE | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
     private static final int VERTEX_FLOATS = 16;
     private static final int VERTEX_BYTES = VERTEX_FLOATS * Float.BYTES;
     private static final int MAX_UPDATE_BYTES = 64 << 10;
@@ -130,11 +133,12 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         return uploadBytes(gpu, vertices, indices, instances, jobs, parts, bounds, commands, wire, null, null);
     }
 
+    /** A retained batch may reserve its replacement here, before the caller sizes the upload buffer. */
     public static int uploadBytes(VulkanDevice gpu, float[] vertices, int[] indices, float[] instances, int[] jobs,
           int[] parts, float[] bounds, int[] commands, VulkanWireframe wire, VulkanGeometry geometry,
           VulkanGeometry.Cache retained) {
         var layout = layout(gpu, vertices, indices, instances, jobs, parts, bounds, commands, wire, geometry);
-        int saved = retained == null ? 0 : retained.savedBytes(gpu, layout.meshBytes, geometry);
+        int saved = retained == null ? 0 : retained.reserve(gpu, layout.meshBytes, geometry);
         // Buffer copies skip the padding between independently aligned destinations.
         int placements = ordered(jobs, parts, commands.length / InstancePass.COMMAND_WORDS,
               instances.length / InstancePass.INSTANCE_FLOATS) ? initialWords(jobs, null) : instances.length;
@@ -186,11 +190,9 @@ public final class VulkanIndexedBatch implements AutoCloseable {
             arena = meshData = null;
             return;
         }
-        int usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT
-              | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
-        arena = new VulkanBuffer(gpu, layout.size, usage, false);
+        arena = new VulkanBuffer(gpu, layout.size, USAGE, false);
         try {
-            meshData = retained == null ? arena : retained.acquire(gpu, layout.meshBytes, usage, geometry);
+            meshData = retained == null ? arena : retained.acquire(gpu, layout.meshBytes, geometry);
             int[] indirect = Arrays.copyOf(commands, (layout.visible - layout.commands) / 4);
             writableRuns = ordered(jobs, parts, count, firstInstances[count]) ? jobs.length / InstancePass.JOB_WORDS : 0;
             for (int i = count - 1; i >= 0; i--) {

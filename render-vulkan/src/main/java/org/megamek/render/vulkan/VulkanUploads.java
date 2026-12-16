@@ -42,12 +42,20 @@ public final class VulkanUploads implements AutoCloseable {
 
     /** Submit full regions during loading. Record the shadow pass on finish()'s buffer, then call submit(). */
     public static VulkanUploads streaming(VulkanDevice gpu, VulkanCommands slot, long bytes) {
-        return new VulkanUploads(gpu, slot, (int) Math.min(bytes, 2 * WINDOW), bytes > 2 * WINDOW);
+        return streaming(gpu, slot, bytes, false);
     }
+
+    /** A growing mesh can copy old regions directly, leaving less data to stage while two arenas are live. */
+    public static VulkanUploads streaming(VulkanDevice gpu, VulkanCommands slot, long bytes, boolean relocating) {
+        int limit = stagingLimit(relocating);
+        return new VulkanUploads(gpu, slot, (int) Math.min(bytes, limit), bytes > limit);
+    }
+
+    static int stagingLimit(boolean relocating) { return relocating ? WINDOW * 3 / 2 : 2 * WINDOW; }
 
     private VulkanUploads(VulkanDevice gpu, VulkanCommands slot, int bytes, boolean streaming) {
         first = slot;
-        capacity = streaming ? WINDOW : bytes;
+        capacity = streaming ? bytes / 2 : bytes;
         staging = new VulkanBuffer(gpu, bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, true);
         try {
             second = streaming ? new VulkanCommands(gpu) : null;
@@ -121,6 +129,20 @@ public final class VulkanUploads implements AutoCloseable {
                 buffers = true;
                 start += count;
             }
+        }
+    }
+
+    /** Retired mesh uploads on this queue become transfer sources when a larger arena replaces the old one. */
+    void readTransfers(VulkanBuffer source) {
+        VulkanIndexedBatch.updateBarrier(command(), source, 0, source.size(), VK_PIPELINE_STAGE_TRANSFER_BIT,
+              VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+    }
+
+    void copy(VulkanBuffer source, VulkanBuffer destination, int first, int target, int words) {
+        try (var stack = MemoryStack.stackPush()) {
+            var region = VkBufferCopy.calloc(1, stack).srcOffset(first * 4L).dstOffset(target * 4L).size(words * 4L);
+            vkCmdCopyBuffer(command(), source.handle(), destination.handle(), region);
+            buffers = true;
         }
     }
 

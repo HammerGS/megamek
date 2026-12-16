@@ -72,17 +72,38 @@ class VulkanGeometryTest {
         var edit = sealed(vertices, indices);
         record Copy(int start, int words) { }
         var copies = new ArrayList<Copy>();
-        int estimate = edit.retainedBytes(original, 0, null);
+        int estimate = edit.retainedBytes(original, 0, null, null);
         assertEquals(2 * block * Float.BYTES, estimate);
-        assertEquals(estimate, edit.retainedBytes(original, 0, (start, n) -> copies.add(new Copy(start, n))));
+        var moves = new ArrayList<Copy>();
+        assertEquals(estimate, edit.retainedBytes(original, 0, (start, n) -> copies.add(new Copy(start, n)),
+              (start, n) -> moves.add(new Copy(start, n))));
+        assertEquals(List.of(new Copy(0, block), new Copy(3 * block, block)), moves);
         assertEquals(List.of(new Copy(block, 2 * block), new Copy(4 * block, 16)), copies);
         copies.clear();
-        int saved = edit.retainedBytes(original, 1, (start, n) -> copies.add(new Copy(start, n)));
+        moves.clear();
+        int saved = edit.retainedBytes(original, 1, (start, n) -> copies.add(new Copy(start, n)),
+              (start, n) -> moves.add(new Copy(start, n)));
+        assertEquals(List.of(new Copy(0, block), new Copy(2 * block, block)), moves);
         assertEquals(2 * block * Integer.BYTES, saved);
         assertEquals(List.of(new Copy(block, block)), copies);
         copies.clear();
-        assertEquals(0, edit.retainedBytes(null, 0, (start, n) -> copies.add(new Copy(start, n))));
+        moves.clear();
+        assertEquals(0, edit.retainedBytes(null, 0, (start, n) -> copies.add(new Copy(start, n)),
+              (start, n) -> moves.add(new Copy(start, n))));
+        assertTrue(moves.isEmpty());
         assertEquals(List.of(new Copy(0, vertices.length)), copies);
+    }
+
+    @Test
+    void relocationCountsOnlyGuaranteedStagingSavings() {
+        // At 128 MiB the normal upload uses both 16 MiB windows. Copying in place of staging
+        // leaves two 12 MiB windows, freeing 8 MiB toward the transient growth budget.
+        assertTrue(VulkanGeometry.Cache.fitsGrowth(70 << 20, 128 << 20, 280L << 20));
+        assertFalse(VulkanGeometry.Cache.fitsGrowth(71 << 20, 128 << 20, 280L << 20));
+        // A small mesh may not fill either window. Its source must fit without assuming that saving.
+        assertTrue(VulkanGeometry.Cache.fitsGrowth(2 << 20, 3 << 20, 7L << 20));
+        assertFalse(VulkanGeometry.Cache.fitsGrowth((2L << 20) + 256, 3 << 20, 7L << 20));
+        assertFalse(VulkanGeometry.Cache.fitsGrowth(3 << 20, 3 << 20, 7L << 20));
     }
 
     @Test

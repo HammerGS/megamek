@@ -159,7 +159,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (ice != null) { bytes += ice.materials.uploadBytes(); }
         bytes += weather.volumes.uploadBytes();
         VulkanIndexedBatch batch = null;
-        try (var uploads = VulkanUploads.streaming(gpu, commands, bytes)) {
+        try (var uploads = VulkanUploads.streaming(gpu, commands, bytes, geometry != null && geometry.relocating())) {
             uploads.begin();
             if (weather.volumes.uploadBytes() != 0) { weather.volumes.upload(uploads, GpuAtmosphere.noiseRg()); }
             var textures = revision.textures();

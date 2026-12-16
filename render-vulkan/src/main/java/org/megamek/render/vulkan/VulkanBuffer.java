@@ -98,6 +98,7 @@ public final class VulkanBuffer implements AutoCloseable {
     }
 
     int size() { return size; }
+    long allocatedBytes() { return memory.bytes(); }
 
     @Override
     public void close() {
