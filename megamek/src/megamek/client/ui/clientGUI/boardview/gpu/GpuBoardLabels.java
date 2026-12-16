@@ -408,9 +408,12 @@ final class GpuBoardLabels implements GpuHud.Component {
         }
     }
 
-    /** The spotting and TAG links between units, with an eye or a crosshair halfway. */
+    /** The spotting and TAG links between units, with an eye or a crosshair halfway. C3 links are drawn in the scene. */
     private void links(List<GpuBattleStatus.Link> links, GpuHud.HudView view) {
         for (GpuBattleStatus.Link link : links) {
+            if (link.network()) {
+                continue;
+            }
             Rectangle from = view.unitRects().get(link.fromId());
             Rectangle to = view.unitRects().get(link.toId());
             if (from == null || to == null) {

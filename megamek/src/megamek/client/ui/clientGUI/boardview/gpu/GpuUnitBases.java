@@ -234,7 +234,7 @@ final class GpuUnitBases implements Disposable {
             }
         }
         for (GpuBattleStatus.Link link : links) {
-            if (link.fromId() == status.id()) {
+            if (link.fromId() == status.id() && !link.network()) {
                 all.add(new Condition(link.kind() == GpuBattleStatus.Link.Kind.SPOT ? "spotting" : "locate", "",
                       UnitStatusWords.Severity.PRECAUTION));
             }

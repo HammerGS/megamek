@@ -36,6 +36,11 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     private boolean active;
     private final FloatArray plain = new FloatArray(), large = new FloatArray();
     private VulkanEffects.Model missile, arrow;
+    /** View > Unit Links: the C3 networks' arcs between the units, in the beam pass. */
+    boolean unitLinks = true;
+    private final GpuNetworkLinks network = new GpuNetworkLinks();
+    private final GpuEffectBatch links = new GpuEffectBatch(GpuNetworkLinks.CAPACITY, "beams");
+    private int linkCount;
 
     boolean install(VulkanDevice gpu, long cache, VulkanTarget target, VulkanVolumes field,
           VulkanScene.Revision revision, boolean dynamic) throws IOException {
@@ -142,6 +147,10 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         advanceTerrain(0, windSeconds);
         // EID and tactical views suppress animated scenery but still need unit effects and ground impacts.
         plumeCount = terrain == null || wind == null ? 0 : terrain.pack(camera.camera);
+        var status = units.status();
+        linkCount = unitLinks && status != null && quads != null && quads.ready(BEAM)
+              ? network.collect(links, camera.camera, status,
+                    (id, at) -> GpuNetworkLinks.anchor(units.posed(id), at), windSeconds) : 0;
         var attacks = units.attacks();
         var completed = units.takeCompletedAttacks();
         if (attacks.isEmpty() && completed.isEmpty() && (effects == null || effects.artilleryBlastCount() == 0)) {
@@ -163,7 +172,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     }
 
     int draw(VkCommandBuffer cmd, VulkanTarget target, BoardCamera camera, float[] projection) {
-        if (!active && plumeCount == 0 && sceneryCount == 0) { return 0; }
+        if (!active && plumeCount == 0 && sceneryCount == 0 && linkCount == 0) { return 0; }
         if (active && showVolumes && effects.explosionCount() != 0) {
             if (volumes == null) { volumes = new float[GpuExplosionEffects.CAPACITY * GpuExplosionEffects.STRIDE]; }
             drawnVolumes = effects.explosions().pack(camera.camera, volumes);
@@ -171,7 +180,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         if (plumeCount + drawnVolumes > 0) {
             VulkanCamera.pixelToWorld(pixelToWorld, projection, target.width(), target.height());
         }
-        int count = plumeCount + drawnVolumes + sceneryCount;
+        int count = plumeCount + drawnVolumes + sceneryCount + linkCount;
         if (active) {
             count += effects.exhaust().size() + effects.flames().size() + effects.projectiles().size() + effects.beams().size();
         }
@@ -181,6 +190,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
             calls += pass.draw(arrow, large.items, large.size / 12);
             if (plumeCount > 0) { calls += pass.drawTerrain(terrain.instances, plumeCount, pixelToWorld.val); }
             if (sceneryCount > 0) { calls += scenery.draw(pass); }
+            if (linkCount > 0) { calls += pass.draw(BEAM, links.vertices(), 0, linkCount); }
             return active ? calls + drawAttacks(pass) : calls;
         }
     }
@@ -226,6 +236,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         if (arrow != null) { arrow.close(); }
         if (missile != null) { missile.close(); }
         if (effects != null) { effects.dispose(); }
+        links.dispose();
         if (quads != null) { quads.close(); }
     }
 }

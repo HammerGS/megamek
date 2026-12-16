@@ -119,6 +119,10 @@ class GpuBattleView extends ApplicationAdapter {
     private final Map<Integer, UnitMotion> motions = playback.motions;
     private final GpuAttackEffects attackEffects = new GpuAttackEffects();
     private final GpuDesignators designators = new GpuDesignators();
+    /** View > Unit Links: the C3 networks' arcs between the units. */
+    private final GpuNetworkLinks networkLinks = new GpuNetworkLinks();
+    private final GpuEffectBatch networkBatch = new GpuEffectBatch(GpuNetworkLinks.CAPACITY, "beams");
+    private float networkSeconds;
     /** A frame slower than this is logged with what it drew, so a playtest log shows what a stutter came from. */
     private static final long SLOW_FRAME_MILLIS = 40;
     private List<BoardScene.Tile> lastFrameTiles;
@@ -593,6 +597,7 @@ class GpuBattleView extends ApplicationAdapter {
         if (tetherShader != null) { GpuShaderManager.dispose(tetherShader); tetherShader = null; }
         attackEffects.dispose();
         designators.dispose();
+        networkBatch.dispose();
         starShells.dispose();
         terrainEffects.dispose();
         jumpJets.dispose();
@@ -1247,6 +1252,13 @@ class GpuBattleView extends ApplicationAdapter {
         pilotFlames.render(boardCamera.camera);
         attackEffects.render(boardCamera.camera, effectDepth, casualties.casualties(), terrain.dust());
         designators.render(boardCamera.camera, scene.designations(), Gdx.graphics.getDeltaTime());
+        networkSeconds += Gdx.graphics.getDeltaTime();
+        // A whole unit's pose (part -1), or the first part's of one spread over several hexes.
+        if (source.uiPreferences().overlays().unitLinks() && networkLinks.collect(networkBatch, boardCamera.camera,
+              frame.status(), (id, at) -> GpuNetworkLinks.anchor(unitInstances.getOrDefault(id + ":-1",
+                    unitInstances.get(id + ":0")), at), networkSeconds) > 0) {
+            networkBatch.render(boardCamera.camera, 0);
+        }
         starShells.renderFlares(boardCamera.camera, atmosphere.lighting().daylight());
         if (!terrain.waterVisible()) { waterImpacts.clear(); }
         else {

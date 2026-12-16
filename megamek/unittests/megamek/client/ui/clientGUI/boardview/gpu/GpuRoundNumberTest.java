@@ -192,7 +192,7 @@ class GpuRoundNumberTest {
             case PHASE_CHANGE -> {
                 client.receivePhase((GamePhase) packet.getObject(0));
                 Shown now = new Shown(client.getPhase(), status.capture(client, client.getPlayer(LOCAL), null,
-                      Entity.NONE, entity -> true, entity -> true, entity -> null),
+                      Entity.NONE, entity -> true, entity -> true, entity -> null, List.of()),
                       reports.capture(client.getAllReports(), client.getRoundCount(), client.getPhase()));
                 shown.add(now);
                 if (TRACED.contains(now.phase())) {

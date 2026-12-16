@@ -416,6 +416,7 @@ final class VulkanBoardLoop {
             }
             var size = window.metrics();
             var overlays = preferences.overlays();
+            board.unitLinks(overlays.unitLinks());
             boolean map = !source.isGameplay() && !source.isEditor();
             // Keep labels, pointer hits and callbacks on the geometry actually visible during a rebuild.
             var frame = upToDate ? timeline.frame() : timeline.frame().withScene(installed);

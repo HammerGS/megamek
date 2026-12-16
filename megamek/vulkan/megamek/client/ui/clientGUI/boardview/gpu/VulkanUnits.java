@@ -184,6 +184,19 @@ final class VulkanUnits implements AutoCloseable {
         }
     }
 
+    /** The posed model of a shown, identified unit, valid after update; null for none or while poses are stale. */
+    ModelInstance posed(int unitId) {
+        if (dirty || !visible) { return null; }
+        for (var group : groups.values()) {
+            for (int i = 0; i < group.used; i++) {
+                var unit = group.shown[i];
+                // A whole unit (part -1), or the first part of one spread over several hexes.
+                if (unit.id() == unitId && unit.part() <= 0 && !unit.sensorContact()) { return group.active[i]; }
+            }
+        }
+        return null;
+    }
+
     /** Current identified poses for effects, valid after update and only during playback of an attack. */
     Map<String, ModelInstance> combatInstances() {
         return dirty || playback.attacks().isEmpty() ? Map.of() : combatView;

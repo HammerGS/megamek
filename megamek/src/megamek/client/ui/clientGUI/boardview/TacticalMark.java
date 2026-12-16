@@ -119,6 +119,14 @@ public sealed interface TacticalMark {
         public Color color() {
             return entity.getOwner().getColour().getColour();
         }
+
+        /**
+         * Whether this is one pair of a network whose members all link to one another (C3i, naval C3, Nova CEWS), as
+         * {@code BoardClientState.addC3Link} lists them, rather than a C3 unit's link to its master.
+         */
+        public boolean meshed() {
+            return entity.hasC3i() || entity.hasNavalC3() || entity.hasNovaCEWS();
+        }
     }
 
     /** The hexes an airborne unit flew over this turn. */

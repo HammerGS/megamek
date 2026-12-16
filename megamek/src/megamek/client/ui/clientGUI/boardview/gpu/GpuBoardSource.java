@@ -1944,7 +1944,7 @@ final class GpuBoardSource implements BoardSource {
         GpuBattleStatus.Snapshot status = sbf != null ? sbf.status(actorId)
               : battleStatus.capture(view.game, view.getLocalPlayer(), activeTurn,
               actorId, this::visible, this::identified,
-              entity -> unitImage(entity, -1, !identified(entity), usedImages));
+              entity -> unitImage(entity, -1, !identified(entity), usedImages), view.getC3Links());
         unitImages.keySet().retainAll(usedImages.keySet());
         camouflage.retain();
         List<BoardScene.Command> commands = actions.phaseCommands();

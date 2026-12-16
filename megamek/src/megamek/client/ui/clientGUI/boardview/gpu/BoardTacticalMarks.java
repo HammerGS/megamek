@@ -107,7 +107,6 @@ final class BoardTacticalMarks {
                       local -> allDeployment(local, view));
             }
             BoardTacticalGraphics.drawDeployment(graphics, local -> deployment(local, view));
-            if (GUIP.getShowUnitLinks()) { marks(graphics, view, view.getC3Links()); }
             if (board.isGround()) {
                 marks(graphics, view, view.getVtolAttacks());
                 marks(graphics, view, view.getFlyOvers());
@@ -376,19 +375,6 @@ final class BoardTacticalMarks {
         }
     }
 
-    /** A band between the two units' hex centres, draped over the terrain. */
-    private static void c3(BoardTacticalGraphics graphics, TacticalMark.C3Link link) {
-        Coords from = link.entity().getPosition(), to = link.master().getPosition();
-        if (from == null || to == null) { return; }
-        Shape band = new BasicStroke(2 * TacticalStyle.C3_LINE_WIDTH)
-              .createStrokedShape(new Line2D.Float(point(from), point(to)));
-        graphics.setColor(link.color());
-        graphics.fill(band);
-        graphics.setColor(Color.BLACK);
-        graphics.setStroke(new BasicStroke(1));
-        graphics.draw(band);
-    }
-
     /**
      * The hexes an airborne unit flew over, which ground units fire at: a soft ribbon in its owner's colour through
      * their centres, ending on the edge into the last hex, with a chevron in each hex pointing the way it flew. The
@@ -530,7 +516,6 @@ final class BoardTacticalMarks {
             });
             case TacticalMark.FlyOver flyOver -> flyOver(graphics, view, flyOver);
             case TacticalMark.VtolAttack attack -> hexes(graphics, attack.targets(), hex -> ring(hex, attack.color(), 3));
-            case TacticalMark.C3Link link -> c3(graphics, link);
             case TacticalMark.MovementVector vector -> movementVector(graphics, vector);
             case TacticalMark.Step step -> step(graphics, view, step);
             case TacticalMark.FlightPath indicator -> flightPath(graphics, view, indicator);

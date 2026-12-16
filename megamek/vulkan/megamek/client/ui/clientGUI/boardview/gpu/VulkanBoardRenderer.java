@@ -45,7 +45,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private Vector3 worldSun;
     private BoardAtmosphere.Lighting sourceLight;
     private final Vector3 lightView = new Vector3(), lightUp = new Vector3();
-    private boolean fixedSun, relativeSun;
+    private boolean fixedSun, relativeSun, unitLinks = true;
     private float[] worldLight;
     private final Vector3 prevailing = new Vector3(), breeze = new Vector3(), surfaceBreeze = new Vector3();
     private boolean sunMoved;
@@ -321,6 +321,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     }
 
     void fixedSun(boolean fixed) { fixedSun = fixed; }
+
+    /** View > Unit Links: the C3 networks drawn between the units. */
+    void unitLinks(boolean shown) { unitLinks = shown; }
 
     void onThunder(VulkanStorm.Thunder listener) { weather.storm.onThunder(listener); }
 
@@ -688,6 +691,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (combat != null) {
             // Airborne ejecta can cross dry rock. Keep them with the other scene effects when sampling
             // surface motion independently. During play both clocks advance together under the same gravity.
+            combat.unitLinks = unitLinks;
             combat.collect(board, units, damage, seconds, magmaSeconds(seconds),
                   eid || board.tactical() ? null : weather.surfaceWind);
         }
