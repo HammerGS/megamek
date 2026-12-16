@@ -2293,8 +2293,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int[] order = indices.shrink();
         load.check();
         var points = vertices.shrink();
+        // When terrain or rubble grows, move the intact roads and trees without rewriting every index.
         var wire = geometry == null ? VulkanWireframe.prepare(order, commands, vertices.size / 16, opaqueDraws)
-              : geometry.prepare(order, commands, vertices.size / 16, opaqueDraws);
+              : geometry.prepare(order, commands, vertices.size / 16, opaqueDraws,
+                    firstRoad < afterRoad ? firstRoad : -1, trees.firstDraw() < firstMagma ? trees.firstDraw() : -1);
         if (geometry != null) { geometry.seal(points, order); }
         // Keep just two soil pipelines, including on boards with magma. The full pipeline can
         // handle walls and banks without a volcanic contribution. Flat draws skip both paths.

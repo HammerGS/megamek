@@ -9,7 +9,7 @@ import java.util.List;
 /** Consecutive draws sharing a vertex storage-buffer window. Indexed shading uses the same rebased indices. */
 public final class VulkanWireframe {
     // Vulkan guarantees a 128 MiB storage range. Four 64-byte vertices cover a 256-byte offset alignment.
-    private static final int PAGE_VERTICES = (128 << 20) / (16 * Float.BYTES);
+    static final int PAGE_VERTICES = (128 << 20) / (16 * Float.BYTES);
     private record Page(int first, int end, int base, int vertices) { }
 
     private final List<Page> pages = new ArrayList<>(1);
@@ -38,7 +38,8 @@ public final class VulkanWireframe {
         return prepare(indices, commands, vertexCount, draws, PAGE_VERTICES);
     }
 
-    static VulkanWireframe prepare(int[] indices, int[] commands, int vertexCount, int draws, int limit) {
+    static VulkanWireframe prepare(int[] indices, int[] commands, int vertexCount, int draws, int limit,
+          int... pageStarts) {
         if (vertexCount < 0 || draws < 0 || commands.length % COMMAND_WORDS != 0
               || draws > commands.length / COMMAND_WORDS || limit <= 0 || limit > PAGE_VERTICES) {
             throw new IllegalArgumentException("Invalid wireframe batch");
@@ -72,7 +73,10 @@ public final class VulkanWireframe {
             }
             min += offset;
             max += offset;
-            if (min < base || max - base >= limit) {
+            // A shared slice skipped above must stay on its first draw's page, even at a requested boundary.
+            boolean separate = false;
+            for (int firstDraw : pageStarts) { separate |= draw == firstDraw; }
+            if (separate || min < base || max - base >= limit) {
                 if (draw > start) { result.pages.add(new Page(start, draw, base, end - base)); }
                 start = draw;
                 base = min & ~3;

@@ -43,8 +43,19 @@ class VulkanGeometryTest {
         assertEquals(larger.firstIndex(1), next.firstIndex(1));
     }
 
+    @Test
+    void movingSectionKeepsItsIndicesAfterAnotherChunkOutgrowsItsSlot() {
+        var initial = fan(48, null, 1);
+        var grown = fan(80, initial.geometry(), 1);
+        assertEquals(2, grown.wire().pages());
+        assertTrue(grown.firstVertex(1) > initial.firstVertex(1));
+        for (int i = 1; i <= 3; i++) {
+            assertEquals(initial.indices()[initial.indices().length - i], grown.indices()[grown.indices().length - i]);
+        }
+    }
+
     /** The first section is an editable triangle fan. The second always has one unchanged triangle. */
-    private static Packed fan(int triangles, VulkanGeometry previous) {
+    private static Packed fan(int triangles, VulkanGeometry previous, int... pageStarts) {
         int vertices = triangles + 2, count = 3 * triangles;
         var geometry = new VulkanGeometry();
         geometry.section(vertices, count, 1, previous);
@@ -56,7 +67,7 @@ class VulkanGeometryTest {
         }
         for (int i = 0; i < 3; i++) { indices[count + i] = vertices + i; }
         int[] commands = { count, 1, 0, 0, 0, 3, 1, count, 0, 1 };
-        return pack(geometry, indices, commands, vertices + 3, 2);
+        return pack(geometry, indices, commands, vertices + 3, 2, pageStarts);
     }
 
     @Test
@@ -268,9 +279,10 @@ class VulkanGeometryTest {
     }
 
     /** Resolve each device index through the dense upload arrays and compare with the original triangle. */
-    private static Packed pack(VulkanGeometry geometry, int[] indices, int[] commands, int vertices, int opaque) {
+    private static Packed pack(VulkanGeometry geometry, int[] indices, int[] commands, int vertices, int opaque,
+          int... pageStarts) {
         int[] original = indices.clone(), draws = commands.clone();
-        var wire = geometry.prepare(indices, commands, vertices, opaque);
+        var wire = geometry.prepare(indices, commands, vertices, opaque, pageStarts);
         assertEquals(opaque, wire.draws());
         wire.checkBounds(geometry.vertices(), commands.length / COMMAND_WORDS);
         int page = 0;

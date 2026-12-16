@@ -87,9 +87,10 @@ public final class VulkanGeometry {
 
     /**
      * Add the tail, then map vertex bases before EID computes its storage windows. Indices are
-     * still dense during that step. Publish device index addresses last, before appending shadow aliases.
+     * still dense during that step. A page start at the first draw of a movable section keeps its
+     * indices relative to that section. Publish device index addresses last, before appending shadow aliases.
      */
-    public VulkanWireframe prepare(int[] indices, int[] commands, int vertexCount, int opaqueDraws) {
+    public VulkanWireframe prepare(int[] indices, int[] commands, int vertexCount, int opaqueDraws, int... pageStarts) {
         var tail = add(vertexCount, indices.length, commands.length / COMMAND_WORDS);
         packed = true;
         vertexNext = tail.vertices.end();
@@ -114,7 +115,8 @@ public final class VulkanGeometry {
                 commands[at + 3] = Math.addExact(commands[at + 3], section.vertices.shift());
             }
         }
-        var wire = VulkanWireframe.prepare(indices, commands, vertexNext, opaqueDraws);
+        var wire = VulkanWireframe.prepare(indices, commands, vertexNext, opaqueDraws, VulkanWireframe.PAGE_VERTICES,
+              pageStarts);
         at = 0;
         for (var section : sections) {
             for (; at < section.drawEnd * COMMAND_WORDS; at += COMMAND_WORDS) {
