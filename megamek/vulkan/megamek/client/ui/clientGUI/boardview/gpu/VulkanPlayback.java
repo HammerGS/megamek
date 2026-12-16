@@ -16,6 +16,8 @@ final class VulkanPlayback {
     private BoardWaterWake wake;
     private BoardSource.Frame frame, shown;
     private BoardScene.Landscape landscape;
+    private GpuGroundDamage damage;
+    private GpuGroundDamage.Dressing dressing = new GpuGroundDamage.Dressing(), forecast;
     private final VulkanElevators.Terrain elevators = new VulkanElevators.Terrain();
     private boolean replaced, dirty, playing;
     /** A minefield the move just laid is landing. The HUD and the camera hold as they do for a playback. */
@@ -42,6 +44,17 @@ final class VulkanPlayback {
 
     BoardScene scene() { return shown == null ? null : shown.scene(); }
     BoardScene.Landscape landscape() { return landscape; }
+
+    BoardScene preparingTerrain() {
+        var next = playback.preparingTerrain();
+        if (next == null || dressing.captured(next)) {
+            forecast = null;
+            return null;
+        }
+        if (forecast == null) { forecast = dressing.forecast(); }
+        return forecast.apply(next, damage);
+    }
+
     BoardSource.Frame frame() { return frame; }
     BoardSource.Frame presented() { return shown; }
     boolean replaced() { return replaced; }
@@ -79,6 +92,9 @@ final class VulkanPlayback {
               || previous.height() != scene.height();
         if (replaced) {
             landscape = null;
+            damage = null;
+            dressing.clear();
+            forecast = null;
             if (wake != null) { wake.clearOnNextUpdate(); }
             resetGround |= frame != null;
             playback.clear();
@@ -146,7 +162,11 @@ final class VulkanPlayback {
         }
         // Conditions can change without a new capture, including while playback is paused.
         var terrain = elevators.present(presented.scene(), playback.transition(), landscape);
-        landscape = BoardScene.Landscape.of(terrain, atmosphere(), landscape);
+        if (forecast != null && forecast.captured(terrain)) {
+            dressing = forecast;
+            forecast = null;
+        }
+        landscape = BoardScene.Landscape.of(dressing.apply(terrain, damage), atmosphere(), landscape);
         presented = presented.withScene(landscape.shown());
         // Locating a unit or hex can change only the focus request, with no new geometry or motion.
         if (focus != null) {
@@ -178,6 +198,7 @@ final class VulkanPlayback {
             if (combat != null) { combat.clearBoardEffects(); }
         }
         resetGround = false;
+        damage = ground.ground;
         if (effectSeconds > 0) { ground.advance((float) effectSeconds); }
         if (combat == null && pendingContacts) { playback.takeCompletedAttacks(); }
         List<BoardScene.Detonation> detonations = pendingContacts ? playback.takeDetonations() : List.of();

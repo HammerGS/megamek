@@ -454,7 +454,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
         Load(BoardScene scene, BoardCamera camera, BoardAtmosphere.Settings atmosphere, GpuBoardState state,
               boolean reviewing) {
-            this(BoardScene.Landscape.of(scene, atmosphere, null), camera, atmosphere, state, reviewing, BoardSwitches.BASE, false);
+            this(BoardScene.Landscape.of(new GpuGroundDamage.Dressing().apply(scene, null), atmosphere, null),
+                  camera, atmosphere, state, reviewing, BoardSwitches.BASE, false);
         }
 
         Load(BoardScene.Landscape landscape, BoardCamera camera, BoardAtmosphere.Settings atmosphere, GpuBoardState state,

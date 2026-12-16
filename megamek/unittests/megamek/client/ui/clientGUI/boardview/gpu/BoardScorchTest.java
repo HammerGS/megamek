@@ -22,6 +22,52 @@ class BoardScorchTest {
     static final Coords AT = new Coords(3, 3), FAR = new Coords(0, 0);
 
     @Test
+    void authoredScorchClearsANeighbourAndErasingItRestoresTheCapturedProps() throws Exception {
+        var board = board();
+        var source = BoardScenes.scene(board);
+        var at = AT.translated(2);
+        board.getHex(at).setAppearance(Map.of("scorch", new HexAppearance("scorch/charred", null, null, null)));
+        var marked = BoardScenes.replace(source, BoardScenes.scene(board).tile(at));
+        var dressing = new GpuGroundDamage.Dressing();
+        var cleared = dressing.apply(marked, null);
+        assertTrue(cleared.tile(AT).features().isEmpty());
+        assertTrue(cleared.tile(AT).footing().objects().isEmpty());
+        assertSame(source.tile(FAR), cleared.tile(FAR));
+        assertSame(cleared.tiles(), dressing.apply(marked, null).tiles());
+        assertSame(source, dressing.apply(source, null));
+    }
+
+    @Test
+    void aLaterScorchReusesClearedTilesAndRetainsTheirFootingUntilBoardReset() throws Exception {
+        com.badlogic.gdx.utils.GdxNativesLoader.load();
+        var source = BoardScenes.scene(board());
+        var dressing = new GpuGroundDamage.Dressing();
+        var damage = new GpuGroundDamage();
+        try {
+            damage.update(source, 256);
+            assertSame(source, dressing.apply(source, damage));
+            var blast = new GpuGroundDamage.Scorch(BoardGeometry.center(AT, 0), BoardGeometry.width() * .7f, 0);
+            damage.scorch(blast);
+            var first = dressing.apply(source, damage);
+            assertTrue(first.tile(AT).features().isEmpty());
+            assertSame(source.tile(AT).footing(), first.tile(AT).footing());
+            assertSame(source.tile(FAR), first.tile(FAR));
+            damage.scorch(blast);
+            assertSame(first.tiles(), dressing.apply(source, damage).tiles());
+            var forecast = dressing.forecast();
+            damage.scorch(new GpuGroundDamage.Scorch(BoardGeometry.center(FAR, 0), BoardGeometry.width(), 0));
+            var later = forecast.apply(source, damage);
+            assertSame(first.tile(AT), later.tile(AT));
+            assertTrue(later.tile(FAR).features().isEmpty());
+            assertFalse(first.tile(FAR).features().isEmpty());
+            assertEquals(later.tiles(), dressing.apply(source, damage).tiles());
+        } finally {
+            damage.dispose();
+        }
+        assertSame(source, dressing.apply(source, damage));
+    }
+
+    @Test
     void scorchRemovesTrafficLightsAndEveryProjectionOfAllDecalKinds() throws Exception {
         var source = BoardScenes.scene(board());
         var tile = source.tile(AT);

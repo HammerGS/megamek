@@ -19,6 +19,7 @@ final class VulkanLobbyPreview extends BaseDrawable implements LobbyBoardPreview
     private static final int PAGE = -1;
     final BoardCamera camera;
     private final VulkanScene.Load load;
+    private final GpuGroundDamage.Dressing dressing = new GpuGroundDamage.Dressing();
     private BoardScene.Landscape landscape;
     private CompletableFuture<VulkanScene.Revision> pending;
     private VulkanBoardSession session;
@@ -33,7 +34,7 @@ final class VulkanLobbyPreview extends BaseDrawable implements LobbyBoardPreview
         setMinHeight(1);
         this.camera = camera;
         this.chain = chain;
-        landscape = BoardScene.Landscape.of(frame.scene(), frame.scenarioAtmosphere(), null);
+        landscape = BoardScene.Landscape.of(dressing.apply(frame.scene(), null), frame.scenarioAtmosphere(), null);
         load = new VulkanScene.Load(landscape, camera, frame.scenarioAtmosphere(), frame.boardState(), false,
               preferences.display().switches(), preferences.graphics() == BoardGraphics.CLASSIC);
         pending = CompletableFuture.supplyAsync(load::build);
@@ -88,7 +89,7 @@ final class VulkanLobbyPreview extends BaseDrawable implements LobbyBoardPreview
             resolution = display.resolution();
         }
         if (resize) {
-            session.board().releaseOcclusionTargets();
+            session.filters().shadows().releaseTargets();
             target.resize(w, h);
         }
         var board = session.board();
@@ -98,7 +99,7 @@ final class VulkanLobbyPreview extends BaseDrawable implements LobbyBoardPreview
             board.switches(display.switches());
             session.display(display);
             // A label toggle can recapture the same terrain while this inset stays open.
-            landscape = BoardScene.Landscape.of(frame.scene(), board.atmosphere(), landscape);
+            landscape = BoardScene.Landscape.of(dressing.apply(frame.scene(), null), board.atmosphere(), landscape);
             session.ui().update(board, landscape.shown(), overlays.hexTypes(), overlays.hexLabelOutline(), "", scale,
                   frame.panels().los());
             session.ui().hover(board, new GpuBoardClicks.Pick(hovered, Entity.NONE, height, hovered != null));

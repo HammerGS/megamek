@@ -13,7 +13,7 @@ import org.megamek.render.vulkan.VulkanMaterials;
 
 /** Ground marks survive a terrain rebuild, but never a new board generation. Owned by one render session. */
 final class VulkanDamage implements AutoCloseable {
-    private final GpuGroundDamage ground = new GpuGroundDamage();
+    final GpuGroundDamage ground = new GpuGroundDamage();
     private final GpuScarPainter surfaces = new GpuScarPainter(ground);
     private static final int ENTRY = 5;
     private static final int[] EMPTY = new int[0];

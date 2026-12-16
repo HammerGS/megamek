@@ -72,7 +72,7 @@ final class VulkanEditorObjectCheck {
             var test = new VulkanEditorObjectCheck(source);
             VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, test.camera, ignored -> test.next(),
                   true, offsets, null, test::check);
-            System.out.println("Verified editor object paint, receiver, selection underwater, drag, undo and depth");
+            System.out.println("Verified editor object paint, receiver, selection underwater, drag, undo, scorch and depth");
         } finally {
             SwingUtilities.invokeAndWait(source::close);
         }
@@ -220,7 +220,7 @@ final class VulkanEditorObjectCheck {
                 }
                 source.editorCommand(new Command(Action.UNDO), frame.boardGeneration());
             }
-            default -> {
+            case 3 -> {
                 if (placed == null || !id.equals(placed.object().id()) || picking.decoration(above(END)) != null
                       || roof != z) {
                     throw new AssertionError("One undo must restore the object and the exact rendered depth");
@@ -246,6 +246,15 @@ final class VulkanEditorObjectCheck {
                 view.ui().editor(board, board.scene());
                 if (roof != depth(view) || picking.decoration(start) != placed) {
                     throw new AssertionError("Restoring a preview must give back the exact installed object");
+                }
+                if (!timeline.apply(board, true)) { throw new AssertionError("Unexpected unit reload"); }
+                board.damage().scorch(new GpuGroundDamage.Scorch(BoardGeometry.center(START, 0),
+                      BoardGeometry.width() * .7f, 0));
+            }
+            default -> {
+                if (placed != null || z != ground || !picking.scene().tile(START).barren()
+                      || frame.scene().tile(START).features().isEmpty()) {
+                    throw new AssertionError("Scorch must remove the car from depth and picking only in the presentation");
                 }
                 return false;
             }

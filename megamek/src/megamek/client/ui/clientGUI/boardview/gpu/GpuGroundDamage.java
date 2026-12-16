@@ -279,7 +279,60 @@ final class GpuGroundDamage implements Disposable {
     /** Whether any scorch shows: a nuclear blast's or a hex's authored one ({@link HexAppearance#scorch}). */
     boolean scorchShown() { return scorched || authoredAny; }
 
-    long scorchRevision() { return scorchRevision; }
+    /**
+     * A presentation of the captured tiles with burnt decoration cleared. Reuse unchanged tile identities
+     * across the frames of an expanding scorch, so each new ring only invalidates the affected terrain.
+     * Before a renderer is attached, only the authored scorch applies.
+     */
+    static final class Dressing {
+        private List<BoardScene.Tile> source, shown;
+        private int boardId;
+        private long revision;
+
+        void clear() { source = shown = null; }
+
+        boolean captured(BoardScene scene) { return boardId == scene.boardId() && source == scene.tiles(); }
+
+        /** Keep already cleared tiles identical while preparing a later checkpoint off the live timeline. */
+        Dressing forecast() {
+            var next = new Dressing();
+            next.source = source;
+            next.shown = shown;
+            next.boardId = boardId;
+            next.revision = revision;
+            return next;
+        }
+
+        BoardScene apply(BoardScene scene, GpuGroundDamage damage) {
+            long current = damage == null ? -1 : damage.scorchRevision;
+            if (captured(scene) && revision == current) { return scene.withTiles(shown); }
+            var tiles = scene.tiles();
+            boolean reuse = source != null && boardId == scene.boardId() && source.size() == tiles.size();
+            BoardScene.Tile[] cleared = null;
+            boolean changed = !reuse;
+            for (int i = 0; i < tiles.size(); i++) {
+                var tile = tiles.get(i);
+                var visible = tile;
+                boolean authored = authoredScorch(scene, tile);
+                if (authored || damage != null && damage.blasted(scene, tile)) {
+                    boolean previous = reuse && source.get(i) == tile && shown.get(i) != tile;
+                    visible = previous && source == tiles ? shown.get(i) : tile.withoutGroundCover(authored);
+                    // A neighbouring edit can change an existing blast mark into authored scorch or vice versa.
+                    if (previous && source != tiles && visible.equals(shown.get(i))) { visible = shown.get(i); }
+                    if (visible != tile) {
+                        if (cleared == null) { cleared = tiles.toArray(BoardScene.Tile[]::new); }
+                        cleared[i] = visible;
+                    }
+                }
+                changed |= reuse && shown.get(i) != visible;
+            }
+            source = tiles;
+            boardId = scene.boardId();
+            revision = current;
+            if (changed) { shown = cleared == null ? tiles : List.of(cleared); }
+            return scene.withTiles(shown);
+        }
+    }
 
     /** Whether the board's author scorched this hex or one beside it ({@link HexAppearance#scorch}): it was made bare. */
     static boolean authoredScorch(BoardScene scene, BoardScene.Tile tile) {
@@ -299,7 +352,10 @@ final class GpuGroundDamage implements Disposable {
      * changes; it neither advances the displayed authored mask nor changes gameplay vegetation.
      */
     boolean scorched(BoardScene scene, BoardScene.Tile tile) {
-        if (authoredScorch(scene, tile)) { return true; }
+        return authoredScorch(scene, tile) || blasted(scene, tile);
+    }
+
+    private boolean blasted(BoardScene scene, BoardScene.Tile tile) {
         if (boardId != scene.boardId() || columns != scene.width() || rows != scene.height()) { return false; }
         if (blastedHexes.contains(tile.coords())) { return true; }
         if (!scorched || directory.isEmpty()) { return false; }

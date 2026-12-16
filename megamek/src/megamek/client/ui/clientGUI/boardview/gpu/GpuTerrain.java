@@ -1439,10 +1439,7 @@ final class GpuTerrain implements Disposable {
     private final GpuGeysers geysers = new GpuGeysers();
     BoardScene coverScene;
     private BoardScene.Landscape landscape;
-    /** Derived decorative scatter, rebuilt once per source snapshot or nuclear mask change. */
-    private List<BoardScene.Tile> scatterSource, scatterTiles;
-    private long scatterScorchRevision = -1;
-    private int scatterBoardId;
+    private final GpuGroundDamage.Dressing dressing = new GpuGroundDamage.Dressing();
     private final Vector3 wind = new Vector3(0, 1, 0);
     private final BoardWind.Motion windMotion = new BoardWind.Motion();
     private final BoardSwell swell = new BoardSwell();
@@ -3126,29 +3123,7 @@ final class GpuTerrain implements Disposable {
         }
         environmentLighting.crystals = (crystalStage != null ? crystalStage : editable || crystals) ? crystalTransmission : null;
         if (lifts != null && !lifts.ending) { scene = scene.withTiles(lifts.lowered(scene)); }
-        if (scatterSource != scene.tiles() || scatterBoardId != scene.boardId()
-              || scatterScorchRevision != groundDamage.scorchRevision()) {
-            // A hex cleared before keeps its cleared tile while its captured tile is the same instance: a blast marks
-            // hexes over several frames, and each of those lists must show the others as unchanged.
-            List<BoardScene.Tile> source = scene.tiles(), before = scatterSource, kept = scatterTiles;
-            boolean reuse = before != null && kept != null && scatterBoardId == scene.boardId()
-                  && before.size() == source.size();
-            List<BoardScene.Tile> cleared = new ArrayList<>(source.size());
-            boolean changed = false;
-            for (int index = 0; index < source.size(); index++) {
-                BoardScene.Tile tile = source.get(index);
-                if (!groundDamage.scorched(scene, tile)) { cleared.add(tile); }
-                else if (reuse && before.get(index) == tile && kept.get(index) != tile) { cleared.add(kept.get(index)); }
-                else { cleared.add(tile.withoutGroundCover(GpuGroundDamage.authoredScorch(scene, tile))); }
-                changed |= cleared.getLast() != tile;
-            }
-            scatterSource = scene.tiles();
-            scatterBoardId = scene.boardId();
-            scatterScorchRevision = groundDamage.scorchRevision();
-            // Nothing cleared keeps the source's own list: what compares tile lists by identity sees no change.
-            scatterTiles = changed ? List.copyOf(cleared) : source;
-        }
-        scene = scene.withTiles(scatterTiles);
+        scene = dressing.apply(scene, groundDamage);
         TerrainSettings settings = TerrainSettings.capture(switches);
         if (editable) {
             planting = null;
@@ -3372,8 +3347,7 @@ final class GpuTerrain implements Disposable {
         canopyTiles = null;
         canopyPresent = false;
         landscape = null;
-        scatterSource = null;
-        scatterTiles = null;
+        dressing.clear();
         requested = null;
         meshGeneration++;
     }
@@ -12074,8 +12048,7 @@ final class GpuTerrain implements Disposable {
         biomeVegetation.dispose();
         surfaceScars.dispose();
         groundDamage.dispose();
-        scatterSource = null;
-        scatterTiles = null;
+        dressing.clear();
         propBatch.dispose();
         fungus.dispose();
         geysers.dispose();

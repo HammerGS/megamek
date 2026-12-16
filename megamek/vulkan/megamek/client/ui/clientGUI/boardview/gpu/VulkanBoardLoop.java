@@ -278,7 +278,7 @@ final class VulkanBoardLoop {
 
         void anticipate(BoardSwitches switches) {
             var next = source.isGameplay() && !timeline.playback.reviewing() && !timeline.history.replaying()
-                  ? timeline.playback.preparingTerrain() : null;
+                  ? timeline.preparingTerrain() : null;
             if (next == null || next.tiles() == timeline.landscape().source().tiles()) {
                 discard();
             } else if (!matches(next, switches, null)) {
