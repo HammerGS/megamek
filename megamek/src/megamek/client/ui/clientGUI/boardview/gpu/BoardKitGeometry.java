@@ -82,7 +82,7 @@ final class BoardKitGeometry {
                     continue;
                 }
                 var shape = farTriangles.computeIfAbsent(piece.node(),
-                      node -> ConnectedKit.triangles(farModel, ConnectedKit.node(farModel, node), identity,
+                      node -> ConnectedKit.triangles(farModel, kit.node(kit.lods().size() - 1, node), identity,
                             id -> !id.equals(GeneratedMesh.BUILDING_BODY)));
                 storey.add(GpuBuildingInterior.walls(placed(piece, shape), (level + .5f) * LEVEL_HEIGHT));
             }
@@ -107,19 +107,19 @@ final class BoardKitGeometry {
     /** A piece's floor cap in its authored frame, cached. */
     private List<Vector3> cap(ConnectedKit.Placement piece) {
         return caps.computeIfAbsent(piece.node(), node -> ConnectedKit.triangles(nearModel,
-              ConnectedKit.node(nearModel, node), identity, id -> id.endsWith(GeneratedMesh.BUILDING_FLOOR)));
+              kit.node(0, node), identity, id -> id.endsWith(GeneratedMesh.BUILDING_FLOOR)));
     }
 
     /** A piece's near triangles but its floors' in its authored frame, for picking and roof outlines, cached. */
     List<Vector3> triangles(String node) {
         return triangles.computeIfAbsent(node, id -> ConnectedKit.triangles(nearModel,
-              ConnectedKit.node(nearModel, id), identity, material -> !material.endsWith(GeneratedMesh.BUILDING_FLOOR)));
+              kit.node(0, id), identity, material -> !material.endsWith(GeneratedMesh.BUILDING_FLOOR)));
     }
 
     /** A piece's near box in its authored frame, cached. */
     BoundingBox bounds(String node) {
         return bounds.computeIfAbsent(node, id -> ConnectedKit.bounds(nearModel.meshParts(),
-              ConnectedKit.node(nearModel, id), identity));
+              kit.node(0, id), identity));
     }
 
     /**

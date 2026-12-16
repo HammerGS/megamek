@@ -427,7 +427,7 @@ final class KitDoors {
             if (storey != null && layout.blocks().stream().anyMatch(block -> block.levels() > placement.level())) {
                 mesh.placed(storey.fitted(frame, placement, lod, layout.blocks()), placement.matrix());
             } else {
-                mesh.placed(source, ConnectedKit.node(source, placement.node()), placement.matrix());
+                mesh.placed(source, kit.node(lod, placement.node()), placement.matrix());
             }
         }
         var doors = new GeneratedMesh();

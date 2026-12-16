@@ -900,7 +900,7 @@ final class VulkanProps {
         private RigidGlb.Data piece(PieceKey key) {
             var source = kit.lods().get(key.level());
             String name = key.name();
-            var node = ConnectedKit.node(source, name);
+            var node = kit.node(key.level(), name);
             for (var part : node.parts) {
                 if (part.materialId.endsWith(GeneratedMesh.BUILDING_FLOOR)) { continue; }
                 var model = new RigidGlb.Data();

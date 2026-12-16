@@ -154,7 +154,7 @@ record BuildingRubble(String kit, float scale, int links, int floors, int patter
         var shell = new GeneratedMesh(lod);
         for (var part : ConnectedKit.placements(building, lod, selected, reach, 0, false)) {
             if (part.level() == 0) {
-                shell.placed(source, ConnectedKit.node(source, part.node()), part.matrix());
+                shell.placed(source, building.node(lod, part.node()), part.matrix());
             }
         }
         // Cut different bays of the actual storey. With no perimeter (a surrounded cell) only floors fell.

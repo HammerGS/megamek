@@ -11,8 +11,8 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
@@ -116,9 +116,42 @@ final class ConnectedKit {
      * stand at their 0 instead: GeneratedKit#seated). {@code doors}: what a generated kit's large doors need of it
      * ({@link KitDoors}); null for a kit read from a GLB, which has none.
      */
-    record Kit(List<RigidGlb.Data> lods, List<Piece> pieces, List<List<Piece>> parts, Map<String, String> roles,
+    record Kit(List<RigidGlb.Data> lods, List<Piece> pieces, List<Parts> parts, Map<String, String> roles,
           boolean symmetric, List<Map<String, Float>> grounds, KitDoors.Frame doors) {
         Kit withDoors(KitDoors.Frame doors) { return new Kit(lods, pieces, parts, roles, symmetric, grounds, doors); }
+
+        ModelNode node(int lod, String id) {
+            var node = parts.get(lod).nodes.get(id);
+            if (node == null) { throw new IllegalArgumentException("Missing kit node " + id); }
+            return node;
+        }
+    }
+
+    /** Role variants and their sorted traversal order belong to a kit level, shared by every hex and every fall. */
+    static final class Parts {
+        private final Map<String, ModelNode> nodes;
+        private final Map<String, Map<Long, Piece>> byRole = new HashMap<>();
+        private final Map<String, Map<Long, Piece>> bends = new HashMap<>();
+        private final Map<String, Map<Long, Piece>> closed = new HashMap<>();
+        private final Map<String, Map<Long, Piece>> notched = new HashMap<>();
+        private final Map<String, Map<Long, Integer>> notchable = new HashMap<>();
+        private final List<Piece> representatives;
+
+        private Parts(List<Piece> pieces, Map<String, ModelNode> nodes) {
+            this.nodes = nodes;
+            for (var piece : pieces) {
+                var variants = piece.closed() != 0 ? closed : piece.notch() != 0 ? notched : piece.bend() ? bends : byRole;
+                variants.computeIfAbsent(piece.role(), ignored -> new HashMap<>())
+                      .put(piece.bend() ? piece.tags() : piece.identity(), piece);
+                if (piece.notch() != 0) {
+                    notchable.computeIfAbsent(piece.role(), ignored -> new HashMap<>())
+                          .merge(piece.identity() & ~(63L << 20), piece.notch(), (a, b) -> a | b);
+                }
+            }
+            var ordered = new TreeMap<Long, Piece>();
+            byRole.values().forEach(variants -> variants.forEach(ordered::putIfAbsent));
+            representatives = List.copyOf(ordered.values());
+        }
     }
 
     /** Validate every node name before any assembly; a kit without tags has one core piece per role. */
@@ -249,10 +282,12 @@ final class ConnectedKit {
             }
         }
         List<Map<String, Float>> grounds = new ArrayList<>();
+        List<Parts> indexed = new ArrayList<>();
         for (int level = 0; level < data.size(); level++) {
             var lod = data.get(level);
             Map<String, ModelNode> nodes = new HashMap<>();
             for (int index = 0; index < lod.nodes.size; index++) { nodes.putIfAbsent(lod.nodes.get(index).id, lod.nodes.get(index)); }
+            indexed.add(new Parts(parts.get(level), nodes));
             var meshParts = lod.meshParts();
             Map<String, BoundingBox> bounds = new HashMap<>();
             for (var piece : parts.get(level)) {
@@ -269,7 +304,7 @@ final class ConnectedKit {
             });
             grounds.add(Map.copyOf(ground));
         }
-        return new Kit(data, pieces, parts, Map.copyOf(roles), symmetric, List.copyOf(grounds), null);
+        return new Kit(data, pieces, List.copyOf(indexed), Map.copyOf(roles), symmetric, List.copyOf(grounds), null);
     }
 
     private static Set<String> signature(List<Piece> pieces) {
@@ -561,7 +596,7 @@ final class ConnectedKit {
         result.id = id;
         materials(result, source);
         for (var placement : placements(kit, lod, height, reach, steps, seed)) {
-            append(result, source, node(source, placement.node()), placement.matrix(), placement.prefix());
+            append(result, source, kit.node(lod, placement.node()), placement.matrix(), placement.prefix());
         }
         return result;
     }
@@ -616,18 +651,8 @@ final class ConnectedKit {
         var source = kit.lods().get(lod);
         var ground = kit.grounds().get(lod);
         int height = selected.size() - 1;
-        Map<String, Map<Long, Piece>> byRole = new HashMap<>(), bends = new HashMap<>(), closedPieces = new HashMap<>(),
-              notched = new HashMap<>();
-        // Per role and plain piece, the hex corners where its twins turn a notch's corner.
-        Map<String, Map<Long, Integer>> notchable = new HashMap<>();
-        for (var piece : kit.parts().get(lod)) {
-            (piece.closed() != 0 ? closedPieces : piece.notch() != 0 ? notched : piece.bend() ? bends : byRole)
-                  .computeIfAbsent(piece.role(), ignored -> new HashMap<>()).put(piece.bend() ? piece.tags() : piece.identity(), piece);
-            if (piece.notch() != 0) {
-                notchable.computeIfAbsent(piece.role(), ignored -> new HashMap<>())
-                      .merge(piece.identity() & ~(63L << 20), piece.notch(), (a, b) -> a | b);
-            }
-        }
+        var parts = kit.parts().get(lod);
+        var byRole = parts.byRole;
         boolean capped = capped(kit, stepped);
         int[] connected = new int[height];
         for (int level = 0; level < height; level++) {
@@ -637,24 +662,19 @@ final class ConnectedKit {
             }
         }
         List<Placement> result = new ArrayList<>();
-        Set<String> ids = new HashSet<>();
-        for (int index = 0; index < source.nodes.size; index++) { ids.add(source.nodes.get(index).id); }
-        Set<Long> identities = new HashSet<>();
-        byRole.values().forEach(pieces -> identities.addAll(pieces.keySet()));
+        Set<String> ids = parts.nodes.keySet();
         // The ground connections choose the footprint. With caps it continues to the roof, while each exposed link
         // gets a wall above its neighbour. Authored kits without caps retain their existing stepped assembly.
         long whole = -1;
         int wholeTurn = 0;
-        for (long tags : identities.stream().sorted().toList()) {
-            Piece any = byRole.values().stream().map(pieces -> pieces.get(tags)).filter(Objects::nonNull)
-                  .findFirst().orElseThrow();
+        for (var any : parts.representatives) {
             for (int turn = 0; turn < (kit.symmetric() ? 6 : 1) && any.whole() && whole < 0; turn++) {
-                if (any.turned(turn).holds(connected[0])) { whole = tags; wholeTurn = turn; }
+                if (any.turned(turn).holds(connected[0])) { whole = any.identity(); wholeTurn = turn; }
             }
+            if (whole >= 0) { break; }
         }
-        for (long tags : identities.stream().sorted().toList()) {
-            Piece any = byRole.values().stream().map(pieces -> pieces.get(tags)).filter(Objects::nonNull)
-                  .findFirst().orElseThrow();
+        for (var any : parts.representatives) {
+            long tags = any.identity();
             for (int turn = 0; turn < (kit.symmetric() && !any.core() ? 6 : 1); turn++) {
                 Piece turned = any.turned(turn);
                 boolean before = false;
@@ -668,21 +688,21 @@ final class ConnectedKit {
                     String role = holds ? selected.get(level) : before ? selected.getLast() : null;
                     Piece piece = role == null ? null : byRole.get(role).get(tags);
                     // Where it stops behind a 60-degree bend (connected across just the two hexsides opposite it).
-                    Piece bend = holds || role == null ? null : bends.getOrDefault(role, Map.of()).get(tags);
+                    Piece bend = holds || role == null ? null : parts.bends.getOrDefault(role, Map.of()).get(tags);
                     if (bend != null && connected[capped ? 0 : level - 1] == turn(turned.ends(), 3)) { piece = bend; }
                     // Its links exposed beside shorter neighbours: a roof's below it, a storey's at its own level; the
                     // twin closing them stands in where the kit holds one.
                     if (capped && piece != null && !piece.cap() && (holds || role.startsWith("roof"))) {
                         int closed = piece.links() & ~turn(connected[role.startsWith("roof") ? level - 1 : level], -turn);
-                        piece = closedPieces.getOrDefault(role, Map.of()).getOrDefault(piece.identity() | (long) closed << 14, piece);
+                        piece = parts.closed.getOrDefault(role, Map.of()).getOrDefault(piece.identity() | (long) closed << 14, piece);
                     }
                     // Its walls ending at a notch turn the corner there with the next hex's: a storey's, or the roof's on
                     // the top storey's notches (board corner b at this piece's own corner b - steps - turn).
                     Piece plain = piece;
                     int notch = junctions == null || piece == null || piece.closed() != 0 || role.startsWith("roof") && level != height
                           ? 0 : turn(notches(junctions, level), -turn - steps)
-                          & notchable.getOrDefault(role, Map.of()).getOrDefault(piece.identity(), 0);
-                    if (notch != 0) { piece = notched.get(role).getOrDefault(piece.identity() | (long) notch << 20, piece); }
+                          & parts.notchable.getOrDefault(role, Map.of()).getOrDefault(piece.identity(), 0);
+                    if (notch != 0) { piece = parts.notched.get(role).getOrDefault(piece.identity() | (long) notch << 20, piece); }
                     // The top roof's corner inside the building: its crown twin (board corner b at its own b - steps - turn).
                     String drawn = piece == null ? null : piece.node();
                     if (junctions != null && piece != null && level == height && role.startsWith("roof") && piece.closed() == 0
@@ -702,7 +722,7 @@ final class ConnectedKit {
                                   && ids.contains(twin)) { drawn = twin; }
                         }
                     }
-                    if (piece != null && node(source, drawn).parts.length > 0) {
+                    if (piece != null && kit.node(lod, drawn).parts.length > 0) {
                         result.add(placed(drawn, role, level, ground.get(role), turn, steps));
                     }
                     // A tall enough hex's roof takes its aviation lights there (GeneratedKit#lights).
