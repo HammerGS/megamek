@@ -213,7 +213,8 @@ final class VulkanRoads {
         // Keep mask discovery order, including a patch clipped away completely.
         var masks = run.patches().stream().map(p -> p.mask().pixels()).distinct()
               .map(key -> cells.get(key).task.join()).toList();
-        var rim = TerrainEdits.boundary(scene, owner) ? run.surface().coatingFaces() : null;
+        // Classic paint stops at the column edge. Only sculpted streets can ride the upper rim of a wall.
+        var rim = !run.surface().columns() && TerrainEdits.boundary(scene, owner) ? run.surface().coatingFaces() : null;
         return new Section(List.copyOf(coats.subList(first, coats.size())), masks, rim);
     }
 

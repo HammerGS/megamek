@@ -369,6 +369,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         private final boolean profile;
         private final boolean riverbed;
         private final boolean playing;
+        private final boolean classic;
         private long bytes;
         private int reused;
         private VulkanProps.Models models;
@@ -383,23 +384,29 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             profile = builder.planting.needsProfile();
             riverbed = builder.planting.riverbed();
             playing = load.playing;
+            classic = load.classic;
         }
 
         Map<Coords, Section> candidates(Snapshot previous, VulkanRoads roads) {
             // Grid shade and unit sizes do not affect saved sections. VulkanProps.collect leaves a section
             // containing a fallen limb out of the cache so its scale is always applied afresh.
-            if (previous == null || lod != previous.lod || profile != previous.profile || riverbed != previous.riverbed
+            if (previous == null || classic != previous.classic || lod != previous.lod
                   || playing != previous.playing || settings.revision() != previous.settings.revision()
                   || !settings.switches().equals(previous.settings.switches())) { return Map.of(); }
+            if (classic && !playing) { return Map.of(); }
             var changed = playing ? TerrainEdits.gameTiles(previous.scene, scene)
                   : TerrainEdits.changedChunks(previous.scene, scene, previous.floor, floor);
             if (changed == null) { return Map.of(); }
+            if (playing) {
+                streetSlots.or(previous.streetSlots);
+                roads.retain(previous.scene, previous.streets, changed);
+            }
+            // Classic art pages are packed afresh. Their layout and the enhanced soil palette do not affect roads.
+            if (classic || profile != previous.profile || riverbed != previous.riverbed) { return Map.of(); }
             // Even when the entire footprint was hit, its shared kit can supply the next set of ruins.
             models = previous.models;
             var result = new HashMap<>(previous.sections);
             if (playing) {
-                streetSlots.or(previous.streetSlots);
-                roads.retain(previous.scene, previous.streets, changed);
                 result.values().removeIf(s -> !Collections.disjoint(s.picking().keySet(), changed)
                       || floor != previous.floor && s.picking().keySet().stream().anyMatch(at -> TerrainEdits.boundary(scene, at)));
                 // Each roof stores its own contribution. Removing a taller neighbour exposes the exact lower roof.
@@ -635,10 +642,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         float floor = BoardGeometry.floor(scene);
         var snapshot = cache == null ? null : new Snapshot(builder, load, floor);
         var classic = builder.classic;
-        boolean keepStreets = snapshot != null && load.playing && !load.classic;
-        var roads = new VulkanRoads(builder.assets, scene, load.classic ? null : load.roots,
-              keepStreets ? snapshot.streetSlots : null);
-        var candidates = snapshot == null || load.classic ? Map.<Coords, Section>of()
+        boolean keepStreets = snapshot != null && load.playing;
+        var roads = new VulkanRoads(builder.assets, scene, load.roots, keepStreets ? snapshot.streetSlots : null);
+        var candidates = snapshot == null ? Map.<Coords, Section>of()
               : snapshot.candidates(cache.last, roads);
         var props = new VulkanProps(builder, snapshot == null ? null : snapshot.models);
         if (snapshot != null) { builder.geometry = snapshot.geometry; }
@@ -797,8 +803,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                         continue;
                     }
                     var next = workers.submit(() -> settings.call(() -> load.classic
-                          ? PreparedTerrain.prepareColumns(scene, column, row, floor, currents, java.util.Set.of(),
-                                Map.of(), paint, load::check, section)
+                          ? PreparedTerrain.prepareColumns(scene, column, row, floor, TerrainLod.FULL, currents, settings,
+                                Set.of(), Map.of(), paint, load::check, section, masks, roads::roadbed)
                           : PreparedTerrain.preparePersistent(scene, column, row, endX, endY, floor, load.lod, currents, settings,
                                 paint, load::check, section, masks, load.roots, kept, roads::roadbed)));
                     if (previous != null) { emit.accept(previous, workers); }
@@ -2303,15 +2309,13 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             picking.objects().section = section;
         }
         // Use the static coats' spare wind lanes once the editor has consumed its temporary ownership tags.
-        if (classic == null) {
-            for (int i = firstRoad; i < afterRoad; i++) {
-                int record = draws.get(i).first() * InstancePass.INSTANCE_FLOATS;
-                var tile = scene.tiles().get((int) batch.instances()[record + 13] - 1);
-                if (tile.roadCuts() == 0) { continue; }
-                batch.instances()[record + 8] = BoardGeometry.centerX(tile.coords());
-                batch.instances()[record + 9] = BoardGeometry.centerY(tile.coords());
-                batch.instances()[record + 10] = tile.roadCuts();
-            }
+        for (int i = firstRoad; i < afterRoad; i++) {
+            int record = draws.get(i).first() * InstancePass.INSTANCE_FLOATS;
+            var tile = scene.tiles().get((int) batch.instances()[record + 13] - 1);
+            if (tile.roadCuts() == 0) { continue; }
+            batch.instances()[record + 8] = BoardGeometry.centerX(tile.coords());
+            batch.instances()[record + 9] = BoardGeometry.centerY(tile.coords());
+            batch.instances()[record + 10] = tile.roadCuts();
         }
         bridges.forEach((at, span) -> {
             var props = roofs.putIfAbsent(at, span.bounds());

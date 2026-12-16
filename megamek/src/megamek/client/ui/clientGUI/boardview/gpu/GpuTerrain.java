@@ -4013,7 +4013,7 @@ final class GpuTerrain implements Disposable {
                     () -> encodeMasks(withKits(scene, x, y, onlyObjects ? prepareObjects(scene, source, buildLod, paint,
                           objectChanges, () -> checkBuild(generation, stale), settings, plants)
                           : columns ? PreparedTerrain.prepareColumns(scene, x, y, bottom, buildLod, flow, settings,
-                          reuse, paintSurfaces, paint, () -> checkBuild(generation, stale), progress, roadMaskData)
+                          reuse, paintSurfaces, paint, () -> checkBuild(generation, stale), progress, roadMaskData, null)
                           : onlyPaint ? preparePaint(scene, x, y, bottom, buildLod, paintSurfaces, paint, repainted,
                           () -> checkBuild(generation, stale), plants)
                           : PreparedTerrain.prepare(scene,

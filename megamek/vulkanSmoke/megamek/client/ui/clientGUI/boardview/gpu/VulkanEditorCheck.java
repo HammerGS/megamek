@@ -269,25 +269,11 @@ final class VulkanEditorCheck {
               || changed.tile(crossing.translated(3)).roadCuts() != 1 || changed.tile(street).roadCuts() != 0) {
             throw new AssertionError("Only the two approaches to the crater should have burnt ends");
         }
+        verifyClassicStreets(original, changed, camera, crossing);
         var load = new VulkanScene.Load(changed, camera, BoardAtmosphere.DEFAULTS, state, false);
         var cached = load.build(cache);
         var fresh = new VulkanScene.Load(changed, camera, BoardAtmosphere.DEFAULTS, state, false).build();
-        int burned = 0;
-        var batch = cached.batch();
-        for (int draw = cached.firstRoad(); draw < cached.afterRoad(); draw++) {
-            int offset = batch.jobs()[draw * InstancePass.JOB_WORDS] * InstancePass.INSTANCE_FLOATS;
-            var owner = changed.tiles().get((int) batch.instances()[offset + 13] - 1);
-            if (owner.coords().equals(crossing) || batch.instances()[offset + 10] != owner.roadCuts()) {
-                throw new AssertionError("Misplaced road or burned end at " + owner.coords());
-            }
-            if (owner.roadCuts() == 0) { continue; }
-            if (batch.instances()[offset + 8] != BoardGeometry.centerX(owner.coords())
-                  || batch.instances()[offset + 9] != BoardGeometry.centerY(owner.coords())) {
-                throw new AssertionError("Wrong origin for broken road at " + owner.coords());
-            }
-            burned++;
-        }
-        if (burned != 2) { throw new AssertionError("Expected two burned approaches, got " + burned); }
+        verifyBurnedEnds(cached, changed, crossing);
         // Both outside walls get deeper, but the two whole streets still keep their end hexes.
         if (cache.reused() == 0 || cache.keptRoads() != streets - 1
               || cached.picking().surfaces().get(remote) != before.surfaces().get(remote)
@@ -304,6 +290,43 @@ final class VulkanEditorCheck {
         }
         compareBatch(cached, fresh);
         compareBatch(cached, new VulkanScene.Load(changed, camera, BoardAtmosphere.DEFAULTS, state, true).build());
+    }
+
+    private static void verifyClassicStreets(BoardScene original, BoardScene changed, BoardCamera camera, Coords crossing) {
+        // Classic repacks the artwork pages but keeps its fitted road meshes, including the half ramp.
+        var columns = new VulkanScene.EditCache();
+        var classicState = new GpuBoardState();
+        var initial = BoardScene.Landscape.of(original, BoardAtmosphere.DEFAULTS, null);
+        var damaged = BoardScene.Landscape.of(changed, BoardAtmosphere.DEFAULTS, initial);
+        new VulkanScene.Load(initial, camera, BoardAtmosphere.DEFAULTS, classicState, false,
+              BoardSwitches.BASE, true).build(columns);
+        var result = new VulkanScene.Load(damaged, camera, BoardAtmosphere.DEFAULTS, classicState, false,
+              BoardSwitches.BASE, true).build(columns);
+        verifyBurnedEnds(result, changed, crossing);
+        if (columns.keptRoads() != 14) {
+            throw new AssertionError("Classic retained " + columns.keptRoads() + " of 14 intact street hexes");
+        }
+        compareBatch(result, new VulkanScene.Load(damaged, camera, BoardAtmosphere.DEFAULTS, classicState, true,
+              BoardSwitches.BASE, true).build());
+    }
+
+    private static void verifyBurnedEnds(VulkanScene.Revision revision, BoardScene changed, Coords crossing) {
+        int burned = 0;
+        var batch = revision.batch();
+        for (int draw = revision.firstRoad(); draw < revision.afterRoad(); draw++) {
+            int offset = batch.jobs()[draw * InstancePass.JOB_WORDS] * InstancePass.INSTANCE_FLOATS;
+            var owner = changed.tiles().get((int) batch.instances()[offset + 13] - 1);
+            if (owner.coords().equals(crossing) || batch.instances()[offset + 10] != owner.roadCuts()) {
+                throw new AssertionError("Misplaced road or burned end at " + owner.coords());
+            }
+            if (owner.roadCuts() == 0) { continue; }
+            if (batch.instances()[offset + 8] != BoardGeometry.centerX(owner.coords())
+                  || batch.instances()[offset + 9] != BoardGeometry.centerY(owner.coords())) {
+                throw new AssertionError("Wrong origin for broken road at " + owner.coords());
+            }
+            burned++;
+        }
+        if (burned != 2) { throw new AssertionError("Expected two burned approaches, got " + burned); }
     }
 
     /** A wet chunk meets a dry street through two high hexes. The far exit controls both halves of the bore. */

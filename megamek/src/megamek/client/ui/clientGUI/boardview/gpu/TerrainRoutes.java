@@ -101,8 +101,15 @@ final class TerrainRoutes {
             BoardRoad groundRoad = null;
             // On a cold rebuild, a surviving street still lies on its original roadbed. Its surroundings
             // (crater walls, props and picking surface) always come from the live board.
-            BoardSurface bed = streets == scene ? surface : new BoardSurface(streets, streets.tile(tile.coords()), lod);
-            if (bed != surface) { bed.walls(streets, planting.floor(settings)); }
+            BoardSurface bed = surface;
+            if (streets != scene) {
+                var original = streets.tile(tile.coords());
+                if (columns) { bed = BoardSurface.columns(streets, original, lod); }
+                else {
+                    bed = new BoardSurface(streets, original, lod);
+                    bed.walls(streets, planting.floor(settings));
+                }
+            }
             var batches = streets == scene ? paints : originalPaint;
             for (BoardRoad shared : bed == null ? List.<BoardRoad>of() : painting(streets, bed.tile, columns)) {
                 // The far level paints a road on its own hex only: what spills past the hex's edge is under a pixel.

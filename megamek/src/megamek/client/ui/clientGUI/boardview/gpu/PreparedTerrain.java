@@ -50,13 +50,14 @@ record PreparedTerrain(Map<Coords, BoardSurface> surfaces, GpuWaterShader.Field.
           Map<Coords, List<BoardDecals.Stamp>> paint, Runnable check, TerrainLoadProgress progress) {
         TerrainSettings settings = TerrainSettings.current() == null ? TerrainSettings.capture() : TerrainSettings.current();
         return prepareColumns(scene, startX, startY, floor, TerrainLod.FULL, currents, settings, reused, retained,
-              paint, check, progress, new GpuRoads.Masks());
+              paint, check, progress, new GpuRoads.Masks(), null);
     }
 
     static PreparedTerrain prepareColumns(BoardScene scene, int startX, int startY, float floor, TerrainLod lod,
           Map<Coords, BoardFlow.Current> currents, TerrainSettings settings, Set<Coords> reused,
           Map<Coords, BoardTacticalGeometry.Surface> retained, Map<Coords, List<BoardDecals.Stamp>> paint,
-          Runnable check, TerrainLoadProgress progress, GpuRoads.Masks masks) {
+          Runnable check, TerrainLoadProgress progress, GpuRoads.Masks masks,
+          Function<BoardSurface, BoardScene> keptRoads) {
         Map<Coords, BoardTacticalGeometry.Surface> columns = new HashMap<>(retained);
         Map<Coords, BoardSurface> surfaces = new ConcurrentHashMap<>();
         check.run();
@@ -76,7 +77,7 @@ record PreparedTerrain(Map<Coords, BoardSurface> surfaces, GpuWaterShader.Field.
             progress.advance();
         }
         var infrastructure = TerrainRoutes.prepare(scene, chunkTiles, lod, settings, surfaces, check,
-              progress, masks, true, null, null);
+              progress, masks, true, null, keptRoads);
         return new PreparedTerrain(surfaces, null, null, columns, Map.of(), Map.of(), currents, infrastructure.roads(),
               infrastructure.bridges(), infrastructure.bridgeShapes(), Map.of(), reused, paint, false, infrastructure.authored(),
               Map.of());
