@@ -181,7 +181,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
           int afterRoad, int[] plainGround,
           int meshDraws, int firstMagma, int opaqueDraws, int translucentDraws, int paintDraws,
           VulkanMagma magma, VulkanIce.Plan ice, VulkanMaterials.Water water,
-          BoundingBox waterBox, Map<Coords, BoardFlow.Current> currents, VulkanWater.Spray spray, VulkanFlags flags,
+          BoundingBox[] waterBoxes, BoundingBox[] iceBoxes, Map<Coords, BoardFlow.Current> currents,
+          VulkanWater.Spray spray, VulkanFlags flags,
           VulkanTrees trees, BitSet transmitting, BitSet fading, VulkanLod.Group[] groups,
           Map<Coords, BoundingBox> roofs, VulkanElevators elevators, VulkanCutaways cutaways, VulkanFalls falls,
           BoardAtmosphere.Settings atmosphere, VulkanMaterials.Cover cover, GroundCoverPlan planting,
@@ -209,6 +210,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private static final float BANK_UP = .59f;
     private static final float SKY = -10;
     private static final float PIT = -12;
+    private static final int WATER_REGION_SIZE = 4;
 
     private final BoardScene scene;
     private final boolean backdropOnly;
@@ -252,7 +254,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final List<Draw> draws = new ArrayList<>();
     private final GeneratedMesh.Welder welded = new GeneratedMesh.Welder(vertices, 16);
     private final BoundingBox extent = new BoundingBox().inf(), box = new BoundingBox().inf();
-    private final BoundingBox waterBox = new BoundingBox().inf();
+    private Map<Coords, BoundingBox> waterRegions;
     private final Vector3 center = new Vector3(), face = new Vector3(), edge = new Vector3();
     private final Matrix4 identity = new Matrix4();
     private Coords owner;
@@ -1346,7 +1348,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             box.ext(data[i], data[i + 1], data[i + 2] - lift);
             box.ext(data[i], data[i + 1], data[i + 2] + lift);
         }
-        waterBox.ext(box);
+        // Magma shares this sink but never samples the refractive snapshot.
+        if (waterRegions != null) {
+            var key = new Coords(at.getX() / WATER_REGION_SIZE, at.getY() / WATER_REGION_SIZE);
+            waterRegions.computeIfAbsent(key, ignored -> new BoundingBox().inf()).ext(box);
+        }
         vertices.addAll(data);
         // Field placement belongs to this upload. Cached water vertices can serve a later atlas.
         if (atlas != null) {
@@ -2258,15 +2264,19 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             }
         }
         endHex();
-        waterBox.inf();
+        waterRegions = new LinkedHashMap<>();
         int firstIce = draws.size();
         if (ice != null) {
             ice.emit(this);
             endHex();
         }
+        var iceBoxes = waterRegions.values().toArray(BoundingBox[]::new);
+        waterRegions.clear();
         int opaqueDraws = draws.size();
         var liquid = water.pack(this, planting.wetland(), scene);
         endHex();
+        var waterBoxes = waterRegions.values().toArray(BoundingBox[]::new);
+        waterRegions = null;
         int firstTranslucent = draws.size();
         if (classic != null) {
             classic.blend(this, textures);
@@ -2330,7 +2340,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return new Revision(picking, batch, textures, atlas, terrain.toArray(), terrainMetalMaps, altitudeLayers, scorch, extent,
               firstRoad, afterRoad, plain, meshDraws, firstMagma, opaqueDraws, draws.size() - firstTranslucent,
               paintDraws, volcanic, frozen, liquid,
-              waterBox, currents, water.spray(), flags, trees, transmitting, fading,
+              waterBoxes, iceBoxes, currents, water.spray(), flags, trees, transmitting, fading,
               groups.toArray(VulkanLod.Group[]::new),
               Collections.unmodifiableMap(roofs), elevators, cutaways, falls, atmosphere, groundCover, planting, reeds, sky,
               visibility, scenery.geysers(), scenery.spores());

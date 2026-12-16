@@ -106,7 +106,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final VulkanLocalLights.Visibility lights;
     private final VulkanLocalLights.Effects flashes = new VulkanLocalLights.Effects();
     private final int meshDraws, firstMagma, firstIce, opaqueDraws, waterDraws, paintDraws, totalDraws;
-    private final BoundingBox waterBox;
+    private final BoundingBox[] waterBoxes, iceBoxes;
+    private final VulkanWaterRegions regions = new VulkanWaterRegions();
     private final VulkanWaterReflection mirror;
     private final Rectangle snapshot = new Rectangle();
     private final float[] canopy = new float[InstancePass.WIND_FLOATS];
@@ -260,7 +261,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         ocean = water == null ? null : new VulkanOcean();
         fringe = passes.terrain.fringe;
         glass = passes.glass;
-        waterBox = revision.waterBox();
+        waterBoxes = revision.waterBoxes();
+        iceBoxes = revision.iceBoxes();
         opaqueDraws = revision.opaqueDraws();
         totalDraws = revision.trees().firstCaster();
         waterDraws = totalDraws - opaqueDraws - revision.translucentDraws();
@@ -452,7 +454,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     int coverRedraws() { return cover == null ? 0 : cover.redraws(); }
     int stagingBytes() { return stagingBytes; }
-    int snapshotPixels() { return snapshot.width * snapshot.height; }
+    int snapshotPixels() { return regions.pixels(); }
     boolean drawsImpostors() { return impostors != null && trees.active(meshDraws); }
 
     @Override
@@ -747,17 +749,19 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         }
         float wavePixels = waveMotion ? hexPixels : 0;
         damage.bind(cmd, materials, fronts, shocks);
-        snapshot.setBounds(0, 0, 0, 0);
+        regions.reset();
+        boolean visibleWater = false, visibleIce = false;
         // The tactical visibility mask is applied after water. Never mirror an unmasked neighbour through it.
         float reflection = fieldOfView == null && !tacticalShadow ? BoardRelief.metres(250) : 0;
         if (!eid && (waterDraws > 0 || firstIce < opaqueDraws)) {
             // A parallel ray cannot project farther than its world length. Flight can cross the whole view.
             int radius = board.camera.perspective && reflection > 0 ? Math.max(target.width(), target.height())
                   : (int) Math.ceil(reflection * hexPixels / BoardGeometry.width());
-            camera.project(board.camera, waterBox, target.width(), target.height(),
-                  waterDraws > 0 ? Math.max(VulkanWater.REFRACTION_PIXELS, radius) : 1, snapshot);
+            visibleWater = regions.include(waterBoxes, camera, board.camera, target.width(), target.height(),
+                  Math.max(VulkanWater.REFRACTION_PIXELS, radius));
+            visibleIce = regions.include(iceBoxes, camera, board.camera, target.width(), target.height(), 1);
         }
-        var clouds = eid || tacticalShadow ? null : weather.prepareClouds(cmd, waterDraws > 0 && !snapshot.isEmpty());
+        var clouds = eid || tacticalShadow ? null : weather.prepareClouds(cmd, visibleWater);
         float[] projection = weather.clouds.projection.val;
         boolean specularAA = switches.on(BoardSwitch.SPECULAR_ANTI_ALIASING);
         boolean softShadows = switches.on(BoardSwitch.CONTACT_SHADOWS);
@@ -784,7 +788,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (waterDraws > 0 || picking.classic()) {
             materials.water(weather.surfaceWind.trail().offsets, waterTime, reflection, wavePixels, waterEffects);
         }
-        if (waterDraws > 0 && !snapshot.isEmpty()) {
+        if (visibleWater) {
             ocean.update(cmd, materials.ocean(), liquidSeconds, waterEffects ? gravity : 0,
                   light[12], light[13], tacticalShadow ? 0 : atmosphere.effects().wind());
             float surfWind = ocean.strength() > GpuOcean.CALM_BREEZE ? ocean.strength() : 0;
@@ -818,7 +822,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         // Both views write the same indirect counts and wind poses. Cull the display last so its opaque
         // leaves and their blended edges always use the same instances, including on a mirror refresh.
         int calls = 0;
-        if (!snapshot.isEmpty() && reflection > 0 && mirror != null
+        if (visibleWater && reflection > 0 && mirror != null
               && mirror.update(cmd, target, board, camera, atmosphere, units, materials)) {
             calls += drawReflection(cmd);
         }
@@ -850,21 +854,21 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (timings != null) { timings.mark(cmd); }
         int firstTranslucent = opaqueDraws + waterDraws;
         // A submerged stamp belongs to the refracted scene. On dry views share the colour pass with the panes.
-        if (!eid && paintDraws > 0 && (!snapshot.isEmpty() || spray != null)) {
+        if (!eid && paintDraws > 0 && (regions.count > 0 || spray != null)) {
             glass.beginTranslucent(cmd, target, camera.camera);
             calls += batch.draw(cmd, glass, firstTranslucent, paintDraws);
             target.end(cmd);
             firstTranslucent += paintDraws;
         }
-        if (!snapshot.isEmpty()) {
-            long set = target.beginOverlay(cmd, snapshot.x, snapshot.y, snapshot.width, snapshot.height);
-            if (waterDraws > 0) {
+        if (regions.count > 0) {
+            long set = target.beginOverlay(cmd, regions.bounds, regions.copies, regions.count);
+            if (visibleWater) {
                 camera.camera[19] = liquidSeconds;
                 water.bindWater(cmd, target.width(), target.height(), camera.camera, set);
                 camera.camera[19] = seconds;
                 calls += batch.draw(cmd, water, opaqueDraws, waterDraws);
             }
-            if (firstIce < opaqueDraws) {
+            if (visibleIce) {
                 calls += ice.sheets(cmd, batch, target.width(), target.height(), camera.camera, set, null);
             }
             target.end(cmd);
@@ -1144,7 +1148,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (ice != null) { ice.coat(cmd, batch, width, height, view, cut); }
         target.end(cmd);
         if (wet || frozen) {
-            long set = target.beginOverlay(cmd, 0, 0, width, height);
+            long set = target.beginOverlay(cmd);
             if (wet) {
                 water.bindWater(cmd, width, height, view, set);
                 cut.draw(cmd, batch, opaqueDraws, transparent);

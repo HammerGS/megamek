@@ -6,6 +6,7 @@ import static org.lwjgl.vulkan.VK11.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 
+import com.badlogic.gdx.math.collision.BoundingBox;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
@@ -26,6 +27,39 @@ final class VulkanIceCheck {
 
     static void verify(String device, boolean offsets) throws IOException {
         new VulkanIceCheck().run(device, offsets);
+        verifySnapshotRegions();
+    }
+
+    private static void verifySnapshotRegions() {
+        var view = new BoardProjectionCamera();
+        view.viewportWidth = view.viewportHeight = 100;
+        view.position.set(0, 0, 10);
+        var camera = new VulkanCamera();
+        var regions = new VulkanWaterRegions();
+        var lakes = new BoundingBox[] {
+              new BoundingBox().inf().ext(-35, 0, 0), new BoundingBox().inf().ext(35, 0, 0)
+        };
+        var ice = new BoundingBox[] { new BoundingBox().inf().ext(-25, 0, 0).ext(25, 0, 0) };
+        view.zoom = .5f;
+        view.update();
+        if (regions.include(lakes, camera, view, 100, 100, 40) || regions.pixels() != 0) {
+            throw new AssertionError("Reflection padding pulled off-screen lakes into a dry view");
+        }
+        view.zoom = 1;
+        view.update();
+        if (!regions.include(lakes, camera, view, 100, 100, 12) || regions.count != 2
+              || regions.pixels() >= regions.bounds.width * regions.bounds.height) {
+            throw new AssertionError("Copied the dry gap between lakes");
+        }
+        if (!regions.include(ice, camera, view, 100, 100, 1) || regions.count != 1
+              || !regions.copies[0].equals(regions.bounds)) {
+            throw new AssertionError("Overlapping ice and water snapshot regions");
+        }
+        regions.reset();
+        if (regions.pixels() != 0 || !regions.bounds.isEmpty()) {
+            throw new AssertionError("Snapshot survived a camera change");
+        }
+        System.out.println("Verified dry views, separate lakes and overlapping water and ice snapshots");
     }
 
     private void run(String device, boolean offsets) throws IOException {

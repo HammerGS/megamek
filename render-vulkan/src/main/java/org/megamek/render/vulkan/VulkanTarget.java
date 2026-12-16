@@ -4,6 +4,8 @@ package org.megamek.render.vulkan;
 import static org.lwjgl.vulkan.VK11.*;
 import static org.megamek.render.vulkan.VulkanDevice.check;
 
+import java.awt.Rectangle;
+
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 
@@ -405,7 +407,7 @@ public final class VulkanTarget implements AutoCloseable {
     /** Preserve the latest display color. A composite reads depth directly from the line pass. */
     VulkanImage copyColor(VkCommandBuffer cmd) {
         var saved = snapshot(false);
-        saved.copy(cmd, 0, 0, width, height, 1);
+        saved.copyColor(cmd, 0, 0, width, height);
         return saved.copies[0];
     }
 
@@ -414,7 +416,7 @@ public final class VulkanTarget implements AutoCloseable {
 
     long heatColor(VkCommandBuffer cmd, int x, int y, int w, int h) {
         var saved = snapshot(false);
-        saved.copy(cmd, x, y, w, h, 1);
+        saved.copyColor(cmd, x, y, w, h);
         return saved.color().set;
     }
 
@@ -422,13 +424,21 @@ public final class VulkanTarget implements AutoCloseable {
      * After the opaque end(), freeze color and depth for refraction, then load the existing attachments.
      * Bind the returned set for this target and call end() before readback or presentation.
      */
-    public long beginOverlay(VkCommandBuffer cmd, int x, int y, int w, int h) {
-        if (w <= 0 || h <= 0 || x < 0 || y < 0 || x > width - w || y > height - h) {
+    public long beginOverlay(VkCommandBuffer cmd) {
+        var saved = snapshot(true);
+        saved.single[0].setBounds(0, 0, width, height);
+        return beginOverlay(cmd, saved.single[0], saved.single, 1);
+    }
+
+    /** Snapshot disjoint sample footprints in one transfer per attachment, then render their shared overlay. */
+    public long beginOverlay(VkCommandBuffer cmd, Rectangle bounds, Rectangle[] areas, int count) {
+        if (bounds.isEmpty() || bounds.x < 0 || bounds.y < 0
+              || bounds.x > width - bounds.width || bounds.y > height - bounds.height) {
             throw new IllegalArgumentException("Overlay outside target");
         }
         var saved = snapshot(true);
-        saved.copy(cmd, x, y, w, h, saved.copies.length);
-        begin(cmd, saved.overlay, framebuffer, false, x, y, w, h, 0, 0, 0);
+        saved.copy(cmd, saved.copies.length, areas, count);
+        begin(cmd, saved.overlay, framebuffer, false, bounds.x, bounds.y, bounds.width, bounds.height, 0, 0, 0);
         return saved.samples.set;
     }
 
@@ -491,6 +501,7 @@ public final class VulkanTarget implements AutoCloseable {
 
     /** Composites and refraction share the color copy. Only refractive draws sample displaced depth. */
     private final class Snapshot implements AutoCloseable {
+        private final Rectangle[] single = { new Rectangle() };
         private final int[] sources = { 0, depthIndex };
         private final VulkanImage[] copies = { copyImage(0), null };
         private long overlay;
@@ -512,7 +523,12 @@ public final class VulkanTarget implements AutoCloseable {
             samples = new Samples(copies, VK_SHADER_STAGE_FRAGMENT_BIT);
         }
 
-        void copy(VkCommandBuffer cmd, int x, int y, int w, int h, int count) {
+        void copyColor(VkCommandBuffer cmd, int x, int y, int w, int h) {
+            single[0].setBounds(x, y, w, h);
+            copy(cmd, 1, single, 1);
+        }
+
+        void copy(VkCommandBuffer cmd, int count, Rectangle[] areas, int areaCount) {
             try (var stack = MemoryStack.stackPush()) {
                 // Discard the prior snapshot only after all displaced samples from earlier frames have finished.
                 var barriers = VkImageMemoryBarrier.calloc(count, stack);
@@ -526,16 +542,23 @@ public final class VulkanTarget implements AutoCloseable {
                 }
                 vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
                       VK_PIPELINE_STAGE_TRANSFER_BIT, 0, null, null, barriers);
-                var region = VkImageCopy.calloc(1, stack);
-                region.srcOffset().set(x, y, 0);
-                region.dstOffset().set(x, y, 0);
-                region.extent().set(w, h, 1);
+                var regions = VkImageCopy.calloc(areaCount, stack);
+                for (int j = 0; j < areaCount; j++) {
+                    var area = areas[j];
+                    var region = regions.get(j);
+                    region.srcOffset().set(area.x, area.y, 0);
+                    region.dstOffset().set(area.x, area.y, 0);
+                    region.extent().set(area.width, area.height, 1);
+                }
                 for (int i = 0; i < count; i++) {
                     int source = sources[i];
-                    region.srcSubresource().aspectMask(aspect(source)).layerCount(1);
-                    region.dstSubresource().aspectMask(aspect(source)).layerCount(1);
+                    for (int j = 0; j < areaCount; j++) {
+                        var region = regions.get(j);
+                        region.srcSubresource().aspectMask(aspect(source)).layerCount(1);
+                        region.dstSubresource().aspectMask(aspect(source)).layerCount(1);
+                    }
                     vkCmdCopyImage(cmd, images[source].handle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                          copies[i].handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, region);
+                          copies[i].handle(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, regions);
                     barriers.get(i).oldLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
                           .newLayout(VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
                           .srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT).dstAccessMask(VK_ACCESS_SHADER_READ_BIT);
