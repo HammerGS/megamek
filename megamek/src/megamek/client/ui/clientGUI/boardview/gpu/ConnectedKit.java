@@ -3,8 +3,10 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.io.File;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -499,6 +501,25 @@ final class ConnectedKit {
         int count = 0;
         for (boolean end : ends) { count += end ? 1 : 0; }
         return count;
+    }
+
+    /** Follow the same two-way links as the facade. A damaged wing cuts power even beyond the edited chunk. */
+    static void blackout(BoardScene scene, BoardScene.Tile start, BitSet dark) {
+        if (dark.get(scene.index(start.coords()))) { return; }
+        var queue = new ArrayDeque<BoardScene.Tile>();
+        dark.set(scene.index(start.coords()));
+        queue.add(start);
+        while (!queue.isEmpty()) {
+            var tile = queue.remove();
+            for (int direction = 0; direction < 6; direction++) {
+                if ((tile.cover().exits() & 1 << direction) == 0 || !back(scene, tile, direction)) { continue; }
+                var neighbor = scene.neighbor(tile, direction);
+                int index = scene.index(neighbor.coords());
+                if (dark.get(index) || !neighbor.building()) { continue; }
+                dark.set(index);
+                queue.add(neighbor);
+            }
+        }
     }
 
     /** Same structure terrain: both buildings, or both fuel tanks. */

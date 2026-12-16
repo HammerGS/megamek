@@ -239,15 +239,15 @@ vec4 materialVector(int at) {
 }
 
 #if defined(THIN_LIGHTING) && !defined(IMPOSTOR_PASS)
-layout(location=12) flat in float structurePaint;
+layout(location=12) flat in vec2 structure;
 
 // The paint mask belongs to the albedo, not the silhouette. Preserve the material factor on bare areas.
 vec4 modelPaint(int at, vec4 albedo) {
     vec4 info = materialVector(at + 12);
     int flags = int(info.w);
     vec4 color = tint;
-    if ((flags & 2) != 0 && structurePaint < -1.0) {
-        color.rgb *= toLinear(unpackUnorm4x8(uint(16777216.0 + structurePaint)).bgr);
+    if ((flags & 2) != 0 && structure.x < -1.0) {
+        color.rgb *= toLinear(unpackUnorm4x8(uint(16777216.0 + structure.x)).bgr);
     }
     if ((flags & 1) != 0) {
         color.rgb = mix(info.rgb, color.rgb, albedo.a);
@@ -261,6 +261,9 @@ vec4 modelPaint(int at, vec4 albedo) {
 vec3 materialEmission(int at, vec2 uv, float lod, float facing, inout vec3 diffuse, out vec2 finish) {
     vec4 properties = materialVector(at + 8);
     finish = properties.xy;
+#if defined(THIN_LIGHTING) && !defined(IMPOSTOR_PASS)
+    if (structure.y < 0.0) { return vec3(0.0); }
+#endif
     vec4 glow = materialVector(at + 4);
     float strength = glow.w == 1.0 ? 1.0 - u_daylight : 1.0;
     if (glow.w >= 2.0) {

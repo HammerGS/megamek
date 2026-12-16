@@ -82,7 +82,57 @@ final class VulkanStructureCheck {
                   return false;
               });
         greenhouses(camera);
-        System.out.println("Verified Vulkan structure levels, glass and open kit floors");
+        blackout(device, offsets);
+        System.out.println("Verified Vulkan structure levels, glass, open kit floors and connected blackouts");
+    }
+
+    /** One long wing crosses a cache boundary. The touching eleventh hex has no link to it. */
+    private static void blackout(String device, boolean offsets) throws IOException {
+        var camera = new BoardCamera();
+        camera.resize(2 * SIZE, SIZE);
+        camera.setPerspective(false);
+        camera.setIsometric(true);
+        camera.orbit(45, 8);
+        camera.camera.zoom = BoardGeometry.width() / 78;
+        camera.center(BoardGeometry.center(new Coords(2, 6), 0));
+        var cache = new VulkanScene.EditCache();
+        // Intact, damaged, disconnected after hex six, reconnected, repaired.
+        int[] lastDark = { 0, 10, 6, 10, 0 };
+        int[] step = { 0 };
+        VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, camera, ignored -> {
+            var board = Board.createEmptyBoard(5, 13);
+            int end = lastDark[step[0]];
+            for (int y = 1; y <= 11; y++) {
+                int exits = y == 11 ? 0 : (y > 1 ? 1 : 0) | (y < 10 ? 8 : 0);
+                if (end == 6 && y == 6) { exits = 1; }
+                if (end == 6 && y == 7) { exits = 8; }
+                var hex = new Hex(0, "building:3:" + exits + ";bldg_elev:4;bldg_cf:40;pavement:1", "");
+                hex.setAppearance(Map.of("footprint", HexAppearance.SQUARE));
+                if (end > 0 && y == 1) { hex.setStandingFloors(2); }
+                board.setHex(new Coords(2, y), hex);
+            }
+            return new VulkanScene.Load(GpuEditorTerrainPreviews.scene(board), camera, BoardAtmosphere.DEFAULTS).build(cache);
+        }, false, offsets, null, view -> {
+            var board = view.board();
+            board.atmosphere(new BoardAtmosphere.Settings(0, 0, 0, 2, 0, 0));
+            try (var buffer = new VulkanBuffer(view.gpu(), view.target().readbackBytes(), VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
+                var image = VulkanBoardPreview.render(board, view.target(), view.commands(), buffer, 0);
+                int bytes = 2 * SIZE * SIZE * Integer.BYTES;
+                var lit = new boolean[board.scene().tiles().size() + 1];
+                for (int i = 0; i < bytes; i += 4) {
+                    int red = image.get(i) & 255;
+                    if (red > 215 && (image.get(i + 1) & 255) > 200 && (image.get(i + 2) & 255) + 25 < red) {
+                        lit[image.getInt(bytes + i)] = true;
+                    }
+                }
+                for (int y = 1; y <= 11; y++) {
+                    if (lit[VulkanScene.id(board.scene(), new Coords(2, y))] != (y > lastDark[step[0]])) {
+                        throw new AssertionError("Wrong window lighting in hex " + y + " at step " + step[0]);
+                    }
+                }
+            }
+            return ++step[0] < lastDark.length;
+        });
     }
 
     /** A missing neighbour exposes all three slabs, but the adjacent intact greenhouse stays empty. */

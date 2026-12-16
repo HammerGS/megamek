@@ -261,6 +261,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private int firstIndex;
     private int terrainSlots;
     private boolean hasCrust;
+    private final BitSet unpowered = new BitSet();
     private final BitSet levelDraws = new BitSet();
     private final IntArray levelTriangles = new IntArray();
     private final boolean separateTops;
@@ -286,6 +287,13 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         for (int i = 0; i < scene.tiles().size(); i++) {
             var tile = scene.tiles().get(i);
             frozen |= tile.frozen() || tile.blackIce();
+            if (tile.cover().exits() != 0) {
+                for (var feature : tile.features()) {
+                    if (feature.kind() == BoardScene.FeatureKind.BUILDING && feature.ruined()) {
+                        ConnectedKit.blackout(scene, tile, unpowered);
+                    }
+                }
+            }
             if (tile.fireSmoke().fire() > 0) { lights.add(GpuLavaLighting.fire(i, tile), false); }
             if (tile.liquid().volcanic() && !tile.liquid().molten()) {
                 lights.add(GpuLavaLighting.lava(i, tile, assets), false);
@@ -2023,7 +2031,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                   || group.runs().containsKey(VulkanLod.FINE_STONES));
             indices.addAll(model.indices());
         }
-        cutaways.index(scene, instances, first);
+        cutaways.index(scene, instances, first, unpowered);
         pass.clear();
     }
 

@@ -41,7 +41,7 @@ layout(location=10) flat out vec2 stoneTurn;
 layout(location=13) in vec4 crownWavesData;
 #endif
 #if defined(VK_BOARD) && !defined(SHADOW_PASS) && !defined(CAMERA_DEPTH) && !defined(LIQUID_PASS)
-layout(location=12) flat out float structurePaint;
+layout(location=12) flat out vec2 structure;
 #endif
 INSTANCE_PLACE
 invariant gl_Position;
@@ -177,7 +177,11 @@ void main() {
     direction = placeTurn(turn, normal / placeScale(place, turn));
 #endif
 #if defined(VK_BOARD) && !defined(LIQUID_PASS)
-    structurePaint = structureInk(recordData);
+    structure = vec2(structureInk(recordData), 0.0);
+#ifdef CROWN_WIND
+    // A building without power borrows the static wind lane. Full affine overrides use it as a matrix entry.
+    if (recordData.x < 0.0 && !fullPose(recordData)) { structure.y = crownWavesData.w; }
+#endif
 #endif
     objectID = uint(recordData.y);
 #ifdef VK_BOARD
