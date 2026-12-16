@@ -775,20 +775,22 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                     int endX = load.columns[x + 1], endY = load.rows[y + 1];
                     var owners = new ArrayList<Coords>((endX - column) * (endY - row));
                     boolean individual = load.playing && snapshot != null && !load.classic;
-                    boolean cached = false;
+                    boolean pendingMaterial = false;
                     for (int cx = column; cx < endX; cx++) {
                         for (int cy = row; cy < endY; cy++) {
                             var tile = scene.tile(cx, cy);
                             var at = tile.coords();
                             if (theme && !GpuEditorTerrainPreviews.THEME_HEXES.contains(at)) { continue; }
                             owners.add(at);
-                            cached |= candidates.containsKey(at);
+                            var saved = candidates.get(at);
+                            pendingMaterial |= saved != null && saved.slots().size() > builder.surfaces.size();
                             individual &= !tile.liquid().present() && tile.biome() == BoardScene.Biome.NONE
                                   && !tile.frozen() && !tile.blackIce();
                         }
                     }
-                    // A pending predecessor can introduce a new material. Resolve it before reading packed slots.
-                    if (cached && previous != null) {
+                    // The palette only grows. A predecessor cannot change an assigned slot, so wait only
+                    // when the saved mesh could depend on a material the predecessor has yet to introduce.
+                    if (pendingMaterial && previous != null) {
                         emit.accept(previous, workers);
                         previous = null;
                     }
@@ -798,16 +800,16 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                         if (slice.kept != null) { kept.addAll(slice.owners); }
                     }
                     var section = load.progress.start();
+                    ForkJoinTask<PreparedTerrain> next = null;
                     if (!kept.isEmpty() && kept.size() == owners.size()) {
-                        emit.accept(new Packing(slices, null), workers);
                         snapshot.reused++;
-                        continue;
+                    } else {
+                        next = workers.submit(() -> settings.call(() -> load.classic
+                              ? PreparedTerrain.prepareColumns(scene, column, row, floor, TerrainLod.FULL, currents, settings,
+                                    Set.of(), Map.of(), paint, load::check, section, masks, roads::roadbed)
+                              : PreparedTerrain.preparePersistent(scene, column, row, endX, endY, floor, load.lod,
+                                    currents, settings, paint, load::check, section, masks, load.roots, kept, roads::roadbed)));
                     }
-                    var next = workers.submit(() -> settings.call(() -> load.classic
-                          ? PreparedTerrain.prepareColumns(scene, column, row, floor, TerrainLod.FULL, currents, settings,
-                                Set.of(), Map.of(), paint, load::check, section, masks, roads::roadbed)
-                          : PreparedTerrain.preparePersistent(scene, column, row, endX, endY, floor, load.lod, currents, settings,
-                                paint, load::check, section, masks, load.roots, kept, roads::roadbed)));
                     if (previous != null) { emit.accept(previous, workers); }
                     previous = new Packing(slices, next);
                 }
