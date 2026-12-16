@@ -11,6 +11,7 @@ layout(location=8) flat in ivec2 layers;
 layout(location=9) in vec3 damage;
 layout(location=10) flat in vec3 paint;
 layout(location=11) in vec3 stripe;
+layout(location=12) flat in vec4 transition;
 layout(binding=0) uniform texture2DArray albedoMap;
 layout(binding=1) uniform texture2DArray finishMap;
 layout(binding=2) uniform texture2DArray metalMap;
@@ -108,6 +109,19 @@ void main() {
             vec3 emission = mode == -2.0 ? paint : vec3(0.0);
             linear = exposed(boardSurface(linear, N, face, V, finish.x, finish.y, occlusion, 0.0) + emission);
         }
+    }
+    if (transition.x > 0.0) {
+        float height = (world.z - transition.y) / transition.z;
+        vec3 cell = floor(world / max(0.001, transition.z / 28.0));
+        float noise = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453) - 0.5;
+        float past = (1.0 - transition.x) * 1.25 - 0.1 - height + noise * 0.12;
+        if (past < 0.0) { discard; }
+        linear = mix(linear, vec3(0.45, 1.6, 1.9), 1.0 - smoothstep(0.0, 0.09, past));
+    }
+    if (transition.w > 0.0) {
+        // Screen-door fade also releases depth and picking at the uncovered samples.
+        float threshold = fract(52.982 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+        if (threshold < transition.w) { discard; }
     }
     outColor = vec4(toDisplay(linear), 1.0);
     outID = objectID;

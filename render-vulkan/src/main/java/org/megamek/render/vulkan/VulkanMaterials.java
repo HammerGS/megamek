@@ -932,10 +932,31 @@ public final class VulkanMaterials implements AutoCloseable {
         } else {
             var values = artwork.surfaces.parameters;
             unitParameters = VulkanBuffer.fit(gpu, previous, values.length * Float.BYTES,
-                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
             unitParameters.mapped().asFloatBuffer().put(values);
         }
         return unitParameters != previous;
+    }
+
+    /** The short-lived part of the unit table. Queue the write between draws without waiting for another frame. */
+    public void unitEffects(VkCommandBuffer cmd, int offset, float[] values) {
+        int start = offset * Float.BYTES, bytes = values.length * Float.BYTES;
+        VulkanIndexedBatch.updateBarrier(cmd, unitParameters, start, bytes,
+              VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+              VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
+              VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+        try (var stack = MemoryStack.stackPush()) {
+            var buffer = stack.mallocFloat(Math.min(1024, values.length));
+            for (int at = 0; at < values.length; ) {
+                int count = Math.min(buffer.capacity(), values.length - at);
+                buffer.clear().put(values, at, count).flip();
+                vkCmdUpdateBuffer(cmd, unitParameters.handle(), start + (long) at * Float.BYTES, buffer);
+                at += count;
+            }
+        }
+        VulkanIndexedBatch.updateBarrier(cmd, unitParameters, start, bytes,
+              VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+              VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
     }
 
     /** Record after all users of this set have retired. No material layout or pipeline changes. */

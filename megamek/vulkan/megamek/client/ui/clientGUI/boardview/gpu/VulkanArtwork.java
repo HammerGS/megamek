@@ -14,9 +14,16 @@ final class VulkanArtwork {
     private VulkanArtwork() { }
 
     static VulkanMaterials.Artwork pack(List<BoardScene.Pixels> tokens, List<BoardScene.Pixels> patterns,
-          VulkanMaterials.UnitSurfaces surfaces) {
+          VulkanMaterials.UnitSurfaces surfaces, int firstId, int slots) {
         var icons = packLayers(tokens, List.of(), null);
-        if (surfaces == null) { return new VulkanMaterials.Artwork(icons, null, null); }
+        if (surfaces == null) {
+            if (slots == 0) { return new VulkanMaterials.Artwork(icons, null, null); }
+            var table = new float[4 + 4 * slots];
+            table[1] = 1;
+            table[2] = firstId;
+            table[3] = slots;
+            return new VulkanMaterials.Artwork(icons, null, new VulkanMaterials.UnitSurfaces(null, 0, null, table));
+        }
         var damage = new ArrayList<Pixmap>();
         try {
             // Count backward from the last layer. One is destroyed armor, then the ordinary damage stages.
@@ -25,8 +32,12 @@ final class VulkanArtwork {
                 damage.add(GpuColorTexture.decode(UnitDamageDisplay.artwork(i < 0 ? null : stages[i])));
             }
             int start = surfaces.parameters().length;
-            float[] parameters = Arrays.copyOf(surfaces.parameters(), start + 4 * (patterns.size() + damage.size()));
+            int effects = start + 4 * (patterns.size() + damage.size());
+            float[] parameters = Arrays.copyOf(surfaces.parameters(), effects + 4 * slots);
             parameters[0] = start / 4;
+            parameters[1] = effects / 4;
+            parameters[2] = firstId;
+            parameters[3] = slots;
             var paint = packLayers(patterns, damage, parameters);
             return new VulkanMaterials.Artwork(icons, paint, new VulkanMaterials.UnitSurfaces(surfaces.maps(),
                   surfaces.metalLayers(), surfaces.metal(), parameters));

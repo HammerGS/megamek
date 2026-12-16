@@ -8,9 +8,13 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.UUID;
 
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
+import megamek.common.ResolvedAttack;
+import megamek.common.units.Targetable;
+import megamek.common.units.UnitLocation;
 import org.megamek.render.vulkan.VulkanBuffer;
 
 /** Compare the same identified Atlas units as tokens and articulated models on the same board and camera. */
@@ -70,6 +74,7 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
             }
             camera.setTactical(false, scene);
             check.switches(models, tokens);
+            check.rebuild(scene, mover, models);
             check.closeup(fixture, path.resolve(name + "-units-models-close.png"));
             VulkanDamageCheck.verify(view, readback, fixture, camera, path, name);
             check.walk(fixture, timeline, enemy, start, path.resolve(name + "-units-models-walk.png"));
@@ -115,6 +120,57 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
         }
         System.out.printf("Resident token and model round trip with two readbacks in %.1f ms%n",
               (System.nanoTime() - start) / 1e6);
+    }
+
+    /** A participant gone since the shot builds from the feet, plays without a pick target, then leaves no trace. */
+    private void rebuild(BoardScene scene, BoardScene.Unit actor, ByteBuffer intact) {
+        var victim = scene.units().stream().filter(unit -> unit.id() != actor.id()).findFirst().orElseThrow();
+        var live = scene.withUnits(scene.units().stream().filter(unit -> unit != victim).toList());
+        var shot = new ResolvedAttack(new UUID(4, 6), ResolvedAttack.Kind.SHOT,
+              new UnitLocation(actor.id(), actor.location().coords(), 0, 0, scene.boardId()),
+              new UnitLocation(victim.id(), victim.location().coords(), 0, 0, scene.boardId()),
+              Targetable.TYPE_ENTITY, -1, "Laser", -1, true);
+        var playback = new UnitPlayback();
+        var status = view.units().status();
+        try {
+            playback.review(new BoardScene.Combat(shot, actor, victim, victim.location()));
+            playback.prepareReview(live);
+            var speed = UnitMotion.Speed.NORMAL;
+            var absent = reviewPose(playback, live, 0);
+            if (view.units().modelsDrawn() != live.units().size()) {
+                throw new AssertionError("A review exposed a destroyed unit before its build");
+            }
+            var half = reviewPose(playback, live, UnitPlayback.BUILD_SECONDS * .3f / speed.rate);
+            var full = reviewPose(playback, live, UnitPlayback.BUILD_SECONDS * .7f / speed.rate);
+            if (view.units().modelsDrawn() != scene.units().size() || playback.attack().seconds != 0) {
+                throw new AssertionError("A review started before the lost participant finished rebuilding");
+            }
+            int count = view.target().width() * view.target().height();
+            int built = 0, pending = 0;
+            for (int p = 0; p < count; p++) {
+                int z = 4 * (2 * count + p);
+                if (full.getFloat(z) <= absent.getFloat(z)) { continue; }
+                if (half.getInt(z) == full.getInt(z)) { built++; }
+                if (half.getInt(z) == absent.getInt(z)) { pending++; }
+            }
+            if (built < 24 || pending < 24) {
+                throw new AssertionError("Expected a partial rebuild, solid " + built + ", waiting " + pending);
+            }
+            System.out.printf("Rebuilt review participant, %d solid and %d pending pixels%n", built, pending);
+        } finally {
+            playback.review(null);
+            if (!view.board().units(scene, playback)) { throw new AssertionError("A review lost its roster"); }
+            view.board().status(status);
+        }
+        if (intact.mismatch(draw()) >= 0) { throw new AssertionError("A review left a rebuild effect"); }
+    }
+
+    private ByteBuffer reviewPose(UnitPlayback playback, BoardScene scene, double elapsed) {
+        playback.advance(elapsed, UnitMotion.Speed.NORMAL);
+        if (!view.board().units(playback.present(scene), playback)) {
+            throw new AssertionError("A review requested new artwork");
+        }
+        return copy();
     }
 
     private void closeup(VulkanUnitFixture fixture, Path path) throws IOException {

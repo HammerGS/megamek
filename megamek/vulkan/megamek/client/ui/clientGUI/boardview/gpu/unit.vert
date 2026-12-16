@@ -25,6 +25,7 @@ layout(location=8) flat out ivec2 layers;
 layout(location=9) out vec3 damage;
 layout(location=10) flat out vec3 paint;
 layout(location=11) out vec3 stripe;
+layout(location=12) flat out vec4 transition;
 layout(std430, binding=14) readonly buffer UnitMaterials { vec4 u_unitMaterials[]; };
 
 vec2 patternUV(vec3 rest, vec3 n, vec2 settings, vec2 size) {
@@ -46,7 +47,7 @@ void main() {
 #ifdef SHADOW_PASS
     // Sensor glyphs and tactical icons have no physical shadow.
     vec4 clip = vec4(light, 1.0);
-    if (basisX.w > 0.0) { clip.z = -2.0; }
+    if (basisX.w > 0.0 || basisZ.w < 0.0) { clip.z = -2.0; }
 #else
     world = placed;
     // Cofactors handle nonuniform scaling and tipped tokens. Shading orients the visible side.
@@ -59,7 +60,13 @@ void main() {
         pigment = toLinear(unpackUnorm4x8(uint(basisY.w)).bgr);
     }
     relative = shape.xyz;
-    objectID = uint(basisZ.w);
+    objectID = uint(max(0.0, basisZ.w));
+    transition = vec4(0.0);
+    if (!marker && basisX.w != 3.0) {
+        vec4 table = u_unitMaterials[0];
+        float index = abs(basisZ.w) - table.z;
+        if (index >= 0.0 && index < table.w) { transition = u_unitMaterials[int(table.y + index)]; }
+    }
     bool cap = shape.w >= 0.0 && (marker ? abs(normal.z) : normal.z) > 0.5;
     token = vec3(shape.w < 0.0 ? -2.0 : cap ? shape.w : -1.0, max(0.0, basisX.w), basisY.w);
     paint = vec3(1.0);

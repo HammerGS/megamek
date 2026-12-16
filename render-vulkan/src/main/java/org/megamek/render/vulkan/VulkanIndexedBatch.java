@@ -363,7 +363,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
               VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_VERTEX_ATTRIBUTE_READ_BIT);
     }
 
-    private static void updateBarrier(VkCommandBuffer cmd, VulkanBuffer buffer, int offset, int bytes, int from, int sourceAccess,
+    static void updateBarrier(VkCommandBuffer cmd, VulkanBuffer buffer, int offset, int bytes, int from, int sourceAccess,
           int to, int destinationAccess) {
         try (var stack = MemoryStack.stackPush()) {
             var barrier = VkBufferMemoryBarrier.calloc(1, stack).sType$Default()
