@@ -627,8 +627,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         orientSun();
         boolean showWeather = !eid && !board.tactical();
         weather.storm.update(target, board, picking, showWeather ? atmosphere.effects().lightning() : 0);
+        boolean edited = picking.objects() != null && picking.objects().instances.apply(cmd, batch);
+        if (edited) { pointer = null; }
         // Tactical has its own fixed sun even on bare boards with no scatter.
-        boolean refit = !eid && (tacticalShadow != board.tactical() || !tacticalShadow && sunMoved);
+        boolean refit = !eid && (edited || tacticalShadow != board.tactical() || !tacticalShadow && sunMoved);
         if (refit) { shadow(cmd); }
         if (eid) { shadowCrop[2] = shadowCrop[3] = 0; }
         boolean nearRefit = !eid && nearLight.fitShadow(board, camera, shadow.size(),

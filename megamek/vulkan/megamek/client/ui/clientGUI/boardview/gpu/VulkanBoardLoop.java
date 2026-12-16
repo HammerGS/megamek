@@ -427,6 +427,7 @@ final class VulkanBoardLoop {
                 board.atmosphere(lighting.apply(sky));
             }
             board.switches(switches);
+            if (source.isEditor()) { view.ui().editor(board, timeline.scene()); }
             if (upToDate) { installed = timeline.scene(); }
             if (visibleRevision != camera.revision()) {
                 source.setVisibleArea(camera.visibleArea(installed));
