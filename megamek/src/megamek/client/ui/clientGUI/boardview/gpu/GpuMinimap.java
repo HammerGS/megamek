@@ -1,11 +1,12 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.nio.ByteBuffer;
+import java.nio.IntBuffer;
 import java.util.List;
 
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
@@ -22,6 +23,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.Widget;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiCursorCapture;
 import megamek.client.ui.gdx.UiKit;
+import megamek.client.ui.gdx.UiPixels;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.common.board.Coords;
 
@@ -134,6 +136,28 @@ final class GpuMinimap implements GpuHud.Component {
     @Override
     public void dispose() {
         canvas.dispose();
+    }
+
+    /** Vertices run counter-clockwise from east. Both trapezoids include the row through the centre. */
+    static void hexRows(IntBuffer pixels, int stride, int[] x, int[] y, int rgba) {
+        if (x[0] == x[3]) { return; }
+        rows(pixels, stride, rgba, x[2], x[1], y[1], x[3], x[0], y[0]);
+        rows(pixels, stride, rgba, x[3], x[0], y[0], x[4], x[5], y[4]);
+    }
+
+    /** Round each scanline from the lower endpoints to keep half-texel ties consistent at every board scale. */
+    private static void rows(IntBuffer pixels, int stride, int rgba, int topLeft, int topRight, int top,
+          int left, int right, int bottom) {
+        if (bottom == top) { return; }
+        float leftStep = (topLeft - left) / (float) (bottom - top);
+        float rightStep = (topRight - right) / (float) (bottom - top);
+        int end = Math.min(bottom, pixels.capacity() / stride - 1);
+        for (int row = Math.max(0, top); row <= end; row++) {
+            int first = Math.max(0, Math.round(left + leftStep * (bottom - row)));
+            int last = Math.min(stride - 1, Math.round(right + rightStep * (bottom - row)));
+            int start = row * stride;
+            for (int col = first; col <= last; col++) { pixels.put(start + col, rgba); }
+        }
     }
 
     /** The map: a board image baked from the hexes, with the units, the route and the frustum drawn over it. */
@@ -362,14 +386,13 @@ final class GpuMinimap implements GpuHud.Component {
             baked = next;
             float texelsX = width / BoardCamera.boardWidth(scene);
             float texelsY = height / BoardCamera.boardHeight(scene);
-            Pixmap image = new Pixmap(width, height, Pixmap.Format.RGBA8888);
-            image.setBlending(Pixmap.Blending.None);
+            ByteBuffer image = ByteBuffer.allocateDirect(width * height * 4);
+            IntBuffer pixels = image.asIntBuffer();
             int[] xs = new int[6];
             int[] ys = new int[6];
             Vector3 corner = new Vector3();
             for (int hex = 0; hex < bakedTiles.size(); hex++) {
                 BoardScene.Tile tile = bakedTiles.get(hex);
-                image.setColor(next.colours().get(hex));
                 float centreX = BoardGeometry.centerX(tile.coords());
                 float centreY = BoardGeometry.centerY(tile.coords());
                 for (int index = 0; index < 6; index++) {
@@ -378,17 +401,13 @@ final class GpuMinimap implements GpuHud.Component {
                     xs[index] = Math.round((centreX + (corner.x - centreX) * HEX_FILL) * texelsX);
                     ys[index] = Math.round(-(centreY + (corner.y - centreY) * HEX_FILL) * texelsY);
                 }
-                image.fillTriangle(xs[0], ys[0], xs[1], ys[1], xs[2], ys[2]);
-                image.fillTriangle(xs[0], ys[0], xs[2], ys[2], xs[3], ys[3]);
-                image.fillTriangle(xs[0], ys[0], xs[3], ys[3], xs[5], ys[5]);
-                image.fillTriangle(xs[3], ys[3], xs[4], ys[4], xs[5], ys[5]);
+                hexRows(pixels, width, xs, ys, next.colours().get(hex));
             }
             if (board != null) {
                 board.dispose();
             }
-            board = new Texture(image);
+            board = UiPixels.rgba(width, height, image, false);
             board.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
-            image.dispose();
         }
 
         void dispose() {
