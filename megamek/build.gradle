@@ -547,6 +547,7 @@ tasks.register("stageLicenseFiles", Sync) {
             'LICENSE',
             'LICENSE.code',
             'LICENSE.assets',
+            'LICENSE.third-party',
             'README.md'
     ]
 
