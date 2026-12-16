@@ -7,14 +7,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
-import java.util.function.Function;
 
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
 import com.badlogic.gdx.utils.Disposable;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
@@ -102,8 +100,6 @@ final class GpuAttackEffects implements Disposable {
     /** This frame's weapon lights: muzzle blasts, laser and PPC light, flamer streams. */
     private final List<GpuLavaLighting.Source> weaponLights = new ArrayList<>();
     private final GpuArtilleryBlast artilleryBlasts = new GpuArtilleryBlast();
-    private Map<Coords, Integer> minefields = Map.of();
-    private Function<Ray, BoardGeometry.Hit> minedLandscape = ray -> null;
     private final GpuEffectBatch flames = new GpuEffectBatch(2048);
     private final GpuEffectBatch beams = new GpuEffectBatch(MAX_MUZZLES * 4, "beams");
     private final GpuEffectBatch projectiles = new GpuEffectBatch(2048, "projectiles");
@@ -460,15 +456,6 @@ final class GpuAttackEffects implements Disposable {
         explosions.clear();
     }
 
-    /**
-     * The density of each minefield the local player knows of, by hex, whose mines lie on the ground until it is
-     * gone, and the terrain they lie on. An empty map draws none.
-     */
-    void setMinefields(Map<Coords, Integer> minefields, Function<Ray, BoardGeometry.Hit> landscape) {
-        this.minefields = Map.copyOf(minefields);
-        minedLandscape = landscape;
-    }
-
     /** Where each illumination round that just landed burst, by its target hex. */
     Map<Coords, Vector3> starShellOpenings() { return artilleryBlasts.starShellOpenings(); }
 
@@ -577,7 +564,7 @@ final class GpuAttackEffects implements Disposable {
         flames.begin();
         beams.begin();
         projectiles.begin();
-        if (volley.isEmpty() && artilleryBlasts.size() == 0 && minefields.isEmpty() && casualties.isEmpty()
+        if (volley.isEmpty() && artilleryBlasts.size() == 0 && casualties.isEmpty()
               && collapses.isEmpty()) { return false; }
         this.camera = camera;
         for (var casualty : casualties) {
@@ -596,7 +583,6 @@ final class GpuAttackEffects implements Disposable {
         }
         renderInterceptions();
         artilleryBlasts.emit(explosions);
-        artilleryBlasts.restingMines(explosions, minefields, minedLandscape);
         return true;
     }
 
@@ -1245,8 +1231,6 @@ final class GpuAttackEffects implements Disposable {
     public void dispose() {
         attack = null;
         camera = null;
-        minefields = Map.of();
-        minedLandscape = ray -> null;
         volley = List.of();
         instances = Map.of();
         library = null;

@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.clientGUI.boardview.gpu.BoardActionGeometry.*;
+import static megamek.client.ui.clientGUI.boardview.gpu.BoardOrderGeometry.disc;
 import static megamek.client.ui.clientGUI.boardview.gpu.BoardOrderGeometry.point;
 import static megamek.client.ui.clientGUI.boardview.gpu.BoardOrderGeometry.rgb;
 import static megamek.client.ui.clientGUI.boardview.gpu.GpuBoardMarks.*;
@@ -9,6 +10,7 @@ import static megamek.client.ui.clientGUI.boardview.gpu.UnitPlacement.*;
 import static megamek.client.ui.gdx.UiTheme.alpha;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -45,6 +47,7 @@ import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardTagProjection.HexTag;
 import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
 import megamek.common.board.Coords;
+import megamek.common.enums.MoveStepType;
 import megamek.common.units.Entity;
 import megamek.logging.MMLogger;
 
@@ -83,6 +86,9 @@ final class GpuBoardOverlay implements Disposable {
     private final GpuLinearOverlay ghostBlend = new GpuLinearOverlay();
     private ModelInstance overlay;
     private ModelInstance movementMarkers;
+    /** The minefields at rest, under everything else the overlay draws: a route crossing one runs over its band. */
+    private ModelInstance mineOverlay;
+    private boolean minesTactical;
     /** Deployment's reach bands, a mesh of their own: the preview moving them rebuilds only them. */
     private ModelInstance reachOverlay;
     private final GpuBoardReach reach;
@@ -262,6 +268,47 @@ final class GpuBoardOverlay implements Disposable {
             drawMarks(poses, false);
         } finally {
             Gdx.gl.glDepthFunc(GL20.GL_LEQUAL);
+            Gdx.gl.glDepthMask(true);
+            Gdx.gl.glDisable(GL20.GL_BLEND);
+            Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
+        }
+    }
+
+    /** When a stamping minefield's ripple starts, as its band closes, and the ripple's colour. */
+    private static final float STAMP_RIPPLE_SECONDS = .22f;
+    private static final Color MINE_FLASH = new Color(240 / 255f, 180 / 255f, 60 / 255f, 1);
+
+    /**
+     * The minefields stamping onto their hexes, as the overlay's model draws them once stamped, over the ground and
+     * under the units, with an amber ripple as their bands close.
+     */
+    void renderStamps(Camera camera, BoardMinefields minefields) {
+        List<Coords> stamping = minefields.stamping();
+        if (scene == null || stamping.isEmpty()) {
+            return;
+        }
+        Gdx.gl.glEnable(GL20.GL_BLEND);
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        Gdx.gl.glDepthMask(false);
+        if (tactical) {
+            Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
+        } else {
+            Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
+            Gdx.gl.glDepthFunc(GL20.GL_LEQUAL);
+        }
+        shapes.setProjectionMatrix(camera.combined);
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        try {
+            minefields.drawStamps(this::triangle);
+            for (Coords hex : stamping) {
+                if (scene.tile(hex) == null) {
+                    continue;
+                }
+                arrivalRipple(hex, BoardGeometry.center(hex, 0), BoardTacticalGeometry.floatingZ(scene, hex), MINE_FLASH,
+                      minefields.stamped(hex) * BoardMinefields.STAMP_MILLIS / 1000f - STAMP_RIPPLE_SECONDS, .8f);
+            }
+        } finally {
+            shapes.end();
             Gdx.gl.glDepthMask(true);
             Gdx.gl.glDisable(GL20.GL_BLEND);
             Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
@@ -470,6 +517,9 @@ final class GpuBoardOverlay implements Disposable {
             return;
         }
         batch.begin(camera);
+        if (mineOverlay != null) {
+            batch.render(mineOverlay);
+        }
         if (reachOverlay != null) {
             batch.render(reachOverlay);
         }
@@ -497,6 +547,11 @@ final class GpuBoardOverlay implements Disposable {
     /** The hex the plotted route's ghost ({@link #renderGhost}) stands on, or null without one. */
     Coords ghostHex() {
         return plotted == null ? null : plotted.arrival().coords();
+    }
+
+    /** The route's ghost as last drawn, for picking it, or null without one. */
+    ModelInstance ghostInstance() {
+        return ghostHex() == null ? null : ghost;
     }
 
     /**
@@ -620,7 +675,12 @@ final class GpuBoardOverlay implements Disposable {
             sink.material(material(true));
             route(sink, markers, moving);
             if (move.traits().flight() != null) {
-                owed(sink, markers, moving, move.traits().flight());
+                GpuFlightActions.Landing landing = move.traits().flight().actions().landing();
+                if (landing.armed() != null) {
+                    strip(markers, landing.approach(landing.armed() == MoveStepType.VERTICAL_LAND));
+                } else {
+                    owed(sink, markers, moving, move.traits().flight());
+                }
             }
             sink.material(material(tactical));
         }
@@ -641,6 +701,19 @@ final class GpuBoardOverlay implements Disposable {
             reach.draw(sink);
             reachOverlay = sink.end();
         }
+    }
+
+    /** After {@link #update}: the known minefields of the scene it showed. */
+    void updateMinefields(BoardMinefields minefields, boolean playing) {
+        if (!minefields.update(scene, playing) && tactical == minesTactical) { return; }
+        minesTactical = tactical;
+        if (mineOverlay != null) {
+            mineOverlay.model.dispose();
+            mineOverlay = null;
+        }
+        Sink sink = new Sink(material(tactical));
+        minefields.draw(sink);
+        mineOverlay = sink.end();
     }
 
     Map<Coords, Integer> damageNumbers() { return reach.damageNumbers(); }
@@ -721,7 +794,7 @@ final class GpuBoardOverlay implements Disposable {
                 }
                 for (var mark : leg.strokes()) {
                     if (leg.jump()) {
-                        orders.disc(sink, mark.from(), GpuMoveRoute.JUMP_DOT, 10, color);
+                        disc(sink, mark.from(), GpuMoveRoute.JUMP_DOT, 10, color);
                         if (lit != null) {
                             lit.mark(mark.from(), mark.to(), GpuMoveRoute.JUMP_DOT, mark.distance(), color);
                         }
@@ -734,7 +807,7 @@ final class GpuBoardOverlay implements Disposable {
                 }
             }
             for (var leg : path.legs()) {
-                orders.disc(sink, leg.to(), GpuMoveRoute.STEP_DOT, 16, alpha(moveColor(leg.band()), path.strength()));
+                disc(sink, leg.to(), GpuMoveRoute.STEP_DOT, 16, alpha(moveColor(leg.band()), path.strength()));
             }
             ring(scene, surfaces, markers, scene.tile(path.destination().coords()), .05f, .02f, .02f,
                   alpha(moveColor(path.band()), path.strength()), path.center().z);
@@ -746,6 +819,22 @@ final class GpuBoardOverlay implements Disposable {
         if (path.legs().isEmpty()) { return; }
         for (var pin : path.pins()) {
             ring(scene, surfaces, markers, pin.tile(), .06f, .2f, .02f, alpha(Color.WHITE, .95f), pin.center().z);
+        }
+    }
+
+    /**
+     * An armed landing's ground (mock 7): one mint outline around the runway it rolls out on, or its own hex for a
+     * vertical landing. It replaces the owed hexes, which it won't fly.
+     */
+    private void strip(Sink markers, GpuFlightActions.Approach approach) {
+        Set<Coords> hexes = new HashSet<>();
+        for (Coords coords : approach.hexes()) {
+            if (scene.tile(coords) != null) {
+                hexes.add(coords);
+            }
+        }
+        if (!hexes.isEmpty()) {
+            outline(scene, surfaces, markers, hexes, tactical ? .03f : .05f, false, alpha(MINT, .9f));
         }
     }
 
@@ -794,7 +883,7 @@ final class GpuBoardOverlay implements Disposable {
             float start = i == 1 ? .2f : 0;
             if (mark == GpuFlight.Mark.NONE || marks.get(i - 1) == GpuFlight.Mark.NONE) {
                 for (float d = start; d < length; d += gap) {
-                    orders.disc(sink, orders.above(a, b, d / length, draped), dotSize, 8, dot);
+                    disc(sink, orders.above(a, b, d / length, draped), dotSize, 8, dot);
                 }
             } else {
                 Color color = alpha(mark == GpuFlight.Mark.FREE && marks.get(i - 1) == GpuFlight.Mark.FREE
@@ -837,7 +926,7 @@ final class GpuBoardOverlay implements Disposable {
             segment(sink, new Vector3(center).mulAdd(toward, .16f), new Vector3(center).mulAdd(toward, .62f), width,
                   color);
         }
-        orders.disc(sink, center, tactical ? 3 * PIXEL : .085f, 12, color);
+        disc(sink, center, tactical ? 3 * PIXEL : .085f, 12, color);
     }
 
     private Color moveColor(GpuMovePlan.Band band) {
@@ -874,6 +963,10 @@ final class GpuBoardOverlay implements Disposable {
         if (overlay != null) {
             overlay.model.dispose();
             overlay = null;
+        }
+        if (mineOverlay != null) {
+            mineOverlay.model.dispose();
+            mineOverlay = null;
         }
         if (reachOverlay != null) {
             reachOverlay.model.dispose();

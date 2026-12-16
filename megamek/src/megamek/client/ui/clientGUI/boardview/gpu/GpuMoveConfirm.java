@@ -20,6 +20,7 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.common.ManeuverType;
 import megamek.common.board.Coords;
 
 /**
@@ -123,12 +124,16 @@ final class GpuMoveConfirm implements GpuHud.Component {
         Ghost ghost = ghost(inputs);
         GpuMovePlan.Snapshot move = inputs.frame().panels().move();
         boolean flight = move.traits().flight() != null;
-        // A flight turns by MegaMek's Turn, which only some aerospace units have (not a spheroid in atmosphere), and
-        // only where its straight hexes allow one: until then its turn arrows hide. A ground unit turns where its
-        // facing matters (not infantry whose weapons all fire around it).
+        // A flight turns by MegaMek's Turn, and only where its straight hexes allow one: until then its turn arrows
+        // hide. An Immelmann or Split-S turns to any facing for free until it flies on, and a spheroid in atmosphere
+        // turns free in place though MegaMek disables its Turn. A ground unit turns where its facing matters (not
+        // infantry whose weapons all fire around it).
         BoardScene.Command turn = flight ? command(TURN) : null;
-        boolean turning = ghost != null && (flight ? usable(turn) && (move.traits().flight().turnLeft().able()
-              || move.traits().flight().turnRight().able()) : move.facingMatters());
+        GpuFlight flying = move.traits().flight();
+        boolean turning = ghost != null && (flight ? (usable(turn)
+              || flying.actions().facing() != ManeuverType.MAN_NONE
+              || flying.turnLeft().free() || flying.turnRight().free())
+              && (flying.turnLeft().able() || flying.turnRight().able()) : move.facingMatters());
         chip.setVisible(ghost != null);
         if (!turning) {
             turns.hide();
@@ -152,15 +157,24 @@ final class GpuMoveConfirm implements GpuHud.Component {
             entering = false;
             return;
         }
+        if (!ghost.home() && inputs.view().hoveredUnit() != move.entityId()) {
+            // A ghost over the unit's own hex (an Immelmann's climb) would read through any of the tag: it hides.
+            boolean over = !move.route().isEmpty() && move.route().getLast().coords().equals(position(inputs, move));
+            nameplates.yieldTo(move.entityId(), new Rectangle(ghost.ground().x - ghost.width() / 2, ghost.ground().y,
+                  ghost.width(), ghost.height()), over ? 0 : GpuNameplates.YIELDED_TAG_OPACITY);
+        }
         // Walk-on step 1: Enter settles the entry hex, facing, height, mode and setup; step 2's ✕ goes back to it.
         entering = settingUp && entry.placed();
         boolean entered = ownEntry && entry.stage() == GpuBoardSource.EntryStage.ENTERED;
-        boolean staying = move.route().isEmpty() && !move.traits().converting();
+        GpuTransport transport = move.traits().transport();
+        boolean staying = move.route().isEmpty() && !move.traits().converting()
+              && (transport == null || !transport.planned());
         mainId = staying ? holdId() : doneId();
         // A flight's Move waits while its velocity still owes hexes: the tip says how many.
         boolean waits = !entering && !usable(command(mainId));
         chip.main(entering ? text("GpuBoard.hud.move.entry.enter")
               : staying ? text("GpuBoard.hud.move.hold")
+              : flight ? text("GpuBoard.hud.move.confirmFlight", flying.thrust(), flying.safe())
               : text("GpuBoard.hud.move.confirmPlan", move.typeLabel(), move.cost(), move.budget()),
               entering ? text("GpuBoard.hud.move.entry.enterTip",
                     GpuHintLine.key(inputs.preferences(), KeyCommandBind.DONE))
@@ -176,11 +190,23 @@ final class GpuMoveConfirm implements GpuHud.Component {
         } else if (elevates) {
             parts.add(GpuDeployHeight.label(GpuDeployHeight.Kind.of(move.traits()), move.traits().elevation()));
         }
-        if (!staying) {
+        if (!staying && flight) {
+            // Aero earn no target movement modifier (Compute.getEarnedTargetMovementModifier): evading is what counts
+            GpuFlightActions.Evade evade = move.traits().flight().actions().evade();
+            if (evade.planned()) {
+                parts.add(text("GpuBoard.hud.move.confirmEvading", signed(evade.bonus())));
+            }
+            parts.add(text("GpuBoard.hud.move.confirmHeat", signed(move.heat())));
+        } else if (!staying) {
+            GpuGroundActions ground = move.traits().ground();
+            if ((ground != null) && (ground.evade() != null) && ground.evade().planned()) {
+                parts.add(text("GpuBoard.hud.move.confirmEvading", signed(ground.evade().bonus())));
+            }
             parts.add(text("GpuBoard.hud.move.confirmStats", signed(move.tmm()), signed(move.heat())));
         }
         chip.stats(String.join(" · ", parts));
-        BoardScene.Command pick = GpuMoveContext.pick(inputs.frame().scene().commands());
+        BoardScene.Command pick = GpuMoveContext.pick(inputs.frame().scene().commands(),
+              move.traits().transport() != null);
         // Situation commands (Unload, Unjam, ...) are steps of the move; a walk-on unit takes none before it entered
         boolean pressing = !settingUp && GpuMoveContext.pressing(pick);
         contextId = pressing ? pick.id() : "";
@@ -217,6 +243,12 @@ final class GpuMoveConfirm implements GpuHud.Component {
                         GpuHintLine.key(inputs.preferences(), KeyCommandBind.TURN_RIGHT)), true, root.getParent(),
                   ghost.middle(), ghost.width, chip);
         }
+    }
+
+    /** The unit's hex on the board now, or null off it. */
+    private static Coords position(GpuHud.Inputs inputs, GpuMovePlan.Snapshot move) {
+        GpuBattleStatus.UnitStatus unit = GpuHudState.unit(inputs.frame().status(), move.entityId());
+        return unit == null ? null : unit.position();
     }
 
     /** The route's gait colour: its last step's band in the player's movement colours, or null. */
@@ -313,7 +345,10 @@ final class GpuMoveConfirm implements GpuHud.Component {
             }
             coords = last.coords();
             level = last.level();
-            home = onBoard && coords.equals(unit.position());
+            // A flight's ghost that climbs or dives in place (an Immelmann, a Split-S) hangs over the unit, not on it.
+            BoardScene.Unit drawn = flight ? drawn(scene, move.entityId()) : null;
+            home = onBoard && coords.equals(unit.position())
+                  && (drawn == null || Math.abs(drawn.location().elevation() - level) < .5f);
         }
         BoardScene.Tile tile = scene.tile(coords);
         Vector2 point = tile == null ? null : screen(inputs, tile, level);

@@ -95,7 +95,7 @@ final class GpuWaterImpacts implements Disposable {
 
     private void suitSplashes(Camera camera, BoardScene scene, Map<String, ModelInstance> instances, UnitAttachmentMotion release) {
         if (attachment != release) { suitEntries.clear(); attachment = release; }
-        if (release == null || release.boarding()) { return; }
+        if (release == null || release.boarding() || release.bay()) { return; }
         var unit = release.event.before();
         var instance = instances.get(unit.id() + ":" + unit.part());
         if (instance != null) {

@@ -51,11 +51,14 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.util.PlayerColour;
+import megamek.common.ManeuverType;
 import megamek.common.OffBoardDirection;
 import megamek.common.ResolvedAttack;
 import megamek.common.actions.ArtilleryAttackAction;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
+import megamek.common.enums.MoveStepType;
+import megamek.common.rolls.TargetRoll;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
 import megamek.common.units.Mek;
@@ -256,8 +259,8 @@ class GpuCommandDockSmokeTest {
             Shot plan = movement(atlasRoute(), ATLAS);
             Dock dock = dock(hud, plan);
             show(hud, dock, plan);
-            clickAndShow(hud, dock, plan, "dock-mode-walk", "dock-undo", "dock-waypoint", "dock-main",
-                  "dock-secondary");
+            clickAndShow(hud, dock, plan, "dock-mode-walk", "dock-undo", "dock-waypoint", "dock-main");
+            assertNull(dock.find("dock-secondary"), "a plan off a flee hex has no second button");
             click(hud, button(dock, "dock-more"));
             show(hud, dock, plan);
             click(hud, dock.drawer().findActor("dock-more-dock.turnLeft"));
@@ -266,7 +269,7 @@ class GpuCommandDockSmokeTest {
             verify(moves).turn(-1);
             verify(moves).undo();
             verify(moves).pinDestination();
-            assertEquals(List.of(DONE, SKIP), ran);
+            assertEquals(List.of(DONE), ran);
             // The route walks, so the planner's choice outlines Walk and not Run (plan G2).
             TextButton walk = dock.find("dock-mode-walk");
             TextButton run = dock.find("dock-mode-run");
@@ -280,14 +283,16 @@ class GpuCommandDockSmokeTest {
             assertSame(automatic, run.getStyle());
             assertNotSame(walk.getStyle(), run.getStyle());
 
-            // Without a route Confirm is ghosted and DONE says how to go on instead of committing.
+            // Without anything planned the main button is Hold position: it and DONE hold the unit (MegaMek's Skip).
             ran.clear();
             show(hud, dock, movement(GpuMovePlan.Snapshot.EMPTY, ATLAS));
-            assertTrue(((TextButton) dock.find("dock-main")).isDisabled());
+            assertFalse(button(dock, "dock-main").isDisabled());
+            assertEquals(UiTheme.upper(Messages.getString("GpuBoard.hud.dock.holdPosition")),
+                  button(dock, "dock-main").getText().toString());
             dock.dock().main();
-            verify(toasts).post(ToastLevel.INFO, "Plot a route first, or use Hold position");
             assertEquals("automatic \u00B7 facing N", label(dock, "dock-legend"));
-            assertEquals(List.of(), ran);
+            assertEquals(List.of(SKIP), ran);
+            ran.clear();
             // An explicit mode names its own word in the legend, as walking backwards does (E2b gearLabel).
             show(hud, dock, movement(explicit(GpuMovePlan.Mode.BACK, "Walk backwards"), ATLAS));
             assertEquals("Walk backwards only \u00B7 facing N", label(dock, "dock-legend"));
@@ -296,7 +301,7 @@ class GpuCommandDockSmokeTest {
             // (GpuBoardActions.skipButton).
             Shot skipHidden = withInfo(movement(GpuMovePlan.Snapshot.EMPTY, ATLAS), DONE, DONE);
             show(hud, dock, skipHidden);
-            clickAndShow(hud, dock, skipHidden, "dock-secondary");
+            clickAndShow(hud, dock, skipHidden, "dock-main");
             assertEquals(List.of(DONE), ran);
 
             // A Mek down plans its stand (GpuStandUp): the context slot, a tool as narrow as the turns, shows Stand up
@@ -1036,13 +1041,30 @@ class GpuCommandDockSmokeTest {
                   command("MoveDecelerate", "Decelerate", false), command("MoveAccNext", "Accelerate next", true),
                   command("moveRaiseElevation", "Go Up", true), command("moveLowerElevation", "Go Down", true),
                   command("MoveEvadeAero", "Evade", true), command("MoveOff", "Fly Off", true),
+                  command("MoveManeuver", "Maneuver", true), command("MoveLand", "Land", false),
+                  command("MoveRam", "Ram", true),
                   command(DONE, "Move", true), command(GpuBoardActions.CLEAR_ID, "Clear", true));
             List<GpuFlight.Owed> owed = List.of(new GpuFlight.Owed(new Coords(4, 3), 0, 0, GpuFlight.Mark.NONE),
                   new GpuFlight.Owed(new Coords(4, 2), 0, 0, GpuFlight.Mark.FREE),
                   new GpuFlight.Owed(new Coords(4, 1), 0, 0, GpuFlight.Mark.THRUST));
+            // Its actions row: two of three maneuvers open, Evade for 2 thrust, Land (not before moving) and Ram.
+            GpuFlightActions.Evade evadable = new GpuFlightActions.Evade(false, 2, 3, false, null);
+            GpuFlightActions.Landing high = new GpuFlightActions.Landing(5, true, false, false, false);
+            List<GpuFlightActions.Maneuver> maneuvers = List.of(
+                  new GpuFlightActions.Maneuver(ManeuverType.MAN_LOOP, 4, 6, "Needs velocity 4 · now 3"),
+                  new GpuFlightActions.Maneuver(ManeuverType.MAN_IMMELMAN, 4, 6, null),
+                  new GpuFlightActions.Maneuver(ManeuverType.MAN_SPLIT_S, 2, 7, null),
+                  new GpuFlightActions.Maneuver(ManeuverType.MAN_HAMMERHEAD, 3, 8, null),
+                  new GpuFlightActions.Maneuver(ManeuverType.MAN_HALF_ROLL, 1, 4, null),
+                  new GpuFlightActions.Maneuver(ManeuverType.MAN_BARREL_ROLL, 1, 5, null),
+                  new GpuFlightActions.Maneuver(ManeuverType.MAN_SIDE_SLIP_LEFT, 1, 5, null),
+                  new GpuFlightActions.Maneuver(ManeuverType.MAN_SIDE_SLIP_RIGHT, 1, 5, null),
+                  new GpuFlightActions.Maneuver(ManeuverType.MAN_VIFF, 5, 7, "VSTOL units only"));
+            GpuFlightActions actions = new GpuFlightActions(maneuvers, ManeuverType.MAN_NONE, evadable, high, false,
+                  0);
             GpuFlight flying = new GpuFlight(3, 4, 4, 1, 5, 8, 40, 16, 24, new GpuFlight.Turn(true, 1, null, null),
                   new GpuFlight.Turn(false, 0, "Fly 2 more hexes straight before turning again.", "In 2 hexes"),
-                  owed, null, List.of(), 40, 2);
+                  owed, null, List.of(), 40, 2, actions);
             Shot aero = flight(flying, aeroCommands);
             Dock dock = dock(hud, aero);
             show(hud, dock, aero);
@@ -1070,12 +1092,22 @@ class GpuCommandDockSmokeTest {
                   button(dock, "dock-secondary").getText().toString());
             assertEquals(Messages.getString("GpuBoard.hud.flight.foot", "N") + " · "
                   + Messages.getString("GpuBoard.hud.flight.fuelBurns", 40, 2), label(dock, "dock-foot"));
+            assertFalse(button(dock, "dock-maneuver").isDisabled());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.act.maneuverOpen", 7, 9), sub(dock, "dock-maneuver"));
+            assertFalse(button(dock, "dock-evade").isDisabled());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.act.evadeSub", 2, 3), sub(dock, "dock-evade"));
+            assertTrue(button(dock, "dock-land").isDisabled());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.act.landFirst"), sub(dock, "dock-land"));
+            assertFalse(button(dock, "dock-ram").isDisabled());
+            assertNull(dock.find("dock-launch"), "only a carrier launches");
+            assertNull(dock.find("dock-hover"), "only a VSTOL hovers");
             hud.assertLayout(dock.dock().actor(), neighbours(hud, dock));
             hud.capture("g6-movement-flight").dispose();
             for (int[] size : new int[][] { { 1280, 720 }, { 1600, 900 }, { 1920, 1080 } }) {
                 hud.size(size[0], size[1]);
                 show(hud, dock, aero);
-                for (String name : List.of("dock-accelerate", "dock-decelerate", "dock-turn-left", "dock-turn-right")) {
+                for (String name : List.of("dock-accelerate", "dock-decelerate", "dock-turn-left", "dock-turn-right",
+                      "dock-maneuver", "dock-evade", "dock-land", "dock-ram")) {
                     Label caption = button(dock, name).getLabel();
                     assertTrue(caption.getPrefWidth() <= caption.getWidth() + .5f,
                           name + " fits its caption at " + size[0] + "x" + size[1] + ": " + caption.getPrefWidth()
@@ -1094,10 +1126,211 @@ class GpuCommandDockSmokeTest {
             verify(moves).flyOn();
             click(hud, button(dock, "dock-main"));
             assertEquals(List.of(), ran, "nothing to confirm while hexes are owed");
+            click(hud, button(dock, "dock-evade"));
+            verify(moves).evade(true);
+            click(hud, button(dock, "dock-ram"));
+            verify(moves).ram();
             click(hud, button(dock, "dock-more"));
             show(hud, dock, aero);
-            assertEquals(List.of("MORE MOVEMENT", "ACCELERATE NEXT", "EVADE", "FLY OFF"), texts(dock.drawer()));
+            assertEquals(List.of("MORE MOVEMENT", "ACCELERATE NEXT", "FLY OFF"), texts(dock.drawer()));
             click(hud, button(dock, "dock-more"));
+
+            // Maneuver opens the picker in the same panel: a card per maneuver, a closed one says why in coral; an open
+            // one plots it and closes the panel. More switches the panel back to its commands.
+            click(hud, button(dock, "dock-maneuver"));
+            show(hud, dock, aero);
+            assertTrue(dock.dock().drawer().isOpen() && dock.dock().drawer().isPicking());
+            assertEquals(9, names(dock.drawer(), "dock-maneuver-").size());
+            UiButton loopCard = dock.drawer().findActor("dock-maneuver-1");
+            assertTrue(loopCard.isDisabled());
+            assertTrue(texts(loopCard).contains("Needs velocity 4 · now 3"), texts(loopCard).toString());
+            UiButton immelmannCard = dock.drawer().findActor("dock-maneuver-2");
+            assertFalse(immelmannCard.isDisabled());
+            assertTrue(texts(immelmannCard).contains(GpuFlightActions.effect(ManeuverType.MAN_IMMELMAN, true)));
+            assertTrue(texts(immelmannCard).contains(UiTheme.upper(Messages.getString("GpuBoard.hud.flight.card.roll",
+                  6))), texts(immelmannCard).toString());
+            hud.capture("g6-movement-flight-maneuvers").dispose();
+            click(hud, button(dock, "dock-more"));
+            show(hud, dock, aero);
+            assertFalse(dock.dock().drawer().isPicking(), "More shows its commands in the open panel");
+            assertEquals(List.of("MORE MOVEMENT", "ACCELERATE NEXT", "FLY OFF"), texts(dock.drawer()));
+            click(hud, button(dock, "dock-maneuver"));
+            show(hud, dock, aero);
+            click(hud, dock.drawer().findActor("dock-maneuver-1"));
+            verify(moves, never()).maneuver(ManeuverType.MAN_LOOP);
+            click(hud, dock.drawer().findActor("dock-maneuver-2"));
+            verify(moves).maneuver(ManeuverType.MAN_IMMELMAN);
+            show(hud, dock, aero);
+            assertFalse(dock.dock().drawer().isOpen(), "Picking one closes the panel");
+
+            // Evading: the toggle is on in amber, the thrust caption and the note say what it costs.
+            GpuFlight evading = new GpuFlight(3, 4, 4, 3, 5, 8, 40, 16, 24, flying.turnLeft(), flying.turnRight(),
+                  owed, null, List.of(), 40, 2, new GpuFlightActions(maneuvers, ManeuverType.MAN_NONE,
+                  new GpuFlightActions.Evade(true, 2, 3, false, null), high, false, 0));
+            Shot evasive = flight(evading, aeroCommands);
+            show(hud, dock, evasive);
+            assertEquals("EVADING", button(dock, "dock-evade").getText().toString());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.thrust", 3, 5) + " "
+                  + Messages.getString("GpuBoard.hud.flight.thrustEvade", 2), label(dock, "dock-thrust"));
+            assertTrue(label(dock, "dock-stand-note").startsWith(Messages.getString("GpuBoard.hud.flight.noteEvade",
+                  3, "@").split("@")[0]), label(dock, "dock-stand-note"));
+            hud.capture("g6-movement-flight-evading").dispose();
+            click(hud, button(dock, "dock-evade"));
+            verify(moves).evade(false);
+
+            // After a Split-S its facing is open: the mint note says the turns are free until it flies on.
+            GpuFlight.Turn free = new GpuFlight.Turn(true, 0, null, null);
+            GpuFlight facing = new GpuFlight(3, 4, 4, 3, 5, 8, 40, 16, 24, free, free,
+                  owed, null, List.of(), 40, 2, new GpuFlightActions(maneuvers, ManeuverType.MAN_SPLIT_S,
+                  evadable, high, false, 0, ManeuverType.MAN_SPLIT_S));
+            show(hud, dock, flight(facing, aeroCommands));
+            assertEquals(Messages.getString("GpuBoard.hud.flight.noteFacing",
+                  GpuFlightActions.name(ManeuverType.MAN_SPLIT_S)), label(dock, "dock-stand-note"));
+            hud.capture("g6-movement-flight-facing").dispose();
+
+            // At altitude 1 before it moves, Land shows its strip and roll, and a blocked one says where (mock 7).
+            List<BoardScene.Command> landable = aeroCommands.stream().map(c -> c.id().equals("MoveLand")
+                  ? command("MoveLand", "Land", true) : c).toList();
+            List<Coords> runway = List.of(new Coords(4, 3), new Coords(4, 2), new Coords(4, 1), new Coords(4, 0),
+                  new Coords(4, -1));
+            GpuFlightActions.Approach clear = new GpuFlightActions.Approach(7, runway, 5, null, -1, null);
+            GpuFlightActions.Landing low = new GpuFlightActions.Landing(1, true, false, false, false, clear,
+                  GpuFlightActions.Approach.NONE, null);
+            show(hud, dock, flight(new GpuFlight(3, 3, 0, 0, 5, 8, 48, 16, 0, flying.turnLeft(), flying.turnRight(),
+                  owed, null, List.of(), 40, 0, new GpuFlightActions(maneuvers, ManeuverType.MAN_NONE, evadable, low,
+                  false, 0)), landable));
+            assertFalse(button(dock, "dock-land").isDisabled());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.act.landStrip", 5, "7+"), sub(dock, "dock-land"));
+            click(hud, button(dock, "dock-land"));
+            verify(moves).land(false);
+            GpuFlightActions.Landing blocked = new GpuFlightActions.Landing(1, true, false, false, false,
+                  new GpuFlightActions.Approach(7, runway, 5, new Coords(4, 1), 3, "Ground units in the way"),
+                  GpuFlightActions.Approach.NONE, null);
+            show(hud, dock, flight(new GpuFlight(3, 3, 0, 0, 5, 8, 48, 16, 0, flying.turnLeft(), flying.turnRight(),
+                  owed, null, List.of(), 40, 0, new GpuFlightActions(maneuvers, ManeuverType.MAN_NONE, evadable,
+                  blocked, false, 0)), landable));
+            assertTrue(button(dock, "dock-land").isDisabled());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.act.landBlocked", 3), sub(dock, "dock-land"));
+
+            // With no hexes owed and nothing plotted, the main button holds it (MegaMek's Skip), as on the ground; there
+            // is no second button. Once plotted, it confirms the move.
+            List<BoardScene.Command> holdable = new ArrayList<>(landable);
+            holdable.add(command(SKIP, "Skip", true));
+            GpuFlight still = new GpuFlight(3, 3, 0, 0, 5, 8, 48, 16, 0, flying.turnLeft(), flying.turnRight(),
+                  owed, null, List.of(), 40, 0, new GpuFlightActions(maneuvers, ManeuverType.MAN_NONE, evadable, low,
+                  false, 0));
+            Shot unplotted = flight(still, holdable, false);
+            show(hud, dock, unplotted);
+            assertEquals(UiTheme.upper(Messages.getString("GpuBoard.hud.dock.holdPosition")),
+                  button(dock, "dock-main").getText().toString());
+            assertNull(dock.find("dock-secondary"), "Hold position is the main button");
+            ran.clear();
+            clickAndShow(hud, dock, unplotted, "dock-main");
+            assertEquals(List.of(SKIP), ran);
+            ran.clear();
+            show(hud, dock, flight(still, holdable));
+            assertEquals(UiTheme.upper(Messages.getString("GpuBoard.hud.dock.confirmMove")),
+                  button(dock, "dock-main").getText().toString());
+            assertNull(dock.find("dock-secondary"));
+
+            // Armed, MegaMek's Land is disabled: the slot stays pressed, the main button lands with its roll, the mint
+            // note says how to fly on instead, and Fly on is gone. A second click on Land lands too.
+            GpuFlightActions.Landing armed = new GpuFlightActions.Landing(1, true, false, false, false, clear,
+                  GpuFlightActions.Approach.NONE, MoveStepType.LAND);
+            Shot landing = flight(new GpuFlight(3, 3, 0, 0, 5, 8, 48, 16, 0, flying.turnLeft(), flying.turnRight(),
+                  owed, null, List.of(), 40, 0, new GpuFlightActions(maneuvers, ManeuverType.MAN_NONE, evadable, armed,
+                  false, 0)), aeroCommands);
+            show(hud, dock, landing);
+            assertFalse(button(dock, "dock-land").isDisabled());
+            assertTrue(button(dock, "dock-land").isChecked(), "pressed while armed");
+            assertEquals(Messages.getString("GpuBoard.hud.flight.act.landArmed", "7+"), sub(dock, "dock-land"));
+            assertEquals(UiTheme.upper(Messages.getString("GpuBoard.hud.flight.landNow", "7+", 58)),
+                  button(dock, "dock-main").getText().toString());
+            assertFalse(button(dock, "dock-main").isDisabled());
+            assertTrue(label(dock, "dock-stand-note").startsWith(Messages.getString("GpuBoard.hud.flight.noteLand",
+                  "@").split("@")[0]), label(dock, "dock-stand-note"));
+            assertNull(dock.find("dock-secondary"), "no Fly on while it lands");
+            for (String held : List.of("dock-accelerate", "dock-turn-left", "dock-evade")) {
+                assertTrue(button(dock, held).isDisabled(), held + " waits while it lands");
+            }
+            hud.assertLayout(dock.dock().actor(), neighbours(hud, dock));
+            hud.capture("g6-movement-flight-land").dispose();
+            click(hud, button(dock, "dock-land"));
+            assertEquals(List.of(DONE), ran);
+            ran.clear();
+
+            // A VSTOL lands on a runway or vertically: one Land slot keeps the row's captions whole and opens the
+            // choice in the drawer, each kind with its strip and roll. Choosing one arms it and closes the choice.
+            List<BoardScene.Command> vstolCommands = new ArrayList<>(landable);
+            vstolCommands.add(command("MoveVLand", "Vertical Land", true));
+            GpuFlightActions.Approach here = new GpuFlightActions.Approach(8, List.of(new Coords(4, 3)), 1, null, -1,
+                  null);
+            GpuFlightActions.Landing vstol = new GpuFlightActions.Landing(1, true, true, false, false, clear, here,
+                  null);
+            show(hud, dock, flight(new GpuFlight(3, 3, 0, 0, 5, 8, 48, 16, 0, flying.turnLeft(), flying.turnRight(),
+                  owed, null, List.of(), 40, 0, new GpuFlightActions(maneuvers, ManeuverType.MAN_NONE, evadable, vstol,
+                  false, 0)), vstolCommands));
+            assertNull(dock.find("dock-land"), "Land waits in the choice");
+            assertNull(dock.find("dock-vertical-land"));
+            assertFalse(button(dock, "dock-landing").isDisabled());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.act.landChoose"), sub(dock, "dock-landing"));
+            hud.assertLayout(dock.dock().actor(), neighbours(hud, dock));
+            click(hud, button(dock, "dock-landing"));
+            show(hud, dock, flight(new GpuFlight(3, 3, 0, 0, 5, 8, 48, 16, 0, flying.turnLeft(), flying.turnRight(),
+                  owed, null, List.of(), 40, 0, new GpuFlightActions(maneuvers, ManeuverType.MAN_NONE, evadable, vstol,
+                  false, 0)), vstolCommands));
+            assertTrue(dock.dock().drawer().isOpen());
+            UiButton vertical = dock.drawer().findActor("dock-vertical-land");
+            assertNotNull(vertical);
+            assertEquals(Messages.getString("GpuBoard.hud.flight.act.landHere", "8+"),
+                  vertical.details.getFirst().getText().toString());
+            hud.capture("g6-movement-flight-land-choice").dispose();
+            click(hud, vertical);
+            verify(moves).land(true);
+            assertFalse(dock.dock().drawer().isOpen(), "choosing closes the choice");
+
+            // Picking a ram's target (mock 7): Ram is pressed and counts what is in reach, the main button waits for
+            // the map's click, and the flight's other controls hold.
+            GpuFlightActions.Ram lucifer = new GpuFlightActions.Ram(11, "Lucifer", new Coords(4, 2), 0, 8, 42, 9,
+                  null);
+            GpuFlightActions.Ram sparrow = new GpuFlightActions.Ram(12, "Sparrowhawk", new Coords(6, 1), 0,
+                  TargetRoll.IMPOSSIBLE, 0, 0, "Target must be done with movement");
+            GpuFlightActions picking = new GpuFlightActions(maneuvers, ManeuverType.MAN_NONE, evadable,
+                  GpuFlightActions.Landing.NONE, false, 0, ManeuverType.MAN_NONE,
+                  new GpuFlightActions.Ramming(true, List.of(lucifer, sparrow), null));
+            show(hud, dock, flight(new GpuFlight(3, 3, 0, 0, 5, 8, 48, 16, 0, flying.turnLeft(), flying.turnRight(),
+                  owed, null, List.of(), 40, 2, picking), aeroCommands));
+            assertTrue(button(dock, "dock-ram").isChecked(), "pressed while picking");
+            assertFalse(button(dock, "dock-ram").isDisabled(), "a second click leaves the ram");
+            assertEquals(Messages.getString("GpuBoard.hud.flight.act.ramInReach", 1), sub(dock, "dock-ram"));
+            assertEquals(UiTheme.upper(Messages.getString("GpuBoard.hud.flight.ramPick")),
+                  button(dock, "dock-main").getText().toString());
+            assertTrue(button(dock, "dock-main").isDisabled());
+            assertNull(dock.find("dock-secondary"), "no Fly on while it picks");
+            for (String held : List.of("dock-accelerate", "dock-turn-left", "dock-evade")) {
+                assertTrue(button(dock, held).isDisabled(), held + " waits while it picks");
+            }
+            hud.assertLayout(dock.dock().actor(), neighbours(hud, dock));
+            hud.capture("g6-movement-flight-ram-pick").dispose();
+
+            // Armed: Ram names the target and roll, the main button rams, and the note gives the damage both ways.
+            GpuFlightActions ramming = new GpuFlightActions(maneuvers, ManeuverType.MAN_NONE, evadable,
+                  GpuFlightActions.Landing.NONE, false, 0, ManeuverType.MAN_NONE,
+                  new GpuFlightActions.Ramming(false, List.of(), lucifer));
+            show(hud, dock, flight(new GpuFlight(3, 3, 0, 0, 5, 8, 48, 16, 0, flying.turnLeft(), flying.turnRight(),
+                  List.of(), null, List.of(), 40, 2, ramming), aeroCommands));
+            assertTrue(button(dock, "dock-ram").isChecked(), "pressed while armed");
+            assertEquals(Messages.getString("GpuBoard.hud.flight.act.ramArmed", "Lucifer", "8+"),
+                  sub(dock, "dock-ram"));
+            assertEquals(UiTheme.upper(Messages.getString("GpuBoard.hud.flight.ramNow", "Lucifer", "8+",
+                  lucifer.odds())), button(dock, "dock-main").getText().toString());
+            assertFalse(button(dock, "dock-main").isDisabled());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.noteRam", 42, 9), label(dock, "dock-stand-note"));
+            hud.assertLayout(dock.dock().actor(), neighbours(hud, dock));
+            hud.capture("g6-movement-flight-ram").dispose();
+            click(hud, button(dock, "dock-main"));
+            assertEquals(List.of(DONE), ran);
+            ran.clear();
 
             // At the north edge with velocity left: the main button flies off.
             GpuFlight edge = new GpuFlight(3, 3, 1, 0, 5, 8, 10, 16, 38, GpuFlight.Turn.NONE, GpuFlight.Turn.NONE,
@@ -1124,15 +1357,75 @@ class GpuCommandDockSmokeTest {
             hud.capture("g6-movement-flight-stall").dispose();
             click(hud, button(dock, "dock-main"));
             assertEquals(List.of(DONE), ran);
+            ran.clear();
+
+            // A carrier with its velocity flown (mock 7): Launch counts what could leave and opens its form, a box per
+            // bay with a row per craft. Five through two doors make the first three roll, so the go button warns.
+            List<BoardScene.Command> carrierCommands = List.of(command("moveNext", "Next Unit", true),
+                  command("MoveLaunch", "Launch", true), command(DONE, "Move", true));
+            GpuFlightActions.Bay fighters = new GpuFlightActions.Bay(0, 1, false, 2, 4, List.of(
+                  new GpuFlightActions.Craft(21, "Lucifer LCF-R16", 5, true),
+                  new GpuFlightActions.Craft(22, "Lucifer LCF-R16", 5, true),
+                  new GpuFlightActions.Craft(23, "Sparrowhawk SPR-H5", 5, true),
+                  new GpuFlightActions.Craft(24, "Sparrowhawk SPR-H5", 5, true),
+                  new GpuFlightActions.Craft(25, "Corsair CSR-V12", 6, true)));
+            GpuFlightActions.Bay shuttles = new GpuFlightActions.Bay(1, 2, true, 1, 2, List.of(
+                  new GpuFlightActions.Craft(31, "Hamilton Shuttle", 6, false)));
+            GpuFlightActions.Bay broken = new GpuFlightActions.Bay(-1, 3, false, 0, 0, List.of(
+                  new GpuFlightActions.Craft(41, "Stuka STU-K5", 5, false)));
+            GpuFlightActions carrying = new GpuFlightActions(List.of(), ManeuverType.MAN_NONE,
+                  GpuFlightActions.Evade.NONE, GpuFlightActions.Landing.NONE, true, 6, ManeuverType.MAN_NONE,
+                  GpuFlightActions.Ramming.NONE,
+                  new GpuFlightActions.Launching(List.of(fighters, shuttles, broken), List.of(), 2, 5, false, null));
+            Shot carrier = flight(new GpuFlight(2, 2, 0, 0, 3, 5, 0, 16, 32, GpuFlight.Turn.NONE, GpuFlight.Turn.NONE,
+                  List.of(), null, List.of(), 400, 0, carrying), carrierCommands);
+            show(hud, dock, carrier);
+            String launchNote = label(dock, "dock-stand-note");
+            assertTrue(launchNote.contains("Lucifer LCF-R16 ") && launchNote.contains(" when movement ends"),
+                  "The launch note names each craft that rolls and says when the results show: " + launchNote);
+            assertFalse(button(dock, "dock-launch").isDisabled());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.act.launching", 5), sub(dock, "dock-launch"));
+            click(hud, button(dock, "dock-launch"));
+            show(hud, dock, carrier);
+            assertTrue(dock.dock().drawer().isOpen());
+            assertNotNull(dock.drawer().findActor("dock-launch-form"));
+            assertNotNull(dock.drawer().findActor("dock-launch-craft-21"));
+            assertTrue(((UiButton) dock.drawer().findActor("dock-launch-craft-41")).isDisabled(), "no doors left");
+            UiButton go = dock.drawer().findActor("dock-launch-go");
+            assertFalse(go.isDisabled());
+            hud.assertLayout(dock.dock().actor(), neighbours(hud, dock));
+            hud.capture("g6-movement-flight-launch").dispose();
+            click(hud, go);
+            verify(moves).launch(Map.of(0, List.of(21, 22, 23, 24, 25)), Map.of());
+
+            // A spheroid in atmosphere has no velocity to change: its free turns take the row, its meter counts the
+            // 8 hexes 1 thrust buys, and spending no thrust warns that it sinks an altitude.
+            GpuFlight.Turn freeTurn = new GpuFlight.Turn(true, 0, null, null);
+            Shot sphere = flight(new GpuFlight(2, 0, 0, 0, 3, 5, 0, 16, 0, freeTurn, freeTurn, List.of(), null,
+                  List.of(), 400, 0, GpuFlightActions.NONE, new GpuFlight.Spheroid(8, true)), aeroCommands);
+            show(hud, dock, sphere);
+            assertNull(dock.find("dock-decelerate"));
+            assertNull(dock.find("dock-accelerate"));
+            assertFalse(button(dock, "dock-turn-left").isDisabled());
+            assertEquals(Messages.getString("GpuBoard.hud.flight.noteSpheroidSinks", 8),
+                  label(dock, "dock-stand-note"));
+            assertEquals(Messages.getString("GpuBoard.hud.flight.movedNone", 8), label(dock, "dock-flown"));
+            hud.assertLayout(dock.dock().actor(), neighbours(hud, dock));
+            hud.capture("g6-movement-flight-spheroid").dispose();
         });
     }
 
     /** The fighter of the flight test, plotting {@code flight}. */
     private Shot flight(GpuFlight flight, List<BoardScene.Command> commands) {
+        return flight(flight, commands, true);
+    }
+
+    /** The flight with {@code plotted} false: nothing to undo, as before it moves. */
+    private Shot flight(GpuFlight flight, List<BoardScene.Command> commands, boolean plotted) {
         GpuMovePlan.Traits flying = new GpuMovePlan.Traits(false, false, true, 5, false, flight);
         GpuMovePlan.Snapshot plan = new GpuMovePlan.Snapshot(true, false, false, ATLAS,
               GpuMovePlan.Mode.OTHER, false, "", List.of(), List.of(), List.of(), null, 0, 1, 5,
-              EntityMovementType.MOVE_NONE, "", false, 0, 0, true, List.of(), true, false, true, Map.of(),
+              EntityMovementType.MOVE_NONE, "", false, 0, 0, true, List.of(), plotted, false, true, Map.of(),
               Set.of(), 0, true, false, flying);
         return withPlan(movement(atlasRoute(), ATLAS), plan, commands);
     }
@@ -2031,10 +2324,14 @@ class GpuCommandDockSmokeTest {
         dock.menu().update(inputs);
         slot.setBounds(x, metrics.gap(), width, slot.getPrefHeight());
         slot.validate();
-        // This component harness gives the drawer two columns beside the dock. GpuHudInputTest checks the HUD's
-        // actual placement and overflow at narrow and wide window sizes.
-        drawer.setBounds(slot.getX() + slot.getWidth() + HINT_GAP, slot.getY(), GpuMoreDrawer.width(2),
-              Math.max(slot.getHeight(), dock.dock().drawer().height(2)));
+        // This component harness gives the drawer two columns beside the dock, or the picker's or form's own columns.
+        // GpuHudInputTest checks the HUD's actual placement and overflow at narrow and wide window sizes.
+        GpuMoreDrawer more = dock.dock().drawer();
+        boolean own = more.isPicking() || (more.form() != null);
+        int columns = own ? more.columnsAt(slot.getHeight()) : 2;
+        drawer.setBounds(slot.getX() + slot.getWidth() + HINT_GAP, slot.getY(),
+              own ? more.widthFor(columns) : GpuMoreDrawer.width(2),
+              Math.max(slot.getHeight(), more.height(columns)));
         drawer.act(.2f);
         dock.dock().layoutConfirmation(hud.width(), hud.height());
         hud.draw();
@@ -2102,6 +2399,11 @@ class GpuCommandDockSmokeTest {
         Label label = dock.find(name);
         assertNotNull(label, name);
         return label.getText().toString();
+    }
+
+    /** The sub-label of the dock's button with this name. */
+    private static String sub(Dock dock, String name) {
+        return button(dock, name).details.getFirst().getText().toString();
     }
 
     /** The unit free to move in the local player's turn. */

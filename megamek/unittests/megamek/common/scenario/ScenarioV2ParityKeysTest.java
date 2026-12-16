@@ -33,6 +33,7 @@
 package megamek.common.scenario;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -42,6 +43,7 @@ import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.Enumeration;
 import java.util.List;
 
@@ -221,6 +223,15 @@ class ScenarioV2ParityKeysTest {
     }
 
     @Test
+    void aFactionsRepeatedUnitsAreNumbered() throws Exception {
+        IGame game = scenarioWithUnitLines("      - fullname: Atlas AS7-D\n        at: [ 4, 4 ]\n").createGame();
+
+        List<String> names = game.getInGameObjects().stream().map(unit -> ((Entity) unit).getShortName()).toList();
+
+        assertEquals(List.of("Atlas AS7-D", "Atlas AS7-D #2"), names);
+    }
+
+    @Test
     void ammoTypeIsSwappedAndRefilled() throws Exception {
         Entity plain = readUnit("fullname: Atlas AS7-D\n");
         AmmoMounted originalBin = firstMainAmmoBin(plain);
@@ -267,6 +278,34 @@ class ScenarioV2ParityKeysTest {
               + slotEntry(plain, firstMainAmmoBin(plain)) + "      type: No Such Ammo\n"));
 
         assertTrue(rootMessage(exception).contains("Unknown ammo type No Such Ammo"), rootMessage(exception));
+    }
+
+    @Test
+    void theSearchlightQuirkGivesAScenarioUnitItsSearchlight() throws Exception {
+        assertTrue(devastatorWithQuirks(true).hasSearchlight());
+        assertFalse(devastatorWithQuirks(false).hasSearchlight());
+    }
+
+    private Entity devastatorWithQuirks(boolean quirks) throws Exception {
+        Files.copy(new File(TEST_BOARDS_DIRECTORY, BRIDGE_BOARD).toPath(), tempDir.resolve(BRIDGE_BOARD),
+              StandardCopyOption.REPLACE_EXISTING);
+        String scenario = """
+              MMSVersion: 2
+              name: Searchlight Quirk
+              description: test
+              map: %s
+              options:
+                %s:
+                - stratops_quirks
+              factions:
+                - name: Lights
+                  units:
+                    - fullname: Devastator DVS-2-EC
+                      at: [ 3, 3 ]
+              """.formatted(BRIDGE_BOARD, quirks ? "on" : "off");
+        File scenarioFile = tempDir.resolve("searchlight.mms").toFile();
+        Files.writeString(scenarioFile.toPath(), scenario, StandardCharsets.UTF_8);
+        return (Entity) new ScenarioLoader(scenarioFile).load().createGame().getInGameObjects().getFirst();
     }
 
     private Board parseBoard(String yaml) throws Exception {

@@ -75,7 +75,7 @@ class GpuTacticalTest {
     }
 
     @Test
-    void visualRangeUsesStraightWallsAndRetainsSpriteVisibilityAndPlayback() throws Exception {
+    void visualRangeLiesOnTheGroundAndRetainsPlayback() throws Exception {
         try (GpuBoardFixture fixture = GpuBoardFixture.create()) {
             SwingUtilities.invokeAndWait(() -> {
                 var before = marks(fixture.view);
@@ -84,18 +84,18 @@ class GpuTacticalTest {
                 fixture.view.addMarks(List.of(first, second));
                 fixture.source.refresh();
                 var captured = fixture.source.takeFrame().scene().tactical();
-                assertEquals(before.fills(), captured.fills(),
-                      "The flat band and dashed line must be replaced");
+                assertTrue(captured.fills().containsAll(before.fills()));
+                var bands = captured.fills().stream().filter(fill -> !before.fills().contains(fill)).toList();
+                assertEquals(2, bands.size(), "Its band, without the sensor range's dashed line, in both views");
+                bands.forEach(fill -> assertNull(fill.planeAnchor(), "The band follows the ground"));
                 assertEquals(2, captured.walls().size());
-                assertEquals(2, captured.flatWalls().size());
-                captured.flatWalls().forEach(fill -> assertNull(fill.planeAnchor(),
-                      "The top-view presentation of upright walls keeps its terrain-following footprint"));
+                assertTrue(captured.flatWalls().isEmpty());
                 for (var wall : captured.walls()) {
                     // The run across the hex: its west corners' x, the centre's less a quarter hex.
                     assertEquals(1.75f * BoardGeometry.TILE_WIDTH, wall.a().x(), 0.001f);
                     assertEquals(1.75f * BoardGeometry.TILE_WIDTH, wall.b().x(), 0.001f);
                     assertEquals(72, Math.abs(wall.b().y() - wall.a().y()), 0.001f);
-                    assertTrue(wall.height() > 0);
+                    assertTrue(wall.border().lying(), "No curtain rising and falling with the terrain");
                     assertTrue((wall.argb() >>> 24) > 0 && (wall.argb() >>> 24) < 255);
                     assertEquals(TacticalStyle.sensorColor(TacticalStyle.VISUAL).getRGB() & 0xFFFFFF,
                           wall.argb() & 0xFFFFFF);
@@ -114,9 +114,9 @@ class GpuTacticalTest {
                     for (int mask = 1; mask < 64; mask++) {
                         var range = captureRange(fixture.view, new TacticalMark.SensorRange(new Coords(4, 4), mask, mode),
                               false);
-                        assertEquals(mode >= TacticalStyle.VISUAL, range.fills().isEmpty());
+                        assertFalse(range.fills().isEmpty());
                         assertEquals(mode < TacticalStyle.VISUAL, range.walls().isEmpty());
-                        assertEquals(mode < TacticalStyle.VISUAL, range.flatWalls().isEmpty());
+                        assertTrue(range.flatWalls().isEmpty());
                     }
                 }
                 var preferences = GUIPreferences.getInstance();

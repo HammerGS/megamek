@@ -155,6 +155,12 @@ final class GpuBoardClicks {
         return frame.panels().players().pick() != null;
     }
 
+    /** The open hex pick of a unit to set down beside its carrier, or null. */
+    static GpuTransport.Pick unloadPick(BoardSource.Frame frame) {
+        GpuTransport transport = frame.panels().move().traits().transport();
+        return transport == null ? null : transport.pick();
+    }
+
     /**
      * The unit a left click with this pick takes, which the board view's hover shows too (its cursor, outline, tag and
      * route preview): the unit {@link #boardUnit} gives, or the next of its hex's units ({@link #cycled}).
@@ -168,13 +174,18 @@ final class GpuBoardClicks {
      * The unit a left click with this pick takes before a stack's turn ({@link #clickedUnit}). In the local planning
      * turn it is none, so the click plans the move there as in an empty hex, on a hex of the plan's envelope, the legal
      * end hexes the board highlights on the actor's board, other than the actor's own hex: a unit's model there as
-     * well as the ground; and on a transport the actor can
-     * board ({@link GpuMovePlan.Snapshot#mounts}). Otherwise it is the picked unit, which a click selects or inspects.
+     * well as the ground; on a transport the actor can board ({@link GpuMovePlan.Snapshot#mounts}); and on a hex
+     * around a carrier picked for a unit to set down in. Otherwise it is the picked unit, which a click selects or
+     * inspects.
      */
     int boardUnit(BoardSource.Frame frame, Coords coords, int unitId) {
         if (unitId == Entity.NONE || coords == null || frame == null || frame.scene() == null
               || !planning(frame) || state.turnLocked(frame.status())) {
             return unitId;
+        }
+        GpuTransport.Pick pick = unloadPick(frame);
+        if (pick != null && (pick.open().contains(coords) || pick.blocked().containsKey(coords))) {
+            return Entity.NONE;
         }
         GpuMovePlan.Snapshot move = frame.panels().move();
         GpuBattleStatus.Snapshot status = frame.status();
@@ -284,6 +295,10 @@ final class GpuBoardClicks {
             if (unit != null) {
                 select(frame, unit.id());
             }
+        } else if (phase.isMovement() && shift && data.move().active() && data.move().traits().flight() != null) {
+            // A flight turns toward the hex at its route's end, a spheroid in atmosphere too, whose MegaMek Turn (and
+            // so its Shift+click) is disabled though it turns free.
+            source.moves().faceToward(coords, frame.scene().boardId());
         } else {
             // Deployment, the targeting display's phases (D1), non-planner movement and every other tool of the turn.
             if (unit != null && !own) { state.inspected = unit.id(); }

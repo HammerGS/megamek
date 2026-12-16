@@ -63,6 +63,9 @@ final class VulkanUnits implements AutoCloseable {
     private record CombatPose(BoardScene.Unit unit, GpuUnitInstance instance, VulkanUnitParts.Assembly assembly,
           VulkanUnitRun token, int id) { }
 
+    /** A unit as this frame draws it: standing on the board, or as the preview the pointer still places. */
+    private record Drawn(Group group, VulkanUnitParts.Assembly assembly, Matrix4 pose) { }
+
     /** A single cutout and indirect draw per kind. The owner colour belongs to the instance. */
     private record Symbol(GpuUnitModel model, VulkanUnitRun run) { }
 
@@ -146,8 +149,10 @@ final class VulkanUnits implements AutoCloseable {
             dirty = true;
         }
         marks.update(presented, hud, hovered, hex,
-              GpuBattleView.HIDE_TARGET_ARROWS_DURING_ATTACKS && !playback.attacks().isEmpty());
+              GpuBattleView.HIDE_TARGET_ARROWS_DURING_ATTACKS && !playback.attacks().isEmpty(), playback);
     }
+
+    float tagOpacity(Coords hex) { return playback.minefields.tagOpacity(hex); }
 
     Map<Coords, Integer> damageNumbers() { return marks == null ? Map.of() : marks.damageNumbers(); }
 
@@ -783,22 +788,54 @@ final class VulkanUnits implements AutoCloseable {
     }
 
     private int drawDestination(VkCommandBuffer cmd, VulkanCamera camera) {
-        var mover = plotted.mover();
-        if (mover.sensorContact()) { return 0; }
+        var mover = drawn(plotted.mover());
+        if (mover == null) { return 0; }
         ghostColor(false);
-        if (preview != null && mover.equals(placing)) {
-            plotted.place(destination, ghostTransform);
-            return drawPreview(cmd, camera, preview, previewAssembly, destination);
+        plotted.place(destination, mover.pose());
+        return drawPreview(cmd, camera, mover.group(), mover.assembly(), destination);
+    }
+
+    /** Null for a sensor contact or a unit this frame does not draw. */
+    private Drawn drawn(BoardScene.Unit unit) {
+        if (unit.sensorContact()) { return null; }
+        if (preview != null && unit.equals(placing)) {
+            return new Drawn(preview, previewAssembly, ghostTransform);
         }
-        var group = groups.get(mover.image());
-        if (group == null) { return 0; }
+        var group = groups.get(unit.image());
+        if (group == null) { return null; }
         for (int i = 0; i < group.used; i++) {
             var shown = group.shown[i];
-            if (shown.id() != mover.id() || shown.part() != mover.part()) { continue; }
-            plotted.place(destination, group.active[i].transform);
-            return drawPreview(cmd, camera, group, group.assemblies[i], destination);
+            if (shown.id() == unit.id() && shown.part() == unit.part()) {
+                return new Drawn(group, group.assemblies[i], group.active[i].transform);
+            }
         }
-        return 0;
+        return null;
+    }
+
+    /** The hex of the route's ghost when the pointer is on it, else null. */
+    Coords pickGhost(Ray ray) {
+        var mover = plotted == null ? null : drawn(plotted.mover());
+        if (mover == null) { return null; }
+        plotted.place(destination, mover.pose());
+        var shape = mover.assembly() == null ? mover.group().model.instance : mover.assembly().rig().instance;
+        return picking.distance(new ModelInstance(shape, destination), ray) < Float.POSITIVE_INFINITY
+              ? plotted.arrival().coords() : null;
+    }
+
+    /** Where the model a drag on {@code from} turns stands: the route's ghost there, else the selected unit. */
+    Vector3 turnPivot(Coords from) {
+        if (plotted != null && from.equals(plotted.arrival().coords())) {
+            var mover = drawn(plotted.mover());
+            if (mover != null) {
+                plotted.place(destination, mover.pose());
+                return destination.getTranslation(new Vector3());
+            }
+        }
+        for (var unit : scene.units()) {
+            var selected = unit.id() == scene.selectedId() && from.equals(unit.location().coords()) ? drawn(unit) : null;
+            if (selected != null) { return selected.pose().getTranslation(new Vector3()); }
+        }
+        return null;
     }
 
     private int drawPreview(VkCommandBuffer cmd, VulkanCamera camera, Group group, VulkanUnitParts.Assembly assembly,

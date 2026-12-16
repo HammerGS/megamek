@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 
 import com.badlogic.gdx.graphics.Camera;
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.scenes.scene2d.Stage;
@@ -70,7 +71,10 @@ record GpuBoardTagProjection(BoardScene scene, Camera camera, float stage) {
         return shown;
     }
 
-    /** Use the current plan and selection so a cleared route immediately loses its plates and hover card. */
+    /**
+     * Use the current plan and selection so a cleared route immediately loses its plates and hover card. The rolls are
+     * amber. A carrier's transport plates (mint) and the hexes a unit can't stop in (coral) take the line's other side.
+     */
     static List<GpuBoardTags.Tag> routeRolls(BoardScene scene, BoardSource.Frame frame, GpuHudState state,
           BoardCamera board, Stage view, float layoutScale) {
         var move = frame.panels().move();
@@ -89,8 +93,15 @@ record GpuBoardTagProjection(BoardScene scene, Camera camera, float stage) {
             if (roll.boardId() != scene.boardId()) { continue; }
             Vector2 at = projection.onStage(view, roll.coords(), 0);
             if (at != null) {
-                shown.add(new GpuBoardTags.Tag(at, roll.text(), false, 0, 0, UiTheme.AMBER,
-                      projection.awayFromLine(line, roll.coords(), at), roll));
+                Vector2 away = projection.awayFromLine(line, roll.coords(), at);
+                // Across the line from the rolls, so both read at the route's end.
+                if (roll.tone() != GpuMovePlan.Tone.ROLL) { away.scl(-1); }
+                Color ink = switch (roll.tone()) {
+                    case ROLL -> UiTheme.AMBER;
+                    case GO -> UiTheme.MINT;
+                    case BLOCKED -> UiTheme.CORAL;
+                };
+                shown.add(new GpuBoardTags.Tag(at, roll.text(), false, 0, 0, ink, away, roll));
             }
         }
         return shown;

@@ -59,6 +59,8 @@ class GpuMenuCoverageSmokeTest {
     private static final String CANCEL_KEY = "the CANCEL key";
     /** The club attack: a physical option of a unit that carries a club; the scene's Atlas carries none. */
     private static final String WITH_A_CLUB = "a club's physical option";
+    /** Load and unload: a carrier's transport row and its riders on the map (GpuTransport); the Atlas carries none. */
+    private static final String FOR_A_CARRIER = "a carrier's transport row";
 
     @Test
     void everyMenuBarItemIsInTheMenuOrStandsForWhatTheHudDoes() throws Exception {
@@ -129,7 +131,7 @@ class GpuMenuCoverageSmokeTest {
             assertReachable("movement", moving.board.source, Map.of(
                   "moveWalk", "dock-mode-walk", "moveJump", "dock-mode-jump", "moveTurn", "dock.turnLeft",
                   "moveBackUp", "dock-mode-back", "moveGoProne", "dock-context", "moveNext", "forces-rail-next",
-                  "clear", "dock-more"));
+                  "clear", "dock-more", "moveLoad", FOR_A_CARRIER, "moveUnload", FOR_A_CARRIER));
         }
         try (GpuFiringFixture firing = GpuFiringFixture.firing()) {
             // The weapons panel picks the weapon (Skip is MegaMek's next weapon), its target, mode and called shot.
@@ -209,7 +211,7 @@ class GpuMenuCoverageSmokeTest {
                 for (BoardScene.Command command : frame.scene().commands()) {
                     String id = command.id();
                     String standIn = standIns.get(id);
-                    boolean reachable = standIn != null ? CANCEL_KEY.equals(standIn) || WITH_A_CLUB.equals(standIn)
+                    boolean reachable = standIn != null ? CANCEL_KEY.equals(standIn) || WITH_A_CLUB.equals(standIn) || FOR_A_CARRIER.equals(standIn)
                           || shown(hud, standIn) || inMore.contains(standIn)
                           : id.equals(info.doneId()) ? shown(hud, "dock-main")
                           : id.equals(info.skipId()) ? shown(hud, "dock-secondary") || shown(hud, "dock-main")

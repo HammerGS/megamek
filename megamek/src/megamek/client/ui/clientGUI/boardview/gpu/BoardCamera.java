@@ -938,6 +938,9 @@ final class BoardCamera {
         return interval[0] <= interval[1];
     }
 
+    /** Whether the point is on screen within the viewable area last set ({@link #viewableArea}). */
+    boolean shows(Vector3 point, float width) { return insideView(point, width); }
+
     private boolean insideView(Vector3 point, float width) {
         if (new Vector3(point).sub(camera.position).dot(camera.direction) <= camera.near) { return false; }
         Vector3 screen = camera.project(new Vector3(point), 0, 0, camera.viewportWidth, camera.viewportHeight);

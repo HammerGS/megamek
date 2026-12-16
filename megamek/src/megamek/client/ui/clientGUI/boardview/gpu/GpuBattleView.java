@@ -850,8 +850,10 @@ class GpuBattleView extends ApplicationAdapter {
         }
         scene = history.live(scene);
         comingTiles = scene.tiles();
-        // Apply HUD state independently of camera framing; panels overlay the full board viewport.
-        if (ui instanceof GpuHud hud) { hud.updateState(frame, playbackBusy(), dialog()); }
+        // Apply HUD state independently of camera framing; panels overlay the full board viewport. A mine landing where
+        // the move ended holds the HUD as a playback does: the next unit, its sensor ranges and its plan come after it.
+        holdingForMine = mineLanding(scene);
+        if (ui instanceof GpuHud hud) { hud.updateState(frame, hudBusy(), dialog()); }
         playback.gravityOverride = tuning.gravityOverride();
         if (!cameraFocus.fitted()) { updateCameraFocus(scene, frame.centerRequest()); }
         var instantAction = history.speed() == UnitMotion.Speed.INSTANT ? playback.lastAction() : null;
@@ -876,9 +878,11 @@ class GpuBattleView extends ApplicationAdapter {
         // Historical review is presentation only: it must never signal a live movement completion to Swing.
         source.playbackState(frame, history.running());
         scene = playback.present(scene);
+        // The next unit's sensor ranges, plan and firing lines wait as well, like the movement a playback hides.
+        if (holdingForMine) { scene = scene.duringPlayback(scene, true); }
         BoardSource.Frame unitFrame = frame.withScene(scene);
         if (ui instanceof GpuHud hud) {
-            hud.updateState(frame, playbackBusy(), dialog());
+            hud.updateState(frame, hudBusy(), dialog());
             unitFrame = hud.state.presented(unitFrame);
             scene = unitFrame.scene();
         }
@@ -1239,10 +1243,6 @@ class GpuBattleView extends ApplicationAdapter {
         jumpJets.setSmokeLight(smokeLight);
         attackEffects.setSmokeLight(smokeLight);
         attackEffects.setLightDirection(atmosphere.lighting().direction());
-        // Mines lie on the terrain, so not on the Classic columns, which draw no craters.
-        boolean terrainMarks = !terrain.columns();
-        attackEffects.setMinefields(terrainMarks ? GpuArtilleryBlast.minefields(scene.markers()) : Map.of(),
-              ray -> terrain.hit(scene, ray));
         jumpJets.render(boardCamera.camera);
         pilotFlames.render(boardCamera.camera);
         attackEffects.render(boardCamera.camera, effectDepth, casualties.casualties(), terrain.dust());
@@ -1272,6 +1272,7 @@ class GpuBattleView extends ApplicationAdapter {
         overlay.setIncomingTargets(playback.attacks(), Gdx.graphics.getDeltaTime());
         // Movement annotations show through scenery; draw the destination ghost after the route and the units.
         overlay.renderMarks(boardCamera.camera, hexCentred()::get);
+        overlay.renderStamps(boardCamera.camera, playback.minefields);
         overlay.renderArrivals(boardCamera.camera, cues.notices(), scene.boardId(), TimeUtils.millis());
         overlay.render(boardCamera.camera);
         renderHoverRings();
@@ -1498,6 +1499,7 @@ class GpuBattleView extends ApplicationAdapter {
         if (ui instanceof GpuHud hud && frame.scene() != null) {
             overlay.columns(terrain.columns());
             overlay.update(frame.withScene(scene), view, source.uiPreferences(), hud.state);
+            overlay.updateMinefields(playback.minefields, playback.busy());
         }
     }
 
@@ -1739,7 +1741,7 @@ class GpuBattleView extends ApplicationAdapter {
                 projection.unit(unit, pose.position(), entry.getValue());
             }
         }
-        return projection.view(playbackBusy(), hovered, pointedUnit(), fire);
+        return projection.view(hudBusy(), hovered, pointedUnit(), fire);
     }
 
     /**
@@ -1765,6 +1767,14 @@ class GpuBattleView extends ApplicationAdapter {
     }
 
     private boolean loggedPlaybackBusy;
+
+    /** A minefield the move just laid is landing ({@link BoardMinefields#landing}); the HUD holds as for a playback. */
+    private boolean holdingForMine;
+
+    /** The HUD waits for a playback and for a mine landing: the next unit is selected and shown only after them. */
+    private boolean hudBusy() {
+        return playbackBusy() || holdingForMine;
+    }
 
     /** Benchmark boundary only. Normal gameplay does not allocate queries, read clocks or wait for the GPU. */
     void renderStage(String stage) { }
@@ -1857,6 +1867,25 @@ class GpuBattleView extends ApplicationAdapter {
         }
     }
 
+
+    /** The unit's way into or out of a carrier's bay while it plays; null for none, and at Instant speed. */
+    private UnitAttachmentMotion bayMotion(BoardScene.Unit unit) {
+        var motion = playback.attachment();
+        return motion != null && motion.bay() && motion.progress() < 1 && motion.event.entityId() == unit.id()
+              && history.speed() != UnitMotion.Speed.INSTANT ? motion : null;
+    }
+
+    /**
+     * The door a unit goes into or comes out of its carrier by: the middle of the rear of the carrier's drawn hull
+     * (models face +y), at its base; null without a drawn carrier.
+     */
+    private Vector3 bayDoor(UnitAttachmentMotion motion) {
+        var carrier = motion == null ? null : motion.event.carrier();
+        var host = carrier == null ? null : unitInstances.get(carrier.id() + ":" + carrier.part());
+        if (host == null) { return null; }
+        var box = UnitBounds.local(host);
+        return new Vector3(box.getCenterX(), box.min.y, box.min.z).mul(host.transform);
+    }
 
     private void prepareUnits() {
         hover.clear();
@@ -2061,15 +2090,22 @@ class GpuBattleView extends ApplicationAdapter {
                 boolean isMoving = (motion != null) && motion.isMoving();
                 facing -= turnUpperBody(visual, instance, key, unit, isMoving ? 0 : unit.model().twist());
             }
+            var bayMotion = bayMotion(unit);
+            var door = bayDoor(bayMotion);
+            boolean walkedBay = false;
             if (authored && unit.model().state() != null && !visual.rigs().isEmpty()) {
                 if (visual.rigs().stream().allMatch(rig -> rig.trooper() || "infantry-transport".equals(rig.family()))) {
                     facing = 0; // Troops and their transports have cosmetic member headings, no gameplay facing.
                 }
                 var turn = upperBodyTurns.get(key);
-                animators.computeIfAbsent(key, ignored -> newAnimator()).apply(visual, instance, unit,
+                var posed = animators.computeIfAbsent(key, ignored -> newAnimator());
+                posed.bay(door, bayMotion == null ? 0 : bayMotion.progress(),
+                      bayMotion != null && bayMotion.embarking());
+                posed.apply(visual, instance, unit,
                       sample, hoverClock, animationSeconds(),
                       history.speed() == UnitMotion.Speed.INSTANT, turn == null ? 0 : turn.degrees(),
                       UnitScreenScale.growth(placement, growth));
+                walkedBay = posed.walkedBay();
                 animators.get(key).attacks(visual, unit, playback.attacks());
                 animators.get(key).conversion(playback.conversion(), unit);
                 if (visual.infantry()) { animators.get(key).previewCasualties(tuning.damageOverride()); }
@@ -2086,6 +2122,7 @@ class GpuBattleView extends ApplicationAdapter {
                         playback.conversion(), boardCamera.isTopDown())
                   : visual.place(instance, boardCamera.camera, position, facing, placement);
             anchor = UnitScreenScale.grow(placement, instance, anchor, growth);
+            if (door != null && !walkedBay) { anchor.add(bayMotion.slide(instance.transform, door)); }
             if (waiting) {
                 // A tank that could go hull down here but has not waits in its strongpoint's hide, at ground level.
                 var box = UnitBounds.local(instance);
@@ -2360,6 +2397,10 @@ class GpuBattleView extends ApplicationAdapter {
         return cameraFocus.prepare(state, scene, ui);
     }
 
+    private boolean mineLanding(BoardScene scene) {
+        return playback.minefields.landing(scene, source == null ? null : source.expectedMinefield());
+    }
+
     /** Frame the presented action; selection changes during playback take effect after its final hold. */
     void updateCameraFocus(BoardScene scene, BoardFocus request) {
         updateCameraFocus(scene, request, null);
@@ -2367,7 +2408,7 @@ class GpuBattleView extends ApplicationAdapter {
 
     void updateCameraFocus(BoardScene scene, BoardFocus request, BoardScene.Animation instantAction) {
         cameraFocus.update(scene, request, instantAction, shownStatus,
-              source == null ? -1 : source.userCenterSequence(), ui);
+              source == null ? -1 : source.userCenterSequence(), mineLanding(scene), ui);
     }
 
     private void aimAttack() {
@@ -2772,7 +2813,8 @@ class GpuBattleView extends ApplicationAdapter {
         if (markers.hasLabels()) {
             var occupied = markers.labelObstacles(boardCamera.camera);
             if (ui instanceof GpuHud hud) { hud.addNameplateBounds(occupied); }
-            markers.renderLabels(annotationBatch, boardCamera.camera, layoutScale, occupied);
+            markers.renderLabels(annotationBatch, boardCamera.camera, layoutScale, occupied,
+                  playback.minefields::tagOpacity);
         }
         if (editorBadges != null) {
             editorBadges.render(annotationBatch, boardCamera.camera, layoutScale, scene,
@@ -3147,6 +3189,39 @@ class GpuBattleView extends ApplicationAdapter {
             return picked;
         }
 
+        /** The hex of the route's ghost when the pointer is on it, else null. */
+        private Coords ghostPressed(int x, int y) {
+            ModelInstance ghost = scene == null ? null : overlay.ghostInstance();
+            if (ghost == null) {
+                return null;
+            }
+            var ray = boardCamera.camera.getPickRay(x, y, 0, 0,
+                  boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight);
+            return unitPicking.distance(ghost, ray) < Float.POSITIVE_INFINITY ? overlay.ghostHex() : null;
+        }
+
+        private void aim(GpuBoardFacing facing, int x, int y) {
+            if (ui.hit(x, y)) { return; }
+            facing.drag(boardCamera.camera.getPickRay(x, y, 0, 0,
+                  boardCamera.camera.viewportWidth, boardCamera.camera.viewportHeight), this::turnPivot, () -> pick(x, y));
+        }
+
+        /** Where the model a drag on {@code from} turns stands: the route's ghost there, else the selected unit. */
+        private Vector3 turnPivot(Coords from) {
+            ModelInstance ghost = overlay.ghostInstance();
+            if (ghost != null && from.equals(overlay.ghostHex())) {
+                return ghost.transform.getTranslation(new Vector3());
+            }
+            for (BoardScene.Unit unit : scene == null ? List.<BoardScene.Unit>of() : scene.units()) {
+                ModelInstance instance = unit.id() == scene.selectedId() && from.equals(unit.location().coords())
+                      ? unitInstances.get(unit.id() + ":" + unit.part()) : null;
+                if (instance != null) {
+                    return instance.transform.getTranslation(new Vector3());
+                }
+            }
+            return null;
+        }
+
         private Pick pickSelection(int x, int y) {
             if (scene == null || reloadingAssets || assetReloadFailed) {
                 return Pick.NONE;
@@ -3224,7 +3299,7 @@ class GpuBattleView extends ApplicationAdapter {
                   && !hud.picking()) {
                 Pick press = pickSelection(x, y);
                 Coords pressed = press.coords();
-                boolean turning = hud.facing.begin(pressed, placingHex, gestureModifiers);
+                boolean turning = hud.facing.begin(pressed, ghostPressed(x, y), placingHex, gestureModifiers);
                 waypointGrab = !turning && press.entityId() == Entity.NONE
                       ? hud.waypointFlag(pressed) : null;
                 waypointTo = null;
@@ -3273,7 +3348,7 @@ class GpuBattleView extends ApplicationAdapter {
             }
             if (ui instanceof GpuHud hud && hud.facing.active()) {
                 dragged = true;
-                hud.facing.drag(ui.hit(x, y) ? null : pick(x, y));
+                aim(hud.facing, x, y);
                 return true;
             }
             if (waypointGrab != null) {

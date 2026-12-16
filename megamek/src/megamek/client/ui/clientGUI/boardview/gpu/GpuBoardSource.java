@@ -13,6 +13,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -23,6 +24,7 @@ import java.util.TreeMap;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.swing.JComponent;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
@@ -31,8 +33,8 @@ import javax.swing.Timer;
 import jakarta.annotation.Nullable;
 import megamek.client.event.BoardViewEvent;
 import megamek.client.ui.Messages;
-import megamek.client.ui.clientGUI.BoardViewsContainer;
 import megamek.client.ui.clientGUI.AbstractClientGUI;
+import megamek.client.ui.clientGUI.BoardViewsContainer;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.MapMenu;
@@ -88,8 +90,8 @@ import megamek.common.units.EntityMovementType;
 import megamek.common.units.EntityVisibilityUtils;
 import megamek.common.units.Infantry;
 import megamek.common.units.LandAirMek;
-import megamek.common.units.MobileStructure;
 import megamek.common.units.Mek;
+import megamek.common.units.MobileStructure;
 import megamek.common.units.QuadVee;
 import megamek.common.units.Targetable;
 import megamek.common.units.Terrain;
@@ -217,6 +219,9 @@ final class GpuBoardSource implements BoardSource {
     private Runnable detachDialogs;
     private long dialogSequence;
     private Frame frame;
+    /** The bay passengers of recent captures by their carriers, to tell which carrier a unit that appears has left. */
+    private record Carried(BoardScene scene, Map<Integer, Integer> carriers) { }
+    private final Deque<Carried> carried = new ArrayDeque<>();
     /** Packet-bounded presentation capture only; the game continues to apply its authoritative strike updates. */
     /** A detonation being captured; {@code cause}, the explosion it is nested in, that set it off. */
     private record NuclearCapture(megamek.common.NuclearDetonation strike, Frame before,
@@ -1312,7 +1317,7 @@ final class GpuBoardSource implements BoardSource {
                   .forEach(unit -> previous.putIfAbsent(unit.id(), unit));
             for (var old : previous.values()) {
                 Entity entity = view.game.getEntity(old.id());
-                if (entity != null && (!visible(entity) || sensorContact(entity))) {
+                if (entity != null && (!visible(entity) || sensorContact(entity)) && !aboardInView(entity)) {
                     queueAnimation(new BoardScene.Concealed(old.id(), next.scene().boardId()));
                 }
             }
@@ -1541,6 +1546,7 @@ final class GpuBoardSource implements BoardSource {
             held.removeIf(unit -> unit.id() == before.id());
             held.add(before);
         }
+        bayChanges(previous, next, oldUnits, newUnits, changes, held);
         var attempts = removalAttempts.values().stream().filter(attempt -> newUnits.containsKey(attempt.entityId())
               && pendingEvents.stream().anyMatch(event -> event instanceof BoardScene.Movement
                     && event.entityId() == attempt.entityId())).toList();
@@ -1579,6 +1585,53 @@ final class GpuBoardSource implements BoardSource {
                   .map(unit -> unit.id() == atWater.id() ? atWater : unit).toList())));
             queueAnimation(continuation);
         }
+    }
+
+    /**
+     * A visible unit that went into a carrier's bay walks from where it stood, or from where its own move into the
+     * carrier's hex ended, to the carrier's door; one that came out of a bay leaves the door for where it now stands,
+     * and is not drawn before.
+     */
+    private void bayChanges(BoardScene previous, BoardScene next, Map<Integer, BoardScene.Unit> oldUnits,
+          Map<Integer, BoardScene.Unit> newUnits, List<BoardScene.AttachmentChange> changes,
+          List<BoardScene.Unit> held) {
+        for (var before : oldUnits.values()) {
+            if (before.sensorContact() || before.attachment() != null || newUnits.containsKey(before.id())) {
+                continue;
+            }
+            Entity passenger = view.game.getEntity(before.id());
+            var carrier = passenger == null ? null : newUnits.get(passenger.getTransportId());
+            if (carrier == null || carrier.sensorContact()
+                  || !EntityVisibilityUtils.detectedOrHasVisual(view.getLocalPlayer(), view.game, passenger)
+                  || sensorContact(passenger)) { continue; }
+            var shown = before;
+            int last = pendingEvents.size() - 1;
+            if (last >= 0 && pendingEvents.get(last) instanceof BoardScene.Movement move
+                  && move.entityId() == before.id() && move.unit() == null) {
+                // Its move was captured once it was already aboard, so it had no appearance to walk with.
+                shown = before.at(move.path().getLast());
+                pendingEvents.set(last, new BoardScene.Movement(move.entityId(), move.boardId(), move.path(),
+                      move.type(), move.jumpMP(), move.movementMP(), shown, move.gravity()));
+            }
+            changes.add(new BoardScene.AttachmentChange(next.boardId(), shown, null, carrier,
+                  BoardScene.Release.EMBARK, shown.location()));
+            held.add(shown);
+        }
+        var carriers = carriers(previous);
+        for (var after : newUnits.values()) {
+            if (after.sensorContact() || after.attachment() != null || oldUnits.containsKey(after.id())) { continue; }
+            var carrier = newUnits.get(carriers.getOrDefault(after.id(), Entity.NONE));
+            if (carrier == null || carrier.sensorContact()) { continue; }
+            changes.add(new BoardScene.AttachmentChange(next.boardId(), after, after, carrier,
+                  BoardScene.Release.DISEMBARK, after.location()));
+            held.removeIf(unit -> unit.id() == after.id());
+        }
+    }
+
+    /** The bay passengers by carrier when {@code scene} was captured; none for a scene no longer remembered. */
+    private synchronized Map<Integer, Integer> carriers(BoardScene scene) {
+        return carried.stream().filter(entry -> entry.scene() == scene).map(Carried::carriers).findFirst()
+              .orElse(Map.of());
     }
 
     static int releaseStep(List<BoardScene.Waypoint> path, BoardScene.Waypoint destination) {
@@ -1801,8 +1854,12 @@ final class GpuBoardSource implements BoardSource {
         var attachments = exteriorAttachments(view.game.getEntitiesVector(), entity ->
               EntityVisibilityUtils.detectedOrHasVisual(view.getLocalPlayer(), view.game, entity) && !sensorContact(entity),
               this::visible);
+        Map<Integer, Integer> carriers = new HashMap<>();
         for (Entity entity : view.game.getEntitiesVector()) {
             var attachment = attachments.get(entity.getId());
+            if (attachment == null && entity.getTransportId() != Entity.NONE) {
+                carriers.put(entity.getId(), entity.getTransportId());
+            }
             if (attachment == null && (!visible(entity) || entity.getTransportId() != Entity.NONE)) {
                 continue;
             }
@@ -1946,7 +2003,9 @@ final class GpuBoardSource implements BoardSource {
               firingLines(), view.getWeaponRanges().stream().map(range -> new BoardScene.RangeBorder(
                     range.coords(), range.borders(), TacticalStyle.rangeColor(range.bracket()).getRGB(),
                     TacticalStyle.rangeText(range.bracket()))).toList(),
-              markers, tacticalMarks.capture(view, ownSteps).withRuler(rulerSnapshot.ruler()),
+              markers, tacticalMarks.capture(view, ownSteps, move.active() && move.traits().flight() != null,
+                    Stream.concat(transportMarks(move).stream(), spheroidReach(board, move).stream()).toList())
+                    .withRuler(rulerSnapshot.ruler()),
               view.getRangeLabels().stream().map(label -> new BoardScene.RangeLabel(label.coords(),
                     TacticalStyle.rangeColor(label.bracket()).getRGB(),
                     TacticalStyle.rangeText(label.bracket()))).toList(), fieldOfView,
@@ -1993,6 +2052,10 @@ final class GpuBoardSource implements BoardSource {
         }
         Entity actor = view.game.getEntity(actorId);
         boolean knownActor = actor != null && identified(actor);
+        synchronized (this) {
+            carried.addLast(new Carried(scene, Map.copyOf(carriers)));
+            if (carried.size() > 8) { carried.removeFirst(); }
+        }
         return new Frame(scene, List.of(), nextContext, List.copyOf(nextGlobal), nextTooltip, nextDetails,
               view.getCenterRequest(), boardGeneration,
               sbf != null ? sbf.name(actorId) : knownActor ? actor.getShortName() : "",
@@ -2064,6 +2127,62 @@ final class GpuBoardSource implements BoardSource {
             }
         }
         return slots;
+    }
+
+    /**
+     * The carrier's transport marks on the shown board: while a unit's hex beside it is picked, the hexes it may be set
+     * down in (mint) and those it can't (coral); otherwise a ring on each unit it can drive to and load.
+     */
+    private List<TacticalMark> transportMarks(GpuMovePlan.Snapshot move) {
+        GpuTransport carried = move.active() ? move.traits().transport() : null;
+        if (carried == null) {
+            return List.of();
+        }
+        int boardId = view.getBoardId();
+        List<TacticalMark> marks = new ArrayList<>();
+        GpuTransport.Pick pick = carried.pick();
+        if (pick != null) {
+            if (pick.boardId() == boardId) {
+                pick.open().forEach(hex -> marks.add(new TacticalMark.CraneTarget(hex, TRANSPORT_OPEN)));
+                pick.blocked().keySet().forEach(hex -> marks.add(new TacticalMark.CraneTarget(hex,
+                      TRANSPORT_BLOCKED)));
+            }
+        } else {
+            for (GpuTransport.Rider rider : carried.reachable()) {
+                if (rider.boardId() == boardId) {
+                    marks.add(new TacticalMark.Envelope(rider.at(), ALL_SIDES, TRANSPORT_OPEN));
+                }
+            }
+        }
+        return marks;
+    }
+
+    private static final Color TRANSPORT_OPEN = new Color(0x82E2CE);
+    private static final Color TRANSPORT_BLOCKED = new Color(0xEC9189);
+    private static final int ALL_SIDES = 0b111111;
+
+    /**
+     * A spheroid in atmosphere's reach on the map, in the walk band's colour: the hexes up to its reach from where it
+     * started the move, which a click flies to for 1 thrust. Empty for every other unit or board.
+     */
+    private List<TacticalMark> spheroidReach(Board board, GpuMovePlan.Snapshot move) {
+        GpuFlight flight = move.active() ? move.traits().flight() : null;
+        Entity entity = flight == null || flight.spheroid() == null ? null : view.game.getEntity(move.entityId());
+        if (entity == null || entity.getPosition() == null || entity.getBoardId() != view.getBoardId()) {
+            return List.of();
+        }
+        Set<Coords> reach = new HashSet<>(entity.getPosition().allAtDistanceOrLess(flight.spheroid().reach()));
+        reach.removeIf(hex -> !board.contains(hex));
+        Color color = GUIPreferences.getInstance().getMoveDefaultColor();
+        List<TacticalMark> marks = new ArrayList<>();
+        for (Coords hex : reach) {
+            int borders = 0;
+            for (int direction = 0; direction < 6; direction++) {
+                borders += reach.contains(hex.translated(direction)) ? 0 : 1 << direction;
+            }
+            marks.add(new TacticalMark.Envelope(hex, borders, color));
+        }
+        return marks;
     }
 
     /**
@@ -2330,6 +2449,13 @@ final class GpuBoardSource implements BoardSource {
 
     boolean visible(Entity entity) {
         return entity.getPosition() != null && entity.getBoardId() == view.getBoardId()
+              && EntityVisibilityUtils.detectedOrHasVisual(view.getLocalPlayer(), view.game, entity);
+    }
+
+    /** A seen passenger aboard a carrier in view: its bay or hull hides it, but it is not concealed. */
+    private boolean aboardInView(Entity entity) {
+        Entity carrier = entity.getTransportId() == Entity.NONE ? null : view.game.getEntity(entity.getTransportId());
+        return carrier != null && visible(carrier) && !sensorContact(carrier) && !sensorContact(entity)
               && EntityVisibilityUtils.detectedOrHasVisual(view.getLocalPlayer(), view.game, entity);
     }
 
@@ -2773,6 +2899,12 @@ final class GpuBoardSource implements BoardSource {
         return userCenter;
     }
 
+    @Override
+    public Coords expectedMinefield() {
+        BoardClientState state = view;
+        return (state == null) ? null : state.expectedMinefield();
+    }
+
     /** GL thread: the unit on the unit card and record sheet. */
     void setCardUnit(int id) {
         cardUnit = id;
@@ -2918,7 +3050,7 @@ final class GpuBoardSource implements BoardSource {
     public void click(Coords coords, boolean doubleClick, int modifiers) {
         SwingUtilities.invokeLater(() -> {
             if (acceptsInput()) {
-                moves.boardTool(() -> clickNow(coords, doubleClick, modifiers));
+                moves.boardTool(() -> clickNow(coords, doubleClick, modifiers), coords, true);
                 refresh();
             }
         });
@@ -2956,7 +3088,7 @@ final class GpuBoardSource implements BoardSource {
 
     public void hover(Coords coords, int modifiers) {
         SwingUtilities.invokeLater(() -> {
-            if (acceptsInput()) { moves.boardTool(() -> hoverNow(coords, modifiers)); }
+            if (acceptsInput()) { moves.boardTool(() -> hoverNow(coords, modifiers), coords, false); }
         });
     }
 

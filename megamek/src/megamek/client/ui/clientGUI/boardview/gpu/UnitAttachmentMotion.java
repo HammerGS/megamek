@@ -8,9 +8,11 @@ import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 
-/** One exterior transition on UnitPlayback's clock; matrices are GL-owned release poses, never game state. */
+/** One exterior or bay transition on UnitPlayback's clock; matrices are GL-owned release poses, never game state. */
 final class UnitAttachmentMotion {
     static final float DURATION = 1.65f;
+    /** Long enough for a squad to file through the door one after another. */
+    static final float BAY_DURATION = 2.4f;
     final BoardScene.AttachmentChange event;
     record Flight(Matrix4 origin, Vector3 outward, float lift, float clearance) { }
     final Map<String, Flight> flights = new HashMap<>();
@@ -19,13 +21,36 @@ final class UnitAttachmentMotion {
 
     UnitAttachmentMotion(BoardScene.AttachmentChange event) { this.event = event; }
 
-    float progress() { return MathUtils.clamp(seconds / DURATION, 0, 1); }
+    float duration() { return bay() ? BAY_DURATION : DURATION; }
+
+    float progress() { return MathUtils.clamp(seconds / duration(), 0, 1); }
 
     boolean boarding() { return event.release() == BoardScene.Release.BOARD; }
 
-    boolean thrown() { return !boarding() && event.release() != BoardScene.Release.CLIMB_DOWN; }
+    /** Into or out of the carrier's bay, through its door, rather than onto or off its hull. */
+    boolean bay() { return event.release().bay(); }
+
+    boolean embarking() { return event.release() == BoardScene.Release.EMBARK; }
+
+    boolean thrown() { return !boarding() && !bay() && event.release() != BoardScene.Release.CLIMB_DOWN; }
 
     float grip() { return boarding() ? UnitAttack.smooth(progress()) : 1 - UnitAttack.smooth(progress() * 4); }
+
+    /**
+     * A unit with no figures to walk goes into a bay whole: it slides from its place to the door and shrinks into it
+     * over the last of the way, or grows out of it and slides to its place.
+     *
+     * @return how far its placement moved toward the door
+     */
+    Vector3 slide(Matrix4 transform, Vector3 door) {
+        float reach = UnitAttack.smooth(embarking() ? progress() : 1 - progress());
+        float size = Math.max(.001f, 1 - UnitAttack.smooth((reach - .4f) / .6f));
+        Vector3 origin = transform.getTranslation(new Vector3());
+        Vector3 shift = new Vector3(door).sub(origin).scl(reach);
+        transform.mulLeft(new Matrix4().setToTranslation(new Vector3(origin).add(shift)).scale(size, size, size)
+              .translate(-origin.x, -origin.y, -origin.z));
+        return shift;
+    }
 
     /** Exact endpoints with zero terminal velocity; a lateral bow keeps same-hex falls outside the hull. */
     static Vector3 trajectory(Vector3 origin, Vector3 destination, Vector3 outward, float progress,

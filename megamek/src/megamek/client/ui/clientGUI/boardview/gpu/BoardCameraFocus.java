@@ -70,9 +70,12 @@ final class BoardCameraFocus {
         return width;
     }
 
-    /** Frame the presented action; selection changes during playback take effect after its final hold. */
+    /**
+     * Frame the presented action; selection changes during playback take effect after its final hold. {@code landing}: a
+     * minefield the move just laid is still to settle ({@link BoardMinefields#landing}).
+     */
     void update(BoardScene scene, BoardFocus request, BoardScene.Animation instantAction,
-          GpuBattleStatus.Snapshot status, long userCenterSequence, GpuBoardHud ui) {
+          GpuBattleStatus.Snapshot status, long userCenterSequence, boolean landing, GpuBoardHud ui) {
         if (!fitted) {
             boardCamera.viewableArea(0, cameraWidth());
             boardCamera.fit(scene);
@@ -138,13 +141,21 @@ final class BoardCameraFocus {
         }
         cameraReviewing = playback.reviewing();
         boolean firing = playback.attack() != null && playback.attack().shot();
-        if (!instant && !firing && playback.movement() == null) { boardCamera.clearPlaybackFrame(); }
+        var boarding = playback.attachment();
+        // Getting on or off a carrier plays where its move was just framed: that framing finishes undisturbed.
+        if (!instant && !firing && playback.movement() == null && boarding == null) { boardCamera.clearPlaybackFrame(); }
         // Keep the last idle selection until the entire playback, including its completion hold, ends; a reviewed
         // attack is framed as a live one.
         if (playback.busy() || playback.reviewing()) {
             // A structure coming down, an elevator moving, a strike, a bombardment or an explosion leaves the camera
             // where the player has it: no framing, and nothing to fly back to.
             if (playback.transition() != null || playback.detonation() != null) {
+                cameraFollowingPlayback = false;
+                return;
+            }
+            if (boarding != null && (boardCamera.isFraming() || boardCamera.shows(BoardGeometry.center(
+                  boarding.event.before().location().coords(), boarding.event.before().location().elevation()),
+                  playbackCameraWidth(ui)))) {
                 cameraFollowingPlayback = false;
                 return;
             }
@@ -178,6 +189,11 @@ final class BoardCameraFocus {
                     boardCamera.center(position);
                 }
             }
+            return;
+        }
+        if (!instant && landing) {
+            // A minefield lands where the move just ended: the next unit's framing waits for it, about a second. So
+            // does a unit the player picks meanwhile; the HUD's own move to the next unit counts as one of those.
             return;
         }
         boolean requested = centerSequence != request.sequence();

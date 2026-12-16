@@ -88,7 +88,7 @@ class GpuRangeWallSmokeTest {
                         camera.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
                         camera.center(BoardGeometry.center(new Coords(1, 4), 0));
                         camera.zoom(0.65f);
-                        // Flat on the surface in the Tactical View (tilt 0), upright in 3D at a steep and a low angle.
+                        // The visual range lies on the surface in the Tactical View (tilt 0) and in 3D at a steep and a low angle.
                         for (float tilt : new float[] { 0, 30, 55 }) {
                             boolean flat = tilt == 0;
                             camera.setIsometric(false);

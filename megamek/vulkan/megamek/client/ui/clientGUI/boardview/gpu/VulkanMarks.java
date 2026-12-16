@@ -18,7 +18,8 @@ import org.megamek.render.vulkan.VulkanTarget;
 final class VulkanMarks implements GpuBoardMarks.Triangle {
     private final VulkanShapes bands;
     private final VulkanTactical terrain;
-    private final VulkanShapes ranges, actions, damage, routes, strikes;
+    private final VulkanShapes ranges, actions, damage, routes, strikes, mines, stamps;
+    private BoardMinefields minefields;
     final BoardOrderGeometry orders;
     private GpuHudData panels;
     private GpuBotOrderMarks.Ground groundOrders;
@@ -52,6 +53,8 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
         damage = bands.retainedTriangles(3);
         routes = bands.retainedTriangles(4);
         strikes = bands.retainedTriangles(5);
+        mines = bands.retainedTriangles(6);
+        stamps = bands.retainedTriangles(7);
         reach = new GpuBoardReach(surfaces);
         orders = new BoardOrderGeometry(surfaces, reach);
         routes.clear();
@@ -59,11 +62,20 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
         damage.clear();
         ranges.clear();
         actions.clear();
+        mines.clear();
+        stamps.clear();
     }
 
-    void update(BoardSource.Frame presented, GpuHudState hud, int hovered, Coords hex, boolean hideArrows) {
+    void update(BoardSource.Frame presented, GpuHudState hud, int hovered, Coords hex, boolean hideArrows,
+          UnitPlayback playback) {
         var scene = presented.scene();
         terrain.update(scene, hex, !presented.panels().move().route().isEmpty());
+        // The timeline keeps the minefields across boards. A new board draws them afresh.
+        if (playback.minefields.update(scene, playback.busy()) || minefields != playback.minefields) {
+            minefields = playback.minefields;
+            begin(mines);
+            minefields.draw(this);
+        }
         if (reach.update(presented, hud, hovered)) {
             begin(damage);
             if (reach.visible()) { reach.draw(this); }
@@ -100,8 +112,14 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
         marks.update(presented, hud, false, hovered);
     }
 
-    /** Keep draped order geometry across camera moves. Only the falling chevrons turn toward the camera. */
+    /** Keep draped order geometry across camera moves. Only the falling chevrons and a landing mine animate. */
     void prepareOrders(BoardCamera camera, float seconds) {
+        if (minefields != null && !minefields.stamping().isEmpty()) {
+            begin(stamps);
+            minefields.drawStamps(this);
+        } else if (stamps.triangleCount() != 0) {
+            stamps.clear();
+        }
         if (Float.isFinite(lastTime)) { orders.advance(Math.max(0, seconds - lastTime)); }
         lastTime = seconds;
         if (orders.update(scene, camera.tactical(), panels.botRoutes(), groundOrders, selected)) {
@@ -150,6 +168,8 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
             System.arraycopy(view, 0, above, 0, 16);
             for (int i = 2; i < 16; i += 4) { above[i] = view[i + 1]; }
         }
+        calls += pass.draw(mines, top ? above : view);
+        calls += pass.draw(stamps, top ? above : view);
         calls += pass.draw(damage, top ? above : view);
         if (routes.triangleCount() != 0) { calls += pass.draw(routes, top ? above : view); }
         calls += pass.draw(ranges, view);

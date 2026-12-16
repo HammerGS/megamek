@@ -170,7 +170,7 @@ final class VulkanBattleHud implements AutoCloseable {
         batch.begin();
         var occupied = labels.obstacles(camera.camera);
         hud.addNameplateBounds(occupied);
-        labels.draw(batch, camera.camera, scale, occupied);
+        labels.draw(batch, camera.camera, scale, occupied, units::tagOpacity);
         batch.end();
     }
 

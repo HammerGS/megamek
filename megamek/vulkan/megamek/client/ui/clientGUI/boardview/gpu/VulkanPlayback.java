@@ -3,6 +3,8 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.List;
 
+import megamek.common.board.Coords;
+
 /** Render-thread consumer of the same ordered publications and presentation history as GpuBattleView. */
 final class VulkanPlayback {
     final UnitPlayback playback = new UnitPlayback();
@@ -12,6 +14,8 @@ final class VulkanPlayback {
     private GpuBoardTuning tuning;
     private BoardSource.Frame frame, shown;
     private boolean replaced, dirty, playing;
+    /** A minefield the move just laid is landing. The HUD and the camera hold as they do for a playback. */
+    private boolean landing;
     private boolean pendingContacts, resetEffects, resetGround, skipped;
     private double effectSeconds;
 
@@ -33,13 +37,14 @@ final class VulkanPlayback {
     boolean replaced() { return replaced; }
     boolean running() { return history.running(); }
     boolean busy() { return running() || playback.reviewing() || history.replaying(); }
+    boolean hudBusy() { return busy() || landing; }
     BoardAtmosphere.Settings atmosphere() {
         return tuning == null ? frame.scenarioAtmosphere() : tuning.atmosphere();
     }
 
     void take(BoardSource source, double elapsed) {
         var next = source.takeFrame();
-        accept(next, elapsed, source.isEditor(), source.userCenterSequence(),
+        accept(next, elapsed, source.isEditor(), source.userCenterSequence(), source.expectedMinefield(),
               source instanceof GpuBoardSource game ? game.dialog() : null);
         // Only the live queue owns client completion. The battle HUD consumes report popups in GpuBoardLabels.
         source.playbackState(next, running());
@@ -47,11 +52,11 @@ final class VulkanPlayback {
     }
 
     void accept(BoardSource.Frame next, double elapsed, boolean editor) {
-        accept(next, elapsed, editor, -1, null);
+        accept(next, elapsed, editor, -1, null, null);
     }
 
     private void accept(BoardSource.Frame next, double elapsed, boolean editor, long userCenterSequence,
-          GpuBoardWindow.DialogRequest dialog) {
+          Coords expectedMinefield, GpuBoardWindow.DialogRequest dialog) {
         var scene = next.scene();
         var previous = frame == null ? null : frame.scene();
         if (previous == null && scene == null) {
@@ -83,6 +88,7 @@ final class VulkanPlayback {
             tuning.useScenario(next.scenarioAtmosphere(), replaced);
             playback.gravityOverride = tuning.gravityOverride();
         }
+        landing = playback.minefields.landing(history.live(scene), expectedMinefield);
         // Report controls can start or cancel a review between two otherwise identical publications.
         boolean active = playing || busy();
         BoardScene.Animation instant = null;
@@ -94,9 +100,9 @@ final class VulkanPlayback {
                 history.skip();
             }
             var live = history.live(scene);
-            if (hud != null) { hud.updateState(next, busy(), dialog); }
+            if (hud != null) { hud.updateState(next, hudBusy(), dialog); }
             if (focus != null && !focus.fitted()) {
-                focus.update(live, next.centerRequest(), null, next.status(), userCenterSequence, hud);
+                focus.update(live, next.centerRequest(), null, next.status(), userCenterSequence, landing, hud);
             }
             // A one-shot Skip returns to the selected speed inside advance().
             speed = history.speed();
@@ -116,14 +122,17 @@ final class VulkanPlayback {
             effectSeconds += Math.max(0, elapsed) * speed.rate * GpuArtilleryBlast.SECONDS_PER_PLAYBACK;
         }
         playing = busy();
+        // The next unit's sensor ranges, plan and firing lines wait as well, like the movement a playback hides.
+        if (landing) { scene = scene.duringPlayback(scene, true); }
         var presented = next.withScene(scene);
         if (hud != null) {
-            hud.updateState(next, playing, dialog);
+            hud.updateState(next, hudBusy(), dialog);
             presented = hud.state.presented(presented);
         }
         // Locating a unit or hex can change only the focus request, with no new geometry or motion.
         if (focus != null) {
-            focus.update(presented.scene(), next.centerRequest(), instant, presented.status(), userCenterSequence, hud);
+            focus.update(presented.scene(), next.centerRequest(), instant, presented.status(), userCenterSequence, landing,
+                  hud);
         }
         dirty |= active || playing || !next.timeline().isEmpty() || shown == null
               || shown.scene().units() != presented.scene().units()

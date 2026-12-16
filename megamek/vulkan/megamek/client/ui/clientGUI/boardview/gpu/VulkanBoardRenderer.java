@@ -463,6 +463,12 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         return units.pick(VulkanCamera.ray(board, x, y, width, height));
     }
 
+    Coords pickGhost(int x, int y, int width, int height) {
+        return units.pickGhost(VulkanCamera.ray(board, x, y, width, height));
+    }
+
+    Vector3 turnPivot(Coords from) { return units.turnPivot(from); }
+
     BoardGeometry.Hit pick(int x, int y, int width, int height) {
         return picking.hit(VulkanCamera.ray(board, x, y, width, height));
     }

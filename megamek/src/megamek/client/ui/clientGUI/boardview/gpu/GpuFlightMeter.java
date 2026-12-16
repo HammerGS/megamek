@@ -1,6 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.util.function.IntSupplier;
+
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.scenes.scene2d.ui.Widget;
@@ -9,8 +11,8 @@ import megamek.client.ui.gdx.UiTheme;
 
 /**
  * A flight's meter in the dock. THRUST: a cell per thrust point up to the maximum, spent cells filled (mint within the
- * safe thrust, amber beyond), a tick at the safe thrust and the overthrust cells hatched. FLOWN: the hexes flown
- * filled in mint and those the velocity still owes as a dotted track.
+ * safe thrust, amber beyond), the cells a hovered action would spend dashed, a tick at the safe thrust and the
+ * overthrust cells hatched. FLOWN: the hexes flown filled in mint and those the velocity still owes as a dotted track.
  */
 final class GpuFlightMeter extends Widget {
     enum Kind { THRUST, FLOWN }
@@ -25,6 +27,7 @@ final class GpuFlightMeter extends Widget {
     private int value;
     private int safe;
     private int max;
+    private IntSupplier preview = () -> 0;
 
     GpuFlightMeter(UiKit ui, Kind kind, String name) {
         this.ui = ui;
@@ -37,6 +40,15 @@ final class GpuFlightMeter extends Widget {
         this.value = value;
         this.safe = safe;
         this.max = max;
+    }
+
+    /** THRUST: the cells an action under the pointer would spend after the spent ones, dashed; 0 shows none. */
+    void preview(IntSupplier cells) {
+        preview = cells;
+    }
+
+    int preview() {
+        return Math.max(0, preview.getAsInt());
     }
 
     int value() {
@@ -66,7 +78,8 @@ final class GpuFlightMeter extends Widget {
     }
 
     private void drawThrust(Batch batch, float alpha) {
-        int cells = Math.max(1, Math.max(max, value));
+        int preview = preview();
+        int cells = Math.max(1, Math.max(max, value + preview));
         float cell = (getWidth() - GAP * (cells - 1)) / cells;
         float y = getY() + 1;
         float height = getHeight() - 2;
@@ -76,6 +89,12 @@ final class GpuFlightMeter extends Widget {
             boolean over = i >= safe;
             if (spent) {
                 ui.fill(batch, over ? UiTheme.AMBER : UiTheme.MINT, alpha, x, y, cell, height);
+            } else if (i < value + preview) {
+                ui.fill(batch, UiTheme.TRACK, alpha, x, y, cell, height);
+                for (float dash = x; dash < x + cell; dash += STRIPE_STEP) {
+                    ui.fill(batch, over ? UiTheme.AMBER : UiTheme.MINT, alpha, dash, y, Math.min(3, x + cell - dash),
+                          height);
+                }
             } else if (over) {
                 hatch(batch, alpha, x, y, cell, height);
             } else {

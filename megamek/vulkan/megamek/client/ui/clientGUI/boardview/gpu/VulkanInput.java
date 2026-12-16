@@ -202,7 +202,8 @@ final class VulkanInput implements AutoCloseable {
             startX = px;
             startY = py;
             var pick = shown.selection(px, py, size.pixelWidth(), size.pixelHeight());
-            boolean turning = facing && battle.hud.facing.begin(pick.coords(), battle.placingHex(), pressModifiers);
+            boolean turning = facing && battle.hud.facing.begin(pick.coords(),
+                  shown.pickGhost(px, py, size.pixelWidth(), size.pixelHeight()), battle.placingHex(), pressModifiers);
             if (!turning && pick.entityId() == Entity.NONE) {
                 waypoint = battle.hud.waypointFlag(pick.coords());
                 if (waypoint != null && !current(waypoint)) { cancelPointer(); }
@@ -315,7 +316,8 @@ final class VulkanInput implements AutoCloseable {
             var size = battle.services.metrics();
             int px = size.pixelX(x), py = size.pixelY(y);
             if (px >= 0 && py >= 0 && !battle.ui.hit(px, py)) {
-                battle.hud.facing.drag(shown.selection(px, py, size.pixelWidth(), size.pixelHeight()).coords());
+                battle.hud.facing.drag(VulkanCamera.ray(camera, px, py, size.pixelWidth(), size.pixelHeight()),
+                      shown::turnPivot, () -> shown.selection(px, py, size.pixelWidth(), size.pixelHeight()).coords());
             }
         } else if (BoardCameraControls.cameraButton(button)) {
             // Let a reversal move away from a tilt limit immediately, even in the same poll.

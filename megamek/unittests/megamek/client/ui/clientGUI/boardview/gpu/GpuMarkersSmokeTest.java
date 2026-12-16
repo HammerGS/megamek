@@ -12,6 +12,8 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.SwingUtilities;
 
@@ -34,6 +36,7 @@ import megamek.common.Player;
 import megamek.common.SpecialHexDisplay;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
+import megamek.common.equipment.Minefield;
 import megamek.common.options.OptionsConstants;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -286,6 +289,104 @@ class GpuMarkersSmokeTest {
         }
     }
 
+    /**
+     * A known minefield lies on its hex as a hazard band, without a coin, one under a unit too; its tag hangs below
+     * the hex (mock 9 B).
+     */
+    @Test
+    void minefieldsLieOnTheirHexesWithATag() throws Exception {
+        Board board = new Board(7, 6);
+        for (int x = 0; x < 7; x++) {
+            for (int y = 0; y < 6; y++) {
+                board.setHex(new Coords(x, y), new Hex(0));
+            }
+        }
+        Coords open = new Coords(2, 2), occupied = new Coords(3, 3), vibrabomb = new Coords(4, 2);
+        Coords laid = new Coords(3, 2);
+        // Raised hexes: a decal lies flat on its hex rather than down the cliff to its neighbours.
+        board.setHex(open, new Hex(2));
+        board.setHex(vibrabomb, new Hex(1));
+        try (GpuBoardFixture fixture = GpuBoardFixture.create(board)) {
+            SwingUtilities.invokeAndWait(() -> {
+                fixture.entity.setPosition(occupied);
+                fixture.game.addMinefield(Minefield.createMinefield(open, 0, Minefield.TYPE_CONVENTIONAL, 10));
+                fixture.game.addMinefield(Minefield.createMinefield(occupied, 0, Minefield.TYPE_CONVENTIONAL, 20));
+                fixture.game.addMinefield(Minefield.createMinefield(vibrabomb, 0, Minefield.TYPE_VIBRABOMB, 20, 50));
+                fixture.source.refresh();
+            });
+            BoardScene scene = fixture.source.takeFrame().scene();
+            assertEquals(3, scene.markers().size());
+            assertEquals(Set.of(open, occupied, vibrabomb), Set.copyOf(BoardMinefields.mined(scene)));
+            AtomicReference<Throwable> failure = new AtomicReference<>();
+            new Lwjgl3Application(new GpuBattleView(fixture.source) {
+                private int tick;
+                private int stampAt = -1;
+                private final AtomicLong clock = new AtomicLong(1_000_000);
+
+                private BoardMinefields minefields() {
+                    return GpuTestSupport.<UnitPlayback>field(this, "playback").minefields;
+                }
+
+                @Override
+                public void render() {
+                    try {
+                        super.render();
+                        assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
+                        if (frames() == 0) { return; }
+                        tick++;
+                        if (tick == 1) {
+                            var field = GpuBattleView.class.getDeclaredField("markers");
+                            field.setAccessible(true);
+                            assertTrue(((GpuMarkers) field.get(this)).instances().isEmpty(),
+                                  "A minefield stands no coin");
+                            boardCamera.setIsometric(true);
+                            boardCamera.center(BoardGeometry.center(occupied, 0));
+                            boardCamera.zoom(0.45f);
+                        } else if (tick == 5) {
+                            capture("markers-minefield-isometric.png");
+                            boardCamera.setIsometric(false);
+                            boardCamera.orbit(60, 0);
+                            boardCamera.center(BoardGeometry.center(occupied, 0));
+                        } else if (tick == 9) {
+                            capture("markers-minefield-top.png");
+                            minefields().clock = clock::get;
+                            SwingUtilities.invokeLater(() -> {
+                                fixture.game.addMinefield(Minefield.createMinefield(laid, 0,
+                                      Minefield.TYPE_CONVENTIONAL, 10));
+                                fixture.source.refresh();
+                            });
+                        } else if (tick > 9 && stampAt < 0 && minefields().stamped(laid) < 1) {
+                            // A minefield laid in play stamps onto its hex; its tag waits for the stamp's end.
+                            assertEquals(0, minefields().tagOpacity(laid));
+                            assertTrue(minefields().landing(null, null), "The camera holds while it stamps");
+                            stampAt = tick;
+                            boardCamera.center(BoardGeometry.center(laid, 0));
+                            clock.addAndGet(BoardMinefields.STAMP_MILLIS / 4);
+                        } else if (stampAt > 0 && tick <= stampAt + 6 && (tick - stampAt) % 2 == 0) {
+                            int stage = (tick - stampAt) / 2;
+                            assertEquals(stage / 4f, minefields().stamped(laid), .01f);
+                            capture("markers-minefield-stamp-" + stage + ".png");
+                            clock.addAndGet(stage < 3 ? BoardMinefields.STAMP_MILLIS / 4
+                                  : BoardMinefields.STAMP_MILLIS);
+                        } else if (stampAt > 0 && tick == stampAt + 8) {
+                            assertEquals(1, minefields().stamped(laid));
+                            assertEquals(1, minefields().tagOpacity(laid));
+                            assertFalse(minefields().landing(null, null));
+                            capture("markers-minefield-stamped.png");
+                            Gdx.app.exit();
+                        } else if (tick > 60) {
+                            throw new AssertionError("The laid minefield never stamped");
+                        }
+                    } catch (Throwable error) {
+                        failure.compareAndSet(null, error);
+                        Gdx.app.exit();
+                    }
+                }
+            }, GpuBoardWindow.configuration(false));
+            assertNull(failure.get(), () -> String.valueOf(failure.get()));
+        }
+    }
+
     private void checkMarkers(BoardScene scene) {
         GpuMarkers markers = new GpuMarkers();
         GpuTerrain terrain = new GpuTerrain();
@@ -418,8 +519,8 @@ class GpuMarkersSmokeTest {
               "Bridge build", "Fortify", "Clear rubble", "Dig in", "Tagged" };
         List<BoardMarker> symbols = new ArrayList<>();
         for (var kind : BoardMarker.Kind.values()) {
-            if (kind == BoardMarker.Kind.ARTILLERY_DRIFT) {
-                continue; // a line to where the round came down, not a symbol
+            if (!GpuMarkers.hasCoin(kind)) {
+                continue; // a drift's line and a minefield's band lie on the board, not as symbols
             }
             int index = kind.ordinal();
             symbols.add(new BoardMarker(kind, new Coords(1 + (index % 5) * 3, 1 + (index / 5) * 3),
@@ -462,7 +563,7 @@ class GpuMarkersSmokeTest {
                 text.setProjectionMatrix(new Matrix4().setToOrtho2D(0, 0, camera.camera.viewportWidth,
                       camera.camera.viewportHeight));
                 text.begin();
-                markers.renderLabels(text, camera.camera, 1, markers.labelObstacles(camera.camera));
+                markers.renderLabels(text, camera.camera, 1, markers.labelObstacles(camera.camera), hex -> 1f);
                 text.end();
                 capture(top ? "markers-gallery-top.png" : "markers-gallery-isometric.png");
             }

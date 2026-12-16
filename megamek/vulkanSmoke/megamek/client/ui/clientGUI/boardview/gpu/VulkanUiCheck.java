@@ -18,9 +18,11 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
+import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.common.board.Coords;
 import megamek.common.units.Entity;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
@@ -351,6 +353,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
             units.marks(bands, clear, state, Entity.NONE, null);
             if (walls < 64 || !clean.equals(draw())) { throw new AssertionError("Range wall pixels " + walls); }
             botOrders(clear, state, shot);
+            minefield(clear, state, timeline.playback.minefields, to.coords());
 
             units.marks(bands, declared, state, Entity.NONE, null);
             int arrows = tinted(draw(), UiTheme.MINT, 3);
@@ -399,6 +402,42 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         state.plannedFire = null;
         units.marks(bands, frame, state, Entity.NONE, null);
         if (!clean.equals(draw()) || !units.botTags().isEmpty()) { throw new AssertionError("Stale bot orders"); }
+    }
+
+    /** A minefield that appears in play stamps onto its hex, then lies there until it is gone. */
+    private void minefield(BoardSource.Frame frame, GpuHudState state, BoardMinefields minefields, Coords hex)
+          throws IOException {
+        var units = view.units();
+        var bands = view.ui().bands();
+        var s = frame.scene();
+        var kind = BoardMarker.Kind.MINEFIELD;
+        var mined = frame.withScene(new BoardScene(s.boardId(), s.width(), s.height(), s.tiles(), s.units(),
+              s.plannedPath(), s.selectedId(), s.phase(), s.commands(), s.light(), s.firingLines(), s.rangeBorders(),
+              List.of(new BoardMarker(kind, hex, s.tile(hex).elevation(), kind.rgb(), "Conv (10)", 10)), s.tactical(),
+              s.rangeLabels(), s.fieldOfView()));
+        var amber = new Color(240 / 255f, 180 / 255f, 60 / 255f, 1);
+        var live = minefields.clock;
+        long[] now = { 1 };
+        minefields.clock = () -> now[0];
+        try {
+            units.marks(bands, mined, state, Entity.NONE, null);
+            if (!clean.equals(draw()) || !minefields.landing(mined.scene(), null)) {
+                throw new AssertionError("A new minefield showed before its stamp");
+            }
+            now[0] += BoardMinefields.STAMP_MILLIS / 2;
+            int stamping = tinted(draw(), amber, 40);
+            now[0] += BoardMinefields.STAMP_MILLIS;
+            units.marks(bands, mined, state, Entity.NONE, null);
+            int resting = tinted(draw(), amber, 40);
+            if (stamping < 64 || resting < stamping || minefields.landing(mined.scene(), null)) {
+                throw new AssertionError("Minefield pixels " + stamping + " stamping, " + resting + " at rest");
+            }
+            units.marks(bands, frame, state, Entity.NONE, null);
+            if (!clean.equals(draw())) { throw new AssertionError("Stale minefield"); }
+            System.out.printf("Verified a minefield's stamp and decal, %d and %d amber pixels%n", stamping, resting);
+        } finally {
+            minefields.clock = live;
+        }
     }
 
     private static BoardSource.Frame fireCommands(BoardSource.Frame frame, List<BoardScene.FiringLine> lines,

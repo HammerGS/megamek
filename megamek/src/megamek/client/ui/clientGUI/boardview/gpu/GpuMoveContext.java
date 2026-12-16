@@ -17,6 +17,7 @@ import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
  */
 final class GpuMoveContext {
     static final String GET_UP = MoveCommand.MOVE_GET_UP.getCmd();
+    private static final String UNLOAD = MoveCommand.MOVE_UNLOAD.getCmd();
     /** What the unit's situation asks for, most pressing first. */
     private static final List<String> SITUATIONS = Stream.of(MoveCommand.MOVE_GET_UP, MoveCommand.MOVE_UNJAM,
           MoveCommand.MOVE_SHAKE_OFF, MoveCommand.MOVE_UNLOAD, MoveCommand.MOVE_DROP_CARGO)
@@ -81,6 +82,17 @@ final class GpuMoveContext {
      * isn't in (a VTOL's Unjam with nothing jammed) never takes the slot.
      */
     static BoardScene.Command pick(List<BoardScene.Command> commands) {
+        return pick(commands, false);
+    }
+
+    /**
+     * {@link #pick(List)}, without Unload while the dock lists the carrier's passengers (GpuTransport), each with
+     * its own Unload.
+     */
+    static BoardScene.Command pick(List<BoardScene.Command> commands, boolean carried) {
+        if (carried) {
+            commands = commands.stream().filter(command -> !command.id().equals(UNLOAD)).toList();
+        }
         BoardScene.Command found = first(commands, SITUATIONS, true);
         if (found == null) {
             found = first(commands, STANCES, true);

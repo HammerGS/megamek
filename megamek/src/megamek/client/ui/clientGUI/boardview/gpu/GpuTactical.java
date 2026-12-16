@@ -265,6 +265,13 @@ final class GpuTactical implements Disposable {
                 geometry = wallGeometry(scene, wall, surfaces, clipper, geometry);
             }
             nextWalls.put(wall, geometry);
+            if (wall.border().lying()) {
+                // Its footprint is among the fills; its outline lies on the ground in both views.
+                if (wall.outline() != null) {
+                    add(groups, new Group(0, wall.outline().stroke()), geometry.flatOutline());
+                }
+                continue;
+            }
             add(groups, new Group(1, null), geometry.body());
             if (wall.outline() != null) {
                 add(groups, new Group(1, wall.outline().stroke()), geometry.uprightOutline());
@@ -273,7 +280,7 @@ final class GpuTactical implements Disposable {
         addFills(scene, scene.tactical().flatWalls(), new Group(2, null), groups, nextFills, surfaces, clipper, reset, terrainChanged);
         addFills(scene, perimeter, new Group(2, null), groups, nextFills, surfaces, clipper, reset, terrainChanged);
         for (BoardTactical.Wall wall : commands) {
-            if (wall.outline() != null) {
+            if (wall.outline() != null && !wall.border().lying()) {
                 add(groups, new Group(2, wall.outline().stroke()), nextWalls.get(wall).flatOutline());
             }
         }
@@ -537,7 +544,10 @@ final class GpuTactical implements Disposable {
         render(camera, deltaSeconds, false);
     }
 
-    /** The Tactical View lays range walls flat on the surface; the 3D view keeps them upright at every angle. */
+    /**
+     * The Tactical View lays range walls flat on the surface; the 3D view keeps them upright at every angle, but for
+     * the {@link megamek.client.ui.clientGUI.boardview.BoardRangeBorder#lying() lying} ones.
+     */
     void render(Camera camera, float deltaSeconds, boolean tacticalView) {
         render(camera, deltaSeconds, tacticalView, BoardSource.UiPreferences.Overlays.DEFAULTS);
     }

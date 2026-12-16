@@ -50,29 +50,33 @@ final class VulkanTactical {
         edges.addAll(BoardDeploymentGeometry.walls(scene, perimeter));
         var walls = BoardRangeBorder.join(edges);
         var clipper = new BoardTacticalGeometry.Clipper();
-        var surfaces = ground.surfaces();
 
         // Surround the shared range with the two wall styles. A camera switch changes only the draw range.
         fills(scene, next.flatWalls(), clipper, false);
         fills(scene, perimeter, clipper, false);
-        for (var wall : walls) {
-            BoardTacticalGeometry.wall(scene, wall, true, ignored -> { },
-                  (edge, ribbon) -> triangle(ribbon), surfaces::get, clipper);
-        }
+        walls(scene, walls, false, true, clipper);
         commonStart = batch.triangleCount();
         zone.forEach((coords, fill) -> tint(coords, fill.argb()));
         fills(scene, next.fills(), clipper, false);
+        // A lying border's band is among the fills. Its outline lies on the ground in both views.
+        walls(scene, walls, true, true, clipper);
         commonEnd = batch.triangleCount();
-        for (var wall : walls) {
-            BoardTacticalGeometry.wall(scene, wall, false, this::triangle,
-                  (edge, ribbon) -> triangle(ribbon), surfaces::get, clipper);
-        }
+        walls(scene, walls, false, false, clipper);
 
         // These markings share a flat annotation plane across each hex, including sloped ground.
         planes = batch.triangleCount();
         fills(scene, next.fills(), clipper, true);
         BoardTacticalGeometry.connectPlanes(scene, next.fills(), this::triangle);
         fills(scene, BoardImpassable.fills(scene, highlighted, planning), clipper, true);
+    }
+
+    private void walls(BoardScene scene, List<BoardTactical.Wall> list, boolean lying, boolean flat,
+          BoardTacticalGeometry.Clipper clipper) {
+        for (var wall : list) {
+            if (wall.border().lying() != lying) { continue; }
+            BoardTacticalGeometry.wall(scene, wall, flat, this::triangle,
+                  (edge, ribbon) -> triangle(ribbon), ground.surfaces()::get, clipper);
+        }
     }
 
     private void fills(BoardScene scene, List<BoardTactical.Fill> list, BoardTacticalGeometry.Clipper clipper,

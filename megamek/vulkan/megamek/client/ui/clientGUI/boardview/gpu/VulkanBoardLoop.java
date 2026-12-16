@@ -313,7 +313,7 @@ final class VulkanBoardLoop {
         view.ui().loading(progress, host == null ? null : host.loadingMessage(), scale);
         if (source instanceof GpuBoardSource game && game.dialog() != null && timeline.frame() != null) {
             var battle = view.ui().battle(view, game, timeline.history, host);
-            battle.prepare(timeline.frame(), null, GpuBoardClicks.Pick.NONE, timeline.busy(), 0, scale);
+            battle.prepare(timeline.frame(), null, GpuBoardClicks.Pick.NONE, timeline.hudBusy(), 0, scale);
             view.input().battle(battle);
         } else {
             if (view.input().battle() != null) { view.input().battle().clear(); }
@@ -438,7 +438,7 @@ final class VulkanBoardLoop {
                 }
                 var pick = timeline.playback.movement() == null
                       ? view.input().hovered() : GpuBoardClicks.Pick.NONE;
-                battle.prepare(frame, view.units(), pick, timeline.busy(), elapsed, factor);
+                battle.prepare(frame, view.units(), pick, timeline.hudBusy(), elapsed, factor);
                 var tuning = battle.tuning;
                 tuning.syncCamera();
                 board.setGrass(tuning.grass(), tuning.grassHeight());

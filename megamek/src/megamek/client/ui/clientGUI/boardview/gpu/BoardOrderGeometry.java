@@ -524,8 +524,8 @@ final class BoardOrderGeometry {
 
     // Primitives. Sizes are in hex radii, as the prototype's (its hex radius is 1); dy lifts above the surface.
 
-    void disc(Triangle sink, Vector3 center, float discRadius, int segments, Color color) {
-        float size = discRadius * radius;
+    static void disc(Triangle sink, Vector3 center, float discRadius, int segments, Color color) {
+        float size = discRadius * BoardGeometry.WIDTH / 2;
         for (int i = 0; i < segments; i++) {
             float from = MathUtils.PI2 * i / segments;
             float to = MathUtils.PI2 * (i + 1) / segments;

@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
@@ -41,8 +42,10 @@ import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.Disposable;
+import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.client.ui.clientGUI.boardview.TacticalStyle;
+import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.FontHandler;
 import megamek.client.ui.util.UIUtil;
 import megamek.common.board.Coords;
@@ -95,11 +98,16 @@ final class GpuMarkers implements Disposable {
     static final int SENSOR_RGB = BoardMarker.Kind.SENSOR_CONTACT.rgb();
     private static final int ART_SIZE = 96;
     private static final Font LABEL_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 16);
+    private static final Font TAG_FONT = new Font(Font.SANS_SERIF, Font.BOLD, 26);
+    private static final java.awt.Color TAG_AMBER = new java.awt.Color(240, 180, 60);
+    /** How far from its hex's centre a minefield's tag hangs, in hex radii: on the hazard band's outer edge. */
+    static final float TAG_OFFSET_IN_HEXES = .93f;
 
     private final GpuTextures<BoardMarker.Kind> textures = new GpuTextures<>(true, true);
     private final Map<BoardMarker.Kind, GpuUnitModel> models = new EnumMap<>(BoardMarker.Kind.class);
     private final Map<BoardMarker, ModelInstance> locations = new LinkedHashMap<>();
     private final Labels labels = new Labels(1);
+    private List<BoardMarker> published = List.of();
     private List<BoardMarker> previousMarkers = List.of();
     private Map<Coords, List<BoardMarker>> groups = Map.of();
     private float clock;
@@ -138,9 +146,23 @@ final class GpuMarkers implements Disposable {
         }
     }
 
-    /** Whether a marker kind stands as a coin. An artillery drift is a line the board overlay draws instead. */
+    /**
+     * Whether a marker kind stands as a coin. An artillery drift is a line the board overlay draws instead, and a
+     * minefield a hazard band on its hex (BoardMinefields) with a tag below it ({@link Labels}).
+     */
     static boolean hasCoin(BoardMarker.Kind kind) {
-        return kind != BoardMarker.Kind.ARTILLERY_DRIFT;
+        return kind != BoardMarker.Kind.ARTILLERY_DRIFT && kind != BoardMarker.Kind.MINEFIELD;
+    }
+
+    /**
+     * A minefield's tag: "MINES · CONV 10" from MegaMek's "Conv (10)", "Command-\ndetonated (10)" or "Multiple"; just
+     * "MINES" without a label.
+     */
+    static String minefieldTag(String label) {
+        String kind = label.replace("-\n", "-").replace('\n', ' ').replace("(", "").replace(")", "")
+              .replaceAll("\\s+", " ").strip();
+        return UiTheme.upper(kind.isEmpty() ? Messages.getString("GpuBoard.minefield.tagBare")
+              : Messages.getString("GpuBoard.minefield.tag", kind));
     }
 
     GpuUnitModel model(BoardMarker.Kind kind) {
@@ -167,6 +189,7 @@ final class GpuMarkers implements Disposable {
      * artillery drift is a line drawn by the board overlay, so it gets no symbol here.
      */
     void beginFrame(List<BoardMarker> allMarkers, float seconds) {
+        published = allMarkers;
         List<BoardMarker> markers = new ArrayList<>(allMarkers.size());
         for (BoardMarker marker : allMarkers) {
             if (hasCoin(marker.kind())) {
@@ -241,7 +264,7 @@ final class GpuMarkers implements Disposable {
 
     /** Called after unit poses, movement and hover have been applied, using only this frame's rendered geometry. */
     void update(Collection<ModelInstance> units, Camera camera) {
-        labels.begin(previousMarkers);
+        labels.begin(published);
         List<BoundingBox> bounds = groups.isEmpty() ? List.of() : units.stream().map(UnitBounds::world).toList();
         drag.place(groups.values(), bounds, camera, this::stand);
     }
@@ -441,8 +464,9 @@ final class GpuMarkers implements Disposable {
               right.y, up.y, normal.y, right.z, up.z, normal.z);
     }
 
-    void renderLabels(Batch batch, Camera camera, float layoutScale, List<Rectangle> occupied) {
-        labels.draw(batch, camera, layoutScale, occupied);
+    void renderLabels(Batch batch, Camera camera, float layoutScale, List<Rectangle> occupied,
+          Function<Coords, Float> tagOpacity) {
+        labels.draw(batch, camera, layoutScale, occupied, tagOpacity);
     }
 
     /** Both renderers place the text and its collision bounds from the posed marker geometry. */
@@ -454,6 +478,7 @@ final class GpuMarkers implements Disposable {
         private final GpuTextures<String> textures = new GpuTextures<>();
         private final Map<String, BoardScene.Pixels> images = new HashMap<>();
         private List<BoardMarker> previous = List.of();
+        private List<BoardMarker> minefields = List.of();
 
         Labels(float depth) { halfDepth = depth / 2; }
 
@@ -461,10 +486,13 @@ final class GpuMarkers implements Disposable {
             symbols.clear();
             if (!previous.equals(markers)) {
                 previous = List.copyOf(markers);
+                minefields = markers.stream().filter(marker -> marker.kind() == BoardMarker.Kind.MINEFIELD).toList();
                 Set<String> labels = markers.stream().filter(marker -> hasCoin(marker.kind()))
                       .map(BoardMarker::label).filter(label -> !label.isBlank()).collect(Collectors.toSet());
-                images.keySet().retainAll(labels);
+                Set<String> tags = minefields.stream().map(marker -> minefieldTag(marker.label())).collect(Collectors.toSet());
+                images.keySet().removeIf(text -> !labels.contains(text) && !tags.contains(text));
                 labels.forEach(label -> images.computeIfAbsent(label, GpuMarkers::labelArtwork));
+                tags.forEach(tag -> images.computeIfAbsent(tag, GpuMarkers::tagArtwork));
                 textures.update(images);
             }
             return !images.isEmpty();
@@ -519,32 +547,81 @@ final class GpuMarkers implements Disposable {
             return result;
         }
 
-        void draw(Batch batch, Camera camera, float layoutScale, List<Rectangle> occupied) {
+        /** {@code tagOpacity} fades in the tag of a minefield as it stamps onto its hex. */
+        void draw(Batch batch, Camera camera, float layoutScale, List<Rectangle> occupied,
+              Function<Coords, Float> tagOpacity) {
             for (var symbol : symbols) {
                 String label = symbol.marker().label();
                 if (label.isBlank()) { continue; }
                 var anchor = new Vector3(0, 0, halfDepth).mul(symbol.pose().transform).mulAdd(camera.up, symbol.size() / 2);
-                if (!camera.frustum.pointInFrustum(anchor)) { continue; }
-                Vector3 point = camera.project(anchor, 0, 0, camera.viewportWidth, camera.viewportHeight);
-                var region = textures.region(label);
-                float scale = Math.min(layoutScale, camera.viewportWidth / region.getRegionWidth());
-                float width = region.getRegionWidth() * scale;
-                float height = region.getRegionHeight() * scale;
-                Rectangle bounds = GpuBattleView.spreadAnnotation(new Rectangle(point.x - width / 2,
-                      point.y + 3 * layoutScale, width, height), occupied, camera.viewportWidth, camera.viewportHeight,
-                      2 * layoutScale);
-                occupied.add(bounds);
-                batch.draw(region, bounds.x, bounds.y, bounds.width, bounds.height);
+                plate(batch, camera, label, anchor, layoutScale, false, occupied);
             }
+            if (minefields.isEmpty()) { return; }
+            // A minefield's tag hangs below its hex, its top on the near edge: toward the bottom of the screen along the
+            // ground, against the camera's up, or its view when level. The artwork is drawn at twice the size.
+            Vector3 down = new Vector3(camera.up.x, camera.up.y, 0);
+            if (down.isZero(.001f)) { down.set(camera.direction.x, camera.direction.y, 0); }
+            down.nor().scl(-TAG_OFFSET_IN_HEXES * BoardGeometry.WIDTH / 2);
+            for (var minefield : minefields) {
+                float opacity = tagOpacity.apply(minefield.coords());
+                if (opacity <= 0) { continue; }
+                batch.setColor(1, 1, 1, opacity);
+                plate(batch, camera, minefieldTag(minefield.label()),
+                      BoardGeometry.center(minefield.coords(), minefield.elevation()).add(down), layoutScale, true, occupied);
+                batch.setColor(Color.WHITE);
+            }
+        }
+
+        private void plate(Batch batch, Camera camera, String text, Vector3 anchor, float layoutScale, boolean tag,
+              List<Rectangle> occupied) {
+            if (!camera.frustum.pointInFrustum(anchor)) { return; }
+            Vector3 point = camera.project(anchor, 0, 0, camera.viewportWidth, camera.viewportHeight);
+            var region = textures.region(text);
+            float scale = Math.min(tag ? layoutScale / 2 : layoutScale, camera.viewportWidth / region.getRegionWidth());
+            float width = region.getRegionWidth() * scale;
+            float height = region.getRegionHeight() * scale;
+            Rectangle bounds = GpuBattleView.spreadAnnotation(new Rectangle(point.x - width / 2,
+                  tag ? point.y - height - 2 * layoutScale : point.y + 3 * layoutScale, width, height), occupied,
+                  camera.viewportWidth, camera.viewportHeight, 2 * layoutScale);
+            occupied.add(bounds);
+            batch.draw(region, bounds.x, bounds.y, bounds.width, bounds.height);
         }
 
         @Override
         public void dispose() {
             symbols.clear();
-            previous = List.of();
+            previous = minefields = List.of();
             images.clear();
             textures.dispose();
         }
+    }
+
+    /** A minefield's tag: amber capitals on a dark plate with an amber rim, at twice its drawn size. */
+    private static BoardScene.Pixels tagArtwork(String tag) {
+        BufferedImage measure = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = measure.createGraphics();
+        graphics.setFont(TAG_FONT);
+        var metrics = graphics.getFontMetrics();
+        int width = metrics.stringWidth(tag);
+        int ascent = metrics.getAscent();
+        int descent = metrics.getDescent();
+        graphics.dispose();
+        BufferedImage image = new BufferedImage(width + 28, ascent + descent + 12, BufferedImage.TYPE_INT_ARGB);
+        graphics = image.createGraphics();
+        try {
+            UIUtil.setHighQualityRendering(graphics);
+            graphics.setColor(new java.awt.Color(12, 17, 18, 230));
+            graphics.fillRoundRect(0, 0, image.getWidth(), image.getHeight(), 12, 12);
+            graphics.setColor(new java.awt.Color(TAG_AMBER.getRed(), TAG_AMBER.getGreen(), TAG_AMBER.getBlue(), 210));
+            graphics.setStroke(new BasicStroke(3));
+            graphics.drawRoundRect(1, 1, image.getWidth() - 3, image.getHeight() - 3, 11, 11);
+            graphics.setColor(TAG_AMBER);
+            graphics.setFont(TAG_FONT);
+            graphics.drawString(tag, 14, 6 + ascent);
+        } finally {
+            graphics.dispose();
+        }
+        return new BoardScene.Pixels(image);
     }
 
     private static BoardScene.Pixels labelArtwork(String label) {

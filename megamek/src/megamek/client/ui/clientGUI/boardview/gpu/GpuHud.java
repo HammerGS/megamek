@@ -674,11 +674,13 @@ final class GpuHud implements GpuBoardHud {
         if (status.phase().isMovement()) {
             GpuMovePlan.Snapshot plan = inputs.frame().panels().move();
             BoardScene scene = inputs.frame().scene();
+            GpuFlight flight = plan.traits().flight();
+            // A spheroid in atmosphere turns free in place though MegaMek disables its Turn.
+            boolean turnsFree = flight != null && (flight.turnLeft().free() || flight.turnRight().free());
             if (!plan.active() || !plan.facingMatters()
-                  || !(plan.planner() || plan.setsUpEntry() || turnEnabled(scene))) {
+                  || !(plan.planner() || plan.setsUpEntry() || turnEnabled(scene) || turnsFree)) {
                 return false;
             }
-            GpuFlight flight = plan.traits().flight();
             if (flight != null) {
                 if (flight.owed().stream().anyMatch(owed -> owed.mark() != GpuFlight.Mark.NONE
                       && owed.boardId() == scene.boardId() && coords.equals(owed.coords()))) {
@@ -1019,7 +1021,11 @@ final class GpuHud implements GpuBoardHud {
             return true;
         } else if (weapons.cancel()) {
             return true;
-        } else if (planning(inputs) && !inputs.frame().panels().move().route().isEmpty()) {
+        } else if (planning(inputs) && GpuBoardClicks.unloadPick(inputs.frame()) != null) {
+            // A unit's hex pick beside the carrier closes first; the unit stays aboard.
+            source.moves().cancelUnloadPick();
+        } else if (planning(inputs) && (!inputs.frame().panels().move().route().isEmpty()
+              || transportPlanned(inputs.frame().panels().move()))) {
             source.moves().clearRoute();
         } else if (planning(inputs) && inputs.frame().panels().move().walkedOn()) {
             // Like MegaMek's Esc: the route goes first, then the walk-on unit's placement.
@@ -1029,6 +1035,9 @@ final class GpuHud implements GpuBoardHud {
             return true;
         } else if (dock.releaseChosen()) {
             return true;
+        } else if (ramming(inputs)) {
+            // A flight's ram: Esc leaves the pick, or disarms the ram, where CANCEL would clear the whole flight.
+            source.moves().leaveRam();
         } else if (swingMovement(inputs)) {
             return false;
         } else if (state.inspected != Entity.NONE) {
@@ -1043,6 +1052,22 @@ final class GpuHud implements GpuBoardHud {
             state.dialog = GpuHudState.Dialog.MENU;
         }
         return true;
+    }
+
+    /** Whether the plan loads or unloads anyone where its route ends. */
+    private static boolean transportPlanned(GpuMovePlan.Snapshot move) {
+        GpuTransport transport = move.traits().transport();
+        return (transport != null) && transport.planned();
+    }
+
+    /** The local movement turn of a flight that picks its ram's target or has one armed. */
+    private static boolean ramming(Inputs inputs) {
+        GpuMovePlan.Snapshot move = inputs.frame().panels().move();
+        GpuFlight flight = move.traits().flight();
+        GpuFlightActions.Ramming ramming = (flight == null) ? GpuFlightActions.Ramming.NONE
+              : flight.actions().ramming();
+        return inputs.frame().status().myTurn() && inputs.frame().status().phase().isMovement() && move.active()
+              && (ramming.picking() || ramming.armed() != null);
     }
 
     /**
@@ -1250,10 +1275,16 @@ final class GpuHud implements GpuBoardHud {
                 GpuBots.BotRow bot = inputs.frame().panels().bots().bots().stream()
                       .filter(row -> row.id() == flag.botId()).findFirst().orElseThrow();
                 waypoint.open(flag, bot.phaseLines(), point.x, point.y);
-            } else {
+            } else if (!laysMine(coords, modifiers)) {
                 clicks.leftClick(inputs.frame(), coords, clicked, modifiers, pointedZ, doubleClick);
             }
         }
+    }
+
+    /** The open mine form takes a plain click on the hex its mine goes in. */
+    private boolean laysMine(Coords coords, int modifiers) {
+        return planning(inputs) && !state.turnLocked(inputs.frame().status())
+              && (modifiers & (InputEvent.SHIFT_DOWN_MASK | InputEvent.CTRL_DOWN_MASK)) == 0 && dock.layMineAt(coords);
     }
 
     /**
@@ -1574,7 +1605,9 @@ final class GpuHud implements GpuBoardHud {
             place(dialog, (width - shownWidth) / 2, (height - dialogHeight) / 2, shownWidth, dialogHeight);
         }
         float toastWidth = Math.min(GpuToastStack.MAX_WIDTH, width - 2 * gap);
-        place(toastSlot, (width - toastWidth) / 2, SECOND_ROW, toastWidth, height - SECOND_ROW - TOAST_BOTTOM);
+        // Toasts stand above the dock, which grows with its rows and notes
+        float toastBottom = Math.max(TOAST_BOTTOM, gap + dockHeight + STACK);
+        place(toastSlot, (width - toastWidth) / 2, SECOND_ROW, toastWidth, height - SECOND_ROW - toastBottom);
         dockSlot.validate();
         dock.layoutConfirmation(width, height);
     }
