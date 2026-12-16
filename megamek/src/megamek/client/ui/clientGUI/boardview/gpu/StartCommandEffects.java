@@ -610,7 +610,7 @@ final class StartCommandEffects implements Disposable {
         mapCamera.direction.set(targetX, targetY, 0).sub(mapCamera.position).nor();
         double roll = angle + 0.35 * rush;
         mapCamera.up.set((float) -Math.sin(roll), (float) Math.cos(roll), 0);
-        mapCamera.update();
+        mapCamera.update(false);
     }
 
     /** Drifts before the network, then rushes through it with a roll. */
@@ -622,7 +622,7 @@ final class StartCommandEffects implements Disposable {
         mapCamera.position.set(x, y, (float) (2.4 - 0.12 * t - 5.2 * rush));
         mapCamera.direction.set(-x * 0.3f, -y * 0.3f, -1).nor();
         mapCamera.up.set((float) Math.sin(roll), (float) Math.cos(roll), 0);
-        mapCamera.update();
+        mapCamera.update(false);
     }
 
     /**

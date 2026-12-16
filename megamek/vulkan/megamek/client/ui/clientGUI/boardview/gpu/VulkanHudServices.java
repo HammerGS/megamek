@@ -19,7 +19,6 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Files;
 import com.badlogic.gdx.graphics.Cursor.SystemCursor;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.utils.Clipboard;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.gdx.UiCursorCapture;
 import org.megamek.render.WindowMetrics;
 import org.megamek.render.vulkan.VulkanTarget;
@@ -51,7 +50,6 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
         this.window = window;
         this.target = target;
         metrics = size();
-        GdxNativesLoader.load();
         // Scene2D resolves these process-wide. Never replace another window's live backend.
         if (Gdx.app != null || Gdx.gl != null) { throw new IllegalStateException("Another UI host is active"); }
         var application = service(Application.class);
