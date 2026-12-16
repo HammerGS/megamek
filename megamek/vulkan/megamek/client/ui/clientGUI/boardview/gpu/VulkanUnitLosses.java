@@ -8,12 +8,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.math.collision.Ray;
-
 /** Transfer the last visible pose to the casualty simulation before the next occupant reuses its slot. */
 final class VulkanUnitLosses implements AutoCloseable {
-    private final DebrisGround ground;
+    private BoardScene scene;
+    private final MeepleDebris.Ground ground;
     private final MeepleCasualties fallen = new MeepleCasualties(null);
     private final Map<String, GpuUnitInstance> standing = new HashMap<>();
     private final Map<String, UnitFootprint.Pose> footprints = new HashMap<>();
@@ -22,7 +20,9 @@ final class VulkanUnitLosses implements AutoCloseable {
     private final Set<String> dead = new HashSet<>();
     private float gravity = 1;
 
-    VulkanUnitLosses(VulkanScene.Picking picking) { ground = new DebrisGround(picking); }
+    VulkanUnitLosses(VulkanScene.Picking picking) {
+        ground = MeepleDebris.surface(() -> scene, picking::hit);
+    }
 
     void gravity(float value) { gravity = value / BoardAtmosphere.STANDARD_GRAVITY; }
 
@@ -62,7 +62,7 @@ final class VulkanUnitLosses implements AutoCloseable {
     void begin(BoardScene scene, UnitPlayback playback, GpuUnitModels library, UnitDisplayMode mode, float clock,
           boolean instant) {
         hits.values().removeIf(hit -> clock - hit.clock() > UnitHit.MEMORY_SECONDS);
-        ground.scene = scene;
+        this.scene = scene;
         var attacks = playback.attacks();
         for (var unit : scene.units()) {
             if (unit.sensorContact() || unit.image() == null) { continue; }
@@ -117,31 +117,5 @@ final class VulkanUnitLosses implements AutoCloseable {
         retired.clear();
         hits.clear();
         dead.clear();
-    }
-
-    /** The highest physical surface beneath a fragment, ignoring a deck or roof above the initial pose. */
-    private static final class DebrisGround implements MeepleDebris.Ground {
-        private final VulkanScene.Picking picking;
-        private final Ray ray = new Ray(new Vector3(), new Vector3(0, 0, -1));
-        BoardScene scene;
-
-        DebrisGround(VulkanScene.Picking picking) { this.picking = picking; }
-
-        @Override
-        public float height(float x, float y, float from, boolean own) {
-            var tile = BoardGeometry.tile(scene, x, y);
-            if (tile == null) { return Float.NaN; }
-            float top = (tile.elevation() + 40) * BoardGeometry.level();
-            ray.origin.set(x, y, top);
-            var hit = picking.hit(ray);
-            float height = hit == null ? BoardGeometry.surfaceZ(tile) : top - (float) Math.sqrt(hit.distance());
-            if (height > from && hit != null && ("bridge".equals(hit.receiver()) || own && "building".equals(hit.receiver()))) {
-                ray.origin.z = from;
-                hit = picking.hit(ray);
-                height = hit == null ? BoardGeometry.surfaceZ(tile) : from - (float) Math.sqrt(hit.distance());
-            }
-            boolean liquid = tile.liquid().present() && !tile.frozen() && height <= BoardGeometry.surfaceZ(tile) + 1;
-            return (liquid ? BoardGeometry.groundZ(tile) : height) + .5f;
-        }
     }
 }

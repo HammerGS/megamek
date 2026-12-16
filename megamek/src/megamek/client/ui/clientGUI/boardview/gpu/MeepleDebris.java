@@ -3,6 +3,8 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
 
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
@@ -13,6 +15,7 @@ import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
+import com.badlogic.gdx.math.collision.Ray;
 
 /**
  * Broken pieces as rigid bodies: a meeple's thrown by its explosion, away from the hits and out from its middle; or
@@ -73,6 +76,27 @@ final class MeepleDebris {
      */
     interface Ground {
         float height(float x, float y, float from, boolean own);
+    }
+
+    /** Use the board picker for solid surfaces. An open liquid catches pieces on its bed. */
+    static Ground surface(Supplier<BoardScene> scene, Function<Ray, BoardGeometry.Hit> picker) {
+        var ray = new Ray(new Vector3(), new Vector3(0, 0, -1));
+        return (x, y, from, own) -> {
+            var tile = BoardGeometry.tile(scene.get(), x, y);
+            if (tile == null) { return Float.NaN; }
+            float top = (tile.elevation() + 40) * BoardGeometry.level();
+            ray.origin.set(x, y, top);
+            var hit = picker.apply(ray);
+            float height = hit == null ? BoardGeometry.surfaceZ(tile) : top - (float) Math.sqrt(hit.distance());
+            if (hit != null && height > from
+                  && ("bridge".equals(hit.receiver()) || own && "building".equals(hit.receiver()))) {
+                ray.origin.set(x, y, from);
+                hit = picker.apply(ray);
+                height = hit == null ? BoardGeometry.surfaceZ(tile) : from - (float) Math.sqrt(hit.distance());
+            }
+            boolean liquid = tile.liquid().present() && !tile.frozen() && height <= BoardGeometry.surfaceZ(tile) + 1;
+            return (liquid ? BoardGeometry.groundZ(tile) : height) + .5f;
+        };
     }
 
     /**

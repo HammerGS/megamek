@@ -136,7 +136,8 @@ class GpuBattleView extends ApplicationAdapter {
     private record UnitSprite(BoardScene.Pixels pixels, boolean meeple, boolean icon) { }
     private final Map<UnitSprite, GpuUnitModel> spriteModels = new HashMap<>();
     private final Map<Integer, UnitHit> hits = new HashMap<>();
-    private final MeepleDebris.Ground debrisGround = this::debrisHeight;
+    private final MeepleDebris.Ground debrisGround = MeepleDebris.surface(() -> this.scene,
+          ray -> this.terrain.selectionHit(this.scene, ray));
     /** The units seen dead, in either camera: a meeple explodes only as its unit first shows dead. */
     private final Set<String> deadUnits = new HashSet<>();
     /**
@@ -2146,33 +2147,6 @@ class GpuBattleView extends ApplicationAdapter {
 
     private UnitAnimator newAnimator() {
         return new UnitAnimator(groundSurfaces, () -> scene, crowds);
-    }
-
-    /**
-     * What thrown meeple pieces land on at (x, y) ({@link #debrisGround}): the top of the ground, roof, deck or rock the
-     * pointer would pick there, foliage giving way, or a liquid's bed; half a unit up, as units stand. Above the height
-     * {@code from} they started at, the pieces look past a bridge deck, and over their meeple's {@code own} ground past
-     * the building's roof that covered it; never past the ground. NaN off the board.
-     */
-    private float debrisHeight(float x, float y, float from, boolean own) {
-        var tile = BoardGeometry.tile(scene, x, y);
-        if (tile == null) { return Float.NaN; }
-        float top = (tile.elevation() + 40) * BoardGeometry.level();
-        var hit = surfaceHit(x, y, top);
-        float height = hit == null ? BoardGeometry.surfaceZ(tile) : top - (float) Math.sqrt(hit.distance());
-        String struck = hit == null ? "ground" : hit.receiver();
-        if (height > from && ("bridge".equals(struck) || own && "building".equals(struck))) {
-            hit = surfaceHit(x, y, from);
-            height = hit == null ? BoardGeometry.surfaceZ(tile) : from - (float) Math.sqrt(hit.distance());
-        }
-        boolean liquid = tile.liquid().present() && !tile.frozen() && height <= BoardGeometry.surfaceZ(tile) + 1;
-        return (liquid ? BoardGeometry.groundZ(tile) : height) + .5f;
-    }
-
-    /** The surface the pointer would pick straight below (x, y, top). */
-    private BoardGeometry.Hit surfaceHit(float x, float y, float top) {
-        return terrain.selectionHit(scene, new com.badlogic.gdx.math.collision.Ray(new Vector3(x, y, top),
-              new Vector3(0, 0, -1)));
     }
 
     /**
