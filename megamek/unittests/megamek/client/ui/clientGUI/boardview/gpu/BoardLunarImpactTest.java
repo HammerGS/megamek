@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Set;
 
 import com.badlogic.gdx.math.Vector3;
+import megamek.common.board.Coords;
 import org.junit.jupiter.api.Test;
 
 class BoardLunarImpactTest {
@@ -28,6 +29,30 @@ class BoardLunarImpactTest {
             bowls += floor.size();
         }
         assertTrue(bowls > 10);
+    }
+
+    @Test
+    void impactsAtTheBoardEdgeLeaveTheEntireHexOutlineFlat() {
+        var scene = BoardScenes.meshScene(BoardScene.Surface.LUNAR, 0);
+        for (var at : List.of(new Coords(0, 0), new Coords(6, 3))) {
+            var tile = scene.tile(at);
+            for (var detail : TerrainLod.values()) {
+                var surface = new BoardSurface(scene, tile, detail);
+                assertEquals(detail.formations(), !floors(surface, tile, true).isEmpty(), at + " " + detail);
+                if (!detail.formations()) {
+                    assertEquals(6, surface.groundFaces().stream()
+                          .filter(f -> f.finish() == BoardSurface.Finish.TOP).count());
+                }
+                for (int edge = 0; edge < 6; edge++) {
+                    var a = BoardGeometry.corner(at, 0, edge);
+                    var b = BoardGeometry.corner(at, 0, edge + 1);
+                    for (int i = 0; i < 8; i++) {
+                        var point = a.cpy().lerp(b, i / 8f);
+                        assertEquals(0, surface.height(point.x, point.y), .0001f);
+                    }
+                }
+            }
+        }
     }
 
     @Test
@@ -58,6 +83,13 @@ class BoardLunarImpactTest {
             for (var v : List.of(a, b, c)) {
                 raised |= v.z > center.z;
                 var shade = surface.relief.shade(v);
+                if (flat && v.z != center.z) {
+                    assertTrue(shade != null && shade.impact(), "Only the impact may disturb a level plain");
+                    for (int direction = 0; direction < 6; direction++) {
+                        assertTrue(BoardGeometry.share(tile.coords(), direction, v.x, v.y) < 1 - .00001f,
+                              "The crater must end before the shared edge");
+                    }
+                }
                 if (v.z < center.z - BoardRelief.metres(.035f) && shade != null
                       && shade.kind() == BoardRelief.Kind.GROUND && shade.normal().z == 1) {
                     assertTrue(shade.impact());
