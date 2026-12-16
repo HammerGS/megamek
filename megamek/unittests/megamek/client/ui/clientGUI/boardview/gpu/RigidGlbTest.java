@@ -404,7 +404,6 @@ class RigidGlbTest {
 
     @Test
     void aBoardAlbedoMakesTheMaterialItsWholeGodotMaterial() throws Exception {
-        com.badlogic.gdx.utils.GdxNativesLoader.load();
         var previous = megamek.common.Configuration.dataDir();
         megamek.common.Configuration.setDataDir(directory.resolve("data").toFile());
         try {
@@ -490,7 +489,6 @@ class RigidGlbTest {
 
     @Test
     void packedScatterChannelBelongsOnlyToScatteringDielectrics() throws Exception {
-        com.badlogic.gdx.utils.GdxNativesLoader.load();
         var previous = megamek.common.Configuration.dataDir();
         megamek.common.Configuration.setDataDir(directory.resolve("data").toFile());
         try {
@@ -505,7 +503,6 @@ class RigidGlbTest {
 
     @Test
     void aMaterialsEmissionOverridesItsBoardMaterial() throws Exception {
-        com.badlogic.gdx.utils.GdxNativesLoader.load();
         var previous = megamek.common.Configuration.dataDir();
         megamek.common.Configuration.setDataDir(directory.resolve("data").toFile());
         try {
@@ -546,7 +543,6 @@ class RigidGlbTest {
 
     @Test
     void aGlbsAlphaModeDecidesOverItsBoardMaterialsTransparency() throws Exception {
-        com.badlogic.gdx.utils.GdxNativesLoader.load();
         var previous = megamek.common.Configuration.dataDir();
         megamek.common.Configuration.setDataDir(directory.resolve("data").toFile());
         try {
@@ -564,7 +560,6 @@ class RigidGlbTest {
 
     @Test
     void aGlbsPaintMaskOnlyAppliesToAnImageOfItsOwn() throws Exception {
-        com.badlogic.gdx.utils.GdxNativesLoader.load();
         var previous = megamek.common.Configuration.dataDir();
         megamek.common.Configuration.setDataDir(directory.resolve("data").toFile());
         try {
@@ -590,7 +585,6 @@ class RigidGlbTest {
 
     @Test
     void aKitDrawsEachPieceMaterialAsItsBoardMaterialInItsOwnFinish() throws Exception {
-        com.badlogic.gdx.utils.GdxNativesLoader.load();
         var previous = megamek.common.Configuration.dataDir();
         megamek.common.Configuration.setDataDir(directory.resolve("data").toFile());
         try {

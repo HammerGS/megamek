@@ -20,7 +20,6 @@ import javax.imageio.ImageIO;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import com.badlogic.gdx.utils.JsonReader;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -38,7 +37,6 @@ import megamek.common.board.Coords;
 import megamek.common.board.RailRoute;
 import megamek.common.board.TilesetScenery;
 import megamek.common.units.Terrains;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 class BoardSceneryTest {
@@ -616,10 +614,5 @@ class BoardSceneryTest {
                         || c.sections().stream().anyMatch(section -> section.path().equals(key))),
                   "Layers icon key " + key + " is a component id, a palette category or a section path");
         }
-    }
-
-    @BeforeAll
-    static void loadNatives() {
-        GdxNativesLoader.load();
     }
 }

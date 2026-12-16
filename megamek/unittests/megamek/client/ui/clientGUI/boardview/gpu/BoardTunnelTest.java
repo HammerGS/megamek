@@ -11,19 +11,15 @@ import java.util.List;
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Configuration;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
-import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class BoardTunnelTest {
-    @BeforeAll
-    static void natives() { GdxNativesLoader.load(); }
 
     @ParameterizedTest
     @ValueSource(strings = { BoardTunnel.ASSET, BoardTunnel.BRIDGE_ASSET })

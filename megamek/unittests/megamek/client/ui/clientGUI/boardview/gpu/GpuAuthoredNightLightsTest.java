@@ -18,7 +18,6 @@ import org.junit.jupiter.api.Test;
 /** Fixture positions must follow the same transformed, clipped ownership as the visible stadium. */
 class GpuAuthoredNightLightsTest {
     @Test void generatedKitKeepsSurfaceOverridesThroughAssembly() throws Exception {
-        com.badlogic.gdx.utils.GdxNativesLoader.load();
         var root = new java.io.File(megamek.common.Configuration.dataDir(), "models");
         var file = new java.io.File(root, "buildings/lunar_habitat/lunar_habitat.json");
         var json = new com.fasterxml.jackson.databind.ObjectMapper();
@@ -45,7 +44,6 @@ class GpuAuthoredNightLightsTest {
     }
 
     @Test void sharedWindowMaterialsControlGeneratedKitsWithoutLightingTheirWalls() {
-        com.badlogic.gdx.utils.GdxNativesLoader.load();
         var data = new RigidGlb.Data();
         RigidGlb.boardMaterial(data, "windows", "structures/buildings/fortress-glass");
         RigidGlb.boardMaterial(data, "wall", "structures/common/cast-concrete");

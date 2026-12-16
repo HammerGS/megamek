@@ -26,7 +26,6 @@ import com.badlogic.gdx.graphics.g3d.shaders.BaseShader;
 import com.badlogic.gdx.graphics.g3d.shaders.DefaultShader;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import java.util.List;
 import megamek.common.Configuration;
 import megamek.common.board.Coords;
@@ -69,7 +68,6 @@ class GpuTrafficSignalTest {
     @ParameterizedTest
     @ValueSource(strings = { "traffic-signal", "traffic-signal-gantry" })
     void propDetailSwitchCopiesTheAmberMarkerToAllLevelsWithoutTouchingTheirModels(String asset) throws Exception {
-        GdxNativesLoader.load();
         var root = Configuration.dataDir().toPath().resolve("models/board");
         var levels = RigidGlb.loadLods(root.resolve("scenery/road/" + asset + ".glb").toFile(), root)
               .stream().distinct().map(GpuTrafficSignalTest::materialModel).toList();
