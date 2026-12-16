@@ -50,7 +50,7 @@ final class GpuAtmosphere implements Disposable {
     /** Below this display brightness each hex uses white neutral ink; otherwise black. Zero disables adaptation. */
     static final float OVERLAY_BRIGHTNESS_THRESHOLD = 0.04f;
     /** A learned hex changes ink only beyond this small display-brightness band around the threshold. */
-    private static final float OVERLAY_BRIGHTNESS_HYSTERESIS = .02f;
+    static final float OVERLAY_BRIGHTNESS_HYSTERESIS = .02f;
 
     /** Local visual controls; weather and pressure still come from the scenario snapshot. */
     record Options(float rays, boolean fixedSun, float minCloudShadow, float maxCloudShadow, float sunGlare,

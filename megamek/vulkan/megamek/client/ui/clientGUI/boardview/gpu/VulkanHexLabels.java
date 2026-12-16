@@ -19,10 +19,11 @@ import org.megamek.render.vulkan.VulkanUi;
 
 /** Captured hex labels follow the board projection without writing to the picking buffers. */
 final class VulkanHexLabels {
-    private record Line(boolean roof, int level, float size, float x, float y, float scale, int ink,
+    private record Line(boolean roof, int level, float size, float x, float y, float scale, int ink, int sample, float height,
           GlyphAtlas.Run fill, GlyphAtlas.Run outline) {
         void draw(VulkanUi.Layer layer, boolean border) {
             layer.elevation(level * BoardGeometry.level() + .6f * BoardGeometry.hexScale());
+            layer.surface(border ? -sample : sample, roof ? -1 : height);
             if (border) {
                 outline.draw(x, y, scale, BoardHexText.outline(ink), layer);
             } else {
@@ -129,9 +130,12 @@ final class VulkanHexLabels {
         float fitted = Math.round(scale * font.getSize2D() * 4) / 4f;
         if (!readable(fitted, pixels)) { return; }
         smallest = Math.min(smallest, Math.min(size, fitted));
-        int ink = tile.backdrop() == BoardBackdrop.SPACE ? 0xffffffff : label.argb();
+        int contrast = GpuHexText.contrast(tile, label.argb());
+        int ink = contrast == 2 ? 0xffffffff : label.argb();
+        int sample = contrast == 1 ? at.getY() * board.scene().width() + at.getX() + 1 : 0;
         lines.add(new Line(label.elevation() > 0, tile.elevation() + label.elevation(), fitted,
-              x - text.width() * scale * .5f, -baseline + (label.fromTop() ? cap * scale : 0), scale, ink, text,
+              x - text.width() * scale * .5f, -baseline + (label.fromTop() ? cap * scale : 0), scale, ink, sample,
+              GpuHexText.headroom(tile, label), text,
               outlines ? atlas.layout(font, label.text(), GpuBoardSkin.OUTLINE) : null));
     }
 

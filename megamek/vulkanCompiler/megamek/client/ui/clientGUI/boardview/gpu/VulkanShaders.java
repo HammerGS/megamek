@@ -494,8 +494,15 @@ public final class VulkanShaders {
                   .replace("// OUTLINE_COMMON", String.join("\n", read("color-space.glsl"), read("ground-layer.glsl"))));
             compiler.compile("fov.frag", shaderc_fragment_shader, read("fov.frag").replace("// FIELD_OF_VIEW",
                   String.join("\n", read("color-space.glsl"), read("ground-layer.glsl"), read("atmosphere-fov.glsl"))));
+            String hexOwner = "#define BOARD_HEX_ONLY\n" + read("ground-layer.glsl");
+            compiler.compile("hex-ink", shaderc_compute_shader, once(read("hex-ink.vert"), "#version 330 core",
+                  "#version 450\n#define VK_BOARD\n" + read("color-space.glsl")));
+            compiler.compile("hex-label.vert", shaderc_vertex_shader, read("hex-label.vert")
+                  .replace("// COLOR_SPACE", read("color-space.glsl")));
+            compiler.compile("hex-label.frag", shaderc_fragment_shader, read("hex-label.frag")
+                  .replace("// BOARD_HEX", hexOwner));
             compiler.compile("hex-grid-overlay.frag", shaderc_fragment_shader, read("hex-grid-overlay.frag")
-                  .replace("// GRID_PATTERN", String.join("\n", read("color-space.glsl"), BOARD_HEX,
+                  .replace("// GRID_PATTERN", String.join("\n", read("color-space.glsl"), BOARD_HEX, hexOwner,
                         read("terrain-patterns.glsl"))));
             String wave = String.join("\n", "#version 450", "#define WAVE_SIZE " + GpuOcean.SIZE,
                   "#define WAVE_BITS " + Integer.numberOfTrailingZeros(GpuOcean.SIZE),

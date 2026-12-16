@@ -79,6 +79,11 @@ public final class VulkanComposite implements AutoCloseable {
         draw(cmd, target, parameters, NO_TABLE, 0);
     }
 
+    /** Borrow the table just written by the scene sampling pass. */
+    public void draw(VkCommandBuffer cmd, VulkanTarget target, float[] parameters, VulkanSceneSamples samples) {
+        draw(cmd, target, parameters, NO_TABLE, 0, 0, 0, target.width(), target.height(), samples.table());
+    }
+
     /** Call once per command recording outside a pass. Change revision whenever the table contents change. */
     public void draw(VkCommandBuffer cmd, VulkanTarget target, float[] parameters, int[] data, long revision) {
         draw(cmd, target, parameters, data, revision, 0, 0, target.width(), target.height());
@@ -86,6 +91,11 @@ public final class VulkanComposite implements AutoCloseable {
 
     public void draw(VkCommandBuffer cmd, VulkanTarget target, float[] parameters, int[] data, long revision,
           int x, int y, int width, int height) {
+        draw(cmd, target, parameters, data, revision, x, y, width, height, null);
+    }
+
+    private void draw(VkCommandBuffer cmd, VulkanTarget target, float[] parameters, int[] data, long revision,
+          int x, int y, int width, int height, VulkanBuffer shared) {
         if (parameters.length != FLOATS || (mask != null && data.length == 0)) {
             throw new IllegalArgumentException("Invalid composite data");
         }
@@ -96,7 +106,7 @@ public final class VulkanComposite implements AutoCloseable {
                 slots.put(cmd, slot);
             }
             var color = mask == null ? target.copyColor(cmd) : mask.mask();
-            slot.update(stack, target.depth(), color, data, revision);
+            slot.update(stack, target.depth(), color, data, revision, shared);
             target.beginLines(cmd);
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
             VulkanGraphicsPipeline.viewport(cmd, target.width(), target.height(), stack);
@@ -116,7 +126,7 @@ public final class VulkanComposite implements AutoCloseable {
     /** The slot's fence has retired before either its mapped table or its descriptor set is changed. */
     private final class Slot implements AutoCloseable {
         private long pool, set, version;
-        private VulkanBuffer table;
+        private VulkanBuffer table, shared;
         private int words;
         private VulkanImage depth, color;
 
@@ -138,19 +148,21 @@ public final class VulkanComposite implements AutoCloseable {
             }
         }
 
-        void update(MemoryStack stack, VulkanImage depth, VulkanImage color, int[] data, long revision) {
+        void update(MemoryStack stack, VulkanImage depth, VulkanImage color, int[] data, long revision, VulkanBuffer shared) {
             int bytes = Math.multiplyExact(data.length, Integer.BYTES);
             if (data.length > 0 && (words != data.length || version != revision)) {
                 table = VulkanBuffer.fit(gpu, table, bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
                 table.mapped().asIntBuffer().put(data);
                 version = revision;
             }
-            if (words == data.length && this.depth == depth && this.color == color) { return; }
+            if (words == data.length && this.depth == depth && this.color == color && this.shared == shared) { return; }
             var writes = VkWriteDescriptorSet.calloc(types.length, stack);
             for (int i = 0; i < types.length; i++) {
                 writes.get(i).sType$Default().dstSet(set).dstBinding(i).descriptorCount(1).descriptorType(types[i]);
             }
-            if (data.length == 0) {
+            if (shared != null) {
+                writes.get(0).pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(shared.handle()).range(VK_WHOLE_SIZE));
+            } else if (data.length == 0) {
                 writes.position(1);
             } else {
                 writes.get(0).pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(table.handle()).range(bytes));
@@ -166,6 +178,7 @@ public final class VulkanComposite implements AutoCloseable {
             }
             vkUpdateDescriptorSets(device, writes, null);
             words = data.length;
+            this.shared = shared;
             this.depth = depth;
             this.color = color;
         }

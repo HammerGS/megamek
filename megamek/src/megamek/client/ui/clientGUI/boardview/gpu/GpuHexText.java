@@ -427,8 +427,7 @@ final class GpuHexText implements Disposable {
                     int argb = label.argb();
                     // Space always uses white ink and its dark outline; other neutral ink adapts without
                     // rebuilding, and deliberately colored labels retain their color.
-                    float contrast = tile.backdrop() == BoardBackdrop.SPACE ? 2
-                          : (argb >>> 16 & 255) == (argb >>> 8 & 255) && (argb >>> 8 & 255) == (argb & 255) ? 1 : 0;
+                    float contrast = contrast(tile, argb);
                     font.setColor(((argb >>> 16) & 255) / 255f, ((argb >>> 8) & 255) / 255f,
                           (argb & 255) / 255f, ((argb >>> 24) & 255) / 255f);
                     GlyphLayout layout = new GlyphLayout(font, label.text());
@@ -800,7 +799,12 @@ final class GpuHexText implements Disposable {
         spares.clear();
     }
 
-    private static float headroom(BoardScene.Tile tile, BoardHexText label) {
+    static int contrast(BoardScene.Tile tile, int argb) {
+        if (tile.backdrop() == BoardBackdrop.SPACE) { return 2; }
+        return (argb >>> 16 & 255) == (argb >>> 8 & 255) && (argb >>> 8 & 255) == (argb & 255) ? 1 : 0;
+    }
+
+    static float headroom(BoardScene.Tile tile, BoardHexText label) {
         if (label.elevation() > 0 || tile.liquid().present()) { return 0; }
         // Keep the existing relief envelope; each glyph carries it without splitting the plane into font batches.
         return (float) Math.ceil(BoardRelief.decoration(tile) / BoardGeometry.hexScale()) * BoardGeometry.hexScale();
