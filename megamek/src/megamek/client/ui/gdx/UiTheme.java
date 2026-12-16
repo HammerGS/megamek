@@ -19,12 +19,10 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.GL30;
-import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.NinePatch;
-import com.badlogic.gdx.graphics.g2d.PixmapPacker;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
@@ -287,7 +285,7 @@ public final class UiTheme implements Disposable {
     // The hud-* fonts share glyph pages instead of allocating a 1024x1024 page each. Their glyphs are rasterised at the
     // size they are drawn on the screen, on pages of one channel without mips, again when a scene's display scale
     // changes (wantScale, settle).
-    private PixmapPacker hudGlyphs = hudPacker();
+    private GlyphPages hudGlyphs = new GlyphPages(GLYPH_PADDING);
     /** Each HUD font as it was asked for, which a new display scale rasterises again in place ({@link #raster}). */
     private record HudRaster(String path, float size, float tracking, float border, BitmapFont root) { }
     /** Held weakly: a size no element holds any more drops out, its glyphs with the next raster. */
@@ -306,16 +304,13 @@ public final class UiTheme implements Disposable {
     private RasterJob job;
     /** What a raster job may take of a frame. */
     private static final long RASTER_BUDGET_NANOS = 2_000_000L;
-    private final PixmapPacker worldGlyphs = new CoveragePacker(WORLD_GLYPH_PADDING);
-    private final PixmapPacker textGlyphs = hudPacker();
+    private final GlyphPages worldGlyphs = new GlyphPages(WORLD_GLYPH_PADDING);
+    private final GlyphPages textGlyphs = new GlyphPages(GLYPH_PADDING);
 
     /** Builds the theme from the shipped faces in {@code fonts} (MegaMek's fonts directory), on the GL thread. */
     public UiTheme(File fonts) {
         faces = new HudFonts(fonts);
         skin.add("white", UiPixels.rgba(1, 1, ByteBuffer.allocateDirect(4).putInt(0, 0xFFFFFFFF), false));
-        // Transparent white keeps linearly filtered glyph edges from darkening.
-        hudGlyphs.setTransparentColor(new Color(1, 1, 1, 0));
-        worldGlyphs.setTransparentColor(new Color(1, 1, 1, 0));
         for (HudFont hud : HUD_FONTS) {
             BitmapFont face = font(hud.name(), hud.face().path, hud.size(), hud.tracking(), 0, hudGlyphs);
             skin.add(hud.name(), new Label.LabelStyle(face, hud.color()));
@@ -2275,13 +2270,13 @@ public final class UiTheme implements Disposable {
         return font(name, path, size, 0, border, worldGlyphs);
     }
 
-    private BitmapFont font(String name, String path, float size, float tracking, float border, PixmapPacker packer) {
+    private BitmapFont font(String name, String path, float size, float tracking, float border, GlyphPages packer) {
         var style = new HudRaster(path, size, tracking, border, null);
         return add(name, bitmap(style, packer), BitmapFont.class);
     }
 
     /** Scene2D labels keep quarter-unit layout. Only the HUD raster changes when the window moves between displays. */
-    private BitmapFont bitmap(HudRaster style, PixmapPacker packer) {
+    private BitmapFont bitmap(HudRaster style, GlyphPages packer) {
         boolean hud = packer == hudGlyphs;
         HudFontData data = new HudFontData(this, style, packer, hud ? pixelScale : 4, hud);
         data.regions = new Array<>();
@@ -2292,12 +2287,6 @@ public final class UiTheme implements Disposable {
         rasters.put(font, style.root() == null
               ? new HudRaster(style.path(), style.size(), style.tracking(), style.border(), font) : style);
         return font;
-    }
-
-    private PixmapPacker hudPacker() {
-        PixmapPacker packer = new CoveragePacker(GLYPH_PADDING);
-        packer.setTransparentColor(new Color(1, 1, 1, 0));
-        return packer;
     }
 
     /**
@@ -2335,7 +2324,7 @@ public final class UiTheme implements Disposable {
      */
     private final class RasterJob {
         final float scale;
-        final PixmapPacker packer = hudPacker();
+        final GlyphPages packer = new GlyphPages(GLYPH_PADDING);
         final List<BitmapFont> fonts = new ArrayList<>();
         final List<HudFontData> built = new ArrayList<>();
         final Set<BitmapFont> known = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
@@ -2395,7 +2384,7 @@ public final class UiTheme implements Disposable {
         /** Every font takes its new data, in one frame; the new pages go up and the old ones are freed. */
         private void swap() {
             Array<TextureRegion> pages = new Array<>();
-            packer.updateTextureRegions(pages, Texture.TextureFilter.Linear, Texture.TextureFilter.Linear, false);
+            packer.upload(pages, false);
             for (int i = 0; i < fonts.size(); i++) {
                 BitmapFont each = fonts.get(i);
                 HudFontData data = built.get(i);
@@ -2416,7 +2405,7 @@ public final class UiTheme implements Disposable {
                 }
                 ((HudFontData) each.getData()).adopt(data);
             }
-            disposePages(hudGlyphs);
+            hudGlyphs.dispose();
             hudGlyphs = packer;
             pixelScale = scale;
             rastered = true;
@@ -2425,7 +2414,7 @@ public final class UiTheme implements Disposable {
 
         /** A raster for a scale that no longer holds: its pages go. */
         void discard() {
-            if (!swapped) { disposePages(packer); }
+            if (!swapped) { packer.dispose(); }
         }
     }
 
@@ -2436,12 +2425,12 @@ public final class UiTheme implements Disposable {
         private HudFonts.Raster raster;
         private final boolean world;
         private final boolean hud;
-        private PixmapPacker packer;
+        private GlyphPages packer;
         private boolean dirty;
         private Array<TextureRegion> regions;
         float rasterScale;
 
-        HudFontData(UiTheme owner, HudRaster style, PixmapPacker packer, float scale, boolean hud) {
+        HudFontData(UiTheme owner, HudRaster style, GlyphPages packer, float scale, boolean hud) {
             this.owner = owner;
             this.packer = packer;
             this.hud = hud;
@@ -2484,18 +2473,11 @@ public final class UiTheme implements Disposable {
             if (ink == null) { return glyph; }
             glyph.yoffset -= pad;
             glyph.height = letter.height() + 2 * pad;
-            byte[] mask = ink.coverage();
-            if (hud) { strengthen(mask); }
-            Pixmap image = new Pixmap(ink.width(), ink.height(), Pixmap.Format.Alpha);
-            try {
-                image.getPixels().put(mask).rewind();
-                var at = packer.pack(image);
-                glyph.page = packer.getPages().indexOf(at.page, true);
-                glyph.srcX = at.bounds.x - pad;
-                glyph.srcY = at.bounds.y - pad;
-            } finally {
-                image.dispose();
-            }
+            if (hud) { strengthen(ink.coverage()); }
+            var at = packer.pack(ink);
+            glyph.page = at.page();
+            glyph.srcX = at.x() - pad;
+            glyph.srcY = at.y() - pad;
             glyph.texelWidth = ink.width() + 2 * pad;
             glyph.texelHeight = ink.height() + 2 * pad;
             if (hud) {
@@ -2523,9 +2505,7 @@ public final class UiTheme implements Disposable {
 
         private void upload() {
             if (!dirty) { return; }
-            var filter = world ? Texture.TextureFilter.MipMapLinearLinear : Texture.TextureFilter.Linear;
-            packer.updateTextureRegions(regions, filter, Texture.TextureFilter.Linear, world);
-            if (world) { packer.getPages().forEach(page -> bindGlyphPage(page.getTexture())); }
+            packer.upload(regions, world);
             dirty = false;
         }
 
@@ -2724,73 +2704,62 @@ public final class UiTheme implements Disposable {
     public void dispose() {
         skin.dispose();
         // The shared glyph pages belong to the theme, not to the fonts packed into them.
-        disposePages(hudGlyphs);
-        disposePages(worldGlyphs);
-        disposePages(textGlyphs);
+        hudGlyphs.dispose();
+        worldGlyphs.dispose();
+        textGlyphs.dispose();
     }
 
-    /** A packer and its pages' textures. */
-    private static void disposePages(PixmapPacker packer) {
-        for (PixmapPacker.Page page : packer.getPages()) {
-            if (page.getTexture() != null) { page.getTexture().dispose(); }
+    /** Single-channel masks shared between fonts. Reupload a changed page once, after laying out the text. */
+    private static final class GlyphPages {
+        private static final int SIZE = 1024;
+
+        private static final class Page {
+            final ByteBuffer coverage = ByteBuffer.allocateDirect(SIZE * SIZE);
+            Texture texture;
+            boolean dirty;
         }
-        packer.dispose();
-    }
 
-    /**
-     * Glyph pages of one channel: the glyphs are white, so a page keeps only their coverage, as Alpha pixmaps on the CPU
-     * and GL_R8 textures on the GPU, a quarter of RGBA's size. A swizzle reads them as (1, 1, 1, coverage), what the RGBA
-     * pages gave, so every shader that samples them stays as it is. libGDX would upload an Alpha pixmap as GL_ALPHA, which
-     * a core profile refuses: each page gets its texture here, before libGDX makes one, and every later upload of the page
-     * (an incremental glyph) goes through the same data.
-     */
-    private static final class CoveragePacker extends PixmapPacker {
-        /** Page#texture is package-private in libGDX; a page made by this packer is given its texture through it. */
-        private static final java.lang.reflect.Field TEXTURE;
+        private final AtlasLayout layout;
+        private final List<Page> pages = new ArrayList<>();
 
-        static {
-            try {
-                TEXTURE = Page.class.getDeclaredField("texture");
-                TEXTURE.setAccessible(true);
-            } catch (NoSuchFieldException failure) {
-                throw new ExceptionInInitializerError(failure);
+        GlyphPages(int padding) {
+            layout = new AtlasLayout(SIZE, SIZE, padding);
+        }
+
+        AtlasLayout.Slot pack(HudFonts.Mask ink) {
+            var at = layout.pack(ink.width(), ink.height());
+            if (at.page() == pages.size()) { pages.add(new Page()); }
+            Page page = pages.get(at.page());
+            for (int y = 0; y < ink.height(); y++) {
+                page.coverage.put((at.y() + y) * SIZE + at.x(), ink.coverage(), y * ink.width(), ink.width());
             }
+            page.dirty = true;
+            return at;
         }
 
-        CoveragePacker(int padding) {
-            super(1024, 1024, Pixmap.Format.Alpha, padding, false, new GuillotineStrategy());
-        }
-
-        /**
-         * Never straight to the texture: libGDX would send a glyph packed after its page went up as GL_ALPHA, which a
-         * core profile refuses, so the glyph would stay blank. Its page is marked dirty instead and goes up whole, with
-         * its mipmaps, at the font's next layout ({@link #updateTextureRegions}).
-         */
-        @Override
-        public void setPackToTexture(boolean packToTexture) { }
-
-        @Override
-        public synchronized void updateTextureRegions(Array<TextureRegion> regions, Texture.TextureFilter minFilter,
-              Texture.TextureFilter magFilter, boolean useMipMaps) {
-            for (Page page : getPages()) {
-                if (page.getTexture() != null) { continue; }
-                Pixmap pixels = page.getPixmap();
-                Texture texture = new Texture(UiPixels.coverage(pixels.getWidth(), pixels.getHeight(),
-                      pixels.getPixels(), useMipMaps)) {
-                    @Override
-                    public void dispose() {
-                        super.dispose();
-                        pixels.dispose();
-                    }
-                };
-                texture.setFilter(minFilter, magFilter);
-                try {
-                    TEXTURE.set(page, texture);
-                } catch (IllegalAccessException failure) {
-                    throw new GdxRuntimeException(failure);
+        void upload(Array<TextureRegion> regions, boolean world) {
+            for (Page page : pages) {
+                if (!page.dirty) { continue; }
+                if (page.texture == null) {
+                    page.texture = new Texture(UiPixels.coverage(SIZE, SIZE, page.coverage, world));
+                    var filter = world ? Texture.TextureFilter.MipMapLinearLinear : Texture.TextureFilter.Linear;
+                    page.texture.setFilter(filter, Texture.TextureFilter.Linear);
+                } else {
+                    page.texture.load(page.texture.getTextureData());
                 }
+                if (world) { bindGlyphPage(page.texture); }
+                page.dirty = false;
             }
-            super.updateTextureRegions(regions, minFilter, magFilter, useMipMaps);
+            while (regions.size < pages.size()) {
+                regions.add(new TextureRegion(pages.get(regions.size).texture));
+            }
+        }
+
+        void dispose() {
+            for (Page page : pages) {
+                if (page.texture != null) { page.texture.dispose(); }
+            }
+            pages.clear();
         }
     }
 
