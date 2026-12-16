@@ -435,6 +435,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     }
 
     BoardScene scene() { return units.scene(); }
+    VulkanUnits units() { return units; }
     VulkanScene.Picking picking() { return picking; }
 
     /** Borrowed world bounds of the installed roof or span, or null if the hex has neither. */
@@ -504,7 +505,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         point(x, y, width, height);
         if (hovered == null || pointerPoses != units.poseRevision()) {
             pointerPoses = units.poseRevision();
-            hovered = selection(pointer, units.pick(pointer), pointed);
+            var unit = units.pick(pointer);
+            if (unit == null && units.outlines != null) { unit = units.outlines.pick(units, x, y, width, height); }
+            hovered = selection(pointer, unit, pointed);
         }
         return hovered;
     }

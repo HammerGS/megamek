@@ -79,6 +79,23 @@ final class VulkanUnitVisibility implements AutoCloseable {
         count++;
     }
 
+    /** A direct mesh miss can still lie on its outline. Reuse the last frame's screen tiles to skip empty space. */
+    BoardScene.Unit pick(VulkanUnits units, int x, int y, int width, int height) {
+        if (count == 0 || revision != units.poseRevision() || view != board.revision()
+              || width != viewportWidth || height != viewportHeight || !area.contains(x, y)) { return null; }
+        int tile = (y / TILE) * (int) parameters[27] + x / TILE;
+        if ((data[2 * poses.length + tile / Integer.SIZE] & (1 << (tile % Integer.SIZE))) == 0) { return null; }
+        int step = (int) parameters[20];
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dy = -1; dy <= 1; dy++) {
+                if (dx == 0 && dy == 0) { continue; }
+                var unit = units.pick(VulkanCamera.ray(board, x + dx * step, y + dy * step, width, height));
+                if (unit != null) { return unit; }
+            }
+        }
+        return null;
+    }
+
     private static boolean open(BoardScene.Tile tile) {
         return tile.liquid().present() && !tile.liquid().molten() && !tile.frozen();
     }

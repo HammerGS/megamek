@@ -42,6 +42,7 @@ final class VulkanFlags {
 
     static final class Flag {
         final Coords owner;
+        final boolean terrainOwned;
         final Matrix4 transform, normal;
         final VulkanModel.Material material;
         final BoundingBox reach;
@@ -55,8 +56,9 @@ final class VulkanFlags {
         final BoardFlagCloth.GroundGrid floor;
         int firstVertex;
 
-        Flag(Coords owner, Matrix4 transform, VulkanModel.Material material, ToDoubleFunction<Vector3> ground) {
+        Flag(Coords owner, boolean terrainOwned, Matrix4 transform, VulkanModel.Material material, ToDoubleFunction<Vector3> ground) {
             this.owner = owner;
+            this.terrainOwned = terrainOwned;
             this.transform = transform;
             this.material = material;
             normal = new Matrix4(transform).inv().tra();
@@ -122,7 +124,7 @@ final class VulkanFlags {
 
     Flag add(Coords owner, BoardDecoration object, Matrix4 transform, ToDoubleFunction<Vector3> ground) {
         var paint = new Artwork(object.flag(), object.colours());
-        var flag = new Flag(owner, transform, paints.computeIfAbsent(paint, Artwork::material), ground);
+        var flag = new Flag(owner, BoardFeatures.terrainOwned(object), transform, paints.computeIfAbsent(paint, Artwork::material), ground);
         flags.add(flag);
         bounds.ext(flag.reach);
         return flag;

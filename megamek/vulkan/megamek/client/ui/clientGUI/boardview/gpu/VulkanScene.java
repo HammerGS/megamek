@@ -122,7 +122,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             }
             for (var group : structures) {
                 if (area == null || area.intersects(group.bounds())) {
-                    nearest = group.pick(buildings, ray, query, nearest, struck);
+                    nearest = group.pick(scene, buildings, ray, query, nearest, struck);
                 }
             }
             return nearest;
@@ -207,6 +207,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final List<VulkanBuildingPick> placedPlants = new ArrayList<>();
     private final Map<VulkanModel, VulkanBuildingPick.Faces> pickMeshes = new IdentityHashMap<>();
     private String receiver;
+    private boolean terrainOwned;
     private int buildingPaint = 0xffffff;
     private final VulkanEditorObjects.Builder editor;
     private final Map<Coords, BoundingBox> roofs = new HashMap<>();
@@ -1247,7 +1248,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     private VulkanBuildingPick pick(Coords at, Matrix4 transform, VulkanModel model) {
         var faces = pickMeshes.computeIfAbsent(model, VulkanBuildingPick.Faces::of);
-        var part = new VulkanBuildingPick(at, transform, receiver, model.box(), faces);
+        var part = new VulkanBuildingPick(at, transform, receiver, model.box(), faces, terrainOwned);
         if (editor != null) { editor.include(part, model.box()); }
         return part;
     }
@@ -1260,6 +1261,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     @Override
     public void object(Coords at, BoardDecoration object, Matrix4 transform) {
+        terrainOwned = object != null && BoardFeatures.terrainOwned(object);
         if (editor != null) { editor.begin(at, object, transform); }
         if (object != null && BoardBillboard.ASSET.equals(object.asset())) {
             nightLights(at, transform, BoardBillboardMesh.lights(object.billboard()));
@@ -1271,6 +1273,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (editor != null) { editor.end(); }
         if (chunk.box.isValid()) { groups.add(chunk); }
         receiver = null;
+        terrainOwned = false;
         structure.inf();
     }
 
@@ -1299,7 +1302,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             float phase = BoardWind.flagPhase(flag.transform, wind, 0);
             flag.solve(phase, wind, settings.pressure().isVacuum(), List.of());
             // The broad phase uses the full reach. The narrow phase borrows this pose's exact positions.
-            var part = new VulkanBuildingPick(flag.owner, identity, "ground", flag.reach, flag.faces);
+            var part = new VulkanBuildingPick(flag.owner, identity, "ground", flag.reach, flag.faces, flag.terrainOwned);
             buildings.add(part);
             if (editor != null) { editor.cloth(flag, part); }
         }
