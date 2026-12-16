@@ -46,11 +46,15 @@ class BoardRoadSlopeTest {
             var surface = new BoardSurface(scene, scene.tile(at), lod);
             Vector3 from = at.equals(bend) ? a : b, to = at.equals(bend) ? b : a;
             long edges = surface.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.TOP)
-                  .filter(f -> (f.a().equals(from) && f.b().equals(to))
-                        || (f.b().equals(from) && f.c().equals(to)) || (f.c().equals(from) && f.a().equals(to)))
+                  .filter(f -> hasEdge(f, from, to))
                   .count();
             assertEquals(1, edges, "Unbroken shared edge at " + at.getBoardNum());
         }
+    }
+
+    private static boolean hasEdge(BoardSurface.Face face, Vector3 from, Vector3 to) {
+        return (face.a().equals(from) && face.b().equals(to)) || (face.b().equals(from) && face.c().equals(to))
+              || (face.c().equals(from) && face.a().equals(to));
     }
 
     @Test
@@ -399,27 +403,46 @@ class BoardRoadSlopeTest {
         var focus = scene.tile(new Coords(55, 33));
         camera.center(BoardGeometry.center(focus.coords(), focus.elevation()));
         var surface = new BoardSurface(scene, tile);
-        var faces = new ArrayList<>(surface.groundFaces());
-        faces.addAll(surface.walls(scene, BoardGeometry.floor(scene)));
+        var higher = new BoardSurface(scene, scene.tile(tile.coords().translated(1)));
+        var neighbors = Map.of(tile.coords(), surface, higher.tile.coords(), higher);
+        float floor = BoardGeometry.floor(scene);
+        var faces = new ArrayList<>(surface.walls(scene, floor, neighbors));
+        faces.addAll(surface.groundFaces());
         // Rays through the reported blue wedge beside slab 5634. Float rounding at these world coordinates
         // previously made the top's untangler move two shared rim vertices while their cliff stayed put.
         // Neighbour cuts also add cliff columns between this top's original vertices. Both sides of the
         // road mouth must interpolate the actual emitted boundary, including these subpixel crack samples.
         for (float[] pixel : new float[][] { {737, 340}, {742, 340}, {747, 340},
-              {763.5f, 333.5f}, {764.5f, 333.5f}, {742.5f, 343.5f}, {740.5f, 344.5f}, {738.5f, 345.5f},
+              {742.5f, 343.5f}, {740.5f, 344.5f}, {738.5f, 345.5f},
               {612.5f, 388.5f}, {612.5f, 389.5f}, {613.5f, 389.5f}, {613.5f, 390.5f}, {614.5f, 390.5f},
               {614.5f, 391.5f}, {615.5f, 391.5f}, {615.5f, 392.5f}, {616.5f, 392.5f}, {615.5f, 393.5f},
               {616.5f, 393.5f}, {617.5f, 393.5f} }) {
-            var origin = new Vector3(pixel[0] / 1440f * 2 - 1, 1 - pixel[1] / 1080f * 2, -1)
-                  .prj(camera.camera.invProjectionView);
-            var ray = new Ray(origin, camera.camera.direction);
-            assertTrue(faces.stream().anyMatch(face -> {
-                var normal = new Vector3(face.b()).sub(face.a()).crs(new Vector3(face.c()).sub(face.a()));
-                return normal.dot(ray.direction) < 0
-                      && Intersector.intersectRayTriangle(ray, face.a(), face.b(), face.c(), new Vector3());
-            }), "The visible road and cliff must cover the rim instead of exposing sky at pixel "
-                  + pixel[0] + "," + pixel[1]);
+            assertTrue(visibleAt(camera.camera, faces, pixel[0], pixel[1]).findAny().isPresent(),
+                  "The visible road and cliff must cover the rim instead of exposing sky at pixel "
+                        + pixel[0] + "," + pixel[1]);
         }
+        // These two samples land on the high side of the seam. Only the wall of 5633 that shares
+        // an exact, oppositely wound edge with the top of 5534 can cover them.
+        var walls = higher.walls(scene, floor, neighbors);
+        for (float x : new float[] { 763.5f, 764.5f }) {
+            assertTrue(visibleAt(camera.camera, walls, x, 333.5f).anyMatch(wall ->
+                  wall.finish() == BoardSurface.Finish.WALL && surface.groundFaces().stream().anyMatch(top ->
+                        top.finish() == BoardSurface.Finish.TOP && (hasEdge(top, wall.b(), wall.a())
+                              || hasEdge(top, wall.c(), wall.b()) || hasEdge(top, wall.a(), wall.c())))),
+                  "The adjoining cliff must meet the road exactly at pixel " + x + ",333.5");
+        }
+    }
+
+    private static Stream<BoardSurface.Face> visibleAt(BoardProjectionCamera camera, List<BoardSurface.Face> faces,
+          float x, float y) {
+        var origin = new Vector3(x / camera.viewportWidth * 2 - 1, 1 - y / camera.viewportHeight * 2, -1)
+              .prj(camera.invProjectionView);
+        var ray = new Ray(origin, camera.direction);
+        return faces.stream().filter(face -> {
+            var normal = new Vector3(face.b()).sub(face.a()).crs(new Vector3(face.c()).sub(face.a()));
+            return normal.dot(ray.direction) < 0
+                  && Intersector.intersectRayTriangle(ray, face.a(), face.b(), face.c(), new Vector3());
+        });
     }
 
     @ParameterizedTest
