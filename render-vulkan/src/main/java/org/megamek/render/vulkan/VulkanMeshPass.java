@@ -260,6 +260,14 @@ public final class VulkanMeshPass implements AutoCloseable {
         bind(cmd, width, height, camera, materials.waterSet(), snapshot);
     }
 
+    /** Select another unit batch without changing the camera or the current render pass. */
+    public void bindUnits(VkCommandBuffer cmd, int page) {
+        try (var stack = MemoryStack.stackPush()) {
+            vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0,
+                  stack.longs(materials.unitSet(page)), null);
+        }
+    }
+
     /** Ground draws can use the otherwise idle impostor bindings for full-resolution surface detail. */
     public void bindGround(VkCommandBuffer cmd, int width, int height, float[] camera) {
         bind(cmd, width, height, camera, materials.groundSet(), 0);
