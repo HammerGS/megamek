@@ -316,12 +316,29 @@ class GpuBoardMaterialsTest {
     }
 
     @Test
+    void fileAndEmbeddedTexturesKeepStraightAlphaAndTopRowFirst() throws Exception {
+        var image = new BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB);
+        image.setRGB(0, 0, 0x00112233);
+        image.setRGB(1, 0, 0x7f101112);
+        image.setRGB(0, 1, 0xff345678);
+        image.setRGB(1, 1, 0x01020304);
+        BoardMaterialFiles.write(textures, "rgba.png", image);
+        Path path = textures.resolve("rgba.png");
+        byte[] expected = { 17, 34, 51, 0, 16, 17, 18, 127, 52, 86, 120, -1, 2, 3, 4, 1 };
+        assertArrayEquals(expected, MaterialPixels.read(path.toFile(), 0).bytes());
+        assertArrayEquals(expected, MaterialPixels.decode(Files.readAllBytes(path), 4).bytes());
+    }
+
+    @Test
     void singleChannelFilesAreOpaqueLuminanceWhenPacked() throws Exception {
         GdxNativesLoader.load();
         var gray = new BufferedImage(3, 1, BufferedImage.TYPE_BYTE_GRAY);
         gray.getRaster().setSamples(0, 0, 3, 1, 0, new int[] { 0, 91, 255 });
         BoardMaterialFiles.plain(textures, "sample/gray", gray);
         File file = textures.resolve("sample/gray_albedo.png").toFile();
+        assertEquals(1, MaterialPixels.read(file, 0).channels());
+        assertArrayEquals(new byte[] { 0, 0, 0, -1, 91, 91, 91, -1, -1, -1, -1, -1 },
+              MaterialPixels.read(file, 4).bytes());
         assertArrayEquals(new byte[] { 0, 91, -1 }, GpuMaterialMaps.channel(file, GodotMaterial.GRAYSCALE).values());
         assertArrayEquals(new byte[] { -1, -1, -1 }, GpuMaterialMaps.channel(file, GodotMaterial.ALPHA).values());
         Pixmap color = GpuMaterialMaps.color("sample/gray");

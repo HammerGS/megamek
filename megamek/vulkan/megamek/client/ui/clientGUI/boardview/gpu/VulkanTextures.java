@@ -39,7 +39,7 @@ final class VulkanTextures {
     // Include new cooking dependencies here. HUD, shader and device changes reuse the same files.
     private static final String COOKING_CODE = GpuTextureCompression.cookingCode(VulkanTextures.class,
           GpuTextureCompression.class, GpuAssets.class, GpuColorTexture.class, GpuLinearImage.class, GpuColor.class,
-          GpuMaterialMaps.class, GodotMaterial.class, ColorMipmaps.class);
+          GpuMaterialMaps.class, GodotMaterial.class, ColorMipmaps.class, MaterialPixels.class);
 
     private final AtomicInteger hits = new AtomicInteger();
     private final Map<Maps, Integer> slots = new HashMap<>();

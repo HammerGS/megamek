@@ -112,13 +112,19 @@ final class GpuColorTexture {
         return new Texture(data);
     }
 
+    /** Copy a packed RGBA layer to the original backend's upload format. */
+    static Pixmap pixmap(MaterialPixels source) {
+        var image = new Pixmap(source.width(), source.height(), Pixmap.Format.RGBA8888);
+        image.getPixels().put(0, source.bytes());
+        return image;
+    }
+
     /** File grayscale means opaque luminance; the caller owns the returned pixels. */
     static Pixmap decode(FileHandle file) {
         return decodedImage(decodeRaw(file));
     }
 
-    /** The material packer consumes file channels directly, including single-channel luminance. */
-    static Pixmap decodeRaw(FileHandle file) {
+    private static Pixmap decodeRaw(FileHandle file) {
         try {
             byte[] encoded = file.readBytes();
             GpuTextureCompression.used(file.file(), encoded);

@@ -10,7 +10,6 @@ import java.util.Arrays;
 import java.util.Set;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelTexture;
 import megamek.common.Configuration;
@@ -207,7 +206,8 @@ final class GpuMaterialMaps {
     }
 
     /** A model's image as one of a board material's maps: the pixels of its GPU layout, and its cache key suffix. */
-    record ModelMap(Supplier<Pixmap> pixels, Layout layout) {
+    record ModelMap(GodotMaterial material, Layout layout) {
+        Supplier<Pixmap> pixels() { return () -> pack(material, layout); }
         String suffix() { return cacheSuffix(layout); }
     }
 
@@ -243,7 +243,7 @@ final class GpuMaterialMaps {
             default -> null;
         };
         if (layout == null) { return null; }
-        return new ModelMap(() -> pack(material, layout), layout);
+        return new ModelMap(material, layout);
     }
 
     /**
@@ -261,14 +261,16 @@ final class GpuMaterialMaps {
         return map != null && map.toPath().toAbsolutePath().normalize().equals(path.toPath().normalize());
     }
 
-    /** A packed layout; the caller owns the returned RGBA8888 pixels. */
+    /** libGDX-managed textures take ownership of this native image. */
     static Pixmap pack(GodotMaterial material, Layout layout) {
+        return GpuColorTexture.pixmap(packPixels(material, layout));
+    }
+
+    static MaterialPixels packPixels(GodotMaterial material, Layout layout) {
         material.sources().forEach(GpuTextureCompression::used);
         Packer packer = new Packer(material, layout);
         byte[] rgba = packer.pack();
-        Pixmap pixels = new Pixmap(packer.width, packer.height, Pixmap.Format.RGBA8888);
-        pixels.getPixels().put(rgba).position(0);
-        return pixels;
+        return new MaterialPixels(packer.width, packer.height, rgba);
     }
 
     /** The map whose dimensions a layout takes, before any decoding. */
@@ -316,20 +318,20 @@ final class GpuMaterialMaps {
     record Channel(byte[] values, int width, int height) { }
 
     static Channel channel(File map, int channel) {
-        Map8 decoded = Map8.decode(map);
-        if (decoded.channels == 1 && channel != GodotMaterial.ALPHA) {
-            return new Channel(decoded.bytes, decoded.width, decoded.height);
+        MaterialPixels decoded = MaterialPixels.read(map, 0);
+        if (decoded.channels() == 1 && channel != GodotMaterial.ALPHA) {
+            return new Channel(decoded.bytes(), decoded.width(), decoded.height());
         }
-        byte[] values = new byte[decoded.width * decoded.height];
+        byte[] values = new byte[decoded.width() * decoded.height()];
         for (int pixel = 0; pixel < values.length; pixel++) { values[pixel] = (byte) decoded.value(pixel, channel); }
-        return new Channel(values, decoded.width, decoded.height);
+        return new Channel(values, decoded.width(), decoded.height());
     }
 
     /** A colour map's mean, decoded from sRGB: the linear RGB it averages to. */
     static float[] meanColor(File map) {
-        Map8 decoded = Map8.decode(map);
+        MaterialPixels decoded = MaterialPixels.read(map, 0);
         double[] sum = new double[3];
-        int texels = decoded.width * decoded.height;
+        int texels = decoded.width() * decoded.height();
         for (int pixel = 0; pixel < texels; pixel++) {
             for (int channel = 0; channel < 3; channel++) {
                 sum[channel] += GpuColor.linear(decoded.value(pixel, channel) / 255f);
@@ -356,9 +358,9 @@ final class GpuMaterialMaps {
     }
 
     private static int[] decodeUniformColor(File map) {
-        Map8 decoded = Map8.decode(map);
+        MaterialPixels decoded = MaterialPixels.read(map, 0);
         int[] rgb = { decoded.value(0, 0), decoded.value(0, 1), decoded.value(0, 2) };
-        for (int pixel = 1; pixel < decoded.width * decoded.height; pixel++) {
+        for (int pixel = 1; pixel < decoded.width() * decoded.height(); pixel++) {
             for (int c = 0; c < 3; c++) {
                 if (decoded.value(pixel, c) != rgb[c]) { return null; }
             }
@@ -390,43 +392,10 @@ final class GpuMaterialMaps {
         return (bytes[at] & 255) << 24 | (bytes[at + 1] & 255) << 16 | (bytes[at + 2] & 255) << 8 | bytes[at + 3] & 255;
     }
 
-    /** Keep the file's one to four channels until packing, especially for single-channel surface maps. */
-    private record Map8(int width, int height, int channels, byte[] bytes) {
-        static Map8 decode(File file) {
-            if (!file.isFile()) { throw new IllegalArgumentException("Missing required board material map: " + file); }
-            Pixmap pixels = GpuColorTexture.decodeRaw(new FileHandle(file));
-            try {
-                int channels = switch (pixels.getFormat()) {
-                    case Alpha, Intensity -> 1;
-                    case LuminanceAlpha -> 2;
-                    case RGB888 -> 3;
-                    case RGBA8888 -> 4;
-                    default -> throw new IllegalArgumentException("Unsupported material map format: " + file);
-                };
-                byte[] bytes = new byte[pixels.getWidth() * pixels.getHeight() * channels];
-                pixels.getPixels().get(0, bytes);
-                return new Map8(pixels.getWidth(), pixels.getHeight(), channels, bytes);
-            } finally { pixels.dispose(); }
-        }
-
-        int value(int pixel, int channel) {
-            int at = pixel * channels;
-            if (channel == GodotMaterial.ALPHA) {
-                return channels == 1 || channels == 3 ? 255 : bytes[at + channels - 1] & 255;
-            }
-            // A single colour channel in a decoded file is luminance, even when libGDX calls it Alpha.
-            if (channels <= 2) { return bytes[at] & 255; }
-            if (channel == GodotMaterial.GRAYSCALE) {
-                return Math.round(((bytes[at] & 255) + (bytes[at + 1] & 255) + (bytes[at + 2] & 255)) / 3f);
-            }
-            return bytes[at + channel] & 255;
-        }
-    }
-
     private static final class Packer {
         private final GodotMaterial material;
         private final Layout layout;
-        private final java.util.Map<File, Map8> decoded = new java.util.HashMap<>();
+        private final java.util.Map<File, MaterialPixels> decoded = new java.util.HashMap<>();
         private int width, height;
 
         Packer(GodotMaterial material, Layout layout) {
@@ -435,30 +404,31 @@ final class GpuMaterialMaps {
         }
 
         /** A map combined into this layout: every combined map shares the layout's dimensions, without resampling. */
-        private Map8 map(File file) {
+        private MaterialPixels map(File file) {
             if (file == null) { return null; }
-            Map8 map = decoded.get(file);
+            MaterialPixels map = decoded.get(file);
             if (map != null) { return map; }
-            map = Map8.decode(file);
+            map = MaterialPixels.read(file, 0);
             decoded.put(file, map);
             if (width == 0) {
-                width = map.width;
-                height = map.height;
-            } else if (map.width != width || map.height != height) {
+                width = map.width();
+                height = map.height();
+            } else if (map.width() != width || map.height() != height) {
                 throw new IllegalArgumentException("Maps packed into one GPU texture must share dimensions: " + file + " is "
-                      + map.width + "x" + map.height + ", " + primary(material, layout) + " is " + width + "x" + height);
+                      + map.width() + "x" + map.height() + ", " + primary(material, layout) + " is " + width + "x" + height);
             }
             return map;
         }
 
         byte[] pack() {
-            Map8 primary = map(primary(material, layout));
+            MaterialPixels primary = map(primary(material, layout));
             // Only these layouts have a single input. Its bytes belong to this packer and can be reused.
-            boolean reuse = primary.channels == 4 && (layout == Layout.COLOR || layout == Layout.FLOES);
-            byte[] out = reuse ? primary.bytes : new byte[width * height * 4];
+            boolean reuse = primary.channels() == 4 && (layout == Layout.COLOR || layout == Layout.FLOES);
+            byte[] out = reuse ? primary.bytes() : new byte[width * height * 4];
             switch (layout) {
                 case COLOR, COLOR_HEIGHT -> {
-                    Map8 heights = layout == Layout.COLOR_HEIGHT ? map(required(material, material.heightmap(), "heightmap")) : null;
+                    MaterialPixels heights = layout == Layout.COLOR_HEIGHT
+                          ? map(required(material, material.heightmap(), "heightmap")) : null;
                     float[] tint = material.albedoColor();
                     boolean tinted = tint[0] != 1 || tint[1] != 1 || tint[2] != 1 || tint[3] != 1;
                     if (reuse && !tinted) { return out; }
@@ -512,7 +482,7 @@ final class GpuMaterialMaps {
                 }
                 case RELIEF, ICE -> {
                     Surface surface = new Surface(this);
-                    Map8 cracks = layout == Layout.ICE ? map(material.extra("cracks")) : null;
+                    MaterialPixels cracks = layout == Layout.ICE ? map(material.extra("cracks")) : null;
                     int relief = Math.clamp(Math.round(material.heightmapScale() * 25.5f), 0, 255);
                     boolean flipped = material.heightmapFlipped();
                     for (int pixel = 0, at = 0; pixel < width * height; pixel++, at += 4) {
@@ -540,7 +510,7 @@ final class GpuMaterialMaps {
                 }
                 case MOLTEN_HEAT, CRUST_HEAT -> {
                     boolean molten = layout == Layout.MOLTEN_HEAT;
-                    Map8 mask = map(material.extra(molten ? "coverage" : "glow"));
+                    MaterialPixels mask = map(material.extra(molten ? "coverage" : "glow"));
                     for (int pixel = 0, at = 0; pixel < width * height; pixel++, at += 4) {
                         out[at] = (byte) primary.value(pixel, 0);
                         // The crust's renderer reads heat (R) and glow (A); its G and B are unused and stay neutral.
@@ -554,7 +524,7 @@ final class GpuMaterialMaps {
         }
 
         /** {@code flipped} is the material's heightmapFlipped, read once per layout: it parses a property. */
-        private static int height(Map8 heightmap, int pixel, boolean flipped) {
+        private static int height(MaterialPixels heightmap, int pixel, boolean flipped) {
             int value = heightmap.value(pixel, 0);
             return flipped ? 255 - value : value;
         }
@@ -569,7 +539,7 @@ final class GpuMaterialMaps {
         private final GodotMaterial material;
         private final int occlusionChannel, roughnessChannel, metallicChannel;
         private final float roughnessFactor, metallicFactor, subsurfaceStrength;
-        private Map8 occlusion, roughness, metallic, subsurface;
+        private MaterialPixels occlusion, roughness, metallic, subsurface;
         private boolean occlusionRead, roughnessRead, metallicRead, subsurfaceRead;
 
         Surface(Packer packer) {
@@ -603,7 +573,7 @@ final class GpuMaterialMaps {
             return scaled(subsurface, pixel, GodotMaterial.RED, subsurfaceStrength);
         }
 
-        private static int scaled(Map8 map, int pixel, int channel, float factor) {
+        private static int scaled(MaterialPixels map, int pixel, int channel, float factor) {
             if (map == null) { return Math.clamp(Math.round(factor * 255), 0, 255); }
             int value = map.value(pixel, channel);
             return factor == 1 ? value : Math.clamp(Math.round(value * factor), 0, 255);

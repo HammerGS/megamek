@@ -9,7 +9,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.FloatArray;
@@ -42,13 +41,10 @@ final class VulkanEditorPaint implements AutoCloseable {
 
         Page(int id, java.io.File file) {
             this.id = id;
-            var image = GpuColorTexture.decode(new FileHandle(file));
-            try {
-                width = image.getWidth();
-                height = image.getHeight();
-                var bytes = GpuColorTexture.arrayPixels(image, width, height, true);
-                pixels = ByteBuffer.allocate(bytes.remaining()).put(bytes).flip();
-            } finally { image.dispose(); }
+            var image = MaterialPixels.read(file, 4);
+            width = image.width();
+            height = image.height();
+            pixels = ByteBuffer.wrap(image.bytes());
         }
     }
 
