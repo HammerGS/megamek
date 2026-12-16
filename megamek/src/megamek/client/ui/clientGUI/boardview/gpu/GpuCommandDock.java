@@ -12,6 +12,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -44,6 +45,7 @@ import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.common.ManeuverType;
 import megamek.common.ResolvedAttack;
+import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.enums.MoveStepType;
 import megamek.common.interfaces.IStartingPositions;
@@ -71,7 +73,7 @@ final class GpuCommandDock implements GpuHud.Component {
 
     /** The action awaiting an explicit choice beside its triggering button. */
     private enum Confirm {
-        TWIST_LEFT, TWIST_RIGHT, RESOLVE, HOLD_ALL, REMOVE;
+        TWIST_LEFT, TWIST_RIGHT, RESOLVE, HOLD_ALL, REMOVE, FLEE;
 
         boolean twist() {
             return this == TWIST_LEFT || this == TWIST_RIGHT;
@@ -86,12 +88,14 @@ final class GpuCommandDock implements GpuHud.Component {
      * running than walking (not infantry, which move at one speed); {@code setup} the ids of the deploying unit's setup
      * tiles (GpuDeploySetup); {@code flightActions} the ids of a flight's action slots; {@code spheroid} a spheroid in
      * atmosphere's flight row, without the velocity it doesn't use; {@code transport} a carrier's chips (GpuTransport):
-     * {@code u} and the id of a unit aboard, {@code l} and the id of one that can board.
+     * {@code u} and the id of a unit aboard, {@code l} and the id of one that can board; {@code groundActions} a ground
+     * unit's action slots (GpuGroundRow).
      */
     private record Shape(Variant variant, List<String> buttons, boolean more, boolean primary, boolean secondary,
           boolean stop, boolean legend, boolean steps, boolean back, boolean context,
           boolean heights, boolean jump, boolean elevation, boolean run, List<String> forms, List<String> setup,
-          List<List<String>> travel, List<String> flightActions, boolean spheroid, List<String> transport) { }
+          List<List<String>> travel, List<String> flightActions, boolean spheroid, List<String> transport,
+          List<String> groundActions) { }
 
     /**
      * The More popover's content (plan A.7 G14, A.8 H38, C.2), which G12 shows above the More button: a title and
@@ -319,6 +323,8 @@ final class GpuCommandDock implements GpuHud.Component {
     private final TextButton.TextButtonStyle armedStyle;
     private final TextButton.TextButtonStyle secondaryStyle;
     private final TextButton.TextButtonStyle leadingStyle;
+    /** Hold position's twin where the route ends on a hex the unit can flee from: outlined in amber. */
+    private final TextButton.TextButtonStyle fleeStyle;
     private final TextButton.TextButtonStyle plainStyle;
     private final TextButton.TextButtonStyle autoStyle;
     /**
@@ -386,6 +392,10 @@ final class GpuCommandDock implements GpuHud.Component {
     private final TextTooltip launchTip;
     /** The Launch slot's form in the drawer. */
     private final GpuLaunchForm launchForm;
+    /** A ground unit's actions row (Evade, the searchlight, Lay mine) and Lay mine's form in the drawer. */
+    private final GpuGroundRow groundRow;
+    private final Cell<Actor> groundActionsCell;
+    private final GpuMineForm mineForm;
     /** The thrust Evade would spend, which the thrust meter previews while the pointer is over it. */
     private int evadePreview;
     private final UiButton undo;
@@ -462,6 +472,10 @@ final class GpuCommandDock implements GpuHud.Component {
     private int chosenTarget = Entity.NONE;
     private Confirm open;
     private int confirmActor = Entity.NONE;
+    /** Where Flee's confirmation was asked: the card closes when the route stops ending there. */
+    private @Nullable GpuGroundActions.Flee confirmFlee;
+    /** The flight's main button holds the unit (MegaMek's Skip): nothing is plotted, see showFlight. */
+    private boolean flightHolds;
     private int confirmTurn;
     private int confirmRound;
     private GamePhase confirmPhase;
@@ -527,6 +541,9 @@ final class GpuCommandDock implements GpuHud.Component {
         // A Mek that can't stand holds: Hold position takes the main button's fill at its own size.
         leadingStyle = new TextButton.TextButtonStyle(ui.skin.get("hud-main", TextButton.TextButtonStyle.class));
         leadingStyle.font = secondaryStyle.font;
+        fleeStyle = new TextButton.TextButtonStyle(secondaryStyle);
+        fleeStyle.up = ui.skin.newDrawable("button-auto", UiTheme.AMBER);
+        fleeStyle.fontColor = UiTheme.AMBER;
         mainTip = ui.tip(main);
         main.removeListener(mainTip);
         secondaryTip = ui.tip(secondary);
@@ -538,6 +555,13 @@ final class GpuCommandDock implements GpuHud.Component {
         launchForm = new GpuLaunchForm(ui, drawer::close, (bays, collars) -> {
             drawer.close();
             source.moves().launch(bays, collars);
+        });
+        mineForm = new GpuMineForm(ui, drawer::close, (index, setting) -> {
+            drawer.close();
+            source.moves().layMine(index, setting);
+        }, () -> {
+            drawer.close();
+            source.moves().cancelMine();
         });
 
         // Movement: .b.mode buttons at 14 units with their MP, the tall squares and the undo square.
@@ -669,6 +693,8 @@ final class GpuCommandDock implements GpuHud.Component {
         armedStyle = new TextButton.TextButtonStyle(ui.skin.get("hud", TextButton.TextButtonStyle.class));
         armedStyle.up = ui.skin.newDrawable("button-auto", UiTheme.MINT);
         armedStyle.fontColor = UiTheme.MINT;
+        groundRow = new GpuGroundRow(ui, this::flightAction, plainStyle, evadingStyle, armedStyle,
+              () -> source.moves().groundEvade(), () -> source.moves().searchlight(), this::openMine);
         thrustMeter.preview(() -> evade.isOver() && !evade.isDisabled() ? evadePreview : 0);
         land = flightAction("land", "GpuBoard.hud.flight.act.land", "dock-land", false);
         landTip = ui.tip(land);
@@ -828,6 +854,8 @@ final class GpuCommandDock implements GpuHud.Component {
         root.row();
         flightActionsCell = root.add((Actor) null).growX();
         root.row();
+        groundActionsCell = root.add((Actor) null).growX();
+        root.row();
         standNoteCell = root.add((Actor) null).growX();
         root.row();
         transportCell = root.add((Actor) null).growX();
@@ -938,12 +966,13 @@ final class GpuCommandDock implements GpuHud.Component {
         };
         boolean secondaryShown = switch (variant) {
             case INITIATIVE -> enabled(command(REROLL));
-            case ENTRY, PLAN, PHYSICAL, GAME -> true;
+            case ENTRY, PHYSICAL, GAME -> true;
+            // The movement plan's main button holds the unit while nothing is planned: the second is Flee's alone.
+            case PLAN -> fleeing() != null;
             // An escort lance keeps its place round the convoy, so it has no route to set.
             case BOT_ORDERS -> botRoutes();
-            // A flight owing hexes ahead offers Fly on; else it rarely may hold: MegaMek's Skip only while it allows one.
-            case FLIGHT -> flyingOn(panels.move().traits().flight(), panels.move().traits().entering())
-                  || enabled(skip()) && !skipIsDone();
+            // A flight owing hexes ahead offers Fly on; with nothing plotted the main button holds it.
+            case FLIGHT -> flyingOn(panels.move().traits().flight(), panels.move().traits().entering());
             // Without MegaMek's Skip, its Done both moves and holds: the main button is that command already.
             // Deployment has no Skip: Clear takes its place.
             case GENERIC -> deployClear() != null || skip() != null && !skipIsDone();
@@ -976,7 +1005,8 @@ final class GpuCommandDock implements GpuHud.Component {
                     .map(row -> row.stream().map(GpuDeploySetup.Tile::id).toList()).toList() : List.of(),
               variant == Variant.FLIGHT ? flightSlots() : List.of(),
               variant == Variant.FLIGHT && panels.move().traits().flight().spheroid() != null,
-              variant == Variant.PLAN ? transportIds(panels.move().traits().transport()) : List.of());
+              variant == Variant.PLAN ? transportIds(panels.move().traits().transport()) : List.of(),
+              variant == Variant.PLAN ? GpuGroundRow.slots(panels.move().traits().ground()) : List.of());
         if (!shape.equals(shown)) {
             shown = shape;
             layout(shape);
@@ -1031,6 +1061,7 @@ final class GpuCommandDock implements GpuHud.Component {
         }
         if (variant == Variant.STATUS || variant == Variant.GAME) { drawer.close(); }
         drawer.update(!drawer.isOpen() ? null : drawer.form() == landingForm ? landings()
+              : drawer.form() == mineForm ? mining()
               : drawer.form() != null ? launching() : drawer.isPicking() ? maneuvers() : more());
     }
 
@@ -1134,6 +1165,10 @@ final class GpuCommandDock implements GpuHud.Component {
             }
         } else if (open == Confirm.REMOVE) {
             if (variant != Variant.ENTRY || move.entityId() != confirmActor || !stranded(confirmActor)) {
+                cancel();
+            }
+        } else if (open == Confirm.FLEE) {
+            if (variant != Variant.PLAN || move.entityId() != confirmActor || !Objects.equals(fleeing(), confirmFlee)) {
                 cancel();
             }
         } else if (variant != Variant.FIRE || fire.actorId() != confirmActor
@@ -1326,6 +1361,8 @@ final class GpuCommandDock implements GpuHud.Component {
         boolean flight = shape.variant() == Variant.FLIGHT;
         metersCell.setActor(flight ? meters : null).padBottom(flight ? GAP + 2 : 0);
         layoutFlightActions(shape.flightActions());
+        Table ground = groundRow.layout(shape.groundActions(), FLIGHT_ACTION, GAP);
+        groundActionsCell.setActor(ground).padBottom(ground == null ? 0 : GAP);
         layoutTransport(shape.transport());
         // A bot lance's travel tiles: a row of tiles per group, each setting sent at once.
         travelRow.clearChildren();
@@ -1489,14 +1526,36 @@ final class GpuCommandDock implements GpuHud.Component {
         if (!shown.transport().isEmpty()) {
             showTransport(transport);
         }
-        if (carrying) {
-            mainLine(transportLine(transport));
+        GpuGroundActions ground = move.traits().ground();
+        boolean acting = (ground != null) && ground.planned();
+        if (!shown.groundActions().isEmpty()) {
+            groundRow.show(ground, name(unit));
         }
-        main(text("GpuBoard.hud.dock.confirmMove"), (route || move.traits().converting() || carrying)
-              && enabled(done()));
-        secondary(text("GpuBoard.hud.dock.holdPosition"), enabled(command(holdId())));
+        List<String> line = new ArrayList<>();
+        if (carrying) {
+            line.add(transportLine(transport));
+        }
+        if (acting) {
+            line.add(groundLine(ground));
+        }
+        if (!line.isEmpty()) {
+            mainLine(String.join(" \u00B7 ", line));
+        }
+        // One button, named for what it does: Confirm move once anything is planned, else Hold position (as Fire
+        // weapons and Hold fire share one in the firing phase).
+        boolean planning = planning(move);
+        main(text(planning ? "GpuBoard.hud.dock.confirmMove" : "GpuBoard.hud.dock.holdPosition"),
+              planning ? enabled(done()) : enabled(command(holdId())));
+        GpuGroundActions.Flee flee = fleeing();
+        if (flee != null) {
+            secondary(fleeCaption(flee), true);
+            if ((secondary.getStyle() != fleeStyle)) {
+                secondary.setStyle(fleeStyle);
+            }
+        }
+        tip(secondary, secondaryTip, flee != null ? text("GpuBoard.hud.ground.fleeTip", name(unit)) : null);
         waypoint.setDisabled(!move.canPin());
-        clearRoute.setDisabled(!route && !carrying && !move.walkedOn());
+        clearRoute.setDisabled(!route && !carrying && !acting && !move.walkedOn());
         clearRouteTip.getActor().setText(text(route ? "GpuBoard.hud.dock.clearRoute"
               : entered ? "GpuBoard.hud.move.entry.setupTip"
               : move.walkedOn() ? "GpuBoard.hud.dock.withdrawWalkOn" : "GpuBoard.hud.dock.clearRoute"));
@@ -1504,6 +1563,9 @@ final class GpuCommandDock implements GpuHud.Component {
         if (open == Confirm.HOLD_ALL) {
             confirmation.text(text("GpuBoard.hud.dock.holdAllTitle"), text("GpuBoard.hud.dock.holdAllConfirm"),
                   text("GpuBoard.hud.dock.holdAllButton"), text("Cancel"));
+        } else if ((open == Confirm.FLEE) && (flee != null)) {
+            confirmation.text(text("GpuBoard.hud.ground.fleeTitle", name(unit)), text("GpuBoard.hud.ground.fleeConfirm",
+                  name(unit)), fleeCaption(flee), text("Cancel"));
         }
         // The plan's facing: the route's last, or the unit's own without a route (E2b).
         String facing = GpuHudKit.facing(move.facing());
@@ -1608,6 +1670,7 @@ final class GpuCommandDock implements GpuHud.Component {
      * as in the plan.
      */
     private void showFlight() {
+        flightHolds = false;
         GpuMovePlan.Snapshot move = inputs.frame().panels().move();
         GpuFlight flight = move.traits().flight();
         GpuBattleStatus.UnitStatus unit = state.presented(move.entityId());
@@ -1675,6 +1738,10 @@ final class GpuCommandDock implements GpuHud.Component {
             } else if (flight.left() > 0) {
                 main(text("GpuBoard.hud.flight.flyMore", flight.togo()), false);
                 tip(main, mainTip, text("GpuBoard.hud.flight.flyMoreTip"));
+            } else if (!move.canUndo() && enabled(skip()) && !skipIsDone()) {
+                // Nothing plotted: as on the ground, the main button holds (MegaMek's Skip)
+                flightHolds = true;
+                main(text("GpuBoard.hud.dock.holdPosition"), true);
             } else {
                 main(text("GpuBoard.hud.dock.confirmMove"), enabled(done()));
             }
@@ -1691,8 +1758,6 @@ final class GpuCommandDock implements GpuHud.Component {
             if (secondary.getStyle() != leadingStyle) {
                 secondary.setStyle(leadingStyle);
             }
-        } else {
-            secondary(text("GpuBoard.hud.dock.holdPosition"), enabled(skip()));
         }
         clearRoute.setDisabled(!move.canUndo() && !move.walkedOn());
         clearRouteTip.getActor().setText(text(!move.canUndo() && move.walkedOn()
@@ -2416,8 +2481,8 @@ final class GpuCommandDock implements GpuHud.Component {
     }
 
     /**
-     * A down Mek's stand around the context slot: the head's Normal or Careful choice and its hint, the note above
-     * Confirm, and Hold position as the main action while it can't stand. A null stand hides them all.
+     * A down Mek's stand around the context slot: the head's Normal or Careful choice and its hint, and the note above
+     * Confirm. A null stand hides them all.
      */
     private void showStand(@Nullable GpuStandUp stand, String name) {
         boolean choosing = stand != null && stand.able() && stand.carefulRoll() != null;
@@ -2453,10 +2518,110 @@ final class GpuCommandDock implements GpuHud.Component {
             }
         }
         note(note, color, icon);
-        TextButton.TextButtonStyle hold = stand != null && !stand.able() ? leadingStyle : secondaryStyle;
-        if (secondary.getStyle() != hold) {
-            secondary.setStyle(hold);
+        // Hold position, the main button's while the Mek can't stand, needs no style of its own; Flee or Fly on set one
+        if (secondary.getStyle() != secondaryStyle) {
+            secondary.setStyle(secondaryStyle);
         }
+    }
+
+    /** Whether the plan does anything: a route, a conversion, a load or unload, or a ground action where it stands. */
+    private static boolean planning(GpuMovePlan.Snapshot move) {
+        GpuTransport transport = move.traits().transport();
+        GpuGroundActions ground = move.traits().ground();
+        return !move.route().isEmpty() || move.traits().converting() || (transport != null) && transport.planned()
+              || (ground != null) && ground.planned();
+    }
+
+    /** The Confirm's sub-line for a ground unit's actions: "EVADE", "LIGHT ON", "MINE", joined. */
+    private static String groundLine(GpuGroundActions ground) {
+        List<String> parts = new ArrayList<>();
+        if ((ground.evade() != null) && ground.evade().planned()) {
+            parts.add(text("GpuBoard.hud.ground.line.evade"));
+        }
+        if ((ground.light() != null) && ground.light().planned()) {
+            parts.add(text(ground.light().on() ? "GpuBoard.hud.ground.line.lightOn"
+                  : "GpuBoard.hud.ground.line.lightOff"));
+        }
+        if (ground.laying() != null) {
+            parts.add(text("GpuBoard.hud.ground.line.mine"));
+        }
+        return String.join(" \u00B7 ", parts);
+    }
+
+    /** Where the shown plan's route ends on a hex the unit may flee the battle from; null without a route there. */
+    private @Nullable GpuGroundActions.Flee fleeing() {
+        if ((inputs == null) || (variant != Variant.PLAN)) {
+            return null;
+        }
+        GpuMovePlan.Snapshot move = inputs.frame().panels().move();
+        GpuGroundActions ground = move.traits().ground();
+        return move.route().isEmpty() || (ground == null) ? null : ground.flee();
+    }
+
+    /** Flee's caption: "FLEE NORTH ↑", or "FLEE" off a zone inside the map. */
+    private static String fleeCaption(GpuGroundActions.Flee flee) {
+        return flee.edge() == null ? text("GpuBoard.hud.ground.flee")
+              : text("GpuBoard.hud.ground.fleeEdge", flee.edge().label()) + switch (flee.edge()) {
+                  case NORTH -> " \u2191";
+                  case EAST -> " \u2192";
+                  case SOUTH -> " \u2193";
+                  case WEST -> " \u2190";
+              };
+    }
+
+    /** Lay mine's click: the mine form in the drawer, or closes it. */
+    private void openMine() {
+        if (drawer.form() == mineForm) {
+            drawer.close();
+            return;
+        }
+        GpuMovePlan.Snapshot move = inputs == null ? null : inputs.frame().panels().move();
+        GpuGroundActions ground = move == null || variant != Variant.PLAN ? null : move.traits().ground();
+        if ((ground == null) || ground.mines().isEmpty()) {
+            drawer.close();
+            return;
+        }
+        mineForm.open(ground, name(state.presented(move.entityId())), hexName(move));
+        menu.cancel();
+        drawer.toggle(More.form(mineForm.title(), mineForm));
+    }
+
+    /** The mine form while the shown plan's unit carries mines, else null. */
+    private @Nullable More mining() {
+        GpuMovePlan.Snapshot move = inputs == null ? null : inputs.frame().panels().move();
+        GpuGroundActions ground = move == null || variant != Variant.PLAN ? null : move.traits().ground();
+        if ((ground == null) || ground.mines().isEmpty()) {
+            return null;
+        }
+        mineForm.show(ground, name(state.presented(move.entityId())), hexName(move));
+        return More.form(mineForm.title(), mineForm);
+    }
+
+    /**
+     * A board click while the mine form is open: on the hex the plan lays its mine in, it lays the chosen mine as the
+     * form's button does. Returns whether it took the click; a click elsewhere plots or selects as ever.
+     */
+    boolean layMineAt(Coords clicked) {
+        if (drawer.form() != mineForm) {
+            return false;
+        }
+        GpuMovePlan.Snapshot move = inputs == null ? null : inputs.frame().panels().move();
+        return (move != null) && (variant == Variant.PLAN) && clicked.equals(mineHex(move)) && mineForm.layHere();
+    }
+
+    /** Where the shown plan lays a mine: the route's end, else the hex the unit stands in. */
+    private @Nullable Coords mineHex(GpuMovePlan.Snapshot move) {
+        Coords hex = move.destination();
+        if (hex == null) {
+            GpuBattleStatus.UnitStatus unit = state.presented(move.entityId());
+            hex = (unit == null) ? null : unit.position();
+        }
+        return hex;
+    }
+
+    private String hexName(GpuMovePlan.Snapshot move) {
+        Coords hex = mineHex(move);
+        return (hex == null) ? "" : hex.getBoardNum();
     }
 
     /**
@@ -2893,26 +3058,22 @@ final class GpuCommandDock implements GpuHud.Component {
     // ------------------------------------------------------------------ actions
 
     /**
-     * The dock's main button and the DONE key: what it does depends on the variant. The movement plan without a route
-     * says how to go on instead (A.7 G12); a playback that still runs skips to its results (J5, J7).
+     * The dock's main button and the DONE key: what it does depends on the variant. The movement plan without anything
+     * planned holds the unit; a playback that still runs skips to its results (J5, J7).
      */
     void main() {
         if (inputs == null) {
             return;
         }
         GpuHudData panels = inputs.frame().panels();
-        GpuTransport transport = panels.move().traits().transport();
-        if (variant == Variant.PLAN && panels.move().route().isEmpty() && !panels.move().traits().converting()
-              && (transport == null || !transport.planned())) {
-            source.toasts().post(ToastLevel.INFO, text("GpuBoard.hud.move.plotFirst"));
-            return;
-        }
         if (main.isDisabled()) {
             return;
         }
         switch (variant) {
-            case FLIGHT -> run(flyingOff(panels.move().traits().flight()) ? FLY_OFF : panels.phase().doneId());
-            case INITIATIVE, PLAN, GENERIC -> run(panels.phase().doneId());
+            case FLIGHT -> run(flyingOff(panels.move().traits().flight()) ? FLY_OFF
+                  : flightHolds ? panels.phase().skipId() : panels.phase().doneId());
+            case PLAN -> run(planning(panels.move()) ? panels.phase().doneId() : holdId());
+            case INITIATIVE, GENERIC -> run(panels.phase().doneId());
             case ENTRY -> {
                 if (stranded(panels.move().entityId())) {
                     requestConfirmation(Confirm.REMOVE);
@@ -2954,13 +3115,15 @@ final class GpuCommandDock implements GpuHud.Component {
             case INITIATIVE -> run(REROLL);
             case ENTRY -> source.moves().clearOrWithdraw();
             case GENERIC -> run(deployClear() != null ? DEPLOY_CLEAR : inputs.frame().panels().phase().skipId());
-            case PLAN -> run(holdId());
+            case PLAN -> {
+                if (fleeing() != null) {
+                    requestConfirmation(Confirm.FLEE);
+                }
+            }
             case FLIGHT -> {
                 GpuMovePlan.Snapshot move = inputs.frame().panels().move();
                 if (flyingOn(move.traits().flight(), move.traits().entering())) {
                     source.moves().flyOn();
-                } else {
-                    run(inputs.frame().panels().phase().skipId());
                 }
             }
             case PHYSICAL -> run(noAction());
@@ -3018,6 +3181,7 @@ final class GpuCommandDock implements GpuHud.Component {
             case TWIST_RIGHT -> twistRight;
             case RESOLVE -> resolve;
             case REMOVE -> main;
+            case FLEE -> secondary;
         };
     }
 
@@ -3027,13 +3191,14 @@ final class GpuCommandDock implements GpuHud.Component {
             return;
         }
         open = action;
-        confirmActor = action == Confirm.HOLD_ALL || action == Confirm.REMOVE
+        confirmFlee = fleeing();
+        confirmActor = action == Confirm.HOLD_ALL || action == Confirm.REMOVE || action == Confirm.FLEE
               ? inputs.frame().panels().move().entityId()
               : inputs.frame().panels().fire().actorId();
         confirmTurn = inputs.frame().status().turnIndex();
         confirmRound = inputs.frame().status().round();
         confirmPhase = inputs.frame().status().phase();
-        if (action == Confirm.HOLD_ALL) {
+        if (action == Confirm.HOLD_ALL || action == Confirm.FLEE) {
             showPlan();
         } else if (action == Confirm.REMOVE) {
             showEntry();
@@ -3058,6 +3223,7 @@ final class GpuCommandDock implements GpuHud.Component {
             case RESOLVE -> source.fire().resolvePhase();
             case HOLD_ALL -> source.moves().holdAll();
             case REMOVE -> source.moves().removeWalkOn();
+            case FLEE -> source.moves().flee();
         }
     }
 
@@ -3743,6 +3909,22 @@ final class GpuCommandDock implements GpuHud.Component {
         if ((variant == Variant.PLAN) && (inputs.frame().panels().move().traits().transport() != null)) {
             shown.add(MoveCommand.MOVE_LOAD.getCmd());
             shown.add(MoveCommand.MOVE_UNLOAD.getCmd());
+        }
+        // A ground unit's actions row stands for MegaMek's Evade, Searchlight and Lay mine; Flee is Hold's twin.
+        if (variant == Variant.PLAN) {
+            List<String> ground = this.shown == null ? List.of() : this.shown.groundActions();
+            if (ground.contains(GpuGroundRow.EVADE)) {
+                shown.add(MoveCommand.MOVE_EVADE.getCmd());
+            }
+            if (ground.contains(GpuGroundRow.LIGHT)) {
+                shown.add(MoveCommand.MOVE_SEARCHLIGHT.getCmd());
+            }
+            if (ground.contains(GpuGroundRow.MINE)) {
+                shown.add(MoveCommand.MOVE_LAY_MINE.getCmd());
+            }
+            if (fleeing() != null) {
+                shown.add(MoveCommand.MOVE_FLEE.getCmd());
+            }
         }
         if (variant == Variant.FLIGHT) {
             shown.add(ACCELERATE);

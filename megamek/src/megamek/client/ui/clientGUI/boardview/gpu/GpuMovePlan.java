@@ -42,6 +42,8 @@ import megamek.common.board.Coords;
 import megamek.common.compute.Compute;
 import megamek.common.enums.MoveStepType;
 import megamek.common.equipment.GunEmplacement;
+import megamek.common.equipment.MiscMounted;
+import megamek.common.equipment.MiscType;
 import megamek.common.game.Game;
 import megamek.common.moves.MountPathHelper;
 import megamek.common.moves.MovePath;
@@ -140,7 +142,7 @@ final class GpuMovePlan implements AutoCloseable {
      */
     record Traits(boolean vehicle, boolean jumps, boolean elevates, int elevation, boolean entering,
           @Nullable GpuFlight flight, boolean runs, boolean dives, int walk, List<Form> forms, boolean altitude,
-          @Nullable GpuStandUp stand, Held held, @Nullable GpuTransport transport) {
+          @Nullable GpuStandUp stand, Held held, @Nullable GpuTransport transport, @Nullable GpuGroundActions ground) {
        /** A Mek with jump jets: the gaits Walk, Run and Jump. */
        static final Traits MEK = new Traits(false, true, false, 0, false);
 
@@ -148,7 +150,7 @@ final class GpuMovePlan implements AutoCloseable {
        Traits(boolean vehicle, boolean jumps, boolean elevates, int elevation, boolean entering,
              @Nullable GpuFlight flight, boolean runs, boolean dives, int walk, List<Form> forms, boolean altitude) {
            this(vehicle, jumps, elevates, elevation, entering, flight, runs, dives, walk, forms, altitude, null,
-                 Held.NONE, null);
+                 Held.NONE, null, null);
        }
 
        /** A ground unit's traits, without flight, that runs and doesn't dive. */
@@ -239,19 +241,25 @@ final class GpuMovePlan implements AutoCloseable {
         /** These traits with the unit's stand. */
         Traits withStand(@Nullable GpuStandUp stand) {
             return new Traits(vehicle, jumps, elevates, elevation, entering, flight, runs, dives, walk, forms,
-                  altitude, stand, held, transport);
+                  altitude, stand, held, transport, ground);
         }
 
         /** These traits with what holds the unit's gaits. */
         Traits withHeld(Held held) {
             return new Traits(vehicle, jumps, elevates, elevation, entering, flight, runs, dives, walk, forms,
-                  altitude, stand, held, transport);
+                  altitude, stand, held, transport, ground);
+        }
+
+        /** These traits with the ground unit's actions. */
+        Traits withGround(@Nullable GpuGroundActions ground) {
+            return new Traits(vehicle, jumps, elevates, elevation, entering, flight, runs, dives, walk, forms,
+                  altitude, stand, held, transport, ground);
         }
 
         /** These traits with the carrier's passengers. */
         Traits withTransport(@Nullable GpuTransport transport) {
             return new Traits(vehicle, jumps, elevates, elevation, entering, flight, runs, dives, walk, forms,
-                  altitude, stand, held, transport);
+                  altitude, stand, held, transport, ground);
         }
     }
 
@@ -475,6 +483,13 @@ final class GpuMovePlan implements AutoCloseable {
     private record StandKey(int entityId, PathKey plan, boolean prone, boolean hullDown, int walk, int run,
           boolean careful, boolean available) { }
 
+    /**
+     * What a ground unit's actions depend on: its path, its searchlight, its mines' shots and settings
+     * ({@code mines}, a fingerprint), its piloting (the evade bonus) and the game's light and options ({@code game},
+     * a fingerprint).
+     */
+    private record GroundKey(int entityId, PathKey plan, boolean light, int mines, int piloting, int game) { }
+
     /** What a flight depends on: its path and the unit's velocity, thrust, fuel and structure. */
     private record FlightKey(int entityId, PathKey plan, int velocity, int walk, int run, int fuel, int si) { }
 
@@ -512,6 +527,8 @@ final class GpuMovePlan implements AutoCloseable {
     private Facts facts;
     private StandKey standKey;
     private GpuStandUp stand;
+    private GroundKey groundKey;
+    private GpuGroundActions ground = GpuGroundActions.NONE;
     private TransportKey transportKey;
     private GpuTransport transport;
     // The unit aboard whose hex beside the carrier the next board click picks (TW p. 223), else NONE.
@@ -625,6 +642,15 @@ final class GpuMovePlan implements AutoCloseable {
               ? !entity.isDeployed() && !md.isSelectingHex() : entering(md, entity)), flight, md.isConvertEnabled());
         if (flight == null && !aloft) {
             traits = traits.withStand(stand(md, key, entity));
+            if (planner) {
+                traits = traits.withGround(ground(key, path, entity));
+                GpuGroundActions.Flee fleeing = (traits.ground() == null) || (path.length() == 0) ? null
+                      : traits.ground().flee();
+                if (fleeing != null) {
+                    rolls = fleePlate(rolls, fleeing);
+                }
+                rolls = minePlate(rolls, path, traits.ground());
+            }
         }
         Set<Integer> mounts = Set.of();
         if (carried != null) {
@@ -1430,14 +1456,11 @@ final class GpuMovePlan implements AutoCloseable {
         return true;
     }
 
-    /** Takes one load or unload out of the plan; the others after the route stay as they were. */
+    /** Takes one end step (a load, an unload, a ground action) out of the plan; the others stay as they were. */
     private void drop(MovementDisplay md, MoveStep dropped) {
         MovePath path = md.getPlannedMovement();
-        List<MoveStep> carried = path.getStepVector().subList(path.length() - transported(path), path.length());
-        MovePath rest = path.clone();
-        for (int i = 0; i < carried.size(); i++) {
-            rest.removeLastStep();
-        }
+        List<MoveStep> carried = GpuGroundActions.endSteps(path);
+        MovePath rest = GpuGroundActions.bare(path);
         Game game = source.currentView().game;
         for (MoveStep step : carried) {
             if (step != dropped) {
@@ -1449,43 +1472,36 @@ final class GpuMovePlan implements AutoCloseable {
         record(md, before);
     }
 
-    /** Adds a load or unload step again as it was, to its target and hex. */
+    /** Adds an end step again as it was: a load or unload to its target and hex, the mine it lays. */
     private static void again(MovePath path, MoveStep step, Game game) {
-        if (step.getTargetPosition() != null) {
+        if (!TRANSPORT_STEPS.contains(step.getType())) {
+            if (step.getType() == MoveStepType.LAY_MINE) {
+                path.addStep(MoveStepType.LAY_MINE, step.getMineToLay());
+            } else {
+                path.addStep(step.getType());
+            }
+        } else if (step.getTargetPosition() != null) {
             path.addStep(step.getType(), step.getTarget(game), step.getTargetPosition());
         } else {
             path.addStep(step.getType(), step.getTarget(game));
         }
     }
 
-    /** The load and unload steps that end the path: none may be followed by anything else. */
-    private static int transported(MovePath path) {
-        int count = 0;
-        while ((count < path.length()) && TRANSPORT_STEPS.contains(path.getStep(path.length() - 1 - count).getType())) {
-            count++;
-        }
-        return count;
-    }
-
     /**
-     * Runs a route or facing change under the path's loads and unloads: they come off first, the change runs, and
-     * those still legal where the route now ends go back on; a toast counts the others. One Undo puts the path back as
-     * it was. A change that changed nothing keeps the path whole.
+     * Runs a route or facing change under the path's end steps (its ground actions, loads and unloads): they come off
+     * first, the change runs, and those still legal where the route now ends go back on; a toast names the others. One
+     * Undo puts the path back as it was. A change that changed nothing keeps the path whole.
      */
     private void keeping(MovementDisplay md, Runnable change) {
         MovePath path = md.getPlannedMovement();
-        int count = transported(path);
-        if (count == 0) {
+        if (GpuGroundActions.ends(path) == 0) {
             change.run();
             return;
         }
         Entry original = entry(md);
-        List<MoveStep> carried = List.copyOf(path.getStepVector().subList(path.length() - count, path.length()));
+        List<MoveStep> carried = List.copyOf(GpuGroundActions.endSteps(path));
         int depth = history.size();
-        MovePath bare = path.clone();
-        for (int i = 0; i < count; i++) {
-            bare.removeLastStep();
-        }
+        MovePath bare = GpuGroundActions.bare(path);
         List<StepKey> stripped = steps(bare);
         md.plotPath(bare);
         change.run();
@@ -1500,25 +1516,45 @@ final class GpuMovePlan implements AutoCloseable {
         }
         MovePath kept = after.clone();
         int dropped = 0;
+        List<String> actions = new ArrayList<>();
         for (MoveStep step : carried) {
             MovePath again = carriedAgain(kept, step);
-            if (again == null) {
+            if (again != null) {
+                kept = again;
+            } else if (TRANSPORT_STEPS.contains(step.getType())) {
                 dropped++;
             } else {
-                kept = again;
+                actions.add(Messages.getString("GpuBoard.hud.ground.step." + step.getType().name()));
             }
         }
         md.plotPath(kept);
         if (dropped > 0) {
             toast(md, "GpuBoard.hud.transport.dropped", dropped);
         }
+        if (!actions.isEmpty()) {
+            toast(md, "GpuBoard.hud.ground.dropped", String.join(", ", actions));
+        }
         record(md, original);
     }
 
-    /** {@code path} with a load or unload step added again, or null when it is no longer legal at the path's end. */
+    /**
+     * {@code path} with an end step added again, or null when it is no longer legal at the path's end: a ground action
+     * MegaMek refuses there, a unit no longer in reach to load or unload.
+     */
     private @Nullable MovePath carriedAgain(MovePath path, MoveStep step) {
         Game game = source.currentView().game;
         Entity carrier = path.getEntity();
+        if (!TRANSPORT_STEPS.contains(step.getType())) {
+            if (path.contains(step.getType())) {
+                return path;
+            } else if ((step.getType() == MoveStepType.EVADE)
+                  && (GpuGroundActions.evadeWhy(GpuGroundActions.bare(path)) != null)) {
+                return null;
+            }
+            MovePath next = path.clone();
+            again(next, step, game);
+            return (next.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL) ? null : next;
+        }
         if (!(step.getTarget(game) instanceof Entity unit)) {
             return null;
         }
@@ -1604,6 +1640,45 @@ final class GpuMovePlan implements AutoCloseable {
 
     private static Roll plate(Coords hex, int boardId, String text, Tone tone) {
         return new Roll(hex, boardId, text, text, List.of(), tone);
+    }
+
+    /**
+     * {@code rolls} with an amber "FLEE · NORTH EDGE" plate where the route ends on a hex the unit may flee from; it
+     * leads a roll's plate on that hex.
+     */
+    private static List<Roll> fleePlate(List<Roll> rolls, GpuGroundActions.Flee flee) {
+        String text = (flee.edge() == null) ? Messages.getString("GpuBoard.hud.roll.flee")
+              : Messages.getString("GpuBoard.hud.roll.fleeEdge", flee.edge().label());
+        List<Roll> plates = new ArrayList<>(rolls);
+        for (int i = 0; i < plates.size(); i++) {
+            Roll there = plates.get(i);
+            if ((there.tone() == Tone.ROLL) && there.coords().equals(flee.coords())
+                  && (there.boardId() == flee.boardId())) {
+                plates.set(i, new Roll(there.coords(), there.boardId(), text + " · " + there.text(), there.title(),
+                      there.checks()));
+                return List.copyOf(plates);
+            }
+        }
+        plates.add(plate(flee.coords(), flee.boardId(), text, Tone.ROLL));
+        return List.copyOf(plates);
+    }
+
+    /**
+     * {@code rolls} with a mint "MINE · VIBRABOMB 20 T" plate on the hex the path lays its mine in: the lay step's,
+     * where MegaMek lays it.
+     */
+    static List<Roll> minePlate(List<Roll> rolls, MovePath path, @Nullable GpuGroundActions ground) {
+        GpuGroundActions.Mine laying = (ground == null) ? null : ground.laying();
+        MoveStep laid = (laying == null) ? null : path.getStepVector().stream()
+              .filter(step -> step.getType() == MoveStepType.LAY_MINE).findFirst().orElse(null);
+        if ((laid == null) || (laid.getPosition() == null)) {
+            return rolls;
+        }
+        String text = laying.set()
+              ? Messages.getString("GpuBoard.hud.roll.mineSet", laying.name(), laying.setting())
+              : Messages.getString("GpuBoard.hud.roll.mine", laying.name());
+        return Stream.concat(rolls.stream(), Stream.of(plate(laid.getPosition(), laid.getBoardId(), text, Tone.GO)))
+              .toList();
     }
 
     /**
@@ -1718,6 +1793,132 @@ final class GpuMovePlan implements AutoCloseable {
             rollsShownBy = null;
         }
         discard();
+    }
+
+    // ------------------------------------------------------------------ ground actions (GpuGroundActions)
+
+    /**
+     * A ground unit evades where its route ends (TacOps), or no longer does. MegaMek's Evade is out after a jump or a
+     * sprint; then a toast says so and the plan stays.
+     */
+    void groundEvade() {
+        command(md -> {
+            MovePath path = md.getPlannedMovement();
+            String name = Messages.getString("GpuBoard.hud.ground.step.EVADE");
+            if (path.contains(MoveStepType.EVADE)) {
+                act(md, MoveStepType.EVADE, null, name);
+                return;
+            }
+            String why = GpuGroundActions.evadeWhy(GpuGroundActions.bare(path));
+            if (why != null) {
+                toast(md, "GpuBoard.hud.ground.cannot", name, why);
+            } else {
+                act(md, MoveStepType.EVADE, next -> next.addStep(MoveStepType.EVADE), name);
+            }
+        });
+    }
+
+    /** Switches the unit's searchlight where its route ends, or takes the switch back. */
+    void searchlight() {
+        command(md -> act(md, MoveStepType.SEARCHLIGHT, md.getPlannedMovement().contains(MoveStepType.SEARCHLIGHT)
+              ? null : next -> next.addStep(MoveStepType.SEARCHLIGHT),
+              Messages.getString("GpuBoard.hud.ground.step.SEARCHLIGHT")));
+    }
+
+    /**
+     * Lays the mine of equipment {@code index} where the route ends (TO:AR p. 325), in place of any other the plan
+     * lays. A vibrabomb or an EMP mine is first set to {@code setting} tons, which the server learns of at once, as it
+     * reads the setting off its own copy of the unit when the mine is laid.
+     */
+    void layMine(int index, int setting) {
+        command(md -> {
+            Entity entity = md.getPlannedMovement().getEntity();
+            if (!(entity.getEquipment(index) instanceof MiscMounted mount)) {
+                return;
+            }
+            String name = Messages.getString("GpuBoard.hud.ground.mine.type" + mount.getMineType());
+            int was = (mount.getMineType() == MiscMounted.MINE_EMP) ? mount.getEmpSetting() : mount.getVibraSetting();
+            boolean set = (mount.getMineType() == MiscMounted.MINE_VIBRABOMB)
+                  || (mount.getMineType() == MiscMounted.MINE_EMP);
+            if (set) {
+                setting(mount, Math.clamp(setting, GpuGroundActions.LEAST_SETTING, GpuGroundActions.MOST_SETTING));
+            }
+            if (!act(md, MoveStepType.LAY_MINE, next -> next.addStep(MoveStepType.LAY_MINE, index), name)) {
+                setting(mount, was);
+            } else if (set && (was != setting) && (md.getClientGUI() instanceof ClientGUI gui)) {
+                gui.getClient().sendUpdateEntity(entity);
+            }
+        });
+    }
+
+    private static void setting(MiscMounted mount, int setting) {
+        if (mount.getMineType() == MiscMounted.MINE_EMP) {
+            mount.setEmpSetting(setting);
+        } else if (mount.getMineType() == MiscMounted.MINE_VIBRABOMB) {
+            mount.setVibraSetting(setting);
+        }
+    }
+
+    /** Takes the mine the plan lays back. */
+    void cancelMine() {
+        command(md -> act(md, MoveStepType.LAY_MINE, null, ""));
+    }
+
+    /**
+     * The unit flees the battle where the plan ends (its own hex before it moves, else the route's end), as MegaMek's
+     * Flee does after its question: the route without its end steps, then FLEE, sent at once.
+     */
+    void flee() {
+        command(md -> {
+            MovePath path = md.getPlannedMovement();
+            if (GpuGroundActions.of(path.getEntity(), path).flee() == null) {
+                return;
+            }
+            MovePath fleeing = GpuGroundActions.bare(path);
+            fleeing.addStep(MoveStepType.FLEE);
+            if (fleeing.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL) {
+                toast(md, "GpuBoard.hud.ground.refused", Messages.getString("GpuBoard.hud.ground.step.FLEE"));
+                return;
+            }
+            md.plotPath(fleeing);
+            md.ready();
+            md.clear();
+        });
+    }
+
+    /**
+     * Adds a ground action's step ({@code add}) to the path's end steps in their order ({@link GpuGroundActions#rank}),
+     * in place of any step of its {@code type}; a null {@code add} only takes that step out. A path MegaMek finds
+     * illegal stays as it was, with a toast naming the action. One Undo takes it back. Whether the path changed.
+     */
+    private boolean act(MovementDisplay md, MoveStepType type, @Nullable Consumer<MovePath> add, String name) {
+        MovePath path = md.getPlannedMovement();
+        if (path.getEntity().isAero()) {
+            return false;
+        }
+        Game game = source.currentView().game;
+        MovePath next = GpuGroundActions.bare(path);
+        boolean added = (add == null);
+        for (MoveStep step : GpuGroundActions.endSteps(path)) {
+            if (!added && (GpuGroundActions.rank(step.getType()) > GpuGroundActions.rank(type))) {
+                add.accept(next);
+                added = true;
+            }
+            if (step.getType() != type) {
+                again(next, step, game);
+            }
+        }
+        if (!added) {
+            add.accept(next);
+        }
+        if ((add != null) && (next.getLastStepMovementType() == EntityMovementType.MOVE_ILLEGAL)) {
+            toast(md, "GpuBoard.hud.ground.refused", name);
+            return false;
+        }
+        Entry before = entry(md);
+        md.plotPath(next);
+        record(md, before);
+        return true;
     }
 
     // ------------------------------------------------------------------ commands
@@ -2213,6 +2414,7 @@ final class GpuMovePlan implements AutoCloseable {
         ramShown = Entity.NONE;
         unloading = Entity.NONE;
         transportKey = null;
+        groundKey = null;
         transport = null;
     }
 
@@ -2466,7 +2668,8 @@ final class GpuMovePlan implements AutoCloseable {
         return path.getStepVector().stream()
               .map(step -> new StepKey(step.getType(), step.getPosition(), step.getBoardId(), step.getFacing(),
                     step.getElevation(), step.getAltitude(), step.getMovementMode(), launched(step),
-                    TRANSPORT_STEPS.contains(step.getType()) && (step.getTarget(path.getGame()) != null)
+                    (step.getType() == MoveStepType.LAY_MINE) ? step.getMineToLay()
+                          : TRANSPORT_STEPS.contains(step.getType()) && (step.getTarget(path.getGame()) != null)
                           ? step.getTarget(path.getGame()).getId() : Entity.NONE, step.getTargetPosition()))
               .toList();
     }
@@ -2493,6 +2696,30 @@ final class GpuMovePlan implements AutoCloseable {
         return stand;
     }
 
+    /** The ground unit's actions ({@link GpuGroundActions}), computed again only when what they depend on changed. */
+    private GpuGroundActions ground(PathKey key, MovePath path, Entity entity) {
+        int mines = 1;
+        for (MiscMounted mount : entity.getMisc()) {
+            if (mount.getType().hasFlag(MiscType.F_MINE)
+                  || mount.getType().hasFlag(MiscType.F_VEHICLE_MINE_DISPENSER)) {
+                mines = Objects.hash(mines, mount.getUsableShotsLeft(), mount.canFire(), mount.getMineType(),
+                      mount.getVibraSetting(), mount.getEmpSetting());
+            }
+        }
+        Game game = source.currentView().game;
+        int rules = Objects.hash(game.getPlanetaryConditions().getLight(),
+              game.getOptions().booleanOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_TAC_OPS_EVADE),
+              game.getOptions().booleanOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_TAC_OPS_SKILLED_EVASION),
+              entity.isLayingMines(), entity.canFlee());
+        GroundKey wanted = new GroundKey(entity.getId(), key, entity.isUsingSearchlight(), mines,
+              entity.getCrew().getPiloting(), rules);
+        if (!wanted.equals(groundKey)) {
+            ground = GpuGroundActions.of(entity, path);
+            groundKey = wanted;
+        }
+        return ground;
+    }
+
     /** The facts of the path, computed again only when it changed. */
     private Facts facts(PathKey key, MovePath path, Entity entity) {
         if (!key.equals(factsKey)) {
@@ -2505,7 +2732,8 @@ final class GpuMovePlan implements AutoCloseable {
             List<SharedUtility.PathRoll> pathRolls = moved ? SharedUtility.getPathRolls(path) : List.of();
             facts = new Facts(route, moved ? path.getFinalCoords() : null, path.getFinalFacing(), path.getMpUsed(),
                   budget, type, MovePathSummary.heat(path),
-                  MovePathSummary.tmm(path).getValue(), path.isMoveLegal(), warnings(pathRolls),
+                  MovePathSummary.tmm(path).getValue() + (path.contains(MoveStepType.EVADE) && !entity.isAero()
+                        ? entity.getEvasionBonus() : 0), path.isMoveLegal(), warnings(pathRolls),
                   rolls(path, entity, pathRolls));
             factsKey = key;
         }
@@ -2518,7 +2746,7 @@ final class GpuMovePlan implements AutoCloseable {
      */
     private List<Step> route(MovePath path) {
         List<Step> route = new ArrayList<>();
-        int last = path.length() - transported(path) - 1;
+        int last = path.length() - GpuGroundActions.ends(path) - 1;
         for (int index = base(path); index <= last; index++) {
             MoveStep step = path.getStep(index);
             if (step.getPosition() != null) {

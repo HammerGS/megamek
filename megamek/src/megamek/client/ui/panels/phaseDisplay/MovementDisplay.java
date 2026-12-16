@@ -3278,6 +3278,13 @@ public class MovementDisplay extends ActionPhaseDisplay {
         }
         setupChoice.forget();
         entered = false;
+        cmd.getStepVector().stream().filter(step -> step.getType() == MoveStepType.LAY_MINE).findFirst()
+              .ifPresent(step -> {
+                  BoardClientState board = clientgui.getBoardState(step.getBoardId());
+                  if (board != null) {
+                      board.expectMinefield(step.getPosition());
+                  }
+              });
         clientgui.getClient().moveEntity(this.currentEntity, cmd);
         if (currentEntity.isWeaponOrderChanged()) {
             clientgui.getClient().sendEntityWeaponOrderUpdate(currentEntity);

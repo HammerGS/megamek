@@ -57,6 +57,7 @@ import megamek.common.enums.GamePhase;
 import megamek.common.enums.MoveStepType;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.equipment.GunEmplacement;
+import megamek.common.equipment.MiscMounted;
 import megamek.common.equipment.MiscType;
 import megamek.common.game.Game;
 import megamek.common.game.GameTurn;
@@ -801,6 +802,89 @@ class GpuMovePlanTest {
                 return null;
             });
             verify(moving.client).moveEntity(eq(apc.getId()), argThat(path -> path.contains(MoveStepType.LOAD)));
+        }
+    }
+
+    /**
+     * A ground unit's Evade (mock 8, panel 5) is a step at the route's end: a new route keeps it, Evade again takes it
+     * out and one Undo restores it. A jump drops it, and Evade is refused while the route jumps.
+     */
+    @Test
+    void aMekEvadesAtItsRoutesEndButNotAfterAJump() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            onSwing(() -> {
+                moving.board.game.getOptions().getOption(OptionsConstants.ADVANCED_GROUND_MOVEMENT_TAC_OPS_EVADE)
+                      .setValue(true);
+                moving.display.selectEntity(moving.unit.getId());
+                return null;
+            });
+            GpuMovePlan plan = plan(moving);
+            GpuGroundActions.Evade evade = shown(moving).traits().ground().evade();
+            assertNotNull(evade, "TacOps evade gives a Mek the Evade slot");
+            assertEquals(1, evade.bonus());
+            assertEquals(2, evade.heat());
+
+            plan.planTo(NORTH_1, 0, false);
+            plan.groundEvade();
+            assertEquals(MoveStepType.EVADE, stepTypes(moving).getLast());
+            assertTrue(shown(moving).traits().ground().evade().planned());
+            plan.planTo(NORTH_2, 0, false);
+            assertEquals(MoveStepType.EVADE, stepTypes(moving).getLast(), "A new route keeps the evade");
+            assertEquals(NORTH_2, shown(moving).destination());
+            plan.groundEvade();
+            assertFalse(stepTypes(moving).contains(MoveStepType.EVADE), "Evade again takes it out");
+            int still = shown(moving).tmm();
+            plan.undo();
+            assertEquals(MoveStepType.EVADE, stepTypes(moving).getLast(), "One Undo restores it");
+            assertEquals(still + evade.bonus(), shown(moving).tmm(), "Attackers add the evasion to the move's TMM");
+
+            plan.setMode(Mode.JUMP);
+            plan.planTo(NORTH_2, 0, false);
+            assertFalse(stepTypes(moving).contains(MoveStepType.EVADE), "A jump drops the evade");
+            assertNotNull(shown(moving).traits().ground().evade().why());
+            plan.groundEvade();
+            assertFalse(stepTypes(moving).contains(MoveStepType.EVADE), "and Evade is refused while it jumps");
+        }
+    }
+
+    /** Lay mine (mock 8, panel 6) lays the dispenser's mine where the route ends, and keeps it there on a new route. */
+    @Test
+    void aTankLaysAMineWhereItsRouteEnds() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            Entity tank = new MekFileParser(new File("testresources/megamek/common/units/Bulldog Medium Tank.blk"))
+                  .getEntity();
+            tank.addEquipment(EquipmentType.get("ISVehicularMineDispenser"), Tank.LOC_BODY);
+            tank.addEquipment(EquipmentType.get("ISVehicularMineDispenser"), Tank.LOC_RIGHT);
+            int carried = tank.getMisc().stream().filter(mount -> mount.getType().hasFlag(
+                  MiscType.F_VEHICLE_MINE_DISPENSER)).mapToInt(MiscMounted::getUsableShotsLeft).sum();
+            select(moving, tank, 6, TANK);
+            GpuMovePlan plan = plan(moving);
+            List<GpuGroundActions.Mine> mines = shown(moving).traits().ground().mines();
+            assertEquals(1, mines.size(), "Two dispensers of one type are one choice");
+            GpuGroundActions.Mine mine = mines.getFirst();
+            assertTrue(mine.left() > 0);
+            assertEquals(carried, mine.left(), "The choice counts the mines in both dispensers");
+
+            plan.layMine(mine.index(), mine.setting());
+            assertEquals(List.of(MoveStepType.LAY_MINE), stepTypes(moving), "Without a route it lays in its own hex");
+            assertNotNull(shown(moving).traits().ground().laying());
+            assertTrue(onSwing(() -> moving.display.getButDone().isEnabled()), "Done sends a mine laid in place");
+            plan.cancelMine();
+
+            plan.planTo(NORTH_OF_TANK, 0, false);
+            plan.layMine(mine.index(), mine.setting());
+            assertEquals(MoveStepType.LAY_MINE, stepTypes(moving).getLast());
+            assertNotNull(shown(moving).traits().ground().laying());
+            plan.planTo(TWO_NORTH_OF_TANK, 0, false);
+            assertEquals(MoveStepType.LAY_MINE, stepTypes(moving).getLast(), "A new route keeps the mine at its end");
+            assertEquals(List.of(TWO_NORTH_OF_TANK), shown(moving).rolls().stream()
+                  .filter(roll -> roll.tone() == GpuMovePlan.Tone.GO)
+                  .filter(roll -> roll.text().equals(Messages.getString("GpuBoard.hud.roll.mine", mine.name())))
+                  .map(GpuMovePlan.Roll::coords).toList(), "A plate marks the hex the mine goes in");
+            plan.cancelMine();
+            assertFalse(stepTypes(moving).contains(MoveStepType.LAY_MINE));
+            assertNull(shown(moving).traits().ground().laying());
+            assertTrue(shown(moving).rolls().stream().noneMatch(roll -> roll.tone() == GpuMovePlan.Tone.GO));
         }
     }
 

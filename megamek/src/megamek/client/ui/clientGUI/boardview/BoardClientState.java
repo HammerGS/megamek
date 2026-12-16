@@ -185,6 +185,11 @@ public final class BoardClientState implements BoardGlyphContext, AutoCloseable 
     private Supplier<Boolean> inputEnabled = () -> true;
     private final List<Runnable> keyRegistrations = new ArrayList<>();
     private boolean movingUnits;
+    /** How long the 3D view waits at most for a minefield {@link #expectMinefield} expects. */
+    private static final long MINEFIELD_WAIT_MILLIS = 1500;
+    private volatile ExpectedMinefield expectedMinefield;
+
+    private record ExpectedMinefield(Coords coords, long until) { }
 
     public BoardClientState(Game game, MegaMekController controller, @Nullable ClientGUI gui, int boardId,
           @Nullable TilesetManager tileset) throws IOException {
@@ -375,6 +380,23 @@ public final class BoardClientState implements BoardGlyphContext, AutoCloseable 
     public void repaint() { revision++; changed.run(); }
     public long getPlanarRevision() { return revision; }
     public BoardFocus getCenterRequest() { return focus; }
+
+    /**
+     * EDT: the move just sent lays a minefield in {@code coords}, a hex without one. Confirming selects the next unit
+     * before the server's reveal arrives; the 3D view's camera waits up to {@link #MINEFIELD_WAIT_MILLIS} for the mine
+     * to land before it frames that unit.
+     */
+    public void expectMinefield(@Nullable Coords coords) {
+        if ((coords != null) && !game.containsMinefield(coords)) {
+            expectedMinefield = new ExpectedMinefield(coords, System.currentTimeMillis() + MINEFIELD_WAIT_MILLIS);
+        }
+    }
+
+    /** Any thread: the hex {@link #expectMinefield} waits for, while it still waits; null otherwise. */
+    public @Nullable Coords expectedMinefield() {
+        ExpectedMinefield expected = expectedMinefield;
+        return ((expected != null) && (System.currentTimeMillis() < expected.until())) ? expected.coords() : null;
+    }
     public void addBoardViewListener(BoardViewListener listener) { if (!listeners.contains(listener)) { listeners.add(listener); } }
     public void removeBoardViewListener(BoardViewListener listener) { listeners.remove(listener); }
 

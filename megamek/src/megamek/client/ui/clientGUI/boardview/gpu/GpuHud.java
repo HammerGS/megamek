@@ -1414,6 +1414,9 @@ final class GpuHud implements GpuBoardHud {
         } else if (planning(inputs)) {
             if (shift) {
                 source.moves().faceToward(coords, inputs.frame().scene().boardId());
+            } else if (!control && dock.layMineAt(coords)) {
+                // The open mine form took the click on the hex its mine goes in.
+                return;
             } else if (unit == null || control) {
                 source.moves().planTo(coords, inputs.frame().scene().boardId(), control, pointedZ);
                 if (doubleClick) {
@@ -1812,7 +1815,9 @@ final class GpuHud implements GpuBoardHud {
             place(dialog, (width - shownWidth) / 2, (height - dialogHeight) / 2, shownWidth, dialogHeight);
         }
         float toastWidth = Math.min(GpuToastStack.MAX_WIDTH, width - 2 * gap);
-        place(toastSlot, (width - toastWidth) / 2, SECOND_ROW, toastWidth, height - SECOND_ROW - TOAST_BOTTOM);
+        // Toasts stand above the dock, which grows with its rows and notes
+        float toastBottom = Math.max(TOAST_BOTTOM, gap + dockHeight + STACK);
+        place(toastSlot, (width - toastWidth) / 2, SECOND_ROW, toastWidth, height - SECOND_ROW - toastBottom);
         dockSlot.validate();
         dock.layoutConfirmation(width, height);
     }

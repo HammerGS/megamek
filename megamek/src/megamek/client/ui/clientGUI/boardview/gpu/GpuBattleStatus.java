@@ -15,6 +15,7 @@ import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
+import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.UnitAnnotations;
 import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
@@ -656,6 +657,23 @@ final class GpuBattleStatus {
         return rolls;
     }
 
+    /**
+     * How the unit moved: MegaMek's word ("Ran"), but "Evaded" for a ground unit that evades, which MegaMek counts as
+     * running even when it stays put.
+     */
+    private static String movedWord(Entity entity) {
+        return evasion(entity) > 0 ? Messages.getString("GpuBoard.hud.status.evaded")
+              : entity.getMovementString(entity.moved);
+    }
+
+    /**
+     * What evading adds to attackers' rolls against a ground unit, 0 when it doesn't evade; the shown modifier counts
+     * it with the target movement modifier, as both say how hard the unit is to hit.
+     */
+    private static int evasion(Entity entity) {
+        return entity.isEvading() && !entity.isAero() ? entity.getEvasionBonus() : 0;
+    }
+
     /** The unit's weight class name; "" for a weight MegaMek has no class for (it throws then: an unfinished unit). */
     private static String weightClass(Entity entity) {
         try {
@@ -696,9 +714,9 @@ final class GpuBattleStatus {
               tracksHeat ? GUIPreferences.getInstance().getColorForHeat(entity.heat).getRGB() : 0,
               tracksHeat ? UnitToolTip.getHeatCapacityForDisplay(entity).heatCapacityStr : "", entity.getWalkMP(),
               entity.getRunMPasString(false), entity.getJumpMPWithTerrain(),
-              entity.moved == EntityMovementType.MOVE_NONE ? "" : entity.getMovementString(entity.moved),
+              entity.moved == EntityMovementType.MOVE_NONE ? "" : movedWord(entity),
               entity.mpUsed, entity.delta_distance, entity.getFacing(),
-              Compute.getTargetMovementModifier(game, entity.getId()).getValue(), canActNow, pending,
+              Compute.getTargetMovementModifier(game, entity.getId()).getValue() + evasion(entity), canActNow, pending,
               entity.isDone(), entity.isDoomed() || entity.isDestroyed(), entity.getDamageLevel(),
               destroyedLocations, heatEffects, entity.getPosition(), entity.getBoardId(), icon, statusWords,
               entity.getWeightClass(), declaredAttacks, entity.getOwnerId(), statusTiles,

@@ -40,6 +40,16 @@ class GpuMarkersTest {
             }
         }
         assertFalse(GpuMarkers.hasCoin(BoardMarker.Kind.ARTILLERY_DRIFT), "A drift is drawn as a line, not a coin");
+        assertFalse(GpuMarkers.hasCoin(BoardMarker.Kind.MINEFIELD), "A minefield is a band on its hex, not a coin");
+    }
+
+    /** A minefield's tag reads MegaMek's label on one line, without its brackets. */
+    @Test
+    void minefieldTagsReadTheirKindAndDensityOnOneLine() {
+        assertEquals("MINES · CONV 10", GpuMarkers.minefieldTag("Conv (10)"));
+        assertEquals("MINES · COMMAND-DETONATED 20", GpuMarkers.minefieldTag("Command-\ndetonated (20)"));
+        assertEquals("MINES · VIBRABOMB 50", GpuMarkers.minefieldTag("Vibrabomb\n(50)"));
+        assertEquals("MINES", GpuMarkers.minefieldTag(""));
     }
 
     @Test

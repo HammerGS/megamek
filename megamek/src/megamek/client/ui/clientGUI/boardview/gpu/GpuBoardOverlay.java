@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.LongSupplier;
 import java.util.stream.Collectors;
 
 import com.badlogic.gdx.Gdx;
@@ -42,6 +43,7 @@ import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Disposable;
+import com.badlogic.gdx.utils.TimeUtils;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.GUIPreferences;
@@ -91,6 +93,33 @@ final class GpuBoardOverlay implements Disposable {
     private static final Color GHOST_GLOW = new Color(.15f, .43f, .57f, 1);
     private static final Color HAZARD = Color.valueOf("FF554C");
     private static final Color HAZARD_GLOW = new Color(HAZARD.r * .5f, HAZARD.g * .3f, HAZARD.b * .3f, 1);
+    /** A known minefield's hazard band, in hex radii from its centre, and its colours (mock 9 B). */
+    private static final float MINE_BAND_OUTER = .93f;
+    private static final float MINE_BAND_INNER = .80f;
+    private static final int MINE_STRIPES = 7;
+    private static final float MINE_STUD = .09f;
+    /** Where its six mines lie, in hex radii east and north of the centre. */
+    private static final float[][] MINE_STUDS = { { -.38f, .30f }, { .22f, .42f }, { .45f, -.08f }, { -.12f, -.12f },
+          { -.42f, -.36f }, { .18f, -.44f } };
+    private static final Color MINE_AMBER = new Color(240 / 255f, 180 / 255f, 60 / 255f, .92f);
+    private static final Color MINE_INK = new Color(16 / 255f, 18 / 255f, 16 / 255f, .84f);
+    private static final Color MINE_TINT = new Color(20 / 255f, 14 / 255f, 6 / 255f, .24f);
+    private static final Color MINE_RIM = new Color(24 / 255f, 26 / 255f, 20 / 255f, .95f);
+    private static final Color MINE_CASE = new Color(52 / 255f, 58 / 255f, 44 / 255f, 1);
+    private static final Color MINE_PLATE = new Color(86 / 255f, 94 / 255f, 70 / 255f, 1);
+    /**
+     * A minefield that appears in play stamps onto its hex: the band darkens in, its stripes run round the hex, the
+     * mines drop in one by one with an amber ripple, and its tag fades in last. Times are fractions of the stamp.
+     */
+    static final long MINE_STAMP_MILLIS = 1000;
+    private static final float STAMP_STRIPES_FROM = .08f;
+    private static final float STAMP_RIPPLE_FROM = .22f;
+    private static final float STAMP_STRIPES_SPAN = .3f;
+    private static final float STAMP_MINES_FROM = .42f;
+    private static final float STAMP_MINE_STEP = .07f;
+    private static final float STAMP_MINE_DROP = .14f;
+    private static final float STAMP_TAG_FROM = .8f;
+    private static final Color MINE_FLASH = new Color(MINE_AMBER.r, MINE_AMBER.g, MINE_AMBER.b, 1);
     private static final float GHOST_OPACITY = .75f;
     /** The marks the board hides show at this opacity (occluded selection outlines). */
     private static final float HIDDEN_OPACITY = .5f;
@@ -183,6 +212,17 @@ final class GpuBoardOverlay implements Disposable {
     private Object fillsTiles;
     private int fillsRevision;
     private long builds;
+    /** The hexes with a known minefield the overlay draws its hazard band on. */
+    private List<Coords> mined = List.of();
+    /**
+     * The minefields stamping onto their hexes ({@link #stamp}), by hex: when the stamp started, or 0 while it waits
+     * for a replay to finish. They join the overlay's model once stamped.
+     */
+    private final Map<Coords, Long> stamps = new LinkedHashMap<>();
+    /** Whether a replay plays now, which holds new minefields' stamps. */
+    private boolean playing;
+    /** The stamps' clock; review sheets stop it. */
+    LongSupplier clock = TimeUtils::millis;
     /** The marks' bands by unit and by hex, in drawing order. */
     private Map<Integer, List<Band>> unitMarks = Map.of();
     private Map<Coords, List<Band>> hexMarks = Map.of();
@@ -291,6 +331,11 @@ final class GpuBoardOverlay implements Disposable {
         boolean sameMeshes = same && panels.move() == move && preferences.movementColors().equals(movementColors)
               && (view.hoveredUnit() == Entity.NONE) == (hoveredUnit == Entity.NONE)
               && revision == BoardGeometry.revision();
+        List<Coords> nextMined = mined(frame.scene());
+        boolean sameBoard = scene != null && frame.scene() != null && scene.boardId() == frame.scene().boardId();
+        sameMeshes &= !stamp(nextMined, sameBoard, clock.getAsLong());
+        sameMeshes &= nextMined.equals(mined);
+        mined = nextMined;
         reach = nextReach;
         scene = frame.scene();
         status = frame.status();
@@ -854,11 +899,204 @@ final class GpuBoardOverlay implements Disposable {
         }
     }
 
+    /** The scene's known minefields, by hex (BoardClientState.minefieldMarkers). */
+    static List<Coords> mined(BoardScene scene) {
+        if (scene == null) {
+            return List.of();
+        }
+        List<Coords> mined = new ArrayList<>();
+        for (BoardMarker marker : scene.markers()) {
+            if (marker.kind() == BoardMarker.Kind.MINEFIELD) {
+                mined.add(marker.coords());
+            }
+        }
+        return mined;
+    }
+
+    /**
+     * Tracks the minefields that appear in play on the shown board: each waits while a replay plays, so a mine laid at
+     * a move's end lands after the unit gets there, then stamps for {@link #MINE_STAMP_MILLIS}. Those known when the
+     * board first shows, or on another board, just lie there. Returns whether a stamp finished, for the overlay's model
+     * to take its minefield.
+     */
+    private boolean stamp(List<Coords> next, boolean sameBoard, long now) {
+        if (!sameBoard) {
+            stamps.clear();
+            return false;
+        }
+        for (Coords hex : next) {
+            if (!mined.contains(hex)) {
+                stamps.putIfAbsent(hex, 0L);
+            }
+        }
+        stamps.keySet().retainAll(next);
+        boolean finished = false;
+        for (var stamp = stamps.entrySet().iterator(); stamp.hasNext(); ) {
+            var entry = stamp.next();
+            if (entry.getValue() == 0) {
+                if (!playing) {
+                    entry.setValue(now);
+                }
+            } else if (now - entry.getValue() >= MINE_STAMP_MILLIS) {
+                stamp.remove();
+                finished = true;
+            }
+        }
+        return finished;
+    }
+
+    /**
+     * Whether a minefield stamps now, or {@code next} shows a new one about to: the camera holds while it does, so a
+     * mine laid at a move's end lands in view before the next unit is framed (GpuBattleView#updateCameraFocus).
+     */
+    boolean stamping(BoardScene next) {
+        if (!stamps.isEmpty()) {
+            return true;
+        }
+        if (scene == null || next == null || scene.boardId() != next.boardId()) {
+            return false;
+        }
+        for (BoardMarker marker : next.markers()) {
+            if (marker.kind() == BoardMarker.Kind.MINEFIELD && !mined.contains(marker.coords())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether a replay plays now: a new minefield's stamp waits for it. */
+    void playing(boolean playing) {
+        this.playing = playing;
+    }
+
+    /** How far a minefield's stamp has come, from 0 to 1; 1 for one that is not stamping. */
+    float stamped(Coords hex) {
+        Long start = stamps.get(hex);
+        if (start == null) {
+            return 1;
+        }
+        return start == 0 ? 0 : MathUtils.clamp((clock.getAsLong() - start) / (float) MINE_STAMP_MILLIS, 0, 1);
+    }
+
+    /** The opacity of a minefield's tag (GpuMarkers): it fades in as its stamp ends. */
+    float tagOpacity(Coords hex) {
+        return phase(stamped(hex), STAMP_TAG_FROM, 1 - STAMP_TAG_FROM);
+    }
+
+    /**
+     * The minefields stamping onto their hexes ({@link #stamp}), as the overlay's model draws them once stamped, over
+     * the ground and under the units, with an amber ripple as their bands close.
+     */
+    void renderStamps(Camera camera) {
+        if (scene == null || stamps.values().stream().allMatch(start -> start == 0)) {
+            return;
+        }
+        radius = BoardGeometry.WIDTH / 2;
+        Gdx.gl.glEnable(GL20.GL_BLEND);
+        Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        Gdx.gl.glDepthMask(false);
+        if (tactical) {
+            Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
+        } else {
+            Gdx.gl.glEnable(GL20.GL_DEPTH_TEST);
+            Gdx.gl.glDepthFunc(GL20.GL_LEQUAL);
+        }
+        shapes.setProjectionMatrix(camera.combined);
+        shapes.begin(ShapeRenderer.ShapeType.Filled);
+        try {
+            for (Coords hex : stamps.keySet()) {
+                BoardScene.Tile tile = scene.tile(hex);
+                float progress = stamped(hex);
+                if (tile == null || progress <= 0) {
+                    continue;
+                }
+                minefield(immediate, tile, progress);
+                float since = (progress - STAMP_RIPPLE_FROM) * MINE_STAMP_MILLIS / 1000f;
+                arrivalRipple(hex, BoardGeometry.center(hex, 0), BoardTacticalGeometry.floatingZ(scene, hex),
+                      MINE_FLASH, since, .8f);
+            }
+        } finally {
+            shapes.end();
+            Gdx.gl.glDepthMask(true);
+            Gdx.gl.glDisable(GL20.GL_BLEND);
+            Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
+        }
+    }
+
+    /** How far a part of an animation that starts at {@code from} and lasts {@code length} has come, from 0 to 1. */
+    private static float phase(float progress, float from, float length) {
+        return MathUtils.clamp((progress - from) / length, 0, 1);
+    }
+
+    /** The colour at {@code opacity} of its own. */
+    private static Color faded(Color color, float opacity) {
+        return opacity >= 1 ? color : new Color(color.r, color.g, color.b, color.a * opacity);
+    }
+
+    /**
+     * A known minefield on its hex (mock 9 B): a dark band round the hex inside its edge, slanted amber hazard stripes
+     * over it, the ground inside faintly darkened and six anti-tank mines seen from above. It lies flat on the hex's
+     * annotation plane, as the tactical fills do: draped on the ground, its rim ran down a cliff's sloped edge and its
+     * stripes sank under it. Units stand over it; GpuMarkers hangs its tag below the hex. Short of a {@code progress}
+     * of 1 it is stamping ({@link #stamp}): the band darkens in, the stripes run round the hex and the mines drop in.
+     */
+    private void minefield(Paint paint, BoardScene.Tile tile, float progress) {
+        float plane = BoardTacticalGeometry.floatingZ(scene, tile.coords());
+        Vector3 center = BoardGeometry.center(tile.coords(), 0);
+        center.z = plane;
+        float band = phase(progress, 0, STAMP_STRIPES_FROM + STAMP_STRIPES_SPAN);
+        Vector3[] inside = corners(tile, MINE_BAND_INNER, 0, plane);
+        Color tint = faded(MINE_TINT, band);
+        for (int corner = 0; corner < 6; corner++) {
+            paint.triangle(center, inside[corner], inside[(corner + 1) % 6], tint);
+        }
+        ring(paint, tile, MINE_BAND_OUTER - MINE_BAND_INNER, 1 - MINE_BAND_OUTER, 0, faded(MINE_INK, band), plane);
+        Vector3[] outer = corners(tile, MINE_BAND_OUTER, 0, plane);
+        // The inner edge lags the outer by the band's width, so the stripes lean at about 45 degrees.
+        float lean = (MINE_BAND_OUTER - MINE_BAND_INNER) / MINE_BAND_OUTER;
+        int stripes = 6 * MINE_STRIPES;
+        for (int corner = 0; corner < 6; corner++) {
+            int next = (corner + 1) % 6;
+            for (int stripe = 0; stripe < MINE_STRIPES; stripe++) {
+                float shown = phase(progress, STAMP_STRIPES_FROM
+                      + STAMP_STRIPES_SPAN * (corner * MINE_STRIPES + stripe) / stripes, STAMP_STRIPES_SPAN / 6);
+                if (shown <= 0) {
+                    continue;
+                }
+                float from = (float) stripe / MINE_STRIPES;
+                float to = (stripe + .5f) / MINE_STRIPES;
+                paint.quad(lerp(outer[corner], outer[next], from), lerp(outer[corner], outer[next], to),
+                      lerp(inside[corner], inside[next], Math.max(0, to - lean)),
+                      lerp(inside[corner], inside[next], Math.max(0, from - lean)), faded(MINE_AMBER, shown));
+            }
+        }
+        for (int mine = 0; mine < MINE_STUDS.length; mine++) {
+            float dropped = phase(progress, STAMP_MINES_FROM + mine * STAMP_MINE_STEP, STAMP_MINE_DROP);
+            if (dropped <= 0) {
+                continue;
+            }
+            // Each mine lands from a little larger, as if set down from above.
+            float size = MINE_STUD * (1 + .7f * (1 - dropped) * (1 - dropped));
+            Vector3 stud = new Vector3(center).add(MINE_STUDS[mine][0] * radius, MINE_STUDS[mine][1] * radius, 0);
+            disc(paint, stud, size, 14, faded(MINE_RIM, dropped));
+            disc(paint, stud, size * .85f, 14, faded(MINE_CASE, dropped));
+            disc(paint, stud, size * .55f, 12, faded(MINE_PLATE, dropped));
+            disc(paint, stud, size * .18f, 8, faded(MINE_AMBER, dropped));
+        }
+    }
+
     /** The prototype's layers that lie on hexes, in its drawing order; the batch keeps that order. */
     private ModelInstance build() {
         Sink sink = new Sink(material(tactical));
         // What a step says about its hex stays readable over the Tactical View's unit icons.
         Sink markers = new Sink(markerMaterial());
+        // Under everything else the overlay draws: a route crossing a minefield runs over its band.
+        for (Coords hex : mined) {
+            BoardScene.Tile tile = scene.tile(hex);
+            if (tile != null && !stamps.containsKey(hex)) {
+                minefield(sink, tile, 1);
+            }
+        }
         Map<Integer, BoardScene.Unit> shown = new HashMap<>();
         scene.units().forEach(unit -> shown.putIfAbsent(unit.id(), unit));
         BoardScene.Unit moving = shown.get(move.entityId());
@@ -2028,7 +2266,7 @@ final class GpuBoardOverlay implements Disposable {
         ring(sink, tile, width, inset, dy, color, Float.NaN);
     }
 
-    private void ring(Sink sink, BoardScene.Tile tile, float width, float inset, float dy, Color color, float plane) {
+    private void ring(Paint sink, BoardScene.Tile tile, float width, float inset, float dy, Color color, float plane) {
         Vector3[] outer = corners(tile, 1 - inset, dy, plane);
         Vector3[] inner = corners(tile, 1 - inset - width, dy, plane);
         for (int corner = 0; corner < 6; corner++) {
@@ -2098,7 +2336,7 @@ final class GpuBoardOverlay implements Disposable {
               new Vector3(b.x - x, b.y - y, b.z), new Vector3(b.x + x, b.y + y, b.z), color);
     }
 
-    private void disc(Sink sink, Vector3 center, float discRadius, int segments, Color color) {
+    private void disc(Paint sink, Vector3 center, float discRadius, int segments, Color color) {
         float size = discRadius * radius;
         for (int i = 0; i < segments; i++) {
             float from = MathUtils.PI2 * i / segments;
@@ -2227,8 +2465,28 @@ final class GpuBoardOverlay implements Disposable {
         shapes.dispose();
     }
 
+    /** Where a hex's decal is drawn: the overlay's model, or the shape renderer while it animates. */
+    private interface Paint {
+        void triangle(Vector3 a, Vector3 b, Vector3 c, Color color);
+
+        void quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color color);
+    }
+
+    /** The shape renderer, between its begin and end. */
+    private final Paint immediate = new Paint() {
+        @Override
+        public void triangle(Vector3 a, Vector3 b, Vector3 c, Color color) {
+            GpuBoardOverlay.this.triangle(a, b, c, color.toFloatBits());
+        }
+
+        @Override
+        public void quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color color) {
+            GpuBoardOverlay.this.quad(a, b, c, d, color.toFloatBits());
+        }
+    };
+
     /** One model of vertex-coloured triangles, in parts small enough for 16-bit indices. */
-    private static final class Sink {
+    private static final class Sink implements Paint {
         /** ModelBuilder starts a new mesh once one holds 32768 vertices, so a part may add this many more. */
         private static final int PART_VERTICES = 30000;
         private final ModelBuilder builder = new ModelBuilder();
@@ -2248,7 +2506,8 @@ final class GpuBoardOverlay implements Disposable {
             part = null;
         }
 
-        void triangle(Vector3 a, Vector3 b, Vector3 c, Color color) {
+        @Override
+        public void triangle(Vector3 a, Vector3 b, Vector3 c, Color color) {
             MeshPartBuilder mesh = reserve(3);
             mesh.triangle(mesh.vertex(a, null, color, null), mesh.vertex(b, null, color, null),
                   mesh.vertex(c, null, color, null));
@@ -2268,7 +2527,8 @@ final class GpuBoardOverlay implements Disposable {
             mesh.triangle(center, previous, first);
         }
 
-        void quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color color) {
+        @Override
+        public void quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Color color) {
             MeshPartBuilder mesh = reserve(4);
             short first = mesh.vertex(a, null, color, null);
             short second = mesh.vertex(b, null, color, null);

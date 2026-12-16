@@ -4,7 +4,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -16,7 +15,6 @@ import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
 import jakarta.annotation.Nullable;
-import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuExplosionEffects.Look;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
@@ -174,7 +172,6 @@ final class GpuArtilleryBlast {
     /** How fuel-air rounds burn in the board's atmosphere, which the rules and this blast both follow. */
     private AreaEffectHelper.FuelAirStrength fuelAirStrength = AreaEffectHelper.FuelAirStrength.FULL;
     /** The mines lying in each known minefield hex, placed on the installed terrain once, by hex. */
-    private final Map<Coords, List<Vector3>> restingMines = new HashMap<>();
     private final Vector3 point = new Vector3();
     private final Vector3 axis = new Vector3();
     private final Vector3 burst = new Vector3();
@@ -1522,78 +1519,7 @@ final class GpuArtilleryBlast {
         return hit == null ? null : ray.getEndPoint(new Vector3(), (float) Math.sqrt(hit.distance()));
     }
 
-    /** The density of each minefield the markers show, by hex: the minefields the local player knows of. */
-    static Map<Coords, Integer> minefields(List<BoardMarker> markers) {
-        Map<Coords, Integer> minefields = new LinkedHashMap<>();
-        for (BoardMarker marker : markers) {
-            if (marker.kind() == BoardMarker.Kind.MINEFIELD) {
-                minefields.put(marker.coords(), marker.density());
-            }
-        }
-        return minefields;
-    }
-
-    /**
-     * Queues the mines lying in each hex with a minefield the local player knows of, for as long as it lasts: the
-     * client knows only the minefields its player may, and a hex leaves {@code mined} once its field is detonated or
-     * cleared. A hex whose mines are still being dropped is left to its drop, which lays them in the same places. As
-     * detonations thin a field its density falls, and so does the number of mines drawn there.
-     *
-     * @param minefields the density of each known minefield, by hex
-     * @param landscape finds the installed terrain under a mine
-     */
-    void restingMines(GpuExplosionEffects explosions, Map<Coords, Integer> minefields,
-          Function<Ray, BoardGeometry.Hit> landscape) {
-        restingMines.keySet().retainAll(minefields.keySet());
-        float mineSize = BoardGeometry.height() * MINE_SIZE;
-        for (Map.Entry<Coords, Integer> minefield : minefields.entrySet()) {
-            Coords hex = minefield.getKey();
-            if (beingDropped(hex)) {
-                continue;
-            }
-            int count = minesFor(minefield.getValue());
-            List<Vector3> mines = restingMines.get(hex);
-            if ((mines == null) || (mines.size() != count)) {
-                mines = placeMines(hex, count, landscape);
-                if (mines.isEmpty()) {
-                    // The terrain under the hex is not installed yet; a later frame places them.
-                    continue;
-                }
-                restingMines.put(hex, mines);
-                LOGGER.debug("[ArtilleryBlast] {} mines lie in the minefield at {}", mines.size(), hex);
-            }
-            int seed = mineSeed(hex);
-            for (int index = 0; index < mines.size(); index++) {
-                point.set(mines.get(index)).add(0, 0, mineSize * .6f);
-                explosions.add(point, mineSize, .5f, 0, 1, seed + index * 41, MINE, Vector3.Zero);
-            }
-        }
-    }
-
-    /** Whether a minefield round's drop into the hex is still being drawn. */
-    private boolean beingDropped(Coords hex) {
-        for (Blast blast : blasts) {
-            if ((blast.style == Style.MINES) && hex.equals(blast.targetHex)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /** Where the mines of the hex lie: where its drop lays them, on the installed terrain. */
-    static List<Vector3> placeMines(Coords hex, int count, Function<Ray, BoardGeometry.Hit> landscape) {
-        Vector3 centre = BoardGeometry.center(hex, 0);
-        List<Vector3> placed = new ArrayList<>();
-        for (Piece mine : mines(mineSeed(hex), count)) {
-            Vector3 ground = terrain(landscape, centre.x + mine.offsetX(), centre.y + mine.offsetY(), centre.z);
-            if (ground != null) {
-                placed.add(ground);
-            }
-        }
-        return placed;
-    }
-
-    /** The seed of a hex's mines, the same for its drop and for the mines lying there afterwards. */
+    /** The seed of a hex's mines, so a hex's drop always lays them in the same places. */
     static int mineSeed(Coords hex) {
         return hex.getX() * 7919 + hex.getY() * 104729 + 17;
     }

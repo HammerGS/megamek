@@ -65,9 +65,12 @@ import megamek.common.actions.KickAttackAction;
 import megamek.common.actions.WeaponAttackAction;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
+import megamek.common.enums.MoveStepType;
 import megamek.common.equipment.AmmoMounted;
+import megamek.common.equipment.EquipmentType;
 import megamek.common.game.Game;
 import megamek.common.moves.MovePath;
+import megamek.common.moves.MoveStep;
 import megamek.common.units.Entity;
 import megamek.common.units.EntityMovementType;
 import megamek.common.units.Mek;
@@ -240,6 +243,49 @@ class GpuHudInteractionSmokeTest {
                     report.removeAllListeners();
                     return null;
                 });
+            }
+        }
+    }
+
+    /**
+     * With the Lay mine form open, a click on the unit's own hex lays the chosen mine there without a move, though a
+     * click on a unit's hex otherwise selects it.
+     */
+    @Test
+    void aMineIsLaidByClickingTheHexItGoesIn() throws Exception {
+        try (GpuMovementFixture moving = GpuMovementFixture.create()) {
+            GpuBoardFixture board = moving.board;
+            Player enemy = new Player(2, "Princess");
+            onSwing(() -> {
+                GpuHudParitySmokeTest.attach(board, moving.gui);
+                GpuParityBattle.populate(board, enemy);
+                board.game.getEntity(ATLAS).addEquipment(EquipmentType.get("ISVehicularMineDispenser"),
+                      Entity.LOC_NONE);
+                GpuParityBattle.initiative(board.game, board.player, enemy);
+                board.source.setVisibleArea(new Rectangle(0, 0, 16, 17));
+                board.panel = moving.display;
+                GpuHudParitySmokeTest.beginTurn(moving.display, moving.client);
+                board.source.refresh();
+                return null;
+            });
+            GpuDialogFixture.present(moving.gui, board.view, board.source);
+            try {
+                GpuLiveBoardSpaceSmokeTest.run(board.source, live -> {
+                    Play play = new Play(live, moving.client);
+                    Coords start = HEXES.get(ATLAS);
+                    live.zoom(start, HEX);
+                    play.click("dock-ground-mine");
+                    live.draw(2, .1f);
+                    assertTrue(play.shown("dock-mine-form"));
+                    play.click(start, Input.Buttons.LEFT, 0);
+                    live.draw(2, .1f);
+                    assertNotNull(play.move().traits().ground().laying());
+                    assertEquals(List.of(MoveStepType.LAY_MINE), moving.display.getPlannedMovement()
+                          .getStepVector().stream().map(MoveStep::getType).toList());
+                    assertEquals(ATLAS, live.hud.state.focus());
+                });
+            } finally {
+                GpuDialogFixture.dismiss();
             }
         }
     }
