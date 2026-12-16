@@ -54,9 +54,9 @@ class GpuDestructionTest {
         run(destruction, 30);
         assertTrue(destruction.taken(HEX), "It lies there while the terrain still shows it standing");
         destruction.committed(at -> false, (at, trees) -> true);
-        run(destruction, GpuDestruction.REST_SECONDS);
+        run(destruction, FallForm.REST_SECONDS);
         assertTrue(destruction.taken(HEX), "Its pile rests on the rubble before it sinks");
-        run(destruction, GpuDestruction.SINK_SECONDS + .1f);
+        run(destruction, FallForm.SINK_SECONDS + .1f);
         assertFalse(destruction.taken(HEX), "Sunk, it is gone");
         assertTrue(destruction.isEmpty());
     }
@@ -67,7 +67,7 @@ class GpuDestructionTest {
         destruction.start(HEX, 0);
         // Its rubble shows at once: the pile rests only once its pieces have come down.
         destruction.committed(at -> false, (at, trees) -> true);
-        run(destruction, GpuDestruction.REST_SECONDS + GpuDestruction.SINK_SECONDS);
+        run(destruction, FallForm.REST_SECONDS + FallForm.SINK_SECONDS);
         assertTrue(destruction.taken(HEX), "A 90-unit structure still falls and settles before its pile's rest begins");
         destruction.clear();
         assertFalse(destruction.taken(HEX));
@@ -100,13 +100,13 @@ class GpuDestructionTest {
         destruction.dust(effects);
         assertEquals(1, effects.size(), "One cloud for both");
         for (float elapsed = .5f; !destruction.isEmpty(); elapsed += FRAME) {
-            assertTrue(elapsed < GpuDestruction.CLOUD_SECONDS, "Both piles sink before their dust has cleared");
+            assertTrue(elapsed < GpuExplosionEffects.CLOUD_SECONDS, "Both piles sink before their dust has cleared");
             destruction.advance(FRAME, 1, 0, 0);
         }
         effects.begin();
         destruction.dust(effects);
         assertEquals(1, effects.size(), "Their dust still hangs there");
-        run(destruction, GpuDestruction.CLOUD_SECONDS);
+        run(destruction, GpuExplosionEffects.CLOUD_SECONDS);
         effects.begin();
         destruction.dust(effects);
         assertEquals(0, effects.size(), "It has cleared");
@@ -119,7 +119,7 @@ class GpuDestructionTest {
     @Test
     void aPieceIsHandedToItsBodyAsTheClosedFormHasIt() {
         var form = new FallForm();
-        form.board(GpuDestruction.GRAVITY, 0, 0);
+        form.board(FallForm.GRAVITY, 0, 0);
         // A fall under way since 0, pushed by a hit, around (0, 0) from 0 to 90 high; it never sinks.
         float[] slot = { 0, 0, .6f, .3f, 0, 0, 0, 90, 1e9f, 0, 0, 0 };
         // A mirrored instance at (12, -7, 30), 1.5 times as wide, turned; its piece's box off its origin, turned in it.
@@ -136,7 +136,7 @@ class GpuDestructionTest {
         bodies.pose(body, pose, 0);
         form.row(poses, 1, pose);
         assertSamePose(poses.get(0), poses.get(1), .01f, "At the handover");
-        bodies.advance(step, (x, y, from, own) -> -1000, form.gravity / GpuDestruction.GRAVITY);
+        bodies.advance(step, (x, y, from, own) -> -1000, form.gravity / FallForm.GRAVITY);
         bodies.pose(body, pose, 0);
         form.row(poses, 1, pose);
         form.at(instant + step);
@@ -199,7 +199,7 @@ class GpuDestructionTest {
                   "On its flattest side");
         }
         destruction.committed(at -> false, (at, trees) -> true);
-        run(destruction, GpuDestruction.REST_SECONDS + GpuDestruction.SINK_SECONDS + .1f);
+        run(destruction, FallForm.REST_SECONDS + FallForm.SINK_SECONDS + .1f);
         assertFalse(destruction.taken(HEX));
         assertEquals(0, destruction.contacts().rows());
     }

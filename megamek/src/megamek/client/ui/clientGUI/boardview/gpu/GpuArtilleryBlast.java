@@ -405,6 +405,25 @@ final class GpuArtilleryBlast {
         return type == null ? null : AreaEffectHelper.getNukeStats(type);
     }
 
+    /** Structures already condemned by this combat round give way with its visible front. */
+    static @Nullable BoardScene.Detonation strike(BoardScene scene, ResolvedAttack result, Coords landing) {
+        var stats = nuclearStats(result.shot());
+        var ground = scene == null ? null : scene.tile(landing);
+        if (stats == null || ground == null) { return null; }
+        // At the hex's level: the round's impact height adds its target's, which would drive the structures down.
+        var record = new megamek.common.NuclearDetonation(result.id(), scene.boardId(), landing,
+              ground.elevation(), stats.baseDamage, stats.degradation, stats.secondaryRadius, stats.craterDepth);
+        List<BoardScene.TileTransition.Collapse> falls = new ArrayList<>();
+        for (var at : result.collapses()) {
+            var tile = at.boardId() == scene.boardId() ? scene.tile(at.coords()) : null;
+            if (tile != null && BoardScene.TileTransition.structure(tile)) {
+                falls.add(BoardScene.TileTransition.collapse(scene, tile,
+                      BoardScene.TileTransition.blast(record, at.coords())));
+            }
+        }
+        return falls.isEmpty() ? null : new BoardScene.Detonation(record, falls);
+    }
+
     /**
      * The area the shell damages, with the R value of the Artillery Ordnance Table: 0 is the target hex alone, 2 is a
      * Long Tom's target hex and the two rings around it. It is asked of the same rule the server deals the damage with,

@@ -81,6 +81,8 @@ final class GpuExplosionEffects implements Disposable {
      */
     record Look(float soot, float ember, float dust, float violence) {
         static final Look PLAIN = new Look(0, 0, 0);
+        static final Look DUST = new Look(-1, 0, .15f);
+        static final Look SPRAY = new Look(-1, 0, 0);
 
         Look(float soot, float ember, float dust) {
             this(soot, ember, dust, 0);
@@ -217,6 +219,36 @@ final class GpuExplosionEffects implements Disposable {
     void addFlat(Vector3 center, float radius, float age, float fire, float alpha, int seed, Look look, float height) {
         // A squash is a stretch below zero along the vertical.
         add(center, radius, age, fire, alpha, seed, look, Vector3.Z, MathUtils.clamp(height, .1f, 1) - 1);
+    }
+
+    /** A collapse raises dust or spray for this many playback seconds. */
+    static final float CLOUD_SECONDS = 3;
+
+    /**
+     * The dust of a structure {@code reach} across at its foot and {@code height} tall, {@code seconds} after it gave
+     * way at ({@code x}, {@code y}, {@code floor}), as one mound (GpuExplosionEffects#addCloud): tallest over the wreck,
+     * where it climbs towards the structure's height while the pieces come down, as far as its foot's width allows,
+     * and with {@code surges} run out along the ground, fast at first, to half as far again as the foot. A span's is
+     * its column alone.
+     */
+    void collapseCloud(Look look, float x, float y, float floor,
+          float height, float reach, float seconds, int seed, boolean surges) {
+        float life = seconds / CLOUD_SECONDS;
+        if (life >= 1) { return; }
+        float spread = 1 - (float) Math.exp(-seconds * 1.35f);
+        float rise = MathUtils.clamp(seconds / 1.5f, 0, 1);
+        rise = rise * rise * (3 - 2 * rise);
+        float column = reach * (.8f + .4f * life);
+        float front = surges ? reach * (.85f + .55f * spread) : column, widest = reach * (surges ? 1.4f : 1.2f);
+        float surge = Math.min(surges ? reach * (.3f + .3f * spread) : reach * .2f, height * .6f);
+        // No taller than about its width: over one hex of a tall structure it is a mound, not a spire.
+        float top = Math.max(surge, Math.min(height * (.3f + .45f * rise), reach * 1.2f) + reach * .4f * life);
+        // Billows about a hex wide once it has spread, whatever its size; they grow with it.
+        float bulb = reach / (float) Math.pow(Math.max(1, reach / (BoardGeometry.height() * .5f)), .75) * front / widest;
+        // Thick while the structure comes down and its surge runs out, then thinning steadily until it has cleared.
+        float thin = GpuArtilleryBlast.fadeOut(life, .25f);
+        addCloud(new Vector3(x, y, floor), front, surge, column, top, bulb, life,
+              MathUtils.clamp(seconds / .25f, 0, 1) * thin * thin, seed, look);
     }
 
     /**

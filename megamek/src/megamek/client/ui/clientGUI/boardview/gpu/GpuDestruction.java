@@ -1,6 +1,11 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static megamek.client.ui.clientGUI.boardview.gpu.FallForm.*;
+import static megamek.client.ui.clientGUI.boardview.gpu.GpuExplosionEffects.CLOUD_SECONDS;
+import static megamek.client.ui.clientGUI.boardview.gpu.GpuExplosionEffects.Look.DUST;
+import static megamek.client.ui.clientGUI.boardview.gpu.GpuExplosionEffects.Look.SPRAY;
+
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -49,43 +54,6 @@ import megamek.common.board.Coords;
  * state: the rules decide what falls and the terrain installs the rubble.
  */
 final class GpuDestruction implements Disposable {
-    /** Texels a slot takes: when and how it falls, where it stands, when it sinks (tree-instances.glsl). */
-    static final int TEXELS = 3;
-    /** A slot's flag: a unit's weight brings it down, driving the pieces under it down and giving way sooner. */
-    static final int LOADED = 1;
-    /** A slot's flag: a blast's front brings it down, piece by piece as it passes (#blastFrom). */
-    static final int BLAST = 2;
-    /** A slot's flag: it bursts, a fuel tank in its own explosion (#burst) or trees an attack breaks (#breakTrees). */
-    static final int BURST = 4;
-    /**
-     * The collapse's physics, in playback seconds and world units: the crushed foot bursts out this fast, the storeys
-     * above spill out and tumble up to these rates and topple outward; a hit at full strength pushes and topples them
-     * away from it; a unit's weight drives them down.
-     */
-    static final float CRUSH = 30, SPILL = 16, TUMBLE = 4, TOPPLE_OUT = 2.5f, PUSH = 40, TOPPLE = 4, LOAD_DROP = 40;
-    /** A burst's fastest launch, in world units per playback second (#burst). */
-    static final float BURST_SPEED = 200;
-    /**
-     * As fast as a mek's death (MeepleCasualties): the top gives way at most this long after the foot, and every piece
-     * comes down within FALL_SECONDS whatever the structure's height (gravity grows with the drop); a pile is at most
-     * PILE_LEVELS high.
-     */
-    static final float RELEASE_SPAN = .25f, FALL_SECONDS = .55f, PILE_LEVELS = 1;
-    /** Standard gravity on the table, and how fast a piece on the ground loses its speed and its spin, per second. */
-    static final float GRAVITY = 450, GROUND_DRAG = 24, GROUND_SPIN_DRAG = 16;
-    /** A pile rests this long once the terrain shows the rubble under it, then sinks into it over SINK_SECONDS. */
-    static final float REST_SECONDS = .75f, SINK_SECONDS = .6f;
-    /**
-     * The rubble the rules leave rises out of the ground (#rubble) from RISE_DELAY after its hex gives way, over
-     * RISE_SECONDS: under the dust at the structure's foot, 1.2 to 1.8 of the player's seconds in at the 1x speed
-     * (user, 2026-11-14), and before its pile sinks ({@link #settles}, REST_SECONDS).
-     */
-    static final float RISE_DELAY = .6f, RISE_SECONDS = .3f;
-    /**
-     * A piece thrown past the board's edge shrinks to nothing this long after passing its floor's height: here, and the
-     * cut pieces of MeepleDebris.
-     */
-    static final float EDGE_SECONDS = .6f;
     /**
      * A debris instance with pose rows names its first row plus this (a_instance1.w, tree-instances.glsl); every other
      * names its hex's slot + 1, which stays far below it.
@@ -121,20 +89,12 @@ final class GpuDestruction implements Disposable {
     /** The level of detail felled trees cast their shadows at. */
     private static final int SHADOW_LEVEL = 1;
     /**
-     * A cloud of dust lasts this long, in playback seconds, which at the 1x speed are two of the player's each
-     * (UnitMotion.Speed): thick for its first quarter, then thinning away.
-     */
-    static final float CLOUD_SECONDS = 3;
-    /**
      * A structure that gives way raises one cloud with the structures on the hexes next to it that start within
      * {@link #JOIN_SECONDS} of it (#raise). At most {@link #MAX_CLOUDS} hang at once: under a strike the structures that
      * fall later raise none, rather than take a standing cloud away.
      */
     private static final int MAX_CLOUDS = 96;
     private static final float JOIN_SECONDS = 1;
-    /** Pale, a little warm, concrete and plaster dust; over water, white spray. */
-    static final GpuExplosionEffects.Look DUST = new GpuExplosionEffects.Look(-1, 0, .15f),
-          SPRAY = new GpuExplosionEffects.Look(-1, 0, 0);
     /**
      * A span's hard landings raise a puff of dust, or spray over water, for this long, in playback seconds; at most
      * {@link #PUFFS} of them, shared among the spans falling at once: the explosion volumes are every effect's.
@@ -1341,7 +1301,7 @@ final class GpuDestruction implements Disposable {
     void dust(GpuExplosionEffects effects) {
         for (Cloud cloud : clouds) {
             effects.playbackSource(cloud, cloud.seconds);
-            cloud(effects, DUST, cloud.x, cloud.y, cloud.floor, cloud.height, cloud.reach, cloud.seconds, cloud.seed, true);
+            effects.collapseCloud(DUST, cloud.x, cloud.y, cloud.floor, cloud.height, cloud.reach, cloud.seconds, cloud.seed, true);
         }
         int spans = 0;
         for (Fall fall : falls.values()) { spans += fall.instance != null && clock >= fall.start ? 1 : 0; }
@@ -1354,7 +1314,7 @@ final class GpuDestruction implements Disposable {
             var look = fall.water ? SPRAY : DUST;
             float seconds = clock - fall.start, reach = Math.max(1, Math.max(fall.bounds.getWidth(), fall.bounds.getHeight()) * .5f);
             // A span's dust is its column alone: it has no foot to surge from.
-            cloud(effects, look, fall.bounds.getCenterX(), fall.bounds.getCenterY(), fall.dustZ,
+            effects.collapseCloud(look, fall.bounds.getCenterX(), fall.bounds.getCenterY(), fall.dustZ,
                   Math.max(1, fall.bounds.max.z - fall.dustZ), reach, seconds, fall.slot, false);
             for (int at = 0; at < Math.min(fall.puffs.size, 5 * shown); at += 5) {
                 float age = (clock - fall.puffs.get(at + 4)) / PUFF_SECONDS, size = fall.puffs.get(at + 3);
@@ -1364,33 +1324,6 @@ final class GpuDestruction implements Disposable {
                       fall.slot + 7 * at / 5, look, Vector3.Zero);
             }
         }
-    }
-
-    /**
-     * The dust of a structure {@code reach} across at its foot and {@code height} tall, {@code seconds} after it gave
-     * way at ({@code x}, {@code y}, {@code floor}), as one mound (GpuExplosionEffects#addCloud): tallest over the wreck,
-     * where it climbs towards the structure's height while the pieces come down, as far as its foot's width allows,
-     * and with {@code surges} run out along the ground, fast at first, to half as far again as the foot. A span's is
-     * its column alone.
-     */
-    static void cloud(GpuExplosionEffects effects, GpuExplosionEffects.Look look, float x, float y, float floor,
-          float height, float reach, float seconds, int seed, boolean surges) {
-        float life = seconds / CLOUD_SECONDS;
-        if (life >= 1) { return; }
-        float spread = 1 - (float) Math.exp(-seconds * 1.35f);
-        float rise = MathUtils.clamp(seconds / 1.5f, 0, 1);
-        rise = rise * rise * (3 - 2 * rise);
-        float column = reach * (.8f + .4f * life);
-        float front = surges ? reach * (.85f + .55f * spread) : column, widest = reach * (surges ? 1.4f : 1.2f);
-        float surge = Math.min(surges ? reach * (.3f + .3f * spread) : reach * .2f, height * .6f);
-        // No taller than about its width: over one hex of a tall structure it is a mound, not a spire.
-        float top = Math.max(surge, Math.min(height * (.3f + .45f * rise), reach * 1.2f) + reach * .4f * life);
-        // Billows about a hex wide once it has spread, whatever its size; they grow with it.
-        float bulb = reach / (float) Math.pow(Math.max(1, reach / (BoardGeometry.height() * .5f)), .75) * front / widest;
-        // Thick while the structure comes down and its surge runs out, then thinning steadily until it has cleared.
-        float thin = GpuArtilleryBlast.fadeOut(life, .25f);
-        effects.addCloud(new Vector3(x, y, floor), front, surge, column, top, bulb, life,
-              MathUtils.clamp(seconds / .25f, 0, 1) * thin * thin, seed, look);
     }
 
     /** The falling structures' and felled trees' bounds, standing; empty without any. */

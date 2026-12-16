@@ -151,8 +151,6 @@ final class TerrainFalls {
     /** The transition whose kit structures were taken for their pieces, and whether they have begun to give way. */
     private BoardScene.TileTransition fallsFor;
     private boolean fallsStarted;
-    /** A building's hexes give way one after another, this many playback seconds a hex from where it was hit. */
-    private static final float FALL_CHAIN_SECONDS = .06f, FALL_CHAIN_LIMIT = 1.5f;
 
     /**
      * Takes the kit structures {@code transition} brings down from their chunks as it begins, in the cuts that are in
@@ -194,11 +192,9 @@ final class TerrainFalls {
         if (progress > 0 && !fallsStarted) {
             fallsStarted = true;
             // From where a unit's weight brought it down, else from the hardest hit.
-            var first = transition.collapses().stream().max(Comparator.comparing(
-                  (BoardScene.TileTransition.Collapse collapse) -> !collapse.loads().isEmpty())
-                  .thenComparingDouble(BoardScene.TileTransition.Collapse::strength)).orElseThrow().coords();
+            var first = FallForm.first(transition);
             for (var collapse : transition.collapses()) {
-                destruction.start(collapse.coords(), Math.min(FALL_CHAIN_LIMIT, FALL_CHAIN_SECONDS * first.distance(collapse.coords())));
+                destruction.start(collapse.coords(), FallForm.delay(first, collapse.coords()));
             }
         }
     }
@@ -239,13 +235,7 @@ final class TerrainFalls {
         if (pieces != null && pieces.isEmpty()) { return null; }
         var middle = BoardGeometry.center(at, change.before().elevation());
         var push = new Vector2();
-        int flags = change.loads().isEmpty() ? 0 : GpuDestruction.LOADED;
-        if (change.from() != null && change.strength() > 0) {
-            var from = BoardGeometry.center(change.from().coords(), change.from().elevation());
-            // From above (a death from above) it drives the structure down; else it pushes it away, level.
-            if (from.z > bounds.max.z) { flags |= GpuDestruction.LOADED; }
-            else { push.set(middle.x - from.x, middle.y - from.y).nor().scl(blast > 0 ? blast : change.strength()); }
-        }
+        int flags = FallForm.push(change, middle, bounds.max.z, blast, push);
         // Its pieces come down to the hex's ground: a hex inside a wide building holds its roof alone.
         bounds.min.z = Math.min(bounds.min.z, middle.z);
         // Where a fragment of it shows, the rule its cuts are asked by, its pieces land as bodies.
@@ -845,21 +835,8 @@ final class TerrainFalls {
      * its front from where it landed, as a scheduled strike's does, not at the phase's end.
      */
     void strike(megamek.common.ResolvedAttack result, Coords landing) {
-        var stats = GpuArtilleryBlast.nuclearStats(result.shot());
-        var ground = terrain.coverScene == null ? null : terrain.coverScene.tile(landing);
-        if (stats == null || ground == null) { return; }
-        // At the hex's level: the round's impact height adds its target's, which would drive the structures down.
-        var record = new megamek.common.NuclearDetonation(result.id(), terrain.coverScene.boardId(), landing,
-              ground.elevation(), stats.baseDamage, stats.degradation, stats.secondaryRadius, stats.craterDepth);
-        List<BoardScene.TileTransition.Collapse> falls = new ArrayList<>();
-        for (var at : result.collapses()) {
-            var tile = at.boardId() == terrain.coverScene.boardId() ? terrain.coverScene.tile(at.coords()) : null;
-            if (tile != null && BoardScene.TileTransition.structure(tile)) {
-                falls.add(BoardScene.TileTransition.collapse(terrain.coverScene, tile,
-                      BoardScene.TileTransition.blast(record, at.coords())));
-            }
-        }
-        if (!falls.isEmpty()) { strike(new BoardScene.Detonation(record, falls)); }
+        var detonation = GpuArtilleryBlast.strike(terrain.coverScene, result, landing);
+        if (detonation != null) { strike(detonation); }
     }
 
     /**
@@ -1349,12 +1326,7 @@ final class TerrainFalls {
         bounds.min.z = Math.min(floor, bounds.max.z - 1);
         var middle = bounds.getCenter(new Vector3());
         var push = new Vector2();
-        int flags = change.loads().isEmpty() ? 0 : GpuDestruction.LOADED;
-        if (change.from() != null && change.strength() > 0) {
-            var from = BoardGeometry.center(change.from().coords(), change.from().elevation());
-            if (from.z > bounds.max.z) { flags |= GpuDestruction.LOADED; }
-            else { push.set(middle.x - from.x, middle.y - from.y).nor().scl(change.strength()); }
-        }
+        int flags = FallForm.push(change, middle, bounds.max.z, 0, push);
         // Its dust rises from where it stood, its spray from the water's surface.
         float dust = span.water() ? BoardGeometry.waterZ(before) : middle.z;
         destruction.takeModel(change.coords(), model, span.masks(), bounds, middle.x, middle.y, push, flags, span.water(), dust);

@@ -65,7 +65,7 @@ final class MeepleDebris {
     /** In place of a body's count of support points: it rests on the corners of its box ({@link #box}). */
     private static final int BOX = -1;
     /** The share of its lean a box on the ground loses in a step: a landed piece's rate in GpuDestruction's closed form. */
-    private static final float LIE_DOWN = 1 - (float) Math.exp(-GpuDestruction.GROUND_SPIN_DRAG * STEP);
+    private static final float LIE_DOWN = 1 - (float) Math.exp(-FallForm.GROUND_SPIN_DRAG * STEP);
     /** The floats of a hard landing kept until they are asked for ({@link #landings}): where, how fast, its size. */
     private static final int LANDING = 5;
 
@@ -528,15 +528,15 @@ final class MeepleDebris {
             // Past the board's edge nothing holds a piece: below its floor it shrinks to nothing, and is down.
             if (position[at + 2] < floor && height(position[at], position[at + 1]) <= NOWHERE) {
                 gone[body] += STEP;
-                asleep[body] = gone[body] >= GpuDestruction.EDGE_SECONDS;
+                asleep[body] = gone[body] >= FallForm.EDGE_SECONDS;
                 continue;
             }
             boolean contact = collide(body);
             if (contact) {
                 // A box loses its speed and its spin on the ground as its fall's closed form does (GpuDestruction).
                 boolean box = size[body] == BOX;
-                float drag = 1 - (box ? GpuDestruction.GROUND_DRAG : GROUND_DRAG) * STEP;
-                float spinDrag = 1 - (box ? GpuDestruction.GROUND_SPIN_DRAG : GROUND_SPIN_DRAG) * STEP;
+                float drag = 1 - (box ? FallForm.GROUND_DRAG : GROUND_DRAG) * STEP;
+                float spinDrag = 1 - (box ? FallForm.GROUND_SPIN_DRAG : GROUND_SPIN_DRAG) * STEP;
                 velocity[at] *= drag;
                 velocity[at + 1] *= drag;
                 velocity[at + 2] *= drag;
@@ -615,7 +615,7 @@ final class MeepleDebris {
         }
         float rest = floor + lift[body] + below, above = position[at + 2] - rest;
         boolean down = Math.abs(above) < .05f;
-        position[at + 2] = down ? rest : rest + above * (float) Math.exp(-GpuDestruction.GROUND_DRAG * STEP);
+        position[at + 2] = down ? rest : rest + above * (float) Math.exp(-FallForm.GROUND_DRAG * STEP);
         asleep[body] = flat && down;
     }
 
@@ -949,7 +949,7 @@ final class MeepleDebris {
         pose[at + 2] = position[3 * body + 2] - sunk * 2 * radius[body];
         // Never quite to nothing: a singular transform has no normal matrix. Sinking, it shrinks too: at the board's
         // edge nothing pokes out through the board's side.
-        pose[at + 3] = Math.max(1e-3f, (1 - Interpolation.smooth.apply(Math.min(1, gone[body] / GpuDestruction.EDGE_SECONDS)))
+        pose[at + 3] = Math.max(1e-3f, (1 - Interpolation.smooth.apply(Math.min(1, gone[body] / FallForm.EDGE_SECONDS)))
               * (1 - sunk));
         System.arraycopy(turn, 4 * body, pose, at + 4, 4);
     }
