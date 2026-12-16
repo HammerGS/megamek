@@ -754,6 +754,14 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
             return waterDepth() >= 0;
         }
 
+        /** Fallen limbs are the only terrain props whose geometry follows the unit scale setting. */
+        boolean hasLimb() {
+            for (Feature feature : features) {
+                if (feature.kind() == FeatureKind.LIMB) { return true; }
+            }
+            return false;
+        }
+
         /** Whether a captured structure, a wall included, stands here. */
         boolean building() {
             for (Feature feature : features) {

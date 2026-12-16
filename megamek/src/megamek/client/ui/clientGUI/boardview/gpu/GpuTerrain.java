@@ -3145,7 +3145,7 @@ final class GpuTerrain implements Disposable {
               || !sameSettings(targetSettings, settings) || targetColumns != columns
               || targetTessellated != tessellation
               || targetSettings.geometry().unitScale() != settings.geometry().unitScale()
-                    && scene.tiles().stream().anyMatch(GpuTerrain::hasLimb)) {
+                    && scene.tiles().stream().anyMatch(BoardScene.Tile::hasLimb)) {
             // Coalesce continuous painting into one latest snapshot without starving the build already underway.
             // Board/geometry-setting and graphics changes still cancel work whose result no longer applies.
             // In play, on a board already shown, a change that follows another while its rebuild still prepares (a
@@ -3415,12 +3415,7 @@ final class GpuTerrain implements Disposable {
     }
 
     static boolean sameSettings(TerrainSettings a, TerrainSettings b) {
-        if (a == null) { return false; }
-        BoardGeometry.Tuning x = a.geometry(), y = b.geometry();
-        // The frame shade is left out: the programs read it live (BoardGeometry.gridShade).
-        return x.hexScale() == y.hexScale() && x.levelHeight() == y.levelHeight()
-              && x.transitions() == y.transitions() && x.padding() == y.padding()
-              && a.terrainRevision() == b.terrainRevision();
+        return a != null && a.geometry().sameTerrain(b.geometry()) && a.terrainRevision() == b.terrainRevision();
     }
 
     private void checkBuild(long generation) {
@@ -3507,7 +3502,7 @@ final class GpuTerrain implements Disposable {
                 if (nextFloor != previousFloor && TerrainEdits.boundary(scene, at)) {
                     changedTiles.add(at); groundChanges.add(at);
                 }
-                if (changedLimbScale && hasLimb(tile)) {
+                if (changedLimbScale && tile.hasLimb()) {
                     changedTiles.add(tile.coords());
                 }
                 BoardScene.Tile before = beforeScene.tiles().get(index);
@@ -4769,11 +4764,6 @@ final class GpuTerrain implements Disposable {
         fitShadowBounds();
     }
 
-    /** Fallen limbs are the only terrain props whose geometry follows the unit scale setting. */
-    private static boolean hasLimb(BoardScene.Tile tile) {
-        return tile.features().stream().anyMatch(feature -> feature.kind() == BoardScene.FeatureKind.LIMB);
-    }
-
     /** Whether a build from {@code next} would draw the same as {@code tiles}'; {@code columns} for a Classic build. */
     static boolean sameTerrain(List<BoardScene.Tile> tiles, List<BoardScene.Tile> next, boolean columns) {
         if (tiles == next) { return true; }
@@ -5616,7 +5606,7 @@ final class GpuTerrain implements Disposable {
 
     /** A quarter turn lays the limb's local +X end on the ground. Avoid BoundingBox.mul's shared scratch vector. */
     static void placeLimb(Matrix4 transform, BoardScene.Feature feature, float x, float y, float base, BoundingBox bounds) {
-        float scale = feature.scale() * BoardGeometry.unitScale() * BoardGeometry.hexScale();
+        float scale = feature.scale() * BoardGeometry.tuning().unitScale() * BoardGeometry.hexScale();
         transform.setToTranslation(x, y, base).rotate(Vector3.Z, feature.rotation())
               .rotate(Vector3.Y, 90).scale(scale, scale, scale);
         var center = bounds.getCenter(new Vector3()).mul(transform);

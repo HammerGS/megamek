@@ -70,6 +70,12 @@ final class BoardGeometry {
             return transitions || padding > 0;
         }
 
+        /** Only these controls change the board mesh. Fallen limbs additionally depend on unit scale. */
+        boolean sameTerrain(Tuning other) {
+            return hexScale == other.hexScale && levelHeight == other.levelHeight
+                  && transitions == other.transitions && padding == other.padding;
+        }
+
         Tuning withGridShade(float shade) {
             return new Tuning(hexScale, unitScale, unitHeightScale, levelHeight, shade, multiHexUnitScale, transitions,
                   padding);
