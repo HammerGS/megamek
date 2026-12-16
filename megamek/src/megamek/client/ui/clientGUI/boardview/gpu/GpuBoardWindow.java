@@ -50,6 +50,7 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Window;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3WindowAdapter;
+import com.badlogic.gdx.backends.lwjgl3.Lwjgl3WindowListener;
 import jakarta.annotation.Nullable;
 import megamek.client.Client;
 import megamek.client.lobby.GameMasterUnitTools;
@@ -1832,7 +1833,7 @@ public final class GpuBoardWindow {
         configuration.setDepthBits(24);
         configuration.disableAudio(true);
         GpuGlsl.configure(configuration);
-        configuration.setWindowListener(new WindowListener());
+        configuration.setWindowListener(WindowListener.INSTANCE);
         return configuration;
     }
 
@@ -1855,7 +1856,10 @@ public final class GpuBoardWindow {
     }
 
     /** Every board window's events: its context sets the shading language, and losing focus pauses the battle. */
-    private static class WindowListener extends Lwjgl3WindowAdapter {
+    private static final class WindowListener extends Lwjgl3WindowAdapter {
+        // Keep backend type resolution inside the GL window path. A map-only launch needs no desktop backend.
+        static final Lwjgl3WindowListener INSTANCE = new WindowListener();
+
         @Override
         public void created(Lwjgl3Window window) {
             GpuGlsl.detect();

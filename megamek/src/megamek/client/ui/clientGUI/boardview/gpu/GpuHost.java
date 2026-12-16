@@ -508,7 +508,7 @@ public final class GpuHost {
                     }
                 } else {
                     if (desktopRenderer != null) { desktopRenderer.close(); }
-                    runWindow(root);
+                    OpenGlWindow.run(root);
                 }
                 if (!root.handoff) { return; }
             }
@@ -575,58 +575,61 @@ public final class GpuHost {
         return true;
     }
 
-    private static void runWindow(Root root) {
-        try {
-            startBounds = loadBounds();
-            normalBounds = startBounds;
-            publishedBounds = startBounds;
-            framesSinceSave = 0;
-            Lwjgl3ApplicationConfiguration configuration = GpuBoardWindow.configuration(true);
-            configuration.setWindowedMode(startBounds.width(), startBounds.height());
-            if (!startBounds.centred()) {
-                configuration.setWindowPosition(startBounds.x(), startBounds.y());
+    /** Resolve the desktop OpenGL backend only when a launch actually selects it. */
+    private static final class OpenGlWindow extends Lwjgl3WindowAdapter {
+        static void run(Root root) {
+            try {
+                startBounds = loadBounds();
+                normalBounds = startBounds;
+                publishedBounds = startBounds;
+                framesSinceSave = 0;
+                Lwjgl3ApplicationConfiguration configuration = GpuBoardWindow.configuration(true);
+                configuration.setWindowedMode(startBounds.width(), startBounds.height());
+                if (!startBounds.centred()) {
+                    configuration.setWindowPosition(startBounds.x(), startBounds.y());
+                }
+                configuration.setMaximized(startBounds.maximized());
+                // The start screen's hex reveal draws through a stencil mask; no multisampling, which the board's blits
+                // to the window could not resolve into
+                configuration.setBackBufferConfig(8, 8, 8, 8, 24, 8, 0);
+                configuration.setWindowListener(new OpenGlWindow());
+                new Lwjgl3Application(root, configuration);
+            } finally {
+                releaseWindow();
             }
-            configuration.setMaximized(startBounds.maximized());
-            // The start screen's hex reveal draws through a stencil mask; no multisampling, which the board's blits
-            // to the window could not resolve into
-            configuration.setBackBufferConfig(8, 8, 8, 8, 24, 8, 0);
-            configuration.setWindowListener(new Lwjgl3WindowAdapter() {
-                @Override
-                public void created(Lwjgl3Window window) {
-                    GpuGlsl.detect();
-                    GpuShaderWarmup.open();
-                    GpuNativeDialogOwner.Win32.useWindowIconsForClass(window.getWindowHandle());
-                    fitOnScreen(window);
-                    windowHandle = window.getWindowHandle();
-                    windowOpened();
-                }
+        }
 
-                @Override
-                public void focusGained() {
-                    if (current != null) {
-                        current.focusGained();
-                    }
-                }
+        @Override
+        public void created(Lwjgl3Window window) {
+            GpuGlsl.detect();
+            GpuShaderWarmup.open();
+            GpuNativeDialogOwner.Win32.useWindowIconsForClass(window.getWindowHandle());
+            fitOnScreen(window);
+            windowHandle = window.getWindowHandle();
+            windowOpened();
+        }
 
-                @Override
-                public void focusLost() {
-                    if (current != null) {
-                        current.focusLost();
-                    }
-                }
+        @Override
+        public void focusGained() {
+            if (current != null) {
+                current.focusGained();
+            }
+        }
 
-                @Override
-                public boolean closeRequested() {
-                    if (current != null) {
-                        current.closeRequested();
-                        return false;
-                    }
-                    return !keepOpen;
-                }
-            });
-            new Lwjgl3Application(root, configuration);
-        } finally {
-            releaseWindow();
+        @Override
+        public void focusLost() {
+            if (current != null) {
+                current.focusLost();
+            }
+        }
+
+        @Override
+        public boolean closeRequested() {
+            if (current != null) {
+                current.closeRequested();
+                return false;
+            }
+            return !keepOpen;
         }
     }
 
