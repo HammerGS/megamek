@@ -5,9 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -15,7 +12,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
@@ -27,6 +23,24 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class BoardWaterfallTest {
     private static final Coords LIP = new Coords(4, 3);
+
+    private static final class Sheet implements BoardMeshWriter {
+        final List<float[]> vertices = new ArrayList<>();
+
+        @Override
+        public int vertex(float... data) {
+            assertEquals(GpuWaterfall.SHEET_FLOATS, data.length);
+            vertices.add(data.clone());
+            return vertices.size() - 1;
+        }
+
+        @Override
+        public void triangle(int a, int b, int c) {
+            assertTrue(a >= 0 && a < vertices.size());
+            assertTrue(b >= 0 && b < vertices.size());
+            assertTrue(c >= 0 && c < vertices.size());
+        }
+    }
 
     /** Keep a deep lip and change just the water feeding it or the basin it drains into. */
     private static BoardScene feeder(int upstream, int rapids, int basin, int height, boolean split) {
@@ -262,15 +276,13 @@ class BoardWaterfallTest {
         var flight = new ArrayList<Float>();
         var weight = new ArrayList<Float>();
         var thickness = new ArrayList<Float>();
-        MeshPartBuilder mesh = mock(MeshPartBuilder.class);
-        when(mesh.vertex(any(MeshPartBuilder.VertexInfo.class))).thenAnswer(call -> {
-            MeshPartBuilder.VertexInfo vertex = call.getArgument(0);
-            flight.add(vertex.uv.y);
-            weight.add(vertex.color.r);
-            thickness.add(vertex.color.g);
-            return (short) (flight.size() - 1);
-        });
+        var mesh = new Sheet();
         GpuWaterfall.sheet(surface, drop, 0).draw(mesh, surface, drop, null);
+        for (float[] vertex : mesh.vertices) {
+            flight.add(vertex[7]);
+            weight.add(vertex[8]);
+            thickness.add(vertex[9]);
+        }
         int rows = paths.getFirst().length;
         assertEquals(paths.size() * rows, weight.size());
         for (int i = 0; i < paths.size(); i++) {
@@ -331,19 +343,18 @@ class BoardWaterfallTest {
             Vector3[][] grid = GpuWaterfall.grid(surface, drop);
             int columns = grid.length - 1, rows = grid[0].length;
             List<Vector3> normals = new ArrayList<>();
-            MeshPartBuilder mesh = mock(MeshPartBuilder.class);
-            when(mesh.vertex(any(MeshPartBuilder.VertexInfo.class))).thenAnswer(call -> {
-                MeshPartBuilder.VertexInfo vertex = call.getArgument(0);
-                assertTrue(Float.isFinite(vertex.normal.x) && Float.isFinite(vertex.normal.y)
-                      && Float.isFinite(vertex.normal.z), "Every sheet normal must be finite");
-                assertEquals(1, vertex.normal.len2(), .00001,
-                      "Zero CPU normals become undefined when normalized by the vertex shader");
-                normals.add(new Vector3(vertex.normal));
-                return (short) (normals.size() - 1);
-            });
+            var mesh = new Sheet();
             var sheet = GpuWaterfall.sheet(surface, drop, 1);
             assertEquals(1, sheet.streams().size());
             sheet.draw(mesh, surface, drop, null);
+            for (float[] vertex : mesh.vertices) {
+                Vector3 normal = new Vector3(vertex[3], vertex[4], vertex[5]);
+                assertTrue(Float.isFinite(normal.x) && Float.isFinite(normal.y)
+                      && Float.isFinite(normal.z), "Every sheet normal must be finite");
+                assertEquals(1, normal.len2(), .00001,
+                      "A sheet normal must have unit length before it reaches the vertex shader");
+                normals.add(normal);
+            }
             assertEquals(grid.length * rows, normals.size());
             for (int column : new int[] { 0, columns }) {
                 assertEquals(grid[column][0], grid[column][1], "Exercise the collapsed free-bank lip");

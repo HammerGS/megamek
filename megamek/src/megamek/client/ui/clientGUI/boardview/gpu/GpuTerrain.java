@@ -5467,12 +5467,12 @@ final class GpuTerrain implements Disposable {
                 }
                 for (BoardSurface.Side drop : surface.waterfalls) {
                     var cascade = field.pools().sheet(surface, drop);
-                    destination.add(fall, mesh -> cascade.draw(mesh, surface, drop, field.pools()));
+                    destination.add(fall, mesh -> cascade.draw(GpuMeshWriter.liquid(mesh), surface, drop, field.pools()));
                     if (back != null) {
-                        destination.add(back, mesh -> cascade.draw(mesh, surface, drop, field.pools()));
+                        destination.add(back, mesh -> cascade.draw(GpuMeshWriter.liquid(mesh), surface, drop, field.pools()));
                     }
                     if (spray != null) {
-                        destination.add(spray, mesh -> GpuWaterfall.spray(mesh, surface, drop, cascade));
+                        destination.add(spray, mesh -> GpuWaterfall.spray(GpuMeshWriter.liquid(mesh), surface, drop, cascade));
                     }
                     // The fall lands out in the receiving hex and throws its spray up around there.
                     float around = spray == null ? 0 : GpuWaterfall.sprayReach();

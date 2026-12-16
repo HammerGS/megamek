@@ -13,10 +13,6 @@ import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.VertexAttribute;
-import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g3d.utils.MeshBuilder;
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
@@ -73,7 +69,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
     final Map<Coords, Integer> sprayRates = new HashMap<>();
     private final Map<Vector3, Integer> indices = new HashMap<>();
     private final List<Vector3> contact = new ArrayList<>();
-    private MeshBuilder falls;
+    private VulkanMeshWriter falls;
     private final FloatArray launches = new FloatArray();
     private final List<Fan> fans = new ArrayList<>();
     private final BoundingBox sprayBounds = new BoundingBox().inf();
@@ -352,12 +348,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
             patches.add(new Patch(tile.coords(), vertices, order));
         }
         if (!tile.frozen() && !picking.waterfalls().isEmpty()) {
-            if (falls == null) {
-                falls = new MeshBuilder();
-                falls.begin(new VertexAttributes(VertexAttribute.Position(), VertexAttribute.Normal(),
-                      VertexAttribute.TexCoords(0), VertexAttribute.ColorUnpacked(),
-                      new VertexAttribute(VertexAttributes.Usage.Generic, 4, "a_material")), GL20.GL_TRIANGLES);
-            }
+            if (falls == null) { falls = new VulkanMeshWriter(GpuWaterfall.SHEET_FLOATS); }
             for (var side : picking.waterfalls()) {
                 var sheet = field.pools().sheet(surface, side);
                 sheet.draw(falls, surface, side, field.pools());
@@ -368,13 +359,10 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
                     sprayRates.merge(tile.coords(), energy << shift, (a, b) -> a | b);
                 }
             }
-            short[] local = new short[falls.getNumIndices()];
-            falls.getIndices(local, 0);
-            int[] order = new int[local.length];
-            for (int i = 0; i < local.length; i++) { order[i] = Short.toUnsignedInt(local[i]); }
-            float[] sheet = new float[STRIDE * falls.getNumVertices()];
-            falls.getVertices(sheet, 0);
-            for (int i = 0; i < sheet.length; i += STRIDE) {
+            int[] order = falls.indices.toArray();
+            float[] sheet = new float[STRIDE * falls.size()];
+            for (int i = 0, source = 0; i < sheet.length; i += STRIDE, source += falls.stride()) {
+                System.arraycopy(falls.vertices.items, source, sheet, i, falls.stride());
                 sheet[i + 12] = FALL + palette;
                 // The shared shadow pass treats material.z as an alpha cutoff.
                 if (molten) {

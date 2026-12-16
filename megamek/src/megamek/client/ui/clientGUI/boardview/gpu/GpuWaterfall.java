@@ -6,7 +6,6 @@ import java.util.List;
 import java.util.Random;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
 
@@ -18,6 +17,8 @@ import com.badlogic.gdx.math.Vector3;
  * sheets, patterns and spray carry on round it without a gap or a seam.
  */
 final class GpuWaterfall {
+    /** Position, normal, UV and the four independent sheet channels, before a renderer packs them. */
+    static final int SHEET_FLOATS = 12;
     /** How far out a fall lands per unit of drop, and the bounds of that throw at hex scale 1, in world units. */
     private static final float THROW = .16f;
     private static final float MIN_THROW = 1.5f;
@@ -285,7 +286,7 @@ final class GpuWaterfall {
             return Landing.at(landings, s);
         }
 
-        void draw(MeshPartBuilder mesh, BoardSurface surface, BoardSurface.Side drop, GpuWaterShader.Pools pools) {
+        void draw(BoardMeshWriter mesh, BoardSurface surface, BoardSurface.Side drop, GpuWaterShader.Pools pools) {
             for (Stream stream : streams) {
                 strip(mesh, surface, drop, pools, stream, this);
             }
@@ -370,7 +371,7 @@ final class GpuWaterfall {
 
     // Red is distance down the fall, green local thickness, blue supply and alpha the pool's agitation.
     // U follows the crest and V measures flight in seconds at 1 g, without clipping tall falls to pool depth.
-    private static void strip(MeshPartBuilder mesh, BoardSurface surface, BoardSurface.Side drop,
+    private static void strip(BoardMeshWriter mesh, BoardSurface surface, BoardSurface.Side drop,
           GpuWaterShader.Pools pools, Stream stream, Sheet sheet) {
         float[] across = sheet.across;
         var crest = surface.crest(drop);
@@ -382,7 +383,7 @@ final class GpuWaterfall {
         float[] times = lava ? new float[rows] : null;
         Color data = new Color(0, 0, lava ? Math.min(1, height / (GpuWaterShader.DEPTH_RANGE * BoardGeometry.level()))
               : sheet.rate, 0);
-        short[][] index = new short[columns + 1][rows];
+        int[][] index = new int[columns + 1][rows];
         Vector3 alongMouth = new Vector3(), alongPath = new Vector3(), normal = new Vector3();
         for (int i = 0; i <= columns; i++) {
             if (lava) { lavaFlightTimes(grid[i], times); }
@@ -419,8 +420,7 @@ final class GpuWaterfall {
                     data.r = Math.clamp((grid[i][1].z - p.z) / (grid[i][1].z - foot.z), 0, 1);
                     data.g = sheet.landings[i].thickness;
                 }
-                index[i][r] = mesh.vertex(new MeshPartBuilder.VertexInfo().setPos(p).setNor(normal)
-                      .setUV(across[stream.first() + i], times[r]).setCol(data));
+                index[i][r] = point(mesh, p, normal, across[stream.first() + i], times[r], data);
             }
         }
         for (int i = 0; i < columns; i++) {
@@ -429,7 +429,7 @@ final class GpuWaterfall {
             boolean dry = !lava && sheet.landings[i].thickness == 0 && sheet.landings[i + 1].thickness == 0;
             int last = dry ? 1 : rows - 1;
             for (int r = 0; r < last; r++) {
-                mesh.rect(index[i][r], index[i][r + 1], index[i + 1][r + 1], index[i + 1][r]);
+                mesh.quad(index[i][r], index[i][r + 1], index[i + 1][r + 1], index[i + 1][r]);
             }
         }
     }
@@ -489,13 +489,11 @@ final class GpuWaterfall {
      * share of {@link #SPRAY_SPEED}, alpha the kind (0 a puff, a half a droplet, 1 mist). A taller fall throws its
      * spray higher and farther.
      */
-    static void spray(MeshPartBuilder mesh, BoardSurface surface, BoardSurface.Side drop, Sheet sheet) {
+    static void spray(BoardMeshWriter mesh, BoardSurface surface, BoardSurface.Side drop, Sheet sheet) {
         spray(surface, drop, sheet, (hit, direction, data) -> {
             float u = hit.across + 1, v = hit.delay + 1;
-            short first = mesh.vertex(corner(hit.point, direction, -u, -v, data));
-            short second = mesh.vertex(corner(hit.point, direction, u, -v, data));
-            mesh.rect(first, second, mesh.vertex(corner(hit.point, direction, u, v, data)),
-                  mesh.vertex(corner(hit.point, direction, -u, v, data)));
+            mesh.quad(point(mesh, hit.point, direction, -u, -v, data), point(mesh, hit.point, direction, u, -v, data),
+                  point(mesh, hit.point, direction, u, v, data), point(mesh, hit.point, direction, -u, v, data));
         });
     }
 
@@ -563,8 +561,8 @@ final class GpuWaterfall {
         return 14 * BoardRelief.metres(1);
     }
 
-    private static MeshPartBuilder.VertexInfo corner(Vector3 origin, Vector3 direction, float u, float v, Color data) {
-        return new MeshPartBuilder.VertexInfo().setPos(origin).setNor(direction).setUV(u, v).setCol(data);
+    private static int point(BoardMeshWriter mesh, Vector3 p, Vector3 n, float u, float v, Color data) {
+        return mesh.vertex(p.x, p.y, p.z, n.x, n.y, n.z, u, v, data.r, data.g, data.b, data.a);
     }
 
     /**
