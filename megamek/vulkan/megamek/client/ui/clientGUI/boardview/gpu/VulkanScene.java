@@ -1453,22 +1453,29 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         float diameter;
         if (TreeLod.pixels(species) == TreeLod.SCATTER) {
             diameter = placed.getDimensions(center).len();
-            chunk.shrubDiameter = Math.max(chunk.shrubDiameter, diameter);
             double turns = Math.atan2(placement.items[5], placement.items[4]) / (2 * Math.PI);
             placement.items[14] = GpuTerrain.SCATTER_TINT * (float) (2 * (turns - Math.floor(turns)) - 1);
-            placement.items[15] = groups.size();
         } else {
             diameter = TreeLod.diameter(levels[0].box(), transform);
-            if (scene.tile(at).cover().structure() > 0 || bridges.containsKey(at)) { roof(at, placed); }
         }
+        if (dressing(species)) {
+            chunk.shrubDiameter = Math.max(chunk.shrubDiameter, diameter);
+            placement.items[15] = groups.size();
+        } else if (scene.tile(at).cover().structure() > 0 || bridges.containsKey(at)) { roof(at, placed); }
         trees.add(chunk, species, diameter, placement.items, levels, transform);
+    }
+
+    // Shelf and scatter fungi retain their own meshes and pigment, but disappear with shrubs in Tactical View.
+    private static boolean dressing(String species) {
+        return TreeLod.pixels(species) == TreeLod.SCATTER
+              || BoardFungus.SCATTER.contains(species) || BoardFungus.CLIFF.contains(species);
     }
 
     private void appendTrees(VulkanTextures textures, boolean impostors) {
         for (var entry : treeModels.entrySet()) {
             var name = entry.getKey();
             var models = entry.getValue();
-            int mask = TreeLod.pixels(name) == TreeLod.SCATTER ? VulkanLod.SHRUBS : 0;
+            int mask = dressing(name) ? VulkanLod.SHRUBS : 0;
             int start = 0, base = 0;
             VulkanModel previous = null;
             for (int level = 0; level < models.length; level++) {
