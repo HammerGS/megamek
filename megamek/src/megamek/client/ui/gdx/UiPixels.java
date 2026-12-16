@@ -35,6 +35,13 @@ public final class UiPixels implements TextureData {
         return new Texture(new UiPixels(width, height, GL20.GL_RGBA, pixels, mipmaps, false));
     }
 
+    /** A mutable RGBA page. Only scene artwork has sRGB-encoded colour channels. */
+    public static UiPixels atlas(int width, int height, ByteBuffer pixels, boolean mipmaps, boolean sceneColors) {
+        return new UiPixels(width, height, sceneColors ? GL30.GL_SRGB8_ALPHA8 : GL20.GL_RGBA, pixels, mipmaps, true);
+    }
+
+    public boolean isSrgb() { return format == GL30.GL_SRGB8_ALPHA8; }
+
     static UiPixels coverage(int width, int height, ByteBuffer pixels, boolean mipmaps) {
         return new UiPixels(width, height, GL30.GL_R8, pixels, mipmaps, true);
     }

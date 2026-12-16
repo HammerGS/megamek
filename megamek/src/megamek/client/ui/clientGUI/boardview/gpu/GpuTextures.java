@@ -1,7 +1,9 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.IntBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -16,11 +18,10 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.GL30;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.PixmapPacker;
-import com.badlogic.gdx.graphics.g2d.TextureAtlas;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
-import com.badlogic.gdx.graphics.glutils.PixmapTextureData;
 import com.badlogic.gdx.utils.Disposable;
+import megamek.client.ui.gdx.AtlasLayout;
+import megamek.client.ui.gdx.UiPixels;
 
 /** Shared atlas ownership. Pixel changes update existing slots without invalidating mesh UVs. */
 final class GpuTextures<K> implements Disposable {
@@ -29,13 +30,13 @@ final class GpuTextures<K> implements Disposable {
     /** One packed slot. Keys with equal artwork share it; {@code users} counts them. */
     private static final class Entry {
         final BoardScene.Pixels pixels;
-        final String name;
+        final Page page;
         final TextureRegion region;
         int users;
 
-        Entry(BoardScene.Pixels pixels, String name, TextureRegion region) {
+        Entry(BoardScene.Pixels pixels, Page page, TextureRegion region) {
             this.pixels = pixels;
-            this.name = name;
+            this.page = page;
             this.region = region;
         }
     }
@@ -43,24 +44,44 @@ final class GpuTextures<K> implements Disposable {
     private final Map<K, Entry> entries = new HashMap<>();
     /** The slots some key uses, by artwork. A slot whose last key moved on stays packed until the pages are rebuilt. */
     private final Map<BoardScene.Pixels, Entry> slots = new HashMap<>();
-    // PixmapPacker owns layout and CPU pixels only; each atlas owns its managed page textures.
-    private final Map<PixmapPacker.Page, Texture> pageTextures = new IdentityHashMap<>();
-    private final boolean mipmaps;
-    private final boolean sceneColors;
-    private PixmapPacker packer;
-    private TextureAtlas atlas;
-    private int slotCount;
-    private long packedArea, liveArea;
-    private boolean retainReplaced;
-    private record Pages(TextureAtlas color, PixmapPacker colorPacker) implements Disposable {
-        @Override
-        public void dispose() {
-            if (color != null) { color.dispose(); }
-            if (colorPacker != null) { colorPacker.dispose(); }
+    private static final class Page {
+        final ByteBuffer rgba;
+        Texture texture;
+
+        Page(int width, int height) {
+            rgba = ByteBuffer.allocateDirect(width * height * 4);
         }
     }
+
+    /** The page textures own the same CPU rows for incremental edits and context restoration. */
+    private static final class Pages implements Disposable {
+        final int width;
+        final int height;
+        final AtlasLayout layout;
+        final List<Page> pages = new ArrayList<>();
+
+        Pages(int width, int height) {
+            this.width = width;
+            this.height = height;
+            layout = new AtlasLayout(width, height, ATLAS_BLEED);
+        }
+
+        @Override
+        public void dispose() {
+            for (Page page : pages) {
+                if (page.texture != null) { page.texture.dispose(); }
+            }
+            pages.clear();
+        }
+    }
+
+    private final boolean mipmaps;
+    private final boolean sceneColors;
+    private Pages atlas;
+    private long packedArea, liveArea;
+    private boolean retainReplaced;
     private final List<Pages> retired = new ArrayList<>();
-    private TextureAtlas publishedColor;
+    private Pages publishedColor;
 
     /** What a new atlas's pages must hold: its images' area with their margins, and the largest image each way. */
     private record Extent(long area, int width, int height) {
@@ -70,22 +91,12 @@ final class GpuTextures<K> implements Disposable {
                   unique.stream().mapToInt(BoardScene.Pixels::height).max().orElse(0));
         }
 
-        PixmapPacker packer() {
+        Pages allocate() {
             int side = 128;
             while (side < 2048 && side * (long) side < area * 1.3) { side *= 2; }
             // Guillotine packing reserves two outer margins AND one margin on each packed rectangle.
-            return new PixmapPacker(Math.max(side, width + 3 * ATLAS_BLEED), Math.max(side, height + 3 * ATLAS_BLEED),
-                  Pixmap.Format.RGBA8888, ATLAS_BLEED, true);
+            return new Pages(Math.max(side, width + 3 * ATLAS_BLEED), Math.max(side, height + 3 * ATLAS_BLEED));
         }
-    }
-
-    /** Packs the images no slot holds yet, each once, in the map's order: each one's slot name. */
-    private Map<BoardScene.Pixels, String> packed(Map<K, BoardScene.Pixels> images) {
-        Map<BoardScene.Pixels, String> names = new LinkedHashMap<>();
-        images.forEach((key, pixels) -> {
-            if (!slots.containsKey(pixels) && !names.containsKey(pixels)) { names.put(pixels, pack(pixels)); }
-        });
-        return names;
     }
 
     /** Terrain keeps old atlas pages alive until all meshes borrowing them have been retired. */
@@ -95,24 +106,20 @@ final class GpuTextures<K> implements Disposable {
 
     void releaseRetiredPages() {
         retired.removeIf(pages -> {
-            if (pages.color() != null && pages.color() == publishedColor) { return false; }
+            if (pages == publishedColor) { return false; }
             pages.dispose();
             return true;
         });
     }
 
     private void replacePages() {
-        if (!retainReplaced) { dispose(); return; }
-        Pages pages = new Pages(atlas, packer);
-        if (atlas != null && atlas == publishedColor) {
-            retired.add(pages);
-        } else { pages.dispose(); }
+        if (atlas != null) {
+            if (retainReplaced && atlas == publishedColor) { retired.add(atlas); }
+            else { atlas.dispose(); }
+        }
         atlas = null;
-        packer = null;
-        pageTextures.clear();
         entries.clear();
         slots.clear();
-        slotCount = 0;
         packedArea = 0;
         liveArea = 0;
     }
@@ -173,9 +180,9 @@ final class GpuTextures<K> implements Disposable {
             Map<Entry, Entry> next = new IdentityHashMap<>();
             replacements.forEach((old, pixels) -> {
                 if (!old.pixels.equals(pixels)) {
-                    // PixmapPacker duplicates one edge pixel. Refresh it as well as the interior when a slot changes.
-                    replace(packer, old.name, old.region, pixels);
-                    Entry entry = new Entry(pixels, old.name, old.region);
+                    write(old.page, old.region.getRegionX(), old.region.getRegionY(), pixels);
+                    upload(old.page, old.region);
+                    Entry entry = new Entry(pixels, old.page, old.region);
                     entry.users = old.users;
                     next.put(old, entry);
                     updated.add(old.region.getTexture());
@@ -197,18 +204,14 @@ final class GpuTextures<K> implements Disposable {
         // Append new artwork without moving any live slot. Compact only when discarded artwork would more
         // than double the live storage (with one page of headroom), or the page size must change.
         boolean repack = atlas == null
-              || extent.width() + 3 * ATLAS_BLEED > packer.getPageWidth()
-              || extent.height() + 3 * ATLAS_BLEED > packer.getPageHeight()
-              || packedArea + addedArea > Math.max(2 * area, (long) packer.getPageWidth() * packer.getPageHeight());
+              || extent.width() + 3 * ATLAS_BLEED > atlas.width
+              || extent.height() + 3 * ATLAS_BLEED > atlas.height
+              || packedArea + addedArea > Math.max(2 * area, (long) atlas.width * atlas.height);
         if (repack) {
             replacePages();
-            packer = extent.packer();
+            atlas = extent.allocate();
         }
-        Map<BoardScene.Pixels, String> names = packed(images);
-        if (!names.isEmpty()) {
-            atlas = atlas(packer, atlas, names.values());
-            names.forEach((pixels, name) -> index(pixels, name, atlas.findRegion(name)));
-        }
+        packMissing(images);
         // Rebind every key; a slot no key uses any more leaves the index, its pixels staying packed until a repack.
         entries.clear();
         slots.values().forEach(entry -> entry.users = 0);
@@ -255,8 +258,8 @@ final class GpuTextures<K> implements Disposable {
             Entry target = slots.get(pixels);
             if (target != null) {
                 arrivals.merge(target, 1, Integer::sum);
-            } else if (pixels.width() + 3 * ATLAS_BLEED > packer.getPageWidth()
-                  || pixels.height() + 3 * ATLAS_BLEED > packer.getPageHeight()) {
+            } else if (pixels.width() + 3 * ATLAS_BLEED > atlas.width
+                  || pixels.height() + 3 * ATLAS_BLEED > atlas.height) {
                 return null;
             } else if (fresh.add(pixels)) {
                 addedArea += area(pixels);
@@ -266,15 +269,10 @@ final class GpuTextures<K> implements Disposable {
         for (var item : arrivals.entrySet()) {
             if (item.getKey().users + item.getValue() == 0) { area -= area(item.getKey().pixels); }
         }
-        if (packedArea + addedArea > Math.max(2 * area, (long) packer.getPageWidth() * packer.getPageHeight())) {
+        if (packedArea + addedArea > Math.max(2 * area, (long) atlas.width * atlas.height)) {
             return null;
         }
-        Map<BoardScene.Pixels, String> names = new LinkedHashMap<>();
-        for (BoardScene.Pixels pixels : changed.values()) {
-            if (fresh.contains(pixels) && !names.containsKey(pixels)) { names.put(pixels, pack(pixels)); }
-        }
-        if (!names.isEmpty()) { atlas = atlas(packer, atlas, names.values()); }
-        names.forEach((pixels, name) -> index(pixels, name, atlas.findRegion(name)));
+        packMissing(changed);
         changed.forEach((key, pixels) -> {
             entries.get(key).users--;
             Entry entry = slots.get(pixels);
@@ -290,37 +288,22 @@ final class GpuTextures<K> implements Disposable {
         return changed.keySet();
     }
 
-    /** Packs artwork into the next slot and returns the slot's name. */
-    private String pack(BoardScene.Pixels pixels) {
-        String name = "image" + slotCount++;
-        pack(packer, name, pixels);
-        packedArea += area(pixels);
-        return name;
-    }
-
-    private void index(BoardScene.Pixels pixels, String name, TextureRegion region) {
-        slots.put(pixels, new Entry(pixels, name, region));
-        liveArea += area(pixels);
-    }
-
-    private static long area(BoardScene.Pixels pixels) {
-        return (long) (pixels.width() + ATLAS_BLEED) * (pixels.height() + ATLAS_BLEED);
-    }
-
-    private TextureAtlas atlas(PixmapPacker source, TextureAtlas result, Iterable<String> names) {
-        if (result == null) { result = new TextureAtlas(); }
-        Set<PixmapPacker.Page> created = new HashSet<>();
-        // All slots are packed already. Upload a new page once, directly in its final color/data format.
-        for (String name : names) {
-            var page = source.getPage(name);
-            if (pageTextures.containsKey(page)) { continue; }
-            Pixmap pixels = page.getPixmap();
-            Texture texture = new Texture(sceneColors
-                  ? GpuColorTexture.data(pixels, mipmaps, true)
-                  : new PixmapTextureData(pixels, pixels.getFormat(), mipmaps, false, true));
-            result.getTextures().add(texture);
-            pageTextures.put(page, texture);
-            created.add(page);
+    /** Pack each new image once in map order. Finish all CPU writes before uploading a new page. */
+    private void packMissing(Map<K, BoardScene.Pixels> images) {
+        int priorPages = atlas.pages.size();
+        Map<BoardScene.Pixels, AtlasLayout.Slot> added = new LinkedHashMap<>();
+        for (BoardScene.Pixels pixels : images.values()) {
+            if (slots.containsKey(pixels) || added.containsKey(pixels)) { continue; }
+            var at = atlas.layout.pack(pixels.width(), pixels.height());
+            if (at.page() == atlas.pages.size()) { atlas.pages.add(new Page(atlas.width, atlas.height)); }
+            write(atlas.pages.get(at.page()), at.x(), at.y(), pixels);
+            added.put(pixels, at);
+            packedArea += area(pixels);
+        }
+        for (int i = priorPages; i < atlas.pages.size(); i++) {
+            Page page = atlas.pages.get(i);
+            Texture texture = new Texture(UiPixels.atlas(atlas.width, atlas.height, page.rgba, mipmaps, sceneColors));
+            page.texture = texture;
             texture.setFilter(mipmaps ? Texture.TextureFilter.MipMapLinearLinear : Texture.TextureFilter.Linear,
                   Texture.TextureFilter.Linear);
             if (mipmaps) {
@@ -330,56 +313,39 @@ final class GpuTextures<K> implements Disposable {
             }
         }
         Set<Texture> updated = new HashSet<>();
-        for (String name : names) {
-            var page = source.getPage(name);
-            var rect = source.getRect(name).bounds;
-            Texture texture = pageTextures.get(page);
-            TextureRegion region = result.addRegion(name, texture, rect.x, rect.y, rect.width, rect.height);
-            if (!created.contains(page)) {
-                upload(page.getPixmap(), region);
-                updated.add(texture);
+        added.forEach((pixels, at) -> {
+            Page page = atlas.pages.get(at.page());
+            var region = new TextureRegion(page.texture, at.x(), at.y(), pixels.width(), pixels.height());
+            if (at.page() < priorPages) {
+                upload(page, region);
+                updated.add(page.texture);
             }
-        }
+            slots.put(pixels, new Entry(pixels, page, region));
+            liveArea += area(pixels);
+        });
         if (mipmaps) { updated.forEach(GpuTextures::regenerateMipmaps); }
-        return result;
     }
 
-    private static void pack(PixmapPacker target, String name, BoardScene.Pixels pixels) {
-        Pixmap pixmap = pixmap(pixels, 0);
-        try {
-            target.pack(name, pixmap);
-        } finally {
-            pixmap.dispose();
-        }
+    private static long area(BoardScene.Pixels pixels) {
+        return (long) (pixels.width() + ATLAS_BLEED) * (pixels.height() + ATLAS_BLEED);
     }
 
-    private static void replace(PixmapPacker target, String name, TextureRegion region, BoardScene.Pixels pixels) {
-        Pixmap page = target.getPage(name).getPixmap();
-        Pixmap pixmap = pixmap(pixels, 1);
-        try {
-            // Keep the managed backing image in sync for context restoration as well.
-            page.setBlending(Pixmap.Blending.None);
-            page.drawPixmap(pixmap, region.getRegionX() - 1, region.getRegionY() - 1);
-        } finally {
-            pixmap.dispose();
-        }
-        upload(page, region);
+    /** A one-pixel copy of each edge keeps bilinear samples inside the image. */
+    private void write(Page page, int x, int y, BoardScene.Pixels pixels) {
+        writeRgba(pixels, 1, page.rgba.asIntBuffer(), (y - 1) * atlas.width + x - 1, atlas.width);
     }
 
-    /** Uploads one slot and its duplicated border from the page's backing image; the rest of the page stays as it is. */
-    private static void upload(Pixmap page, TextureRegion region) {
+    /** Upload one changed slot including the filter border. The rest of the page stays as it is. */
+    private static void upload(Page page, TextureRegion region) {
         int x = region.getRegionX() - 1, y = region.getRegionY() - 1;
         int width = region.getRegionWidth() + 2, height = region.getRegionHeight() + 2;
-        Pixmap part = new Pixmap(width, height, Pixmap.Format.RGBA8888);
-        try {
-            part.setBlending(Pixmap.Blending.None);
-            part.drawPixmap(page, x, y, width, height, 0, 0, width, height);
-            region.getTexture().bind();
-            Gdx.gl.glTexSubImage2D(GL20.GL_TEXTURE_2D, 0, x, y, width, height, part.getGLFormat(), part.getGLType(),
-                  part.getPixels());
-        } finally {
-            part.dispose();
+        ByteBuffer part = ByteBuffer.allocateDirect(width * height * 4);
+        for (int row = 0; row < height; row++) {
+            int start = ((y + row) * page.texture.getWidth() + x) * 4;
+            part.put(row * width * 4, page.rgba, start, width * 4);
         }
+        page.texture.bind();
+        Gdx.gl.glTexSubImage2D(GL20.GL_TEXTURE_2D, 0, x, y, width, height, GL20.GL_RGBA, GL20.GL_UNSIGNED_BYTE, part);
     }
 
     private static void regenerateMipmaps(Texture texture) {
@@ -392,17 +358,22 @@ final class GpuTextures<K> implements Disposable {
         result.setBlending(Pixmap.Blending.None);
         // One direct-buffer write loop instead of one JNI call per pixel. RGBA bytes have fixed order.
         var buffer = result.getPixels().duplicate().order(ByteOrder.BIG_ENDIAN).asIntBuffer();
+        writeRgba(image, border, buffer, 0, result.getWidth());
+        return result;
+    }
+
+    private static void writeRgba(BoardScene.Pixels image, int border, IntBuffer buffer, int offset, int stride) {
         if (border == 0) {
             image.writeRgba(buffer, 0, image.width() * image.height());
         } else {
             for (int y = -border; y < image.height() + border; y++) {
+                buffer.position(offset + (y + border) * stride);
                 int row = Math.clamp(y, 0, image.height() - 1) * image.width();
                 for (int x = 0; x < border; x++) { buffer.put(image.rgba(row)); }
                 image.writeRgba(buffer, row, image.width());
                 for (int x = 0; x < border; x++) { buffer.put(image.rgba(row + image.width() - 1)); }
             }
         }
-        return result;
     }
 
     TextureRegion region(K key) {
@@ -416,19 +387,6 @@ final class GpuTextures<K> implements Disposable {
     public void dispose() {
         publishedColor = null;
         releaseRetiredPages();
-        if (atlas != null) {
-            atlas.dispose();
-            atlas = null;
-        }
-        if (packer != null) {
-            packer.dispose();
-            packer = null;
-        }
-        pageTextures.clear();
-        entries.clear();
-        slots.clear();
-        slotCount = 0;
-        packedArea = 0;
-        liveArea = 0;
+        replacePages();
     }
 }

@@ -15,6 +15,7 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.TextureData;
 import com.badlogic.gdx.graphics.glutils.GLOnlyTextureData;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuTextureCompression.Kind;
+import megamek.client.ui.gdx.UiPixels;
 
 /** Core-GL image uploads: scene RGB uses sRGB storage, numerical maps and all alpha channels keep their values. */
 final class GpuColorTexture {
@@ -22,6 +23,7 @@ final class GpuColorTexture {
 
     static boolean isColor(Texture texture) {
         return texture.getTextureData() instanceof ImageData data && data.color
+              || texture.getTextureData() instanceof UiPixels page && page.isSrgb()
               || texture.getTextureData() instanceof LinearData
               || texture.getTextureData() instanceof GpuTextureCompression.Data data && data.color;
     }
@@ -179,12 +181,7 @@ final class GpuColorTexture {
 
     /** The caller still owns the Pixmap; the upload completes before this method returns. */
     static Texture create(Pixmap pixels, boolean mipmaps) {
-        return new Texture(data(pixels, mipmaps, false));
-    }
-
-    /** A packer's managed texture borrows its page Pixmap for context restoration and future page updates. */
-    static TextureData data(Pixmap pixels, boolean mipmaps, boolean managed) {
-        return new ImageData(() -> pixels, mipmaps, managed, false, true);
+        return new Texture(new ImageData(() -> pixels, mipmaps, false, false, true));
     }
 
     /** Bounded composed RGB is encoded once for sRGB8 storage; alpha remains independent eight-bit coverage. */
