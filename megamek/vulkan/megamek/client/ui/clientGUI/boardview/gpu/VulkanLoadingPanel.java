@@ -2,7 +2,6 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.awt.Font;
-import java.util.Locale;
 import java.util.stream.Collectors;
 
 import megamek.client.ui.Messages;
@@ -11,8 +10,6 @@ import megamek.client.ui.design.HudFonts;
 import megamek.client.ui.design.HudPalette;
 import org.megamek.render.GlyphAtlas;
 import org.megamek.render.ui.Label;
-import org.megamek.render.ui.Panel;
-import org.megamek.render.ui.ProgressBar;
 import org.megamek.render.ui.TextBlock;
 import org.megamek.render.vulkan.VulkanUi;
 
@@ -20,7 +17,8 @@ import org.megamek.render.vulkan.VulkanUi;
 final class VulkanLoadingPanel {
     private final GlyphAtlas atlas;
     private final VulkanUi.Layer layer;
-    private final Font small, body, phase, title, caption, value;
+    private final Font small, body, phase, title;
+    private final VulkanProgressMeter meter;
     final float scale;
     private float pulse;
     private TerrainLoadProgress.Sections sections;
@@ -34,8 +32,7 @@ final class VulkanLoadingPanel {
         body = fonts.at(HudFonts.BODY, scale);
         phase = fonts.at(HudFonts.PHASE, scale);
         title = fonts.at(HudFonts.TITLE, scale);
-        caption = fonts.at(HudFonts.CAPTION, scale);
-        value = fonts.at(HudFonts.BUTTON, scale).deriveFont(13 * scale);
+        meter = new VulkanProgressMeter(fonts, scale);
     }
 
     void update(int width, int height, float elapsed, String message, VulkanLoadProgress.Snapshot state) {
@@ -86,14 +83,8 @@ final class VulkanLoadingPanel {
 
     private void progress(TerrainLoadProgress.Step task, int width, float top) {
         float room = Math.min(width * .9f, 420 * scale);
-        var panel = new Panel(room, 24 * scale, 0);
-        String taskName = Messages.getString("GpuBoard.loading." + task.task()).toUpperCase(Locale.ROOT);
-        float share = Math.clamp((float) task.completed() / task.total(), 0, 1);
-        var percent = new Label(atlas.layout(value, (int) (100 * share) + "%"), 0xFFFFFFFF, room);
-        var name = new Label(atlas.layout(caption, taskName), HudPalette.MUTED, room - percent.width() - 4 * scale);
-        panel.add(name, 0, (16 * scale - name.height()) / 2);
-        panel.add(percent, room - percent.width(), (16 * scale - percent.height()) / 2);
-        panel.add(new ProgressBar(room, 4 * scale, share, HudPalette.TRACK, HudPalette.MINT), 0, 20 * scale);
+        String taskName = Messages.getString("GpuBoard.loading." + task.task());
+        var panel = meter.layout(atlas, room, taskName, (float) task.completed() / task.total());
         panel.draw(layer, Math.round((width - room) / 2), Math.round(top));
     }
 

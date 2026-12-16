@@ -53,7 +53,7 @@ final class VulkanBoardUi implements AutoCloseable {
     private VulkanEditorGhosts ghosts;
     private float top = Float.NaN;
     private GlyphAtlas atlas;
-    private VulkanUi.Layer projected, measurement, panel, editorText;
+    private VulkanUi.Layer projected, measurement, panel, editorText, printLayer;
     private RulerModel.Snapshot ruler = RulerModel.Snapshot.NONE;
     private final float[] rulerView = new float[16];
     private VulkanHexLabels labels;
@@ -114,6 +114,8 @@ final class VulkanBoardUi implements AutoCloseable {
         }
         if (annotations != null) { annotations.clear(); }
         if (editorText != null) { editorText.clear(); }
+        if (printLayer != null) { printLayer.clear(); }
+        if (battle != null && battle.print != null) { battle.print.clear(); }
         ruler = RulerModel.Snapshot.NONE;
         card = "";
     }
@@ -198,6 +200,13 @@ final class VulkanBoardUi implements AutoCloseable {
         }
         board.ink().labels(batch, target, !projected.empty() && !camera.tactical());
         int w = target.width(), h = target.height();
+        if (printLayer != null) { printLayer.clear(); }
+        if (battle != null && battle.print != null && battle.ui instanceof GpuMapHud hud) {
+            if (printLayer == null) { printLayer = batch.addLayer(); }
+            float center = hud.framingLeft() + hud.framingWidth() / 2;
+            float bottom = h - hud.framingBottom() - GpuBoardHud.GAP * hud.displayScale();
+            battle.print.draw(printLayer, atlas, fonts, center, bottom, hud.displayScale());
+        }
         if (editorText != null) { editorText.clear(); }
         var editor = battle == null ? null : battle.editor;
         if (editor != null || preview != null && !preview.label().isEmpty()) {

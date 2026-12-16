@@ -483,8 +483,7 @@ final class VulkanBoardLoop {
             // pointer hits and callbacks on the same released terrain as the installed meshes.
             var frame = source.isGameplay() ? displayed : timeline.frame().withScene(installed);
             float factor = size.framebufferScale(preference);
-            view.ui().update(board, withHud ? frame.scene() : null, overlays.hexTypes(),
-                  overlays.hexLabelOutline(), map ? frame.tooltip() : "", factor, frame.panels().los());
+            var pick = view.input().hovered();
             if (battle != null) {
                 if (battle.ui instanceof GpuMapHud mapHud) {
                     var printer = view.printer();
@@ -495,11 +494,14 @@ final class VulkanBoardLoop {
                                   switches, classic, source.isEditor());
                         }
                     }
-                    mapHud.print(printer.current());
+                    battle.print(printer.current());
                     mapHud.editing(changing);
                 }
-                var pick = view.input().hovered();
                 battle.prepare(frame, view.units(), pick, timeline.hudBusy(), elapsed, factor);
+            }
+            view.ui().update(board, withHud ? frame.scene() : null, overlays.hexTypes(),
+                  overlays.hexLabelOutline(), map ? frame.tooltip() : "", factor, frame.panels().los());
+            if (battle != null) {
                 var tuning = battle.tuning;
                 tuning.syncCamera();
                 tuning.terrainProgress(changing ? update.percent() : -1);

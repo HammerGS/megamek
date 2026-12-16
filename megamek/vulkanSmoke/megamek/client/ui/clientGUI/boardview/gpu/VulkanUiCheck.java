@@ -282,8 +282,8 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         var frame = published(source);
         if (frame.tooltip().isEmpty()) { throw new AssertionError("No data for inspected hex"); }
         for (float scale : new float[] { 1, 1.5f }) {
-            ui.update(view.board(), false, false, frame.tooltip(), scale, RulerModel.Snapshot.NONE);
             hud.prepare(frame, view.units(), GpuBoardClicks.Pick.NONE, false, 0, scale);
+            ui.update(view.board(), false, false, frame.tooltip(), scale, RulerModel.Snapshot.NONE);
             var pixels = draw();
             if (ui.panel().empty() || hud.stage().getRoot().findActor("map-hex") != null) {
                 throw new AssertionError("Map preview must draw one native card");
@@ -296,10 +296,45 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
                           + Integer.toHexString(pixels.getInt(corner)));
                 }
             }
+            print(hud, frame, scale);
         }
         source.inspect(null);
         ui.clear();
         System.out.println("Verified a single native hex card in the interactive map HUD at 1x and 1.5x");
+        System.out.println("Verified native print cancellation, dragging out and losing focus at both scales");
+    }
+
+    private void print(VulkanBattleHud hud, BoardSource.Frame frame, float scale) throws IOException {
+        int w = view.target().width(), h = view.target().height(), bytes = w * h * 4;
+        int x = w / 2 + Math.round(115 * scale), y = h - Math.round(103 * scale);
+        var request = new GpuBoardPrint.Request(frame.scene(), Path.of("unused.jpg"),
+              () -> { throw new AssertionError("Unexpected print completion"); }, failure -> { });
+        var job = new GpuBoardPrint(request, BoardAtmosphere.DEFAULTS);
+        try {
+            hud.print(job);
+            view.ui().update(view.board(), false, false, "", scale, RulerModel.Snapshot.NONE);
+            var before = ByteBuffer.allocate(bytes).put(0, draw(), 0, bytes);
+            if (!hud.hit(x, y) || !hud.press(w / 2, y, 0)) { throw new AssertionError("Print card let a click through"); }
+            hud.release(x, y, 0);
+            hud.movePointer(x, y);
+            view.ui().update(view.board(), false, false, "", scale, RulerModel.Snapshot.NONE);
+            if (before.equals(draw().slice(0, bytes))) { throw new AssertionError("No highlight on Cancel"); }
+            if (!hud.press(x, y, 0)) { throw new AssertionError("Could not press Cancel"); }
+            hud.release(0, 0, 0);
+            hud.press(x, y, 0);
+            hud.focusLost();
+            hud.release(x, y, 0);
+            if (job.cancelled()) { throw new AssertionError("Cancelled an interrupted click"); }
+            hud.press(x, y, 0);
+            hud.release(x, y, 0);
+            if (!job.cancelled()) { throw new AssertionError("Cancel did not reach the print job"); }
+        } finally {
+            hud.print(null);
+            job.dispose();
+        }
+        view.ui().update(view.board(), false, false, "", scale, RulerModel.Snapshot.NONE);
+        draw();
+        if (hud.hit(x, y)) { throw new AssertionError("Dismissed print card still intercepts the board"); }
     }
 
     /** Sample the center of a stroke or the undisturbed board between two dashes. */

@@ -12,6 +12,9 @@ public final class UiDefaults {
     public static final Color LINE = color(HudPalette.LINE);
     public static final Color RAIL = color(HudPalette.RAIL);
     public static final Color CORNER = color(HudPalette.CORNER);
+    public static final Color ACCENT = color(HudPalette.ACCENT);
+    public static final Color QUIET = color(HudPalette.QUIET);
+    public static final Color HOVER = color(HudPalette.HOVER);
     public static final Color AMBER = color(HudPalette.AMBER);
     public static final Color MINT = color(HudPalette.MINT);
     public static final Color TRACK = color(HudPalette.TRACK);

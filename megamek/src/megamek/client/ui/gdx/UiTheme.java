@@ -53,7 +53,7 @@ import megamek.client.ui.design.HudFonts.Face;
  */
 public final class UiTheme implements Disposable {
     public static final Color TEXT = UiDefaults.TEXT;
-    public static final Color ACCENT = Color.valueOf("CBD3D0");
+    public static final Color ACCENT = UiDefaults.ACCENT;
     public static final Color MUTED = UiDefaults.MUTED;
     public static final Color DISABLED = Color.valueOf("5F6B69");
     public static final Color PANEL = UiDefaults.PANEL;
@@ -73,8 +73,8 @@ public final class UiTheme implements Disposable {
     // Secondary text on a filled surface: a pressed button's sub-label, a highlighted popover item's detail.
     public static final Color FILL_MUTED = Color.valueOf("39433F");
     public static final Color MAIN = Color.valueOf("F1F3F2");
-    public static final Color QUIET = rgba(174, 187, 180, .24f);
-    public static final Color HOVER = Color.valueOf("E8F1EB");
+    public static final Color QUIET = UiDefaults.QUIET;
+    public static final Color HOVER = UiDefaults.HOVER;
     /** A bar's track. */
     public static final Color TRACK = UiDefaults.TRACK;
 
@@ -100,7 +100,7 @@ public final class UiTheme implements Disposable {
           new HudFont("hud-utility", Face.MEDIUM, 10.5f, .02f, ACCENT),
           new HudFont("hud-sub", Face.CONDENSED_MEDIUM, 10, .04f, MUTED),
           new HudFont("hud-caption", HudFonts.CAPTION, MUTED),
-          new HudFont("hud-mini", Face.CONDENSED_SEMIBOLD, 11, .06f, ACCENT),
+          new HudFont("hud-mini", HudFonts.MINI, ACCENT),
           new HudFont("hud-button", HudFonts.BUTTON, ACCENT),
           new HudFont("hud-name", Face.CONDENSED_BOLD, 13.5f, .05f, TEXT),
           new HudFont("hud-title", HudFonts.TITLE, TEXT),

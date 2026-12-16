@@ -27,6 +27,7 @@ public final class HudFonts {
     public static final Style SMALL = new Style(Face.REGULAR, 11.5f, 0);
     public static final Style CAPTION = new Style(Face.CONDENSED_SEMIBOLD, 10.5f, .14f);
     public static final Style BUTTON = new Style(Face.CONDENSED_SEMIBOLD, 12.5f, .08f);
+    public static final Style MINI = new Style(Face.CONDENSED_SEMIBOLD, 11, .06f);
     public static final Style TITLE = new Style(Face.CONDENSED_BOLD, 16, .07f);
     public static final Style PHASE = new Style(Face.CONDENSED_BOLD, 23, .02f);
 

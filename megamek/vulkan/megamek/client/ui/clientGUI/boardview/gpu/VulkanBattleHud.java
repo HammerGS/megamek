@@ -1,6 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
+
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
@@ -10,6 +12,7 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.common.board.Coords;
+import org.megamek.render.ui.Button;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanPipelineCache;
 import org.megamek.render.vulkan.VulkanTarget;
@@ -31,6 +34,7 @@ final class VulkanBattleHud implements AutoCloseable {
     final GpuBoardTuning tuning;
     final VulkanFieldOfView fieldOfView;
     VulkanEditorOverlay editor;
+    VulkanPrintPanel print;
     private BoardSource.Frame frame;
     private VulkanUnits units;
     private GpuBoardClicks.Pick pick;
@@ -68,6 +72,43 @@ final class VulkanBattleHud implements AutoCloseable {
 
     Stage stage() { return ui.stage(); }
 
+    void print(GpuBoardPrint job) {
+        if (print != null && print.job == job) { return; }
+        if (print != null) { print.clear(); }
+        print = job == null ? null : new VulkanPrintPanel(job);
+    }
+
+    boolean hit(int x, int y) {
+        return ui.hit(x, y) || print != null && print.contains(x, y);
+    }
+
+    private Button printButton(int x, int y) {
+        return ui.isModal() || ui.hit(x, y) ? null : print.buttonAt(x, y);
+    }
+
+    void movePointer(int x, int y) {
+        services.pointer(x, y);
+        if (print != null) { print.pointer.move(printButton(x, y)); }
+    }
+
+    /** Dispatch topmost controls first. The blank part of the print card also owns a press. */
+    boolean press(int x, int y, int code) {
+        services.pointer(x, y);
+        services.button(code, true);
+        if (stage().touchDown(x, y, 0, code) || ui.hit(x, y)) { return true; }
+        if (print == null || !print.contains(x, y)) { return false; }
+        if (code == GLFW_MOUSE_BUTTON_LEFT && !ui.isModal()) { print.pointer.press(print.buttonAt(x, y)); }
+        return true;
+    }
+
+    void release(int x, int y, int code) {
+        services.pointer(x, y);
+        services.button(code, false);
+        // Stage records a pointer even when no actor consumes touchDown.
+        stage().touchUp(x, y, 0, code);
+        if (print != null && code == GLFW_MOUSE_BUTTON_LEFT) { print.pointer.release(printButton(x, y)); }
+    }
+
     void key(int code, boolean down, int modifiers, boolean cameraOnly) {
         if (down) {
             keys.down(code, modifiers, source, frame == null ? null : frame.scene(), ui, cameraOnly, false);
@@ -81,12 +122,14 @@ final class VulkanBattleHud implements AutoCloseable {
     }
 
     void focusLost() {
+        if (print != null) { print.pointer.cancel(); }
         keys.cancel(source);
         ui.focusLost();
         services.reset();
     }
 
     void clear() {
+        print(null);
         services.frameRate.reset();
         frame = null;
         units = null;

@@ -84,7 +84,7 @@ final class GpuMapHud implements GpuBoardHud {
     private final Table bottom = new Table();
     /** The running print's card at the bottom centre, hidden while nothing prints. */
     private final Table printSlot = new Table();
-    private final UiKit.Progress printProgress;
+    private UiKit.Progress printProgress;
     private GpuBoardPrint shownPrint;
     private final GpuLosPanel losPanel;
     private final UiPopover contextMenu;
@@ -143,21 +143,9 @@ final class GpuMapHud implements GpuBoardHud {
         bottom.setTouchable(Touchable.disabled);
         bottom.bottom().right();
         stage.addActor(bottom);
-        printProgress = ui.progress(Messages.getString("GpuBoard.print.preparing"));
-        UiButton cancelPrint = ui.button("hud-mini", null, UiKit.text("Cancel"), null);
-        cancelPrint.setName("map-print-cancel");
-        onChange(cancelPrint, () -> { if (shownPrint != null) { shownPrint.cancel(); } });
-        Table printCard = ui.panel();
-        printCard.setTouchable(Touchable.enabled);
         printSlot.setName("map-print-progress");
-        printCard.add(ui.header(Messages.getString("CommonMenuBar.PrintMenu"), null, cancelPrint)).growX().row();
-        printCard.add(printProgress).growX().pad(0, 14, 6, 14).row();
-        Label printHint = ui.roleTypeLabel("overline", Messages.getString("GpuBoard.print.hint"), "text.muted");
-        printHint.setWrap(true);
-        printCard.add(printHint).growX().pad(0, 14, 14, 14);
         printSlot.setFillParent(true);
         printSlot.setTouchable(Touchable.childrenOnly);
-        printSlot.bottom().add(printCard).width(CARD_WIDTH);
         printSlot.setVisible(false);
         stage.addActor(printSlot);
         losPanel = new GpuLosPanel(ui, stage, source, camera);
@@ -271,12 +259,32 @@ final class GpuMapHud implements GpuBoardHud {
         losPanel.update(new GpuHud.Inputs(frame, view, dialog, preferences, metrics, occupied));
     }
 
+    float displayScale() { return scale; }
+
+    private void createPrintCard() {
+        var ui = kit.ui;
+        printProgress = ui.progress(Messages.getString("GpuBoard.print.preparing"));
+        UiButton cancelPrint = ui.button("hud-mini", null, UiKit.text("Cancel"), null);
+        cancelPrint.setName("map-print-cancel");
+        onChange(cancelPrint, () -> { if (shownPrint != null) { shownPrint.cancel(); } });
+        Table printCard = ui.panel();
+        printCard.setTouchable(Touchable.enabled);
+        printCard.add(ui.header(Messages.getString("CommonMenuBar.PrintMenu"), null, cancelPrint)).growX().row();
+        printCard.add(printProgress).growX().pad(0, 14, 6, 14).row();
+        Label printHint = ui.roleTypeLabel("overline", Messages.getString("GpuBoard.print.hint"), "text.muted");
+        printHint.setWrap(true);
+        printCard.add(printHint).growX().pad(0, 14, 14, 14);
+        printSlot.bottom().add(printCard).width(CARD_WIDTH);
+    }
+
     /** Shows the running print's step and share done, and Cancel for it; {@code null} hides the card. */
     void print(GpuBoardPrint print) {
         shownPrint = print;
         printSlot.setVisible(print != null);
         if (print == null) { return; }
-        printProgress.caption(print.progress().step()).set(print.progress().done());
+        if (printProgress == null) { createPrintCard(); }
+        var progress = print.progress();
+        printProgress.caption(progress.step()).set(progress.done());
         // Centred in the board area the editor's panels leave free, above its corner panels, as Fit board frames it.
         float left = framingLeft() / scale;
         printSlot.pad(0, left, framingBottom() / scale + metrics.gap(), metrics.width() - left - framingWidth() / scale);
