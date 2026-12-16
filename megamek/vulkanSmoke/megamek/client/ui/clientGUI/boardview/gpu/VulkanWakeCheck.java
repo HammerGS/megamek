@@ -194,17 +194,45 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
         motion.advance(.95, 1);
         present(destination, playback);
         var ring = capture(2, "ring");
-        if (splashes.count() != 1 || splashes.spray.size() != 0) {
-            throw new AssertionError("The ring should outlive the spray");
+        if (splashes.count() != 1 || splashes.spray.size() != 0 || !ring.equals(frame(2))) {
+            throw new AssertionError("The ring should outlive the spray and stay fixed on pause");
         }
         // Identical prone pose and sea clock. Only the impact should disappear on skip.
         motion.finish();
         present(destination, playback);
         var still = frame(2);
-        if (splashes.count() != 0 || ring.slice(0, BYTES).equals(still.slice(0, BYTES))
-              || !ring.slice(BYTES, 2 * BYTES).equals(still.slice(BYTES, 2 * BYTES))) {
-            throw new AssertionError("Missing ring, stale impact or changed water depth/picking");
+        if (splashes.count() != 0 || ring.slice(0, BYTES).equals(still.slice(0, BYTES))) {
+            throw new AssertionError("Missing ring or stale impact");
         }
+        // The raised waterline can move a silhouette or a hex edge by a pixel at this zoom.
+        for (int i = 0; i < BYTES; i += Integer.BYTES) {
+            int id = ring.getInt(BYTES + i);
+            if (id == still.getInt(BYTES + i)) { continue; }
+            int x = i / Integer.BYTES % WIDTH, y = i / Integer.BYTES / WIDTH;
+            boolean edge = false;
+            for (int row = Math.max(y - 1, 0); row <= Math.min(y + 1, HEIGHT - 1); row++) {
+                for (int col = Math.max(x - 1, 0); col <= Math.min(x + 1, WIDTH - 1); col++) {
+                    edge |= id == still.getInt(BYTES + (row * WIDTH + col) * Integer.BYTES);
+                }
+            }
+            if (!edge || id == 0) { throw new AssertionError("Impact changed interior pick at " + x + "," + y); }
+        }
+        checkWaves(ring, still, BYTES, scene.tiles().size());
+    }
+
+    /** Require crests and troughs on the water itself, independent of foam, spray and reflections. */
+    static void checkWaves(ByteBuffer a, ByteBuffer b, int bytes, int tiles) {
+        int up = 0, down = 0;
+        for (int i = 0; i < bytes; i += Integer.BYTES) {
+            int id = a.getInt(bytes + i);
+            if (id <= 0 || id > tiles || id != b.getInt(bytes + i)) { continue; }
+            float dz = a.getFloat(2 * bytes + i) - b.getFloat(2 * bytes + i);
+            if (!Float.isFinite(dz)) { throw new AssertionError("Invalid water depth"); }
+            if (dz > 1e-6f) { up++; }
+            if (dz < -1e-6f) { down++; }
+        }
+        if (Math.min(up, down) < 64) { throw new AssertionError("Missing water displacement " + up + "/" + down); }
+        System.out.printf("Verified water displacement in %d rising and %d falling pixels%n", up, down);
     }
 
     private void checkSwell(BoardScene scene, BoardScene.Unit unit, UnitPlayback idle) {

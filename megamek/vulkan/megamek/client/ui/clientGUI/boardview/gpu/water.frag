@@ -23,13 +23,6 @@ MODEL_LIGHTING
 // that can persist long after the last hull has cleared the surface.
 layout(set=0,binding=12) uniform sampler2DArray u_waterWake;
 layout(set=0,binding=13) uniform sampler2DArray u_waterCut;
-struct WaterCut { vec4 tile; vec4 wind; vec4 flow; };
-layout(std430,set=0,binding=14) readonly buffer Contacts {
-    vec4 wakeMap;
-    float cutCount;
-    float splashCount;
-    WaterCut cuts[];
-};
 
 // The last contact records describe recent falls. Resolve them on the displaced water
 // itself, so foam follows waves, lighting and the shoreline without a projected decal.
@@ -41,8 +34,7 @@ float impactRings(vec3 point, vec4 small, vec2 noise, inout vec2 slope) {
         vec2 d = (point.xy - source.xy - flow.xy) / u_metre;
         if (abs(point.z - source.z) > .45 * WATER_LEVEL || dot(d, d) > (source.w + 4.0) * (source.w + 4.0)) continue;
         vec4 shape = cuts[i].wind; // long axis, front width, age in seconds
-        // An elongated entry rounds out as the leading pulse travels away.
-        d -= shape.xy * dot(d, shape.xy) * (.38 / (1.0 + shape.w));
+        d = entryRay(d, shape);
         float distance = length(d);
         vec2 outward = d / max(.08, distance);
         float ripple = .68 * small.b + .39 * small.a + .64 * noise.x;
@@ -51,7 +43,7 @@ float impactRings(vec3 point, vec4 small, vec2 noise, inout vec2 slope) {
         float echo = 1.0 - smoothstep(.0, 1.33, abs(crest + 2.8));
         float froth = 1.0 - smoothstep(1.1, 3.8, distance / flow.w - shape.w);
         float air = froth * (1.0 - smoothstep(.54, 2.45, shape.w));
-        slope += flow.z * (outward * (.38 * (crest + .13) * wave + .13 * (crest + 2.8) * echo)
+        slope += flow.z * (outward * (.09 * (crest + .13) * wave + .08 * (crest + 2.8) * echo)
               + .66 * air * small.rg);
         float bubbles = smoothstep(-.28, .17, ripple + .69 * noise.y - .12 * shape.w);
         float front = 1.0 - smoothstep(.16, 1.42, abs(crest + .36));
@@ -273,7 +265,7 @@ void main() {
         float foam = 0.0;
         float rough = .16;
         float froth = 1.0;
-        float aerated = 0.0;
+        float aerated = 0.0, plume = 0.0;
         float swash = 0.0;
         float impactLight = 0.0;
         float crest = 0.0;
@@ -343,8 +335,8 @@ void main() {
             bendSlope *= inversesqrt(1.0 + 5.0 * dot(bendSlope, bendSlope));
             slope -= bendSlope;
             large -= bendSlope;
-            slope += currentShape.xy;
-            large += currentShape.xy;
+            slope += currentShape.xy + pressure.xy;
+            large += currentShape.xy + pressure.xy;
             float calmed = waterSlopeScale(habitat, wetShore);
             slope *= calmed;
             large *= calmed;
@@ -403,7 +395,7 @@ void main() {
             // cancel as well as reinforce. The reflected front also carries foam.
             float rebound = 0.0;
             float wallSplash = 0.0, foamLoad = 0.0;
-            float reflectedHeight = coastReflectance(distance, metresDeep);
+            float reflectedHeight = windReflection(distance, metresDeep);
             if (!fall && (reflectedHeight > .001 || steepBank > .01) && level > .001
                   && u_waterWind.z > CALM_BREEZE && u_wavePixels > 0.0) {
                 CoastSet reflected = coastSet(p, -coastLead(distance, metresDeep));
@@ -442,14 +434,33 @@ void main() {
                 float apron = volume * (1.0 - smoothstep(.45, 3.0, tint.x));
                 boil = apron * (1.0 - smoothstep(.58, 2.1, radius));
                 float shoulder = smoothstep(.06, .76, radius) * (1.0 - smoothstep(.85, 1.95, radius));
-                float breaker = sin(arrival * 9.5 + 4.7 * roll.g + 2.4 * small.r + 1.7 * spray.b);
-                vec2 roller = outward * (.15 * shoulder + .17 * breaker) + .48 * roll.rg;
+                // Water plunges below the lip, then turns up at the shoulder.
+                // Resolve the long crest with the same travel time as the mesh.
+                float phase = plungePhase(arrival, texCoord.x);
+                float breaker = -sin(phase + 1.4 * roll.g + 1.15 * small.r + .76 * spray.b);
+                vec2 roller = outward * (.13 * shoulder + .16 * breaker) + .48 * roll.rg;
                 slope += roller * apron * detail;
                 large += roller * (.46 * apron);
                 float torn = smoothstep(.21, .48, .51 * apron + veil + lace + .13 * breaker);
                 landing = max(boil * smoothstep(-.46, .13, lace + .28 * boil),
                       torn * smoothstep(.0, .34, apron)) * mix(.83, 1.0, detail);
-                submergedAir = apron * clamp(.29 + .52 * veil + .12 * shoulder + .25 * lace, .0, .68);
+                // Fine air follows the submerged jet. Sample a deeper layer with
+                // view parallax and a delayed rise through a deeper pool. A portion
+                // reaches the surface behind each roller and peels away as foam.
+                float column = smoothstep(.0, .68, depth);
+                float rise = .24 + .59 * column;
+                vec2 under = impactUv - .64 * current * rise - V.xy * (.055 * column);
+                vec4 cloud = riverSample(under * 1.38 + eddy + vec2(.0, .38 * rise),
+                      impactDx * 1.38, impactDy * 1.38);
+                float returnFlow = .5 + .5 * cos(phase + 9.5 * rise + 3.4 * cloud.r);
+                float bubbles = .59 * cloud.b + .42 * cloud.a + .26 * veil;
+                float band = smoothstep(.12, .86, radius) * (1.0 - smoothstep(1.05, 2.72, radius));
+                float lift = smoothstep(.05, .41, bubbles + .19 * returnFlow + .16 * shoulder);
+                plume = apron * column * (.26 + .74 * lift) * (1.0 - smoothstep(.55, 2.68, radius));
+                float fringe = max(0.0, cos(phase + 1.8 * roll.b + spray.g));
+                float escape = band * apron * (.2 + .8 * lift) * (.37 + .63 * fringe);
+                landing = max(landing, escape * smoothstep(-.23, .16, lace + .23 * spray.a));
+                submergedAir = apron * clamp(.19 + .44 * veil + .14 * shoulder + .23 * lace, .0, .54);
                 // Bubbles close to the falls catch the same diffuse light as the suspended spray.
                 impactLight = .78 * apron;
             }
@@ -511,6 +522,7 @@ void main() {
             // to a quay. Break them into the existing foam, just behind the rising contact line.
             surf = max(surf, wallSplash * smoothstep(.15, .53, strands + foamLoad + .17 * river.rapid.g));
             surf = max(surf, 2.7 * rebound * smoothstep(.10, .48, strands + .23 * river.rapid.g));
+            surf = max(surf, smoothstep(.012, .11, pressure.z) * smoothstep(.05, .35, strands + .17 * small.g));
             // Break the residual foam into threads even after the last sheet drains away.
             float residue = (1.0 - flowing) * smoothstep(.035, .39, carried.r);
             surf = max(surf, .79 * residue * smoothstep(.03, .32, strands + .28 * carried.r));
@@ -638,6 +650,12 @@ void main() {
             // stationary line of focused sunlight across the incoming crests.
             float frothy = swash * (1.0 - smoothstep(.03, .34, optical));
             column = body + bed * transmission * (1.0 - opacity) * (1.0 - .52 * frothy);
+            // Light scattered by air below the surface still crosses coloured water.
+            // Fade against a visible shallow bed instead of painting bubbles over it.
+            if (plume > .0) {
+                vec3 airLight = white * mix(waterShallows(palette), vec3(1.0), .42);
+                column = mix(column, airLight, .51 * plume * smoothstep(.0, .38, optical));
+            }
             column += light * waterShallows(palette) * (.10 * frothy);
             float suspended = carried.g * smoothstep(.0, .2, optical);
             column = mix(column, light * vec3(.16, .124, .073), .28 * suspended);

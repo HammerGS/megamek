@@ -105,7 +105,10 @@ public final class VulkanShaders {
             return prefix + "#define LIQUID_PASS\n#define WATER_PASS\n#define WAVE_LIMIT "
                   + (.5f * GpuOcean.MAX_WAVE_HEIGHT) + "\n"
                   + "#define CALM_BREEZE " + GpuOcean.CALM_BREEZE + "\n"
+                  + "#define WATER_CUT_HALF " + GpuWaders.CUT_HALF + "\n"
                   + read("board-parameters.glsl") + "\n" + waves() + "\n" + read("coast-timing.glsl")
+                  + "\n" + read("coast-field.glsl")
+                  + "\n" + read("water-discharge.glsl") + "\n" + read("water-disturbance.glsl")
                   + "\n" + read("liquid-history.glsl")
                   + "\n" + read("water-motion.glsl") + "\n" + read("mesh.vert").replace("INSTANCE_PLACE", placement());
         }
@@ -258,7 +261,8 @@ public final class VulkanShaders {
                 source = source.replace("// WATER_REFLECTION", read("water-reflection.glsl"));
                 lighting += "\n" + read("liquid-history.glsl");
                 lighting += "\n" + read("rain-surface.glsl");
-                lighting += "\n" + read("water-discharge.glsl") + "\n" + read("water-sheet.glsl") + "\n";
+                lighting += "\n" + read("water-discharge.glsl") + "\n" + read("water-disturbance.glsl")
+                      + "\n" + read("water-sheet.glsl") + "\n";
                 lighting += "\n#define WATER_RADIUS " + VulkanWater.REFRACTION_PIXELS + ".0\n";
                 lighting += "#define CALM_BREEZE " + GpuOcean.CALM_BREEZE + "\n";
                 lighting += """

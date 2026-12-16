@@ -66,7 +66,9 @@ void main() {
         p.xyz += crownOffset(local, lean, crownWavesData, tip, shear);
     }
 #endif
-#ifdef LIQUID_PASS
+#ifdef WATER_PASS
+    p.z += waveLift(p, material, color, uv);
+#elif defined(LIQUID_PASS)
     p.z += waveLift(p, material, color);
 #endif
     vec3 light = vec3(dot(u_light[0], p), dot(u_light[1], p), dot(u_light[2], p));

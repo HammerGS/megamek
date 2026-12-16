@@ -101,8 +101,12 @@ float coastLead(float distance, float metresDeep) {
 
 // A deep column against a hard face can reflect a wave. Shelves absorb it.
 float coastReflectance(float distance, float metresDeep) {
-    return .24 * u_seaWind.z * smoothstep(.65, 2.8, metresDeep - .87 * distance)
+    return smoothstep(.65, 2.8, metresDeep - .87 * distance)
           * (1.0 - smoothstep(.0, 6.0, distance));
+}
+
+float windReflection(float distance, float metresDeep) {
+    return .24 * u_seaWind.z * coastReflectance(distance, metresDeep);
 }
 
 // A crest returning from a hard face passes through the next incoming trough.
