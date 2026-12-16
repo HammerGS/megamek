@@ -749,12 +749,7 @@ class UiGallerySmokeTest {
      * lacks.
      */
     private static void addEnemyIcon(UiTheme theme) {
-        Pixmap image = new Pixmap(Gdx.files.local("data/images/misc/challenge_estimate_full.png"));
-        try {
-            theme.addIcon("enemy", image);
-        } finally {
-            image.dispose();
-        }
+        theme.addIcon("enemy", Gdx.files.local("data/images/misc/challenge_estimate_full.png").file());
     }
 
     /** Every icon of the sheet with its name: the baked Material symbols and the image icons a view added. */

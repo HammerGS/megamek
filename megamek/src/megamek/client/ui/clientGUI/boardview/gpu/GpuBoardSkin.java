@@ -17,10 +17,9 @@ import static megamek.client.ui.gdx.UiTheme.rgba;
 import static megamek.client.ui.gdx.UiTheme.tint;
 
 import java.io.File;
+import java.nio.ByteBuffer;
 
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
@@ -37,6 +36,7 @@ import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.DesignTokens.Palette;
 import megamek.client.ui.design.HudFonts;
+import megamek.client.ui.gdx.UiPixels;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTheme.EdgeBox;
 import megamek.client.ui.gdx.UiTheme.HudFrame;
@@ -79,12 +79,7 @@ final class GpuBoardSkin implements Disposable {
         // Noto Sans stays the default font: the 3D hex labels and the window's loading message use it.
         BitmapFont font = worldFonts(theme);
         theme.add("default", new Label.LabelStyle(font, TEXT), Label.LabelStyle.class);
-        Pixmap enemy = new Pixmap(new FileHandle(new File(Configuration.miscImagesDir(), ENEMY_ICON)));
-        try {
-            theme.addIcon("enemy", enemy);
-        } finally {
-            enemy.dispose();
-        }
+        theme.addIcon("enemy", new File(Configuration.miscImagesDir(), ENEMY_ICON));
         battleDrawables();
         tokenHud();
         tuningStyles();
@@ -270,15 +265,13 @@ final class GpuBoardSkin implements Disposable {
         inspector.setBottomHeight(8);
 
         // The prototype's 135-degree stripes: 95% and 30% amber, three texels each along the diagonal.
-        Pixmap stripes = new Pixmap(6, 6, Pixmap.Format.RGBA8888);
-        stripes.setBlending(Pixmap.Blending.None);
+        ByteBuffer stripes = ByteBuffer.allocateDirect(6 * 6 * 4);
         for (int y = 0; y < 6; y++) {
             for (int x = 0; x < 6; x++) {
-                stripes.drawPixel(x, y, (x + y) % 6 < 3 ? 0xFFFFFFF2 : 0xFFFFFF4D);
+                stripes.putInt((x + y) % 6 < 3 ? 0xFFFFFFF2 : 0xFFFFFF4D);
             }
         }
-        Texture hatch = new Texture(stripes);
-        stripes.dispose();
+        Texture hatch = UiPixels.rgba(6, 6, stripes.flip(), false);
         theme.add("hatch-texture", hatch, Texture.class);
         theme.add("hatch", new TiledDrawable(new TextureRegion(hatch)).tint(AMBER), Drawable.class);
     }

@@ -1,7 +1,10 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.gdx;
 
+import java.awt.image.BufferedImage;
 import java.io.File;
+import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -10,6 +13,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.UnaryOperator;
+import javax.imageio.ImageIO;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
@@ -17,7 +21,6 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.GL30;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.TextureData;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.NinePatch;
@@ -309,11 +312,7 @@ public final class UiTheme implements Disposable {
     /** Builds the theme from the shipped faces in {@code fonts} (MegaMek's fonts directory), on the GL thread. */
     public UiTheme(File fonts) {
         faces = new HudFonts(fonts);
-        Pixmap white = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
-        white.setColor(Color.WHITE);
-        white.fill();
-        skin.add("white", new Texture(white));
-        white.dispose();
+        skin.add("white", UiPixels.rgba(1, 1, ByteBuffer.allocateDirect(4).putInt(0, 0xFFFFFFFF), false));
         // Transparent white keeps linearly filtered glyph edges from darkening.
         hudGlyphs.setTransparentColor(new Color(1, 1, 1, 0));
         worldGlyphs.setTransparentColor(new Color(1, 1, 1, 0));
@@ -1950,8 +1949,7 @@ public final class UiTheme implements Disposable {
         // picks them up; a disc or a pill is all corner, so it keeps its diameter.
         int split = radius * 2 == minHeight ? round : Math.max(round, Math.max(line, barEnd)) + 2;
         int size = 2 * split + 4;
-        Pixmap pixels = new Pixmap(size, size, Pixmap.Format.RGBA8888);
-        pixels.setBlending(Pixmap.Blending.None);
+        ByteBuffer pixels = ByteBuffer.allocateDirect(size * size * 4);
         Color pixel = new Color();
         for (int y = 0; y < size; y++) {
             for (int x = 0; x < size; x++) {
@@ -1969,11 +1967,10 @@ public final class UiTheme implements Disposable {
                 } else {
                     pixel.set(edge.r, edge.g, edge.b, 0);
                 }
-                pixels.drawPixel(x, y, Color.rgba8888(pixel));
+                pixels.putInt(Color.rgba8888(pixel));
             }
         }
-        Texture texture = new Texture(pixels);
-        pixels.dispose();
+        Texture texture = UiPixels.rgba(size, size, pixels.flip(), false);
         texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
         add(name + "-texture", texture, Texture.class);
         NinePatch patch = new NinePatch(texture, split, split, split, split);
@@ -2014,16 +2011,14 @@ public final class UiTheme implements Disposable {
         // Corners hold the falloff outside and inside the edge and the rounding, so the stretched middle is uniform.
         int split = 2 * soft + round + 2;
         int size = 2 * split + 4;
-        Pixmap pixels = new Pixmap(size, size, Pixmap.Format.RGBA8888);
-        pixels.setBlending(Pixmap.Blending.None);
+        ByteBuffer pixels = ByteBuffer.allocateDirect(size * size * 4);
         for (int y = 0; y < size; y++) {
             for (int x = 0; x < size; x++) {
                 float across = MathUtils.clamp((distance(x, y, size, soft, round) + soft) / (2 * soft), 0, 1);
-                pixels.drawPixel(x, y, Color.rgba8888(0, 0, 0, alpha * (1 - across * across * (3 - 2 * across))));
+                pixels.putInt(Color.rgba8888(0, 0, 0, alpha * (1 - across * across * (3 - 2 * across))));
             }
         }
-        Texture texture = new Texture(pixels);
-        pixels.dispose();
+        Texture texture = UiPixels.rgba(size, size, pixels.flip(), false);
         texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
         add(name + "-texture", texture, Texture.class);
         NinePatch patch = new NinePatch(texture, split, split, split, split);
@@ -2094,32 +2089,27 @@ public final class UiTheme implements Disposable {
     private void icons() {
         List<String> names = ICONS.keySet().stream().sorted().toList();
         int columns = 8;
-        Pixmap sheet = new Pixmap(columns * ICON_CELL, (names.size() + columns - 1) / columns * ICON_CELL,
-              Pixmap.Format.RGBA8888);
-        sheet.setBlending(Pixmap.Blending.None);
+        int width = columns * ICON_CELL;
+        int height = (names.size() + columns - 1) / columns * ICON_CELL;
+        ByteBuffer sheet = ByteBuffer.allocateDirect(width * height * 4);
         // Transparent white, so the mipmaps average coverage only.
-        sheet.setColor(1, 1, 1, 0);
-        sheet.fill();
+        for (int i = 0; i < sheet.capacity(); i += 4) { sheet.putInt(i, 0xFFFFFF00); }
         int margin = (ICON_CELL - ICON_SIZE) / 2;
         for (int i = 0; i < names.size(); i++) {
             String name = names.get(i);
             var mask = faces.icon(ICON_FONT, ICON_SIZE, ICONS.get(name));
             byte[] coverage = mask.coverage();
-            Pixmap glyph = new Pixmap(mask.width(), mask.height(), Pixmap.Format.RGBA8888);
-            try {
-                glyph.setBlending(Pixmap.Blending.None);
-                for (int p = 0; p < coverage.length; p++) {
-                    glyph.drawPixel(p % mask.width(), p / mask.width(), 0xFFFFFF00 | (coverage[p] & 255));
+            if (FILLED_ICONS.contains(name)) { closeOutline(mask); }
+            int left = i % columns * ICON_CELL + margin + mask.x();
+            int top = i / columns * ICON_CELL + margin + ICON_SIZE + mask.y();
+            for (int row = Math.max(0, -top); row < Math.min(mask.height(), height - top); row++) {
+                for (int col = Math.max(0, -left); col < Math.min(mask.width(), width - left); col++) {
+                    int pixel = (top + row) * width + left + col;
+                    sheet.put(pixel * 4 + 3, coverage[row * mask.width() + col]);
                 }
-                if (FILLED_ICONS.contains(name)) { closeOutline(glyph); }
-                sheet.drawPixmap(glyph, i % columns * ICON_CELL + margin + mask.x(),
-                      i / columns * ICON_CELL + margin + ICON_SIZE + mask.y());
-            } finally {
-                glyph.dispose();
             }
         }
-        Texture texture = new Texture(sheet, true);
-        sheet.dispose();
+        Texture texture = UiPixels.rgba(width, height, sheet, true);
         texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
         skin.add("icon-texture", texture);
         for (int i = 0; i < names.size(); i++) {
@@ -2133,16 +2123,21 @@ public final class UiTheme implements Disposable {
      * Adds a symbol image as icon-{@code name}, for a view's own symbol that the icon font lacks. The image's alpha is
      * the symbol and its colour is ignored, so a black or a white image will do. Its longer side spans the font icons'
      * live area, centred, so it lines up, scales and tints as they do. Call it on the GL thread; the theme owns the
-     * icon's mipmapped texture and the caller keeps the image.
+     * icon's mipmapped texture.
      */
-    public void addIcon(String name, Pixmap image) {
+    public void addIcon(String name, File file) {
         // Checked before the texture exists, which a refused name would leave unowned.
         if (skin.has("icon-" + name, Drawable.class)) {
             throw new IllegalStateException("The skin already has the icon-" + name);
         }
-        Pixmap cell = iconCell(image);
-        Texture texture = add("icon-" + name + "-texture", new Texture(cell, true), Texture.class);
-        cell.dispose();
+        BufferedImage image;
+        try {
+            image = ImageIO.read(file);
+            if (image == null) { throw new IOException("Unsupported image format"); }
+        } catch (IOException failure) {
+            throw new GdxRuntimeException("Cannot load icon " + file, failure);
+        }
+        Texture texture = add("icon-" + name + "-texture", iconCell(image), Texture.class);
         texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
         int margin = (ICON_CELL - ICON_SIZE) / 2;
         add("icon-" + name, new TextureRegionDrawable(new TextureRegion(texture, margin, margin, ICON_SIZE,
@@ -2153,15 +2148,14 @@ public final class UiTheme implements Disposable {
      * A symbol image as a sheet cell: white, its coverage the image's alpha box-filtered so that the image's longer
      * side spans the live area.
      */
-    private static Pixmap iconCell(Pixmap image) {
+    private static Texture iconCell(BufferedImage image) {
         int width = image.getWidth();
         int height = image.getHeight();
         // Image texels per cell texel, and the cell's corner in image texels.
         float step = Math.max(width, height) / (float) ICON_LIVE;
         float left = (width - ICON_CELL * step) / 2;
         float top = (height - ICON_CELL * step) / 2;
-        Pixmap cell = new Pixmap(ICON_CELL, ICON_CELL, Pixmap.Format.RGBA8888);
-        cell.setBlending(Pixmap.Blending.None);
+        ByteBuffer cell = ByteBuffer.allocateDirect(ICON_CELL * ICON_CELL * 4);
         for (int y = 0; y < ICON_CELL; y++) {
             float top0 = top + y * step;
             for (int x = 0; x < ICON_CELL; x++) {
@@ -2172,23 +2166,23 @@ public final class UiTheme implements Disposable {
                     float rowShare = Math.min(top0 + step, row + 1) - Math.max(top0, row);
                     for (int column = Math.max(0, (int) left0); column < Math.min(width, left0 + step); column++) {
                         float share = rowShare * (Math.min(left0 + step, column + 1) - Math.max(left0, column));
-                        alpha += share * (image.getPixel(column, row) & 0xFF);
+                        alpha += share * (image.getRGB(column, row) >>> 24);
                     }
                 }
                 // Transparent white around the symbol, as in the font sheet, so the mipmaps average coverage only.
-                cell.drawPixel(x, y, Color.rgba8888(1, 1, 1, alpha / (255 * step * step)));
+                cell.putInt(Color.rgba8888(1, 1, 1, alpha / (255 * step * step)));
             }
         }
-        return cell;
+        return UiPixels.rgba(ICON_CELL, ICON_CELL, cell.flip(), true);
     }
 
     /**
      * Fills a white glyph's enclosed interior: texels that no path of mostly transparent texels (4-connected) joins to
      * the bitmap's border become opaque, except the outline's outer edge, which keeps its antialiasing.
      */
-    private static void closeOutline(Pixmap glyph) {
-        int width = glyph.getWidth();
-        int height = glyph.getHeight();
+    private static void closeOutline(HudFonts.Mask glyph) {
+        int width = glyph.width();
+        int height = glyph.height();
         boolean[] outside = new boolean[width * height];
         ArrayDeque<Integer> open = new ArrayDeque<>();
         for (int x = 0; x < width; x++) {
@@ -2208,22 +2202,21 @@ public final class UiTheme implements Disposable {
             reach(glyph, outside, open, x, y - 1);
             reach(glyph, outside, open, x, y + 1);
         }
-        glyph.setBlending(Pixmap.Blending.None);
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
                 if (!outside(outside, width, height, x, y) && !outside(outside, width, height, x - 1, y)
                       && !outside(outside, width, height, x + 1, y) && !outside(outside, width, height, x, y - 1)
                       && !outside(outside, width, height, x, y + 1)) {
-                    glyph.drawPixel(x, y, 0xFFFFFFFF);
+                    glyph.coverage()[y * width + x] = (byte) 255;
                 }
             }
         }
     }
 
-    private static void reach(Pixmap glyph, boolean[] outside, ArrayDeque<Integer> open, int x, int y) {
-        int index = y * glyph.getWidth() + x;
-        if (x >= 0 && y >= 0 && x < glyph.getWidth() && y < glyph.getHeight() && !outside[index]
-              && (glyph.getPixel(x, y) & 0xFF) < 128) {
+    private static void reach(HudFonts.Mask glyph, boolean[] outside, ArrayDeque<Integer> open, int x, int y) {
+        int index = y * glyph.width() + x;
+        if (x >= 0 && y >= 0 && x < glyph.width() && y < glyph.height() && !outside[index]
+              && (glyph.coverage()[index] & 0xFF) < 128) {
             outside[index] = true;
             open.add(index);
         }
@@ -2782,7 +2775,8 @@ public final class UiTheme implements Disposable {
             for (Page page : getPages()) {
                 if (page.getTexture() != null) { continue; }
                 Pixmap pixels = page.getPixmap();
-                Texture texture = new Texture(new Coverage(pixels, useMipMaps)) {
+                Texture texture = new Texture(UiPixels.coverage(pixels.getWidth(), pixels.getHeight(),
+                      pixels.getPixels(), useMipMaps)) {
                     @Override
                     public void dispose() {
                         super.dispose();
@@ -2798,33 +2792,6 @@ public final class UiTheme implements Disposable {
             }
             super.updateTextureRegions(regions, minFilter, magFilter, useMipMaps);
         }
-    }
-
-    /** A page's coverage uploaded as GL_R8 (RGB read as one, alpha as the coverage), with its mipmaps when asked. */
-    private record Coverage(Pixmap pixels, boolean useMipMaps) implements TextureData {
-        private static final int SWIZZLE_R = 0x8E42, SWIZZLE_G = 0x8E43, SWIZZLE_B = 0x8E44, SWIZZLE_A = 0x8E45;
-
-        @Override
-        public void consumeCustomData(int target) {
-            Gdx.gl.glPixelStorei(GL20.GL_UNPACK_ALIGNMENT, 1);
-            Gdx.gl.glTexImage2D(target, 0, GL30.GL_R8, pixels.getWidth(), pixels.getHeight(), 0, GL30.GL_RED,
-                  GL20.GL_UNSIGNED_BYTE, pixels.getPixels());
-            Gdx.gl.glTexParameteri(target, SWIZZLE_R, GL20.GL_ONE);
-            Gdx.gl.glTexParameteri(target, SWIZZLE_G, GL20.GL_ONE);
-            Gdx.gl.glTexParameteri(target, SWIZZLE_B, GL20.GL_ONE);
-            Gdx.gl.glTexParameteri(target, SWIZZLE_A, GL30.GL_RED);
-            if (useMipMaps) { Gdx.gl.glGenerateMipmap(target); }
-        }
-
-        @Override public TextureDataType getType() { return TextureDataType.Custom; }
-        @Override public boolean isPrepared() { return true; }
-        @Override public void prepare() { }
-        @Override public Pixmap consumePixmap() { throw new GdxRuntimeException("A coverage page uploads itself"); }
-        @Override public boolean disposePixmap() { return false; }
-        @Override public int getWidth() { return pixels.getWidth(); }
-        @Override public int getHeight() { return pixels.getHeight(); }
-        @Override public Pixmap.Format getFormat() { return Pixmap.Format.Alpha; }
-        @Override public boolean isManaged() { return true; }
     }
 
     /**

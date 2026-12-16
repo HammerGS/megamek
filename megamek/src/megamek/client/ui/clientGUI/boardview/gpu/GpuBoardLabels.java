@@ -6,6 +6,7 @@ import static megamek.client.ui.clientGUI.boardview.gpu.GpuHudKit.shown;
 import static megamek.client.ui.gdx.UiKit.text;
 import static megamek.client.ui.gdx.UiTheme.rgba;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -15,7 +16,6 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.MathUtils;
@@ -29,6 +29,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import megamek.client.ui.gdx.UiKit;
+import megamek.client.ui.gdx.UiPixels;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTheme.EdgeBox;
 import megamek.common.board.Coords;
@@ -640,29 +641,23 @@ final class GpuBoardLabels implements GpuHud.Component {
     }
 
     private static Texture ramp() {
-        Pixmap pixels = new Pixmap(2, 1, Pixmap.Format.RGBA8888);
-        pixels.setBlending(Pixmap.Blending.None);
-        pixels.drawPixel(0, 0, 0xFFFFFF00);
-        pixels.drawPixel(1, 0, 0xFFFFFFFF);
-        Texture texture = new Texture(pixels);
-        pixels.dispose();
+        ByteBuffer pixels = ByteBuffer.allocateDirect(8).putInt(0xFFFFFF00).putInt(0xFFFFFFFF);
+        Texture texture = UiPixels.rgba(2, 1, pixels.flip(), false);
         texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
         return texture;
     }
 
     /** A white disc {@code size} texels wide with analytic edge coverage, drawn at half size and less. */
     private static Texture disc(int size) {
-        Pixmap pixels = new Pixmap(size, size, Pixmap.Format.RGBA8888);
-        pixels.setBlending(Pixmap.Blending.None);
+        ByteBuffer pixels = ByteBuffer.allocateDirect(size * size * 4);
         float half = size / 2f;
         for (int y = 0; y < size; y++) {
             for (int x = 0; x < size; x++) {
                 float coverage = MathUtils.clamp(half - (float) Math.hypot(x + .5f - half, y + .5f - half), 0, 1);
-                pixels.drawPixel(x, y, 0xFFFFFF00 | Math.round(coverage * 255));
+                pixels.putInt(0xFFFFFF00 | Math.round(coverage * 255));
             }
         }
-        Texture texture = new Texture(pixels);
-        pixels.dispose();
+        Texture texture = UiPixels.rgba(size, size, pixels.flip(), false);
         texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
         return texture;
     }
