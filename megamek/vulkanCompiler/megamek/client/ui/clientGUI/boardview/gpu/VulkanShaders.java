@@ -566,6 +566,8 @@ public final class VulkanShaders {
             compiler.compile("starshell.frag", shaderc_fragment_shader, starShell());
             compiler.compile("ghost.vert", shaderc_vertex_shader, read("ghost.vert"));
             compiler.compile("ghost.frag", shaderc_fragment_shader, read("ghost.frag"));
+            compiler.compile("casualty.vert", shaderc_vertex_shader, read("casualty.vert"));
+            compiler.compile("casualty.frag", shaderc_fragment_shader, read("casualty.frag"));
             compiler.compile("unit-shadow.vert", shaderc_vertex_shader, mesh("unit.vert", true, true));
             compiler.finish();
         }
