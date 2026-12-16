@@ -188,7 +188,7 @@ final class VulkanBattleHud implements AutoCloseable {
                       camera, stage(), scale));
             }
             ui.update(frame, view, game == null ? null : game.dialog(), source.uiPreferences());
-            if (editor != null) { editor.draw(source, (GpuMapHud) ui, scale, width, height, pick.coords()); }
+            if (editor != null) { editor.draw((GpuMapHud) ui, scale, width, height, pick.coords()); }
             if (hud != null) { markerLabels(); }
             if (preview != null && !preview.label().isEmpty()) { previewLabel(); }
             if (ui.isModal()) { keys.cancel(source); }

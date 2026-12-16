@@ -8,14 +8,17 @@ import java.io.IOException;
 import java.util.List;
 
 import com.badlogic.gdx.math.Matrix4;
+import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.clientGUI.boardview.BoardHexText;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.common.board.Coords;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkClearAttachment;
 import org.lwjgl.vulkan.VkClearRect;
+import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
+import org.megamek.render.vulkan.VulkanShapes;
 
 /** Give a roof label a known front surface and illumination, keeping the editor's actual camera and render passes. */
 record VulkanInkCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffer readback) {
@@ -68,7 +71,46 @@ record VulkanInkCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffer 
         }
     }
 
-    private int lighter(VulkanHexInk ink, float level, float depth) {
+    static void selection(VulkanBoardSession view, BoardCamera camera, BoardEditorSession.Snapshot hex,
+          BoardEditorSession.Snapshot object) throws IOException {
+        var target = view.target();
+        var board = view.board();
+        try (var readback = new VulkanBuffer(view.gpu(), target.readbackBytes(), VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
+              var lines = new VulkanShapes(view.gpu(), view.filters().cache(), target)) {
+            var check = new VulkanInkCheck(view, camera, readback);
+            var marks = new VulkanEditorMarks(lines);
+            var stems = lines.retained(0);
+            marks.prepare(board.picking(), hex, null);
+            if (lines.lineCount() != 6) { throw new AssertionError("Expected one selected hex"); }
+            int exposed = check.selection(marks, stems, 0);
+            int hidden = check.selection(marks, stems, 1);
+            if (!(exposed > hidden && hidden > 0)) {
+                throw new AssertionError("Selection brightness exposed " + exposed + " hidden " + hidden);
+            }
+            marks.prepare(board.picking(), object, null);
+            check.selection(marks, stems, 0);
+            if (stems.lineCount() != 1) { throw new AssertionError("Missing floating object stem"); }
+            var at = hex.selection().getFirst().coords();
+            lines.clear();
+            GpuHexHover.projection(board.scene(), at, BoardGeometry.level() * 4, lines::line);
+            if (lines.lineCount() != 18) { throw new AssertionError("Missing drop column"); }
+        }
+    }
+
+    private int selection(VulkanEditorMarks marks, VulkanShapes stems, float depth) {
+        var cmd = clear(0, depth);
+        stems.clear();
+        marks.draw(cmd, view.target(), view.board().projection(), stems);
+        copy(cmd);
+        var pixels = readback.mapped();
+        int green = 0;
+        for (int i = 0; i < view.target().width() * view.target().height(); i++) {
+            green += pixels.get(4 * i + 1) & 255;
+        }
+        return green;
+    }
+
+    private VkCommandBuffer clear(float level, float depth) {
         var target = view.target();
         var commands = view.commands();
         var cmd = commands.begin();
@@ -82,15 +124,25 @@ record VulkanInkCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffer 
             vkCmdClearAttachments(cmd, surface, rect);
         }
         target.end(cmd);
+        return cmd;
+    }
+
+    private void copy(VkCommandBuffer cmd) {
+        view.target().copyTo(cmd, readback.handle(), 0);
+        VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+        view.commands().submit();
+        view.commands().await();
+    }
+
+    private int lighter(VulkanHexInk ink, float level, float depth) {
+        var cmd = clear(level, depth);
+        var target = view.target();
         var board = view.board();
         ink.draw(cmd, target, target, camera, board.projection(), board.picking().scene(), false);
         if (ink == board.ink()) { view.ui().draw(cmd, view, null); }
-        target.copyTo(cmd, readback.handle(), 0);
-        VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
-        commands.submit();
-        commands.await();
+        copy(cmd);
         var pixels = readback.mapped();
-        int count = 0, bytes = width * height * 4;
+        int count = 0, bytes = target.width() * target.height() * 4;
         for (int i = 0; i < bytes; i += 4) {
             if ((pixels.get(i) & 255) > Math.round(level * 255) + 1) { count++; }
             if (pixels.getInt(bytes + i) != 0 || pixels.getFloat(2 * bytes + i) != depth) {

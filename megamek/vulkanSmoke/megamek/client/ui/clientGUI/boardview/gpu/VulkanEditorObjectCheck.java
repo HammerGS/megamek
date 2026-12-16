@@ -152,6 +152,14 @@ final class VulkanEditorObjectCheck {
                 if (!selected.equals(List.of(new Selection(START, id)))) {
                     throw new AssertionError("Box missed the installed anchor or selected neighbors: " + selected);
                 }
+                source.editorSelect(List.of(new Selection(START, "")), BoardEditorSession.SelectMode.REPLACE,
+                      frame.boardGeneration());
+                frame = publish();
+                var hex = source.editorState();
+                source.editorSelect(List.of(new Selection(UNKNOWN, "marker")), BoardEditorSession.SelectMode.REPLACE,
+                      frame.boardGeneration());
+                frame = publish();
+                VulkanInkCheck.selection(view, camera, hex, source.editorState());
                 source.editorCommand(new Command(Action.CLEAR_SELECTION), frame.boardGeneration());
                 frame = publish();
                 var support = picking.placement(start);

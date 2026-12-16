@@ -2312,9 +2312,7 @@ class GpuBattleView extends ApplicationAdapter {
             var drawn = frameObjects(item.coords()).stream()
                   .filter(value -> value.id().equals(item.object())).findFirst().orElse(null);
             if (drawn == null) { continue; }
-            var placement = drawn.placement();
-            renderTether(drawn.anchor(), placement.mode().equals("absolute") ? BoardTacticalGeometry.floatingZ(scene, item.coords())
-                  : drawn.anchor().z - (float) (placement.offset() * BoardGeometry.level()));
+            renderTether(drawn.anchor(), GpuEditorGestures.support(scene, item.coords(), drawn));
         }
     }
 
@@ -2399,16 +2397,8 @@ class GpuBattleView extends ApplicationAdapter {
 
     /** Keep the elevated anchor and its drop footprint visible as one column throughout the drag. */
     private void editorProjection(Coords coords, float top) {
-        if (scene.tile(coords) == null) { return; }
-        float ground = BoardTacticalGeometry.floatingZ(scene, coords);
-        ring(coords, ground);
-        if (top <= ground + BoardGeometry.hexScale()) { return; }
-        ring(coords, top);
-        Vector3 center = BoardGeometry.center(coords, 0);
-        for (int edge = 0; edge < 6; edge++) {
-            Vector3 point = BoardGeometry.inset(BoardGeometry.corner(coords, 0, edge), center, HOVER_HEX_INSET);
-            lines.line(point.x, point.y, ground, point.x, point.y, top);
-        }
+        GpuHexHover.projection(scene, coords, top,
+              (x, y, z, endX, endY, endZ, strength) -> lines.line(x, y, z, endX, endY, endZ));
     }
 
     private void renderTether(Vector3 center, float ground) {

@@ -57,7 +57,21 @@ final class GpuHexHover {
 
     /** The upper floor owns the bright ring. Its footprint and connecting edges are quarter intensity. */
     static void outline(BoardScene scene, Coords coords, float top, Segment lines) {
+        column(coords, BoardTacticalGeometry.floatingZ(scene, coords), top, .25f, lines);
+    }
+
+    /** During an editor drag the destination footprint is as important as its elevated anchor. */
+    static void projection(BoardScene scene, Coords coords, float top, Segment lines) {
+        if (scene.tile(coords) == null) { return; }
         float base = BoardTacticalGeometry.floatingZ(scene, coords);
+        column(coords, base, top > base + BoardGeometry.hexScale() ? top : Float.NaN, 1, lines);
+    }
+
+    static void ring(Coords at, float height, Segment lines) {
+        column(at, height, Float.NaN, 0, lines);
+    }
+
+    private static void column(Coords coords, float base, float top, float lower, Segment lines) {
         boolean raised = !Float.isNaN(top);
         float z = raised ? top : base;
         Vector3 center = BoardGeometry.center(coords, 0);
@@ -68,8 +82,8 @@ final class GpuHexHover {
                   : BoardGeometry.inset(BoardGeometry.corner(coords, 0, edge), center, GpuBattleView.HOVER_HEX_INSET);
             lines.line(a.x, a.y, z, b.x, b.y, z, 1);
             if (raised) {
-                lines.line(a.x, a.y, base, b.x, b.y, base, .25f);
-                lines.line(a.x, a.y, base, a.x, a.y, z, .25f);
+                lines.line(a.x, a.y, base, b.x, b.y, base, lower);
+                lines.line(a.x, a.y, base, a.x, a.y, z, lower);
             }
             a = b;
         }

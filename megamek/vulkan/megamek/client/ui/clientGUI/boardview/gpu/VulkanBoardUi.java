@@ -215,7 +215,7 @@ final class VulkanBoardUi implements AutoCloseable {
             battle = new VulkanBattleHud(gpu, cache, target, renderer(), camera, source, history);
             if (source.isEditor()) {
                 prepareGhosts();
-                battle.editor = new VulkanEditorOverlay(renderer, camera, view.input());
+                battle.editor = new VulkanEditorOverlay(renderer, camera, view.input(), source, outline.retained(2));
             }
             battle.tuning.setUnitDisplayMode(initialMode);
             battle.tuning.onDisplayMode(window::fullscreen);
@@ -392,6 +392,7 @@ final class VulkanBoardUi implements AutoCloseable {
         // World-space lines let the terrain and units hide both kinds of stem. The ruler itself stays on top.
         if (stems != null && view.board() != null) {
             stems.clear();
+            if (battle != null && battle.editor != null) { battle.editor.world(cmd, target, stems); }
             view.units().stems(stems);
             BoardRulerGeometry.stems(view.board().scene(), ruler.ruler(), (top, ground) ->
                   stems.line(top.x, top.y, top.z, top.x, top.y, ground, 1));

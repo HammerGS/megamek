@@ -44,6 +44,12 @@ final class GpuEditorGestures {
         }
     }
 
+    static float support(BoardScene scene, Coords at, GpuTerrain.EditorObject drawn) {
+        var placement = drawn.placement();
+        return placement.mode().equals("absolute") ? BoardTacticalGeometry.floatingZ(scene, at)
+              : drawn.anchor().z - (float) (placement.offset() * BoardGeometry.level());
+    }
+
     static boolean autoPan(BoardCamera camera, GpuBoardHud ui, int x, int y, float scale, float seconds) {
         if (ui.hit(x, y)) { return false; }
         var pan = edgePan(x, y, ui.framingLeft(), ui.framingTop(), ui.framingLeft() + ui.framingWidth(),

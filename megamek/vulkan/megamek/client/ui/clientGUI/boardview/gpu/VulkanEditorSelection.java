@@ -104,6 +104,10 @@ final class VulkanEditorSelection {
     GpuBoardClicks.Pick hover() { return hover; }
     boolean marquee() { return !grabbed; }
 
+    /** The original grab plane stays fixed throughout a drag, even when its destination is much lower. */
+    float hexPlane() { return grabbed && moved && item.object().isEmpty() ? plane : Float.NaN; }
+    boolean draggingObject() { return grabbed && moved && !item.object().isEmpty(); }
+
     void drag(BoardScene scene, Ray ray) {
         if (!grabbed) { return; }
         var point = onPlane(ray);
