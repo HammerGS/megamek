@@ -249,13 +249,16 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             boolean crust = revision.hasCrust();
             float anisotropy = revision.picking().settings().switches().get(BoardSwitch.TERRAIN_ANISOTROPY);
             var sky = assets.horizon(revision);
+            var molten = lava == null ? null
+                  : VulkanMaterials.Layers.triplets(lava.size(), lava.levels(), lava.layers());
             if (retain) {
                 var pixels = revision.textures();
                 var masks = revision.masks();
-                assets.textures.prepare(gpu, pixels.albedo(), pixels.finish(), pixels.metal(),
+                assets.textures.prepare(gpu, pixels.layout(), pixels.albedo(), pixels.finish(), pixels.metal(),
                       masks == null ? null : masks.pixels(), revision.water(), pixels.atlas(), revision.cover());
                 if (lava != null) {
-                    assets.lavaTextures.prepare(gpu, lava.color(), lava.data(), null, null, lava.field(), null, null);
+                    assets.lavaTextures.prepare(gpu, molten, lava.color(), lava.data(), null, null, lava.field(),
+                          null, null);
                 }
                 assets.geometry.prepare(revision.batch().geometry(), revision.flags() != null);
             }
@@ -267,8 +270,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                   var units = new VulkanUnits(revision.picking(), ui.unitDisplayMode(), assets.models, window != null);
                   var shadow = new VulkanShadow(gpu, SHADOW_SIZE,
                         dynamic || revision.flags() != null || revision.trees().sways());
-                  var volcanic = lava == null ? null : new VulkanMaterials(gpu,
-                        VulkanMaterials.Layers.triplets(lava.size(), lava.levels(), lava.layers()), shadow, sky,
+                  var volcanic = lava == null ? null : new VulkanMaterials(gpu, molten, shadow, sky,
                         anisotropy, retain ? assets.lavaTextures : null, lava.field(), null,
                         VulkanMaterials.Terrain.NONE);
                   var ocean = refractive ? new VulkanWaveField(gpu, cache.handle(), shader("ocean-seed"),

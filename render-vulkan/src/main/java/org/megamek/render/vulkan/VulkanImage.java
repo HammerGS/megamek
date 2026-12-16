@@ -10,7 +10,7 @@ import org.lwjgl.vulkan.*;
 /** One device-local image, its dedicated memory and its full views. */
 final class VulkanImage implements AutoCloseable {
     private final VkDevice device;
-    private final int width, height, levels, format;
+    private final int width, height, levels, layers, format;
     private boolean uploaded;
     private long handle, view, alternateView;
     private VulkanDevice.Allocation memory;
@@ -35,9 +35,9 @@ final class VulkanImage implements AutoCloseable {
               VK_IMAGE_VIEW_TYPE_2D_ARRAY, 1, 2, VK_FORMAT_UNDEFINED);
     }
 
-    static VulkanImage layerAtlas(VulkanDevice gpu, int side, int levels, int layers) {
+    static VulkanImage layerAtlas(VulkanDevice gpu, int side, int levels, int layers, int format) {
         int usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-        return new VulkanImage(gpu, side, side, VK_FORMAT_R8G8B8A8_UNORM, usage, VK_IMAGE_ASPECT_COLOR_BIT,
+        return new VulkanImage(gpu, side, side, format, usage, VK_IMAGE_ASPECT_COLOR_BIT,
               VK_IMAGE_VIEW_TYPE_2D_ARRAY, levels, layers, VK_FORMAT_UNDEFINED);
     }
 
@@ -78,7 +78,7 @@ final class VulkanImage implements AutoCloseable {
           int viewType, int levels, int slices, int alternateFormat) {
         int type = viewType == VK_IMAGE_VIEW_TYPE_3D ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
         int depth = type == VK_IMAGE_TYPE_3D ? slices : 1;
-        int layers = type == VK_IMAGE_TYPE_3D ? 1 : slices;
+        layers = type == VK_IMAGE_TYPE_3D ? 1 : slices;
         device = gpu.handle();
         this.width = width;
         this.height = height;
@@ -137,6 +137,7 @@ final class VulkanImage implements AutoCloseable {
     }
 
     long handle() { return handle; }
+    int layers() { return layers; }
     long view() { return view; }
     boolean uploaded() { return uploaded; }
     long alternateView() { return alternateView; }

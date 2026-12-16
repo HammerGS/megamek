@@ -24,6 +24,12 @@ public final class VulkanShared<T> implements AutoCloseable {
 
     public boolean shared() { return references.get() > 1; }
 
+    /** Transfer the last reference to a new owner who will either publish it again or destroy it. */
+    T take() {
+        if (!references.compareAndSet(1, 0)) { throw new IllegalStateException("Resource still shared"); }
+        return value;
+    }
+
     @Override
     public void close() {
         if (references.decrementAndGet() == 0) { destroy.accept(value); }
