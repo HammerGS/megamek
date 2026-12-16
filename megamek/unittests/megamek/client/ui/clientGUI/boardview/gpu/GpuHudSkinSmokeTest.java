@@ -31,7 +31,6 @@ import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
-import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.scenes.scene2d.ui.Container;
@@ -47,10 +46,12 @@ import com.badlogic.gdx.utils.ObjectMap;
 import com.badlogic.gdx.utils.ScreenUtils;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.design.HudFonts;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTheme;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.megamek.render.GlyphAtlas;
 
 /** The hud-v3 skin: Roboto named instances, style names, glyphs, texture ownership, and swatches to compare. */
 @Tag("on-demand")
@@ -433,10 +434,10 @@ class GpuHudSkinSmokeTest {
         }
     }
 
-    /** FreeType picks the named instance from the face index: Condensed Bold is narrower and darker than Regular. */
+    /** Condensed Bold is narrower and darker than Regular. */
     private static void namedInstances() {
-        Glyph regular = glyph(instance("hud-body"));
-        Glyph condensedBold = glyph(instance("hud-name"));
+        Glyph regular = glyph("hud-body");
+        Glyph condensedBold = glyph("hud-name");
         System.out.printf("'M' at 52 px: Regular advance %d ink %d; Condensed Bold advance %d ink %d%n",
               regular.advance(), regular.ink(), condensedBold.advance(), condensedBold.ink());
         assertTrue(condensedBold.advance() < regular.advance(), "Condensed Bold must be narrower than Regular");
@@ -445,29 +446,13 @@ class GpuHudSkinSmokeTest {
 
     private record Glyph(int advance, long ink) { }
 
-    private static Glyph glyph(int instance) {
-        FreeTypeFontGenerator generator = UiTheme.generator(UiTestStage.FONTS, UiTheme.ROBOTO, instance);
-        try {
-            FreeTypeFontGenerator.GlyphAndBitmap result = generator.generateGlyphAndBitmap('M', 52, false);
-            Pixmap pixels = result.bitmap.getPixmap(Pixmap.Format.RGBA8888, Color.WHITE, 1);
-            try {
-                long ink = 0;
-                for (int y = 0; y < pixels.getHeight(); y++) {
-                    for (int x = 0; x < pixels.getWidth(); x++) {
-                        ink += pixels.getPixel(x, y) & 0xff;
-                    }
-                }
-                return new Glyph(result.glyph.xadvance, ink / 255);
-            } finally {
-                pixels.dispose();
-            }
-        } finally {
-            generator.dispose();
-        }
-    }
-
-    private static int instance(String font) {
-        return hudFont(font).instance();
+    private static Glyph glyph(String name) {
+        var face = new HudFonts(UiTestStage.FONTS).face(hudFont(name).face().path).deriveFont(52f);
+        var vector = GlyphAtlas.symbol(face, 'M');
+        var outline = vector.getOutline();
+        long ink = 0;
+        for (byte b : GlyphAtlas.coverage(outline, outline.getBounds(), 0)) { ink += b & 255; }
+        return new Glyph(Math.round(vector.getGlyphMetrics(0).getAdvanceX()), ink / 255);
     }
 
     private static UiTheme.HudFont hudFont(String name) {
@@ -572,8 +557,8 @@ class GpuHudSkinSmokeTest {
         type.defaults().left().padRight(28);
         int column = 0;
         for (UiTheme.HudFont font : UiTheme.HUD_FONTS) {
-            String sample = font.instance() >= UiTheme.CONDENSED_MEDIUM ? "Condensed sample" : "Roboto sample";
-            if (font.instance() >= UiTheme.CONDENSED_SEMIBOLD) {
+            String sample = font.face().condensed ? "Condensed sample" : "Roboto sample";
+            if (font.face().condensed && font.face().weight >= 600) {
                 sample = UiTheme.upper(sample);
             }
             type.add(new Label(font.name() + "  " + font.size() + "  " + sample, skin, font.name()));

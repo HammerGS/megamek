@@ -879,7 +879,8 @@ Rules (checkstyle enforces the first):
 grep -nE "extends BaseDrawable|new ScrollPane\(|M00\]|fontScale|private static (String text|Color (alpha|rgba|css|tint))|new ChangeListener|new TextTooltip\(" <files>
 ```
 
-The `hud-*` and `type-*` faces are named instances of the shipped Roboto variable font, laid out at 4x and drawn at a
+The `hud-*` and `type-*` styles use the shipped Roboto cuts via `HudFonts`. The engine rasterizes their Java2D
+outlines and the Material Symbols icons with `GlyphAtlas`. Scene2D labels are laid out at 4x and drawn at a
 quarter from glyphs rasterised at their size on the screen (one-channel pages without mips). A new display scale
 rasterises them again once it has held for 0.3 s, a few glyphs a frame, the old glyphs drawing meanwhile.
 Characters Roboto lacks come from Noto Sans Symbols 2, then Bitter Bold (the arrows U+2190-U+2193, at 0.8 of

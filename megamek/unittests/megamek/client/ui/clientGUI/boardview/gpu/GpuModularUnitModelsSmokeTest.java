@@ -26,7 +26,6 @@ import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
-import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
 import com.badlogic.gdx.graphics.g3d.Environment;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
@@ -37,6 +36,7 @@ import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.JsonReader;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.tileset.EquipmentModelPolicy;
 import megamek.client.ui.tileset.MekTileset;
 import megamek.client.ui.tileset.UnitModelEquipment;
@@ -381,11 +381,8 @@ class GpuModularUnitModelsSmokeTest {
 
     /** Names the unit in the top right, so a sheet is identifiable once it leaves the build directory. */
     private static void caption(String text) {
-        var generator = new FreeTypeFontGenerator(new FileHandle(
-              new File(Configuration.fontsDir(), "Noto Sans/NotoSans-Bold.ttf")));
-        var settings = new FreeTypeFontGenerator.FreeTypeFontParameter();
-        settings.size = 26;
-        BitmapFont font = generator.generateFont(settings);
+        var theme = new UiTheme(Configuration.fontsDir());
+        BitmapFont font = theme.font("review-caption", "Noto Sans/NotoSans-Bold.ttf", 26);
         var batch = new SpriteBatch();
         try {
             font.setColor(1, 1, 1, .85f);
@@ -397,8 +394,7 @@ class GpuModularUnitModelsSmokeTest {
             batch.end();
         } finally {
             batch.dispose();
-            font.dispose();
-            generator.dispose();
+            theme.dispose();
         }
     }
 

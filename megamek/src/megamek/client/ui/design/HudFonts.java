@@ -3,13 +3,49 @@ package megamek.client.ui.design;
 
 import java.awt.Font;
 import java.awt.FontFormatException;
+import java.awt.Shape;
 import java.io.File;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 
+import org.megamek.render.GlyphAtlas;
+
 /** A window's shipped faces. Loading by file keeps the HUD independent of installed system fonts. */
 public final class HudFonts {
+    public static final String SYMBOLS = "Noto Symbols 2/NotoSansSymbols2-Regular.ttf";
+    public static final String BITTER = "Bitter/Bitter-Bold.ttf";
+
+    /** The default cuts of both variable files are regular. The other cuts are made from the same outlines. */
+    public enum Face {
+        REGULAR("Roboto-VariableFont_wdth,wght.ttf", 400),
+        MEDIUM("Roboto-Medium.ttf", 500),
+        BOLD("Roboto-Bold.ttf", 700),
+        ITALIC("Roboto-Italic-VariableFont_wdth,wght.ttf", 400),
+        BOLD_ITALIC("Roboto-BoldItalic.ttf", 700),
+        CONDENSED_MEDIUM("Roboto-CondensedMedium.ttf", 500),
+        CONDENSED_SEMIBOLD("Roboto-CondensedSemiBold.ttf", 600),
+        CONDENSED_BOLD("Roboto-CondensedBold.ttf", 700);
+
+        public final String path;
+        public final int weight;
+        public final boolean condensed;
+
+        Face(String file, int weight) {
+            path = "Roboto/" + file;
+            this.weight = weight;
+            condensed = file.startsWith("Roboto-Condensed");
+        }
+    }
+
+    /** A fallback retains its relative size on a different display. */
+    private record Symbol(Font font, char code, float scale) {
+        Font at(int pixels) {
+            return font.deriveFont((float) Math.max(1, Math.round(scale * pixels)));
+        }
+    }
+
+    private static final Map<Character, Character> LOOKALIKES = Map.of('⋯', '…', '⟐', '◈', '⌃', '^');
     private final File directory;
     private final Map<String, Font> faces = new HashMap<>();
 
@@ -19,6 +55,80 @@ public final class HudFonts {
 
     public Font face(String path) {
         return faces.computeIfAbsent(path, this::read);
+    }
+
+    /** Resolve the same glyph for measurement and drawing. Bitter's arrows match the HUD at 80% of the em. */
+    private Symbol resolve(Font primary, char c) {
+        if (primary.canDisplay(c)) { return new Symbol(primary, c, 1); }
+        Font symbols = face(SYMBOLS);
+        if (symbols.canDisplay(c)) { return new Symbol(symbols.deriveFont(primary.getSize2D()), c, 1); }
+        Font bitter = face(BITTER);
+        if (bitter.canDisplay(c)) {
+            return new Symbol(bitter.deriveFont((float) Math.max(1, Math.round(primary.getSize2D() * .8f))), c, .8f);
+        }
+        Character substitute = LOOKALIKES.get(c);
+        return substitute == null ? null : resolve(primary, substitute);
+    }
+
+    /** Top-down coverage and its offset from the pen at the baseline. */
+    public record Mask(int x, int y, int width, int height, byte[] coverage) { }
+
+    private static Mask mask(Shape outline, int border) {
+        var box = outline.getBounds();
+        box.grow(border, border);
+        return new Mask(box.x, box.y, box.width, box.height, GlyphAtlas.coverage(outline, box, border));
+    }
+
+    public Mask icon(String path, int size, int codePoint) {
+        Font font = face(path).deriveFont((float) size);
+        if (!font.canDisplay(codePoint)) {
+            throw new IllegalStateException("No glyph for U+" + Integer.toHexString(codePoint) + " in " + path);
+        }
+        return mask(GlyphAtlas.symbol(font, codePoint).getOutline(), 0);
+    }
+
+    /** The layout box stays fixed while the display mask follows the window's scale. A space has no mask. */
+    public record Glyph(int advance, int left, int top, int width, int height, Mask mask) { }
+
+    /** Bitmap labels use four measurement pixels per stage unit to preserve fractional advances. */
+    public final class Raster {
+        private final Font layout;
+        private final int pixels, border, tracking;
+        public final int baseline, descent, lineHeight, capHeight, xHeight;
+        public final float scale;
+
+        public Raster(String path, float size, float spacing, float outline, float displayScale) {
+            layout = face(path).deriveFont((float) Math.max(1, Math.round(4 * size)));
+            pixels = Math.max(1, Math.round(displayScale * size));
+            scale = 4f * pixels / layout.getSize();
+            tracking = Math.round(spacing * size * 4);
+            border = Math.round(4 * outline);
+            var metrics = layout.getLineMetrics("Hx", GlyphAtlas.CONTEXT);
+            baseline = (int) Math.ceil(metrics.getAscent());
+            lineHeight = Math.round(metrics.getHeight());
+            descent = -(int) Math.ceil(metrics.getDescent());
+            capHeight = (int) Math.round(GlyphAtlas.symbol(layout, 'H').getVisualBounds().getHeight());
+            xHeight = (int) Math.round(GlyphAtlas.symbol(layout, 'x').getVisualBounds().getHeight());
+        }
+
+        public int spaceAdvance() {
+            return Math.round(GlyphAtlas.symbol(layout, ' ').getGlyphMetrics(0).getAdvanceX());
+        }
+
+        public Glyph glyph(char c) {
+            var symbol = resolve(layout, c);
+            if (symbol == null) { return null; }
+            var vector = GlyphAtlas.symbol(symbol.font(), symbol.code());
+            int advance = Math.round(vector.getGlyphMetrics(0).getAdvanceX()) + tracking;
+            var outline = vector.getOutline();
+            var box = outline.getBounds();
+            if (box.isEmpty()) { return new Glyph(advance, 0, 0, advance, 0, null); }
+            box.grow(border, border);
+            if (pixels != layout.getSize()) {
+                outline = GlyphAtlas.symbol(symbol.at(pixels), symbol.code()).getOutline();
+            }
+            return new Glyph(advance, box.x, box.y, box.width, box.height, mask(outline, border));
+        }
     }
 
     private Font read(String path) {

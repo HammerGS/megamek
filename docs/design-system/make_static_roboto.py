@@ -1,12 +1,18 @@
-"""Generates the static Roboto faces that Swing needs from the shipped Roboto variable font.
+"""Generates the static Roboto faces used by Swing and the GPU HUD.
 
-Java2D only draws a variable font's default (regular) instance, so Swing reads medium (500) and condensed medium
-(500, wdth 75) from static files; libGDX reads the variable font directly. Run from mm-data/data/fonts/Roboto (needs
-`pip install fonttools`):
+Java2D reads the default instance of each variable font. Generate the other weights and widths
+from the same sources in mm-data/data/fonts/Roboto (requires fonttools):
 
     python make_static_roboto.py Roboto-VariableFont_wdth,wght.ttf Roboto-Medium.ttf
     python make_static_roboto.py Roboto-VariableFont_wdth,wght.ttf Roboto-CondensedMedium.ttf \
         --width 75 --family "Roboto Condensed Medium"
+    python make_static_roboto.py Roboto-VariableFont_wdth,wght.ttf Roboto-CondensedSemiBold.ttf \
+        --weight 600 --width 75 --family "Roboto Condensed SemiBold"
+    python make_static_roboto.py Roboto-VariableFont_wdth,wght.ttf Roboto-CondensedBold.ttf \
+        --weight 700 --width 75 --family "Roboto Condensed Bold"
+    python make_static_roboto.py Roboto-VariableFont_wdth,wght.ttf Roboto-Bold.ttf --weight 700 --family "Roboto Bold"
+    python make_static_roboto.py Roboto-Italic-VariableFont_wdth,wght.ttf Roboto-BoldItalic.ttf \
+        --weight 700 --family "Roboto Bold Italic"
 
 The face is named so that Java2D finds it by family (name ID 1) and full name (ID 4), both set to --family.
 """
@@ -17,7 +23,7 @@ from fontTools.varLib import instancer
 
 
 def make(source, target, weight, width, family):
-    font = instancer.instantiateVariableFont(TTFont(source), {"wght": weight, "wdth": width})
+    font = instancer.instantiateVariableFont(TTFont(source, recalcTimestamp=False), {"wght": weight, "wdth": width})
     postscript = family.replace(" ", "-", 1).replace(" ", "")
     names = {1: family, 2: "Regular", 3: postscript + " static instance", 4: family, 6: postscript, 16: "Roboto",
              17: family[len("Roboto "):] if family.startswith("Roboto ") else "Regular"}

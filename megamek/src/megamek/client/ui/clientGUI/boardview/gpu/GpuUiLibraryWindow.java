@@ -42,6 +42,7 @@ import megamek.client.ui.design.DesignTokens.ColorToken;
 import megamek.client.ui.design.DesignTokens.Mode;
 import megamek.client.ui.design.DesignTokens.Palette;
 import megamek.client.ui.design.DesignTokens.Presentation;
+import megamek.client.ui.design.HudFonts.Face;
 import megamek.client.ui.gdx.DisplayScale;
 import megamek.client.ui.gdx.UiAngleDial;
 import megamek.client.ui.gdx.UiButton;
@@ -1323,11 +1324,11 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
     private Table roleSample(String role, String line, float width) {
         DesignTokens.TypeStyle style = tokens.roleStyle(role);
         boolean condensed = kit.condensed(role);
-        int instance = condensed ? UiTheme.CONDENSED_MEDIUM : typeStyle(style.name()).instance();
+        Face face = condensed ? Face.CONDENSED_MEDIUM : typeStyle(style.name()).face();
         Table sample = new Table();
         sample.left().top();
         sample.add(kit.label(String.format(Locale.ROOT, "%s (%s)  %s / %s", role, style.name(), trim(style.size()),
-              weight(instance)), "hud-small", 11, UiTheme.MUTED)).left().row();
+              weight(face)), "hud-small", 11, UiTheme.MUTED)).left().row();
         Label label = kit.roleTypeLabel(role, line, "text.primary");
         label.setEllipsis(true);
         sample.add(label).width(width).left().padTop(2);
@@ -1339,7 +1340,7 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
         Table sample = new Table();
         sample.left().top();
         sample.add(kit.label(String.format(Locale.ROOT, "%s  %s / %s", name, trim(font.size()),
-              weight(font.instance())), "hud-small", 11, UiTheme.MUTED)).left().row();
+              weight(font.face())), "hud-small", 11, UiTheme.MUTED)).left().row();
         Label label = new Label(line, kit.skin, style);
         label.setEllipsis(true);
         sample.add(label).width(width).left().padTop(2);
@@ -1356,15 +1357,8 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
         return new Color((argb << 8) | (argb >>> 24));
     }
 
-    private static String weight(int instance) {
-        return switch (instance) {
-            case UiTheme.REGULAR -> "400";
-            case UiTheme.MEDIUM -> "500";
-            case UiTheme.CONDENSED_MEDIUM -> "condensed 500";
-            case UiTheme.CONDENSED_SEMIBOLD -> "condensed 600";
-            case UiTheme.CONDENSED_BOLD -> "condensed 700";
-            default -> "instance " + instance;
-        };
+    private static String weight(Face face) {
+        return (face.condensed ? "condensed " : "") + face.weight;
     }
 
     private static String trim(float value) {

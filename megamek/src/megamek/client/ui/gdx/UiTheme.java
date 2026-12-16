@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.gdx;
 
-import java.awt.Font;
 import java.io.File;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -13,7 +12,6 @@ import java.util.Set;
 import java.util.function.UnaryOperator;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.GL30;
@@ -25,8 +23,6 @@ import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.NinePatch;
 import com.badlogic.gdx.graphics.g2d.PixmapPacker;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
-import com.badlogic.gdx.graphics.g2d.freetype.FreeType;
-import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.scenes.scene2d.ui.Button;
@@ -48,7 +44,7 @@ import megamek.client.ui.design.ColorMath;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.DesignTokens.Mode;
 import megamek.client.ui.design.HudFonts;
-import org.megamek.render.GlyphAtlas;
+import megamek.client.ui.design.HudFonts.Face;
 
 /**
  * Theme for every native view: its color tokens, the Roboto type scale, the icon sheet
@@ -82,19 +78,8 @@ public final class UiTheme implements Disposable {
     /** A bar's track. */
     public static final Color TRACK = new Color(1, 1, 1, .1f);
 
-    public static final String ROBOTO = UiDefaults.ROBOTO;
-    /** Roboto's italics; its named instances are numbered as the upright face's. */
-    public static final String ROBOTO_ITALIC = "Roboto/Roboto-Italic-VariableFont_wdth,wght.ttf";
-    // FreeType's 1-based named instances of the shipped variable Roboto, in its fvar order.
-    public static final int REGULAR = 4;
-    public static final int MEDIUM = 5;
-    public static final int BOLD = 7;
-    public static final int CONDENSED_MEDIUM = 14;
-    public static final int CONDENSED_SEMIBOLD = 15;
-    public static final int CONDENSED_BOLD = 16;
-
-    /** One step of the type scale: Roboto instance, size in stage units, CSS tracking (em), label color. */
-    public record HudFont(String name, int instance, float size, float tracking, Color color) { }
+    /** One step of the type scale: Roboto face, size in stage units, CSS tracking (em), label color. */
+    public record HudFont(String name, Face face, float size, float tracking, Color color) { }
 
     /**
      * The label style upper-cased and condensed: the font of the token buttons' and tabs' labels in game mode
@@ -105,21 +90,21 @@ public final class UiTheme implements Disposable {
 
     /** The single font table; each entry is also registered as a Label style of the same name. */
     public static final List<HudFont> HUD_FONTS = List.of(
-          new HudFont("hud-body", REGULAR, 13, 0, TEXT),
-          new HudFont("hud-small", REGULAR, 11.5f, 0, MUTED),
-          new HudFont("hud-medium", MEDIUM, 12.5f, 0, TEXT),
-          new HudFont("hud-utility", MEDIUM, 10.5f, .02f, ACCENT),
-          new HudFont("hud-sub", CONDENSED_MEDIUM, 10, .04f, MUTED),
-          new HudFont("hud-caption", CONDENSED_SEMIBOLD, 10.5f, .14f, MUTED),
-          new HudFont("hud-mini", CONDENSED_SEMIBOLD, 11, .06f, ACCENT),
-          new HudFont("hud-button", CONDENSED_SEMIBOLD, 12.5f, .08f, ACCENT),
-          new HudFont("hud-name", CONDENSED_BOLD, 13.5f, .05f, TEXT),
-          new HudFont("hud-title", CONDENSED_BOLD, 16, .07f, TEXT),
-          new HudFont("hud-heading", CONDENSED_BOLD, 20, .04f, TEXT),
-          new HudFont("hud-phase", CONDENSED_BOLD, 23, .02f, TEXT),
-          new HudFont("hud-main", CONDENSED_BOLD, 17, .1f, TEXT),
+          new HudFont("hud-body", Face.REGULAR, 13, 0, TEXT),
+          new HudFont("hud-small", Face.REGULAR, 11.5f, 0, MUTED),
+          new HudFont("hud-medium", Face.MEDIUM, 12.5f, 0, TEXT),
+          new HudFont("hud-utility", Face.MEDIUM, 10.5f, .02f, ACCENT),
+          new HudFont("hud-sub", Face.CONDENSED_MEDIUM, 10, .04f, MUTED),
+          new HudFont("hud-caption", Face.CONDENSED_SEMIBOLD, 10.5f, .14f, MUTED),
+          new HudFont("hud-mini", Face.CONDENSED_SEMIBOLD, 11, .06f, ACCENT),
+          new HudFont("hud-button", Face.CONDENSED_SEMIBOLD, 12.5f, .08f, ACCENT),
+          new HudFont("hud-name", Face.CONDENSED_BOLD, 13.5f, .05f, TEXT),
+          new HudFont("hud-title", Face.CONDENSED_BOLD, 16, .07f, TEXT),
+          new HudFont("hud-heading", Face.CONDENSED_BOLD, 20, .04f, TEXT),
+          new HudFont("hud-phase", Face.CONDENSED_BOLD, 23, .02f, TEXT),
+          new HudFont("hud-main", Face.CONDENSED_BOLD, 17, .1f, TEXT),
           // The token buttons' and tabs' label in game mode: upper case and condensed at the label style's caps tracking
-          new HudFont(CAPS_FONT, CONDENSED_MEDIUM, 12.5f, DesignTokens.shipped().roleStyle("button").tracking(true),
+          new HudFont(CAPS_FONT, Face.CONDENSED_MEDIUM, 12.5f, DesignTokens.shipped().roleStyle("button").tracking(true),
                 TEXT));
 
     /** The prefix of a Token v0 type style's Label style name, such as {@code type-body}. */
@@ -137,25 +122,25 @@ public final class UiTheme implements Disposable {
     public static final List<HudFont> TYPE_STYLES = DesignTokens.shipped().typeStyles().values().stream()
           .map(UiTheme::typeFont).toList();
 
-    /** A type style as a Roboto instance; a style upper case even in app mode (overline) at its caps tracking. */
+    /** A type style as a Roboto face; a style upper case even in app mode (overline) at its caps tracking. */
     private static HudFont typeFont(DesignTokens.TypeStyle style) {
         DesignTokens tokens = DesignTokens.shipped();
-        int instance = switch (style.weight()) {
-            case 400 -> REGULAR;
-            case 500 -> MEDIUM;
-            default -> throw new IllegalStateException("No Roboto instance for weight " + style.weight());
+        Face face = switch (style.weight()) {
+            case 400 -> Face.REGULAR;
+            case 500 -> Face.MEDIUM;
+            default -> throw new IllegalStateException("No Roboto face for weight " + style.weight());
         };
         boolean upper = tokens.textRoles().containsKey(style.name())
               && tokens.upperCase(style.name(), DesignTokens.Presentation.APP);
-        return new HudFont(style.name(), instance, style.size(), style.tracking(upper), TEXT);
+        return new HudFont(style.name(), face, style.size(), style.tracking(upper), TEXT);
     }
 
-    /** The condensed Roboto instance of {@code style}; every condensed role is medium (docs/design-system/tokens.md). */
-    static int condensedInstance(DesignTokens.TypeStyle style) {
+    /** The condensed Roboto face of {@code style}; every condensed role is medium (docs/design-system/tokens.md). */
+    private static Face condensedFace(DesignTokens.TypeStyle style) {
         if (style.weight() != 500) {
-            throw new IllegalStateException("No condensed Roboto instance for weight " + style.weight());
+            throw new IllegalStateException("No condensed Roboto face for weight " + style.weight());
         }
-        return CONDENSED_MEDIUM;
+        return Face.CONDENSED_MEDIUM;
     }
 
     private static final String ICON_FONT = "Icons/MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf";
@@ -276,21 +261,6 @@ public final class UiTheme implements Disposable {
      */
     private static final Set<String> FILLED_ICONS = Set.of("play", "pause", "rewind", "star");
 
-    /** A shipped face (OFL, in fonts/) for the characters a font lacks, drawn at this share of the font's size. */
-    private record Fallback(String path, float size) { }
-
-    /**
-     * The faces that supply the characters Roboto and Noto Sans lack, first match wins. Noto Sans Symbols 2 has marks
-     * such as U+25C2, U+2715 and the stars U+2605 and U+2606; Bitter has the arrows U+2190-U+2193. They are drawn in
-     * its Bold weight at 0.8 of the font's size: small and low like the prototype's, with shafts about as thick as
-     * Roboto's hyphen, which stay visible at every sub-pixel position in every hud font at 1 pixel per unit, down to
-     * the 10-unit hud-sub. Thinner shafts (Medium at 0.65) vanished at some positions in the 10-11-unit fonts.
-     */
-    private static final List<Fallback> FALLBACK_FONTS = List.of(
-          new Fallback("Noto Symbols 2/NotoSansSymbols2-Regular.ttf", 1),
-          new Fallback("Bitter/Bitter-Bold.ttf", .8f));
-    /** Substitutes for the midline ellipsis, dotted diamond and macOS Control symbol absent from the shipped faces. */
-    private static final Map<Character, Character> LOOKALIKES = Map.of('⋯', '…', '⟐', '◈', '⌃', '^');
     // Texels between two hud glyphs on their pages (one channel, no mips, drawn texel for texel): bilinear samples at a
     // glyph's edge never reach its neighbour's ink.
     private static final int GLYPH_PADDING = 2;
@@ -302,9 +272,7 @@ public final class UiTheme implements Disposable {
     /** The skin of the hud-* styles and drawables; it holds every texture and font the theme makes. */
     public final Skin skin = new Skin();
     private boolean refreshing;
-    private final File fonts;
     private final HudFonts faces;
-    private final List<FreeTypeFontGenerator> generators = new ArrayList<>();
     /** How long a new display scale holds before the HUD's glyphs are rasterised for it: a window drag settles. */
     private static final long SETTLE_NANOS = 300_000_000L;
     // The hud-* fonts share glyph pages instead of allocating a 1024x1024 page each. Their glyphs are rasterised at the
@@ -312,8 +280,7 @@ public final class UiTheme implements Disposable {
     // changes (wantScale, settle).
     private PixmapPacker hudGlyphs = hudPacker();
     /** Each HUD font as it was asked for, which a new display scale rasterises again in place ({@link #raster}). */
-    private record HudRaster(FreeTypeFontGenerator generator, float size, float tracking, float border, BitmapFont root,
-          Map<Character, BitmapFont.Glyph> layouts) { }
+    private record HudRaster(String path, float size, float tracking, float border, BitmapFont root) { }
     /** Held weakly: a size no element holds any more drops out, its glyphs with the next raster. */
     private final Map<BitmapFont, HudRaster> rasters = new java.util.WeakHashMap<>();
     /** The HUD fonts at the sizes elements asked for ({@link #sized}), by root font and size. */
@@ -331,33 +298,25 @@ public final class UiTheme implements Disposable {
     /** What a raster job may take of a frame. */
     private static final long RASTER_BUDGET_NANOS = 2_000_000L;
     private final PixmapPacker worldGlyphs = new CoveragePacker(WORLD_GLYPH_PADDING);
-    // The first face of the FALLBACK_FONTS chain; every font of this theme draws the characters it lacks from it.
-    private final Generator fallback;
+    private final PixmapPacker textGlyphs = hudPacker();
 
     /** Builds the theme from the shipped faces in {@code fonts} (MegaMek's fonts directory), on the GL thread. */
     public UiTheme(File fonts) {
-        this.fonts = fonts;
         faces = new HudFonts(fonts);
         Pixmap white = new Pixmap(1, 1, Pixmap.Format.RGBA8888);
         white.setColor(Color.WHITE);
         white.fill();
         skin.add("white", new Texture(white));
         white.dispose();
-        Generator next = null;
-        for (Fallback face : FALLBACK_FONTS.reversed()) {
-            next = new Generator(fontFile(fonts, face.path()), 0, face.size(), next);
-            generators.add(next);
-        }
-        fallback = next;
         // Transparent white keeps linearly filtered glyph edges from darkening.
         hudGlyphs.setTransparentColor(new Color(1, 1, 1, 0));
         worldGlyphs.setTransparentColor(new Color(1, 1, 1, 0));
         for (HudFont hud : HUD_FONTS) {
-            BitmapFont face = font(hud.name(), ROBOTO, hud.instance(), hud.size(), hud.tracking(), 0, hudGlyphs);
+            BitmapFont face = font(hud.name(), hud.face().path, hud.size(), hud.tracking(), 0, hudGlyphs);
             skin.add(hud.name(), new Label.LabelStyle(face, hud.color()));
         }
         for (HudFont type : TYPE_STYLES) {
-            BitmapFont face = font(TYPE + type.name(), ROBOTO, type.instance(), type.size(), type.tracking(), 0,
+            BitmapFont face = font(TYPE + type.name(), type.face().path, type.size(), type.tracking(), 0,
                   hudGlyphs);
             skin.add(TYPE + type.name(), new Label.LabelStyle(face, type.color()));
         }
@@ -368,13 +327,13 @@ public final class UiTheme implements Disposable {
             boolean upper = tokens.upperCase(role, DesignTokens.Presentation.GAME);
             String name = TYPE + style.name() + (upper ? CAPS : CONDENSED);
             if (!skin.has(name, Label.LabelStyle.class)) {
-                BitmapFont face = font(name, ROBOTO, condensedInstance(style), style.size(), style.tracking(upper), 0,
+                BitmapFont face = font(name, condensedFace(style).path, style.size(), style.tracking(upper), 0,
                       hudGlyphs);
                 skin.add(name, new Label.LabelStyle(face, TEXT));
             }
         }
         // A count badge's digits: caption's size in label's medium face
-        skin.add(TOKEN_BADGE, new Label.LabelStyle(font(TOKEN_BADGE, ROBOTO, MEDIUM, 10.5f, 0, 0, hudGlyphs),
+        skin.add(TOKEN_BADGE, new Label.LabelStyle(font(TOKEN_BADGE, Face.MEDIUM.path, 10.5f, 0, 0, hudGlyphs),
               TEXT));
 
         hudDrawables();
@@ -536,18 +495,6 @@ public final class UiTheme implements Disposable {
     /** Upper-cases titles, captions and buttons at display time, so source strings stay searchable. */
     public static String upper(String text) {
         return UiDefaults.upper(text);
-    }
-
-    /**
-     * A generator for a file in {@code fonts}, MegaMek's fonts directory; instance > 0 selects that named instance of
-     * a variable font.
-     */
-    public static FreeTypeFontGenerator generator(File fonts, String path, int instance) {
-        return new Generator(fontFile(fonts, path), instance, 1, null);
-    }
-
-    private static FileHandle fontFile(File fonts, String path) {
-        return new FileHandle(new File(fonts, path));
     }
 
     /** A CSS rgba() color: channels of 0 to 255 and an alpha of 0 to 1. */
@@ -2150,25 +2097,19 @@ public final class UiTheme implements Disposable {
         sheet.setColor(1, 1, 1, 0);
         sheet.fill();
         int margin = (ICON_CELL - ICON_SIZE) / 2;
-        Font font = faces.face(ICON_FONT).deriveFont((float) ICON_SIZE);
         for (int i = 0; i < names.size(); i++) {
             String name = names.get(i);
-            int codepoint = ICONS.get(name);
-            if (!font.canDisplay(codepoint)) {
-                throw new IllegalStateException("The icon font has no glyph for icon-" + name);
-            }
-            var outline = GlyphAtlas.symbol(font, codepoint).getOutline();
-            var box = outline.getBounds();
-            byte[] coverage = GlyphAtlas.coverage(outline, box, 0);
-            Pixmap glyph = new Pixmap(box.width, box.height, Pixmap.Format.RGBA8888);
+            var mask = faces.icon(ICON_FONT, ICON_SIZE, ICONS.get(name));
+            byte[] coverage = mask.coverage();
+            Pixmap glyph = new Pixmap(mask.width(), mask.height(), Pixmap.Format.RGBA8888);
             try {
                 glyph.setBlending(Pixmap.Blending.None);
                 for (int p = 0; p < coverage.length; p++) {
-                    glyph.drawPixel(p % box.width, p / box.width, 0xFFFFFF00 | (coverage[p] & 255));
+                    glyph.drawPixel(p % mask.width(), p / mask.width(), 0xFFFFFF00 | (coverage[p] & 255));
                 }
                 if (FILLED_ICONS.contains(name)) { closeOutline(glyph); }
-                sheet.drawPixmap(glyph, i % columns * ICON_CELL + margin + box.x,
-                      i / columns * ICON_CELL + margin + ICON_SIZE + box.y);
+                sheet.drawPixmap(glyph, i % columns * ICON_CELL + margin + mask.x(),
+                      i / columns * ICON_CELL + margin + ICON_SIZE + mask.y());
             } finally {
                 glyph.dispose();
             }
@@ -2291,19 +2232,19 @@ public final class UiTheme implements Disposable {
 
     /**
      * A font for a view's own styles in this look, registered as {@code name}: the face at {@code path} in the fonts
-     * directory at {@code size} stage units, on pages of its own, with the theme's fallback faces.
+     * directory at {@code size} stage units, on shared text pages, with the theme's fallback faces.
      */
     public BitmapFont font(String name, String path, float size) {
-        return font(name, path, 0, size, 0, 0, null);
+        return font(name, path, size, 0, 0, textGlyphs);
     }
 
     /**
-     * {@link #font(String, String, float)} with FreeType's round white border {@code border} stage units wide around
+     * {@link #font(String, String, float)} with a round white border {@code border} stage units wide around
      * every glyph, for drawing tinted under the borderless font as its outline. Its glyphs advance as the borderless
      * font's do, but a line's first glyph starts at its border, {@code border} to the left of the borderless ink.
      */
     public BitmapFont font(String name, String path, float size, float border) {
-        return font(name, path, 0, size, 0, border, null);
+        return font(name, path, size, 0, border, textGlyphs);
     }
 
     /**
@@ -2319,109 +2260,41 @@ public final class UiTheme implements Disposable {
         }
         BitmapFont[] headings = new BitmapFont[UiRichText.Style.HEADING_SCALES.length];
         for (int i = 0; i < headings.length; i++) {
-            headings[i] = richFont(prefix + "h" + (i + 1), ROBOTO, BOLD, size * UiRichText.Style.HEADING_SCALES[i]);
+            headings[i] = richFont(prefix + "h" + (i + 1), Face.BOLD, size * UiRichText.Style.HEADING_SCALES[i]);
         }
-        UiRichText.Style style = new UiRichText.Style(richFont(prefix + "regular", ROBOTO, REGULAR, size),
-              richFont(prefix + "bold", ROBOTO, BOLD, size), richFont(prefix + "italic", ROBOTO_ITALIC, REGULAR, size),
-              richFont(prefix + "bold-italic", ROBOTO_ITALIC, BOLD, size), headings, size, new Color(color),
+        UiRichText.Style style = new UiRichText.Style(richFont(prefix + "regular", Face.REGULAR, size),
+              richFont(prefix + "bold", Face.BOLD, size), richFont(prefix + "italic", Face.ITALIC, size),
+              richFont(prefix + "bold-italic", Face.BOLD_ITALIC, size), headings, size, new Color(color),
               new Color(link), new TextureRegion(skin.get("white", Texture.class)));
         return add(key, style, UiRichText.Style.class);
     }
 
-    private BitmapFont richFont(String name, String path, int instance, float size) {
-        return skin.has(name, BitmapFont.class) ? skin.getFont(name) : font(name, path, instance, size, 0, 0, null);
+    private BitmapFont richFont(String name, Face face, float size) {
+        return skin.has(name, BitmapFont.class) ? skin.getFont(name) : font(name, face.path, size);
     }
 
     /** A board label font, with an optional outline, on padded, mipmapped and anisotropically filtered pages. */
     public BitmapFont worldFont(String name, String path, float size, float border) {
-        return font(name, path, 0, size, 0, border, worldGlyphs);
+        return font(name, path, size, 0, border, worldGlyphs);
     }
 
-    /**
-     * Laid out at 4x and drawn at a quarter, so fractional CSS sizes such as 10.5 work; tracking is in em. Characters
-     * the face lacks come from the FALLBACK_FONTS chain. The hud fonts (those on the shared pages) draw from glyphs
-     * rasterised at their display size (HudRaster); the others are rasterised at 4x, the board text's (the world
-     * pages) mipmapped.
-     */
-    private BitmapFont font(String name, String path, int instance, float size, float tracking, float border,
-          PixmapPacker packer) {
-        boolean world = packer == worldGlyphs;
-        FreeTypeFontGenerator generator = new Generator(fontFile(fonts, path), instance, 1, fallback);
-        generators.add(generator);
-        if (packer == hudGlyphs) {
-            return add(name, hudFont(generator, size, tracking, border, null), BitmapFont.class);
-        }
-        BitmapFont font = generator.generateFont(settings(size, tracking, border, packer));
-        if (world) {
-            // GlyphLayout subtracts these from a line's first and last glyph, so lines measure their ink as before.
-            font.getData().padLeft = WORLD_GLYPH_PAD;
-            font.getData().padRight = font.getData().padLeft;
-            worldGlyphs.getPages().forEach(page -> bindGlyphPage(page.getTexture()));
-        }
-        font.getData().setScale(0.25f);
-        font.setUseIntegerPositions(false);
-        return add(name, font, BitmapFont.class);
+    private BitmapFont font(String name, String path, float size, float tracking, float border, PixmapPacker packer) {
+        var style = new HudRaster(path, size, tracking, border, null);
+        return add(name, bitmap(style, packer), BitmapFont.class);
     }
 
-    /**
-     * A HUD font of {@code size} stage units: laid out at 4x, in quarter units, and drawn from its display raster
-     * (HudFontCache); {@code root} is the font it is a size of, null for a root.
-     */
-    private BitmapFont hudFont(FreeTypeFontGenerator generator, float size, float tracking, float border,
-          BitmapFont root) {
-        HudParameter hud = hudSettings(size, tracking, border, hudGlyphs, pixelScale);
-        hud.layouts = new HashMap<>();
-        BitmapFont font = generator.generateFont(hud, new HudFontData(this, hud.rasterScale(size)));
-        font.getData().setScale(.25f);
-        font.setUseIntegerPositions(false);
-        rasters.put(font, new HudRaster(generator, size, tracking, border, root == null ? font : root, hud.layouts));
+    /** Scene2D labels keep quarter-unit layout. Only the HUD raster changes when the window moves between displays. */
+    private BitmapFont bitmap(HudRaster style, PixmapPacker packer) {
+        boolean hud = packer == hudGlyphs;
+        HudFontData data = new HudFontData(this, style, packer, hud ? pixelScale : 4, hud);
+        data.regions = new Array<>();
+        data.upload();
+        data.setScale(.25f);
+        if (!hud) { return new BitmapFont(data, data.regions, false); }
+        BitmapFont font = new HudBitmapFont(data, data.regions, false);
+        rasters.put(font, style.root() == null
+              ? new HudRaster(style.path(), style.size(), style.tracking(), style.border(), font) : style);
         return font;
-    }
-
-    /**
-     * A display-rastered HUD font's settings at {@code scale} screen pixels a stage unit: laid out at 4x (size,
-     * spacing and kerning, in quarter units), drawn from glyphs rendered at the display size
-     * ({@link HudParameter#display}), one channel, no mips; no characters prepared beyond the missing glyph (a raster
-     * job, or a first draw, makes the ones drawn).
-     */
-    private static HudParameter hudSettings(float size, float tracking, float border, PixmapPacker packer,
-          float scale) {
-        HudParameter settings = new HudParameter();
-        raster(settings, size, tracking, border, 4, packer);
-        raster(settings.display, size, tracking, border, scale, packer);
-        settings.characters = "\u0000";
-        settings.display.characters = "\u0000";
-        return settings;
-    }
-
-    /**
-     * FreeType's settings of a font that is no HUD raster: at 4x; mipmapped on the board text's pages ({@code world},
-     * its packer), else on its own page.
-     */
-    private static FreeTypeFontGenerator.FreeTypeFontParameter settings(float size, float tracking, float border,
-          PixmapPacker world) {
-        FreeTypeFontGenerator.FreeTypeFontParameter settings = new FreeTypeFontGenerator.FreeTypeFontParameter();
-        raster(settings, size, tracking, border, 4, world);
-        if (world != null) {
-            settings.genMipMaps = true;
-            settings.minFilter = Texture.TextureFilter.MipMapLinearLinear;
-        }
-        return settings;
-    }
-
-    /** {@code settings} for a font of {@code size} stage units rendered at {@code raster} pixels a unit. */
-    private static void raster(FreeTypeFontGenerator.FreeTypeFontParameter settings, float size, float tracking,
-          float border, float raster, PixmapPacker packer) {
-        settings.size = Math.max(1, Math.round(size * raster));
-        settings.borderWidth = Math.round(border * raster);
-        settings.borderColor = Color.WHITE;
-        settings.borderStraight = false;
-        // FreeType widens every glyph's advance by the border; take it back so the text keeps its width.
-        settings.spaceX = Math.round(tracking * size * raster) - (int) settings.borderWidth;
-        settings.packer = packer;
-        settings.incremental = true;
-        settings.minFilter = Texture.TextureFilter.Linear;
-        settings.magFilter = Texture.TextureFilter.Linear;
     }
 
     private PixmapPacker hudPacker() {
@@ -2510,17 +2383,8 @@ public final class UiTheme implements Disposable {
             BitmapFont each = fonts.get(font);
             HudRaster raster = rasters.get(each);
             if (built.size() == font) {
-                HudFontData data = new HudFontData(UiTheme.this, 1);
-                if (raster != null) {
-                    HudParameter hud = hudSettings(raster.size(), raster.tracking(), raster.border(), packer, scale);
-                    hud.layouts = raster.layouts();
-                    data = new HudFontData(UiTheme.this, hud.rasterScale(raster.size()));
-                    // The regions FreeType appends a new page to; the swap gives the font its own list.
-                    data.regions = new Array<>();
-                    raster.generator().generateData(hud, data);
-                }
-                built.add(data);
-                chars = raster == null ? "" : ((HudFontData) each.getData()).drawn();
+                built.add(new HudFontData(UiTheme.this, raster, packer, scale, true));
+                chars = ((HudFontData) each.getData()).drawn();
                 glyph = 0;
                 return;
             }
@@ -2537,13 +2401,13 @@ public final class UiTheme implements Disposable {
             packer.updateTextureRegions(pages, Texture.TextureFilter.Linear, Texture.TextureFilter.Linear, false);
             for (int i = 0; i < fonts.size(); i++) {
                 BitmapFont each = fonts.get(i);
-                if (rasters.get(each) == null) { continue; }
                 HudFontData data = built.get(i);
                 Array<TextureRegion> regions = each.getRegions();
                 regions.clear();
                 regions.addAll(pages);
-                // The font draws from its own list; a page added later appends its region to it.
+                // A glyph requested later can add another page to this font.
                 data.regions = regions;
+                data.dirty = false;
                 for (BitmapFont.Glyph[] glyphs : ((BitmapFont.BitmapFontData) data).glyphs) {
                     if (glyphs == null) { continue; }
                     for (BitmapFont.Glyph glyph : glyphs) {
@@ -2553,7 +2417,6 @@ public final class UiTheme implements Disposable {
                 if (data.missingGlyph != null) {
                     data.setGlyphRegion(data.missingGlyph, regions.get(data.missingGlyph.page));
                 }
-                data.setScale(.25f);
                 ((HudFontData) each.getData()).adopt(data);
             }
             disposePages(hudGlyphs);
@@ -2569,20 +2432,104 @@ public final class UiTheme implements Disposable {
         }
     }
 
-    /**
-     * A display-rastered HUD font's data: it records the characters laid out with it, which a raster job makes again
-     * at a new scale, and takes a raster job's data over in place ({@link #adopt}).
-     */
-    private static final class HudFontData extends FreeTypeFontGenerator.FreeTypeBitmapFontData {
+    /** Adapts the engine's coverage masks to the remaining Scene2D labels. Metrics stay at four pixels per unit. */
+    private static final class HudFontData extends BitmapFont.BitmapFontData {
         private final java.util.BitSet drawn = new java.util.BitSet();
-        /** The theme that rasterised the font, which makes its sized copies ({@link #sizedFor}). */
         final UiTheme owner;
-        /** Screen pixels a stage unit of the raster its glyphs were drawn for. */
+        private HudFonts.Raster raster;
+        private final boolean world;
+        private final boolean hud;
+        private PixmapPacker packer;
+        private boolean dirty;
+        private Array<TextureRegion> regions;
         float rasterScale;
 
-        HudFontData(UiTheme owner, float rasterScale) {
+        HudFontData(UiTheme owner, HudRaster style, PixmapPacker packer, float scale, boolean hud) {
             this.owner = owner;
-            this.rasterScale = rasterScale;
+            this.packer = packer;
+            this.hud = hud;
+            world = packer == owner.worldGlyphs;
+            raster = owner.faces.new Raster(style.path(), style.size(), style.tracking(), style.border(), scale);
+            rasterScale = raster.scale;
+            lineHeight = raster.lineHeight;
+            descent = raster.descent;
+            capHeight = raster.capHeight;
+            xHeight = raster.xHeight;
+            ascent = raster.baseline - capHeight;
+            down = -lineHeight;
+            if (world) { padLeft = padRight = WORLD_GLYPH_PAD; }
+            missingGlyph = make('?');
+            setGlyph(0, missingGlyph);
+            spaceXadvance = raster.spaceAdvance();
+        }
+
+        @Override
+        public BitmapFont.Glyph getGlyph(char c) {
+            BitmapFont.Glyph cached = super.getGlyph(c);
+            if (cached != null) { return cached; }
+            HudGlyph glyph = make(c);
+            if (glyph == null) { return missingGlyph; }
+            setGlyph(c, glyph);
+            return glyph;
+        }
+
+        private HudGlyph make(char c) {
+            var letter = raster.glyph(c);
+            if (letter == null) { return null; }
+            var glyph = new HudGlyph();
+            glyph.id = c;
+            glyph.xadvance = letter.advance();
+            int pad = world ? WORLD_GLYPH_PAD : 0;
+            glyph.xoffset = letter.left() - pad;
+            glyph.yoffset = -raster.baseline - letter.top() - letter.height();
+            glyph.width = letter.width() + 2 * pad;
+            var ink = letter.mask();
+            if (ink == null) { return glyph; }
+            glyph.yoffset -= pad;
+            glyph.height = letter.height() + 2 * pad;
+            byte[] mask = ink.coverage();
+            if (hud) { strengthen(mask); }
+            Pixmap image = new Pixmap(ink.width(), ink.height(), Pixmap.Format.Alpha);
+            try {
+                image.getPixels().put(mask).rewind();
+                var at = packer.pack(image);
+                glyph.page = packer.getPages().indexOf(at.page, true);
+                glyph.srcX = at.bounds.x - pad;
+                glyph.srcY = at.bounds.y - pad;
+            } finally {
+                image.dispose();
+            }
+            glyph.texelWidth = ink.width() + 2 * pad;
+            glyph.texelHeight = ink.height() + 2 * pad;
+            if (hud) {
+                float ratio = 4f / rasterScale;
+                glyph.dx = ink.x() * ratio - letter.left();
+                glyph.dy = letter.top() + letter.height() - (ink.y() + ink.height()) * ratio;
+            }
+            dirty = true;
+            if (regions != null) {
+                if (glyph.page >= regions.size) { upload(); }
+                setGlyphRegion(glyph, regions.get(glyph.page));
+            }
+            return glyph;
+        }
+
+        /** Keep very thin marks visible at the smallest display sizes. */
+        private static void strengthen(byte[] mask) {
+            int peak = 0;
+            for (byte b : mask) { peak = Math.max(peak, b & 255); }
+            if (peak == 0) { mask[mask.length / 2] = (byte) 255; }
+            else if (peak < 128) {
+                for (int i = 0; i < mask.length; i++) { mask[i] = (byte) ((mask[i] & 255) * 255 / peak); }
+            }
+        }
+
+        private void upload() {
+            if (!dirty) { return; }
+            var filter = world ? Texture.TextureFilter.MipMapLinearLinear : Texture.TextureFilter.Linear;
+            packer.updateTextureRegions(regions, filter, Texture.TextureFilter.Linear, world);
+            if (world) { packer.getPages().forEach(page -> bindGlyphPage(page.getTexture())); }
+            dirty = false;
         }
 
         /** A display glyph's UVs come from its texel rectangle, not from its box in quarter units. */
@@ -2605,6 +2552,7 @@ public final class UiTheme implements Disposable {
               int end, BitmapFont.Glyph lastGlyph) {
             for (int i = start; i < end; i++) { drawn.set(str.charAt(i)); }
             super.getGlyphs(run, str, start, end, lastGlyph);
+            upload();
         }
 
         /** The characters drawn with this font so far. */
@@ -2614,76 +2562,24 @@ public final class UiTheme implements Disposable {
             return chars.toString();
         }
 
-        /**
-         * Every field of {@code other} (libGDX's, not the record of drawn characters) into this data: its glyphs,
-         * metrics, pages and generator, so the font holding this data keeps its object.
-         * Reflection: FreeTypeBitmapFontData keeps its generator, parameter, stroker, packer and glyph list private.
-         */
+        /** Keep the layout metrics and the font object. Only its glyphs and backing pages change. */
         void adopt(HudFontData other) {
-            try {
-                for (Class<?> type : List.of(FreeTypeFontGenerator.FreeTypeBitmapFontData.class,
-                      BitmapFont.BitmapFontData.class)) {
-                    for (java.lang.reflect.Field field : type.getDeclaredFields()) {
-                        int modifiers = field.getModifiers();
-                        if (java.lang.reflect.Modifier.isStatic(modifiers)) { continue; }
-                        field.setAccessible(true);
-                        Object value = field.get(other);
-                        if (!java.lang.reflect.Modifier.isFinal(modifiers)) {
-                            field.set(this, value);
-                        } else if (value instanceof BitmapFont.Glyph[][] pages) {
-                            System.arraycopy(pages, 0, (BitmapFont.Glyph[][]) field.get(this), 0, pages.length);
-                        }
-                    }
-                }
-            } catch (IllegalAccessException failure) {
-                throw new GdxRuntimeException(failure);
-            }
+            System.arraycopy(other.glyphs, 0, glyphs, 0, glyphs.length);
+            missingGlyph = other.missingGlyph;
             rasterScale = other.rasterScale;
+            packer = other.packer;
+            raster = other.raster;
+            regions = other.regions;
+            dirty = false;
         }
     }
 
-    /**
-     * A display-rastered HUD font's FreeType settings: these (the 4x size and spacing) lay it out; {@link #display}
-     * draws it.
-     */
-    private static final class HudParameter extends FreeTypeFontGenerator.FreeTypeFontParameter {
-        final FreeTypeFontGenerator.FreeTypeFontParameter display = new FreeTypeFontGenerator.FreeTypeFontParameter();
-        /** The font's layout glyphs by character, made once (the same at every display scale); null: none kept. */
-        Map<Character, BitmapFont.Glyph> layouts;
-
-        /** Screen pixels a stage unit of a font of {@code size} stage units drawn from this raster. */
-        float rasterScale(float size) { return display.size / size; }
-    }
-
-    /**
-     * A display glyph: its layout box (4x, in quarter units); its bitmap's texel rectangle, and where that bitmap lies
-     * against the box (quarter units), for drawing.
-     */
+    /** The display bitmap can cover a different pixel rectangle than its quarter-unit layout box. */
     private static final class HudGlyph extends BitmapFont.Glyph {
         int texelWidth;
         int texelHeight;
         float dx;
         float dy;
-    }
-
-    /** Takes a glyph rendered for its metrics only and keeps a pixel of it (HudParameter's layout glyphs). */
-    private static final class MeasurePacker extends PixmapPacker {
-        private final Pixmap pixel = new Pixmap(1, 1, Pixmap.Format.Alpha);
-
-        MeasurePacker() { super(256, 256, Pixmap.Format.Alpha, 0, false); }
-
-        @Override
-        public synchronized PixmapPackerRectangle pack(String name, Pixmap image) { return super.pack(name, pixel); }
-
-        @Override
-        public synchronized void updateTextureRegions(Array<TextureRegion> regions, Texture.TextureFilter minFilter,
-              Texture.TextureFilter magFilter, boolean useMipMaps) { }
-
-        @Override
-        public synchronized void dispose() {
-            super.dispose();
-            pixel.dispose();
-        }
     }
 
     /** A display-rastered HUD font: its cache draws its glyphs texel for texel ({@link HudFontCache}). */
@@ -2816,7 +2712,7 @@ public final class UiTheme implements Disposable {
         java.lang.ref.WeakReference<BitmapFont> held = sizes.get(key);
         BitmapFont made = held == null ? null : held.get();
         if (made == null) {
-            made = hudFont(base.generator(), size, base.tracking(), base.border(), root);
+            made = bitmap(new HudRaster(base.path(), size, base.tracking(), base.border(), root), hudGlyphs);
             sizes.put(key, new java.lang.ref.WeakReference<>(made));
         }
         return made;
@@ -2833,7 +2729,7 @@ public final class UiTheme implements Disposable {
         // The shared glyph pages belong to the theme, not to the fonts packed into them.
         disposePages(hudGlyphs);
         disposePages(worldGlyphs);
-        generators.forEach(FreeTypeFontGenerator::dispose);
+        disposePages(textGlyphs);
     }
 
     /** A packer and its pages' textures. */
@@ -2842,208 +2738,6 @@ public final class UiTheme implements Disposable {
             if (page.getTexture() != null) { page.getTexture().dispose(); }
         }
         packer.dispose();
-    }
-
-    /**
-     * A generator that takes each character its face lacks from the first face of its fallback chain that has it. That
-     * face renders it at its share of this font's size, on this font's baseline and into this font's pages, so one
-     * BitmapFont draws the whole text. A mipmapped glyph's quad grows into its margin with its ink kept in place,
-     * and a glyph written straight into a mipmapped page texture (incremental glyphs after the first layout) rebuilds
-     * that page's mipmaps.
-     */
-    private static final class Generator extends FreeTypeFontGenerator {
-        private final float size;
-        private final Generator fallback;
-
-        /** size is the face's share of the size of the fonts it serves as a fallback. */
-        Generator(FileHandle file, int instance, float size, Generator fallback) {
-            // FreeType takes the named instance from bits 16-30 of the face index.
-            super(file, instance << 16);
-            this.size = size;
-            this.fallback = fallback;
-        }
-
-        /** FreeTypeFontGenerator#setPixelSizes is package-private: a display glyph renders at a second size. */
-        private static final java.lang.reflect.Method PIXEL_SIZES;
-        /** The layout glyphs' packer (HudParameter): renewed when its page is full. */
-        private static MeasurePacker measure;
-
-        static {
-            try {
-                PIXEL_SIZES = FreeTypeFontGenerator.class.getDeclaredMethod("setPixelSizes", int.class, int.class);
-                PIXEL_SIZES.setAccessible(true);
-            } catch (NoSuchMethodException failure) {
-                throw new ExceptionInInitializerError(failure);
-            }
-        }
-
-        @Override
-        protected BitmapFont newBitmapFont(BitmapFont.BitmapFontData data, Array<TextureRegion> pageRegions,
-              boolean integer) {
-            return data instanceof HudFontData ? new HudBitmapFont(data, pageRegions, integer)
-                  : super.newBitmapFont(data, pageRegions, integer);
-        }
-
-        @Override
-        protected BitmapFont.Glyph createGlyph(char c, FreeTypeBitmapFontData data, FreeTypeFontParameter parameter,
-              FreeType.Stroker stroker, float baseLine, PixmapPacker packer) {
-            if (parameter instanceof HudParameter hud) {
-                // FreeTypeFontGenerator registers the zero slot as missingGlyph on every raster, including DPI changes.
-                return hudGlyph(c == 0 ? '?' : c, data, hud, stroker, baseLine, packer);
-            }
-            BitmapFont.Glyph glyph = createUnpaddedGlyph(c, data, parameter, stroker, baseLine, packer);
-            if (glyph == null || !parameter.genMipMaps) {
-                return glyph;
-            }
-            // The requesting font (board text: only its glyphs are mipmapped) owns the margins and filtering, including
-            // for a borrowed fallback glyph.
-            int pad = WORLD_GLYPH_PAD;
-            if (glyph.width > 0 && glyph.height > 0) {
-                glyph.srcX -= pad;
-                glyph.srcY -= pad;
-                glyph.width += 2 * pad;
-                glyph.height += 2 * pad;
-                glyph.yoffset -= pad;
-            } else {
-                // An inkless glyph, such as the space, spans its advance, as libGDX makes the space's width.
-                glyph.width = glyph.xadvance + 2 * pad;
-            }
-            glyph.xoffset -= pad;
-            Texture page = packer.getPages().get(glyph.page).getTexture();
-            if (page != null) {
-                bindGlyphPage(page);
-                if (packer.getPackToTexture()) { Gdx.gl.glGenerateMipmap(GL20.GL_TEXTURE_2D); }
-            }
-            return glyph;
-        }
-
-        /**
-         * A display-rastered glyph: laid out at 4x (rendered at that size for its advance, kept nowhere), drawn from
-         * its rendering at the display size into {@code packer}; its box in quarter units. A glyph with ink keeps at
-         * least one covered pixel.
-         */
-        private BitmapFont.Glyph hudGlyph(char c, FreeTypeBitmapFontData data, HudParameter hud,
-              FreeType.Stroker stroker, float baseLine, PixmapPacker packer) {
-            // A character's layout is the same at every display scale: rendered once a font.
-            BitmapFont.Glyph layout = hud.layouts == null ? null : hud.layouts.get(c);
-            if (layout == null) {
-                if (measure == null) { measure = new MeasurePacker(); }
-                layout = createUnpaddedGlyph(c, data, hud, stroker, baseLine, measure);
-                if (measure.getPages().size > 1) {
-                    measure.dispose();
-                    measure = null;
-                }
-                if (layout == null) { return null; }
-                if (hud.layouts != null) { hud.layouts.put(c, layout); }
-            }
-            BitmapFont.Glyph drawn;
-            pixelSizes(hud.display.size);
-            try {
-                drawn = createUnpaddedGlyph(c, data, hud.display, null, 0, packer);
-            } finally {
-                pixelSizes(hud.size);
-            }
-            // Quarter units a display pixel.
-            float toLayout = hud.size / (float) hud.display.size;
-            HudGlyph glyph = new HudGlyph();
-            glyph.id = layout.id;
-            glyph.xadvance = layout.xadvance;
-            // The layout box: a string keeps its 4x width (GlyphLayout measures a line's ends with these boxes).
-            glyph.xoffset = layout.xoffset;
-            glyph.yoffset = layout.yoffset;
-            glyph.width = layout.width;
-            glyph.height = layout.height;
-            if (drawn != null && drawn.width > 0 && drawn.height > 0 && strengthen(packer, drawn)) {
-                glyph.page = drawn.page;
-                glyph.srcX = drawn.srcX;
-                glyph.srcY = drawn.srcY;
-                glyph.texelWidth = drawn.width;
-                glyph.texelHeight = drawn.height;
-                // drawn's offsets are from the pen and the baseline (rendered with no baseline shift).
-                glyph.dx = drawn.xoffset * toLayout - layout.xoffset;
-                glyph.dy = drawn.yoffset * toLayout - (int) baseLine - layout.yoffset;
-            } else if (layout.width > 0 && layout.height > 0) {
-                // Its ink covers no pixel at this size: one covered pixel at the ink's centre.
-                Pixmap pixel = new Pixmap(1, 1, Pixmap.Format.Alpha);
-                pixel.setColor(1, 1, 1, 1);
-                pixel.fill();
-                PixmapPacker.PixmapPackerRectangle at;
-                synchronized (packer) { at = packer.pack(pixel); }
-                pixel.dispose();
-                glyph.page = packer.getPages().indexOf(at.page, true);
-                glyph.srcX = at.bounds.x;
-                glyph.srcY = at.bounds.y;
-                glyph.texelWidth = 1;
-                glyph.texelHeight = 1;
-                glyph.dx = (layout.width - toLayout) / 2;
-                glyph.dy = (layout.height - toLayout) / 2;
-                if (data.regions != null && data.regions.size <= glyph.page) {
-                    packer.updateTextureRegions(data.regions, Texture.TextureFilter.Linear,
-                          Texture.TextureFilter.Linear, false);
-                }
-            } else {
-                // No ink (a space): nothing drawn, only its advance.
-                glyph.page = drawn == null ? Math.max(0, packer.getPages().size - 1) : drawn.page;
-            }
-            return glyph;
-        }
-
-        /** The face at {@code size} pixels (FreeTypeFontGenerator#setPixelSizes). */
-        private void pixelSizes(int size) {
-            try {
-                PIXEL_SIZES.invoke(this, 0, size);
-            } catch (ReflectiveOperationException failure) {
-                throw new GdxRuntimeException(failure);
-            }
-        }
-
-        /**
-         * Whether a display glyph covers any pixel on its page; a faint one (its strongest texel under half) is
-         * strengthened so that texel is full.
-         */
-        private static boolean strengthen(PixmapPacker packer, BitmapFont.Glyph drawn) {
-            Pixmap page = packer.getPages().get(drawn.page).getPixmap();
-            if (page.getFormat() != Pixmap.Format.Alpha) { return true; }
-            java.nio.ByteBuffer pixels = page.getPixels();
-            int width = page.getWidth(), strongest = 0;
-            for (int y = drawn.srcY; y < drawn.srcY + drawn.height; y++) {
-                for (int x = drawn.srcX; x < drawn.srcX + drawn.width; x++) {
-                    strongest = Math.max(strongest, pixels.get(y * width + x) & 0xff);
-                }
-            }
-            if (strongest == 0) { return false; }
-            if (strongest < 128) {
-                for (int y = drawn.srcY; y < drawn.srcY + drawn.height; y++) {
-                    for (int x = drawn.srcX; x < drawn.srcX + drawn.width; x++) {
-                        int at = y * width + x;
-                        pixels.put(at, (byte) Math.min(255, (pixels.get(at) & 0xff) * 255 / strongest));
-                    }
-                }
-            }
-            return true;
-        }
-
-        private BitmapFont.Glyph createUnpaddedGlyph(char c, FreeTypeBitmapFontData data, FreeTypeFontParameter parameter,
-              FreeType.Stroker stroker, float baseLine, PixmapPacker packer) {
-            if (c != 0 && !hasGlyph(c)) {
-                for (Generator next = fallback; next != null; next = next.fallback) {
-                    if (next.hasGlyph(c)) {
-                        // A fallback face serves fonts of every size; scaleForPixelHeight is the public way to size it.
-                        next.scaleForPixelHeight(Math.round(parameter.size * next.size));
-                        return next.createUnpaddedGlyph(c, data, parameter, stroker, baseLine, packer);
-                    }
-                }
-                // No shipped face has it: its lookalike, drawn under its own code.
-                Character lookalike = LOOKALIKES.get(c);
-                BitmapFont.Glyph glyph = lookalike == null ? null
-                      : createUnpaddedGlyph(lookalike, data, parameter, stroker, baseLine, packer);
-                if (glyph != null) {
-                    glyph.id = c;
-                }
-                return glyph;
-            }
-            return super.createGlyph(c, data, parameter, stroker, baseLine, packer);
-        }
     }
 
     /**

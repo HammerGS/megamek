@@ -286,14 +286,11 @@ the framing ones but never upper case.
 
 ### Fonts
 
-Java2D can't select instances of the Roboto variable font: asking for medium draws regular. libGDX FreeType reaches
-every instance. So `mm-data` also ships two static instances that [make_static_roboto.py](make_static_roboto.py)
-generates from the variable font: `Roboto/Roboto-Medium.ttf` (weight 500, width 100, family "Roboto Medium") and
-`Roboto/Roboto-CondensedMedium.ttf` (weight 500, width 75, family "Roboto Condensed Medium", for game mode's
-[condensed roles](#type-width)). Swing asks for them by family name; regular comes from the variable font's default
-instance. MegaMek registers every `.ttf` under `data/fonts` at startup (`FontHandler`), and the build stages the folder
-from `mm-data` (`stageDataFonts`). libGDX keeps reading the variable font's named instances. Both platforms therefore
-draw the same outlines from one source.
+Java2D uses the default regular cuts of the upright and italic variable Roboto fonts. For the other weights,
+[make_static_roboto.py](make_static_roboto.py) generates the static Medium, Bold, Bold Italic, Condensed Medium,
+Condensed SemiBold and Condensed Bold faces from those files. Condensed cuts use width 75.
+The build stages these faces from `mm-data` with `stageDataFonts`. Swing looks them up by registered family
+name and the GPU HUD loads them by file through `HudFonts`. Both paths use the same outlines.
 
 libGDX registers each style as a Label style named `type-` plus the style (`UiTheme.TYPE_STYLES`), beside the hud-v3
 fonts it replaces.

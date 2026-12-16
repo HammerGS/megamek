@@ -19,7 +19,6 @@ import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
-import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
 import com.badlogic.gdx.graphics.g3d.Environment;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
@@ -28,6 +27,7 @@ import com.badlogic.gdx.graphics.g3d.environment.DirectionalLight;
 import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
+import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.tileset.MekTileset;
 import megamek.common.Configuration;
 import megamek.common.loaders.MekFileParser;
@@ -108,10 +108,9 @@ final class GpuVariantSheetReview {
             least = Math.min(least, variant.triangles());
             most = Math.max(most, variant.triangles());
         }
-        var generator = new FreeTypeFontGenerator(new FileHandle(
-              new File(Configuration.fontsDir(), "Noto Sans/NotoSans-Regular.ttf")));
-        BitmapFont title = font(generator, 38);
-        BitmapFont small = font(generator, 15);
+        var theme = new UiTheme(Configuration.fontsDir());
+        BitmapFont title = theme.font("review-title", "Noto Sans/NotoSans-Regular.ttf", 38);
+        BitmapFont small = theme.font("review-small", "Noto Sans/NotoSans-Regular.ttf", 15);
         var batch = new SpriteBatch();
         try {
             batch.setProjectionMatrix(new Matrix4().setToOrtho2D(0, 0, width, height));
@@ -133,16 +132,8 @@ final class GpuVariantSheetReview {
             batch.end();
         } finally {
             batch.dispose();
-            title.dispose();
-            small.dispose();
-            generator.dispose();
+            theme.dispose();
         }
-    }
-
-    private static BitmapFont font(FreeTypeFontGenerator generator, int size) {
-        var settings = new FreeTypeFontGenerator.FreeTypeFontParameter();
-        settings.size = size;
-        return generator.generateFont(settings);
     }
 
     private static void centred(SpriteBatch batch, BitmapFont font, String text, float middle, float baseline) {

@@ -8,6 +8,7 @@
     java (no AWT), libGDX, MegaMek's Messages and MMLogger, the design tokens (DesignTokens and ColorMath, plain data
     shared with Swing), a list's order (TableSort, plain data shared with the views' models), its own package and JUnit.
     DisplayScale shares the backend-neutral WindowMetrics scale calculation with the Vulkan host.
+    UiTheme consumes the measured masks and font selections supplied by HudFonts.
     Only the test harness UiTestStage opens a desktop (LWJGL3) window, and UiCursorCapture moves the desktop cursor through GLFW
     when the backend is LWJGL3 (elsewhere it leaves the cursor alone). Callers pass in the fonts directory, the scale and all
     texts. Fully qualified names in code are not checked.
@@ -29,6 +30,10 @@
     <allow pkg="org.junit" />
     <file name="DisplayScale">
         <allow class="org.megamek.render.WindowMetrics" />
+    </file>
+    <file name="UiTheme">
+        <allow class="megamek.client.ui.design.HudFonts" />
+        <allow class="megamek.client.ui.design.HudFonts.Face" />
     </file>
     <file name="UiTestStage">
         <allow pkg="com.badlogic.gdx.backends.lwjgl3" />
