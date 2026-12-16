@@ -306,6 +306,19 @@ class RigidGlbTest {
     }
 
     @Test
+    void previewReadsOnlyTheNearMeshButStillChecksAllGroupNames() throws Exception {
+        var document = levels();
+        var source = new RigidGlb.Source(file(document, false), false);
+        var near = RigidGlb.loadLods(source, directory, 1);
+        assertEquals(1, near.size());
+        var full = RigidGlb.loadLods(source, directory);
+        assertArrayEquals(full.getFirst().meshes.first().vertices, near.getFirst().meshes.first().vertices);
+        ((ObjectNode) document.get("nodes").get(5)).put("name", "duplicate-lod0");
+        var duplicate = new RigidGlb.Source(file(document, false), false);
+        assertThrows(IllegalArgumentException.class, () -> RigidGlb.loadLods(duplicate, directory, 1));
+    }
+
+    @Test
     void isolatesLevelsWithRepeatedJointAndPartNamesAndResolvesMissingLevelsOnce() throws Exception {
         var levels = RigidGlb.loadLods(file(levels(), false));
         assertSame(levels.get(0), levels.get(1), "Missing LOD1 reuses LOD0 data");

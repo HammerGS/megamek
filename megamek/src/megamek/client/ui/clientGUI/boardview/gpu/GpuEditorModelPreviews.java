@@ -169,10 +169,12 @@ final class GpuEditorModelPreviews implements Disposable {
             if (megamek.common.board.BuildingVolumes.of(asset).present()) { return (RigidGlb.Data) GpuAuthoredBuilding.preview(asset); }
             File custom = megamek.common.board.TilesetScenery.customBuildingFile(asset);
             // A design stands alone, two levels high: one of each module, its closed sides' pieces.
-            if (custom.isFile()) { return ConnectedKit.model(GpuBuilding.kit(asset), 0, 2, new int[6], 0, 0, asset); }
+            if (custom.isFile()) {
+                return ConnectedKit.model(GpuBuilding.kit(asset, custom, 1, true), 0, 2, new int[6], 0, 0, asset);
+            }
         }
         var textures = asset.startsWith("buildings/") ? root.getParentFile() : root;
-        return (RigidGlb.Data) RigidGlb.loadLods(RigidGlb.source(root, asset), textures.toPath()).getFirst();
+        return (RigidGlb.Data) RigidGlb.loadLods(RigidGlb.source(root, asset), textures.toPath(), 1).getFirst();
     }
 
     static PerspectiveCamera camera(BoundingBox bounds, boolean top) {

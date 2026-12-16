@@ -122,14 +122,6 @@ final class GpuBuilding implements Disposable {
     }
 
     /**
-     * A custom kit file ({@link megamek.common.board.TilesetScenery#customBuildingFile}), read once for every user. Its
-     * textures may be the board's shared materials, as the walls' are.
-     */
-    static ConnectedKit.Kit kit(File file) {
-        return ConnectedKit.kit(file, new File(Configuration.dataDir(), "models").toPath());
-    }
-
-    /**
      * A building asset's kit: its GLB, or generated from its JSON spec in the asset's footprint and variant
      * ({@link GeneratedKit}, {@link megamek.common.board.TilesetScenery#kitVariant}).
      */
@@ -138,11 +130,20 @@ final class GpuBuilding implements Disposable {
     }
 
     static ConnectedKit.Kit kit(String asset, float footprintScale) {
-        File file = megamek.common.board.TilesetScenery.customBuildingFile(asset);
-        if (!file.getName().endsWith(".json")) { return kit(file); }
+        return kit(asset, megamek.common.board.TilesetScenery.customBuildingFile(asset), footprintScale, false);
+    }
+
+    /** Detached editor cards only draw the near mesh. Gameplay kits share all their levels for the session. */
+    static ConnectedKit.Kit kit(String asset, File file, float footprintScale, boolean preview) {
+        if (!file.getName().endsWith(".json")) {
+            var root = new File(Configuration.dataDir(), "models").toPath();
+            return preview ? ConnectedKit.load(RigidGlb.loadLods(new RigidGlb.Source(file, false), root, 1))
+                  : ConnectedKit.kit(file, root);
+        }
         int at = asset.indexOf('@');
         String design = at < 0 ? asset : asset.substring(0, at);
-        return GeneratedKit.kit(file, design.endsWith("-square"), at < 0 ? null : asset.substring(at + 1), footprintScale);
+        return GeneratedKit.kit(file, design.endsWith("-square"), at < 0 ? null : asset.substring(at + 1),
+              footprintScale, preview);
     }
 
     /**

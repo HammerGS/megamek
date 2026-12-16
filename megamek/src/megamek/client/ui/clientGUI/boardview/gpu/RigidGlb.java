@@ -309,8 +309,7 @@ final class RigidGlb {
     }
 
     static List<ModelData> loadLods(Source source, Path textureRoot) {
-        var asset = read(source.file(), textureRoot);
-        return loadLods(source.file(), asset, source.snow());
+        return loadLods(source, textureRoot, LEVELS);
     }
 
     /** A model's colour slots, from its file's JSON alone. */
@@ -685,17 +684,21 @@ final class RigidGlb {
     }
 
     static List<ModelData> loadLods(File file, Path textureRoot) {
-        return loadLods(file, read(file, textureRoot), false);
+        return loadLods(new Source(file, false), textureRoot);
     }
 
-    private static List<ModelData> loadLods(File file, Asset asset, boolean snow) {
+    /** Validate the full group structure, converting only the requested levels starting at the near mesh. */
+    static List<ModelData> loadLods(Source model, Path textureRoot, int levels) {
+        File file = model.file();
+        boolean snow = model.snow();
+        var asset = read(file, textureRoot);
         var source = asset.model();
         var roots = source.getSceneModels().get(asset.scene()).getNodeModels();
         String shape = FilenameUtils.getBaseName(file.getName());
         Map<Integer, NodeModel> groups = new HashMap<>();
         if (source.getNodeModels().stream().anyMatch(root -> megamek.common.board.BuildingVolumes.helper(root.getName()))
               && roots.stream().noneMatch(root -> MeshLod.level(root.getName()) >= 0)) {
-            return java.util.Collections.nCopies(LEVELS, convert(file, shape + "-lod0", asset, roots, snow));
+            return java.util.Collections.nCopies(levels, convert(file, shape + "-lod0", asset, roots, snow));
         }
         // Every level is named, so which mesh draws at a given size is always visible in the file itself: a group's name
         // ends with its level, whatever precedes it, so a renamed or moved file keeps its levels.
@@ -710,7 +713,7 @@ final class RigidGlb {
             require(java.util.Arrays.equals(new Matrix4().val, group.computeLocalTransform(null)),
                   "LOD group transforms must be identity; transform the child rig instead");
         }
-        return MeshLod.load(shape, LEVELS, name -> {
+        return MeshLod.load(shape, levels, name -> {
             var group = groups.get(MeshLod.level(name));
             return group == null ? null : convert(file, group.getName(), asset, group.getChildren(), snow);
         });
