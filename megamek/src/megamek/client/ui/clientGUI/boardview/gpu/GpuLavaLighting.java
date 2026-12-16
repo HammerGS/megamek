@@ -60,11 +60,7 @@ final class GpuLavaLighting implements Disposable {
      * (as in the shader).
      */
     private float[] list = new float[ROW * 4];
-    private int columns;
-    private int rows;
-    private float originX;
-    private float originY;
-    private float cellsPerUnit;
+    private Grid grid = Grid.EMPTY;
     private long revision;
     // Owned GL copy of the list, uploaded at the first draw after a change.
     private Texture texture;
@@ -242,33 +238,18 @@ final class GpuLavaLighting implements Disposable {
         binned = visible;
         revision++;
         if (visible.isEmpty()) {
-            columns = 0;
-            rows = 0;
+            grid = Grid.EMPTY;
             list = new float[ROW * 4];
             return;
         }
-        float cell = BoardGeometry.width();
-        float minX = Float.MAX_VALUE, minY = Float.MAX_VALUE, maxX = -Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
-        for (Source source : visible) {
-            float reach = reach(source);
-            Vector3 end = end(source);
-            minX = Math.min(minX, Math.min(source.position().x, end.x) - reach);
-            minY = Math.min(minY, Math.min(source.position().y, end.y) - reach);
-            maxX = Math.max(maxX, Math.max(source.position().x, end.x) + reach);
-            maxY = Math.max(maxY, Math.max(source.position().y, end.y) + reach);
-        }
-        originX = minX;
-        originY = minY;
-        cellsPerUnit = 1 / cell;
-        columns = (int) ((maxX - minX) / cell) + 1;
-        rows = (int) ((maxY - minY) / cell) + 1;
-        int cells = columns * rows;
+        grid = Grid.covering(visible, Integer.MAX_VALUE);
+        int cells = grid.columns * grid.rows;
         // Texels per cell first, then each cell's next free entry texel while filling.
         int[] next = new int[cells];
         long texels = 0;
         for (Source source : visible) {
             int size = texels(source);
-            texels += (long) size * overlapped(source, cell, at -> next[at] += size);
+            texels += (long) size * grid.overlapped(source, at -> next[at] += size);
         }
         // Entries start on an even texel and take whole pairs, so each pair shares a row.
         int start = cells + (cells & 1);
@@ -287,7 +268,7 @@ final class GpuLavaLighting implements Disposable {
         }
         for (Source source : visible) {
             int size = texels(source);
-            overlapped(source, cell, at -> {
+            grid.overlapped(source, at -> {
                 int texel = next[at] * 4;
                 next[at] += size;
                 packed[texel] = source.position().x;
@@ -324,28 +305,49 @@ final class GpuLavaLighting implements Disposable {
      */
     private static float reach(Source source) { return 2 * Math.max(source.size(), .001f) * 1.001f; }
 
-    /**
-     * Visits each cell whose square the source's reach overlaps on the board plane: a disk round a point, a capsule
-     * round a segment. Returns the number of cells.
-     */
-    private int overlapped(Source source, float cell, IntConsumer action) {
-        float reach = reach(source), x = source.position().x - originX, y = source.position().y - originY;
-        float endX = end(source).x - originX, endY = end(source).y - originY;
-        int x0 = Math.max(0, (int) Math.floor((Math.min(x, endX) - reach) / cell));
-        int x1 = Math.min(columns - 1, (int) Math.floor((Math.max(x, endX) + reach) / cell));
-        int y0 = Math.max(0, (int) Math.floor((Math.min(y, endY) - reach) / cell));
-        int y1 = Math.min(rows - 1, (int) Math.floor((Math.max(y, endY) + reach) / cell));
-        int count = 0;
-        for (int row = y0; row <= y1; row++) {
-            for (int column = x0; column <= x1; column++) {
-                if (squaredDistance(x, y, endX, endY, column * cell, row * cell, (column + 1) * cell,
-                      (row + 1) * cell) <= reach * reach) {
-                    action.accept(row * columns + column);
-                    count++;
+    /** Board-plane coverage shared by the texture and the Vulkan frame's effect masks. */
+    record Grid(float originX, float originY, float cell, int columns, int rows) {
+        private static final Grid EMPTY = new Grid(0, 0, 1, 0, 0);
+
+        static Grid covering(List<Source> visible, int limit) {
+            float minX = Float.MAX_VALUE, minY = Float.MAX_VALUE, maxX = -Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
+            for (Source source : visible) {
+                float reach = reach(source);
+                Vector3 end = end(source);
+                minX = Math.min(minX, Math.min(source.position().x, end.x) - reach);
+                minY = Math.min(minY, Math.min(source.position().y, end.y) - reach);
+                maxX = Math.max(maxX, Math.max(source.position().x, end.x) + reach);
+                maxY = Math.max(maxY, Math.max(source.position().y, end.y) + reach);
+            }
+            // A widely scattered volley uses larger cells without dropping an emitter or clipping a beam.
+            float span = Math.max(maxX - minX, maxY - minY);
+            float cell = Math.max(BoardGeometry.width(), span / limit);
+            return new Grid(minX, minY, cell, (int) ((maxX - minX) / cell) + 1, (int) ((maxY - minY) / cell) + 1);
+        }
+
+        /**
+         * Visits each cell whose square the source's reach overlaps on the board plane: a disk round a point, a capsule
+         * round a segment. Returns the number of cells.
+         */
+        int overlapped(Source source, IntConsumer action) {
+            float reach = reach(source), x = source.position().x - originX, y = source.position().y - originY;
+            float endX = end(source).x - originX, endY = end(source).y - originY;
+            int x0 = Math.max(0, (int) Math.floor((Math.min(x, endX) - reach) / cell));
+            int x1 = Math.min(columns - 1, (int) Math.floor((Math.max(x, endX) + reach) / cell));
+            int y0 = Math.max(0, (int) Math.floor((Math.min(y, endY) - reach) / cell));
+            int y1 = Math.min(rows - 1, (int) Math.floor((Math.max(y, endY) + reach) / cell));
+            int count = 0;
+            for (int row = y0; row <= y1; row++) {
+                for (int column = x0; column <= x1; column++) {
+                    if (squaredDistance(x, y, endX, endY, column * cell, row * cell, (column + 1) * cell,
+                          (row + 1) * cell) <= reach * reach) {
+                        action.accept(row * columns + column);
+                        count++;
+                    }
                 }
             }
+            return count;
         }
-        return count;
     }
 
     /**
@@ -361,15 +363,15 @@ final class GpuLavaLighting implements Disposable {
         if (nearest == 0 || (x == endX && y == endY)) { return nearest; }
         // Clip the segment to the rectangle (Liang-Barsky): any part left inside means they cross.
         float alongX = endX - x, alongY = endY - y, enter = 0, exit = 1;
-        float[] toward = { -alongX, alongX, -alongY, alongY };
-        float[] room = { x - left, right - x, y - bottom, top - y };
-        for (int side = 0; side < 4; side++) {
-            if (toward[side] == 0) {
-                if (room[side] < 0) { exit = -1; }
-            } else if (toward[side] < 0) {
-                enter = Math.max(enter, room[side] / toward[side]);
+        for (int axis = 0; axis < 2; axis++) {
+            float start = axis == 0 ? x : y, delta = axis == 0 ? alongX : alongY;
+            float low = axis == 0 ? left : bottom, high = axis == 0 ? right : top;
+            if (delta == 0) {
+                if (start < low || start > high) { exit = -1; }
             } else {
-                exit = Math.min(exit, room[side] / toward[side]);
+                float a = (low - start) / delta, b = (high - start) / delta;
+                enter = Math.max(enter, Math.min(a, b));
+                exit = Math.min(exit, Math.max(a, b));
             }
         }
         if (enter <= exit) { return 0; }
@@ -450,8 +452,8 @@ final class GpuLavaLighting implements Disposable {
                 if (field == previous && uploaded == field.revision) return;
                 previous = field;
                 uploaded = field.revision;
-                target.set(id, field.columns, field.rows);
-                target.set(grid, field.originX, field.originY, field.cellsPerUnit);
+                target.set(id, field.grid.columns, field.grid.rows);
+                target.set(grid, field.grid.originX, field.grid.originY, 1 / field.grid.cell);
             }
         });
         shader.register("u_lavaLights", new BaseShader.LocalSetter() {
