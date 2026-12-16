@@ -41,6 +41,7 @@ public class Stage extends InputAdapter implements Disposable {
     }
 
     private final Group root = new Group();
+    private final Tooltips tooltips = new Tooltips(this);
     private final Batch batch;
     private final Viewport viewport;
     private final boolean ownsBatch;
@@ -77,6 +78,7 @@ public class Stage extends InputAdapter implements Disposable {
     public float getWidth() { return viewport.getWorldWidth(); }
     public float getHeight() { return viewport.getWorldHeight(); }
     public Group getRoot() { return root; }
+    public Tooltips getTooltips() { return tooltips; }
     public List<Actor> getActors() { return root.getChildren(); }
     public void addActor(Actor actor) { root.addActor(actor); }
     public void addAction(Action action) { root.addAction(action); }
@@ -105,6 +107,7 @@ public class Stage extends InputAdapter implements Disposable {
         if (!pointers.isEmpty()) {
             Map.copyOf(pointers).forEach((id, state) -> hover(state, id, true));
         }
+        tooltips.act(delta);
         root.act(delta);
     }
 
@@ -377,6 +380,7 @@ public class Stage extends InputAdapter implements Disposable {
 
     @Override
     public void dispose() {
+        tooltips.hide();
         cancelTouchFocus();
         root.clearActions();
         root.clearChildren();
