@@ -258,9 +258,9 @@ final class VulkanUnits implements AutoCloseable {
                     if (model == null) { continue; }
                     var sample = motion == null ? null : motion.sample();
                     if (sample != null && (sample.jets() != null || sample.group() != null)) {
-                        jets.update(unit.id() + ":" + unit.part(), model, instance, unit, sample);
+                        jets.update(unit.id() + ":" + unit.part(), model, instance.pose(), unit, sample);
                     }
-                    pilots.update(model, instance, unit);
+                    pilots.update(model, instance.pose(), unit);
                 }
             }
             var release = playback.attachment();

@@ -126,7 +126,7 @@ class GpuFiringIntegrationTest {
                     var binding = model.equipment().stream().filter(shot::fires).findFirst().orElseThrow();
                     var origin = new Vector3();
                     var forward = new Vector3();
-                    UnitModelAttachment.emitter(placed, binding.emitters().getFirst(), origin, forward);
+                    binding.emitters().getFirst().world(placed.pose(), origin, forward);
                     var trace = effects.emissions(shot).getFirst();
                     assertTrue(forward.dot(trace.target().cpy().sub(origin).nor()) > .97f, "Every gun must face its own target when it fires");
                     if (checked.add(shot)) { fired++; }
@@ -153,7 +153,7 @@ class GpuFiringIntegrationTest {
         assertTrue(placed.getNode("turret2").rotation.getAngle() > 30, "Second turret must rotate, rather than bending just the gun");
         var origin = new Vector3();
         var forward = new Vector3();
-        UnitModelAttachment.emitter(placed, model.equipment().getFirst().emitters().getFirst(), origin, forward);
+        model.equipment().getFirst().emitters().getFirst().world(placed.pose(), origin, forward);
         var endpoint = shot.endpoint(null, origin, new Vector3());
         assertTrue(forward.dot(endpoint.sub(origin).nor()) > .98f);
     }

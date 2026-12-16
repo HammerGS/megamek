@@ -242,7 +242,7 @@ class GpuPolishSmokeTest {
                                 var binding = model.equipment().stream().filter(attack::fires).findFirst().orElseThrow();
                                 var muzzle = new Vector3();
                                 var barrel = new Vector3();
-                                UnitModelAttachment.emitter(a, binding.emitters().getFirst(), muzzle, barrel);
+                                binding.emitters().getFirst().world(a.pose(), muzzle, barrel);
                                 int ordinal = (binding.node() + ":1").hashCode();
                                 var landing = attack.endpoint(victimPose, muzzle, !hit, ordinal, new Vector3());
                                 if (shot.ppc()) { attack.beamEndpoint(victimPose, muzzle, ordinal, landing); }

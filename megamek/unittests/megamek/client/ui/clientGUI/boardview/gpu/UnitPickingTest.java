@@ -2,7 +2,9 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.image.BufferedImage;
 import java.util.List;
@@ -79,6 +81,8 @@ class UnitPickingTest {
             assertEquals(4f, picking.distance(instance.pose(), ray));
             instance.equipmentDetail(camera, false);
             assertEquals(1, instance.hiddenEquipment());
+            var lamp = instance.pose().joint(mount.id);
+            assertTrue(lamp.emits(), "Zoom hides the housing but its light stays on");
             var ghost = new Matrix4().translate(24, 6, 3).scale(2, 2, 2);
             var preview = new Ray(new Vector3(24.5f, 6.5f, 9), new Vector3(0, 0, -1));
             assertEquals(Float.POSITIVE_INFINITY, picking.distance(instance.pose(), preview));
@@ -87,6 +91,11 @@ class UnitPickingTest {
             instance.equipmentDetail(camera, true);
             assertEquals(16f, picking.distance(instance.pose(), ghost, preview));
             assertEquals(4f, picking.distance(instance.pose(), ray));
+            instance.getNode(body.id).parts.first().enabled = false;
+            assertFalse(instance.pose().joint(body.id).emits(), "A disabled mount has no emitter of its own");
+            assertTrue(lamp.emits());
+            instance.getNode(panel.id).parts.first().material.id += UnitDamageDisplay.WRECKED_SUFFIX;
+            assertFalse(lamp.emits(), "Wrecked geometry cannot keep the lamp alive");
         } finally {
             model.dispose();
         }

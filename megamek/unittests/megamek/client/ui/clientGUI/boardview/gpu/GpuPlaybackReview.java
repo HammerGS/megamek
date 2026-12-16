@@ -160,7 +160,7 @@ final class GpuPlaybackReview {
                 animator.apply(model, instance.pose(), unit, sample, frame / 48f, 1f / 48, false, 0);
                 model.place(instance, renderer.camera, motion.position(), 0, unit);
                 jets.beginFrame();
-                jets.update("stagger-review", model, instance, unit, sample);
+                jets.update("stagger-review", model, instance.pose(), unit, sample);
                 jets.endFrame();
                 int flying = 0;
                 for (var rig : model.rigs()) {
@@ -335,7 +335,7 @@ final class GpuPlaybackReview {
                 animator.apply(model, instance.pose(), unit, motion.sample(), frame * dt, dt, false, 0);
                 model.place(instance, renderer.camera, motion.position(), motion.facing(), unit);
                 jets.beginFrame();
-                jets.update(name, model, instance, unit, motion.sample());
+                jets.update(name, model, instance.pose(), unit, motion.sample());
                 assertTrue(instance.calculateBoundingBox(new com.badlogic.gdx.math.collision.BoundingBox()).isValid());
                 for (String leg : List.of("LL", "RL")) {
                     var hip = instance.getNode(leg).globalTransform.getTranslation(new Vector3());
@@ -415,13 +415,13 @@ final class GpuPlaybackReview {
                     var emitter = binding.emitters().getFirst();
                     var muzzle = new Vector3();
                     var direction = new Vector3();
-                    UnitModelAttachment.emitter(attacker, emitter, muzzle, direction);
+                    emitter.world(attacker.pose(), muzzle, direction);
                     // A shot aims at its own point on the target, where its drawn beam ends, not at a given point.
                     effects.update(attack, library, Map.of(unit.id() + ":-1", attacker, victim.id() + ":-1", target));
                     var aimPoint = effects.emissions(attack).getFirst().target();
                     float originalAlignment = direction.dot(aimPoint.cpy().sub(muzzle).nor());
                     animator.aim(model, unit, attack, aimPoint, victimPose);
-                    UnitModelAttachment.emitter(attacker, emitter, muzzle, direction);
+                    emitter.world(attacker.pose(), muzzle, direction);
                     assertTrue(direction.dot(aimPoint.cpy().sub(muzzle).nor()) > .97f,
                           "The resting arm must turn its muzzle onto the shot's target; before " + originalAlignment);
                 }

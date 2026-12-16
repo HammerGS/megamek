@@ -166,7 +166,7 @@ final class GpuFamilyAssemblyReview {
         assertTrue(library.modular("units/modular/bodies/family-flight-fighter.json").triangles() * 10 < 1000);
         for (var binding : model.equipment()) {
             var point = new Vector3();
-            UnitModelAttachment.emitter(model.instance, binding.emitters().getFirst(), point, new Vector3());
+            binding.emitters().getFirst().world(model.restPose(), point, new Vector3());
             assertTrue(Float.isFinite(point.x));
         }
         GpuModularUnitModelsSmokeTest.renderReview(batch, List.of(model.instance), "runtime-squadron-ten", 185, 0);
@@ -215,7 +215,7 @@ final class GpuFamilyAssemblyReview {
             assertFalse(binding.embedded(), binding.location());
             var point = new Vector3();
             var direction = new Vector3();
-            UnitModelAttachment.emitter(tank.instance, binding.emitters().getFirst(), point, direction);
+            binding.emitters().getFirst().world(tank.restPose(), point, direction);
             Vector3 expected = switch (binding.location()) {
                 case "LS" -> new Vector3(-1, 0, 0);
                 case "RS" -> Vector3.X;

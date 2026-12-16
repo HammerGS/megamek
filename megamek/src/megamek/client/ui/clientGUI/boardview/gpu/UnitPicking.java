@@ -27,7 +27,7 @@ final class UnitPicking {
         Set<Vector3> points = new LinkedHashSet<>();
         var world = new Matrix4();
         for (var node : instance.joints()) {
-            world.set(instance.transform).mul(node.globalTransform);
+            node.world(world);
             for (var part : node.parts) {
                 if (!part.enabled()) { continue; }
                 var geometry = part.geometry(meshes);
@@ -62,7 +62,7 @@ final class UnitPicking {
         int[] ordinal = { 0 };
         instance.forParts(location, (node, part) -> {
             if (!part.enabled()) { return; }
-            world.set(instance.transform).mul(node.globalTransform);
+            node.world(world);
             var geometry = part.geometry(meshes);
             int end = part.first() + part.count();
             for (int index = part.first(); index + 2 < end; index += 3) {
@@ -81,7 +81,7 @@ final class UnitPicking {
             }
         });
         return selected[0] == null ? null : new SurfacePoint(selected[0],
-              result.mul(world.set(instance.transform).mul(selected[0].globalTransform).inv()));
+              result.mul(selected[0].world(world).inv()));
     }
 
     float distance(UnitPose instance, Ray ray) {
@@ -118,7 +118,7 @@ final class UnitPicking {
         result.setZero();
         instance.forParts(location, (node, part) -> {
             if (!part.enabled()) { return; }
-            world.set(instance.transform).mul(node.globalTransform);
+            node.world(world);
             var geometry = part.geometry(meshes);
             int end = part.first() + part.count();
             for (int index = part.first(); index + 2 < end; index += 3) {

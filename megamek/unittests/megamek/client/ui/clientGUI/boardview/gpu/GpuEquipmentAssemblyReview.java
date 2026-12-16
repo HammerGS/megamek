@@ -202,7 +202,7 @@ final class GpuEquipmentAssemblyReview {
                     assertEquals(ROOT + "equipment/" + (replacement.isEmpty() ? "ppc" : replacement) + ".json", binding.asset());
                     assertFalse(binding.embedded());
                     var direction = new Vector3();
-                    UnitModelAttachment.emitter(visual.instance, binding.emitters().getFirst(), new Vector3(), direction);
+                    binding.emitters().getFirst().world(visual.restPose(), new Vector3(), direction);
                     assertTrue(direction.y < -.99f);
                 }
                 var refit = new BoardScene.UnitModel(ROOT + "meks/atlas.json", ROOT + "meks/fallback-biped-heavy.json",

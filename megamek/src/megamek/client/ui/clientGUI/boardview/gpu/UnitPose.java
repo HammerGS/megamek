@@ -94,6 +94,25 @@ final class UnitPose {
             return false;
         }
 
+        /** An emitter follows the active level of detail, even when its tiny housing is hidden by distance. */
+        boolean emits() {
+            for (int i = first; i < end;) {
+                var joint = joints.get(i);
+                if (joint.parts.isEmpty()) {
+                    i++;
+                    continue;
+                }
+                for (var part : joint.parts) {
+                    if (part.enabled() && !part.material().endsWith(UnitDamageDisplay.WRECKED_SUFFIX)) { return true; }
+                }
+                // With geometry of its own, a lost mount cannot borrow an intact child's emitter.
+                i = joint.end;
+            }
+            return false;
+        }
+
+        Matrix4 world(Matrix4 result) { return result.set(transform).mul(globalTransform); }
+
         /** Follow the actual vertices when fitting artwork to a fighter's extents, independent of its squadron. */
         BoundingBox meshBounds() {
             var result = new BoundingBox();
@@ -182,7 +201,9 @@ final class UnitPose {
         return result;
     }
 
-    BoundingBox world() { return local(new BoundingBox(), new Vector3()).mul(transform); }
+    BoundingBox local() { return local(new BoundingBox(), new Vector3()); }
+
+    BoundingBox world() { return local().mul(transform); }
 
     Joint joint(String name) { return named.get(name); }
 

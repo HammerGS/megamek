@@ -76,25 +76,25 @@ class GpuModularUnitModelsSmokeTest {
                     assertEquals(6, launcher.descriptor().emitters().size());
                     assertEquals("lamp", lamp.descriptor().emitters().getFirst().role());
 
-                    var first = new ModelInstance(body.model());
-                    var second = new ModelInstance(body.model());
-                    var barrel = new ModelInstance(gun.model());
+                    var first = new GpuUnitInstance(body.model());
+                    var second = new GpuUnitInstance(body.model());
+                    var barrel = new GpuUnitInstance(gun.model());
                     assertSame(first.model, second.model);
                     assertNotSame(first.getNode("CT"), second.getNode("CT"));
                     assertNotSame(first.getMaterial("paint"), second.getMaterial("paint"));
-                    var attachment = new UnitModelAttachment(first, barrel,
-                          socket(body, "LA-front"), new Matrix4());
+                    var hardpoint = socket(body, "LA-front");
+                    var forearm = first.pose().joint(hardpoint.node());
+                    var mount = hardpoint.transform();
                     first.transform.setToTranslation(13, 7, 4).rotate(Vector3.Z, 90).scale(2, 2, 2);
-                    attachment.update();
+                    forearm.world(barrel.transform).mul(mount);
                     var point = new Vector3();
                     var direction = new Vector3();
                     var emitter = gun.descriptor().emitters().getFirst();
                     float tip = emitter.position().get(1);
-                    UnitModelAttachment.emitter(barrel, emitter, point, direction);
+                    emitter.world(barrel.pose(), point, direction);
                     // The socket is read from the body rather than written in, because the Warhammer is drawn at its recipe's
                     // bodyScale and that changes whenever the class heights are tuned. At the authored size the socket sits at
                     // (-20, 9, 32); the barrel's own tip is never scaled.
-                    var hardpoint = socket(body, "LA-front");
                     var rest = second.getNode(hardpoint.node()).globalTransform.getTranslation(new Vector3())
                           .add(UnitModelDescriptor.vector(hardpoint.position()));
                     float grown = -rest.x / 20;
@@ -102,9 +102,9 @@ class GpuModularUnitModelsSmokeTest {
                           point.toString());
                     first.getNode("CT").rotation.set(Vector3.Z, 90);
                     first.getNode("LA-forearm").rotation.set(Vector3.X, 90);
-                    first.calculateTransforms();
-                    attachment.update();
-                    UnitModelAttachment.emitter(barrel, emitter, point, direction);
+                    first.pose().calculateTransforms();
+                    forearm.world(barrel.transform).mul(mount);
+                    emitter.world(barrel.pose(), point, direction);
                     assertTrue(point.epsilonEquals(new Vector3(13 + 40 * grown, 7 - 2 * grown, 4 + 88 * grown + 2 * tip), .01f),
                           point.toString());
                     assertTrue(direction.epsilonEquals(Vector3.Z, .001f), direction.toString());
@@ -116,12 +116,12 @@ class GpuModularUnitModelsSmokeTest {
                     first.transform.setToTranslation(-35, 0, 0).scale(.85f, .85f, .85f);
                     first.getNode("CT").rotation.set(Vector3.Z, -25);
                     first.getNode("LA-forearm").rotation.set(Vector3.X, 20);
-                    first.calculateTransforms();
+                    first.pose().calculateTransforms();
                     second.transform.setToTranslation(35, 0, 0).scale(.85f, .85f, .85f);
                     first.getMaterial("paint").set(ColorAttribute.createDiffuse(GpuColor.linear(.55f, .8f, .58f)));
                     second.getMaterial("paint").set(ColorAttribute.createDiffuse(GpuColor.linear(.85f, .5f, .35f)));
-                    var instances = new ArrayList<>(List.of(first, second, barrel));
-                    attachment.update();
+                    var instances = new ArrayList<ModelInstance>(List.of(first, second, barrel));
+                    forearm.world(barrel.transform).mul(mount);
                     attach(first, body, gun, "RA-front", instances);
                     attach(second, body, gun, "RA-front", instances);
                     attach(first, body, launcher, "RT-launcher", instances);
@@ -165,10 +165,11 @@ class GpuModularUnitModelsSmokeTest {
         return body.descriptor().hardpoints().stream().filter(point -> point.id().equals(id)).findFirst().orElseThrow();
     }
 
-    private static void attach(ModelInstance parent, GpuUnitModels.ModularAsset body,
+    private static void attach(GpuUnitInstance parent, GpuUnitModels.ModularAsset body,
           GpuUnitModels.ModularAsset module, String id, List<ModelInstance> instances) {
         var child = new ModelInstance(module.model());
-        new UnitModelAttachment(parent, child, socket(body, id), new Matrix4()).update();
+        var hardpoint = socket(body, id);
+        parent.pose().joint(hardpoint.node()).world(child.transform).mul(hardpoint.transform());
         instances.add(child);
     }
 

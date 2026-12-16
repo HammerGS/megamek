@@ -171,7 +171,7 @@ class GpuDetailSmokeTest {
                 instance.transform.setToScaling(.7f, .7f, .5f);
                 var bounds = UnitBounds.world(instance);
                 Map<NodePart, Boolean> before = flags(instance.nodes);
-                var muzzles = emitters(model, instance);
+                var muzzles = emitters(model, instance.pose());
                 for (float zoom : new float[] { .1f, 20, .1f }) {
                     camera.camera.zoom = zoom;
                     camera.update();
@@ -194,7 +194,8 @@ class GpuDetailSmokeTest {
                           "LoD cannot shrink picking/footprint bounds beyond the displayed body's own extents: " + currentBounds);
                     // A far level swaps in its own body parts by design; the near level must restore every flag exactly.
                     if (!far) { assertEquals(before, flags(instance.nodes), "LoD cannot masquerade as damage or casualties"); }
-                    assertEquals(muzzles, emitters(model, instance), "Hidden equipment keeps its authored firing origins");
+                    assertEquals(muzzles, emitters(model, instance.pose()),
+                          "Hidden equipment keeps its authored firing origins");
                     assertSame(model, library.get(selection, id), "Zoom must never rebuild an assembly");
                     if (far && !model.equipment().isEmpty()) { assertTrue(instance.hiddenEquipment() > 0, file); }
                     if (!far) { assertEquals(0, instance.hiddenEquipment(), file); }
@@ -249,13 +250,13 @@ class GpuDetailSmokeTest {
         return result;
     }
 
-    private static List<Vector3> emitters(GpuUnitModel model, ModelInstance instance) {
+    private static List<Vector3> emitters(GpuUnitModel model, UnitPose pose) {
         List<Vector3> result = new ArrayList<>();
         for (var binding : model.equipment()) {
             for (var emitter : binding.emitters()) {
                 var point = new Vector3();
                 var direction = new Vector3();
-                UnitModelAttachment.emitter(instance, emitter, point, direction);
+                emitter.world(pose, point, direction);
                 result.add(point); result.add(direction);
             }
         }

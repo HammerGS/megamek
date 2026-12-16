@@ -271,18 +271,19 @@ class GpuMeepleAnimationSmokeTest {
               EntityMovementType.MOVE_JUMP, 3);
         double step = motion.remainingSeconds() / 48;
         boolean smoke = false;
+        var pose = GpuUnitInstance.pose(instance);
         for (int frame = 0; frame <= 48; frame++) {
             if (frame > 0) { motion.advance(step, 1); }
             MeepleAnimator.place(model, instance, unit, motion.sample(), renderer.camera, motion.position(), motion.facing());
-            var nozzle = MeepleVisual.nozzle(instance, 1);
+            var localBounds = pose.local();
+            var nozzle = MeepleVisual.nozzle(localBounds, pose.transform, 1);
             var localNozzle = nozzle.cpy().mul(instance.transform.cpy().inv());
-            var localBounds = UnitBounds.local(instance);
             assertEquals(localBounds.min.z, localNozzle.z, .001f, "Nozzle stays on the token's underside during its jump tilt");
             var turned = instance.transform.cpy().rotate(Vector3.Z, 60);
             instance.transform.set(turned);
-            assertEquals(0, MeepleVisual.nozzle(instance, 1).dst(localNozzle.mul(turned)), .001f);
+            assertEquals(0, MeepleVisual.nozzle(localBounds, pose.transform, 1).dst(localNozzle.mul(turned)), .001f);
             MeepleAnimator.place(model, instance, unit, motion.sample(), renderer.camera, motion.position(), motion.facing());
-            jets.beginFrame(); jets.update("meeple", model, instance, unit, motion.sample()); jets.endFrame();
+            jets.beginFrame(); jets.update("meeple", model, pose, unit, motion.sample()); jets.endFrame();
             assertEquals(frame == 48 ? 0 : 2, jets.emitterCount());
             smoke |= jets.smokeCount() > 0;
             if (frame % 12 == 0) { renderer.frame(List.of(instance), motion.position(), null, jets); }

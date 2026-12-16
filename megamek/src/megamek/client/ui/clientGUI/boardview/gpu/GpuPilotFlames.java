@@ -2,7 +2,6 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import com.badlogic.gdx.graphics.Camera;
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Disposable;
@@ -34,7 +33,7 @@ final class GpuPilotFlames implements Disposable {
     }
 
     /** Call after bone animation, placement and hover. No sensor contact, meeple or broken flamer has a pilot. */
-    void update(GpuUnitModel model, ModelInstance instance, BoardScene.Unit unit) {
+    void update(GpuUnitModel model, UnitPose pose, BoardScene.Unit unit) {
         if (model.meeple() || unit.sensorContact() || unit.model().state() == null) {
             return;
         }
@@ -44,17 +43,17 @@ final class GpuPilotFlames implements Disposable {
                 continue;
             }
             for (var emitter : binding.emitters()) {
-                var node = instance.getNode(emitter.node());
+                var node = pose.joint(emitter.node());
                 if (!"flame".equals(emitter.effect()) || node == null || count == MAX_PILOTS
-                      || !UnitModelAttachment.visible(node)) {
+                      || !node.emits()) {
                     continue;
                 }
                 if (positions[count] == null) {
                     positions[count] = new Vector3();
                     directions[count] = new Vector3();
                 }
-                UnitModelAttachment.emitter(instance, node, emitter, positions[count], directions[count]);
-                sizes[count] = NOZZLE * node.globalTransform.getScaleX() * instance.transform.getScaleX();
+                emitter.world(pose, node, positions[count], directions[count]);
+                sizes[count] = NOZZLE * node.globalTransform.getScaleX() * pose.transform.getScaleX();
                 seeds[count++] = (unit.id() * 31 + binding.index()) * 31 + emitter.id().hashCode();
             }
         }

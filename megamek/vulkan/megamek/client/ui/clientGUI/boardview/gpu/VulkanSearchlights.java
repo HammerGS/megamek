@@ -19,19 +19,20 @@ final class VulkanSearchlights {
     void write(VulkanMaterials materials) { materials.searchlights(data.items, data.size); }
 
     void add(VulkanScene.Picking ground, BoardScene.UnitModel model, VulkanRig rig, BoundingBox bounds) {
-        var instance = rig.instance;
         var appearance = model.state().appearance();
         if (appearance == null || !appearance.searchlightOn() && appearance.fighters().isEmpty()) { return; }
+        var visual = rig.instance.visual();
+        var pose = rig.instance.pose();
         boolean fitted = false;
-        for (var binding : instance.visual().equipment()) {
+        for (var binding : visual.equipment()) {
             for (var emitter : binding.emitters()) {
                 if (!"lamp".equals(emitter.role())) { continue; }
                 fitted = true;
                 var owner = binding.memberId() < 0 ? appearance : appearance.fighters().get(binding.memberId());
                 if (owner == null || !owner.searchlightOn() || !binding.intact(model)) { continue; }
-                var node = instance.getNode(emitter.node());
-                if (!UnitModelAttachment.visible(node)) { continue; }
-                UnitModelAttachment.emitter(instance, node, emitter, origin, forward);
+                var node = pose.joint(emitter.node());
+                if (node == null || !node.emits()) { continue; }
+                emitter.world(pose, node, origin, forward);
                 project(ground);
             }
         }
@@ -40,9 +41,9 @@ final class VulkanSearchlights {
             bounds.getCenter(origin);
             origin.z = bounds.min.z + .78f * bounds.getDepth(); // Z is up on the board.
             // The light points along the facing even of troops, which are not turned to it themselves.
-            forward.set(Vector3.Y).rot(instance.transform).nor()
-                  .rotate(Vector3.Z, instance.visual().placedFacing(rig.facing) - rig.facing);
-            if (instance.visual().turnsUpperBody()) { forward.rotate(Vector3.Z, -60f * model.twist()); }
+            forward.set(Vector3.Y).rot(pose.transform).nor()
+                  .rotate(Vector3.Z, visual.placedFacing(rig.facing) - rig.facing);
+            if (visual.turnsUpperBody()) { forward.rotate(Vector3.Z, -60f * model.twist()); }
             project(ground);
         }
     }

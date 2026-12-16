@@ -95,10 +95,10 @@ final class GpuJumpJetReview {
                           (float) (frame * step), (float) step, false, 0);
                     model.place(instance, camera, motion.position(), 0, unit);
                     if (frame == 10) {
-                        assertThrustFollowsTravel(model, instance);
+                        assertThrustFollowsTravel(model, instance.pose());
                     }
                     jets.beginFrame();
-                    jets.update("review", model, instance, unit, motion.sample());
+                    jets.update("review", model, instance.pose(), unit, motion.sample());
                     jets.endFrame();
                     assertEquals(frame == 48 ? 0 : expected, jets.emitterCount(), family + " frame " + frame);
                     assertTrue(jets.smokeCount() <= expected * GpuJumpJets.PUFFS_PER_EMITTER);
@@ -111,28 +111,28 @@ final class GpuJumpJetReview {
                 motion = jump();
                 motion.advance(.2, 1);
                 jets.beginFrame();
-                jets.update("review", model, instance, unit, motion.sample());
+                jets.update("review", model, instance.pose(), unit, motion.sample());
                 jets.endFrame();
                 assertEquals(expected, jets.emitterCount());
                 jets.beginFrame();
-                jets.update("review", model, instance, unit(entity, selection, true), motion.sample());
+                jets.update("review", model, instance.pose(), unit(entity, selection, true), motion.sample());
                 jets.endFrame();
                 assertEquals(0, jets.emitterCount(), "Sensor contacts cannot reveal exhaust or troop counts");
                 assertEquals(0, jets.smokeCount());
-                assertEquals(smokeAt(model, instance, unit, 30), smokeAt(model, instance, unit, 60),
+                assertEquals(smokeAt(model, instance.pose(), unit, 30), smokeAt(model, instance.pose(), unit, 60),
                       "The same playback time emits the same number of puffs at different frame rates");
                 if (entity instanceof Mek) {
                     mek.getEquipment(0).setDestroyed(true);
                     var damaged = UnitModelSelection.capture(mek, -1, false, tileset);
                     jets.beginFrame();
-                    jets.update("review", model, instance, unit(mek, damaged, false), motion.sample());
+                    jets.update("review", model, instance.pose(), unit(mek, damaged, false), motion.sample());
                     jets.endFrame();
                     assertEquals(1, jets.emitterCount(), "Inoperable mounted jump jets cannot emit");
                 }
                 jets.clear();
                 jets.beginFrame();
                 for (int count = 0; count < 140; count++) {
-                    jets.update("capacity-" + count, model, instance, unit, motion.sample());
+                    jets.update("capacity-" + count, model, instance.pose(), unit, motion.sample());
                 }
                 jets.endFrame();
                 assertEquals(GpuJumpJets.MAX_EMITTERS, jets.emitterCount());
@@ -148,7 +148,7 @@ final class GpuJumpJetReview {
         assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
     }
 
-    private static int smokeAt(GpuUnitModel model, ModelInstance instance, BoardScene.Unit unit, int framesPerSecond) {
+    private static int smokeAt(GpuUnitModel model, UnitPose pose, BoardScene.Unit unit, int framesPerSecond) {
         var jets = new GpuJumpJets();
         var motion = jump();
         try {
@@ -157,14 +157,14 @@ final class GpuJumpJetReview {
                     motion.advance(1d / framesPerSecond, 1);
                 }
                 jets.beginFrame();
-                jets.update("same-seed", model, instance, unit, motion.sample());
+                jets.update("same-seed", model, pose, unit, motion.sample());
                 jets.endFrame();
             }
             int count = jets.smokeCount();
             assertTrue(count > 0);
             motion.finish();
             jets.beginFrame();
-            jets.update("same-seed", model, instance, unit, motion.sample());
+            jets.update("same-seed", model, pose, unit, motion.sample());
             jets.endFrame();
             assertEquals(0, jets.smokeCount(), "Skipping clears already emitted smoke");
             return count;
@@ -173,16 +173,14 @@ final class GpuJumpJetReview {
         }
     }
 
-    private static void assertThrustFollowsTravel(GpuUnitModel model, ModelInstance instance) {
+    private static void assertThrustFollowsTravel(GpuUnitModel model, UnitPose pose) {
         var travel = BoardGeometry.center(END.coords(), 0).sub(BoardGeometry.center(START.coords(), 0)).nor();
         var exhaust = new Vector3();
         int checked = 0;
         for (var rig : model.rigs()) {
-            var container = rig.container() == null ? null : instance.getNode(rig.container());
             for (var emitter : rig.emitters()) {
                 if (!"exhaust".equals(emitter.role())) { continue; }
-                var node = GpuUnitInstance.find(container == null ? instance.nodes : container.getChildren(), emitter.node());
-                UnitModelAttachment.emitter(instance, node, emitter, new Vector3(), exhaust);
+                emitter.world(pose, pose.joint(rig, emitter.node()), new Vector3(), exhaust);
                 assertTrue(exhaust.dot(travel) < -.05f && exhaust.z < -.5f, "The pack tilts with its jumping troop");
                 checked++;
             }
@@ -190,7 +188,7 @@ final class GpuJumpJetReview {
         for (var binding : model.equipment()) {
             for (var emitter : binding.emitters()) {
                 if (!"exhaust".equals(emitter.role())) { continue; }
-                UnitModelAttachment.emitter(instance, emitter, new Vector3(), exhaust);
+                emitter.world(pose, new Vector3(), exhaust);
                 assertTrue(exhaust.dot(travel) < -.05f && exhaust.z < -.5f, "Mounted jets inherit the jumping body's tilt");
                 checked++;
             }

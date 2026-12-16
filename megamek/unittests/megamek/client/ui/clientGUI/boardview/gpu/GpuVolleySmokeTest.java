@@ -91,7 +91,7 @@ class GpuVolleySmokeTest {
                         }
                         var binding = body.equipment().stream().filter(attack::fires).findFirst().orElseThrow();
                         var origin = new Vector3();
-                        UnitModelAttachment.emitter(source, binding.emitters().getFirst(), origin, new Vector3());
+                        binding.emitters().getFirst().world(source.pose(), origin, new Vector3());
                         verifyCurves(attack, origin, victimPose, indirect);
                         effects.update(List.of(), library, Map.of());
                         effects.render(renderer.camera);

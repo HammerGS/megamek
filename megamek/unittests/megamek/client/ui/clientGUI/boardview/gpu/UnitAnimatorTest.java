@@ -63,7 +63,7 @@ class UnitAnimatorTest {
                     animator.apply(model, joints, unit, motion.sample(), 0, 0, false, 0);
                     model.place(instance, camera, motion.position(), motion.facing(), unit);
                     var exhaust = new Vector3();
-                    UnitModelAttachment.emitter(instance, emitter, new Vector3(), exhaust);
+                    emitter.world(joints, new Vector3(), exhaust);
                     var travel = BoardGeometry.center(end.coords(), 0).sub(BoardGeometry.center(start.coords(), 0)).nor();
                     assertTrue(exhaust.dot(travel) < -.1f, "Thrust points along travel even during a sideways or backward jump");
                     assertEquals(motion.sample().jets().tilt(), Math.toDegrees(Math.acos(-exhaust.z)), .001,
@@ -74,7 +74,7 @@ class UnitAnimatorTest {
                     motion.advance(duration * .6, 1);
                     animator.apply(model, joints, unit, motion.sample(), 0, 0, false, 0);
                     model.place(instance, camera, motion.position(), motion.facing(), unit);
-                    UnitModelAttachment.emitter(instance, emitter, new Vector3(), exhaust);
+                    emitter.world(joints, new Vector3(), exhaust);
                     assertTrue(exhaust.epsilonEquals(new Vector3(0, 0, -1), .001f), "The pack is upright for landing");
                     motion.finish();
                     animator.apply(model, joints, unit, motion.sample(), 0, 0, true, 0);

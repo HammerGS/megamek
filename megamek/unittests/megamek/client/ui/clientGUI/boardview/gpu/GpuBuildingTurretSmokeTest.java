@@ -166,7 +166,7 @@ class GpuBuildingTurretSmokeTest {
                                 for (var emitter : binding.emitters()) {
                                     assertNotNull(instance.getNode(emitter.node()), emitter.node());
                                     var p = new Vector3(); var d = new Vector3();
-                                    UnitModelAttachment.emitter(instance, emitter, p, d);
+                                    emitter.world(instance.pose(), p, d);
                                     assertTrue(Float.isFinite(p.len()) && Math.abs(d.len()-1) < .001f);
                                 }
                             }
@@ -335,7 +335,7 @@ class GpuBuildingTurretSmokeTest {
                         }
                         float length = module.descriptor().bounds().max().get(1);
                         var initial = new Vector3();
-                        UnitModelAttachment.emitter(full.instance, emitter, initial, new Vector3());
+                        emitter.world(full.restPose(), initial, new Vector3());
                         for (float fraction : launcher ? new float[] { 0, .75f } : new float[] { 0, .4f, .7f, .88f }) {
                             var spec = recipe.deepCopy();
                             var center = spec.putObject("installations").putObject("center");
@@ -343,7 +343,8 @@ class GpuBuildingTurretSmokeTest {
                             else { center.put("insertion", length * fraction); }
                             var model = BuildingTurretVisual.assemble(library, spec, state.structure()); models.add(model);
                             var tip = new Vector3();
-                            UnitModelAttachment.emitter(model.instance, model.equipment().getFirst().emitters().getFirst(), tip, new Vector3());
+                            model.equipment().getFirst().emitters().getFirst()
+                                  .world(model.restPose(), tip, new Vector3());
                             var sourceBinding = full.equipment().getFirst();
                             var installedBinding = model.equipment().getFirst();
                             if (launcher) {
@@ -368,8 +369,9 @@ class GpuBuildingTurretSmokeTest {
                             assertEquals(sourceBinding.emitters().size(), installedBinding.emitters().size());
                             for (int cell = 0; cell < sourceBinding.emitters().size(); cell++) {
                                 var originalCell = new Vector3(); var installedCell = new Vector3();
-                                UnitModelAttachment.emitter(full.instance, sourceBinding.emitters().get(cell), originalCell, new Vector3());
-                                UnitModelAttachment.emitter(model.instance, installedBinding.emitters().get(cell), installedCell, new Vector3());
+                                sourceBinding.emitters().get(cell).world(full.restPose(), originalCell, new Vector3());
+                                installedBinding.emitters().get(cell)
+                                      .world(model.restPose(), installedCell, new Vector3());
                                 assertTrue(originalCell.sub(initial).epsilonEquals(installedCell.sub(tip), .001f), "Cell spacing is invariant");
                             }
                             assertTrue(full.instance.getNode(sourceBinding.node()).scale
@@ -380,7 +382,7 @@ class GpuBuildingTurretSmokeTest {
                                       : example.label() + " | inserted " + Math.round(fraction * 100) + "%";
                                 (launcher ? launchers : exposures).get(lod).add(new View(label, instance, triangles(instance.nodes)));
                                 var lodTip = new Vector3();
-                                UnitModelAttachment.emitter(instance, installedBinding.emitters().getFirst(), lodTip, new Vector3());
+                                installedBinding.emitters().getFirst().world(instance.pose(), lodTip, new Vector3());
                                 assertTrue(lodTip.epsilonEquals(tip, .001f), "LOD keeps installation and launch position");
                             }
                         }
@@ -429,7 +431,7 @@ class GpuBuildingTurretSmokeTest {
         var unit = new BoardScene.Unit(1, -1, "Turret", UnitPlaybackFixture.unit(1, 0).location(), null, false, null, 2,
               false, appearance, 0);
         pilots.beginFrame(seconds);
-        pilots.update(model, instance, unit);
+        pilots.update(model, instance.pose(), unit);
         return instance;
     }
 
@@ -448,7 +450,7 @@ class GpuBuildingTurretSmokeTest {
             for (var emitter : binding.emitters()) {
                 if (!"flame".equals(emitter.effect())) { continue; }
                 var position = new Vector3();
-                UnitModelAttachment.emitter(probe, emitter, position, new Vector3());
+                emitter.world(probe.pose(), position, new Vector3());
                 nozzles.add(position); count++;
             }
         }
@@ -523,14 +525,14 @@ class GpuBuildingTurretSmokeTest {
             if (binding.aimNode() == null) { continue; }
             var tip = binding.emitters().getFirst();
             var before = new Vector3(); var after = new Vector3();
-            UnitModelAttachment.emitter(posed, tip, before, new Vector3());
+            tip.world(posed.pose(), before, new Vector3());
             var mount = posed.getNode(binding.node());
             var rest = mount.translation.cpy();
             var collar = posed.getNode(binding.node() + "-collar");
             var collarRest = collar == null ? null : collar.globalTransform.cpy();
             UnitAnimator.applyWeaponRecoil(pose, model.restPose(), binding, 1);
             pose.calculateTransforms();
-            UnitModelAttachment.emitter(posed, tip, after, new Vector3());
+            tip.world(posed.pose(), after, new Vector3());
             assertTrue(mount.translation.epsilonEquals(rest, .0001f), "The attachment must not recoil");
             if (collar != null) { assertArrayEquals(collarRest.val, collar.globalTransform.val, .0001f, "Receiver stays on its bearings"); }
             if (binding.recoilNode() == null) { assertTrue(after.epsilonEquals(before, .0001f)); }
@@ -538,7 +540,7 @@ class GpuBuildingTurretSmokeTest {
                 assertTrue(before.y > after.y + .1f);
                 UnitAnimator.applyWeaponRecoil(pose, model.restPose(), binding, 0);
                 pose.calculateTransforms();
-                UnitModelAttachment.emitter(posed, tip, after, new Vector3());
+                tip.world(posed.pose(), after, new Vector3());
                 assertTrue(after.epsilonEquals(before, .0001f), "Return to battery");
             }
         }

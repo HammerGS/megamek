@@ -45,10 +45,9 @@ final class MeepleVisual {
         return instance != null && instance.getNode(ROOT) != null;
     }
 
-    static Vector3 nozzle(ModelInstance instance, int side) {
-        var bounds = UnitBounds.local(instance);
+    static Vector3 nozzle(BoundingBox bounds, Matrix4 placement, int side) {
         return new Vector3(bounds.getCenterX() + side * bounds.getWidth() * .18f, bounds.getCenterY(), bounds.min.z)
-              .mul(instance.transform);
+              .mul(placement);
     }
 
     /** Rock about the grip, rather than letting a swarmer drift across the carrier's surface. */

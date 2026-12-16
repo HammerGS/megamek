@@ -128,16 +128,16 @@ final class GpuMekAssemblyReview {
                 assertEquals(visual.equipment().size() + 1, refit.equipment().size());
                 var binding = refit.equipment().stream().filter(item -> item.index() == added.getEquipmentNum())
                       .findFirst().orElseThrow();
-                var posed = new ModelInstance(refit.instance.model);
+                var posed = new GpuUnitInstance(refit.instance.model);
                 var before = new Vector3();
                 var after = new Vector3();
                 var direction = new Vector3();
-                UnitModelAttachment.emitter(posed, binding.emitters().getFirst(), before, direction);
+                binding.emitters().getFirst().world(posed.pose(), before, direction);
                 assertTrue(direction.y < -.99f, direction.toString());
                 refit.turnUpperBody(posed, 60);
                 posed.getNode("LA-forearm").rotation.set(Vector3.X, 20);
                 posed.calculateTransforms();
-                UnitModelAttachment.emitter(posed, binding.emitters().getFirst(), after, direction);
+                binding.emitters().getFirst().world(posed.pose(), after, direction);
                 assertFalse(before.epsilonEquals(after, .01f));
                 UnitDamageDisplay.show(posed, new BoardScene.LocationDamage(Set.of("LA"), Set.of()));
                 assertTrue(UnitDamageDisplay.locationParts(posed, "LA").stream().noneMatch(part -> part.enabled));

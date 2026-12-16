@@ -1799,9 +1799,8 @@ class GpuBattleView extends ApplicationAdapter {
                 }
                 String key = unit.id() + ":" + unit.part();
                 var instance = unitInstances.get(key);
-                var model = instance instanceof GpuUnitInstance displayed ? displayed.visual() : null;
-                if (instance != null && model != null) {
-                    jumpJets.update(key, model, instance, unit, sample);
+                if (instance instanceof GpuUnitInstance displayed && displayed.visual() != null) {
+                    jumpJets.update(key, displayed.visual(), displayed.pose(), unit, sample);
                 }
             }
         }
@@ -1816,7 +1815,7 @@ class GpuBattleView extends ApplicationAdapter {
         for (var unit : scene.units()) {
             var instance = unitInstances.get(unit.id() + ":" + unit.part());
             if (instance instanceof GpuUnitInstance displayed && displayed.visual() != null) {
-                pilotFlames.update(displayed.visual(), instance, unit);
+                pilotFlames.update(displayed.visual(), displayed.pose(), unit);
             }
         }
     }

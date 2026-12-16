@@ -304,13 +304,14 @@ record UnitModelDescriptor(int schema, String kind, String family, String mesh, 
         }
 
         void world(UnitPose pose, Vector3 origin, Vector3 forward) {
-            world(pose.transform, pose.joint(node).globalTransform, origin, forward);
+            world(pose, pose.joint(node), origin, forward);
         }
 
-        /** Resolve the authored point and facing using the evaluated joint and the whole unit's placement. */
-        void world(Matrix4 placement, Matrix4 joint, Vector3 origin, Vector3 forward) {
-            origin.set(position.get(0), position.get(1), position.get(2)).mul(joint).mul(placement);
-            forward.set(direction.get(0), direction.get(1), direction.get(2)).rot(joint).rot(placement).nor();
+        /** Formation members may share a node ID. Resolve within the member before placing its emitter. */
+        void world(UnitPose pose, UnitPose.Joint joint, Vector3 origin, Vector3 forward) {
+            origin.set(position.get(0), position.get(1), position.get(2)).mul(joint.globalTransform).mul(pose.transform);
+            forward.set(direction.get(0), direction.get(1), direction.get(2))
+                  .rot(joint.globalTransform).rot(pose.transform).nor();
         }
     }
 
