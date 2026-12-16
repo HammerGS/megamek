@@ -21,6 +21,8 @@ import org.lwjgl.vulkan.*;
 
 /** Albedo and material parameters in mipmapped arrays. Compatible draws share one descriptor set. */
 public final class VulkanMaterials implements AutoCloseable {
+    /** Extra batches of unit artwork install independently while previous frames can still draw the roster. */
+    public static final int EXTRA_UNIT_PAGES = 32;
     // Binding 5 packs retention, terrain, scale, light, weather, shadow crop and optional cover in std140.
     private static final int TERRAIN_FLOATS = 16 + 8 + 64 * 4, LIGHT_FLOATS = 12;
     private static final int WIND_OFFSET = TERRAIN_FLOATS + 16, LIGHT_OFFSET = WIND_OFFSET + 12;

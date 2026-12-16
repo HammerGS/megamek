@@ -214,7 +214,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                 assets.geometry.prepare(revision.batch().geometry(), revision.flags() != null);
             }
             try (var ignored = TerrainSettings.use(revision.picking().settings());
-                  var visibility = new VulkanInstancePass(gpu.handle(), cache.handle(), 3 + revision.batch().wire().pages(),
+                  var visibility = new VulkanInstancePass(gpu.handle(), cache.handle(),
+                        3 + revision.batch().wire().pages() + (dynamic ? VulkanMaterials.EXTRA_UNIT_PAGES : 0),
                         shader("compact"), shader("cull"));
                   var wake = refractive && dynamic ? new VulkanWake(gpu, cache.handle(), revision) : null;
                   var units = new VulkanUnits(revision.picking(), ui.unitDisplayMode(), assets.models, window != null);

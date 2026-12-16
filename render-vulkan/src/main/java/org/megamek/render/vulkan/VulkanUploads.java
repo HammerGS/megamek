@@ -30,6 +30,16 @@ public final class VulkanUploads implements AutoCloseable {
         this(gpu, slot, bytes, false);
     }
 
+    /**
+     * Append transfers to an already recording frame outside a render pass. Call finish before consuming them.
+     * The frame owns submission and must retire before this staging memory is closed.
+     */
+    public static VulkanUploads record(VulkanDevice gpu, VkCommandBuffer frame, int bytes) {
+        var uploads = new VulkanUploads(gpu, null, bytes, false);
+        uploads.cmd = frame;
+        return uploads;
+    }
+
     /** Submit full regions during loading. Record the shadow pass on finish()'s buffer, then call submit(). */
     public static VulkanUploads streaming(VulkanDevice gpu, VulkanCommands slot, long bytes) {
         return new VulkanUploads(gpu, slot, (int) Math.min(bytes, 2 * WINDOW), bytes > 2 * WINDOW);
@@ -136,7 +146,7 @@ public final class VulkanUploads implements AutoCloseable {
     /** Also used before releasing the destination of an interrupted load. */
     void await() {
         try {
-            first.await();
+            if (first != null) { first.await(); }
         } finally {
             if (second != null) { second.await(); }
         }
@@ -145,7 +155,7 @@ public final class VulkanUploads implements AutoCloseable {
     @Override
     public void close() {
         try {
-            first.await();
+            if (first != null) { first.await(); }
         } finally {
             try {
                 if (second != null) { second.close(); }
