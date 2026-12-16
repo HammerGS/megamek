@@ -8,12 +8,10 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.util.Arrays;
 import javax.imageio.ImageIO;
 
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
 import com.badlogic.gdx.utils.GdxNativesLoader;
-import megamek.MegaMek;
 import megamek.client.ui.util.ScreenFit;
 import megamek.common.Configuration;
 import megamek.logging.MMLogger;
@@ -24,7 +22,7 @@ import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanPipelineCache;
 import org.megamek.render.vulkan.VulkanWindow;
 
-/** Desktop launcher. The ordinary client owns game startup, networking, phases and shutdown. */
+/** Desktop provider for MegaMek and suite hosts. The host owns game startup, networking, phases and shutdown. */
 public final class VulkanClient implements GpuHost.DesktopRenderer {
     private static final MMLogger LOGGER = MMLogger.create(VulkanClient.class);
     private VulkanWindow window;
@@ -32,17 +30,8 @@ public final class VulkanClient implements GpuHost.DesktopRenderer {
     private VulkanPipelineCache cache;
 
     public VulkanClient() {
-        System.getProperties().putIfAbsent("org.lwjgl.system.stackSize", "256");
         // A direct connection can skip the lobby. Select the same Cocoa main-thread dispatch before GLFW loads.
         Lwjgl3ApplicationConfiguration.useGlfwAsync();
-    }
-
-    public static void main(String[] args) {
-        if (args.length > 0 && ("--opengl".equalsIgnoreCase(args[0]) || "--vulkan".equalsIgnoreCase(args[0]))) {
-            System.setProperty(GpuHost.RENDERER_PROPERTY, args[0].substring(2));
-            args = Arrays.copyOfRange(args, 1, args.length);
-        }
-        MegaMek.main(args);
     }
 
     @Override public void render(GpuHost.Root root) {
@@ -70,7 +59,6 @@ public final class VulkanClient implements GpuHost.DesktopRenderer {
             glfwSetWindowShouldClose(window.handle(), false);
             return;
         }
-        GpuHost.requestGraphicsCard();
         GdxNativesLoader.load();
         var bounds = GpuHost.loadBounds();
         window = VulkanWindow.standalone(title, bounds.width(), bounds.height(), false);

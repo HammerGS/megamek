@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
@@ -38,6 +37,7 @@ import com.badlogic.gdx.utils.BufferUtils;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.GdxRuntimeException;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
+import megamek.MegaMek;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.gdx.DisplayScale;
 import megamek.client.ui.gdx.UiKit;
@@ -124,14 +124,14 @@ public final class GpuHost {
         @Override void close();
     }
 
-    static final String RENDERER_PROPERTY = "megamek.renderer";
     static volatile DesktopRenderer desktopRenderer = renderer();
     static Desktop desktop;
 
     /** Suite hosts can open a battle without invoking MegaMek's launcher. Discover the packaged
      * Vulkan renderer here so every desktop starts with the same provider. */
     private static DesktopRenderer renderer() {
-        if ("opengl".equalsIgnoreCase(System.getProperty(RENDERER_PROPERTY))) { return null; }
+        GpuGraphicsCard.prepare();
+        if ("opengl".equalsIgnoreCase(System.getProperty(MegaMek.RENDERER_PROPERTY))) { return null; }
         try {
             return ServiceLoader.load(DesktopRenderer.class, GpuHost.class.getClassLoader()).findFirst().orElse(null);
         } catch (ServiceConfigurationError | LinkageError failure) {
@@ -204,13 +204,6 @@ public final class GpuHost {
     private static volatile boolean boundsKept;
 
     private GpuHost() {
-    }
-
-    /** Request the Windows graphics card before hardware detection or any Swing windows. */
-    public static void requestGraphicsCard() {
-        if (GpuGraphicsCard.supported() && !GraphicsEnvironment.isHeadless()) {
-            GpuGraphicsCard.apply();
-        }
     }
 
     /**

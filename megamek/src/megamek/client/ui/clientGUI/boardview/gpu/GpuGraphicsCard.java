@@ -6,14 +6,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-import com.badlogic.gdx.utils.Os;
-import com.badlogic.gdx.utils.SharedLibraryLoader;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.logging.MMLogger;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.JNI;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.system.Platform;
 import org.lwjgl.system.Pointer;
 import org.lwjgl.system.windows.WinBase;
 
@@ -26,7 +25,7 @@ import org.lwjgl.system.windows.WinBase;
  * and reopening the board keeps that card, so a new choice applies from the next start of MegaMek. Everything here
  * other than the saved choice runs only on Windows.
  */
-enum GpuGraphicsCard {
+public enum GpuGraphicsCard {
     /** The card Optimus pairs with the NVIDIA one, the integrated graphics on a laptop. */
     INTEGRATED("0x800000000"),
     /** The NVIDIA card. */
@@ -56,7 +55,7 @@ enum GpuGraphicsCard {
     }
 
     /** Only Windows can ask for a card; the request is verified with NVIDIA Optimus. */
-    static boolean supported() { return SharedLibraryLoader.os == Os.Windows; }
+    static boolean supported() { return Platform.get() == Platform.WINDOWS; }
 
     /**
      * The names of the two cards Optimus switches between, INTEGRATED's then DISCRETE's, when this computer has
@@ -111,11 +110,15 @@ enum GpuGraphicsCard {
     /** The Optimus override this run asked for, for a process that must draw on the same card; else null. */
     static String override() { return applied != null && supported() ? applied.override : null; }
 
-    /**
-     * Asks for the preferred card once per run, before Windows graphics initialization. The context probe also
-     * calls this for programs that skip the suite's startup.
-     */
-    static void apply() {
+    /** Configure LWJGL and choose the Windows adapter before a hardware scan or renderer discovery. */
+    public static void prepare() {
+        // LWJGL fixes this size at the first native call, including the Optimus request below.
+        System.getProperties().putIfAbsent("org.lwjgl.system.stackSize", "256");
+        if (supported()) { apply(); }
+    }
+
+    /** The standalone OpenGL context probe also records its preference on other platforms. */
+    static synchronized void apply() {
         if (applied != null) { return; }
         GpuGraphicsCard card = preferred();
         applied = card;

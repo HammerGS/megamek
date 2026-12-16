@@ -356,7 +356,7 @@ ext {
 }
 
 application {
-    mainClass = 'megamek.client.ui.clientGUI.boardview.gpu.VulkanClient'
+    mainClass = 'megamek.MegaMek'
     applicationDefaultJvmArgs = mmJvmOptions
 }
 

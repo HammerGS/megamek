@@ -25,8 +25,7 @@ sourceSets {
 configurations {
     vulkanImplementation.extendsFrom implementation
     vulkanRuntimeOnly.extendsFrom runtimeOnly
-    // The preview needs the shared FreeType skin. Keep the complete desktop runtime available to
-    // IDE launches of the Vulkan source set, including the bindings needed for OpenGL recovery.
+    // Only the standalone preview omits the desktop bindings. IDE launches keep the full fallback runtime.
     vulkanPreviewRuntime {
         canBeConsumed = false
         extendsFrom vulkanImplementation, vulkanRuntimeOnly
@@ -187,7 +186,6 @@ def useVulkanClient = { JavaExec launch ->
 tasks.named('run', JavaExec) { launch ->
     description = 'Launch MegaMek with Vulkan by default. Use -Popengl for OpenGL.'
     if (providers.gradleProperty('opengl').isPresent()) {
-        mainClass = 'megamek.MegaMek'
         systemProperty 'megamek.renderer', 'opengl'
     } else {
         useVulkanClient(launch)
