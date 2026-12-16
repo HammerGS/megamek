@@ -388,8 +388,10 @@ public final class VulkanMaterials implements AutoCloseable {
         public static final Terrain NONE = new Terrain(null, null, null, false, null, null, null);
     }
 
-    public VulkanMaterials(VulkanDevice gpu, Layers textures, VulkanShadow shadow, Sky sky) {
-        this(gpu, textures, shadow, sky, 1, null, null, null, Terrain.NONE);
+    /** A standalone model still needs its packed paint, emission and relief parameters. */
+    public VulkanMaterials(VulkanDevice gpu, Layers textures, VulkanShadow shadow, Sky sky, float[] surfaces) {
+        this(gpu, textures, shadow, sky, 1, null, null, null,
+              new Terrain(null, null, null, false, null, null, surfaces));
     }
 
     /** Optionally borrow immutable images from a prepared cache. Descriptors and samplers stay local to this set. */
@@ -1051,6 +1053,7 @@ public final class VulkanMaterials implements AutoCloseable {
         target.put(1).put(1).put(relief.length / 4).put(1).put(0).put(transmission == null ? 0 : 1);
         target.put(0).put(-1); // Reflection reach and transport blend when the board has no running liquid.
         target.put(0).put(0); // Displacement and water effects disabled on dry boards.
+        target.put(0).put(1); // Until a board frame supplies grass size and daylight, render models in full daylight.
         target.position(OCCLUSION_OFFSET).put(UNOBSTRUCTED).put(0).position(REFLECTION_OFFSET + 4).put(CLEAR_SKY);
         target.put(REFLECTION_OFFSET + 1, 0).put(REFLECTION_OFFSET + 3, 0);
         target.position(LIGHTNING_OFFSET).put(0).put(0).put(0).put(0);

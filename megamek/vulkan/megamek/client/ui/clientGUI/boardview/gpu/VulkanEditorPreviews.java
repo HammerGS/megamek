@@ -5,6 +5,7 @@ import static megamek.client.ui.clientGUI.boardview.gpu.VulkanSpirv.shader;
 import static org.lwjgl.vulkan.VK11.*;
 
 import java.io.IOException;
+import java.util.Arrays;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.Supplier;
@@ -33,6 +34,7 @@ final class VulkanEditorPreviews implements GpuEditorPreviews {
     private VulkanMaterials materials;
     private VulkanMeshPass mesh, depth;
     private int layers, metals;
+    private float[] surfaces;
 
     VulkanEditorPreviews(VulkanDevice gpu, VulkanPipelineCache cache) {
         this.gpu = gpu;
@@ -123,7 +125,7 @@ final class VulkanEditorPreviews implements GpuEditorPreviews {
         prepare(textures, width, height);
         try (var uploads = new VulkanUploads(gpu, commands, data.uploadBytes(gpu) + materials.uploadBytes())) {
             materials.parameters(new float[0], BoardGeometry.width(), BoardGeometry.level(),
-                  VulkanCamera.illumination(light, BoardAtmosphere.DEFAULTS));
+                  VulkanCamera.illumination(light, BoardAtmosphere.DEFAULTS), BoardRelief.metres(1), -1, null);
             var cmd = uploads.begin();
             try (var batch = data.upload(gpu, visibility, uploads, false)) {
                 materials.upload(uploads, textures.albedo(), textures.finish(), textures.metal());
@@ -152,12 +154,16 @@ final class VulkanEditorPreviews implements GpuEditorPreviews {
         if (visibility == null) {
             visibility = new VulkanInstancePass(gpu.handle(), cache.handle(), 1, shader("compact"), shader("cull"));
         }
-        // Packed single models use a fixed resolution and mip chain. Only their layer counts vary.
-        if (materials == null || layers != textures.layers() || metals != textures.metalLayers()) {
+        // Equal layer counts can still refer to different paint and emission records.
+        var parameters = textures.surfaceData();
+        if (materials == null || layers != textures.layers() || metals != textures.metalLayers()
+              || !Arrays.equals(surfaces, parameters)) {
             releaseMaterials();
             layers = textures.layers();
             metals = textures.metalLayers();
-            materials = new VulkanMaterials(gpu, textures.layout(), shadow, new VulkanMaterials.Sky(sky, new float[8]));
+            surfaces = parameters;
+            materials = new VulkanMaterials(gpu, textures.layout(), shadow, new VulkanMaterials.Sky(sky, new float[8]),
+                  surfaces);
         }
         if (mesh == null) {
             mesh = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,

@@ -36,6 +36,11 @@ public final class VulkanKitSmoke {
         }
         long built = System.nanoTime();
         var textures = VulkanTextures.pack(frames);
+        // Packing vertices appends per-material parameters. Finish that table before uploading it.
+        var views = new KitView[frames.length];
+        for (int i = 0; i < frames.length; i++) {
+            views[i] = new KitView(frames[i], textures, frames[i - i % 3].bounds(), i >= 6, WIDTH, HEIGHT);
+        }
         var light = VulkanCamera.illumination(BoardAtmosphere.lighting(BoardAtmosphere.DEFAULTS), BoardAtmosphere.DEFAULTS);
         long packed = System.nanoTime();
         boolean show = Boolean.getBoolean("showWindow");
@@ -48,7 +53,7 @@ public final class VulkanKitSmoke {
               var shadow = new VulkanShadow(gpu, 2048);
               var openSky = new VulkanSkyVisibility(gpu);
               var materials = new VulkanMaterials(gpu, textures.layout(), shadow,
-                    new VulkanMaterials.Sky(openSky, new float[8]));
+                    new VulkanMaterials.Sky(openSky, new float[8]), textures.surfaceData());
               var compute = new VulkanInstancePass(gpu.handle(), cache.handle(), 2,
                     shader("compact"), shader("cull"));
               var structures = new VulkanMeshPass(gpu, cache.handle(), target.renderPass(), materials,
@@ -63,7 +68,8 @@ public final class VulkanKitSmoke {
               var swapchain = present ? new VulkanSwapchain(gpu) : null;
               var readback = present ? null : new VulkanBuffer(gpu, WIDTH * HEIGHT * 12,
                     VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
-            materials.parameters(new float[0], 0, 0, light);
+            materials.parameters(new float[0], BoardGeometry.width(), BoardGeometry.level(), light,
+                  BoardRelief.metres(1), -1, null);
             boolean offsets = Boolean.getBoolean("explicitOffsets");
             System.out.printf("%s, firstInstance %s, indirect limit %d, pipeline cache loaded %s, saved %s%n",
                   gpu.name(), gpu.indirectFirstInstance(), gpu.indirectLimit(), cache.loaded(), cache.save());
@@ -76,7 +82,7 @@ public final class VulkanKitSmoke {
             for (int i = 0; i < frames.length; i++) {
                 var mesh = i >= 6 ? foliage : structures;
                 String label = NAMES[i / 3] + "-lod" + i % 3;
-                var view = new KitView(frames[i], textures, frames[i - i % 3].bounds(), i >= 6, WIDTH, HEIGHT);
+                var view = views[i];
                 if (!present && i == 6) { KitFrame.verifyCanopy(frames[i], textures, view.vertices); }
                 boolean sweep = !present && i % 3 != 0;
                 if (sweep) {
