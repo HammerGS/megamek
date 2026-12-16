@@ -73,7 +73,8 @@ final class GpuFlag {
     }
 
     static Texture texture(BoardFlag flag, BoardDecoration.Colours colours) {
-        Texture texture = GpuColorTexture.create(() -> BoardFlagCloth.paint(flag, colours), true, true);
+        Texture texture = GpuColorTexture.create(
+              () -> GpuColorTexture.pixmap(BoardFlagCloth.paint(flag, colours)), true, true);
         texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
         return texture;
     }

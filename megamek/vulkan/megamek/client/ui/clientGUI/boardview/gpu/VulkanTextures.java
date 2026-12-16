@@ -16,8 +16,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BooleanSupplier;
 import java.util.stream.IntStream;
 
-import com.badlogic.gdx.files.FileHandle;
-import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelTexture;
 import com.badlogic.gdx.utils.FloatArray;
 import org.megamek.render.vulkan.VulkanMaterials;
@@ -38,7 +36,7 @@ final class VulkanTextures {
     // Only CPU map decoding, channel packing and mip generation affect the stored RGBA chains.
     // Include new cooking dependencies here. HUD, shader and device changes reuse the same files.
     private static final String COOKING_CODE = GpuTextureCompression.cookingCode(VulkanTextures.class,
-          GpuTextureCompression.class, GpuAssets.class, GpuColorTexture.class, GpuLinearImage.class, GpuColor.class,
+          GpuTextureCompression.class, GpuAssets.class, GpuLinearImage.class, GpuColor.class,
           GpuMaterialMaps.class, GodotMaterial.class, ColorMipmaps.class, MaterialPixels.class);
 
     private final AtomicInteger hits = new AtomicInteger();
@@ -383,9 +381,9 @@ final class VulkanTextures {
         return data;
     }
 
-    private static Pixmap decode(RigidGlb.Image image) {
-        return image.file() == null ? GpuColorTexture.decode(image.encoded())
-              : GpuColorTexture.decode(new FileHandle(image.file()));
+    private static MaterialPixels decode(RigidGlb.Image image) {
+        return image.file() == null ? MaterialPixels.decode(image.encoded(), 4)
+              : MaterialPixels.read(new File(image.file()), 4);
     }
 
     /** Decode a board material with its declared channel packing, or an ordinary glTF image as authored. */
@@ -396,33 +394,14 @@ final class VulkanTextures {
         }
         var map = image.file() == null ? null
               : GpuMaterialMaps.modelMap(new File(image.file()), usage, GpuMaterialMaps.boardTextures());
-        var source = map == null ? decode(image) : map.pixels().get();
-        try {
-            boolean color = usage == ModelTexture.USAGE_DIFFUSE;
-            target.put(0, GpuColorTexture.arrayPixels(source, SIZE, SIZE, color), 0, target.capacity());
-            return map == null ? null : map.layout();
-        } finally {
-            source.dispose();
-        }
+        var source = map == null ? decode(image) : GpuMaterialMaps.packPixels(map.material(), map.layout());
+        target.put(0, GpuLinearImage.resize(source, SIZE, SIZE, usage == ModelTexture.USAGE_DIFFUSE, false));
+        return map == null ? null : map.layout();
     }
 
     /** Filter covered samples in linear light before generating the trilinear mip chain. */
-    private static void cutout(Planes target, int slot, Pixmap source) {
-        byte[] rgba;
-        try {
-            rgba = new byte[target.width * target.height * 4];
-            if (source.getWidth() == target.width && source.getHeight() == target.height
-                  && source.getFormat() == Pixmap.Format.RGBA8888) {
-                source.getPixels().get(0, rgba);
-            } else {
-                var scaled = new GpuLinearImage(target.width, target.height);
-                scaled.drawCutout(new GpuLinearImage(source), 0, 0, source.getWidth(), source.getHeight(),
-                      0, 0, target.width, target.height);
-                var image = scaled.ldr();
-                try { image.getPixels().get(0, rgba); }
-                finally { image.dispose(); }
-            }
-        } finally { source.dispose(); }
+    private static void cutout(Planes target, int slot, MaterialPixels source) {
+        byte[] rgba = GpuLinearImage.resize(source, target.width, target.height, true, true);
         target.write(target.color, slot,
               ColorMipmaps.levels(rgba, target.width, target.height, GpuTextureCompression.Kind.COLOR));
     }
@@ -430,17 +409,14 @@ final class VulkanTextures {
     /** The atlases are authored together. Preserve coverage in the colour and all four linear shape channels. */
     private void atlas(int slot, VulkanModel.Material m) {
         cutout(trees, slot, decode(m.albedo()));
-        var rgba = new byte[trees.width * trees.height * 4];
-        var shape = decode(m.normal());
-        try {
-            GpuColorTexture.arrayPixels(shape, trees.width, trees.height, false).get(0, rgba);
-        } finally { shape.dispose(); }
+        byte[] rgba = GpuLinearImage.resize(decode(m.normal()), trees.width, trees.height, false, false);
         trees.write(trees.finish, slot, GpuTextureCompression.boxLevels(rgba, trees.width, trees.height, false));
     }
 
     private void color(int slot, VulkanModel.Material m, ByteBuffer scratch) {
         if (GpuBiomeVegetation.SEDGE.equals(m.id())) {
-            cutout(standard, slot, GpuMaterialMaps.color(GpuBiomeVegetation.SEDGE));
+            var sedge = GpuMaterialMaps.board(GpuBiomeVegetation.SEDGE);
+            cutout(standard, slot, GpuMaterialMaps.packPixels(sedge, GpuMaterialMaps.Layout.COLOR));
             return;
         }
         var rgba = new byte[SIZE * SIZE * 4];

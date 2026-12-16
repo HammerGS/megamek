@@ -3,13 +3,13 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.List;
 
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.BoardFlag;
 import org.junit.jupiter.api.Test;
@@ -102,12 +102,10 @@ class BoardFlagClothTest {
     }
 
     @Test void paletteAndPatternAreAvailableWithoutAGraphicsContext() {
-        GdxNativesLoader.load();
         var design = BoardFlag.DEFAULT.with("pattern", "horizontal-2");
         var image = BoardFlagCloth.paint(design, new BoardDecoration.Colours(List.of("#00ff00", "#0000ff")));
-        try {
-            assertEquals(0x00ff00ff, image.getPixel(0, 0));
-            assertEquals(0x0000ffff, image.getPixel(0, image.getHeight() - 1));
-        } finally { image.dispose(); }
+        var pixels = ByteBuffer.wrap(image.bytes()).asIntBuffer();
+        assertEquals(0x00ff00ff, pixels.get(0));
+        assertEquals(0x0000ffff, pixels.get(image.width() * (image.height() - 1)));
     }
 }
