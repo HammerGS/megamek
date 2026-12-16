@@ -267,6 +267,11 @@ final class VulkanWeatherCheck {
             }
             camera.camera.zoom = zoom;
             camera.update();
+            // Render the same clear/storm pair at each zoom. Consecutive storm frames deliberately
+            // reuse the previous zoom's water reflection, which can change pixels below the particles.
+            if (!Arrays.equals(before, frame(view, readback, clear, 600))) {
+                throw new AssertionError("Clear weather did not return to the original pose before " + kind);
+            }
             if (!Arrays.equals(first, frame(view, readback, storm, 600))) {
                 throw new AssertionError(kind + " did not return to the original pose");
             }
