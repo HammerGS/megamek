@@ -239,6 +239,40 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
             view.board().status(status);
         }
         if (intact.mismatch(draw()) >= 0) { throw new AssertionError("A review left a rebuild effect"); }
+        lateAttack(scene, actor, victim, shot);
+        if (intact.mismatch(draw()) >= 0) { throw new AssertionError("A late attack left wreck materials"); }
+    }
+
+    /** A later shot rebuilds a captured wreck for aiming without bringing it back as a live pick target. */
+    private void lateAttack(BoardScene scene, BoardScene.Unit actor, BoardScene.Unit victim, ResolvedAttack shot) {
+        var wreck = VulkanLossCheck.destroyed(victim);
+        var roster = new ArrayList<>(scene.units());
+        roster.set(roster.indexOf(victim), wreck);
+        var live = scene.withUnits(roster);
+        var units = view.units();
+        var playback = new UnitPlayback();
+        try {
+            units.advance(0, true, null);
+            reviewPose(playback, live, 0);
+            units.advance(0, false, null);
+            playback.accept(List.of(new BoardScene.Combat(shot, actor, wreck, wreck.location())), live,
+                  units::hasTransports);
+            var shown = reviewPose(playback, live, UnitPlayback.BUILD_SECONDS / UnitMotion.Speed.NORMAL.rate);
+            var model = units.combatInstances().get(wreck.id() + ":" + wreck.part());
+            if (model == null || units.posed(wreck.id()) != null || !units.casualties().isEmpty()
+                  || UnitDamageDisplay.locationParts(model, "*").stream()
+                  .noneMatch(part -> part.material.id.endsWith(UnitDamageDisplay.WRECKED_SUFFIX))) {
+                throw new AssertionError("The later shot lost its wreck or revived a casualty");
+            }
+            int count = view.target().width() * view.target().height();
+            int id = live.tiles().size() + 1 + roster.indexOf(wreck);
+            for (int p = 0; p < count; p++) {
+                if (shown.getInt((count + p) * 4) == id) { throw new AssertionError("Pickable wreck"); }
+            }
+        } finally {
+            if (!view.board().units(scene, new UnitPlayback())) { throw new AssertionError("Wreck lost its roster"); }
+            units.advance(0, false, null);
+        }
     }
 
     private ByteBuffer reviewPose(UnitPlayback playback, BoardScene scene, double elapsed) {

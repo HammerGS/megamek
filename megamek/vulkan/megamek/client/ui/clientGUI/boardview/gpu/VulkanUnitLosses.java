@@ -63,12 +63,11 @@ final class VulkanUnitLosses implements AutoCloseable {
           boolean instant) {
         hits.values().removeIf(hit -> clock - hit.clock() > UnitHit.MEMORY_SECONDS);
         this.scene = scene;
-        var attacks = playback.attacks();
         for (var unit : scene.units()) {
             if (unit.sensorContact() || unit.image() == null) { continue; }
             String key = unit.id() + ":" + unit.part();
             var old = standing.get(key);
-            var death = death(attacks, unit);
+            var death = playback.death(unit);
             boolean destroyed = death == null ? unit.dead() || playback.reviewedDead(unit) : death.seconds >= 0;
             var recent = instant ? null : UnitHit.track(hits, playback, standing, unit, clock);
             var push = recent == null ? null : recent.push();
@@ -93,13 +92,6 @@ final class VulkanUnitLosses implements AutoCloseable {
         }
         standing.clear();
         footprints.clear();
-    }
-
-    static UnitAttack death(List<UnitAttack> attacks, BoardScene.Unit unit) {
-        for (var attack : attacks) {
-            if (attack.death() && attack.event.entityId() == unit.id()) { return attack; }
-        }
-        return null;
     }
 
     void shown(BoardScene.Unit unit, GpuUnitInstance pose, UnitPlacement travel) {

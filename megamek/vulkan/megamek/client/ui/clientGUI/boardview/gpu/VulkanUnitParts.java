@@ -105,6 +105,7 @@ final class VulkanUnitParts {
             if (!requested.equals(preview)) { return false; }
             var next = unit.model();
             if (!model.damage().equals(next.damage())) { return false; }
+            if (model.state().pose().dead() != unit.dead()) { return false; }
             var a = model.state().appearance();
             var b = next.state().appearance();
             // A paint change must preserve the animator and its LOD hysteresis.
@@ -224,6 +225,9 @@ final class VulkanUnitParts {
             var shown = preview.damage(visual, unit.model());
             rig.dress(visual, unit, shown);
             var instance = rig.instance;
+            if (unit.dead() && UnitDamageDisplay.prepareWreck(instance, visual) == UnitDamageDisplay.Wreck.BODY) {
+                shown = UnitDamageDisplay.body(UnitDamageDisplay.Stage.BODY_100);
+            }
             var damage = new IdentityHashMap<NodePart, Integer>();
             shown.stages().forEach((location, stage) -> UnitDamageDisplay.forParts(instance, location,
                   (node, part) -> damage.put(part, 2 + stage.ordinal())));

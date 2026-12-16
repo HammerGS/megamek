@@ -78,7 +78,7 @@ final class VulkanLossCheck {
         return render(view.board(), view.target(), view.commands(), readback, 0);
     }
 
-    private static BoardScene.Unit destroyed(BoardScene.Unit unit) {
+    static BoardScene.Unit destroyed(BoardScene.Unit unit) {
         var model = unit.model();
         var state = model.state();
         var pose = state.pose();

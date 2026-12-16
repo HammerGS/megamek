@@ -69,6 +69,18 @@ record UnitPlacement(Vector3 position, float facing, UnitMotion.Sample sample, U
         if (dug < position.z && position.z - dug < BoardGeometry.level()) { position.z = dug; }
     }
 
+    /** Descend as a fatal impact plays. A rebuilt wreck rests at the same height and never hovers. */
+    static boolean descend(BoardScene scene, BoardScene.Tile tile, BoardSurface.Cache surfaces, Vector3 position,
+          boolean dead, UnitAttack death) {
+        float progress = dead ? 1 : 0;
+        if (death != null) { progress = death.event.result().crewLoss() ? 0 : death.deathProgress(); }
+        if (progress <= 0) { return false; }
+        float ground = UnitLandingSupports.ground(scene, position.x, position.y, surfaces);
+        if (!Float.isFinite(ground) && tile != null) { ground = BoardGeometry.surfaceZ(tile); }
+        if (Float.isFinite(ground)) { position.z = MathUtils.lerp(position.z, ground, progress); }
+        return true;
+    }
+
     /** A vehicle waiting outside a strongpoint's pit makes room for its whole turned footprint. */
     static Vector3 hide(BoardScene scene, BoardScene.Tile tile, BoardSurface.Cache surfaces, ModelInstance instance,
           Vector3 position) {

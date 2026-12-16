@@ -67,7 +67,6 @@ final class VulkanRig {
         var anchor = visual.place(instance, camera.camera, travel.position(), travel.facing() - turn.targetDegrees(), placement);
         UnitScreenScale.grow(placement, instance, anchor, growth);
         var board = scene.get();
-        if (unit.attachment() == null) { animator.groundSupports(board, placement, sample); }
         focused = board.selectedId() == unit.id();
         for (var attack : attacks) {
             var event = attack.event;

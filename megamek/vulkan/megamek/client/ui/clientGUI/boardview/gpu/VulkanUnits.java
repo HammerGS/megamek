@@ -684,7 +684,7 @@ final class VulkanUnits implements AutoCloseable {
                 id++;
                 var image = image(unit);
                 if (image == null) { continue; }
-                var death = VulkanUnitLosses.death(attacks, unit);
+                var death = playback.death(unit);
                 boolean destroyed = death == null ? unit.dead() || playback.reviewedDead(unit) : death.seconds >= 0;
                 boolean rebuilt = destroyed && death == null && playback.builds();
                 float ghost = destroyed ? playback.ghost(unit, death, rebuilt) : 0;
@@ -697,7 +697,7 @@ final class VulkanUnits implements AutoCloseable {
                 if (cues != null && unit != placing) {
                     built = Math.min(built, UnitPlayback.materialized(cues.materializeStart(unit.id())));
                 }
-                pose(camera, group, unit, travel, id, step, defer, ghost, built);
+                pose(camera, group, unit, travel, id, step, defer, ghost, built, death);
                 if (markPoses && unit != placing && !destroyed) { marks.pose(unit, travel, shift); }
                 visible |= unit != placing;
             }
@@ -799,7 +799,7 @@ final class VulkanUnits implements AutoCloseable {
     }
 
     private void pose(BoardCamera camera, Group group, BoardScene.Unit unit, UnitPlacement travel,
-          int id, float seconds, boolean defer, float ghost, float built) {
+          int id, float seconds, boolean defer, float ghost, float built, UnitAttack death) {
         int slot = group.used;
         if (unit != placing && ghost == 0) {
             group.shown[slot] = unit;
@@ -817,6 +817,7 @@ final class VulkanUnits implements AutoCloseable {
             afloat = true;
             position.z += swell.offset(position);
         }
+        boolean falling = airborne && UnitPlacement.descend(scene, tile, surfaces, position, unit.dead(), death);
         var bay = playback.bay(unit);
         // The playback lists a passenger after its carrier, which already stands in this frame's pose.
         var carrier = bay == null ? null : drawn(bay.event.carrier());
@@ -850,9 +851,12 @@ final class VulkanUnits implements AutoCloseable {
         }
         if (door != null && (assembly == null || !assembly.rig().walkedBay())) { bay.slide(instance.transform, door); }
         if (waiting) { UnitPlacement.hide(scene, tile, surfaces, instance, position); }
+        if (assembly != null && unit.attachment() == null) {
+            assembly.rig().animator.groundSupports(scene, travel.placement(), travel.sample());
+        }
         var shove = playback.pushedOff(unit);
         float opacity = shove == null ? ghost == 0 ? 1 : ghost : shove.posePushedOff(instance);
-        if (airborne && built >= 1 && shove == null) {
+        if (airborne && !falling && built >= 1 && shove == null) {
             hovering = true;
             float lift = UnitAnimator.hoverOffset(clock, unit.id(), unit.part());
             position.z += lift;

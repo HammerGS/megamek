@@ -1906,14 +1906,8 @@ class GpuBattleView extends ApplicationAdapter {
             // A review holds the units of its attack as they were (UnitPlayback#present): one the game has dead or gone
             // since plays it as one destroyed earlier in the phase does, and does not die again.
             boolean reviewedDead = playback.reviewedDead(unit);
-            var death = playback.attacks().stream().filter(attack -> attack.death() && attack.event.entityId() == unit.id())
-                  .findFirst().orElse(null);
-            float collapse = death == null ? dead ? 1 : 0 : death.event.result().crewLoss() ? 0 : death.deathProgress();
-            if (airborne && collapse > 0) {
-                float ground = UnitLandingSupports.ground(scene, position.x, position.y, groundSurfaces);
-                if (!Float.isFinite(ground) && tile != null) { ground = BoardGeometry.surfaceZ(tile); }
-                if (Float.isFinite(ground)) { position.z = MathUtils.lerp(position.z, ground, collapse); }
-            }
+            var death = playback.death(unit);
+            boolean falling = airborne && UnitPlacement.descend(scene, tile, groundSurfaces, position, dead, death);
             if (visual == null) {
                 // A unit whose model is still on its way stands as its meeple (GpuUnitModels#pending).
                 boolean meeple = displayMode().meeple(unit.model())
@@ -2078,7 +2072,7 @@ class GpuBattleView extends ApplicationAdapter {
             shown.built = rebuilt && ghost > 0 ? playback.built() : 1;
             float arrival = Math.min(UnitPlayback.materialized(arrivalStart), shown.built);
             // A flier holds still while it materializes, and bobs once it is whole.
-            if (airborne && collapse == 0 && arrival >= 1) {
+            if (airborne && !falling && arrival >= 1) {
                 hoverLift = hoverOffset(hoverClock, unit.id(), unit.part());
                 hover.add(new Hover(instance, hoverLift));
                 anchor.add(0, 0, hoverLift);

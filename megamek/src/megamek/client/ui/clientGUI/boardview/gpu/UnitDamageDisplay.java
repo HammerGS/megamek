@@ -262,15 +262,24 @@ final class UnitDamageDisplay implements Disposable {
         }
     }
 
+    enum Wreck { NONE, BODY, PARTS }
+
+    /** A later attack may need the destroyed participant again. Keep soldiers in their captured state. */
+    static Wreck prepareWreck(ModelInstance instance, GpuUnitModel model) {
+        if (model.rigs().stream().anyMatch(UnitRig::trooper)) { return Wreck.NONE; }
+        if (model.rigs().stream().noneMatch(UnitRig::mek)) { return Wreck.BODY; }
+        for (var node : instance.nodes) { wreck(node); }
+        return Wreck.PARTS;
+    }
+
     void wreck(ModelInstance instance, GpuUnitModel model, int unitId) {
-        if (model.rigs().stream().anyMatch(UnitRig::trooper)) { return; }
-        if (model.rigs().stream().noneMatch(UnitRig::mek)) {
+        var wreck = prepareWreck(instance, model);
+        if (wreck == Wreck.BODY) {
             Texture overlay = overlay(Stage.BODY_100);
             if (overlay != null) { paint(instance, "*", overlay, unitId); }
-            return;
+        } else if (wreck == Wreck.PARTS) {
+            applyTexture(instance, unitId);
         }
-        for (var node : instance.nodes) { wreck(node); }
-        applyTexture(instance, unitId);
     }
 
     static void wreck(Node node) {

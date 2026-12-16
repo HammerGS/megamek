@@ -422,6 +422,14 @@ final class UnitPlayback {
 
     List<UnitAttack> attacks() { return review != null ? reviewed : visibleAttacks; }
 
+    /** A fatal hit can be queued ahead of its impact and before the next unit snapshot arrives. */
+    UnitAttack death(BoardScene.Unit unit) {
+        for (var shot : attacks()) {
+            if (shot.death() && shot.event.entityId() == unit.id()) { return shot; }
+        }
+        return null;
+    }
+
     List<UnitAttack> takeCompletedAttacks() {
         var result = List.copyOf(completedAttacks.values());
         completedAttacks.clear();
