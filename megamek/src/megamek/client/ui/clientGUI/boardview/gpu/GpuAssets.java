@@ -121,8 +121,7 @@ final class GpuAssets implements Disposable {
     GodotMaterial definition(String name) {
         return definitions.computeIfAbsent(name, key -> {
             File file = new File(textures, key + ".tres");
-            requireFiles(List.of(new FileHandle(file)));
-            return GodotMaterial.read(file, textures);
+            return GodotMaterial.read(requireFile(file), textures);
         });
     }
 
@@ -170,7 +169,7 @@ final class GpuAssets implements Disposable {
     private Supplier<Pixmap> packed(String name, GpuMaterialMaps.Layout layout) {
         GodotMaterial material = definition(name);
         // Resolve and check the maps now, so a missing file fails before any upload.
-        requireFiles(GpuMaterialMaps.maps(material, layout).stream().map(FileHandle::new).toList());
+        GpuMaterialMaps.maps(material, layout).forEach(GpuAssets::requireFile);
         return () -> GpuMaterialMaps.pack(material, layout);
     }
 
@@ -602,7 +601,7 @@ final class GpuAssets implements Disposable {
             for (int texel = 0; texel < values.length; texel++) { map[texel * 4 + index] = values[texel]; }
         }
         var emission = GpuMaterialMaps.emission(material);
-        if (emission.map() != null) { requireFiles(List.of(new FileHandle(emission.map()))); }
+        if (emission.map() != null) { requireFile(emission.map()); }
         return new AuthoredFinish(surface, map, width, height, emission.tint(), emission.map(), emission.glow());
     }
 
@@ -617,7 +616,7 @@ final class GpuAssets implements Disposable {
           int channel) {
         if (factor < 0 || factor > 1) { throw new IllegalArgumentException("Invalid " + property + ": " + material.file); }
         if (map == null || factor == 0) { return new FinishChannel(factor, null); }
-        requireFiles(List.of(new FileHandle(map)));
+        requireFile(map);
         var read = GpuMaterialMaps.channel(map, channel);
         byte[] values = read.values();
         boolean uniform = true;
@@ -2069,13 +2068,6 @@ final class GpuAssets implements Disposable {
         return material;
     }
 
-    /** The albedo image of a board material, for code that composes its own textures from it. */
-    FileHandle albedo(String name) {
-        FileHandle file = new FileHandle(definition(name).albedo());
-        requireFiles(List.of(file));
-        return file;
-    }
-
     Texture scatter() {
         return materials.computeIfAbsent(SCATTER, key -> {
             var started = scatterPixels;
@@ -2135,12 +2127,12 @@ final class GpuAssets implements Disposable {
         return metres * coverage(material);
     }
 
-    private static void requireFiles(List<FileHandle> files) {
-        for (FileHandle file : files) {
-            if (!file.exists()) {
-                throw new IllegalArgumentException("Missing required Enhanced terrain asset: " + file);
-            }
+    private static File requireFile(File file) {
+        if (!file.exists()) {
+            throw new IllegalArgumentException("Missing required Enhanced terrain asset: "
+                  + file.getPath().replace('\\', '/'));
         }
+        return file;
     }
 
     /** Original rim lightness mask for drops up to two levels, without normalization or generated normals. */
@@ -2161,7 +2153,7 @@ final class GpuAssets implements Disposable {
 
     private BoardScene.Pixels loadRimMask(String asset) {
         try {
-            return new BoardScene.Pixels(ImageIO.read(albedo(asset).file()));
+            return new BoardScene.Pixels(ImageIO.read(requireFile(definition(asset).albedo())));
         } catch (IOException error) {
             throw new UncheckedIOException("Cannot load the cliff-top rim mask", error);
         }
