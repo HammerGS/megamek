@@ -41,7 +41,9 @@ uint hidden(ivec2 p, float unit, ivec2 last) {
         float next = texelFetch(unitDepth, clamp(p + directions[i], ivec2(0), last), 0).r;
         if (next > 0.0 && abs(distanceAt(next) - distance) >= gap) return 0u;
     }
-    uint id = texelFetch(owners, p, 0).r - uint(board.w);
+    uint owner = texelFetch(owners, p, 0).r;
+    if ((owner & 0x80000000u) != 0u) return owner;
+    uint id = owner - uint(board.w);
     if (id >= uint(effect.w)) return 0u;
     uint color = colors[2u * id];
     vec3 surface = worldAt(p, scene);
