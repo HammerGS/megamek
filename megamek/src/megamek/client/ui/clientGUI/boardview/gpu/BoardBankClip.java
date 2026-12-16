@@ -163,6 +163,7 @@ final class BoardBankClip {
         Map<Integer, List<Vector3>> touched = new HashMap<>();
         float[] closest = new float[outline.size()];
         Arrays.fill(closest, same());
+        float margin = BoardRelief.metres(ON_LEVEL);
         for (var face : facets) {
             if (face.part() != Part.TOP && face.part() != Part.RIM) { continue; }
             boolean over = banks.intersects(footprint(face.a(), face.b(), face.c()).getBounds2D());
@@ -174,14 +175,16 @@ final class BoardBankClip {
                 int joint = joint(scene, tile, a, b);
                 for (var level : levels) {
                     int d = (int) level[1];
-                    float lid = level[0] + BoardRelief.metres(ON_LEVEL);
-                    if ((a.z > lid) == (b.z > lid) || Math.min(a.z, b.z) >= level[0] - BoardRelief.metres(ON_LEVEL)
+                    float lid = level[0] + margin;
+                    if ((a.z > lid) == (b.z > lid) || Math.min(a.z, b.z) >= level[0] - margin
                           || (d < 0 ? !over && joint < 0 : joint != d)) { continue; }
                     var cut = new Vector3(a).lerp(b, (level[0] - a.z) / (b.z - a.z));
                     cut.z = level[0];
                     add(cuts, key, cut);
                 }
-                if (!over) { continue; }
+                // A bank's outline cannot cut an edge wholly above it. Unnecessary cuts there can leave a
+                // fragment too small to draw at a raised corner, opening the shell above the bank.
+                if (!over || Math.min(a.z, b.z) > height + margin) { continue; }
                 float rx = b.x - a.x, ry = b.y - a.y;
                 for (int k = 0; k < outline.size(); k++) {
                     var segment = outline.get(k);
