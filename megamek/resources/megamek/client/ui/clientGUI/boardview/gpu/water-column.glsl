@@ -27,10 +27,11 @@ const float WATER_MAX_OPACITY = 0.5;
 const float WATER_COAST_OPACITY = 0.75;
 
 // Clear water comes in three kinds that grade into one another, at 6 m a level. Running water (waterCoast 0) is fresh
-// and clear: about a third of its bed's light survives 6 m. Still water (waterCoast 1), a lake or a sea along its
-// coast, carries particles and dissolved matter that take the blue first: sea-green, its bed faint at 6 m and gone
-// from 12 m. Far from land (waterOpen 1) it is the open sea, blue. Whoever shades water sets both before these
-// functions: the surface by its current and its distance from land, a bed by its hex.
+// and clear, inland green-teal: dissolved plant matter takes the blue as fast as the green, so a warm bed's own hue
+// shows through it, and over a quarter of its bed's light survives 6 m. Still water (waterCoast 1), a lake or a sea
+// along its coast, carries particles and dissolved matter that take the blue first: sea-green, its bed faint at 6 m
+// and gone from 12 m. Far from land (waterOpen 1) it is the open sea, blue. Whoever shades water sets both before
+// these functions: the surface by its current and its distance from land, a bed by its hex.
 float waterCoast = 1.0, waterOpen = 0.0;
 
 // Absorption per level of optical path. Red goes first, which turns shallow water over pale gravel turquoise.
@@ -38,7 +39,7 @@ vec4 waterPalette(float palette) {
     return vec4(lessThan(abs(vec4(0.0, 1.0, 2.0, 3.0) - palette), vec4(.5)));
 }
 vec3 waterAbsorption(vec4 weights) {
-    return weights.x * mix(vec3(3.0, .66, .5), vec3(3.5, 1.05, 1.6), waterCoast) + weights.y * vec3(.75, 1.25, 2.4)
+    return weights.x * mix(vec3(3.0, .66, .66), vec3(3.5, 1.05, 1.6), waterCoast) + weights.y * vec3(.75, 1.25, 2.4)
           + weights.z * vec3(.7, 1.4, 2.2) + weights.w * vec3(1.8, .82, 2.8);
 }
 vec3 waterAbsorption(float palette) { return waterAbsorption(waterPalette(palette)); }
@@ -46,15 +47,18 @@ vec3 waterAbsorption(float palette) { return waterAbsorption(waterPalette(palett
 // Linear colour of light scattered back out of a deep column lit by white light. Decode the authored palette
 // before mixing its constituents; optical transmission and scattered light then share the scene's linear space.
 vec3 waterScatter(vec4 weights) {
-    vec3 clear = mix(toLinear(vec3(.012, .13, .26)), toLinear(vec3(.12, .30, .25)), waterCoast * (1.0 - waterOpen));
+    vec3 clear = mix(mix(toLinear(vec3(.02, .16, .15)), toLinear(vec3(.12, .30, .25)), waterCoast),
+          toLinear(vec3(.012, .13, .26)), waterOpen);
     return weights.x * clear + weights.y * toLinear(vec3(.46, .26, .10))
           + weights.z * toLinear(vec3(.40, .16, .065)) + weights.w * toLinear(vec3(.17, .30, .055));
 }
 vec3 waterScatter(float palette) { return waterScatter(waterPalette(palette)); }
 
-// Shallow water over a pale bed glows with the bed's light scattered back through it: clear water turquoise.
+// Shallow water over a pale bed glows with the bed's light scattered back through it: inland water green-turquoise,
+// the open sea turquoise.
 vec3 waterShallows(vec4 weights) {
-    vec3 clear = mix(toLinear(vec3(.08, .66, .62)), toLinear(vec3(.18, .58, .48)), waterCoast * (1.0 - waterOpen));
+    vec3 clear = mix(mix(toLinear(vec3(.10, .65, .55)), toLinear(vec3(.18, .58, .48)), waterCoast),
+          toLinear(vec3(.08, .66, .62)), waterOpen);
     return weights.x * clear + weights.y * toLinear(vec3(.66, .44, .20))
           + weights.z * toLinear(vec3(.64, .30, .12)) + weights.w * toLinear(vec3(.32, .50, .12));
 }
