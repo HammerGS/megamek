@@ -248,14 +248,17 @@ tasks.register('vulkanPreview', JavaExec) {
         workingDir layout.buildDirectory.dir('vulkan').get().asFile
         doFirst { workingDir.mkdirs() }
         systemProperty 'log4j2.configurationFile', file('mmconf/log4j2.xml').absolutePath
-        // Board checks also exercise the Scene2D HUD. Only the fallback check needs OpenGL.
-        classpath = board ? sourceSets.vulkanSmoke.output + sourceSets.vulkan.output + sourceSets.main.output +
-                configurations.vulkanPreviewRuntime : sourceSets.vulkanSmoke.runtimeClasspath
+        // Only the OpenGL references use the shader compiler. Board checks still need the Scene2D HUD.
+        boolean compare = !board && !present && Boolean.parseBoolean(providers.gradleProperty('compareOpenGl').orNull)
+        classpath = compare ? sourceSets.vulkanSmoke.runtimeClasspath :
+                sourceSets.vulkanSmoke.output + sourceSets.vulkan.output + sourceSets.main.output +
+                        (board ? configurations.vulkanPreviewRuntime : previewLibraries)
         mainClass = 'megamek.client.ui.clientGUI.boardview.gpu.' + (board ? 'VulkanBoardPreview' : kits ? 'VulkanKitSmoke' : 'VulkanBoardSmoke')
         // LWJGL 3.3.3 constructs VkInstance with a stack array of every driver extension.
         systemProperty 'org.lwjgl.system.stackSize', 256
         systemProperty 'present', present
-        for (def flag : ['compareOpenGl', 'explicitOffsets', 'showWindow', 'checkLevels', 'checkFlight', 'checkUi', 'checkAuthored', 'checkWeather', 'checkSpace', 'checkSmaa', 'checkScale', 'checkNormals', 'eid']) {
+        systemProperty 'compareOpenGl', compare
+        for (def flag : ['explicitOffsets', 'showWindow', 'checkLevels', 'checkFlight', 'checkUi', 'checkAuthored', 'checkWeather', 'checkSpace', 'checkSmaa', 'checkScale', 'checkNormals', 'eid']) {
             systemProperty flag, providers.gradleProperty(flag).getOrElse('false')
         }
         args providers.gradleProperty('vulkanDevice').getOrElse('')
