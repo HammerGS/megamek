@@ -57,6 +57,7 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
         var application = service(Application.class);
         var graphics = service(UiCursorCapture.GlfwGraphics.class);
         var input = service(Input.class);
+        // Scene2D Cell.defaults() and Timer use this object's identity to recognize a new host.
         Gdx.files = new Lwjgl3Files();
         Gdx.gl = Gdx.gl20 = textures;
         Gdx.graphics = graphics;
@@ -87,6 +88,49 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
     void pointer(int px, int py) { x = px; y = py; }
     void button(int button, boolean down) { buttons.set(button, down); }
     WindowMetrics metrics() { return metrics; }
+
+    /** Queue off-thread GLFW events for the same owner that installed this stage's input processor. */
+    void desktopInput() {
+        long handle = window.handle();
+        glfwSetCursorPosCallback(handle, (sender, sx, sy) -> input(() -> {
+            desktopPointer(sx, sy);
+            if (processor == null) { return; }
+            if (buttons.isEmpty()) { processor.mouseMoved(x, y); }
+            else { processor.touchDragged(x, y, 0); }
+        }));
+        double[] cursorX = new double[1], cursorY = new double[1];
+        glfwSetMouseButtonCallback(handle, (sender, button, action, mods) -> {
+            // Preserve the position at the event even when more clicks arrive before the next frame.
+            glfwGetCursorPos(sender, cursorX, cursorY);
+            double sx = cursorX[0], sy = cursorY[0];
+            input(() -> {
+                desktopPointer(sx, sy);
+                button(button, action == GLFW_PRESS);
+                if (processor == null) { return; }
+                if (action == GLFW_PRESS) { processor.touchDown(x, y, 0, button); }
+                else { processor.touchUp(x, y, 0, button); }
+            });
+        });
+        glfwSetScrollCallback(handle, (sender, horizontal, vertical) -> input(() -> {
+            if (processor != null) { processor.scrolled((float) -horizontal, (float) -vertical); }
+        }));
+        glfwSetKeyCallback(handle, (sender, key, scan, action, mods) ->
+              input(() -> key(null, key, action, 0, false)));
+        glfwSetCharCallback(handle, (sender, codepoint) -> input(() -> {
+            var listener = processor;
+            if (listener != null) {
+                for (char c : Character.toChars(codepoint)) { listener.keyTyped(c); }
+            }
+        }));
+        glfwSetWindowFocusCallback(handle, (sender, focused) -> {
+            if (!focused) { input(this::reset); }
+        });
+    }
+
+    private void desktopPointer(double sx, double sy) {
+        // Dragging outside the window still needs the signed distance past each edge.
+        pointer((int) Math.floor(sx * metrics.ratioX()), (int) Math.floor(sy * metrics.ratioY()));
+    }
 
     /** Match LWJGL3 input. GLFW's character callback supplies printable text, but omits editing characters. */
     void key(VulkanBattleHud battle, int glfwKey, int action, int awtModifiers, boolean cameraOnly) {

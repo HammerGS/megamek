@@ -6,6 +6,7 @@ import static org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_F;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_T;
 import static org.lwjgl.glfw.GLFW.GLFW_KEY_TAB;
+import static org.lwjgl.glfw.GLFW.GLFW_MOUSE_BUTTON_LEFT;
 import static org.lwjgl.glfw.GLFW.GLFW_PLATFORM_WAYLAND;
 import static org.lwjgl.glfw.GLFW.GLFW_PRESS;
 import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
@@ -13,7 +14,11 @@ import static org.lwjgl.glfw.GLFW.GLFW_TRUE;
 import static org.lwjgl.glfw.GLFW.glfwGetPlatform;
 import static org.lwjgl.glfw.GLFW.glfwGetWindowAttrib;
 import static org.lwjgl.glfw.GLFW.glfwIconifyWindow;
+import static org.lwjgl.glfw.GLFW.glfwSetCharCallback;
 import static org.lwjgl.glfw.GLFW.glfwSetCursorPosCallback;
+import static org.lwjgl.glfw.GLFW.glfwSetMouseButtonCallback;
+import static org.lwjgl.glfw.GLFW.glfwSetScrollCallback;
+import static org.lwjgl.glfw.GLFW.glfwSetWindowFocusCallback;
 import static org.lwjgl.vulkan.VK11.VK_ACCESS_TRANSFER_WRITE_BIT;
 import static org.lwjgl.vulkan.VK11.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 import static org.lwjgl.vulkan.VK11.VK_PIPELINE_STAGE_TRANSFER_BIT;
@@ -149,11 +154,12 @@ final class VulkanClientCheck {
         }
     }
 
-    /** Exercise the lobby's actual pointer callback from another thread, as with glfw_async on macOS. */
+    /** Exercise the lobby's callbacks from another thread, as with glfw_async on macOS. */
     private static void desktopInput(VulkanWindow window) {
         long handle = window.handle();
         Thread owner = Thread.currentThread();
         List<Integer> moves = new ArrayList<>();
+        StringBuilder events = new StringBuilder();
         try (var services = new VulkanHudServices(window, null, null)) {
             Gdx.input.setInputProcessor(new InputAdapter() {
                 @Override
@@ -162,9 +168,33 @@ final class VulkanClientCheck {
                     moves.add(x);
                     return true;
                 }
+
+                @Override
+                public boolean touchDragged(int x, int y, int pointer) {
+                    if (x >= -1 || !Gdx.input.isTouched()) { throw new AssertionError("Lost off-window drag"); }
+                    events.append('D');
+                    return true;
+                }
+
+                @Override
+                public boolean scrolled(float x, float y) {
+                    if (x != .5f || y != -1) { throw new AssertionError("Unexpected wheel direction"); }
+                    events.append('S');
+                    return true;
+                }
+
+                @Override
+                public boolean keyTyped(char c) {
+                    events.append(c);
+                    return true;
+                }
             });
-            VulkanDesktop.input(handle, services);
-            try (var move = glfwSetCursorPosCallback(handle, null)) {
+            services.desktopInput();
+            try (var move = glfwSetCursorPosCallback(handle, null);
+                  var button = glfwSetMouseButtonCallback(handle, null);
+                  var scroll = glfwSetScrollCallback(handle, null);
+                  var typed = glfwSetCharCallback(handle, null);
+                  var focus = glfwSetWindowFocusCallback(handle, null)) {
                 CompletableFuture.runAsync(() -> {
                     move.invoke(handle, 11, 20);
                     move.invoke(handle, 42, 20);
@@ -174,6 +204,20 @@ final class VulkanClientCheck {
                 var size = services.metrics();
                 if (!moves.equals(List.of(size.pixelX(11), size.pixelX(42)))) {
                     throw new AssertionError("Lost or reordered desktop input " + moves);
+                }
+                button.invoke(handle, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
+                CompletableFuture.runAsync(() -> {
+                    move.invoke(handle, -20, 10);
+                    scroll.invoke(handle, -.5, 1);
+                    typed.invoke(handle, 0x1f30d);
+                    focus.invoke(handle, false);
+                    move.invoke(handle, 19, 10);
+                }).join();
+                if (!events.isEmpty() || !Gdx.input.isTouched()) { throw new AssertionError("Input changed mid-drag"); }
+                services.begin(0);
+                if (!"DS\uD83C\uDF0D".contentEquals(events) || Gdx.input.isTouched()
+                      || !moves.equals(List.of(size.pixelX(11), size.pixelX(42), size.pixelX(19)))) {
+                    throw new AssertionError("Lost drag, scroll, Unicode or focus reset " + events + " " + moves);
                 }
             } finally {
                 Callbacks.glfwFreeCallbacks(handle);
