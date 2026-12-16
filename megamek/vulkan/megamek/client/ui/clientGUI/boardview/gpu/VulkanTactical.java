@@ -115,13 +115,19 @@ final class VulkanTactical {
         batch.triangle(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, red, green, blue, alpha);
     }
 
-    int draw(VulkanShapes.Pass pass, VulkanCamera camera, boolean tactical) {
-        if (batch.triangleCount() == 0) { return 0; }
-        float[] view = camera.camera;
+    /**
+     * The view in {@code biased}'s first 16 floats, with its depth moved into the shared coplanar range: reversed depth
+     * maps it to [1 - far, 1], so overlays draped on the terrain win against it while scene depth stays untouched.
+     */
+    static void coplanar(float[] view, float[] biased) {
         System.arraycopy(view, 0, biased, 0, 16);
-        // Reversed depth maps the shared coplanar range to [1 - far, 1]. Leave scene depth untouched.
         float far = GpuTactical.COPLANAR_DEPTH_FAR;
         for (int i = 2; i < 16; i += 4) { biased[i] = view[i] * far + view[i + 1] * (1 - far); }
+    }
+
+    int draw(VulkanShapes.Pass pass, VulkanCamera camera, boolean tactical) {
+        if (batch.triangleCount() == 0) { return 0; }
+        coplanar(camera.camera, biased);
         int start = tactical ? 0 : commonStart;
         int end = tactical ? commonEnd : planes;
         int calls = pass.range(batch, biased, start, end - start);

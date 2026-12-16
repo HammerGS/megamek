@@ -325,6 +325,85 @@ public final class VulkanShaders {
         return body;
     }
 
+    private static String once(String source, String target, String replacement) {
+        int at = source.indexOf(target);
+        if (at < 0 || source.indexOf(target, at + 1) >= 0) { throw new IllegalStateException("Expected one " + target); }
+        return source.replace(target, replacement);
+    }
+
+    /**
+     * GpuElectronicWarfare's shaders for VulkanElectronicWarfare, so both boards share one look: the uniforms become
+     * VulkanCellDrape's push constants, and the cell texture its table of RGBA8 words: the four side colours
+     * (VulkanElectronicWarfare.COLOURS), then one per hex in column order. The shader still mixes in display space;
+     * only its output turns linear.
+     */
+    private static String electronicWarfare(String file) throws IOException {
+        String source = read(file);
+        String uniforms = "(?m)^uniform [^;]*;.*\\R";
+        int removed = source.split(uniforms, -1).length - 1;
+        if (removed != (file.endsWith(".vert") ? 3 : 15)) { throw new IllegalStateException(file + " uniforms changed"); }
+        source = source.replaceAll(uniforms, "");
+        String constants = String.join("\n", "#version 450",
+              "layout(push_constant) uniform Field { mat4 view; vec4 board; vec4 pulse; float duration;",
+              "    float strength; float hexScale; float intensity; int flags; } pc;",
+              "#define u_projTrans pc.view", "#define u_board pc.board", "#define u_hexScale pc.hexScale");
+        if (file.endsWith(".vert")) {
+            source = once(source, "in vec4 a_position;",
+                  "layout(location=0) in vec3 a_xyz;\n#define a_position vec4(a_xyz, 1.0)");
+            source = once(source, "in vec2 a_texCoord0;", "layout(location=1) in vec2 a_texCoord0;");
+            source = once(source, "flat out ivec2 v_cell;", "layout(location=0) flat out ivec2 v_cell;");
+            source = once(source, "out vec2 v_local;", "layout(location=1) out vec2 v_local;");
+            source = once(source, "gl_Position = u_projTrans * a_position;",
+                  "gl_Position = u_projTrans * a_position;\n    gl_Position.y = -gl_Position.y;");
+            return once(source, "#version 330 core", constants);
+        }
+        constants = String.join("\n", constants, read("color-space.glsl"),
+              "layout(std430, set=0, binding=0) readonly buffer Cells { uint cells[]; };",
+              "vec3 sideColour(int index) { return unpackUnorm4x8(cells[index]).wzy; }",
+              "#define u_tactical (pc.flags & 1)", "#define u_fieldsAll ((pc.flags >> 1) & 1)",
+              "#define u_hatchAll ((pc.flags >> 2) & 1)", "#define u_fill ((pc.flags >> 3) & 1)",
+              "#define u_openKinds ((pc.flags >> 4) & 15)", "#define u_strength pc.strength",
+              "#define u_pulseCentre pc.pulse.xy", "#define u_pulseBorder pc.pulse.z", "#define u_pulseTime pc.pulse.w",
+              "#define u_pulseDuration pc.duration",
+              "#define u_pulseColour vec4(sideColour((pc.flags & 256) != 0 ? 2 : 3), pc.intensity)",
+              "#define u_own sideColour(0)", "#define u_enemy sideColour(1)");
+        source = once(source, "flat in ivec2 v_cell;", "layout(location=0) flat in ivec2 v_cell;");
+        source = once(source, "in vec2 v_local;", "layout(location=1) in vec2 v_local;");
+        source = once(source, "texelFetch(u_cells, c, 0)", "unpackUnorm4x8(cells[4 + c.x * int(u_board.y) + c.y]).wzyx");
+        source = once(source, "fragColor = vec4(colour.rgb / colour.a, colour.a);",
+              "fragColor = vec4(toLinear(colour.rgb / colour.a) * colour.a, colour.a);");
+        return once(source, "#version 330 core", constants);
+    }
+
+    /**
+     * GpuStarShells' pools for VulkanStarShells: flare-light.frag's hex arithmetic and flareLight, without its OpenGL
+     * inputs and main, inside flare-pool.frag's composite.
+     */
+    private static String flarePool() throws IOException {
+        String light = read("flare-light.frag");
+        light = light.substring(0, light.indexOf("void main() {"));
+        String uniforms = "(?m)^uniform [^;]*;.*\\R";
+        if (light.split(uniforms, -1).length - 1 != 9) { throw new IllegalStateException("flare-light.frag changed"); }
+        light = once(light.replaceAll(uniforms, ""), "#version 330 core", "");
+        light = once(light, "layout(location = 0) out vec4 fragColor;", "");
+        for (String array : new String[] { "u_flareHex", "u_flareCenter", "u_flareStrength" }) {
+            String call = "flare" + array.substring("u_flare".length()) + "(index)";
+            if (!light.contains(array + "[index]")) { throw new IllegalStateException("flare-light.frag changed"); }
+            light = light.replace(array + "[index]", call);
+        }
+        String pool = once(read("flare-pool.frag"), "// COLOR_SPACE", read("color-space.glsl"));
+        return once(pool, "// FLARE_LIGHT", light);
+    }
+
+    /** Star shells' flares in VulkanEffects' FLARE style: premultiplied, the smoke covering and the glows adding. */
+    private static String starShell() throws IOException {
+        return once(effect("starshell.frag"), "void main() {", "void flare() {") + String.join("\n", "",
+              "void main() {",
+              "    flare();",
+              "    fragColor = vec4(fragColor.rgb * fragColor.a, v_effect.x > 3.5 ? fragColor.a : 0.0);",
+              "}", "");
+    }
+
     public static void main(String[] args) throws IOException {
         try (var compiler = new SpirvCompiler(args[0])) {
             compiler.compile("backdrop.vert", shaderc_vertex_shader, String.join("\n", "#version 450",
@@ -397,6 +476,9 @@ public final class VulkanShaders {
                           filter.replace("#define VK_BOARD", "#define VK_BOARD\n#define READBACK_IDS"));
                 }
             }
+            compiler.compile("flare-pool.frag", shaderc_fragment_shader, flarePool());
+            compiler.compile("ecm-field.vert", shaderc_vertex_shader, electronicWarfare("ecm-field.vert"));
+            compiler.compile("ecm-field.frag", shaderc_fragment_shader, electronicWarfare("ecm-field.frag"));
             compiler.compile("unit-mask.frag", shaderc_fragment_shader, read("unit-mask.frag"));
             compiler.compile("cut-mask.frag", shaderc_fragment_shader, read("cut-mask.frag"));
             compiler.compile("unit-outline.frag", shaderc_fragment_shader, read("unit-outline.frag")
@@ -469,6 +551,7 @@ public final class VulkanShaders {
                   "geyser-spray.frag", "fungus-spores.frag" }) {
                 compiler.compile(name, shaderc_fragment_shader, effect(name));
             }
+            compiler.compile("starshell.frag", shaderc_fragment_shader, starShell());
             compiler.compile("ghost.vert", shaderc_vertex_shader, read("ghost.vert"));
             compiler.compile("ghost.frag", shaderc_fragment_shader, read("ghost.frag"));
             compiler.compile("unit-shadow.vert", shaderc_vertex_shader, mesh("unit.vert", true, true));

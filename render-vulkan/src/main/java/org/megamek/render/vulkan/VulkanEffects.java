@@ -14,7 +14,8 @@ import org.lwjgl.vulkan.*;
 /** World-space effects. One mapped upload per frame slot, read-only scene depth, no picking writes. */
 public final class VulkanEffects implements AutoCloseable {
     public enum Style {
-        SMOKE, GLOW, PROJECTILE, BEAM, SPRAY, MIST;
+        /** FLARE blends premultiplied colour: alpha 0 adds light, alpha 1 covers. */
+        SMOKE, GLOW, PROJECTILE, BEAM, SPRAY, MIST, FLARE;
 
         private boolean additive() { return this == GLOW || this == PROJECTILE || this == BEAM; }
     }
@@ -62,7 +63,8 @@ public final class VulkanEffects implements AutoCloseable {
                   .pVertexBindingDescriptions(binding).pVertexAttributeDescriptions(attributes);
             var depth = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default().depthTestEnable(true)
                   .depthCompareOp(VK_COMPARE_OP_GREATER_OR_EQUAL);
-            var blend = VulkanGraphicsPipeline.premultiplied(stack).srcColorBlendFactor(VK_BLEND_FACTOR_SRC_ALPHA);
+            var blend = VulkanGraphicsPipeline.premultiplied(stack);
+            if (style != Style.FLARE) { blend.srcColorBlendFactor(VK_BLEND_FACTOR_SRC_ALPHA); }
             if (style.additive()) {
                 blend.dstColorBlendFactor(VK_BLEND_FACTOR_ONE).srcAlphaBlendFactor(VK_BLEND_FACTOR_ZERO)
                       .dstAlphaBlendFactor(VK_BLEND_FACTOR_ONE);

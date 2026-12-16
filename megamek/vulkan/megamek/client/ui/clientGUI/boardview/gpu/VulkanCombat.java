@@ -44,6 +44,14 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     /** The TAGs that hit, held on their targets for semi-guided and homing rounds until the Firing phase ends. */
     private final GpuDesignators designators = new GpuDesignators();
     private int designationCount;
+    /** The jump exhaust and the flamers' pilot flames, fed from the posed units as the OpenGL board feeds them. */
+    private final GpuJumpJets jets = new GpuJumpJets();
+    private final GpuPilotFlames pilots = new GpuPilotFlames();
+    private int jetSmoke, jetQuads, pilotTongues, pilotQuads;
+    private float lastTime = Float.NaN;
+    /** Illumination rounds' flares, their parachutes and their pools of light. */
+    private final VulkanStarShells starShells = new VulkanStarShells();
+    private float daylight = 1;
 
     boolean install(VulkanDevice gpu, long cache, VulkanTarget target, VulkanVolumes field,
           VulkanScene.Revision revision, boolean dynamic) throws IOException {
@@ -60,9 +68,11 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
             quads.prepareQuad(GLOW, cache, target, vertex, particles);
             quads.prepareQuad(PROJECTILE, cache, target, vertex, shader("projectiles.frag"));
             quads.prepareQuad(BEAM, cache, target, vertex, shader("beams.frag"));
+            quads.prepareQuad(FLARE, cache, target, vertex, shader("starshell.frag"));
             quads.prepareModels(cache, target, shader("effect-model.vert"), shader("missile.frag"),
                   shader("explosion.vert"), shader("explosion.frag"));
         }
+        if (dynamic) { starShells.prepare(gpu, cache, target); }
         if (plumes) { installTerrain(cache, target, revision.picking()); }
         if (vents) { scenery = new VulkanSceneryEffects(revision, quads, cache, target); }
         return true;
@@ -71,6 +81,12 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     void clearTerrain() {
         terrain = null;
         scenery = null;
+    }
+
+    void clearBoardEffects() {
+        jets.clear();
+        starShells.clear();
+        lastTime = Float.NaN;
     }
 
     private void installTerrain(long cache, VulkanTarget target, VulkanScene.Picking picking) throws IOException {
@@ -89,13 +105,15 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
 
     void atmosphere(BoardAtmosphere.Settings settings, BoardAtmosphere.Lighting sun, float exposure) {
         atmosphere = settings;
+        // Jump smoke and pilot flames need the light before any attack starts the attack effects.
+        light = GpuAtmosphere.sceneParticleLight(sun);
+        daylight = sun.daylight();
         if (scenery != null) { scenery.lighting(sun, exposure, settings); }
         if (terrain != null) { terrain.lighting(sun); }
         if (effects != null) { lighting(sun); }
     }
 
     private void lighting(BoardAtmosphere.Lighting sun) {
-        light = GpuAtmosphere.sceneParticleLight(sun);
         effects.setSmokeLight(light);
         effects.setLightDirection(sun.direction());
         effects.setFuelAirStrength(AreaEffectHelper.fuelAirStrength(atmosphere.pressure(), false));
@@ -157,6 +175,24 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         var scene = units.scene();
         designationCount = scene != null && quads != null && quads.ready(BEAM)
               ? designators.collect(camera.camera, scene.designations(), windSeconds) : 0;
+        collectAttacks(camera, units, ground, windSeconds);
+        if (scene != null && quads != null && quads.modelsReady()) {
+            float elapsed = Float.isNaN(lastTime) ? 0 : Math.max(0, windSeconds - lastTime);
+            lastTime = windSeconds;
+            units.exhaust(jets, pilots, elapsed);
+            jetSmoke = jets.collect(camera.camera);
+            jetQuads = jets.quads();
+            pilotTongues = pilots.collect(camera.camera);
+            pilotQuads = pilots.quads();
+            // A round can open in the same frame that publishes its flare.
+            if (starShells.visible() || !scene.starShells().isEmpty()) {
+                starShells.collect(scene, effects == null ? Map.of() : effects.starShellOpenings(), elapsed,
+                      camera.camera, daylight);
+            }
+        }
+    }
+
+    private void collectAttacks(BoardCamera camera, VulkanUnits units, VulkanDamage ground, float windSeconds) {
         var attacks = units.attacks();
         var completed = units.takeCompletedAttacks();
         if (attacks.isEmpty() && completed.isEmpty() && (effects == null || effects.artilleryBlastCount() == 0)) {
@@ -178,7 +214,19 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     }
 
     int draw(VkCommandBuffer cmd, VulkanTarget target, BoardCamera camera, float[] projection) {
-        if (!active && plumeCount == 0 && sceneryCount == 0 && linkCount + designationCount == 0) { return 0; }
+        if (!starShells.visible()) { return effects(cmd, target, camera, projection, 0); }
+        // As in the OpenGL board, the flares light the opaque scene before smoke and fire are drawn over it.
+        int calls = starShells.drawPools(cmd, target, projection);
+        calls += effects(cmd, target, camera, projection, starShells.flareQuads());
+        // The parachutes cover the glow behind them, as their depth does in the OpenGL board.
+        return calls + starShells.drawCanopies(cmd, target, projection);
+    }
+
+    private int effects(VkCommandBuffer cmd, VulkanTarget target, BoardCamera camera, float[] projection, int flares) {
+        if (!active && plumeCount == 0 && sceneryCount == 0
+              && linkCount + designationCount + jetQuads + pilotQuads + flares == 0) {
+            return 0;
+        }
         if (active && showVolumes && effects.explosionCount() != 0) {
             if (volumes == null) { volumes = new float[GpuExplosionEffects.CAPACITY * GpuExplosionEffects.STRIDE]; }
             drawnVolumes = effects.explosions().pack(camera.camera, volumes);
@@ -186,7 +234,8 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         if (plumeCount + drawnVolumes > 0) {
             VulkanCamera.pixelToWorld(pixelToWorld, projection, target.width(), target.height());
         }
-        int count = plumeCount + drawnVolumes + sceneryCount + linkCount + designationCount;
+        int count = plumeCount + drawnVolumes + sceneryCount + linkCount + designationCount + jetQuads + pilotQuads
+              + flares;
         if (active) {
             count += effects.exhaust().size() + effects.flames().size() + effects.projectiles().size() + effects.beams().size();
         }
@@ -198,6 +247,15 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
             if (sceneryCount > 0) { calls += scenery.draw(pass); }
             if (linkCount > 0) { calls += pass.draw(BEAM, links.vertices(), 0, linkCount); }
             if (designationCount > 0) { calls += pass.draw(BEAM, designators.vertices(), 0, designationCount); }
+            if (jetQuads + pilotQuads > 0) {
+                // Smoke and tongues blend over the scene; flames and the pilots' blue cores add their light.
+                pass.light(light.r, light.g, light.b);
+                calls += pass.draw(SMOKE, jets.vertices(), 0, jetSmoke);
+                calls += pass.draw(GLOW, jets.vertices(), jetSmoke, jetQuads - jetSmoke);
+                calls += pass.draw(SMOKE, pilots.vertices(), 0, pilotTongues);
+                calls += pass.draw(GLOW, pilots.vertices(), pilotTongues, pilotQuads - pilotTongues);
+            }
+            if (flares > 0) { calls += starShells.drawFlares(pass); }
             return active ? calls + drawAttacks(pass) : calls;
         }
     }
@@ -245,6 +303,9 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         if (effects != null) { effects.dispose(); }
         links.dispose();
         designators.dispose();
+        jets.dispose();
+        pilots.dispose();
+        starShells.close();
         if (quads != null) { quads.close(); }
     }
 }

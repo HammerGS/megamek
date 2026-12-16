@@ -188,8 +188,22 @@ final class GpuJumpJets implements Disposable {
     void setSmokeLight(Color light) { batch.setSmokeLight(light); }
 
     void render(Camera camera) {
+        int smoke = collect(camera);
+        if (batch.size() > 0) {
+            batch.render(camera, smoke);
+        }
+    }
+
+    /**
+     * Queues the smoke, back to front, then the flames; the Vulkan board draws the queue ({@link #vertices}) in its
+     * own effects pass, the smoke blended and the flames added.
+     *
+     * @return how many of the queued quads are smoke
+     */
+    int collect(Camera camera) {
+        batch.begin();
         if (jets.isEmpty()) {
-            return;
+            return 0;
         }
         right.set(camera.direction).crs(camera.up).nor();
         sortedSmoke.clear();
@@ -205,7 +219,6 @@ final class GpuJumpJets implements Disposable {
             }
         }
         sortedSmoke.sort(Comparator.comparingDouble((Puff puff) -> puff.depth).reversed());
-        batch.begin();
         for (Puff puff : sortedSmoke) {
             across.set(right).scl(puff.radius);
             along.set(camera.up).scl(puff.radius);
@@ -222,8 +235,13 @@ final class GpuJumpJets implements Disposable {
             along.set(jet.direction).scl(jet.width * 10 * jet.power.flame() * flicker);
             batch.quad(jet.position, across, along, 0, 1, jet.power.flame());
         }
-        batch.render(camera, smokeCount);
+        return smokeCount;
     }
+
+    /** The quads {@link #collect} queued, borrowed until it next runs. */
+    float[] vertices() { return batch.vertices(); }
+
+    int quads() { return batch.size(); }
 
     private static float noise(int value) {
         value ^= value >>> 16;

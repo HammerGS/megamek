@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.Objects;
 
+import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
@@ -57,6 +58,14 @@ final class VulkanHudBatch implements Batch {
         clipY = Math.max(0, y);
         clipWidth = Math.max(0, Math.min(width, x + w) - clipX);
         clipHeight = Math.max(0, Math.min(height, y + h) - clipY);
+    }
+
+    /** Board annotations are projected to the camera's viewport, independent of the HUD scale. */
+    void beginPixels(Camera camera) {
+        projection.setToOrtho2D(0, 0, camera.viewportWidth, camera.viewportHeight);
+        transform.idt();
+        setColor(Color.WHITE);
+        begin();
     }
 
     @Override

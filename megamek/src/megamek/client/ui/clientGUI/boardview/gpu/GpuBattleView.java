@@ -93,7 +93,7 @@ class GpuBattleView extends ApplicationAdapter {
     /** Slow the lead-in to a ranged death; infantry dies with its last trooper. */
     static final boolean DRAMATIC_DEATH = true;
     /** Floating units are tied to their hex with this faint solid stem; solid, so it needs no blending state. */
-    private static final Color TETHER_COLOR = Color.valueOf("A9B8B8");
+    static final Color TETHER_COLOR = Color.valueOf("A9B8B8");
     /** How near the board area's edge (unscaled window pixels) a route's drag scrolls the board ({@link #edgePan}). */
     private static final float EDGE_PAN_MARGIN = 48;
     /** The zoom factor of one ZOOM_IN or ZOOM_OUT bind; the Menu's View zoom items use it as well. */
@@ -2529,11 +2529,7 @@ class GpuBattleView extends ApplicationAdapter {
             instance.transform.getTranslation(center);
             renderTether(center, tetherGround(unit, tile.elevation(), center, motion != null && motion.isMoving()));
         }
-        var ruler = scene.tactical().ruler();
-        if (ruler != null) {
-            renderRulerTether(ruler.start(), ruler.startHeight());
-            if (ruler.end() != null) { renderRulerTether(ruler.end(), ruler.endHeight()); }
-        }
+        BoardRulerGeometry.stems(scene, scene.tactical().ruler(), this::renderTether);
         if (source.isEditor() && source.editorState() != null && terrain != null) { renderObjectTethers(source.editorState()); }
         tethers.end();
         Gdx.gl.glDepthMask(true);
@@ -2647,11 +2643,6 @@ class GpuBattleView extends ApplicationAdapter {
             Vector3 point = BoardGeometry.inset(BoardGeometry.corner(coords, 0, edge), center, HOVER_HEX_INSET);
             lines.line(point.x, point.y, ground, point.x, point.y, top);
         }
-    }
-
-    private void renderRulerTether(Coords coords, int height) {
-        BoardScene.Tile tile = scene.tile(coords);
-        if (tile != null) { renderTether(BoardGeometry.center(coords, height), tile.elevation() * BoardGeometry.level()); }
     }
 
     private void renderTether(Vector3 center, float ground) {

@@ -137,6 +137,8 @@ final class VulkanPlayback {
         dirty |= active || playing || !next.timeline().isEmpty() || shown == null
               || shown.scene().units() != presented.scene().units()
               || !shown.scene().markers().equals(presented.scene().markers())
+              || !shown.scene().starShells().equals(presented.scene().starShells())
+              || !shown.scene().designations().equals(presented.scene().designations())
               || shown.scene().selectedId() != presented.scene().selectedId();
         shown = presented;
     }
@@ -149,10 +151,13 @@ final class VulkanPlayback {
         // A minimized or resizing window can still miss the next acquisition. Completed shots stay
         // on UnitPlayback until the renderer records the frame against installed terrain.
         var ground = board.damage();
-        if (resetGround) { board.resetDamage(); }
+        var combat = board.combat();
+        if (resetGround) {
+            board.resetDamage();
+            if (combat != null) { combat.clearBoardEffects(); }
+        }
         resetGround = false;
         if (effectSeconds > 0) { ground.advance((float) effectSeconds); }
-        var combat = board.combat();
         if (combat == null && pendingContacts) { playback.takeCompletedAttacks(); }
         List<BoardScene.Detonation> detonations = pendingContacts ? playback.takeDetonations() : List.of();
         if (combat != null) {

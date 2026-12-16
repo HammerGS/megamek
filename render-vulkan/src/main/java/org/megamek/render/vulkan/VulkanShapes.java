@@ -73,7 +73,7 @@ public final class VulkanShapes implements AutoCloseable {
 
     private VulkanShapes(VulkanShapes parent) {
         gpu = parent.gpu;
-        triangles = true;
+        triangles = parent.triangles;
         ownsPipelines = false;
         pass = parent.pass;
         layout = parent.layout;
@@ -82,8 +82,8 @@ public final class VulkanShapes implements AutoCloseable {
     }
 
     /** Independent streams share both pipelines and survive board changes. The owning batch closes them. */
-    public VulkanShapes retainedTriangles(int index) {
-        if (!triangles || !ownsPipelines) { throw new IllegalStateException("Expected the owning triangle batch"); }
+    public VulkanShapes retained(int index) {
+        if (!ownsPipelines) { throw new IllegalStateException("Expected the owning shape batch"); }
         while (retained.size() <= index) { retained.add(new VulkanShapes(this)); }
         return retained.get(index);
     }
@@ -118,6 +118,17 @@ public final class VulkanShapes implements AutoCloseable {
         points.putFloat(ax).putFloat(ay).putFloat(az).put(red).put(green).put(blue).put(alpha);
         points.putFloat(bx).putFloat(by).putFloat(bz).put(red).put(green).put(blue).put(alpha);
         points.putFloat(cx).putFloat(cy).putFloat(cz).put(red).put(green).put(blue).put(alpha);
+    }
+
+    /** One triangle with a straight linear RGBA colour at each corner, from {@code xyzRgba}: seven floats a corner. */
+    public void shaded(float[] xyzRgba, int offset) {
+        if (!triangles) { throw new IllegalStateException("Expected a triangle batch"); }
+        reserve(3);
+        for (int corner = offset; corner < offset + 21; corner += 7) {
+            points.putFloat(xyzRgba[corner]).putFloat(xyzRgba[corner + 1]).putFloat(xyzRgba[corner + 2]);
+            points.put(channel(xyzRgba[corner + 3])).put(channel(xyzRgba[corner + 4])).put(channel(xyzRgba[corner + 5]))
+                  .put(channel(xyzRgba[corner + 6]));
+        }
     }
 
     private static byte channel(float value) { return (byte) Math.clamp(Math.round(value * 255), 0, 255); }

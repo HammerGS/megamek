@@ -63,9 +63,23 @@ final class GpuPilotFlames implements Disposable {
     int pilotCount() { return count; }
 
     void render(Camera camera) {
+        int tongues = collect(camera);
+        if (batch.size() > 0) {
+            // Tongues blend over the scene like the flame stream; the blue core adds its light.
+            batch.render(camera, tongues);
+        }
+    }
+
+    /**
+     * Queues the tongues, then the blue cores; the Vulkan board draws the queue ({@link #vertices}) in its own effects
+     * pass, the tongues blended and the cores added.
+     *
+     * @return how many of the queued quads are tongues
+     */
+    int collect(Camera camera) {
         batch.begin();
         if (count == 0) {
-            return;
+            return 0;
         }
         right.set(camera.direction).crs(camera.up).nor();
         for (int index = 0; index < count; index++) {
@@ -102,9 +116,13 @@ final class GpuPilotFlames implements Disposable {
             along.set(forward).scl(size * 1.5f * flicker);
             batch.quad(positions[index], across, along, 0, 1, .75f * flicker);
         }
-        // Tongues blend over the scene like the flame stream; the blue core adds its light.
-        batch.render(camera, tongues);
+        return tongues;
     }
+
+    /** The quads {@link #collect} queued, borrowed until it next runs. */
+    float[] vertices() { return batch.vertices(); }
+
+    int quads() { return batch.size(); }
 
     /** Links its program now (GpuBattleView's warm-up), not at the first flamer in view. */
     void prepare() { batch.prepare(); }

@@ -34,7 +34,7 @@ final class VulkanEditorGhosts implements AutoCloseable {
     VulkanEditorGhosts(VulkanShapes triangles, VulkanDevice gpu, long cache) {
         paint = new VulkanEditorPaint(gpu, cache);
         volumes = triangles;
-        meshes = triangles.retainedTriangles(0);
+        meshes = triangles.retained(0);
     }
 
     void update(VulkanScene.Picking board, GpuEditorPreview.Data next) {

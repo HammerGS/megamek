@@ -367,7 +367,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
         } else {
             board.accept(cmd, image);
         }
-        ui.draw(cmd, units == null ? null : units.botPulse());
+        ui.draw(cmd, this, units == null ? null : units.botPulse());
     }
 
     boolean present() { return present(null, null); }

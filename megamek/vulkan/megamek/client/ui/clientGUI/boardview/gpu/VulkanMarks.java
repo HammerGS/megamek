@@ -6,18 +6,29 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.scenes.scene2d.ui.Skin;
 import megamek.common.board.Coords;
 import org.lwjgl.vulkan.VkCommandBuffer;
+import org.megamek.render.vulkan.VulkanCellDrape;
 import org.megamek.render.vulkan.VulkanShapes;
 import org.megamek.render.vulkan.VulkanTarget;
 
 /** The window owns the batch. Only the current presentation supplies its poses and target information. */
 final class VulkanMarks implements GpuBoardMarks.Triangle {
     private final VulkanShapes bands;
+    private final BoardCamera camera;
     private final VulkanTactical terrain;
+    private final VulkanElectronicWarfare electronicWarfare;
+    private final VulkanUnitBases bases;
+    private final float[] lifted = new float[16];
+    private int hoveredUnit;
+    private Coords hoveredHex;
+    private boolean statusBadges = true;
     private final VulkanShapes ranges, actions, damage, routes, strikes, mines, stamps, flight;
     private BoardMinefields minefields;
     final BoardOrderGeometry orders;
@@ -45,18 +56,21 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
     private Color last;
     private float red, green, blue;
 
-    VulkanMarks(VulkanShapes bands, VulkanScene.Picking ground) {
+    VulkanMarks(VulkanShapes bands, VulkanCellDrape fields, VulkanScene.Picking ground, BoardCamera camera, Skin skin) {
         this.bands = bands;
+        this.camera = camera;
         surfaces.installed(ground.surfaces()::get);
-        terrain = new VulkanTactical(bands.retainedTriangles(0), ground);
-        ranges = bands.retainedTriangles(1);
-        actions = bands.retainedTriangles(2);
-        damage = bands.retainedTriangles(3);
-        routes = bands.retainedTriangles(4);
-        strikes = bands.retainedTriangles(5);
-        mines = bands.retainedTriangles(6);
-        stamps = bands.retainedTriangles(7);
-        flight = bands.retainedTriangles(8);
+        terrain = new VulkanTactical(bands.retained(0), ground);
+        electronicWarfare = new VulkanElectronicWarfare(fields, ground.surfaces()::get);
+        ranges = bands.retained(1);
+        actions = bands.retained(2);
+        damage = bands.retained(3);
+        routes = bands.retained(4);
+        strikes = bands.retained(5);
+        mines = bands.retained(6);
+        stamps = bands.retained(7);
+        flight = bands.retained(8);
+        bases = new VulkanUnitBases(skin, bands.retained(9));
         reach = new GpuBoardReach(surfaces);
         orders = new BoardOrderGeometry(surfaces, reach);
         routes.clear();
@@ -70,9 +84,13 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
     }
 
     void update(BoardSource.Frame presented, GpuHudState hud, int hovered, Coords hex, boolean hideArrows,
-          UnitPlayback playback) {
+          UnitPlayback playback, BoardSource.UiPreferences.Overlays overlays) {
         var scene = presented.scene();
+        hoveredUnit = hovered;
+        hoveredHex = hex;
+        statusBadges = overlays.statusBadges();
         terrain.update(scene, hex, !presented.panels().move().route().isEmpty());
+        electronicWarfare.update(scene, hex, hovered, overlays);
         // The timeline keeps the minefields across boards. A new board draws them afresh.
         if (playback.minefields.update(scene, playback.busy()) || minefields != playback.minefields) {
             minefields = playback.minefields;
@@ -114,20 +132,26 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
             rebuild |= !lines.equals(visible);
             lines = visible;
         }
-        // Tokens use world rings in both views until tactical units have their own bases.
-        marks.update(presented, hud, false, hovered);
+        // Use this frame's camera even before the unit pass switches between models and tactical tokens.
+        marks.update(presented, hud, camera.tactical(), hovered);
     }
 
-    /** Keep draped order geometry across camera moves. Only the falling chevrons and a landing mine animate. */
-    void prepareOrders(BoardCamera camera, float seconds) {
+    /** Prepare animated markings after posing the units. Keep draped order geometry across camera moves. */
+    void prepare(float seconds) {
         if (minefields != null && !minefields.stamping().isEmpty()) {
             begin(stamps);
             minefields.drawStamps(this);
         } else if (stamps.triangleCount() != 0) {
             stamps.clear();
         }
-        if (Float.isFinite(lastTime)) { orders.advance(Math.max(0, seconds - lastTime)); }
+        float elapsed = Float.isFinite(lastTime) ? Math.max(0, seconds - lastTime) : 0;
         lastTime = seconds;
+        orders.advance(elapsed);
+        electronicWarfare.advance(elapsed);
+        if (camera.tactical()) {
+            bases.update(scene, status, footprints, marks.acting(), marks.focused(), hoveredUnit, hoveredHex,
+                  camera, elapsed, statusBadges);
+        }
         if (orders.update(scene, camera.tactical(), panels.botRoutes(), groundOrders, selected)) {
             begin(routes);
             orders.draw(this);
@@ -148,6 +172,11 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
 
     Map<Coords, Integer> damageNumbers() { return reach.damageNumbers(); }
 
+    /** The bases' badges over the board, in the HUD's pixel batch. */
+    void drawBadges(Batch batch, Camera camera) {
+        bases.drawBadges(batch, camera);
+    }
+
     private void begin(VulkanShapes stream) {
         output = stream;
         output.clear();
@@ -167,14 +196,22 @@ final class VulkanMarks implements GpuBoardMarks.Triangle {
 
     /** Camera motion and spinning sensor icons leave the positions of the rings unchanged. */
     int draw(VkCommandBuffer cmd, VulkanTarget target, VulkanCamera camera, boolean top) {
+        // As GpuTactical, the E(C)CM lies under the other tactical markings.
+        int calls = electronicWarfare.draw(cmd, target, camera, top);
         try (var pass = bands.begin(cmd, target)) {
-            return draw(pass, camera, top);
+            return calls + draw(pass, camera, top);
         }
     }
 
     private int draw(VulkanShapes.Pass pass, VulkanCamera camera, boolean top) {
         int calls = terrain.draw(pass, camera, top);
         float[] view = camera.camera;
+        if (top && bases.ground().triangleCount() != 0) {
+            // On the ground's annotation plane, under the units, which cover them, as GpuTactical lifts its planes.
+            VulkanTactical.coplanar(view, lifted);
+            lifted[14] += camera.annotationLift;
+            calls += pass.draw(bases.ground(), lifted);
+        }
         // Tactical overlays and a flight's plan sit above the unit bases and never write scene depth.
         System.arraycopy(view, 0, above, 0, 16);
         for (int i = 2; i < 16; i += 4) { above[i] = view[i + 1]; }

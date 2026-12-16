@@ -19,6 +19,7 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
+import megamek.client.ui.clientGUI.boardview.BoardElectronicWarfare;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
@@ -340,7 +341,6 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
     void firing(BoardSource.Frame frame, VulkanPlayback timeline, BoardScene.Combat shot) throws IOException {
         var units = view.units();
         int uploads = units.uploadedRuns(), shadows = units.shadowPasses();
-        var bands = view.ui().bands();
         var state = new GpuHudState(timeline.history);
         var from = shot.attacker().location();
         var to = shot.target().location();
@@ -351,40 +351,87 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         var declared = fireCommands(frame, List.of(line), List.of());
         var clear = fireCommands(frame, List.of(), List.of());
         try {
-            units.marks(bands, fireCommands(frame, List.of(), List.of(border)), state, Entity.NONE, null);
+            marks(fireCommands(frame, List.of(), List.of(border)), state);
             // At 85% opacity the top rail can retain up to 108 sRGB levels from a white background.
             int walls = tinted(draw(), Color.MAGENTA, 112);
-            units.marks(bands, clear, state, Entity.NONE, null);
+            marks(clear, state);
             if (walls < 64 || !clean.equals(draw())) { throw new AssertionError("Range wall pixels " + walls); }
             botOrders(clear, state, shot);
             minefield(clear, state, timeline.playback.minefields, to.coords());
             flight(clear, state, shot.attacker());
+            field(clear, state, shot.attacker());
 
-            units.marks(bands, declared, state, Entity.NONE, null);
+            marks(declared, state);
             int arrows = tinted(draw(), UiTheme.MINT, 3);
             if (arrows < 32) { throw new AssertionError("Firing arrow pixels " + arrows); }
             timeline.playback.review(shot);
-            units.marks(bands, declared, state, Entity.NONE, null);
+            marks(declared, state);
             if (!clean.equals(draw())) { throw new AssertionError("Declared arrow remained during combat"); }
             timeline.playback.review(null);
-            units.marks(bands, declared, state, Entity.NONE, null);
+            marks(declared, state);
             if (arrows != tinted(draw(), UiTheme.MINT, 3)) { throw new AssertionError("Arrow did not return"); }
-            units.marks(bands, clear, state, Entity.NONE, null);
+            marks(clear, state);
             if (!clean.equals(draw()) || uploads != units.uploadedRuns() || shadows != units.shadowPasses()) {
                 throw new AssertionError("Firing overlays changed the board, unit uploads or shadows");
             }
             System.out.printf("Verified %d range wall and %d firing arrow pixels, including combat suppression%n",
                   walls, arrows);
+            illumination(frame, timeline, to.coords());
         } finally {
             timeline.playback.review(null);
             units.clearMarks();
         }
     }
 
+    /** No new unit pose accompanies a flare appearing, then burning out. Both changes must reach the renderer. */
+    private void illumination(BoardSource.Frame frame, VulkanPlayback timeline, Coords hex) {
+        var s = frame.scene();
+        var lit = frame.withScene(new BoardScene(s.boardId(), s.width(), s.height(), s.tiles(), s.units(),
+              s.plannedPath(), s.selectedId(), s.phase(), s.commands(), s.light(), s.firingLines(), s.rangeBorders(),
+              s.markers(), s.tactical(), s.rangeLabels(), s.fieldOfView(), s.electronicWarfare(), s.designations(),
+              List.of(new BoardScene.StarShell(hex, 1, 3, true)), s.ground()));
+        var board = view.board();
+        timeline.accept(frame, 0, false);
+        timeline.apply(board, false);
+        timeline.accept(lit, 0, false);
+        if (!timeline.apply(board, false) || clean.equals(draw()) || board.combatDraws() < 3) {
+            throw new AssertionError("Missing flare, canopy or light pool on a stationary board");
+        }
+        timeline.accept(frame, 0, false);
+        timeline.apply(board, false);
+        VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 2);
+        if (board.combatDraws() != 0 || !clean.equals(draw())) { throw new AssertionError("Stale flare"); }
+        System.out.println("Verified illumination and burnout without a unit change");
+    }
+
+    /** Hover opens a field on the same terrain. Removing the field must leave no draped geometry. */
+    private void field(BoardSource.Frame frame, GpuHudState state, BoardScene.Unit unit) throws IOException {
+        var s = frame.scene();
+        var hex = unit.location().coords();
+        var source = new BoardElectronicWarfare.Source(unit.id(), hex, false, true, false, false, Set.of(hex));
+        var cells = new ArrayList<>(java.util.Collections.nCopies(s.width() * s.height(), 0));
+        cells.set(hex.getX() * s.height() + hex.getY(), BoardElectronicWarfare.ENEMY_ECM
+              | BoardElectronicWarfare.JAMMED | (1 << BoardElectronicWarfare.COUNT_SHIFT));
+        var field = new BoardElectronicWarfare(s.width(), s.height(), cells, List.of(source), 128);
+        var active = frame.withScene(new BoardScene(s.boardId(), s.width(), s.height(), s.tiles(), s.units(),
+              s.plannedPath(), s.selectedId(), s.phase(), s.commands(), s.light(), s.firingLines(), s.rangeBorders(),
+              s.markers(), s.tactical(), s.rangeLabels(), s.fieldOfView(), field));
+        marks(active, state);
+        int bytes = view.target().width() * view.target().height() * 4;
+        var closed = ByteBuffer.allocate(bytes).put(0, draw(), 0, bytes);
+        view.units().marks(view.ui(), active, state, unit.id(), hex, BoardSource.UiPreferences.Overlays.DEFAULTS);
+        var opened = draw();
+        if (clean.equals(opened) || closed.equals(opened.slice(0, bytes))) {
+            throw new AssertionError("Missing hovered E(C)CM field");
+        }
+        marks(frame, state);
+        if (!clean.equals(draw())) { throw new AssertionError("Stale E(C)CM field"); }
+        System.out.println("Verified E(C)CM field hover and removal with unchanged picks and depth");
+    }
+
     /** A route and a planned mission are independent overlays. Both must disappear on the next clear snapshot. */
     private void botOrders(BoardSource.Frame frame, GpuHudState state, BoardScene.Combat shot) throws IOException {
         var units = view.units();
-        var bands = view.ui().bands();
         var from = shot.attacker().location().coords();
         var to = shot.target().location().coords();
         var ids = List.of(shot.attacker().id());
@@ -393,24 +440,22 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         var p = frame.panels();
         var routed = new GpuHudData(p.phase(), p.move(), p.fire(), p.physical(), p.record(), p.preview(), p.chat(),
               p.toasts(), p.los(), p.players(), p.ownRecord(), p.bots(), List.of(route));
-        units.marks(bands, withPanels(frame, routed), state, Entity.NONE, null);
+        marks(withPanels(frame, routed), state);
         if (clean.equals(draw())) { throw new AssertionError("Bot route missing"); }
         state.plannedFire = new GpuBotOrderMarks.Aim(0xFF4060, ids, ArtilleryOrder.BARRAGE, List.of(to), List.of(3),
               true);
-        units.marks(bands, frame, state, Entity.NONE, null);
+        marks(frame, state);
         if (clean.equals(draw()) || units.botTags().size() != 1 || units.botTags().getFirst().number() != 3) {
             throw new AssertionError("Planned bot mission missing");
         }
         state.plannedFire = null;
-        units.marks(bands, frame, state, Entity.NONE, null);
+        marks(frame, state);
         if (!clean.equals(draw()) || !units.botTags().isEmpty()) { throw new AssertionError("Stale bot orders"); }
     }
 
     /** A minefield that appears in play stamps onto its hex, then lies there until it is gone. */
     private void minefield(BoardSource.Frame frame, GpuHudState state, BoardMinefields minefields, Coords hex)
           throws IOException {
-        var units = view.units();
-        var bands = view.ui().bands();
         var s = frame.scene();
         var kind = BoardMarker.Kind.MINEFIELD;
         var mined = frame.withScene(new BoardScene(s.boardId(), s.width(), s.height(), s.tiles(), s.units(),
@@ -422,19 +467,19 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         long[] now = { 1 };
         minefields.clock = () -> now[0];
         try {
-            units.marks(bands, mined, state, Entity.NONE, null);
+            marks(mined, state);
             if (!clean.equals(draw()) || !minefields.landing(mined.scene(), null)) {
                 throw new AssertionError("A new minefield showed before its stamp");
             }
             now[0] += BoardMinefields.STAMP_MILLIS / 2;
             int stamping = tinted(draw(), amber, 40);
             now[0] += BoardMinefields.STAMP_MILLIS;
-            units.marks(bands, mined, state, Entity.NONE, null);
+            marks(mined, state);
             int resting = tinted(draw(), amber, 40);
             if (stamping < 64 || resting < stamping || minefields.landing(mined.scene(), null)) {
                 throw new AssertionError("Minefield pixels " + stamping + " stamping, " + resting + " at rest");
             }
-            units.marks(bands, frame, state, Entity.NONE, null);
+            marks(frame, state);
             if (!clean.equals(draw())) { throw new AssertionError("Stale minefield"); }
             System.out.printf("Verified a minefield's stamp and decal, %d and %d amber pixels%n", stamping, resting);
         } finally {
@@ -444,8 +489,6 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
 
     /** The hexes a flight still owes lie ahead of it, until it arms a landing: then only its landing strip shows. */
     private void flight(BoardSource.Frame frame, GpuHudState state, BoardScene.Unit unit) throws IOException {
-        var units = view.units();
-        var bands = view.ui().bands();
         var scene = frame.scene();
         var hexes = new ArrayList<Coords>();
         for (var hex = unit.location().coords().translated(0); hexes.size() < 3 && scene.tile(hex) != null;
@@ -460,18 +503,23 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         var landing = flying.withActions(new GpuFlightActions(List.of(), ManeuverType.MAN_NONE,
               GpuFlightActions.Evade.NONE, new GpuFlightActions.Landing(1, true, false, false, false, strip,
               GpuFlightActions.Approach.NONE, MoveStepType.LAND), false, 0));
-        units.marks(bands, planned(frame, unit.id(), flying), state, Entity.NONE, null);
+        marks(planned(frame, unit.id(), flying), state);
         int turns = tinted(draw(), BoardFlightGeometry.AMBER, 3);
-        units.marks(bands, planned(frame, unit.id(), landing), state, Entity.NONE, null);
+        marks(planned(frame, unit.id(), landing), state);
         var armed = draw();
         int outline = tinted(armed, GpuBoardMarks.MINT, 24), stale = tinted(armed, BoardFlightGeometry.AMBER, 3);
         if (turns < 64 || outline < 64 || stale != 0) {
             throw new AssertionError("Flight pixels " + turns + " owed, " + outline + " landing, " + stale + " stale");
         }
-        units.marks(bands, frame, state, Entity.NONE, null);
+        marks(frame, state);
         if (!clean.equals(draw())) { throw new AssertionError("Stale landing strip"); }
         System.out.printf("Verified a flight's owed hexes and landing strip, %d amber and %d mint pixels%n", turns,
               outline);
+    }
+
+    /** The battle loop's marks update, with no pointer and the default Overlays settings. */
+    private void marks(BoardSource.Frame frame, GpuHudState state) throws IOException {
+        view.units().marks(view.ui(), frame, state, Entity.NONE, null, BoardSource.UiPreferences.Overlays.DEFAULTS);
     }
 
     private static BoardSource.Frame planned(BoardSource.Frame frame, int unit, GpuFlight flight) {
@@ -514,14 +562,14 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         var units = view.units();
         int uploads = units.uploadedRuns(), shadows = units.shadowPasses();
         frame = state.presented(frame.withScene(view.board().scene()));
-        units.marks(view.ui().bands(), frame, state, Entity.NONE, null);
+        marks(frame, state);
         var image = draw();
         VulkanBoardPreview.save(image, path);
         var tint = acting ? GpuBoardMarks.MINT : GpuBoardMarks.CORAL;
         int pixels = tinted(image, tint, 3);
         int bytes = view.target().width() * view.target().height() * 4;
         var saved = ByteBuffer.allocate(bytes).put(0, image, 0, bytes);
-        units.marks(view.ui().bands(), frame, state, Entity.NONE, null);
+        marks(frame, state);
         if (pixels < 64 || !saved.equals(draw().slice(0, bytes))) {
             throw new AssertionError("Missing or unstable " + (acting ? "actor" : "focus") + " glow, pixels " + pixels);
         }
@@ -537,11 +585,11 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         var units = view.units();
         state.inspected = enemy;
         frame = frame.withScene(view.board().scene());
-        units.marks(view.ui().bands(), state.presented(frame), state, Entity.NONE, null);
+        marks(state.presented(frame), state);
         int bytes = view.target().width() * view.target().height() * 4;
         var inspected = ByteBuffer.allocate(bytes).put(0, draw(), 0, bytes);
         state.inspected = Entity.NONE;
-        units.marks(view.ui().bands(), state.presented(frame), state, Entity.NONE, null);
+        marks(state.presented(frame), state);
         if (!inspected.equals(draw().slice(0, bytes))) { throw new AssertionError("Concealed target retained focus"); }
         units.clearMarks();
     }
@@ -577,7 +625,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         var target = view.target();
         var cmd = commands.begin();
         view.board().render(cmd, target, 0, null);
-        view.ui().draw(cmd, pulse);
+        view.ui().draw(cmd, view, pulse);
         target.copyTo(cmd, readback.handle(), 0);
         VulkanCommands.beforeHostRead(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
         commands.submit();

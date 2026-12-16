@@ -108,11 +108,19 @@ final class VulkanHudRenderer implements AutoCloseable {
     }
 
     /** A pending game dialog draws over the loading panel. Submit both stages in the same sprite pass. */
-    void draw(VkCommandBuffer cmd, VulkanBattleHud battle, Camera camera, GpuRoutePulse pulse) {
-        if (loading == null && battle == null && pulse == null) { return; }
+    void draw(VkCommandBuffer cmd, VulkanBattleHud battle, Camera camera, GpuRoutePulse pulse, VulkanUnits tactical) {
+        if (loading == null && battle == null && pulse == null && tactical == null) { return; }
         sprites.clear();
         if (loading != null) { loading.draw(); }
-        else if (pulse != null) { pulse(pulse, camera); }
+        else {
+            if (pulse != null) { pulse(pulse, camera); }
+            if (tactical != null) {
+                batch.resize(target.width(), target.height());
+                batch.beginPixels(camera);
+                tactical.drawBadges(batch, camera);
+                batch.end();
+            }
+        }
         if (battle != null) { battle.draw(); }
         textures.upload();
         if (batch.section != null) {

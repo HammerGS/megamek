@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.util.Arrays;
 import java.util.List;
 
+import com.badlogic.gdx.graphics.Color;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.gdx.UiDefaults;
@@ -19,6 +20,7 @@ import org.megamek.render.vulkan.*;
 
 /** The window keeps its text cache and pipeline across scene changes and swaps of the framebuffer. */
 final class VulkanBoardUi implements AutoCloseable {
+    private static final Color STEM = GpuColor.linear(GpuBattleView.TETHER_COLOR);
     private final VulkanDevice gpu;
     private final VulkanPipelineCache cache;
     private final VulkanTarget target;
@@ -27,7 +29,8 @@ final class VulkanBoardUi implements AutoCloseable {
     private final BoardCamera camera;
     private final UnitDisplayMode initialMode;
     private VulkanUi batch;
-    private VulkanShapes outline, bands;
+    private VulkanShapes outline, stems, bands;
+    private VulkanCellDrape fields;
     private float[] projection;
     private Coords hovered;
     private List<Coords> footprint;
@@ -167,6 +170,7 @@ final class VulkanBoardUi implements AutoCloseable {
         if (los.open()) {
             if (!same || width != w || height != h || scale != factor || !Arrays.equals(view, rulerView)) {
                 measurement.clear();
+                prepareOutline();
                 line = VulkanRuler.draw(measurement, camera, los, h, factor);
                 moved = true;
                 System.arraycopy(view, 0, rulerView, 0, view.length);
@@ -246,8 +250,20 @@ final class VulkanBoardUi implements AutoCloseable {
         return bands;
     }
 
+    /** The window owns both pipelines and the skin. Each board gets fresh marks for its own terrain. */
+    VulkanMarks marks(VulkanScene.Picking ground) throws IOException {
+        if (fields == null) {
+            fields = new VulkanCellDrape(gpu, cache.handle(), target, VulkanSpirv.shader("ecm-field.vert"),
+                  VulkanSpirv.shader("ecm-field.frag"));
+        }
+        return new VulkanMarks(bands(), fields, ground, camera, renderer().theme.skin);
+    }
+
     void prepareOutline() throws IOException {
-        if (outline == null) { outline = new VulkanShapes(gpu, cache.handle(), target); }
+        if (outline == null) {
+            outline = new VulkanShapes(gpu, cache.handle(), target);
+            stems = outline.retained(0);
+        }
     }
 
     void hover(VulkanBoardRenderer board, GpuBoardClicks.Pick pick) {
@@ -327,7 +343,15 @@ final class VulkanBoardUi implements AutoCloseable {
         }
     }
 
-    void draw(VkCommandBuffer cmd, GpuRoutePulse pulse) {
+    void draw(VkCommandBuffer cmd, VulkanBoardSession view, GpuRoutePulse pulse) {
+        // World-space lines let the terrain and units hide both kinds of stem. The ruler itself stays on top.
+        if (stems != null && view.board() != null) {
+            stems.clear();
+            view.units().stems(stems);
+            BoardRulerGeometry.stems(view.board().scene(), ruler.ruler(), (top, ground) ->
+                  stems.line(top.x, top.y, top.z, top.x, top.y, ground, 1));
+            stems.draw(cmd, target, view.board().projection(), STEM.r, STEM.g, STEM.b, 0);
+        }
         if (projection != null && footprint != null) {
             if (ghosts != null) { ghosts.draw(cmd, target, projection); }
             float faded = GpuBattleView.HOVER_OCCLUDED_ALPHA;
@@ -341,13 +365,16 @@ final class VulkanBoardUi implements AutoCloseable {
         }
         if (batch != null) { batch.draw(cmd, target); }
         if (battle != null) { battle.preview = preview; }
-        if (renderer != null) { renderer.draw(cmd, battle, camera.camera, pulse); }
+        if (renderer != null) {
+            renderer.draw(cmd, battle, camera.camera, pulse, camera.tactical() ? view.units() : null);
+        }
     }
 
     @Override
     public void close() {
         // Release the shared Scene2D host even if a dialog fails to dispose.
-        try (var text = batch; var hover = outline; var ranges = bands; var previews = ghosts; var hud = renderer) {
+        try (var text = batch; var hover = outline; var ranges = bands; var ecm = fields; var previews = ghosts;
+              var hud = renderer) {
             if (battle != null) { battle.close(); }
         }
     }

@@ -164,10 +164,7 @@ final class VulkanBattleHud implements AutoCloseable {
 
     private void markerLabels() {
         if (units == null || !units.labels(labels)) { return; }
-        batch.setProjectionMatrix(pixels.setToOrtho2D(0, 0, camera.camera.viewportWidth, camera.camera.viewportHeight));
-        batch.setTransformMatrix(pixels.idt());
-        batch.setColor(Color.WHITE);
-        batch.begin();
+        batch.beginPixels(camera.camera);
         var occupied = labels.obstacles(camera.camera);
         hud.addNameplateBounds(occupied);
         labels.draw(batch, camera.camera, scale, occupied, units::tagOpacity);

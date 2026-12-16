@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import static org.megamek.render.InstancePass.*;
 
 import java.awt.Rectangle;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -15,6 +16,8 @@ import java.util.Map;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 
+import com.badlogic.gdx.graphics.Camera;
+import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
@@ -145,13 +148,19 @@ final class VulkanUnits implements AutoCloseable {
     private int uploadedRuns, shadowPasses;
     private boolean restored;
 
-    void marks(VulkanShapes shapes, BoardSource.Frame presented, GpuHudState hud, int hovered, Coords hex) {
+    void marks(VulkanBoardUi ui, BoardSource.Frame presented, GpuHudState hud, int hovered, Coords hex,
+          BoardSource.UiPreferences.Overlays overlays) throws IOException {
         if (marks == null) {
-            marks = new VulkanMarks(shapes, ground);
+            marks = ui.marks(ground);
             dirty = true;
         }
         marks.update(presented, hud, hovered, hex,
-              GpuBattleView.HIDE_TARGET_ARROWS_DURING_ATTACKS && !playback.attacks().isEmpty(), playback);
+              GpuBattleView.HIDE_TARGET_ARROWS_DURING_ATTACKS && !playback.attacks().isEmpty(), playback, overlays);
+    }
+
+    /** The Tactical View's badges over the board, in the HUD's pixel batch. */
+    void drawBadges(Batch batch, Camera camera) {
+        if (marks != null) { marks.drawBadges(batch, camera); }
     }
 
     float tagOpacity(Coords hex) { return playback.minefields.tagOpacity(hex); }
@@ -197,6 +206,51 @@ final class VulkanUnits implements AutoCloseable {
             }
         }
         return null;
+    }
+
+    /**
+     * Feeds the shown units' posed models to the jump exhaust and the flamers' pilot flames, as the OpenGL board does
+     * after posing: jets follow each unit's motion sample, pilot flames burn on {@code seconds} of real time.
+     */
+    void exhaust(GpuJumpJets jets, GpuPilotFlames pilots, float seconds) {
+        jets.beginFrame();
+        pilots.beginFrame(seconds);
+        if (!dirty && visible) {
+            for (var group : groups.values()) {
+                for (int i = 0; i < group.used; i++) {
+                    var unit = group.shown[i];
+                    var instance = group.active[i];
+                    var model = instance == null ? null : instance.visual();
+                    if (model == null || unit.sensorContact()) { continue; }
+                    var motion = playback.motions.get(unit.id());
+                    var sample = motion == null ? null : motion.sample();
+                    if (sample != null && (sample.jets() != null || sample.group() != null)) {
+                        jets.update(unit.id() + ":" + unit.part(), model, instance, unit, sample);
+                    }
+                    pilots.update(model, instance, unit);
+                }
+            }
+        }
+        jets.endFrame();
+    }
+
+    /** Draw from the current pose, after the sensor contacts have also been placed. */
+    void stems(VulkanShapes lines) {
+        if (dirty || !visible) { return; }
+        var top = new Vector3();
+        for (var group : groups.values()) {
+            for (int i = 0; i < group.used; i++) {
+                var unit = group.shown[i];
+                if (!unit.airborne()) { continue; }
+                var instance = group.active[i];
+                var tile = scene.tile(unit.location().coords());
+                if (instance == null || tile == null) { continue; }
+                instance.transform.getTranslation(top);
+                var motion = playback.motions.get(unit.id());
+                float ground = GpuBattleView.tetherGround(unit, tile.elevation(), top, motion != null && motion.isMoving());
+                if (ground < top.z) { lines.line(top.x, top.y, top.z, top.x, top.y, ground, 1); }
+            }
+        }
     }
 
     /** Current identified poses for effects, valid after update and only during playback of an attack. */
@@ -459,7 +513,6 @@ final class VulkanUnits implements AutoCloseable {
     void update(VkCommandBuffer cmd, BoardCamera camera, VulkanCamera frame, boolean thermal, float seconds,
           boolean refit, VulkanCamera nearLight, VulkanShadow near, boolean nearRefit, VulkanFlags flags, VulkanTrees trees) {
         nearShadow = near;
-        if (marks != null) { marks.prepareOrders(camera, seconds); }
         boolean redraw = refit || restored;
         restored = false;
         if (refit) { previous.setBounds(0, 0, 0, 0); }
@@ -468,6 +521,7 @@ final class VulkanUnits implements AutoCloseable {
             // A deployment zone or moving cloth can be visible before the first unit is placed.
             searchlights.clear();
             tactical = camera.tactical();
+            if (marks != null) { marks.prepare(seconds); }
             boolean changed = flags != null && (flags.update(cmd, List.of(), thermal || tactical) || previous.isEmpty());
             if (changed || trees.wide.changed || redraw) {
                 shadows(cmd, frame, shadow, previous, flags, trees.wide);
@@ -534,6 +588,7 @@ final class VulkanUnits implements AutoCloseable {
             if (!pending.isEmpty()) { finishCombat(attacks); }
             dirty = false;
         }
+        if (marks != null) { marks.prepare(seconds); }
         boolean changed = false, relight = redraw;
         boolean contacts = sensors != null && sensors.used > 0;
         if (rebuild || markerLayout || (contacts || !coins.isEmpty()) && (moved || !GpuMarkers.flat(camera.camera))) {

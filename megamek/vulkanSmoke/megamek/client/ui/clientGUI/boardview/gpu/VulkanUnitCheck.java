@@ -20,6 +20,7 @@ import megamek.common.enums.GamePhase;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.equipment.WeaponType;
 import megamek.common.units.Entity;
+import megamek.common.units.EntityMovementType;
 import megamek.common.units.Mek;
 import megamek.common.units.Targetable;
 import megamek.common.units.UnitLocation;
@@ -63,6 +64,11 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             } finally {
                 view.display(UnitDisplayMode.ALL_MEEPLES);
             }
+            // Look under the meeple so its base doesn't occlude the jet nozzles.
+            float tilt = camera.tilt();
+            camera.tilt(72 - tilt);
+            check.jump(fixture, path.resolve(name + "-jump.png"));
+            camera.tilt(tilt - camera.tilt());
             // Same scene, camera and clock with the unit draws empty. No caster may survive a later concealment.
             var empty = before.withUnits(List.of());
             board.units(empty, playback);
@@ -439,6 +445,50 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         return image;
     }
 
+    /** Use the fixture's path as a jump and compare the same midair pose with and without exhaust. */
+    private void jump(VulkanUnitFixture fixture, Path output) throws IOException {
+        var timeline = fixture.timeline();
+        var move = fixture.movement();
+        var jump = new BoardScene.Movement(move.entityId(), move.boardId(), move.path(), EntityMovementType.MOVE_JUMP, 3);
+        var settled = fixture.walked().withTimeline(List.of());
+        timeline.accept(settled.withTimeline(List.of(jump)), 0, false);
+        if (!timeline.apply(board, true)) { throw new AssertionError("Missing jump artwork"); }
+        render(board, target, commands, readback, 0);
+        var motion = timeline.playback.motions.get(move.entityId());
+        timeline.accept(settled, .5 * motion.remainingSeconds() / timeline.history.speed().rate, false);
+        if (!timeline.apply(board, false) || motion.sample().jets() == null) { throw new AssertionError("No jump"); }
+        var pose = withoutCombat();
+        var flying = render(board, target, commands, readback, 0);
+        int bytes = target.width() * target.height() * 4;
+        int flame = 0;
+        for (int i = 0; i < bytes; i += 4) {
+            int blue = (flying.get(i + 2) & 255) - (pose.get(i + 2) & 255);
+            int red = (flying.get(i) & 255) - (pose.get(i) & 255);
+            if (blue > 60 && blue > red + 40) { flame++; }
+        }
+        if (board.combatDraws() < 2 || flame == 0
+              || !pose.slice(bytes, 2 * bytes).equals(flying.slice(bytes, 2 * bytes))) {
+            throw new AssertionError("Missing jump flame or smoke, or exhaust changed picks or depth");
+        }
+        save(flying, output);
+        timeline.accept(settled, 10, false);
+        timeline.apply(board, false);
+        render(board, target, commands, readback, 0);
+        if (board.combatDraws() != 0) { throw new AssertionError("Exhaust lingered after landing"); }
+        System.out.printf("Verified %d jet flame pixels, unchanged picks and depth, and clearing on landing%n", flame);
+    }
+
+    private ByteBuffer withoutCombat() {
+        var effects = board.combat(null);
+        try {
+            var pose = copyFrame();
+            if (board.combatDraws() != 0) { throw new AssertionError("Combat pass still active"); }
+            return pose;
+        } finally {
+            board.combat(effects);
+        }
+    }
+
     /** Sample the shot on the playback clock, then redraw the identical pose with only combat effects enabled. */
     private void attackFrame(VulkanPlayback timeline, BoardSource.Frame idle, VulkanUnits units, Path output)
           throws IOException {
@@ -460,14 +510,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         if (!timeline.apply(board, false) || attack.flight() <= 0 || attack.flight() >= 1) {
             throw new AssertionError("Expected a shot in flight");
         }
-        ByteBuffer pose;
-        var effects = board.combat(null);
-        try {
-            pose = copyFrame();
-            if (board.combatDraws() != 0) { throw new AssertionError("Combat pass still active"); }
-        } finally {
-            board.combat(effects);
-        }
+        var pose = withoutCombat();
         var image = render(board, target, commands, readback, 0);
         if (output != null) {
             var source = attack.event.attacker();
@@ -593,6 +636,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         state.update(fixture.start(), false);
         state.inspected = enemy.id();
         new VulkanUiCheck(view, readback, copyFrame()).glow(fixture.start(), state, false, focus);
+        tactical(view, fixture.start(), state, focus.resolveSibling("tactical-bases.png"));
         timeline.accept(fixture.tracked(), 0, false);
         var speed = UnitMotion.Speed.NORMAL;
         var motion = playback.motions.get(enemy.id());
@@ -644,6 +688,33 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
         var restored = frame(timeline, enemy.id(), from, null);
         if (!shown.equals(restored)) { throw new AssertionError("Opponent did not regain its identified appearance"); }
         System.out.println("Verified identified, hidden, anonymous and restored unit visibility");
+    }
+
+    /** On the very first tactical frame bases replace world rings. The HUD then adds only the badges. */
+    private void tactical(VulkanBoardSession view, BoardSource.Frame frame, GpuHudState state, Path output)
+          throws IOException {
+        var units = view.units();
+        var presented = state.presented(frame);
+        camera.setTactical(true, frame.scene());
+        try {
+            units.marks(view.ui(), presented, state, Entity.NONE, null, BoardSource.UiPreferences.Overlays.DEFAULTS);
+            var bases = copyFrame();
+            units.marks(view.ui(), presented, state, Entity.NONE, null, BoardSource.UiPreferences.Overlays.DEFAULTS);
+            if (!bases.equals(copyFrame())) { throw new AssertionError("Unstable first tactical frame"); }
+            var badges = new VulkanUiCheck(view, readback, bases).draw();
+            if (badges.equals(bases)) { throw new AssertionError("Missing tactical badges"); }
+            save(badges, output);
+            units.clearMarks();
+            var plain = copyFrame();
+            int bytes = target.width() * target.height() * 4;
+            if (plain.equals(bases) || !plain.slice(bytes, bytes * 2).equals(bases.slice(bytes, bytes * 2))) {
+                throw new AssertionError("Missing tactical bases or changed picks or depth");
+            }
+            System.out.println("Verified first tactical frame, bases and badges with unchanged picks and depth");
+        } finally {
+            units.clearMarks();
+            camera.setTactical(false, frame.scene());
+        }
     }
 
     /** Force a ridge on any board by lowering the mover until the camera ray crosses the next hex's ground. */
