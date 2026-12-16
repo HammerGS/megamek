@@ -15,6 +15,7 @@ import java.util.BitSet;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.FutureTask;
+import java.util.function.IntPredicate;
 import java.util.function.Predicate;
 import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
@@ -1106,7 +1107,7 @@ public final class VulkanBoardPreview {
             animated = verifyLiquids(scene, camera, first, later, picks);
             var replay = render(board, target, commands, readback, 0);
             int mismatch = first.mismatch(replay);
-            if (mismatch >= 0) {
+            if (mismatch >= 0 && (picks.lava() == 0 || !roundingAtMoltenEdge(scene, first, replay, mismatch))) {
                 int p = mismatch / Integer.BYTES % count;
                 int offset = mismatch & ~3;
                 throw new AssertionError("Replay changed " + path + " at (" + p % WIDTH + "," + p / WIDTH
@@ -1132,19 +1133,57 @@ public final class VulkanBoardPreview {
               animated, board.snapshotPixels());
     }
 
+    /**
+     * Stationary captures can round a few dry pixels beside molten light to adjacent 8-bit values.
+     * Keep this below one pixel per 100,000. Alpha, ownership and depth must always replay exactly.
+     */
+    private static boolean roundingAtMoltenEdge(BoardScene scene, ByteBuffer first, ByteBuffer replay, int mismatch) {
+        int count = WIDTH * HEIGHT;
+        if (mismatch >= 4 * count || !first.slice(4 * count, 8 * count).equals(replay.slice(4 * count, 8 * count))) {
+            return false;
+        }
+        int changed = 0;
+        for (int i = mismatch & ~3; i < 4 * count; i += 4) {
+            if (first.getInt(i) == replay.getInt(i)) { continue; }
+            if (++changed * 100_000L >= count || first.get(i + 3) != replay.get(i + 3)) { return false; }
+            for (int c = i; c < i + 3; c++) {
+                if (Math.abs((first.get(c) & 255) - (replay.get(c) & 255)) > 1) { return false; }
+            }
+            int id = first.getInt(4 * count + i);
+            if (id == 0) { return false; }
+            var tile = scene.tiles().get(id - 1);
+            if (tile.liquid().present()) { return false; }
+            boolean bank = false;
+            for (int side = 0; side < 6 && !bank; side++) {
+                var other = scene.neighbor(tile, side);
+                bank = other != null && other.liquid().molten();
+            }
+            if (!bank) { return false; }
+        }
+        return true;
+    }
+
     private static int verifyLiquids(BoardScene scene, BoardCamera camera, ByteBuffer first, ByteBuffer later, Picks picks) {
         int count = WIDTH * HEIGHT;
-        if (!first.slice(4 * count, 4 * count).equals(later.slice(4 * count, 4 * count))) {
-            throw new AssertionError("Liquid motion changed ownership");
-        }
         var wet = new BitSet();
         var molten = new BitSet();
         var banks = new BitSet();
+        int reach = 0;
         for (var tile : scene.tiles()) {
             if (tile.liquid().present()) {
                 (tile.liquid().molten() ? molten : wet).set(VulkanScene.id(scene, tile.coords()));
-                // shoreWetting follows the water clock even on the dry side of a shared edge.
-                if (!tile.liquid().molten()) {
+                if (tile.liquid().molten()) {
+                    if (camera.tactical()) { continue; }
+                    var origin = BoardGeometry.center(tile.coords(), tile.elevation());
+                    origin.z = BoardGeometry.waterZ(tile);
+                    float pixel = BoardCamera.worldUnitsPerPixel(camera.camera, origin);
+                    reach = Math.max(reach, (int) Math.ceil(BoardRelief.metres(GpuWaterWaves.MAX_LAVA_LIFT) / pixel));
+                    // A molten light reaches two hex widths and drifts up to .18 more, just into the third ring.
+                    for (var at : tile.coords().allAtDistanceOrLess(3)) {
+                        if (scene.tile(at) != null) { banks.set(VulkanScene.id(scene, at)); }
+                    }
+                } else {
+                    // shoreWetting follows the water clock on the dry side of a shared edge.
                     for (int side = 0; side < 6; side++) {
                         var bank = scene.neighbor(tile, side);
                         if (bank != null) { banks.set(VulkanScene.id(scene, bank.coords())); }
@@ -1156,22 +1195,35 @@ public final class VulkanBoardPreview {
         int water = 0, lava = 0;
         for (int p = 0; p < count; p++) {
             int owner = first.getInt(4 * (count + p));
+            int next = later.getInt(4 * (count + p));
             int z = 4 * (2 * count + p);
-            if (first.getInt(z) != later.getInt(z)) {
-                // The river rises and falls by at most half a metre either side of the nominal plane.
-                // Test in world units, retaining exact depth everywhere else, including the bank.
+            if (owner != next) {
+                // A raised crest may hide another level or the sky. Each displaced surface must
+                // still be visible in the other frame within the projected vertical travel.
+                if (reach == 0 || (!molten.get(owner) && !molten.get(next))
+                      || (owner != 0 && !nearby(later, p, reach, id -> id == owner))
+                      || (next != 0 && !nearby(first, p, reach, id -> id == next))) {
+                    throw new AssertionError("Unexpected owner change at " + p + " from " + owner + " to " + next);
+                }
+            } else if (first.getInt(z) != later.getInt(z)) {
+                // Lava rises from the floor. Water can move half a metre either side of its surface.
                 float x = (2f * (p % WIDTH) + 1) / WIDTH - 1, y = 1 - (2f * (p / WIDTH) + 1) / HEIGHT;
                 var inverse = camera.camera.invProjectionView;
                 float before = position.set(x, y, 1 - 2 * first.getFloat(z)).prj(inverse).z;
                 float after = position.set(x, y, 1 - 2 * later.getFloat(z)).prj(inverse).z;
-                if (!wet.get(owner) || !(Math.abs(before - after) <= BoardRelief.metres(1))) {
+                float travel = wet.get(owner) ? 1 : reach > 0 && molten.get(owner) ? GpuWaterWaves.MAX_LAVA_LIFT : 0;
+                if (travel == 0 || !(Math.abs(before - after) <= BoardRelief.metres(travel))) {
                     throw new AssertionError("Unexpected liquid depth change at pixel " + p + ": " + before + " to " + after);
                 }
             }
             if (first.getInt(4 * p) == later.getInt(4 * p)) { continue; }
             if (wet.get(owner)) { water++; }
             else if (molten.get(owner)) { lava++; }
-            else if (!banks.get(owner)) { throw new AssertionError("Liquid animation changed inland pixel " + p); }
+            // Four quarter-size texels of blur and two for the downsampling and upsampling filters.
+            else if (!banks.get(owner) && (molten.isEmpty() || !nearby(first, p, 24, molten::get)
+                  && !nearby(later, p, 24, molten::get))) {
+                throw new AssertionError("Liquid animation changed inland pixel " + p);
+            }
         }
         if (picks.water() > 0 && water == 0) { throw new AssertionError("No water motion"); }
         if (picks.lava() > 0 && lava == 0) { throw new AssertionError("No lava motion"); }
@@ -1266,6 +1318,11 @@ public final class VulkanBoardPreview {
             if (wet) {
                 if (tile.liquid().molten()) {
                     molten++;
+                    // magma-motion.glsl lifts the molten surface above the picked grade, never below it.
+                    if (!camera.tactical() && ray.direction.z < 0 && z > upper) {
+                        float lift = BoardRelief.metres(GpuWaterWaves.MAX_LAVA_LIFT) / -ray.direction.z;
+                        upper = depth(camera, ray.getEndPoint(point, distance - lift)) + tolerance;
+                    }
                 } else {
                     pools++;
                     // The CPU picks the nominal water plane. Even in calm air a river can rise
@@ -1285,8 +1342,8 @@ public final class VulkanBoardPreview {
             if (z < lower || z > upper) { continue; }
             int expected = VulkanScene.id(scene, hit.coords());
             int actual = pixels.getInt(4 * (count + p));
-            if (actual != expected && !adjacentId(pixels, count + p, expected)
-                  && !screeAtFoot(board.picking(), tile, hit, actual)) {
+            if (actual != expected && (tile.liquid().molten() || !nearby(pixels, p, 1, id -> id == expected)
+                  && !screeAtFoot(board.picking(), tile, hit, actual))) {
                 throw new AssertionError("Ground pick at (" + x + ", " + y + ") returned " + hit.coords()
                       + " (ID " + expected + "), rendered ID " + actual);
             }
@@ -1313,10 +1370,13 @@ public final class VulkanBoardPreview {
         return surface != null && surface.walls().stream().anyMatch(face -> face == hit.face());
     }
 
-    private static boolean adjacentId(ByteBuffer pixels, int index, int expected) {
-        for (int dy = -1; dy <= 1; dy++) {
-            for (int dx = -1; dx <= 1; dx++) {
-                if (pixels.getInt(4 * (index + dy * WIDTH + dx)) == expected) { return true; }
+    private static boolean nearby(ByteBuffer pixels, int p, int radius, IntPredicate expected) {
+        int x = p % WIDTH, y = p / WIDTH;
+        int left = Math.max(0, x - radius), right = Math.min(WIDTH - 1, x + radius);
+        for (int j = Math.max(0, y - radius); j <= Math.min(HEIGHT - 1, y + radius); j++) {
+            int start = (HEIGHT + j) * WIDTH;
+            for (int i = left; i <= right; i++) {
+                if (expected.test(pixels.getInt(4 * (start + i)))) { return true; }
             }
         }
         return false;
