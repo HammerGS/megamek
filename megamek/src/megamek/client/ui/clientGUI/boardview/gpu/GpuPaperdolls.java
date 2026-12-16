@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -11,9 +12,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 
-import com.badlogic.gdx.files.FileHandle;
-import com.badlogic.gdx.utils.JsonReader;
-import com.badlogic.gdx.utils.JsonValue;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import megamek.common.Configuration;
 import megamek.common.equipment.GunEmplacement;
 import megamek.common.units.AeroSpaceFighter;
@@ -37,6 +39,9 @@ import megamek.common.units.Warship;
  * once per (family, view, arms). It uses no AWT and no GL, holds nothing to dispose, and its dolls are immutable.
  */
 final class GpuPaperdolls {
+    private static final ObjectReader JSON = new ObjectMapper().readerFor(Drawing.class)
+          .without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+
     /** Views: the front armor (the only view of a non-Mek family), and a Mek's rear armor and structure. */
     static final String ARMOR = "armor";
     static final String REAR = "armor-rear";
@@ -50,8 +55,17 @@ final class GpuPaperdolls {
      * A location region or value box: its code, layer, paint order, label anchor (x, y and inscribed radius), triangles
      * over its vertices and its outline rings, in doll units with y down. The arrays are never modified.
      */
-    record Region(String code, String layer, int z, float[] anchor, float[] vertices, short[] triangles,
-          List<float[]> rings) {
+    record Region(@JsonProperty(value = "abbr", required = true) String code,
+          @JsonProperty(required = true) String layer, @JsonProperty("z") Integer order, float[] anchor,
+          @JsonProperty(required = true) float[] vertices, @JsonProperty(required = true) short[] triangles,
+          @JsonProperty(required = true) List<float[]> rings) {
+        Region {
+            if (anchor == null) { anchor = new float[3]; }
+            rings = List.copyOf(rings);
+        }
+
+        int z() { return order == null ? -1 : order; }
+
         /** The location a point here picks; a shield's capacity panel and absorption strip pick one shield. */
         String location() {
             return layer.equals(SHIELD_LAYER) ? "DC" + code.substring(2) : code;
@@ -103,8 +117,21 @@ final class GpuPaperdolls {
         }
     }
 
+    /** Geometry shared by every combination of mounted shields on this view. */
+    private record Drawing(@JsonProperty(required = true) float[] bounds, List<Region> locations,
+          List<Region> boxes, Hull hull, Map<String, Variant> shieldVariants) { }
+
+    private record Hull(float[] vertices, short[] triangles, List<float[]> rings) { }
+
+    private record Variant(@JsonProperty(required = true) int z, float[] bounds, List<Region> locations,
+          List<float[]> outline, float[] split, List<float[]> panelAnchors) {
+        Variant {
+            if (locations == null) { locations = List.of(); }
+        }
+    }
+
     private final Path root;
-    private final Map<String, JsonValue> files = new HashMap<>();
+    private final Map<String, Drawing> files = new HashMap<>();
     private final Map<String, Doll> dolls = new HashMap<>();
 
     GpuPaperdolls() {
@@ -123,68 +150,47 @@ final class GpuPaperdolls {
     synchronized Doll doll(String family, String view, Set<String> arms) {
         String key = family + "/" + view + "/" + new TreeSet<>(arms);
         if (!dolls.containsKey(key)) {
-            JsonValue json = file(family + "-" + view);
-            dolls.put(key, json == null ? null : merge(family, view, json, arms));
+            Drawing drawing = file(family + "-" + view);
+            dolls.put(key, drawing == null ? null : merge(family, view, drawing, arms));
         }
         return dolls.get(key);
     }
 
-    private JsonValue file(String name) {
+    private Drawing file(String name) {
         if (!files.containsKey(name)) {
             Path path = root.resolve(name + ".json");
-            files.put(name, Files.isRegularFile(path) ? new JsonReader().parse(new FileHandle(path.toFile())) : null);
+            try {
+                files.put(name, Files.isRegularFile(path) ? JSON.readValue(path.toFile()) : null);
+            } catch (IOException failure) {
+                throw new IllegalArgumentException("Cannot read paperdoll: " + path, failure);
+            }
         }
         return files.get(name);
     }
 
-    private static Doll merge(String family, String view, JsonValue json, Set<String> arms) {
+    private static Doll merge(String family, String view, Drawing drawing, Set<String> arms) {
         List<Region> regions = new ArrayList<>();
-        regions(json.get("locations"), regions);
-        regions(json.get("boxes"), regions);
-        float[] bounds = json.get("bounds").asFloatArray();
+        if (drawing.locations != null) { regions.addAll(drawing.locations); }
+        if (drawing.boxes != null) { regions.addAll(drawing.boxes); }
+        float[] bounds = drawing.bounds;
         List<Shield> shields = new ArrayList<>();
-        JsonValue variants = json.get("shieldVariants");
         for (String arm : new TreeSet<>(arms)) {
-            JsonValue variant = variants == null ? null : variants.get(arm);
-            if (variant == null) {
-                continue;
-            }
-            List<Region> replacements = new ArrayList<>();
-            regions(variant.get("locations"), replacements);
-            for (Region replacement : replacements) {
+            Variant variant = drawing.shieldVariants == null ? null : drawing.shieldVariants.get(arm);
+            if (variant == null) { continue; }
+            for (Region replacement : variant.locations) {
                 regions.removeIf(region -> region.code().equals(replacement.code())
                       && region.layer().equals(replacement.layer()));
                 regions.add(replacement);
             }
-            List<float[]> anchors = rings(variant.get("panelAnchors"));
-            shields.add(new Shield(arm, variant.getInt("z"), rings(variant.get("outline")),
-                  variant.get("split").asFloatArray(), anchors.get(0), anchors.get(1)));
-            bounds = union(bounds, variant.get("bounds").asFloatArray());
+            shields.add(new Shield(arm, variant.z, List.copyOf(variant.outline), variant.split,
+                  variant.panelAnchors.get(0), variant.panelAnchors.get(1)));
+            bounds = union(bounds, variant.bounds);
         }
         regions.sort(Comparator.comparingInt(Region::z));
-        JsonValue hull = json.get("hull");
-        return new Doll(family, view, bounds, List.copyOf(regions), hull == null ? null : region(hull, "", "hull"),
-              List.copyOf(shields));
-    }
-
-    private static void regions(JsonValue list, List<Region> regions) {
-        for (JsonValue value = list == null ? null : list.child; value != null; value = value.next) {
-            regions.add(region(value, value.getString("abbr"), value.getString("layer")));
-        }
-    }
-
-    private static Region region(JsonValue value, String code, String layer) {
-        JsonValue anchor = value.get("anchor");
-        return new Region(code, layer, value.getInt("z", -1), anchor == null ? new float[3] : anchor.asFloatArray(),
-              value.get("vertices").asFloatArray(), value.get("triangles").asShortArray(), rings(value.get("rings")));
-    }
-
-    private static List<float[]> rings(JsonValue list) {
-        List<float[]> rings = new ArrayList<>();
-        for (JsonValue ring = list.child; ring != null; ring = ring.next) {
-            rings.add(ring.asFloatArray());
-        }
-        return List.copyOf(rings);
+        Hull hull = drawing.hull;
+        Region neutral = hull == null ? null
+              : new Region("", "hull", null, null, hull.vertices, hull.triangles, hull.rings);
+        return new Doll(family, view, bounds, List.copyOf(regions), neutral, List.copyOf(shields));
     }
 
     private static float[] union(float[] a, float[] b) {
