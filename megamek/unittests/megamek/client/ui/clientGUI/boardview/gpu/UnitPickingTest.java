@@ -79,8 +79,13 @@ class UnitPickingTest {
             assertEquals(4f, picking.distance(instance, ray));
             instance.equipmentDetail(camera, false);
             assertEquals(1, instance.hiddenEquipment());
+            var ghost = new Matrix4().translate(24, 6, 3).scale(2, 2, 2);
+            var preview = new Ray(new Vector3(24.5f, 6.5f, 9), new Vector3(0, 0, -1));
+            assertEquals(Float.POSITIVE_INFINITY, picking.distance(instance, preview));
+            assertEquals(36f, picking.distance(instance, ghost, preview));
             assertEquals(9f, picking.distance(instance, ray));
             instance.equipmentDetail(camera, true);
+            assertEquals(16f, picking.distance(instance, ghost, preview));
             assertEquals(4f, picking.distance(instance, ray));
         } finally {
             model.dispose();

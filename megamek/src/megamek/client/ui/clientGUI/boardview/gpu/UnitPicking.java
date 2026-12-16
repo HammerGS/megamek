@@ -19,6 +19,7 @@ import com.badlogic.gdx.math.collision.Ray;
 /** Picks the rendered rigid parts, including their current pose. Only uploaded GL meshes need a local copy. */
 final class UnitPicking {
     private final Map<Mesh, UnitGeometry> meshes = new IdentityHashMap<>();
+    private Probe probe;
 
     record SurfacePoint(Node node, Vector3 local) {
         Vector3 world(ModelInstance instance, Vector3 result) {
@@ -91,13 +92,19 @@ final class UnitPicking {
     }
 
     float distance(ModelInstance instance, Ray ray) {
-        BoundingBox bounds = UnitBounds.world(instance);
-        if (!Intersector.intersectRayBoundsFast(ray, bounds)) {
+        return distance(instance, instance.transform, ray);
+    }
+
+    /** A route changes only the placement. Keep the posed joints and the live attachment visibility. */
+    float distance(ModelInstance instance, Matrix4 placement, Ray ray) {
+        if (probe == null) { probe = new Probe(); }
+        if (!Intersector.intersectRayBoundsFast(ray, UnitBounds.local(instance, probe.bounds, probe.a).mul(placement))) {
             return Float.POSITIVE_INFINITY;
         }
+        var unit = instance instanceof GpuUnitInstance drawn ? drawn : null;
         float nearest = Float.POSITIVE_INFINITY;
         for (Node node : instance.nodes) {
-            nearest = Math.min(nearest, distance(node, instance, ray));
+            nearest = Math.min(nearest, probe.distance(node, unit, placement, ray));
         }
         return nearest;
     }
@@ -134,39 +141,45 @@ final class UnitPicking {
         return true;
     }
 
-    private float distance(Node node, ModelInstance instance, Ray ray) {
-        if (instance instanceof GpuUnitInstance unit && unit.hidden(node)) { return Float.POSITIVE_INFINITY; }
-        Matrix4 world = new Matrix4(instance.transform).mul(node.globalTransform);
-        if (Math.abs(world.det()) < .0000001f) {
-            return Float.POSITIVE_INFINITY;
-        }
-        // Transform the direction as a vector. Subtracting two distant transformed points loses
-        // enough precision to miss narrow silhouettes with a long camera ray.
-        var inverse = new Matrix4(world).inv();
-        Ray local = new Ray();
-        local.origin.set(ray.origin).mul(inverse);
-        local.direction.set(ray.direction).rot(inverse).nor();
-        Vector3 a = new Vector3(), b = new Vector3(), c = new Vector3(), hit = new Vector3();
-        float nearest = Float.POSITIVE_INFINITY;
-        for (var part : node.parts) {
-            if (!part.enabled) {
-                continue;
+    /** Render-thread scratch. Each node finishes its triangles before the children reuse the same transforms. */
+    private final class Probe {
+        final BoundingBox bounds = new BoundingBox();
+        final Matrix4 world = new Matrix4(), inverse = new Matrix4();
+        final Ray local = new Ray();
+        final Vector3 a = new Vector3(), b = new Vector3(), c = new Vector3(), hit = new Vector3();
+
+        float distance(Node node, GpuUnitInstance unit, Matrix4 placement, Ray ray) {
+            if (unit != null && unit.hidden(node)) { return Float.POSITIVE_INFINITY; }
+            world.set(placement).mul(node.globalTransform);
+            if (Math.abs(world.det()) < .0000001f) {
+                return Float.POSITIVE_INFINITY;
             }
-            var geometry = UnitMesh.read(part.meshPart.mesh, meshes);
-            int end = part.meshPart.offset + part.meshPart.size;
-            for (int index = part.meshPart.offset; index + 2 < end; index += 3) {
-                vertex(geometry, index, a);
-                vertex(geometry, index + 1, b);
-                vertex(geometry, index + 2, c);
-                if (Intersector.intersectRayTriangle(local, a, b, c, hit)) {
-                    nearest = Math.min(nearest, ray.origin.dst2(hit.mul(world)));
+            // Transform the direction as a vector. Subtracting two distant transformed points loses
+            // enough precision to miss narrow silhouettes with a long camera ray.
+            inverse.set(world).inv();
+            local.origin.set(ray.origin).mul(inverse);
+            local.direction.set(ray.direction).rot(inverse).nor();
+            float nearest = Float.POSITIVE_INFINITY;
+            for (var part : node.parts) {
+                if (!part.enabled) {
+                    continue;
+                }
+                var geometry = UnitMesh.read(part.meshPart.mesh, meshes);
+                int end = part.meshPart.offset + part.meshPart.size;
+                for (int index = part.meshPart.offset; index + 2 < end; index += 3) {
+                    vertex(geometry, index, a);
+                    vertex(geometry, index + 1, b);
+                    vertex(geometry, index + 2, c);
+                    if (Intersector.intersectRayTriangle(local, a, b, c, hit)) {
+                        nearest = Math.min(nearest, ray.origin.dst2(hit.mul(world)));
+                    }
                 }
             }
+            for (Node child : node.getChildren()) {
+                nearest = Math.min(nearest, distance(child, unit, placement, ray));
+            }
+            return nearest;
         }
-        for (Node child : node.getChildren()) {
-            nearest = Math.min(nearest, distance(child, instance, ray));
-        }
-        return nearest;
     }
 
     private static void vertex(UnitGeometry geometry, int index, Vector3 point) {

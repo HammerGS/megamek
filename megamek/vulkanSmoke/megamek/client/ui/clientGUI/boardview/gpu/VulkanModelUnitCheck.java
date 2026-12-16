@@ -145,7 +145,16 @@ record VulkanModelUnitCheck(VulkanBoardSession view, VulkanBuffer readback, Boar
         int runs = units.uploadedRuns(), shadows = units.shadowPasses();
         units.route(ghost);
         try {
-            VulkanUnitCheck.preview(before, draw(), view.target().width() * view.target().height() * 4, false);
+            var preview = draw();
+            int width = view.target().width(), height = view.target().height();
+            VulkanUnitCheck.preview(before, preview, width * height * 4, false);
+            int hits = 0;
+            // Sample the rendered silhouette. A covered pixel can straddle an edge when antialiasing is on.
+            for (int p = 0; p < width * height && hits < 8; p++) {
+                if (before.getInt(p * 4) == preview.getInt(p * 4)) { continue; }
+                if (ghost.arrival().coords().equals(view.board().pickGhost(p % width, p / width, width, height))) { hits++; }
+            }
+            if (hits < 8) { throw new AssertionError("Destination did not take picks on its visible surface"); }
         } finally {
             units.route(null);
         }

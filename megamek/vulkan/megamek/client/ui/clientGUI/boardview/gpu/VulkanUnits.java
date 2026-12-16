@@ -1146,7 +1146,7 @@ final class VulkanUnits implements AutoCloseable {
         var mover = plotted == null ? null : drawn(plotted.mover());
         if (mover == null) { return null; }
         plotted.place(destination, mover.pose());
-        return picking.distance(new ModelInstance(mover.shape(), destination), ray) < Float.POSITIVE_INFINITY
+        return picking.distance(mover.shape(), destination, ray) < Float.POSITIVE_INFINITY
               ? plotted.arrival().coords() : null;
     }
 
