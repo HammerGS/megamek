@@ -213,18 +213,18 @@ float foamCoverage(float depth, float shore) {
 
 void waterBody(vec4 mixture, float depth, vec3 kept, vec3 scatter, vec3 facets, float broad, float crest,
       float milk, float grain, float running, out vec3 body, out float bodyAlpha) {
-    // The thin column of depth-zero water needs visible turquoise as well as absorption; ramp it within the
+    // The thin column of depth-zero water still needs visible absorption; ramp it within the
     // shallows, not across whole game levels. The waterline still fades to clear. Cap opacity and let the bed
     // take the rest of the absorption, so submerged units stay readable.
-    float column = max(1.0 - max(max(kept.r, kept.g), kept.b),
-          0.3 * smoothstep(0.0, 0.1, depth));
+    float absorbed = 1.0 - max(max(kept.r, kept.g), kept.b);
+    float column = max(absorbed, 0.3 * smoothstep(0.0, 0.1, depth));
     // Deep water varies a little in tone over a few hexes, as depth and silt do, and troughs run darker than
     // the crests beside them.
     vec3 deep = scatter * mix(0.86, 1.12, broad) * mix(0.8, 1.15, crest);
-    // Air carried under the drifting lace lightens the water towards its shallows' colour. Shallow water takes
-    // its colour from the bed seen through it; the surface adds only what a deepening column scatters back.
-    float deepening = smoothstep(0.1, 1.6, depth);
-    body = mix(waterShallows(mixture), deep, deepening * (1.0 - .35 * milk)) * facets * (column * deepening);
+    // Shallow water takes its colour from the bed seen through it. The column adds only its own deep colour, as
+    // much as it absorbs of the bed, so depth darkens the water rather than painting it. Air carried under the
+    // drifting lace lightens the water towards its shallows' colour.
+    body = mix(deep, waterShallows(mixture), .35 * milk) * facets * absorbed;
     float veil = mix(WATER_MAX_OPACITY, WATER_COAST_OPACITY, waterCoast);
     bodyAlpha = min(column, veil);
     // Only a trace of fine suspended variation: broad bright/dark patches would look like giant river waves.

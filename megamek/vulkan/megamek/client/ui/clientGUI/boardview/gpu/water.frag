@@ -502,7 +502,18 @@ void main() {
             float shear = running * (1.0 - smoothstep(.21, .36, shore));
             ray -= .90 * shear * (V + refract(-V, baseNormal, .7502));
             vec2 pixel = refractedPixel(ray, depth * edge * (1.0 - spill), planeSlope);
-            bed = mix(incident(pixel), .28 * waterShallows(palette) * light, beyond * (1.0 - wetBank));
+            float hidden = beyond * (1.0 - wetBank);
+            bed = mix(incident(pixel), .28 * waterShallows(palette) * light, hidden);
+            // The colour is the column the light actually crosses: down to whatever the refracted ray reaches, a bed,
+            // a rock or a unit, and back up along that ray. From above, that is its depth. Where the snapshot lacks
+            // what lies below (sky, terrain beyond the pool, a fall's lower pool), the column's own depth stands in.
+            float z = texelFetch(u_depth, ivec2(pixel), 0).r;
+            float seen = z > 0.0
+                  ? max(0.0, submergedDepth(V, gl_FragCoord.z + dot(planeSlope, pixel - gl_FragCoord.xy), z)) : depth;
+            seen = mix(depth, seen, lip * (1.0 - hidden));
+            // .5628: the squared ratio of refractive indices. Below the surface the ray is steeper than V.
+            float slant = inversesqrt(1.0 - .5628 * (1.0 - V.z * V.z));
+            optical = seen * (WATER_PATH - 1.0 + slant) / WATER_PATH;
             vec3 body;
             float opacity;
             vec3 kept = waterTransmission(palette, optical);
