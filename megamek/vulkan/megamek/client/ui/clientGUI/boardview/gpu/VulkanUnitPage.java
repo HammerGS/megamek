@@ -99,7 +99,7 @@ final class VulkanUnitPage {
                 symbols.put(kind, new Symbol(token.visual(), run));
                 run.symbol = true;
             }
-            var local = UnitBounds.local(token.visual().instance);
+            var local = token.visual().restPose().local();
             float sx = 2 / Math.max(.001f, local.getWidth());
             float sy = 2 / Math.max(.001f, local.getHeight());
             var tint = image == contact ? GpuColor.linear(GpuMarkers.color(GpuMarkers.SENSOR_RGB)) : null;

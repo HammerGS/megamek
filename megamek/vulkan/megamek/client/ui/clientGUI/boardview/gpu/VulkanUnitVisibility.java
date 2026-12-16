@@ -10,7 +10,8 @@ import java.util.Arrays;
 import java.util.List;
 
 import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
+import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.math.collision.BoundingBox;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanComposite;
 import org.megamek.render.vulkan.VulkanDevice;
@@ -30,7 +31,9 @@ final class VulkanUnitVisibility implements AutoCloseable {
     private final float[] parameters = new float[32];
     private final Matrix4 inverse = new Matrix4();
     private final Rectangle area = new Rectangle(), part = new Rectangle();
-    private final UnitBounds.Frame bounds = new UnitBounds.Frame();
+    private final BoundingBox moving = new BoundingBox();
+    private final Vector3 corner = new Vector3();
+    private BoundingBox[] settled;
     private VulkanTarget mask;
     private VulkanMeshPass capture;
     private VulkanComposite composite;
@@ -40,7 +43,7 @@ final class VulkanUnitVisibility implements AutoCloseable {
     private List<BoardScene.Tile> wetTiles;
     private int wetStart;
     private int viewportWidth, viewportHeight;
-    private ModelInstance[] poses;
+    private UnitPose[] poses;
     private long version;
     private long view = -1;
     private int revision = -1;
@@ -55,14 +58,15 @@ final class VulkanUnitVisibility implements AutoCloseable {
     void begin(BoardScene scene, int coinSlots) {
         firstId = scene.tiles().size() + 1;
         int size = scene.units().size();
-        bounds.begin();
         if (poses == null || unitSlots != size || poses.length != size + coinSlots) {
-            poses = new ModelInstance[size + coinSlots];
+            poses = new UnitPose[size + coinSlots];
+            settled = new BoundingBox[size];
             unitSlots = size;
             data = new int[2 * size];
             wetTiles = null;
         } else {
             Arrays.fill(poses, null);
+            Arrays.fill(settled, null);
             Arrays.fill(data, 0, 2 * size, 0);
         }
         count = coins = 0;
@@ -75,9 +79,9 @@ final class VulkanUnitVisibility implements AutoCloseable {
         revision = -1;
     }
 
-    void coin(ModelInstance pose) { poses[unitSlots + coins++] = pose; }
+    void coin(UnitPose pose) { poses[unitSlots + coins++] = pose; }
 
-    void add(int id, BoardScene.Unit unit, BoardScene.Tile under, GpuUnitInstance pose) {
+    void add(int id, BoardScene.Unit unit, BoardScene.Tile under, UnitPose pose) {
         var model = unit.model();
         // Casemates hidden behind their own building have no independent silhouette.
         if (model != null && model.state() != null && model.state().structure().building() != null) { return; }
@@ -88,6 +92,9 @@ final class VulkanUnitVisibility implements AutoCloseable {
         poses[index] = pose;
         count++;
     }
+
+    /** Borrow the final caster bounds so a turning marker does not remeasure every visible rig. */
+    void settled(int id, BoundingBox bounds) { settled[id - firstId] = bounds; }
 
     /** A direct mesh miss can still lie on its outline. Reuse the last frame's screen tiles to skip empty space. */
     BoardScene.Unit pick(VulkanUnits units, int x, int y, int width, int height) {
@@ -158,11 +165,12 @@ final class VulkanUnitVisibility implements AutoCloseable {
             if (data.length < length) { data = Arrays.copyOf(data, length); }
             Arrays.fill(data, screen, length, 0);
             boolean wading = false;
-            bounds.begin();
             area.setBounds(0, 0, 0, 0);
             for (int i = 0; i < unitSlots + coins; i++) {
-                if (poses[i] == null) { continue; }
-                var box = bounds.get(poses[i]);
+                var pose = poses[i];
+                if (pose == null) { continue; }
+                var box = i < unitSlots ? settled[i] : null;
+                if (box == null) { box = pose.local(moving, corner).mul(pose.transform); }
                 if (!camera.frustum.boundsInFrustum(box)) { continue; }
                 frame.project(camera, box, width, height, 2 * step, part);
                 if (part.isEmpty()) { continue; }

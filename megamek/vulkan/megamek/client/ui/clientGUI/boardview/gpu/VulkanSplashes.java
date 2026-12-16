@@ -5,7 +5,6 @@ import java.util.Map;
 
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
@@ -65,7 +64,7 @@ final class VulkanSplashes {
     }
 
     /** Exterior releases enter one suit at a time. Per-member timestamps belong to the attachment playback. */
-    void suits(BoardScene scene, UnitAttachmentMotion release, ModelInstance pose) {
+    void suits(BoardScene scene, UnitAttachmentMotion release, UnitPose pose) {
         if (rate <= 0) { return; }
         for (var entry : release.waterEntries(scene, pose).entrySet()) {
             if (count == MAX) { break; }

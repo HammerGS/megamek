@@ -157,7 +157,7 @@ final class VulkanUnitParts {
             units.put(new Key(unit.id(), unit.part()), assembly);
             parameters(parameters, patterns, images.size(), camo(unit.model(), -1), unit.id(), null, null);
             if (assembly.joints().isEmpty()) { continue; }
-            var box = UnitBounds.local(visual.instance);
+            var box = visual.restPose().local();
             var members = new HashMap<Integer, BoundingBox>();
             for (var joint : assembly.joints()) {
                 var area = joint.fighter < 0 ? box : members.computeIfAbsent(joint.fighter, member ->

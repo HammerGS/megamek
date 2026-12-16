@@ -5,7 +5,6 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
@@ -40,13 +39,16 @@ final class UnitAttachmentMotion {
     boolean thrown() { return !boarding() && !bay() && event.release() != BoardScene.Release.CLIMB_DOWN; }
 
     /** Each suit starts one burst when its own posed feet first reach open water. */
-    Map<String, WaterEntry> waterEntries(BoardScene scene, ModelInstance instance) {
+    Map<String, WaterEntry> waterEntries(BoardScene scene, UnitPose pose) {
         if (boarding() || bay()) { return Map.of(); }
         entries.values().removeIf(entry -> entry.start > seconds);
-        if (instance == null) { return entries; }
-        for (var member : instance.nodes) {
+        if (pose == null) { return entries; }
+        // One top-level container per suit. Skip its limbs before sampling the next member.
+        for (int i = 0; i < pose.joints().size();) {
+            var member = pose.joints().get(i);
+            i = member.after();
             if (entries.containsKey(member.id)) { continue; }
-            var bounds = UnitBounds.subtree(member).mul(instance.transform);
+            var bounds = member.bounds().mul(pose.transform);
             if (!bounds.isValid()) { continue; }
             var center = bounds.getCenter(new Vector3());
             var tile = BoardGeometry.tile(scene, center.x, center.y);
@@ -64,8 +66,8 @@ final class UnitAttachmentMotion {
      * The door a unit goes into or comes out of its carrier by: the middle of the rear of the carrier's {@code hull}
      * (models face +y), at its base, where {@code pose} draws it.
      */
-    static Vector3 door(ModelInstance hull, Matrix4 pose) {
-        var box = UnitBounds.local(hull);
+    static Vector3 door(UnitPose hull, Matrix4 pose) {
+        var box = hull.local();
         return new Vector3(box.getCenterX(), box.min.y, box.min.z).mul(pose);
     }
 

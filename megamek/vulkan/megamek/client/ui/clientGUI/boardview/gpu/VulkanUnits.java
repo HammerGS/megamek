@@ -52,7 +52,7 @@ final class VulkanUnits implements AutoCloseable {
 
     /** A unit as this frame draws it: standing on the board, or as the preview the pointer still places. */
     private record Drawn(Group group, VulkanUnitParts.Assembly assembly, Matrix4 pose) {
-        ModelInstance shape() { return assembly == null ? group.model.instance : assembly.rig().instance; }
+        UnitPose shape() { return assembly == null ? group.model.restPose() : assembly.rig().instance.pose(); }
     }
 
     private record Hologram(Drawn drawn, float opacity) { }
@@ -265,8 +265,7 @@ final class VulkanUnits implements AutoCloseable {
             }
             var release = playback.attachment();
             if (splashes != null && release != null && !release.bay() && !release.boarding()) {
-                var unit = release.event.before();
-                splashes.suits(scene, release, combat.get(unit.id() + ":" + unit.part()));
+                splashes.suits(scene, release, GpuUnitInstance.pose(combat, release.event.before()));
             }
             if (splashes != null) {
                 for (var casualty : casualties()) { splashes.debris(scene, casualty); }
@@ -877,7 +876,7 @@ final class VulkanUnits implements AutoCloseable {
             instance = ghost > 0 ? new GpuUnitInstance(group.model) : group.poses[slot];
             if (unit.sensorContact()) {
                 if (outlines != null && unit != placing && GpuMarkers.outlineEnabled(BoardMarker.Kind.SENSOR_CONTACT)) {
-                    outlines.add(id, unit, null, instance);
+                    outlines.add(id, unit, null, instance.pose());
                 }
                 // Only faceSensors supplies this transform. A blip must never enter the combat lookup.
                 group.active[slot] = instance;
@@ -916,7 +915,7 @@ final class VulkanUnits implements AutoCloseable {
             return;
         }
         if (built < 1 || opacity < 1) {
-            var bounds = UnitBounds.world(instance);
+            var bounds = instance.pose().world();
             int at = (id - scene.tiles().size() - 1) * 4;
             transitions[at] = 1 - built;
             transitions[at + 1] = bounds.min.z;
@@ -933,7 +932,7 @@ final class VulkanUnits implements AutoCloseable {
             group.active[slot] = instance;
             group.assemblies[slot] = assembly;
             losses.shown(unit, instance, travel);
-            if (outlines != null && !tactical) { outlines.add(id, unit, under, instance); }
+            if (outlines != null && !tactical) { outlines.add(id, unit, under, instance.pose()); }
         }
         if (defer) {
             combat.put(unit.id() + ":" + unit.part(), instance);
@@ -966,10 +965,11 @@ final class VulkanUnits implements AutoCloseable {
     private void writePose(BoardScene.Unit unit, GpuUnitInstance instance, VulkanUnitParts.Assembly assembly,
           VulkanUnitRun token, int id) {
         if (id > 0 && tactical && physical != null && !unit.sensorContact()) {
-            physical.add(UnitBounds.world(instance));
+            physical.add(instance.pose().world());
         } else if (id > 0 && !eid && !tactical) {
-            var bounds = UnitBounds.world(instance);
+            var bounds = instance.pose().world();
             casters.ext(bounds);
+            if (outlines != null) { outlines.settled(id, bounds); }
             if (assembly != null) { searchlights.add(ground, unit.model(), assembly.rig(), bounds); }
             // Keep physical poses separate from the camera-dependent sensor and marker layout.
             if (physical != null && !unit.sensorContact()) { physical.add(bounds); }
@@ -1052,7 +1052,7 @@ final class VulkanUnits implements AutoCloseable {
             GpuMarkers.transform(m, camera.camera, coin.support, seconds, coin.size,
                   BoardGeometry.level() * GpuMarkers.CLEARANCE_LEVELS);
             m.scale(1, 1, 1 / MeepleVisual.HEIGHT);
-            if (outlines != null && GpuMarkers.outlineEnabled(marker.kind())) { outlines.coin(coin.instance); }
+            if (outlines != null && GpuMarkers.outlineEnabled(marker.kind())) { outlines.coin(coin.instance.pose()); }
             int slot = coin.run.used++;
             // BoardMarker stores RGB24, exactly representable in the instance's tint float.
             coin.run.transform(slot, m, 4, marker.rgb());

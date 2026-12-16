@@ -1839,7 +1839,7 @@ class GpuBattleView extends ApplicationAdapter {
     /** The door of the carrier a unit goes into or comes out of; null for none, or without a drawn carrier. */
     private Vector3 bayDoor(UnitAttachmentMotion motion) {
         var carrier = motion == null ? null : motion.event.carrier();
-        var host = carrier == null ? null : unitInstances.get(carrier.id() + ":" + carrier.part());
+        var host = GpuUnitInstance.pose(unitInstances, carrier);
         return host == null ? null : UnitAttachmentMotion.door(host, host.transform);
     }
 

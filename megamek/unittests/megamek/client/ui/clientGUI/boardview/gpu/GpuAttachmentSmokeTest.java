@@ -276,8 +276,8 @@ class GpuAttachmentSmokeTest {
 
     /** A squad files from its formation into the carrier's rear door, and back out, without jumps. */
     private static void verifyBayWalk(UnitAnimator animator, GpuUnitModel model, GpuUnitInstance squad,
-          ModelInstance host, BoardScene.Unit unit, OrthographicCamera camera) {
-        var door = UnitAttachmentMotion.door(host, host.transform);
+          GpuUnitInstance host, BoardScene.Unit unit, OrthographicCamera camera) {
+        var door = UnitAttachmentMotion.door(host.pose(), host.transform);
         var spot = new Vector3(0, 65, 0);
         reset(animator, model, squad, unit, camera, spot, 0);
         reset(animator, model, squad, unit, camera, spot, 0);

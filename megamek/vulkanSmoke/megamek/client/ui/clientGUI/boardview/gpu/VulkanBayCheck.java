@@ -110,7 +110,7 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
         var passenger = unit(scene).withAttachment(new BoardScene.Attachment(tank.id(), false));
         var release = new UnitAttachmentMotion(
               new BoardScene.AttachmentChange(0, passenger, null, tank, BoardScene.Release.WATER));
-        var pose = new ModelInstance(view.units().posed(squad));
+        var pose = GpuUnitInstance.pose(new ModelInstance(view.units().posed(squad)));
         int level = scene.tile(passenger.location().coords()).elevation();
         var water = BoardScene.Tile.Ground.plain(level, 1, BoardScene.Surface.SAND);
         var wet = scene.withTiles(scene.tiles().stream().map(tile -> new BoardScene.Tile(tile.coords(), water,

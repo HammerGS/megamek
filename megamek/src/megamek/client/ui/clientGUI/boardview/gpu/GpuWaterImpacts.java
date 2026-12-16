@@ -93,8 +93,7 @@ final class GpuWaterImpacts implements Disposable {
 
     private void suitSplashes(Camera camera, BoardScene scene, Map<String, ModelInstance> instances, UnitAttachmentMotion release) {
         if (release == null || release.boarding() || release.bay()) { return; }
-        var unit = release.event.before();
-        var instance = instances.get(unit.id() + ":" + unit.part());
+        var instance = GpuUnitInstance.pose(instances, release.event.before());
         for (var entry : release.waterEntries(scene, instance).entrySet()) {
             var burst = entry.getValue();
             float age = release.seconds - burst.start(), fade = Math.max(0, 1 - age / UnitAttachmentMotion.SPLASH_SECONDS);
