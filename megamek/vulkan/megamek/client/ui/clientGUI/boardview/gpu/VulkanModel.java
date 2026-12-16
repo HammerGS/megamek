@@ -153,12 +153,16 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
         for (var node : data.nodes) { GeneratedMesh.visit(data, node, parent, collect); }
         var materials = materials(data);
         var builder = new Builder();
-        // Reserve from the indexed source, without assuming it has only one mesh or is placed only once.
+        // A modular wall borrows the meshes of the entire kit. Reserve only its visited parts. Each
+        // placement can use at most one vertex per index, even when several parts share a vertex buffer.
         int floats = 0, elements = 0, largest = 0;
-        for (var mesh : data.meshes) {
-            floats = Math.addExact(floats, mesh.vertices.length);
-            largest = Math.max(largest, mesh.vertices.length / RigidGlb.STRIDE);
-            for (var part : mesh.parts) { elements = Math.addExact(elements, part.indices.length); }
+        for (var parts : groups.values()) {
+            for (var part : parts) {
+                int vertices = part.vertices.length / RigidGlb.STRIDE;
+                floats = Math.addExact(floats, Math.min(vertices, part.indices.length) * RigidGlb.STRIDE);
+                elements = Math.addExact(elements, part.indices.length);
+                largest = Math.max(largest, vertices);
+            }
         }
         builder.packed.ensureCapacity(floats);
         builder.indices.ensureCapacity(elements);
