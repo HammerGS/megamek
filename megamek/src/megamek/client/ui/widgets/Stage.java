@@ -1,0 +1,387 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.widgets;
+
+import static com.badlogic.gdx.graphics.GL20.GL_SCISSOR_TEST;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Predicate;
+
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.InputAdapter;
+import com.badlogic.gdx.graphics.Camera;
+import com.badlogic.gdx.graphics.g2d.Batch;
+import com.badlogic.gdx.graphics.g2d.SpriteBatch;
+import com.badlogic.gdx.graphics.glutils.HdpiUtils;
+import com.badlogic.gdx.math.Rectangle;
+import com.badlogic.gdx.math.Vector2;
+import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.Disposable;
+import com.badlogic.gdx.utils.viewport.Viewport;
+import megamek.client.ui.widgets.FocusListener.FocusEvent;
+import megamek.client.ui.widgets.InputEvent.Type;
+
+/** A HUD tree, its input owners and the viewport used by both drawing and picking. */
+public class Stage extends InputAdapter implements Disposable {
+    private record Capture(EventListener listener, Actor owner, Actor target, int pointer, int button) {
+    }
+
+    private static final class Pointer {
+        int x;
+        int y;
+        Actor over;
+
+        void move(int x, int y) {
+            this.x = x;
+            this.y = y;
+        }
+    }
+
+    private final Group root = new Group();
+    private final Batch batch;
+    private final Viewport viewport;
+    private final boolean ownsBatch;
+    private final List<Capture> captures = new ArrayList<>();
+    private final Pointer mouse = new Pointer();
+    private final Map<Integer, Pointer> pointers = new HashMap<>();
+    private final ArrayDeque<Rectangle> clips = new ArrayDeque<>();
+    private Actor keyboardFocus;
+    private Actor scrollFocus;
+
+    public Stage(Viewport viewport) {
+        this(viewport, new SpriteBatch(), true);
+    }
+
+    public Stage(Viewport viewport, Batch batch) {
+        this(viewport, batch, false);
+    }
+
+    private Stage(Viewport viewport, Batch batch, boolean ownsBatch) {
+        this.viewport = viewport;
+        this.batch = batch;
+        this.ownsBatch = ownsBatch;
+        root.setStage(this);
+        root.setTouchable(Touchable.childrenOnly);
+        root.setTransform(false);
+        if (Gdx.graphics != null) {
+            viewport.update(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), true);
+        }
+    }
+
+    public Batch getBatch() { return batch; }
+    public Viewport getViewport() { return viewport; }
+    public Camera getCamera() { return viewport.getCamera(); }
+    public float getWidth() { return viewport.getWorldWidth(); }
+    public float getHeight() { return viewport.getWorldHeight(); }
+    public Group getRoot() { return root; }
+    public List<Actor> getActors() { return root.getChildren(); }
+    public void addActor(Actor actor) { root.addActor(actor); }
+    public void addAction(Action action) { root.addAction(action); }
+    public boolean addListener(EventListener listener) { return root.addListener(listener); }
+    public boolean addCaptureListener(EventListener listener) { return root.addCaptureListener(listener); }
+    public boolean removeListener(EventListener listener) { return root.removeListener(listener); }
+    public boolean removeCaptureListener(EventListener listener) { return root.removeCaptureListener(listener); }
+
+    public Vector2 stageToScreenCoordinates(Vector2 point) {
+        viewport.project(point);
+        point.y = Gdx.graphics.getHeight() - point.y;
+        return point;
+    }
+
+    public Vector2 screenToStageCoordinates(Vector2 point) {
+        return viewport.unproject(point);
+    }
+
+    public void act() {
+        act(Math.min(Gdx.graphics.getDeltaTime(), 1f / 30));
+    }
+
+    public void act(float delta) {
+        // A popup can appear or disappear under a stationary pointer.
+        hover(mouse, -1, true);
+        if (!pointers.isEmpty()) {
+            Map.copyOf(pointers).forEach((id, state) -> hover(state, id, true));
+        }
+        root.act(delta);
+    }
+
+    public void draw() {
+        getCamera().update();
+        if (!root.isVisible()) {
+            return;
+        }
+        batch.setProjectionMatrix(getCamera().combined);
+        batch.begin();
+        try {
+            root.draw(batch, 1);
+        } finally {
+            batch.end();
+        }
+    }
+
+    public Actor hit(float x, float y, boolean touchable) {
+        return root.hit(x, y, touchable);
+    }
+
+    private void hover(Pointer pointer, int id, boolean active) {
+        var p = screenToStageCoordinates(new Vector2(pointer.x, pointer.y));
+        Actor next = active ? hit(p.x, p.y, true) : null;
+        Actor old = pointer.over;
+        if (old == next) {
+            return;
+        }
+        pointer.over = next;
+        if (old != null) {
+            var exit = new InputEvent(Type.exit, this).at(p.x, p.y, id, -1);
+            exit.related = next;
+            old.fire(exit);
+        }
+        if (next != null) {
+            var enter = new InputEvent(Type.enter, this).at(p.x, p.y, id, -1);
+            enter.related = old;
+            next.fire(enter);
+        }
+    }
+
+    private boolean dispatch(Actor target, InputEvent event) {
+        (target == null ? root : target).fire(event);
+        return event.isHandled();
+    }
+
+    @Override
+    public boolean mouseMoved(int screenX, int screenY) {
+        mouse.move(screenX, screenY);
+        var p = screenToStageCoordinates(new Vector2(screenX, screenY));
+        return dispatch(hit(p.x, p.y, true), new InputEvent(Type.mouseMoved, this).at(p.x, p.y, -1, -1));
+    }
+
+    @Override
+    public boolean scrolled(float amountX, float amountY) {
+        var p = screenToStageCoordinates(new Vector2(mouse.x, mouse.y));
+        var event = new InputEvent(Type.scrolled, this).at(p.x, p.y, -1, -1);
+        event.scrollX = amountX;
+        event.scrollY = amountY;
+        return dispatch(scrollFocus, event);
+    }
+
+    @Override
+    public boolean touchDown(int screenX, int screenY, int pointer, int button) {
+        pointers.computeIfAbsent(pointer, id -> new Pointer()).move(screenX, screenY);
+        var p = screenToStageCoordinates(new Vector2(screenX, screenY));
+        return dispatch(hit(p.x, p.y, true), new InputEvent(Type.touchDown, this).at(p.x, p.y, pointer, button));
+    }
+
+    void capture(InputEvent event, EventListener listener) {
+        Actor owner = event.getListenerActor();
+        if (owner.getStage() == this && event.getTarget().getStage() == this) {
+            captures.add(new Capture(listener, owner, event.getTarget(), event.pointer, event.button));
+        }
+    }
+
+    @Override
+    public boolean touchDragged(int screenX, int screenY, int pointer) {
+        mouse.move(screenX, screenY);
+        Pointer state = pointers.get(pointer);
+        if (state != null) {
+            state.move(screenX, screenY);
+        }
+        return deliver(screenX, screenY, pointer, -1, false);
+    }
+
+    @Override
+    public boolean touchUp(int screenX, int screenY, int pointer, int button) {
+        Pointer state = pointers.remove(pointer);
+        if (state != null) {
+            state.move(screenX, screenY);
+            hover(state, pointer, false);
+        }
+        return deliver(screenX, screenY, pointer, button, true);
+    }
+
+    private boolean deliver(int x, int y, int pointer, int button, boolean release) {
+        if (captures.isEmpty()) {
+            return false;
+        }
+        var p = screenToStageCoordinates(new Vector2(x, y));
+        var event = new InputEvent(release ? Type.touchUp : Type.touchDragged, this).at(p.x, p.y, pointer, button);
+        for (Capture capture : List.copyOf(captures)) {
+            if (capture.pointer == pointer && (release ? capture.button == button && captures.remove(capture)
+                  : captures.contains(capture))) {
+                event.deliverCaptured(capture.target, capture.owner, capture.listener);
+            }
+        }
+        return event.isHandled();
+    }
+
+    @Override
+    public boolean touchCancelled(int screenX, int screenY, int pointer, int button) {
+        Pointer state = pointers.remove(pointer);
+        if (state != null) {
+            hover(state, pointer, false);
+        }
+        return cancel(c -> c.pointer == pointer && c.button == button);
+    }
+
+    public void cancelTouchFocus() {
+        cancel(c -> true);
+    }
+
+    public void cancelTouchFocus(Actor owner) {
+        cancel(c -> c.owner == owner);
+    }
+
+    public void cancelTouchFocusExcept(EventListener listener, Actor owner) {
+        cancel(c -> c.owner != owner || c.listener != listener);
+    }
+
+    private boolean cancel(Predicate<Capture> match) {
+        boolean cancelled = false;
+        for (Capture c : List.copyOf(captures)) {
+            if (match.test(c) && captures.remove(c)) {
+                var event = new InputEvent(Type.touchUp, this).at(Integer.MIN_VALUE, Integer.MIN_VALUE, c.pointer, c.button);
+                event.cancelledPress = true;
+                event.deliverCaptured(c.target, c.owner, c.listener);
+                cancelled = true;
+            }
+        }
+        return cancelled;
+    }
+
+    public Actor getKeyboardFocus() { return keyboardFocus; }
+    public Actor getScrollFocus() { return scrollFocus; }
+    public boolean setKeyboardFocus(Actor next) { return focus(true, next); }
+    public boolean setScrollFocus(Actor next) { return focus(false, next); }
+
+    private boolean focus(boolean keyboard, Actor next) {
+        Actor old = keyboard ? keyboardFocus : scrollFocus;
+        if (old == next) {
+            return true;
+        }
+        if (old != null) {
+            // A blur callback may remove the field or choose another focus owner.
+            assignFocus(keyboard, null);
+            if (old.fire(new FocusEvent(keyboard, false)) && old.getStage() == this) {
+                assignFocus(keyboard, old);
+                return false;
+            }
+            Actor selected = keyboard ? keyboardFocus : scrollFocus;
+            if (selected != null) {
+                return selected == next;
+            }
+        }
+        assignFocus(keyboard, next);
+        if (next != null && next.fire(new FocusEvent(keyboard, true))) {
+            if (old != null && old.getStage() == this) {
+                assignFocus(keyboard, old);
+                old.fire(new FocusEvent(keyboard, true));
+            } else {
+                assignFocus(keyboard, null);
+            }
+            return false;
+        }
+        return true;
+    }
+
+    private void assignFocus(boolean keyboard, Actor next) {
+        if (keyboard) {
+            keyboardFocus = next;
+        } else {
+            scrollFocus = next;
+        }
+    }
+
+    /** Detaching a parent must also retire its descendants' keyboard, wheel and pointer owners. */
+    public void unfocus(Actor actor) {
+        if (!captures.isEmpty()) {
+            cancel(c -> actor.isAscendantOf(c.owner) || actor.isAscendantOf(c.target));
+        }
+        if (actor.isAscendantOf(keyboardFocus) && !setKeyboardFocus(null)) {
+            keyboardFocus = null;
+        }
+        if (actor.isAscendantOf(scrollFocus) && !setScrollFocus(null)) {
+            scrollFocus = null;
+        }
+    }
+
+    @Override
+    public boolean keyDown(int keyCode) {
+        var event = new InputEvent(Type.keyDown, this);
+        event.keyCode = keyCode;
+        return dispatch(keyboardFocus, event);
+    }
+
+    @Override
+    public boolean keyUp(int keyCode) {
+        var event = new InputEvent(Type.keyUp, this);
+        event.keyCode = keyCode;
+        return dispatch(keyboardFocus, event);
+    }
+
+    @Override
+    public boolean keyTyped(char character) {
+        var event = new InputEvent(Type.keyTyped, this);
+        event.character = character;
+        return dispatch(keyboardFocus, event);
+    }
+
+    public boolean isClipped() {
+        return !clips.isEmpty();
+    }
+
+    boolean clip(float x, float y, float width, float height) {
+        if (width <= 0 || height <= 0) {
+            return false;
+        }
+        var matrix = batch.getTransformMatrix();
+        var a = viewport.project(new Vector3(x, y, 0).mul(matrix));
+        var b = viewport.project(new Vector3(x + width, y + height, 0).mul(matrix));
+        var bounds = new Rectangle(Math.round(Math.min(a.x, b.x)), Math.round(Math.min(a.y, b.y)),
+              Math.round(Math.abs(b.x - a.x)), Math.round(Math.abs(b.y - a.y)));
+        if (!clips.isEmpty()) {
+            var parent = clips.peek();
+            float right = Math.min(bounds.x + bounds.width, parent.x + parent.width);
+            float top = Math.min(bounds.y + bounds.height, parent.y + parent.height);
+            bounds.x = Math.max(bounds.x, parent.x);
+            bounds.y = Math.max(bounds.y, parent.y);
+            bounds.width = right - bounds.x;
+            bounds.height = top - bounds.y;
+        }
+        if (bounds.width < 1 || bounds.height < 1) {
+            return false;
+        }
+        batch.flush();
+        if (clips.isEmpty()) {
+            Gdx.gl.glEnable(GL_SCISSOR_TEST);
+        }
+        clips.push(bounds);
+        applyClip(bounds);
+        return true;
+    }
+
+    void endClip() {
+        batch.flush();
+        clips.pop();
+        if (clips.isEmpty()) {
+            Gdx.gl.glDisable(GL_SCISSOR_TEST);
+        } else {
+            applyClip(clips.peek());
+        }
+    }
+
+    private void applyClip(Rectangle clip) {
+        HdpiUtils.glScissor((int) clip.x, (int) clip.y, (int) clip.width, (int) clip.height);
+    }
+
+    @Override
+    public void dispose() {
+        cancelTouchFocus();
+        root.clearActions();
+        root.clearChildren();
+        if (ownsBatch) {
+            batch.dispose();
+        }
+    }
+}
