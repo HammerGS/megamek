@@ -373,7 +373,7 @@ class GpuTerrainLoadBenchmarkTest {
         out.writeFloat(vector.z);
     }
 
-    private static void point(Sink out, GpuSurfaceBlend.Point point) {
+    private static void point(Sink out, TerrainBlend.Point point) {
         var vertex = point.vertex();
         vector(out, vertex.position);
         vector(out, vertex.normal);

@@ -260,21 +260,21 @@ class GpuTerrainPreparationSmokeTest {
                 if (phase == 4) {
                     // Use the same material construction and preparation entry points as uploaded geometry.
                     // Distinct ordinary families/overrides need programs; different slot orders must share them.
-                    var blend = GpuTerrain.class.getDeclaredMethod("blendMaterial", GpuSurfaceBlend.Palette.class);
+                    var blend = GpuTerrain.class.getDeclaredMethod("blendMaterial", TerrainBlend.Palette.class);
                     var prepare = GpuTerrain.class.getDeclaredMethod("prepareTerrainMaterial", Material.class,
                           VertexAttributes.class);
                     blend.setAccessible(true);
                     prepare.setAccessible(true);
                     int rock = BoardScene.Surface.ROCK.ordinal(), grass = BoardScene.Surface.GRASS.ordinal();
                     int sand = BoardScene.Surface.SAND.ordinal();
-                    var palettes = new GpuSurfaceBlend.Palette[] {
-                          new GpuSurfaceBlend.Palette(rock, BoardSurfaceBlend.CRUST, BoardSurfaceBlend.BANK,
+                    var palettes = new TerrainBlend.Palette[] {
+                          new TerrainBlend.Palette(rock, BoardSurfaceBlend.CRUST, BoardSurfaceBlend.BANK,
                                 BoardSurfaceBlend.CRUST),
-                          new GpuSurfaceBlend.Palette(rock, BoardSurfaceBlend.BANK, rock, rock),
-                          new GpuSurfaceBlend.Palette(sand, BoardSurfaceBlend.CRUST, sand, sand),
-                          new GpuSurfaceBlend.Palette(grass, grass, BoardSurfaceBlend.CRUST, BoardSurfaceBlend.CRUST),
-                          new GpuSurfaceBlend.Palette(grass, grass, BoardSurfaceBlend.CRUST, BoardSurfaceBlend.CRUST),
-                          new GpuSurfaceBlend.Palette(BoardSurfaceBlend.CRUST, BoardSurfaceBlend.BANK,
+                          new TerrainBlend.Palette(rock, BoardSurfaceBlend.BANK, rock, rock),
+                          new TerrainBlend.Palette(sand, BoardSurfaceBlend.CRUST, sand, sand),
+                          new TerrainBlend.Palette(grass, grass, BoardSurfaceBlend.CRUST, BoardSurfaceBlend.CRUST),
+                          new TerrainBlend.Palette(grass, grass, BoardSurfaceBlend.CRUST, BoardSurfaceBlend.CRUST),
+                          new TerrainBlend.Palette(BoardSurfaceBlend.CRUST, BoardSurfaceBlend.BANK,
                                 BoardSurfaceBlend.CRUST, BoardSurfaceBlend.CRUST)
                     };
                     for (int i = 0; i < palettes.length; i++) {

@@ -50,7 +50,7 @@ final class VulkanGround {
         void muddyDeck(Coords owner, Layer material, BoardBridge.Facet face, Map<Vector3, Vector3> normals,
               Map<Vector3, Float> drop);
 
-        void blended(Coords owner, GpuSurfaceBlend.Palette palette, GpuSurfaceBlend.Triangle t);
+        void blended(Coords owner, TerrainBlend.Palette palette, TerrainBlend.Triangle t);
 
         void textured(Coords owner, String material, TerrainVertex a, TerrainVertex b, TerrainVertex c);
 
@@ -198,7 +198,7 @@ final class VulkanGround {
     }
 
     private static void blends(Sink sink, Coords owner,
-          Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> groups) {
+          Map<TerrainBlend.Palette, List<TerrainBlend.Triangle>> groups) {
         groups.forEach((palette, triangles) -> {
             for (var triangle : triangles) { sink.blended(owner, palette, triangle); }
         });

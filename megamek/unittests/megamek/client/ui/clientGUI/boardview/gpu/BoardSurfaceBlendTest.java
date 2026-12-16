@@ -121,7 +121,7 @@ class BoardSurfaceBlendTest {
         var rock = scene.tile(BoardScenes.CENTER.translated(2));
         assertTrue(BoardSurfaceBlend.boundary(scene, lunar));
         assertTrue(BoardSurfaceBlend.boundary(scene, rock));
-        assertFalse(new GpuSurfaceBlend.Palette(BoardScene.Surface.LUNAR, BoardScene.Surface.ROCK,
+        assertFalse(new TerrainBlend.Palette(BoardScene.Surface.LUNAR, BoardScene.Surface.ROCK,
               BoardScene.Surface.SAND).volcanic());
         var center = BoardGeometry.center(BoardScenes.CENTER, 0);
         assertEquals(1, BoardSurfaceBlend.sample(scene, lunar, center.x, center.y, center.z).lunar());

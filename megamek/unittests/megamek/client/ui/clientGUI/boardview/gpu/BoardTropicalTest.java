@@ -90,7 +90,7 @@ class BoardTropicalTest {
         var tile = scene.tile(new Coords(1, 1));
         var surface = new BoardSurface(scene, tile);
         var faces = surface.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.TOP).toList();
-        var groups = GpuSurfaceBlend.prepare(scene, tile, faces, p ->
+        var groups = TerrainBlend.prepare(scene, tile, faces, p ->
               new TerrainVertex(p, Vector3.Z, 99, 99, new Color(1, 0, 0, .3f)));
         assertFalse(groups.isEmpty());
         for (var entry : groups.entrySet()) {

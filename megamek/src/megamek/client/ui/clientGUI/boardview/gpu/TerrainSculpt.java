@@ -26,7 +26,7 @@ final class TerrainSculpt {
     record Plan(List<BoardSurface.Face> walls, List<BoardSurface.Face> ground,
           List<BoardSurface.Face> formed, List<BoardSurface.Face> bed,
           Map<Vector3, Vector3> bedNormals,
-          Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> blended,
+          Map<TerrainBlend.Palette, List<TerrainBlend.Triangle>> blended,
           Map<BoardSurface.Face, List<TerrainVertex>> supports) { }
 
     static Plan prepare(BoardScene scene, BoardScene.Tile tile, BoardSurface surface, float floor,
@@ -48,10 +48,10 @@ final class TerrainSculpt {
         // Keep canonical lighting across LoDs and material splits, including exposed bars at bank junctions.
         Map<Vector3, Vector3> bedNormals = BoardSurface.vertexNormals(bed);
         bed = surface.renderBed(bed);
-        Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> groups = new LinkedHashMap<>();
+        Map<TerrainBlend.Palette, List<TerrainBlend.Triangle>> groups = new LinkedHashMap<>();
         // Only curved road coats need the subdivided triangles indexed by original face.
         Map<BoardSurface.Face, List<TerrainVertex>> supports = curvedCoats ? new HashMap<>() : null;
-        float spacing = GpuSurfaceBlend.spacing(lod);
+        float spacing = TerrainBlend.spacing(lod);
         // Open-water banks belong to their adjacent land. Process them with the shared water field below,
         // before a water hex's authored mixture can consume these faces and repaint the shore with its nominal theme.
         boolean water = TerrainShore.openWater(tile) != null;
@@ -77,7 +77,7 @@ final class TerrainSculpt {
             for (var face : blended) {
                 boolean cliff = surface.relief.shade(face.a()).kind() != BoardRelief.Kind.GROUND;
                 blendFace(groups, supports, face, pieces -> GpuWaterCover.coveredPolygons(surface, face, waters,
-                      polygon -> GpuSurfaceBlend.appendPolygon(pieces, BoardSurfaceBlend.family(tile), polygon,
+                      polygon -> TerrainBlend.appendPolygon(pieces, BoardSurfaceBlend.family(tile), polygon,
                             p -> cliff ? sampler.sampleCliff(p.x, p.y, p.z) : sampler.sample(p.x, p.y, p.z), spacing)));
             }
         } else if (water) {
@@ -101,7 +101,7 @@ final class TerrainSculpt {
             var waters = GpuWaterCover.coveringWaters(scene, surface, surfaces);
             for (var face : blended) {
                 blendFace(groups, supports, face, pieces -> GpuWaterCover.coveredPolygons(surface, face,
-                      waters, polygon -> GpuSurfaceBlend.appendPolygon(pieces, surface.family(face), polygon,
+                      waters, polygon -> TerrainBlend.appendPolygon(pieces, surface.family(face), polygon,
                             p -> sampler.sample(p.x, p.y, p.z), spacing)));
             }
             float shore = surface.bedUnderLevelWater() ? WaterField.palette(tile.liquid()) : Float.NaN;
@@ -119,7 +119,7 @@ final class TerrainSculpt {
                             vertex.uv.set(vertex.uv.y, TerrainShore.shoreRim(vertex.uv.x, tile));
                         }
                     }
-                    GpuSurfaceBlend.appendPolygon(groups, surface.family(face), polygon,
+                    TerrainBlend.appendPolygon(groups, surface.family(face), polygon,
                           p -> sampler.sample(p.x, p.y, p.z), spacing);
                 };
                 // The entire bed shares one water plane. Its surface's internal diagonals add no information
@@ -139,14 +139,14 @@ final class TerrainSculpt {
     }
 
     /** Keep a per-face index of the final triangles only when a curved road coat will use it. */
-    private static void blendFace(Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> groups,
+    private static void blendFace(Map<TerrainBlend.Palette, List<TerrainBlend.Triangle>> groups,
           Map<BoardSurface.Face, List<TerrainVertex>> supports, BoardSurface.Face face,
-          Consumer<Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>>> append) {
+          Consumer<Map<TerrainBlend.Palette, List<TerrainBlend.Triangle>>> append) {
         if (supports == null) {
             append.accept(groups);
             return;
         }
-        Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> pieces = new LinkedHashMap<>();
+        Map<TerrainBlend.Palette, List<TerrainBlend.Triangle>> pieces = new LinkedHashMap<>();
         append.accept(pieces);
         List<TerrainVertex> triangles = new ArrayList<>();
         pieces.forEach((palette, part) -> {
@@ -161,13 +161,13 @@ final class TerrainSculpt {
     }
 
     /** Only the far level keeps the original fan triangles. Closer levels share full spacing. */
-    private static Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> blend(TerrainLod lod, BoardScene scene,
+    private static Map<TerrainBlend.Palette, List<TerrainBlend.Triangle>> blend(TerrainLod lod, BoardScene scene,
           BoardScene.Tile tile, List<BoardSurface.Face> faces, Function<Vector3, TerrainVertex> vertices) {
-        return GpuSurfaceBlend.prepare(scene, tile, faces, vertices,
-              GpuSurfaceBlend.spacing(lod == TerrainLod.FAR ? lod : TerrainLod.FULL));
+        return TerrainBlend.prepare(scene, tile, faces, vertices,
+              TerrainBlend.spacing(lod == TerrainLod.FAR ? lod : TerrainLod.FULL));
     }
 
-    static Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> blendTop(TerrainLod lod, BoardScene scene,
+    static Map<TerrainBlend.Palette, List<TerrainBlend.Triangle>> blendTop(TerrainLod lod, BoardScene scene,
           BoardScene.Tile tile, List<BoardSurface.Face> faces) {
         var normals = BoardSurface.vertexNormals(faces);
         return blend(lod, scene, tile, faces, p -> new TerrainVertex(p, normals.get(p), 99, 99,
@@ -175,7 +175,7 @@ final class TerrainSculpt {
     }
 
     /** Natural sides, retaining walls and far bank bands use the same relief normals and cliff-foot samples. */
-    static Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> blendBank(TerrainLod lod, BoardScene scene,
+    static Map<TerrainBlend.Palette, List<TerrainBlend.Triangle>> blendBank(TerrainLod lod, BoardScene scene,
           BoardSurface surface, List<BoardSurface.Face> faces) {
         return blend(lod, scene, scene.tile(surface.tile.coords()), faces,
               p -> sculptVertex(p, surface.relief.shade(p), Float.NaN, surface));

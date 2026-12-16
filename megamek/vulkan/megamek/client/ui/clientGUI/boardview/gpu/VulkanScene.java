@@ -947,7 +947,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     @Override
-    public void blended(Coords at, GpuSurfaceBlend.Palette palette, GpuSurfaceBlend.Triangle t) {
+    public void blended(Coords at, TerrainBlend.Palette palette, TerrainBlend.Triangle t) {
         var a = t.a().vertex();
         var b = t.b().vertex();
         var c = t.c().vertex();
@@ -1071,15 +1071,15 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return Math.round(63 * Math.clamp(value, 0, 1));
     }
 
-    private void cliffPoint(GpuSurfaceBlend.Point point, GpuSurfaceBlend.Palette palette, int packed) {
+    private void cliffPoint(TerrainBlend.Point point, TerrainBlend.Palette palette, int packed) {
         var v = point.vertex();
         position(v.position, v.normal, cliffScale(v.color.g, v.color.a), v.color.r);
         weights(point.cover(), palette);
         var foot = point.foot();
         int lower = foot == BoardSurfaceBlend.NO_FOOT ? 0 : share(foot.weight(palette.base()))
-              | share(GpuSurfaceBlend.Triangle.slot(foot, palette.first(), palette)) << 6
-              | share(GpuSurfaceBlend.Triangle.slot(foot, palette.second(), palette)) << 12
-              | share(GpuSurfaceBlend.Triangle.slot(foot, palette.third(), palette)) << 18;
+              | share(palette.slot(foot, palette.first())) << 6
+              | share(palette.slot(foot, palette.second())) << 12
+              | share(palette.slot(foot, palette.third())) << 18;
         profile(v, -2 - lower, packed | share(point.cover().interpolation()));
         weld(v.position);
     }
@@ -1146,13 +1146,13 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return layer.index();
     }
 
-    private void weights(BoardSurfaceBlend.Cover cover, GpuSurfaceBlend.Palette palette) {
-        vertices.add(cover.weight(palette.base()), GpuSurfaceBlend.Triangle.slot(cover, palette.first(), palette),
-              GpuSurfaceBlend.Triangle.slot(cover, palette.second(), palette),
-              GpuSurfaceBlend.Triangle.slot(cover, palette.third(), palette));
+    private void weights(BoardSurfaceBlend.Cover cover, TerrainBlend.Palette palette) {
+        vertices.add(cover.weight(palette.base()), palette.slot(cover, palette.first()),
+              palette.slot(cover, palette.second()),
+              palette.slot(cover, palette.third()));
     }
 
-    private void blendPoint(GpuSurfaceBlend.Point point, GpuSurfaceBlend.Palette palette,
+    private void blendPoint(TerrainBlend.Point point, TerrainBlend.Palette palette,
           int main, int first, int second, int third) {
         var v = point.vertex();
         float scale = planting.needsProfile() ? 1 + point.cover().interpolation() : 1 / metres;

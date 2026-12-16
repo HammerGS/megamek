@@ -642,8 +642,8 @@ final class BoardScenes {
     }
 
     /** The ground's blended triangles as drawn: the plan's groups. */
-    static List<GpuSurfaceBlend.Triangle> blendedTriangles(TerrainSculpt.Plan plan) {
-        List<GpuSurfaceBlend.Triangle> triangles = new ArrayList<>();
+    static List<TerrainBlend.Triangle> blendedTriangles(TerrainSculpt.Plan plan) {
+        List<TerrainBlend.Triangle> triangles = new ArrayList<>();
         plan.blended().values().forEach(triangles::addAll);
         return triangles;
     }

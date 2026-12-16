@@ -195,7 +195,7 @@ class GpuMagmaSmokeTest {
                       BoardSurfaceBlend.sandExposure(((x + .5f) / 128 - .5f) * 30, ((y + .5f) / 128 - .5f) * 30));
             }
             assertEquals(1, exposure, 0, "The sampled 30m patch must include completely exposed substrate");
-            var blend = GpuTerrain.class.getDeclaredMethod("blendMaterial", GpuSurfaceBlend.Palette.class);
+            var blend = GpuTerrain.class.getDeclaredMethod("blendMaterial", TerrainBlend.Palette.class);
             blend.setAccessible(true);
             var batchField = GpuTerrain.class.getDeclaredField("batch");
             batchField.setAccessible(true);
@@ -204,21 +204,21 @@ class GpuMagmaSmokeTest {
             int rock = BoardScene.Surface.ROCK.ordinal(), sand = BoardScene.Surface.SAND.ordinal();
             int grass = BoardScene.Surface.GRASS.ordinal(), fungus = BoardScene.Surface.FUNGUS.ordinal();
             int snow = BoardScene.Surface.SNOW.ordinal();
-            var palettes = List.of(new GpuSurfaceBlend.Palette(rock, BoardSurfaceBlend.CRUST, BoardSurfaceBlend.BANK,
+            var palettes = List.of(new TerrainBlend.Palette(rock, BoardSurfaceBlend.CRUST, BoardSurfaceBlend.BANK,
                         BoardSurfaceBlend.CRUST),
-                  new GpuSurfaceBlend.Palette(rock, BoardSurfaceBlend.BANK, rock, rock),
-                  new GpuSurfaceBlend.Palette(sand, BoardSurfaceBlend.CRUST, sand, sand),
-                  new GpuSurfaceBlend.Palette(rock, BoardSurfaceBlend.CRUST, BoardSurfaceBlend.BANK, rock),
-                  new GpuSurfaceBlend.Palette(grass, grass, rock, fungus),
-                  new GpuSurfaceBlend.Palette(sand, rock, sand, sand),
-                  new GpuSurfaceBlend.Palette(rock, fungus, grass, snow),
-                  new GpuSurfaceBlend.Palette(grass, grass, rock, fungus),
-                  new GpuSurfaceBlend.Palette(grass, rock, grass, grass),
-                  new GpuSurfaceBlend.Palette(grass, grass, rock, fungus),
-                  new GpuSurfaceBlend.Palette(rock, sand, rock, rock),
-                  new GpuSurfaceBlend.Palette(grass, grass, BoardSurfaceBlend.CRUST, BoardSurfaceBlend.CRUST),
-                  new GpuSurfaceBlend.Palette(grass, grass, BoardSurfaceBlend.CRUST, BoardSurfaceBlend.CRUST),
-                  new GpuSurfaceBlend.Palette(BoardSurfaceBlend.CRUST, BoardSurfaceBlend.BANK,
+                  new TerrainBlend.Palette(rock, BoardSurfaceBlend.BANK, rock, rock),
+                  new TerrainBlend.Palette(sand, BoardSurfaceBlend.CRUST, sand, sand),
+                  new TerrainBlend.Palette(rock, BoardSurfaceBlend.CRUST, BoardSurfaceBlend.BANK, rock),
+                  new TerrainBlend.Palette(grass, grass, rock, fungus),
+                  new TerrainBlend.Palette(sand, rock, sand, sand),
+                  new TerrainBlend.Palette(rock, fungus, grass, snow),
+                  new TerrainBlend.Palette(grass, grass, rock, fungus),
+                  new TerrainBlend.Palette(grass, rock, grass, grass),
+                  new TerrainBlend.Palette(grass, grass, rock, fungus),
+                  new TerrainBlend.Palette(rock, sand, rock, rock),
+                  new TerrainBlend.Palette(grass, grass, BoardSurfaceBlend.CRUST, BoardSurfaceBlend.CRUST),
+                  new TerrainBlend.Palette(grass, grass, BoardSurfaceBlend.CRUST, BoardSurfaceBlend.CRUST),
+                  new TerrainBlend.Palette(BoardSurfaceBlend.CRUST, BoardSurfaceBlend.BANK,
                         BoardSurfaceBlend.CRUST, BoardSurfaceBlend.CRUST));
             for (int index = 0; index < palettes.size(); index++) {
                 var material = (Material) blend.invoke(terrain, palettes.get(index));

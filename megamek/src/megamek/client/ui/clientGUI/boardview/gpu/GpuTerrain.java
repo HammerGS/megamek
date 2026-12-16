@@ -6620,7 +6620,7 @@ final class GpuTerrain implements Disposable {
     }
 
     /** {@code lava} is the chunk's lava field: cooled banks, the lava's own and those of land beside it, glow at it. */
-    private void blended(GpuTerrainLayer solid, Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> groups,
+    private void blended(GpuTerrainLayer solid, Map<TerrainBlend.Palette, List<TerrainBlend.Triangle>> groups,
           BoardScene scene, BoardScene.Tile tile, GpuWaterShader.Field lava, float[] beach) {
         blended(solid, groups, scene, tile, lava, false, null, beach);
     }
@@ -6629,7 +6629,7 @@ final class GpuTerrain implements Disposable {
      * With {@code split}, the triangles that curve (magma's aside) take a material of their own: sculptedTriangles.
      * {@code beach}: the hex's beach mark ({@link Ground#beach}), or null.
      */
-    private void blended(GpuTerrainLayer solid, Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> groups,
+    private void blended(GpuTerrainLayer solid, Map<TerrainBlend.Palette, List<TerrainBlend.Triangle>> groups,
           BoardScene scene, BoardScene.Tile tile, GpuWaterShader.Field lava, boolean split, BoardSurface surface,
           float[] beach) {
         for (var group : groups.entrySet()) {
@@ -6642,8 +6642,8 @@ final class GpuTerrain implements Disposable {
                 material.set(magma.withField(lava));
             }
             if (tile != null && !tile.liquid().present()) { material = GpuIceShader.ground(material, scene, tile); }
-            List<GpuSurfaceBlend.Triangle> curved = new ArrayList<>();
-            List<GpuSurfaceBlend.Triangle> plain = split && magma == null ? new ArrayList<>() : group.getValue();
+            List<TerrainBlend.Triangle> curved = new ArrayList<>();
+            List<TerrainBlend.Triangle> plain = split && magma == null ? new ArrayList<>() : group.getValue();
             if (split && magma == null) {
                 for (var triangle : group.getValue()) {
                     var a = triangle.a().vertex();
@@ -6655,7 +6655,7 @@ final class GpuTerrain implements Disposable {
                 }
             }
             boolean divides = dividesTops(material);
-            List<GpuSurfaceBlend.Triangle> flat = new ArrayList<>(), other = new ArrayList<>();
+            List<TerrainBlend.Triangle> flat = new ArrayList<>(), other = new ArrayList<>();
             for (var triangle : plain) {
                 boolean level = divides && flatVertex(triangle.a().vertex()) && flatVertex(triangle.b().vertex())
                       && flatVertex(triangle.c().vertex());
@@ -6669,8 +6669,8 @@ final class GpuTerrain implements Disposable {
         }
     }
 
-    private static void blendedTriangles(GpuTerrainLayer solid, Material material, GpuSurfaceBlend.Palette palette,
-          boolean boundary, List<GpuSurfaceBlend.Triangle> triangles, BoardSurface surface) {
+    private static void blendedTriangles(GpuTerrainLayer solid, Material material, TerrainBlend.Palette palette,
+          boolean boundary, List<TerrainBlend.Triangle> triangles, BoardSurface surface) {
         if (triangles.isEmpty()) { return; }
         solid.addTriangles(material, meshes -> {
             // Each distinct vertex once a mesh: a face's pieces share their points, and faces their corners.
@@ -6678,7 +6678,7 @@ final class GpuTerrain implements Disposable {
             for (var triangle : triangles) {
                 MeshPartBuilder mesh = meshes.get();
                 var written = shared.in(mesh);
-                if (boundary) { triangle.write(mesh, palette, surface, written); }
+                if (boundary) { GpuSurfaceBlend.write(mesh, triangle, palette, surface, written); }
                 else {
                     mesh.triangle(GpuTessellation.vertex(mesh, triangle.a().vertex(), surface, written),
                           GpuTessellation.vertex(mesh, triangle.b().vertex(), surface, written),
@@ -6875,7 +6875,7 @@ final class GpuTerrain implements Disposable {
         return material;
     }
 
-    private Material blendMaterial(GpuSurfaceBlend.Palette palette) {
+    private Material blendMaterial(TerrainBlend.Palette palette) {
         Material material = sculptMaterial(palette.base());
         var families = List.of(palette.base(), palette.first(), palette.second(), palette.third());
         float[] ids = new float[4], responses = new float[4];

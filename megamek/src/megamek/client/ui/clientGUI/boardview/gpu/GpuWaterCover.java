@@ -556,7 +556,7 @@ final class GpuWaterCover {
             var a = polygon.getFirst();
             var b = polygon.get(i);
             var c = polygon.get(i + 1);
-            if (!GpuSurfaceBlend.degenerate(a.position, b.position, c.position)) { triangle.accept(List.of(a, b, c)); }
+            if (!TerrainBlend.degenerate(a.position, b.position, c.position)) { triangle.accept(List.of(a, b, c)); }
         }
     }
 }

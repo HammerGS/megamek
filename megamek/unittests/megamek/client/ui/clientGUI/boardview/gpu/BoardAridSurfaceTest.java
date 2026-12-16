@@ -91,8 +91,8 @@ class BoardAridSurfaceTest {
         for (var lod : TerrainLod.values()) {
             var surface = new BoardSurface(after, tile, lod);
             var tops = surface.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.TOP).toList();
-            var ground = GpuSurfaceBlend.prepare(after, tile, tops, p ->
-                  new TerrainVertex(p, Vector3.Z, 99, 99, new Color(1, 0, 0, .3f)), GpuSurfaceBlend.spacing(lod));
+            var ground = TerrainBlend.prepare(after, tile, tops, p ->
+                  new TerrainVertex(p, Vector3.Z, 99, 99, new Color(1, 0, 0, .3f)), TerrainBlend.spacing(lod));
             assertEquals(6, ground.values().stream().mapToInt(List::size).sum(), theme + " at " + lod);
             assertEquals(1, ground.size(), "One shared material group for homogeneous SAND");
             assertTrue(ground.values().stream().flatMap(List::stream)
