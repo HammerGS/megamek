@@ -15,6 +15,7 @@ import java.util.List;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
 import org.megamek.render.GlyphAtlas;
+import org.megamek.render.ui.Widget;
 
 /** One ordered batch of rectangles, lines and glyphs on projected and screen layers. */
 public final class VulkanUi implements AutoCloseable {
@@ -121,7 +122,7 @@ public final class VulkanUi implements AutoCloseable {
     }
 
     /** A retained group of quads, with either framebuffer pixels or a caller-supplied projection. */
-    public static final class Layer implements GlyphAtlas.Sink {
+    public static final class Layer implements Widget.Canvas {
         private ByteBuffer instances = allocate(STRIDE * 128);
         private long revision;
         private float[] projection;
@@ -129,6 +130,7 @@ public final class VulkanUi implements AutoCloseable {
         private float clearance;
         private boolean world, sceneDepth;
         private float z = 1;
+        private float offsetX, offsetY;
 
         private Layer() { }
 
@@ -136,7 +138,15 @@ public final class VulkanUi implements AutoCloseable {
         public void projection(float[] matrix) {
             if (matrix != null && matrix.length != 16) { throw new IllegalArgumentException("Expected a 4x4 matrix"); }
             projection = matrix;
+            offsetX = offsetY = 0;
             world = sceneDepth = false;
+        }
+
+        /** Move a retained pixel layer without changing its vertices or atlas. */
+        public void offset(float x, float y) {
+            projection(null);
+            offsetX = x;
+            offsetY = y;
         }
 
         /** Borrow a Y-up world transform with reversed depth. The scene can occlude this layer without changing picks. */
@@ -169,6 +179,7 @@ public final class VulkanUi implements AutoCloseable {
             revision++;
         }
 
+        @Override
         public void rectangle(float x, float y, float width, float height, int argb) {
             quad(x, y, width, height, WHITE, WHITE, WHITE, WHITE, argb);
         }
@@ -238,7 +249,10 @@ public final class VulkanUi implements AutoCloseable {
                         for (int row = 2; row < 16; row += 4) { matrix.put(row, matrix.get(row + 1)); }
                     }
                 } else {
-                    matrix.put(0, PIXELS).put(0, 2f / target.width()).put(5, 2f / target.height());
+                    float width = target.width(), height = target.height();
+                    matrix.put(0, PIXELS).put(0, 2f / width).put(5, 2f / height);
+                    matrix.put(12, (2 * layer.offsetX - width) / width);
+                    matrix.put(13, (2 * layer.offsetY - height) / height);
                 }
                 boolean surface = layer.world && inverse != null;
                 long next = surface ? surfaceLayout : layout;

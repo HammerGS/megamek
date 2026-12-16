@@ -4,14 +4,16 @@ package megamek.client.ui.gdx;
 import java.util.Locale;
 
 import com.badlogic.gdx.graphics.Color;
+import megamek.client.ui.design.HudFonts;
+import megamek.client.ui.design.HudPalette;
 
-/** Shared card colours and typography. Loading these values needs neither a graphics context nor FreeType. */
+/** Shared card colours and typography available without a graphics context. */
 public final class UiDefaults {
-    public static final Color TEXT = Color.valueOf("F1F4F0");
-    public static final Color MUTED = Color.valueOf("9AA6A3");
-    public static final Color PANEL = rgba(18, 24, 26, .92f);
-    public static final Color LINE = rgba(255, 255, 255, .08f);
-    public static final String ROBOTO = "Roboto/Roboto-VariableFont_wdth,wght.ttf";
+    public static final Color TEXT = new Color(Integer.rotateLeft(HudPalette.TEXT, 8));
+    public static final Color MUTED = new Color(Integer.rotateLeft(HudPalette.MUTED, 8));
+    public static final Color PANEL = new Color(Integer.rotateLeft(HudPalette.PANEL, 8));
+    public static final Color LINE = new Color(Integer.rotateLeft(HudPalette.LINE, 8));
+    public static final String ROBOTO = HudFonts.Face.REGULAR.path;
 
     private UiDefaults() { }
 

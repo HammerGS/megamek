@@ -38,6 +38,10 @@ final class GpuCardPlacement {
     record Line(float x1, float y1, float x2, float y2, float clearance) {
         boolean overlaps(Rectangle rectangle) { return overlaps(Box.of(rectangle)); }
 
+        boolean overlaps(float x, float y, float width, float height) {
+            return overlaps(new Box(x, y, width, height));
+        }
+
         private boolean overlaps(Box box) {
             return new Rectangle2D.Double(box.x() - clearance, box.y() - clearance,
                   box.width() + 2 * clearance, box.height() + 2 * clearance).intersectsLine(x1, y1, x2, y2);

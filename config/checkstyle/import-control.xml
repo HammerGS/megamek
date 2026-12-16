@@ -35,6 +35,10 @@
         <allow class="megamek.client.ui.design.HudFonts" />
         <allow class="megamek.client.ui.design.HudFonts.Face" />
     </file>
+    <file name="UiDefaults">
+        <allow class="megamek.client.ui.design.HudFonts" />
+        <allow class="megamek.client.ui.design.HudPalette" />
+    </file>
     <file name="UiTestStage">
         <allow pkg="com.badlogic.gdx.backends.lwjgl3" />
     </file>
