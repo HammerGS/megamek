@@ -95,6 +95,14 @@ public final class VulkanBoardPreview {
             }
             var camera = VulkanMapPreview.camera(scene, window, 1);
             camera.reset(scene);
+            String airless = System.getProperty("checkAirless", "");
+            if (!airless.isEmpty()) {
+                VulkanPlantingCheck.verify();
+                String[] xy = airless.split(",");
+                var at = new Coords(Integer.parseInt(xy[0]) - 1, Integer.parseInt(xy[1]) - 1);
+                VulkanAirlessCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"), camera, fixture.start(), at);
+                return;
+            }
             int cycles = Integer.getInteger("checkLifetime", 0);
             if (cycles > 0) {
                 VulkanLifetimeCheck.verify(args[0], camera, () -> prepare(fixture, camera), cycles);

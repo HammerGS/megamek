@@ -19,6 +19,7 @@ final class VulkanLobbyPreview extends BaseDrawable implements LobbyBoardPreview
     private static final int PAGE = -1;
     final BoardCamera camera;
     private final VulkanScene.Load load;
+    private BoardScene.Landscape landscape;
     private CompletableFuture<VulkanScene.Revision> pending;
     private VulkanBoardSession session;
     private final VulkanSwapchain chain;
@@ -31,7 +32,8 @@ final class VulkanLobbyPreview extends BaseDrawable implements LobbyBoardPreview
         setMinHeight(1);
         this.camera = camera;
         this.chain = chain;
-        load = new VulkanScene.Load(frame.scene(), camera, frame.scenarioAtmosphere(), frame.boardState(), false,
+        landscape = BoardScene.Landscape.of(frame.scene(), frame.scenarioAtmosphere(), null);
+        load = new VulkanScene.Load(landscape, camera, frame.scenarioAtmosphere(), frame.boardState(), false,
               preferences.display().switches(), preferences.graphics() == BoardGraphics.CLASSIC);
         pending = CompletableFuture.supplyAsync(load::build);
     }
@@ -79,7 +81,9 @@ final class VulkanLobbyPreview extends BaseDrawable implements LobbyBoardPreview
         board.advance(delta);
         var overlays = preferences.overlays();
         try {
-            session.ui().update(board, frame.scene(), overlays.hexTypes(), overlays.hexLabelOutline(), "", scale,
+            // A label toggle can recapture the same terrain while this inset stays open.
+            landscape = BoardScene.Landscape.of(frame.scene(), board.atmosphere(), landscape);
+            session.ui().update(board, landscape.shown(), overlays.hexTypes(), overlays.hexLabelOutline(), "", scale,
                   frame.panels().los());
             session.ui().hover(board, new GpuBoardClicks.Pick(hovered, Entity.NONE, height, hovered != null));
         } catch (IOException failure) {

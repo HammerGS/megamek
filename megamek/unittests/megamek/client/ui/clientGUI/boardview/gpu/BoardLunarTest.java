@@ -3,7 +3,10 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Font;
@@ -240,6 +243,102 @@ class BoardLunarTest {
     }
 
     @Test
+    void landscapeTracksConditionsWithoutChangingTheCaptureOrRebuildingForLighting() {
+        var water = tile(2, 3, BoardLiquid.WATER, BoardScene.Surface.GRASS, List.of(), false);
+        var source = BoardScenes.replace(plain(BoardScene.Surface.GRASS, false, 2), water);
+        var day = BoardScene.Landscape.of(source, BoardAtmosphere.DEFAULTS, null);
+        assertSame(source, day.shown());
+        var vacuum = BoardScene.Landscape.of(source, AtmospherePreset.LUNAR.settings(.5), day);
+        assertTrue(vacuum.shown().tile(ORIGIN).frozen());
+        var relit = BoardScene.Landscape.of(source.withUnits(List.of()), AtmospherePreset.LUNAR.settings(.1), vacuum);
+        assertSame(vacuum.shown().tiles(), relit.shown().tiles());
+        assertSame(vacuum.shown().ground(), relit.shown().ground());
+        var edited = BoardScenes.replace(source, source.tile(1, 1).withFeatures(List.of(
+              feature("rough-boulder", BoardScene.FeatureKind.BOULDER))));
+        var update = BoardScene.Landscape.of(edited, AtmospherePreset.LUNAR.settings(.1), relit);
+        assertSame(relit.shown().tile(ORIGIN), update.shown().tile(ORIGIN));
+        assertNotSame(relit.shown().tile(1, 1), update.shown().tile(1, 1));
+        assertSame(update.shown().tiles(), update.shown().ground().tiles());
+        var zero = BoardScene.Landscape.of(edited, BoardScene.Environment.ZERO_GRAVITY, update);
+        assertEquals(-1, zero.shown().tile(ORIGIN).elevation());
+        assertFalse(zero.shown().tile(ORIGIN).water());
+        assertSame(edited, BoardScene.Landscape.of(edited, BoardAtmosphere.DEFAULTS, zero).shown());
+        assertSame(water, edited.tile(ORIGIN));
+        assertFalse(water.frozen());
+    }
+
+    @Test
+    void editingABankWithoutMovingTheDryFloorInvalidatesTheBed() {
+        var grass = BoardScene.Surface.GRASS;
+        var source = BoardScenes.replace(plain(grass, false, 3), tile(0, 1, BoardLiquid.WATER, grass, List.of(), false));
+        var before = BoardScene.Landscape.of(source, BoardScene.Environment.ZERO_GRAVITY, null);
+        var edit = BoardScenes.replace(source, tile(1, 2, BoardLiquid.WATER, grass, List.of(), false));
+        var after = BoardScene.Landscape.of(edit, BoardScene.Environment.ZERO_GRAVITY, before);
+        var a = before.shown().tile(ORIGIN);
+        var b = after.shown().tile(ORIGIN);
+        assertFalse(a.water() || b.water());
+        assertEquals(a.elevation(), b.elevation());
+        assertFalse(GpuTerrain.sameTerrain(before.shown().tiles(), after.shown().tiles(), false));
+        assertSame(before.shown().tile(1, 1), after.shown().tile(1, 1));
+        var cache = new BoardSurface.Cache();
+        var oldSurface = cache.get(before.shown(), a);
+        var newSurface = cache.get(after.shown(), b);
+        assertNotSame(oldSurface, newSurface);
+        assertNotEquals(oldSurface.faces, newSurface.faces);
+    }
+
+    @Test
+    void drainingKoziceExposesTheExistingStreamAndPoolBeds() {
+        var source = BoardScenes.scene("Battle of Tukayyid Pack/32x17 Kozice Valley (CDS).board");
+        var vacuum = BoardScene.Landscape.of(source, BoardScene.Environment.VACUUM, null).shown();
+        var dry = BoardScene.Landscape.of(source, BoardScene.Environment.ZERO_GRAVITY, null).shown();
+        var cache = new BoardSurface.Cache();
+        for (var at : List.of(new Coords(23, 3), new Coords(24, 4))) {
+            var original = source.tile(at);
+            var exposed = dry.tile(at);
+            assertTrue(original.water());
+            assertFalse(exposed.water());
+            assertFalse(exposed.frozen());
+            assertEquals(-1, exposed.waterDepth());
+            assertEquals(BoardLiquid.NONE, exposed.liquid());
+            assertEquals(original.floor(), exposed.elevation());
+            var covered = cache.get(vacuum, vacuum.tile(at));
+            var bare = cache.get(dry, exposed);
+            assertSame(exposed, bare.tile);
+            assertTrue(bare.waterFaces.isEmpty() && bare.waterfalls.isEmpty() && bare.iceSlab.isEmpty());
+            var bed = covered.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.BED).toList();
+            var top = BoardTacticalGeometry.Surface.of(bare, dry, BoardGeometry.floor(dry)).top();
+            var floor = top.stream().filter(f -> f.finish() == BoardSurface.Finish.BED).toList();
+            assertFalse(bed.isEmpty());
+            assertEquals(bed.size(), floor.size(), at.toString());
+            for (int i = 0; i < bed.size(); i++) {
+                assertEquals(bed.get(i), floor.get(i), at + " bed face " + i);
+                var vertex = floor.get(i).a();
+                var shade = bare.relief.shade(vertex);
+                assertTrue(shade == null || !shade.impact(), "An exposed bed cannot carry crater ejecta");
+                assertEquals(0, covered.drySediment(vertex));
+            }
+            assertFalse(cache.get(source, original).waterFaces.isEmpty());
+        }
+    }
+
+    @Test
+    void vacuumFreezesToTheBankWhileOrdinaryIceHasOpenLeads() {
+        var board = Board.createEmptyBoard(3, 3);
+        var center = new Coords(1, 1);
+        board.setHex(center, new Hex(0, "water:2;ice:1", "lunar"));
+        var original = GpuEditorTerrainPreviews.scene(board);
+        var vacuum = BoardScene.Landscape.of(original, AtmospherePreset.LUNAR.settings(.5), null).shown();
+        var cache = new BoardSurface.Cache();
+        assertFalse(cache.get(original, original.tile(center)).iceLeads.isEmpty());
+        var frozen = cache.get(vacuum, vacuum.tile(center));
+        assertFalse(frozen.iceSlab.isEmpty());
+        assertTrue(frozen.iceLeads.isEmpty());
+        assertTrue(frozen.waterFaces.isEmpty());
+        assertFalse(cache.get(original, original.tile(center)).iceLeads.isEmpty());
+    }
+
+    @Test
     void vacuumOpenGroundKeepsFieldStonesButGrowsNoShrubs() {
         for (boolean meadow : new boolean[] { true, false }) {
             var plain = meadow ? plain(BoardScene.Surface.GRASS, true, 5) : plain(BoardScene.Surface.ROCK, false, 5);
@@ -276,7 +375,7 @@ class BoardLunarTest {
     }
 
     private static BoardScene lunar(BoardScene scene, boolean weightless) {
-        return scene.withTiles(scene.tiles().stream().map(tile -> tile.lunar(weightless)).toList());
+        return BoardScene.Landscape.of(scene, BoardScene.Environment.of(true, weightless), null).shown();
     }
 
     /**

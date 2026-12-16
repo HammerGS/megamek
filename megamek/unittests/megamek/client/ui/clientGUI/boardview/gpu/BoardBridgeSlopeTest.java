@@ -18,6 +18,7 @@ import megamek.common.board.HexAppearance;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 class BoardBridgeSlopeTest {
@@ -25,18 +26,21 @@ class BoardBridgeSlopeTest {
     @BeforeAll
     static void natives() { GdxNativesLoader.load(); }
 
-    @Test
-    void archipelagoUnitsFollowBothRampsAndTheWaterLevelSpan() throws Exception {
-        var scene = BoardScenes.scene(BoardFile.read(Configuration.boardsDir().toPath()
+    @ParameterizedTest
+    @EnumSource(BoardScene.Environment.class)
+    void archipelagoUnitsFollowBothRampsAndTheWaterLevelSpan(BoardScene.Environment environment) throws Exception {
+        var source = BoardScenes.scene(BoardFile.read(Configuration.boardsDir().toPath()
               .resolve("Map Set 7/16x17 Archipelago 2.board")));
+        var scene = BoardScene.Landscape.of(source, environment, null).shown();
         var route = List.of(new Coords(7, 11), new Coords(8, 11), new Coords(9, 10), new Coords(10, 10));
         var shapes = new HashMap<Coords, BoardBridge.Shape>();
         for (var at : route.subList(1, 3)) {
             var tile = scene.tile(at);
-            assertEquals(0, BoardBridge.feature(tile).elevation(), "The bridge still plays at water level");
+            assertEquals(0, BoardBridge.feature(source.tile(at)).elevation(), "The bridge still plays at water level");
+            assertEquals(BoardBridge.deckZ(source.tile(at)), BoardBridge.deckZ(tile));
             shapes.put(at, manufactured(scene, tile));
             assertEquals(0, BoardBridge.unitLift(scene, tile, BoardGeometry.center(at, tile.floor()), shapes::get),
-                  "A submerged unit stays below the deck");
+                  "A unit on the bed stays below the deck");
         }
         float scale = BoardGeometry.hexScale();
         for (int leg = 0; leg < 3; leg++) {

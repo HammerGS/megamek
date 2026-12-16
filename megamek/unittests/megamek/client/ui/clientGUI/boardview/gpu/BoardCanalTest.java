@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -67,6 +68,26 @@ class BoardCanalTest {
         assertEquals(0, ours[0] + ours[1], .01f, "About the edge's middle");
         BoardRoadSlopeTest.assertClosed(scene, AT, TerrainLod.FULL);
         BoardRoadSlopeTest.assertClosed(scene, next, TerrainLod.FULL);
+    }
+
+    @Test
+    void theLiningAndRampCutsSurviveFreezingAndDraining() {
+        for (var source : List.of(canal(), canal(NORTH, SOUTH))) {
+            var water = new BoardSurface(source, source.tile(AT));
+            var lining = water.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.BANK).toList();
+            assertFalse(lining.isEmpty());
+            var center = BoardGeometry.center(AT, 0);
+            for (var environment : List.of(BoardScene.Environment.VACUUM, BoardScene.Environment.ZERO_GRAVITY)) {
+                var scene = BoardScene.Landscape.of(source, environment, null).shown();
+                var tile = scene.tile(AT);
+                var surface = new BoardSurface(scene, tile);
+                assertTrue(surface.waterFaces.isEmpty());
+                assertEquals(lining, surface.faces.stream().filter(f -> f.finish() == BoardSurface.Finish.BANK).toList());
+                var top = BoardTacticalGeometry.Surface.of(surface, scene, BoardGeometry.floor(scene)).top();
+                assertEquals(tile.elevation() * BoardGeometry.level(),
+                      BoardSurface.sampleHeight(top, center.x, center.y, Float.NaN, true), .001f);
+            }
+        }
     }
 
     @Test

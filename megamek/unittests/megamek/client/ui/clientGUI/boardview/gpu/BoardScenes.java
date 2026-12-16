@@ -939,8 +939,8 @@ final class BoardScenes {
           megamek.common.board.RailRoute.Corridor corridor, megamek.common.board.RailRoute.Corridor deckCorridor,
           BoardBackdrop backdrop, MinimapTerrain minimap, int roadCuts, megamek.common.board.RailRoute.Cuts railCuts) {
         return new BoardScene.Tile(coords, new BoardScene.Tile.Ground(elevation, waterDepth, frozen, roadExits,
-              surface, liquid, road, biome, cliffTopExits, bare, groundCover, ultraSublevel, appearance,
-              deckRoad, deckRoadExits, deckMud, railBed, corridor, deckCorridor, backdrop, roadCuts, railCuts, false),
+              surface, liquid, road, biome, cliffTopExits, BoardScene.Environment.of(false, bare), groundCover, ultraSublevel, appearance,
+              deckRoad, deckRoadExits, deckMud, railBed, corridor, deckCorridor, backdrop, roadCuts, railCuts, false, null),
               features, cover, barren, blackIce, text, tileset, tilesetScenery, fireSmoke, impassable, minimap);
     }
 }

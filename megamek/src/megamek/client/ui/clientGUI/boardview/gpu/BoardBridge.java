@@ -53,7 +53,16 @@ final class BoardBridge {
     }
 
     private static boolean atWaterline(BoardScene.Tile tile, BoardScene.Feature bridge) {
-        return bridge != null && bridge.elevation() == 0 && tile.water() && family(tile) != Family.NATURAL && !guideway(tile);
+        var bed = tile.ground().basin();
+        var original = bed == null ? tile : bed;
+        return bridge != null && original.water() && tile.elevation() + bridge.elevation() == original.elevation()
+              && family(tile) != Family.NATURAL && !guideway(tile);
+    }
+
+    private static BoardScene.Feature waterlineDeck(BoardScene.Tile tile) {
+        if (!tile.water() && tile.ground().basin() == null) { return null; }
+        var deck = standing(tile);
+        return atWaterline(tile, deck) ? deck : null;
     }
 
     static float deckZ(BoardScene.Tile tile) { return deckZ(deckLevel(tile)); }
@@ -82,14 +91,18 @@ final class BoardBridge {
 
     /** Follow the installed deck and the half of its ramp that extends onto the bank. Keep the usual road clearance. */
     static float unitLift(BoardScene scene, BoardScene.Tile tile, Vector3 position, Function<Coords, Shape> bridges) {
-        if (tile == null || position.z < tile.elevation() * BoardGeometry.level() - .001f) { return 0; }
+        if (tile == null) { return 0; }
+        var deck = waterlineDeck(tile);
+        // A unit on the newly exposed floor stays beneath the original deck.
+        float level = tile.elevation() + (deck == null ? 0 : deck.elevation());
+        if (position.z < level * BoardGeometry.level() - .001f) { return 0; }
         float height = Float.NEGATIVE_INFINITY;
-        if (tile.water() && atWaterline(tile, standing(tile))) {
+        if (deck != null) {
             height = drawnTop(bridges.apply(tile.coords()), tile, position.x, position.y);
         } else if (position.x != BoardGeometry.centerX(tile.coords()) || position.y != BoardGeometry.centerY(tile.coords())) {
             for (int d = 0; d < 6; d++) {
                 var next = scene.neighbor(tile, d);
-                if (next != null && next.water() && atWaterline(next, standing(next)) && bank(next, tile, (d + 3) % 6)) {
+                if (next != null && waterlineDeck(next) != null && bank(next, tile, (d + 3) % 6)) {
                     height = Math.max(height, top(bridges.apply(next.coords()), position.x, position.y));
                 }
             }

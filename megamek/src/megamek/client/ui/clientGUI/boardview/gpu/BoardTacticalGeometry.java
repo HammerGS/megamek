@@ -84,7 +84,9 @@ final class BoardTacticalGeometry {
             List<BoardSurface.Face> top = new ArrayList<>();
             for (BoardSurface.Face face : surface.faces) {
                 if (surface.tile.frozen() && surface.tile.water() ? face.finish() == BoardSurface.Finish.ICE
-                      : face.finish() == BoardSurface.Finish.TOP || face.finish() == BoardSurface.Finish.SHORE) {
+                      : face.finish() == BoardSurface.Finish.TOP || face.finish() == BoardSurface.Finish.SHORE
+                            || surface.tile.bare() && (face.finish() == BoardSurface.Finish.BED
+                                  || face.finish() == BoardSurface.Finish.BANK)) {
                     top.add(face);
                 }
             }

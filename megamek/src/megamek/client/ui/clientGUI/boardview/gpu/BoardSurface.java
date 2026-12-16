@@ -74,8 +74,7 @@ final class BoardSurface {
         private final Map<Coords, Entry> surfaces = new LinkedHashMap<>(32, .75f, true);
 
         BoardSurface get(BoardScene scene, BoardScene.Tile tile) {
-            scene = scene.groundScene();
-            tile = scene.tile(tile.coords());
+            BoardScene ground = columns && tile.bare() ? scene : scene.groundScene();
             if (boardId != scene.boardId() || width != scene.width() || height != scene.height()
                   || revision != BoardGeometry.revision()) {
                 clear();
@@ -84,13 +83,13 @@ final class BoardSurface {
                 height = scene.height();
                 revision = BoardGeometry.revision();
             }
-            if (tiles != scene.tiles()) {
-                tiles = scene.tiles();
+            if (tiles != ground.tiles()) {
+                tiles = ground.tiles();
                 generation++;
             }
             Entry entry = surfaces.get(tile.coords());
             if (entry == null || entry.generation != generation) {
-                Key key = geometryKey(scene, tile);
+                Key key = geometryKey(ground, ground.tile(tile.coords()));
                 if (entry == null || !entry.key.equals(key)) {
                     entry = new Entry(key, columns ? BoardSurface.columns(scene, tile, TerrainLod.FULL)
                           : new BoardSurface(scene, tile), generation);
@@ -125,8 +124,9 @@ final class BoardSurface {
     /** Only inputs that alter topology; the ramp mask also captures second-ring road/bridge approaches. */
     record Geometry(int elevation, int waterDepth, boolean frozen, int roadExits, BoardScene.Surface surface,
           BoardLiquid liquid, List<BoardScene.Feature> features, int ramps,
-          List<ConcreteFit.Shift> coast, BoardRoad.Kind road, BoardScene.Biome biome, int cliffTopExits, boolean bare,
-          boolean barren, BoardSurfaceBlend.Cover groundCover, boolean ultraSublevel, boolean naturalBridge,
+          List<ConcreteFit.Shift> coast, BoardRoad.Kind road, BoardScene.Biome biome, int cliffTopExits,
+          BoardScene.Environment environment, boolean barren, BoardSurfaceBlend.Cover groundCover,
+          boolean ultraSublevel, boolean naturalBridge,
           RailRoute.Corridor corridor, RailRoute.Corridor deckCorridor, BoardBackdrop backdrop, int pavementSides,
           boolean singleLane, int laneInbound, Long laneExitFrom, int roadCuts) { }
 
@@ -195,7 +195,7 @@ final class BoardSurface {
     private static Geometry geometry(BoardScene scene, BoardScene.Tile tile) {
         return tile == null ? null : new Geometry(tile.elevation(), tile.waterDepth(), tile.frozen(), tile.wayExits(),
               tile.surface(), tile.liquid(), tile.features(), ramps(scene, tile),
-              BoardConcrete.of(scene).corners(tile.coords()), tile.road(), tile.biome(), tile.cliffTopExits(), tile.bare(),
+              BoardConcrete.of(scene).corners(tile.coords()), tile.road(), tile.biome(), tile.cliffTopExits(), tile.environment(),
               tile.barren(), tile.groundCover(), tile.ultraSublevel(),
               BoardBridge.feature(tile) != null && BoardBridge.family(tile) == BoardBridge.Family.NATURAL,
               tile.corridor(), tile.deckCorridor(), tile.backdrop(), tile.pavementSides(), BoardRoad.singleLane(tile),
@@ -382,6 +382,8 @@ final class BoardSurface {
     }
 
     final BoardScene.Tile tile;
+    /** The river still shapes its bed and the adjoining banks when the visible hex is dry. */
+    private final BoardScene.Tile form;
     private final BoardScene scene;
     private final int boardCutEdges;
     private final BoardSurface[] receivingWater = new BoardSurface[6];
@@ -555,6 +557,7 @@ final class BoardSurface {
         this.scene = scene;
         columns = false;
         tile = scene.tile(geometry.coords());
+        form = tile;
         boardCutEdges = boardEdges(scene, tile);
         lod = geometry.lod();
         farHex = far(tile, lod);
@@ -587,7 +590,7 @@ final class BoardSurface {
         waterline = geometry.waterline();
         crestLine = geometry.crestLine();
         shoreCorners = geometry.shoreCorners();
-        if (gradedWater) { waterSupport = new GpuBiomeVegetation.Support(waterFaces); }
+        if (gradedWater) { waterSupport = new GpuBiomeVegetation.Support(tile.frozen() ? iceSlab : waterFaces); }
     }
 
     BoardSurface(BoardScene scene, BoardScene.Tile tile) {
@@ -612,13 +615,15 @@ final class BoardSurface {
     }
 
     private BoardSurface(BoardScene scene, BoardScene.Tile tile, boolean detailed, TerrainLod lod, boolean columns) {
-        scene = scene.groundScene();
+        BoardScene.Tile shown = tile;
+        if (!columns || !tile.bare()) { scene = scene.groundScene(); }
         tile = scene.tile(tile.coords());
         if (lod == TerrainLod.FAR && keepsDistant(scene, tile)) { lod = TerrainLod.DISTANT; }
         this.lod = lod;
         this.columns = columns;
         this.scene = scene;
-        this.tile = tile;
+        form = tile;
+        this.tile = tile.bare() ? shown : tile;
         boardCutEdges = boardEdges(scene, tile);
         center = BoardGeometry.center(tile.coords(), columns ? tile.elevation() : tile.groundLevel());
         for (int edge = 0; edge < 6; edge++) {
@@ -693,7 +698,9 @@ final class BoardSurface {
             roughModels = BoardRough.place(this);
             rough.addAll(faces.subList(roughStart, faces.size()));
         }
-        if (gradedWater) { waterSupport = new GpuBiomeVegetation.Support(waterFaces); }
+        if (gradedWater && !tile.bare()) {
+            waterSupport = new GpuBiomeVegetation.Support(tile.frozen() ? iceSlab : waterFaces);
+        }
     }
 
     /**
@@ -701,13 +708,13 @@ final class BoardSurface {
      * surface above a bed fan, or ice.
      */
     private void farTop() {
-        float surface = BoardGeometry.waterZ(tile);
-        if (tile.liquid().present()) {
+        float surface = BoardGeometry.waterZ(form);
+        if (form.liquid().present()) {
             // Where the water runs on, as #river has it: a mouth. Its waterline the hex's outline at the surface,
             // straight (the water's fields read it, #waterBoundary).
             for (int e = 0; e < 6; e++) {
                 BoardScene.Tile next = scene.tile(tile.coords().translated(BoardGeometry.edgeDirection(e)));
-                if (next == null || tile.joins(next, BoardGeometry.edgeDirection(e))) { openMouths |= 1 << e; }
+                if (next == null || form.joins(next, BoardGeometry.edgeDirection(e))) { openMouths |= 1 << e; }
             }
             Vector3[] hex = farOutline(surface), outline = farOutline(surface);
             // Today's channel: a corner between two banks stands in toward the middle; one beside a mouth moves along
@@ -743,7 +750,7 @@ final class BoardSurface {
                     outline[k].z = sum / joined.size();
                 } else if (openBefore || openAfter) {
                     BoardScene.Tile other = neighbor(scene, openBefore ? before : k);
-                    if (waterSlope(tile, other)) { outline[k].z = (surface + BoardGeometry.waterZ(other)) / 2; }
+                    if (waterSlope(form, other)) { outline[k].z = (surface + BoardGeometry.waterZ(other)) / 2; }
                 }
                 gradedWater |= Math.abs(outline[k].z - surface) > .0001f;
             }
@@ -754,7 +761,7 @@ final class BoardSurface {
                 waterline[i] = new Vector3(outline[k]).lerp(outline[(k + 1) % 6], t);
             }
             crestLine = waterline.clone();
-            if (!tile.frozen()) {
+            if (tile.liquid().present() && !tile.frozen()) {
                 fan(outline, surface, Finish.TOP);
                 waterFaces.addAll(faces);
                 faces.clear();
@@ -770,9 +777,9 @@ final class BoardSurface {
         }
         // The ground: its centre at its own level, each corner at the mean of the hexes meeting there; natural land
         // with today's bank band along its steps.
-        Finish ground = !tile.liquid().present() ? Finish.TOP : tile.frozen() ? Finish.ICE : Finish.BED;
-        float[] drops = tile.liquid().present() || !natural() ? null : farDrops();
-        if (drops == null) { fan(farCorners(scene), farZ(tile), ground); } else { farBanks(farCorners(scene), drops); }
+        Finish ground = !form.liquid().present() ? Finish.TOP : form.frozen() ? Finish.ICE : Finish.BED;
+        float[] drops = form.liquid().present() || !natural() ? null : farDrops();
+        if (drops == null) { fan(farCorners(scene), farZ(form), ground); } else { farBanks(farCorners(scene), drops); }
         // A water hex's bed and shore shade as today's wet ground: their vertices carry the water's optics.
         if (tile.liquid().present() && !tile.frozen()) {
             for (Face face : faces) {
@@ -800,7 +807,7 @@ final class BoardSurface {
             boolean land = false;
             // Corner k is shared with the hexes across edges k - 1 and k.
             for (int e : new int[] { -1, (k + 5) % 6, k }) {
-                BoardScene.Tile hex = e < 0 ? tile
+                BoardScene.Tile hex = e < 0 ? form
                       : scene.tile(tile.coords().translated(BoardGeometry.edgeDirection(e)));
                 if (hex == null || hex.backdrop().present()) { continue; }
                 sum += farZ(hex);
@@ -975,6 +982,7 @@ final class BoardSurface {
      * the ground where two far hexes meet.
      */
     Map<Side, List<Face>> farWalls(BoardScene scene, float floor) {
+        if (tile.bare()) { scene = this.scene; }
         Map<Side, List<Face>> result = new LinkedHashMap<>();
         Vector3[] top = farCorners(scene);
         for (int e = 0; e < 6; e++) {
@@ -997,7 +1005,7 @@ final class BoardSurface {
             Side skirt = new Side(a, b, low, low, e);
             List<Face> faces = new ArrayList<>(relief.straightWall(skirt));
             // The next hex lower than the edge, or land beside this water: the skirt's flare (#flare) under its bank.
-            boolean shore = tile.liquid().present() && !next.liquid().present();
+            boolean shore = form.liquid().present() && !next.liquid().present();
             if (shore || farZ(next) < Math.max(a.z, b.z)) { flare(next, e, a, b, low, faces); }
             result.put(skirt, faces);
         }
@@ -1024,7 +1032,7 @@ final class BoardSurface {
         Face first = new Face(new Vector3(ib), new Vector3(ia), new Vector3(fa), Finish.CAP, e);
         Face second = new Face(new Vector3(ib), new Vector3(fa), new Vector3(fb), Finish.CAP, e);
         // Lit as the band's foot half, facing the lower hex: from half the step at the edge to its foot outside.
-        float drop = Math.max(0, Math.max(farZ(tile), Math.max(a.z, b.z)) - own);
+        float drop = Math.max(0, Math.max(farZ(form), Math.max(a.z, b.z)) - own);
         float up = FAR_BANK_NORMAL[Math.clamp(Math.round(drop / level), 1, 3) - 1];
         Vector3 out = new Vector3(middle).sub(center);
         out.z = 0;
@@ -1065,6 +1073,7 @@ final class BoardSurface {
      * picked: nothing above the ground reaches it.
      */
     Map<Side, List<Face>> distantSkirts(BoardScene scene) {
+        if (tile.bare()) { scene = this.scene; }
         Map<Side, List<Face>> result = new LinkedHashMap<>();
         if (lod != TerrainLod.DISTANT || columns || tile.backdrop().present()) { return result; }
         boolean kept = keepsDistant(scene, tile);
@@ -1356,24 +1365,24 @@ final class BoardSurface {
         boolean[] plunge = new boolean[6];
         for (int edge = 0; edge < 6; edge++) {
             BoardScene.Tile neighbor = scene.tile(tile.coords().translated(BoardGeometry.edgeDirection(edge)));
-            boolean bank = neighbor != null && !tile.joins(neighbor, BoardGeometry.edgeDirection(edge));
+            boolean bank = neighbor != null && !form.joins(neighbor, BoardGeometry.edgeDirection(edge));
             // A bank; where a slope beside it reaches into the hex, only a wet margin where the water meets it. A slope
             // up from the water runs on under it to the bed.
             shore[edge] = !bank ? 0 : least(edge);
-            rise[edge] = shore[edge] > 0 ? neighbor.elevation() - tile.elevation() : 0;
+            rise[edge] = shore[edge] > 0 ? neighbor.elevation() - form.elevation() : 0;
             if (shore[edge] == 0) {
                 openMouths |= 1 << edge;
                 // A fall owns the last stretch of its mouth: the water stops short so the sheet can curve down. Water
                 // that runs on into the board's edge is cut off there with the board.
-                if (neighbor != null && tile.elevation() > neighbor.elevation() && !waterSlope(tile, neighbor)) {
-                    lip[edge] = fallLip(BoardGeometry.surfaceZ(tile), BoardGeometry.surfaceZ(neighbor));
+                if (neighbor != null && form.elevation() > neighbor.elevation() && !waterSlope(form, neighbor)) {
+                    lip[edge] = fallLip(BoardGeometry.surfaceZ(form), BoardGeometry.surfaceZ(neighbor));
                 }
                 plunge[edge] = receivesFall(neighbor);
             }
         }
-        canal = !tile.frozen() && !columns && relief.canalHex();
+        canal = !columns && relief.canalHex();
         deckCuts = canal ? rampCuts(scene) : List.of();
-        waterline = shoreline(scene, shore, rise, plunge, BoardGeometry.waterZ(tile));
+        waterline = shoreline(scene, shore, rise, plunge, BoardGeometry.waterZ(form));
         gradeWaterline(scene, shore);
         for (int edge = 0; edge < 6; edge++) {
             if (lip[edge] > 0) {
@@ -1411,15 +1420,16 @@ final class BoardSurface {
                 quad(lipA, lipB, bedOutline[next], bedOutline[index], Finish.SHORE, edge);
             }
         }
+        // The entire channel, from the banks to the floor, survives drainage. No sheet, cuts or falls do.
+        if (tile.bare()) { return; }
+        outline.addAll(List.of(waterline));
         if (tile.frozen()) {
-            outline.addAll(List.of(waterline));
             freeze(scene, shore, surface, plunge);
         } else {
             // The water recedes from each crest; the sheet's lip curves back down over it.
-            outline.addAll(List.of(waterline));
             water.addAll(List.of(surface));
             if (!tile.liquid().molten()) {
-                if (gradedWater) { slopingSurface(surface); }
+                if (gradedWater) { slopingSurface(surface, waterFaces, Finish.TOP); }
                 else { polygon(surface, Finish.TOP, waterFaces); }
             }
         }
@@ -1460,15 +1470,29 @@ final class BoardSurface {
         float scale = BoardGeometry.hexScale(), top = BoardGeometry.surfaceZ(tile), water = BoardGeometry.waterZ(tile);
         float bottom = water - ICE_DRAFT * scale;
         int n = waterline.length;
-        Vector3[] slab = new Vector3[n];
         float area = 0;
         for (int i = 0; i < n; i++) {
-            slab[i] = new Vector3(waterline[i].x, waterline[i].y, top);
             Vector3 next = waterline[(i + 1) % n];
             area += waterline[i].x * next.y - next.x * waterline[i].y;
         }
         // Outward is to the right of the contour's direction when it runs counter-clockwise.
         float outward = Math.signum(area);
+        if (gradedWater) {
+            // A stream freezes in place. Only an actual cliff pulls the drawn rim back from the support.
+            Vector3[] rim = slopingSurface(surface, iceSlab, Finish.ICE);
+            if (Arrays.equals(surface, waterline)) { faces.addAll(iceSlab); }
+            else { slopingSurface(waterline, faces, Finish.ICE); }
+            for (int edge = 0; edge < 6; edge++) {
+                if (shore[edge] == 0 ? neighbor(scene, edge) != null : frozenBank(scene, shore, edge)) { continue; }
+                for (int j = 0; j < SHORE_SEGMENTS; j++) {
+                    int i = edge * SHORE_SEGMENTS + j;
+                    iceSkirt(iceBroken, rim[i], rim[(i + 1) % n], rim[i].z - (top - bottom), outward);
+                }
+            }
+            return;
+        }
+        Vector3[] slab = new Vector3[n];
+        for (int i = 0; i < n; i++) { slab[i] = new Vector3(waterline[i].x, waterline[i].y, top); }
         boolean[] ragged = new boolean[6], continuous = new boolean[6], iced = new boolean[6], broken = new boolean[6];
         List<Vector3[]> impact = new ArrayList<>();
         boolean[] impacted = new boolean[6];
@@ -1479,8 +1503,9 @@ final class BoardSurface {
             ragged[edge] = level && !other.frozen();
             // Frozen land's ice runs down the bank to the slab; a cut edge there would split the sheet.
             iced[edge] = frozenBank(scene, shore, edge);
-            // The board's edge cuts the slab straight, as it cuts all water.
-            broken[edge] = other != null && crests[edge] == null && !plunge[edge]
+            // In vacuum ice reaches the bank. There is no strip of open water or drifting slush along it.
+            broken[edge] = !tile.vacuumIce()
+                  && other != null && crests[edge] == null && !plunge[edge]
                   && !continuous[edge] && !ragged[edge] && !iced[edge];
             if (plunge[edge] && !other.frozen() && !other.liquid().molten()) {
                 // Reuse the actual crest and completed sheet, including joined corners and stream bulges.
@@ -1760,7 +1785,7 @@ final class BoardSurface {
     /** The ice's exposed edge below a to b, facing out of it. */
     private static void iceSkirt(List<Face> into, Vector3 a, Vector3 b, float bottom, float outward) {
         Vector3 facing = new Vector3(b.y - a.y, a.x - b.x, 0).scl(outward);
-        Vector3 lowA = new Vector3(a.x, a.y, bottom), lowB = new Vector3(b.x, b.y, bottom);
+        Vector3 lowA = new Vector3(a.x, a.y, bottom), lowB = new Vector3(b.x, b.y, bottom + (b.z - a.z));
         iceFace(into, a, b, lowB, facing);
         iceFace(into, a, lowB, lowA, facing);
     }
@@ -1771,15 +1796,20 @@ final class BoardSurface {
         into.add(normal.dot(facing) >= 0 ? new Face(a, b, c, Finish.ICE) : new Face(a, c, b, Finish.ICE));
     }
 
+    /** Vacuum freezes the river in place. Authored ice shelves keep their level and impact pockets. */
+    static boolean followsGrade(BoardScene.Tile tile) {
+        return !tile.frozen() || tile.vacuumIce();
+    }
+
     /** Connected liquid steps, including lava, use surface levels, never the depths of their beds. */
     static boolean waterSlope(BoardScene.Tile a, BoardScene.Tile b) {
-        return a != null && b != null && !a.frozen() && !b.frozen()
+        return a != null && b != null && followsGrade(a) && followsGrade(b)
               && a.liquid().present() && a.joins(b)
               && Math.abs(a.elevation() - b.elevation()) <= 2;
     }
 
     private boolean receivesFall(BoardScene.Tile neighbor) {
-        return neighbor != null && neighbor.elevation() > tile.elevation() && !waterSlope(tile, neighbor);
+        return neighbor != null && neighbor.elevation() > form.elevation() && !waterSlope(form, neighbor);
     }
 
     /** Distance in hex widths to the cliff behind a lava fall, local to the receiving pool.
@@ -1796,14 +1826,14 @@ final class BoardSurface {
 
     /** Both halves of an open mouth share its height and ease back to their own centre's water level. */
     private void gradeWaterline(BoardScene scene, float[] shore) {
-        if (tile.frozen()) { return; }
-        float base = BoardGeometry.waterZ(tile);
+        if (!followsGrade(form)) { return; }
+        float base = BoardGeometry.waterZ(form);
         float[] ends = new float[6];
         for (int k = 0; k < 6; k++) {
             BoardScene.Tile next = neighbor(scene, k);
-            if (shore[k] == 0 && waterSlope(tile, next) && next.elevation() != tile.elevation()) {
+            if (shore[k] == 0 && waterSlope(form, next) && next.elevation() != form.elevation()) {
                 if (waterGrades == null) { waterGrades = new ArrayList<>(2); }
-                waterGrades.add(StreamSlope.between(tile, next));
+                waterGrades.add(StreamSlope.between(form, next));
             }
             int previous = (k + 5) % 6;
             if (shore[previous] == 0 && shore[k] == 0) {
@@ -1814,13 +1844,13 @@ final class BoardSurface {
             } else {
                 BoardScene.Tile other = shore[previous] == 0 ? neighbor(scene, previous)
                       : shore[k] == 0 ? neighbor(scene, k) : null;
-                ends[k] = waterSlope(tile, other) ? (base + BoardGeometry.waterZ(other)) / 2 : base;
+                ends[k] = waterSlope(form, other) ? (base + BoardGeometry.waterZ(other)) / 2 : base;
             }
             ends[k] = Math.min(ends[k], relief.spillwayLimit(k));
         }
         for (int e = 0; e < 6; e++) {
             BoardScene.Tile other = neighbor(scene, e);
-            float middle = shore[e] == 0 && waterSlope(tile, other) ? (base + BoardGeometry.waterZ(other)) / 2 : base;
+            float middle = shore[e] == 0 && waterSlope(form, other) ? (base + BoardGeometry.waterZ(other)) / 2 : base;
             Vector3 a = waterline[e * SHORE_SEGMENTS], b = waterline[(e + 1) * SHORE_SEGMENTS % waterline.length];
             // The water can't rise above a low apron between its shared endpoints.
             boolean spillway = wetCliffs[e] && (Float.isFinite(relief.spillwayLimit(e))
@@ -1854,7 +1884,7 @@ final class BoardSurface {
      */
     private List<BoardScene.Tile> corner(BoardScene scene, int index,
           BiPredicate<BoardScene.Tile, BoardScene.Tile> joins) {
-        List<BoardScene.Tile> joined = new ArrayList<>(List.of(tile));
+        List<BoardScene.Tile> joined = new ArrayList<>(List.of(form));
         for (int pass = 0; pass < 2; pass++) {
             for (int e : new int[] { (index + 5) % 6, index }) {
                 BoardScene.Tile other = neighbor(scene, e);
@@ -1895,7 +1925,7 @@ final class BoardSurface {
      * same smooth profile, with matching downhill tangents. Adjacent outlets share the strongest descent.
      */
     private float waterGrade(float x, float y) {
-        float base = BoardGeometry.waterZ(tile);
+        float base = BoardGeometry.waterZ(form);
         if (waterGrades == null) { return base; }
         float up = 0, down = 0;
         for (StreamSlope grade : waterGrades) {
@@ -1908,7 +1938,7 @@ final class BoardSurface {
 
     /** The shared mouth/crest profile is exact at the rim; its correction eases away inside the channel. */
     private float waterGrade(float x, float y, Vector3 rim, float inward) {
-        float base = BoardGeometry.waterZ(tile);
+        float base = BoardGeometry.waterZ(form);
         float level = waterGrade(x, y) + (rim.z - waterGrade(rim.x, rim.y)) * ease(inward);
         // A neighbouring chute can pull the uncorrected profile well below a level lip.
         // Its correction must never build a ridge above the feeding pool or a trough below the mouth.
@@ -1918,29 +1948,95 @@ final class BoardSurface {
     /** Rings between a descending transparent stream's rim and its level centre. */
     private static final int SLOPE_RINGS = 4;
 
-    /** Sample a transparent stream's rounded descent, with a level centre. */
-    private void slopingSurface(Vector3[] outer) {
-        Vector3[] ring = outer;
-        float base = BoardGeometry.waterZ(tile);
-        for (int k = 1; k <= SLOPE_RINGS; k++) {
-            float x = k / (float) SLOPE_RINGS, scale = 1 - PLATEAU * x;
+    /** Water and ice share the same descent and level centre. Raise only the finished ice by its freeboard. */
+    private Vector3[] slopingSurface(Vector3[] outer, List<Face> into, Finish finish) {
+        float lift = finish == Finish.ICE ? BoardGeometry.hexScale() : 0;
+        Vector3[] rim = outer;
+        if (lift != 0) {
+            rim = new Vector3[outer.length];
+            for (int i = 0; i < outer.length; i++) { rim[i] = new Vector3(outer[i]).add(0, 0, lift); }
+        }
+        Vector3[] ring = rim;
+        int rings = lift == 0 ? SLOPE_RINGS : switch (lod) {
+            case FULL -> 16;
+            case MEDIUM -> 10;
+            default -> SLOPE_RINGS;
+        };
+        for (int k = 1; k <= rings; k++) {
+            float x = k / (float) rings, scale = 1 - PLATEAU * x;
             Vector3[] inner = new Vector3[outer.length];
             for (int i = 0; i < outer.length; i++) {
                 float px = center.x + (outer[i].x - center.x) * scale;
                 float py = center.y + (outer[i].y - center.y) * scale;
-                inner[i] = new Vector3(px, py, waterGrade(px, py, outer[i], x));
+                float z = waterGrade(px, py, outer[i], x) + lift;
+                if (lift != 0 && k < rings) { z += frozenCrest(px, py, z, x); }
+                inner[i] = new Vector3(px, py, z);
             }
             for (int i = 0; i < outer.length; i++) {
                 int j = (i + 1) % outer.length;
-                waterFaces.add(new Face(ring[i], ring[j], inner[j], Finish.TOP));
-                waterFaces.add(new Face(ring[i], inner[j], inner[i], Finish.TOP));
+                into.add(new Face(ring[i], ring[j], inner[j], finish));
+                into.add(new Face(ring[i], inner[j], inner[i], finish));
             }
             ring = inner;
         }
-        Vector3 anchor = new Vector3(center.x, center.y, base);
+        Vector3 anchor = new Vector3(center.x, center.y, BoardGeometry.waterZ(tile) + lift);
         for (int i = 0; i < ring.length; i++) {
-            waterFaces.add(new Face(anchor, ring[i], ring[(i + 1) % ring.length], Finish.TOP));
+            into.add(new Face(anchor, ring[i], ring[(i + 1) % ring.length], finish));
         }
+        return rim;
+    }
+
+    /** Short standing waves follow the fall line. Pin the shared rim and the plateau at their exact heights. */
+    private float frozenCrest(float x, float y, float z, float inward) {
+        float m = BoardRelief.metres(1);
+        float drop = Math.abs(z - BoardGeometry.surfaceZ(tile)) / m;
+        float moving = BoardRelief.smooth(drop) * 4 * inward * (1 - inward);
+        float swell = meander(x, y, 13.7f);
+        float chop = BoardRelief.gradient(x / (1.7f * m), y / (1.7f * m));
+        float wave = (float) Math.sin(2.9f * z / m + 4.6f * swell + 1.4f * chop);
+        return moving * m * (.35f * Math.max(0, wave) * wave + .13f * chop);
+    }
+
+    /** Metres across and down the current from the shared mouth. Both renderers freeze the same run of foam. */
+    record FrozenStream(Vector3 normal, float across, float along, float flow) {}
+
+    Map<Vector3, FrozenStream> frozenStream() {
+        if (!gradedWater || iceSlab.isEmpty()) { return Map.of(); }
+        var normals = vertexNormals(iceSlab);
+        var stream = new HashMap<Vector3, FrozenStream>();
+        for (int edge = 0; edge < 6; edge++) {
+            var next = neighbor(scene, edge);
+            if (!mouth(edge) || !waterSlope(tile, next)) { continue; }
+            boolean upstream = tile.elevation() > next.elevation();
+            var high = upstream ? tile : next;
+            var low = upstream ? next : tile;
+            StreamSlope slope = StreamSlope.between(high, low);
+            // Give the two meshes a common tangent along the cut, even across detail levels.
+            for (int i = 1; i < SHORE_SEGMENTS; i++) {
+                Vector3 p = waterline[edge * SHORE_SEGMENTS + i];
+                var normal = normals.get(new Vector3(p).add(0, 0, BoardGeometry.hexScale()));
+                if (normal != null) { normal.set(slope.normal(p.x, p.y)); }
+            }
+            if (high.elevation() == low.elevation()) { continue; }
+            Vector3 a = waterline[edge * SHORE_SEGMENTS], b = waterline[(edge + 1) % 6 * SHORE_SEGMENTS];
+            float x = (a.x + b.x) * .5f, y = (a.y + b.y) * .5f;
+            float metres = 1 / (BoardRelief.metres(1) * (float) Math.hypot(slope.dx, slope.dy));
+            float width = streamWidth(high);
+            for (var entry : normals.entrySet()) {
+                Vector3 p = entry.getKey();
+                float along = (p.x - x) * slope.dx + (p.y - y) * slope.dy;
+                float across = (p.y - y) * slope.dx - (p.x - x) * slope.dy;
+                // Downhill rush builds below the lip and fans out past the toe into the receiving pool.
+                float reach = BoardRelief.smooth((along + .39f) / .33f) * BoardRelief.smooth((.48f - along) / .26f);
+                float core = streamCore(edge, width + Math.max(0, along) * BoardGeometry.width() * .36f, p);
+                float flow = reach * (.32f + .68f * core) * (high.elevation() - low.elevation() == 1 ? .76f : 1);
+                var prior = stream.get(p);
+                if (prior == null || prior.flow() < flow) {
+                    stream.put(p, new FrozenStream(entry.getValue(), across * metres, along * metres, flow));
+                }
+            }
+        }
+        return stream;
     }
 
     float waterHeight(float x, float y) {
@@ -1950,8 +2046,9 @@ final class BoardSurface {
     private float waterHeight(float x, float y, float bankZ) {
         float height = BoardGeometry.waterZ(tile);
         if (!gradedWater) { return height; }
-        float drawn = waterSupport == null ? sampleHeight(waterFaces, x, y, Float.NaN) : waterSupport.height(x, y);
-        if (Float.isFinite(drawn)) { return drawn; }
+        float drawn = waterSupport == null ? sampleHeight(tile.frozen() ? iceSlab : waterFaces, x, y, Float.NaN, true)
+              : tile.frozen() ? waterSupport.top(x, y) : waterSupport.height(x, y);
+        if (Float.isFinite(drawn)) { return tile.frozen() ? drawn - BoardGeometry.hexScale() : drawn; }
         // Bank vertices lie outside the water mesh. Extend the nearest shore's height for their wetness and bed
         // tint; reverting to the hex's level painted dry banks beside a descending stream as deep water.
         float nearest = Float.POSITIVE_INFINITY;
@@ -1979,6 +2076,15 @@ final class BoardSurface {
     /** Emerged ground follows the damp margin, but never acquires a water column from a higher pool upstream. */
     float bankWaterHeight(Vector3 p) {
         return gradedWater ? Math.min(p.z, waterHeight(p.x, p.y, p.z)) : BoardGeometry.waterZ(tile);
+    }
+
+    /** Exposed fines follow the former stream, including its shallow bars. The new dry ground has no water depth. */
+    float drySediment(Vector3 p) {
+        if (!tile.bare() || !form.water() || form.surface() != BoardScene.Surface.LUNAR) { return 0; }
+        float scour = (waterGrade(p.x, p.y) - p.z) / BoardGeometry.hexScale();
+        // Deeper basins already have a distinct mineral floor. Keep a continuous trace up the shallow tributaries.
+        float shallow = BoardRelief.smooth(1 + p.z / BoardGeometry.level());
+        return shallow * BoardRelief.smooth(scour) * (.41f + .14f * meander(p.x, p.y, 9.7f));
     }
 
     /**
@@ -2092,7 +2198,7 @@ final class BoardSurface {
         // Only a fall standing free between two banks breaks unevenly; falls that run on round a corner stay smooth.
         float jut = joinA[edge] == null && joinB[edge] == null ? LIP_JUT * BoardGeometry.hexScale() : 0;
         return new Crest(a, b, startTangent, endTangent, new Vector3(corners[edge]), edgeOutward(edge), jut,
-              BoardGeometry.waterZ(tile));
+              BoardGeometry.waterZ(form));
     }
 
     /**
@@ -2122,7 +2228,7 @@ final class BoardSurface {
             return;
         }
         int count = waterline.length;
-        float surface = BoardGeometry.waterZ(tile), full = depth(tile), ledge = LIP_DEPTH * BoardGeometry.hexScale();
+        float surface = BoardGeometry.waterZ(form), full = depth(form), ledge = LIP_DEPTH * BoardGeometry.hexScale();
         boolean[] spills = new boolean[6];
         for (int edge = 0; edge < 6; edge++) {
             spills[edge] = crests[edge] != null;
@@ -2141,7 +2247,7 @@ final class BoardSurface {
         for (int edge = 0; edge < 6; edge++) {
             scour[edge] = plunge[edge] ? 1 : 0;
             // Under a slope that runs on down to the bed the bed takes its full depth near the slope's foot.
-            steep[edge] = relief.slope(edge) ? 2 : bankSteep(shore[edge] == 0 ? Float.NaN : rise[edge], tile.waterDepth());
+            steep[edge] = relief.slope(edge) ? 2 : bankSteep(shore[edge] == 0 ? Float.NaN : rise[edge], form.waterDepth());
         }
         float[] rim = new float[count];
         for (int i = 0; i < count; i++) {
@@ -2153,13 +2259,13 @@ final class BoardSurface {
                 // bed keeps its own depth.
                 BoardScene.Tile other = neighbor(scene, edge);
                 float middle = spills[edge] ? ledge
-                      : shore[edge] == 0 && other != null && (other.elevation() == tile.elevation() || waterSlope(tile, other))
+                      : shore[edge] == 0 && other != null && (other.elevation() == form.elevation() || waterSlope(form, other))
                             ? (full + depth(other)) / 2 : full;
                 int next = (edge + 1) % 6;
                 Vector3 a = waterline[edge * SHORE_SEGMENTS], b = waterline[next * SHORE_SEGMENTS];
-                if (gradedWater && waterSlope(tile, other) && tile.elevation() != other.elevation()) {
+                if (gradedWater && waterSlope(form, other) && form.elevation() != other.elevation()) {
                     // The same section from either bank. A deep receiving pool cannot widen the incoming stream.
-                    var upper = tile.elevation() > other.elevation() ? tile : other;
+                    var upper = form.elevation() > other.elevation() ? form : other;
                     float width = streamWidth(upper);
                     if (width < BoardGeometry.width() * .5f) {
                         float core = streamCore(edge, width, waterline[i]);
@@ -2171,12 +2277,12 @@ final class BoardSurface {
                 // Taper the channel before joining its ends. An open junction keeps its shared depth
                 // instead of rising to a thin film in one segment and pushing sandbars above the water.
                 rim[i] = mouthDepth(waterline[i], a, ends[edge], b, ends[next], middle);
-                if (spills[edge] && !tile.frozen() && !tile.liquid().molten()) {
+                if (spills[edge] && !form.frozen() && !form.liquid().molten()) {
                     // The crest is also the top of the cliff. Raise the bed itself on either
                     // side of the channel, keeping shared corners and the low central sill.
                     float s = i % SHORE_SEGMENTS / (float) SHORE_SEGMENTS;
                     float bank = Math.min(joinA[edge] == null ? s : 1, joinB[edge] == null ? 1 - s : 1);
-                    float margin = crests[edge].spillMargin(tile.waterDepth());
+                    float margin = crests[edge].spillMargin(form.waterDepth());
                     if (bank < margin) {
                         float rock = .85f + .65f * meander(outer[i].x, outer[i].y, 3.1f);
                         rim[i] = BoardRelief.lerp(rim[i], -rock * BoardGeometry.hexScale(),
@@ -2189,7 +2295,7 @@ final class BoardSurface {
             }
         }
         Vector3[] ring = new Vector3[count];
-        boolean shallow = tile.waterDepth() == 0 && !tile.frozen() && !tile.liquid().molten();
+        boolean shallow = form.waterDepth() == 0 && followsGrade(form) && !form.liquid().molten();
         float[] bank = new float[count];
         for (int i = 0; i < count; i++) {
             int edge = i / SHORE_SEGMENTS;
@@ -2199,10 +2305,10 @@ final class BoardSurface {
             float bed = shallow ? shallowBed(rim[i], outer[i].x, outer[i].y, bank[i]) : rim[i];
             ring[i] = new Vector3(outer[i].x, outer[i].y, outer[i].z - bed);
         }
-        if (tile.frozen()) {
+        if (form.frozen()) {
             // Ice on a level bank runs to the slab, a pixel above the liquid. Leave shared mouths and
             // broken shores at the waterline, including the ends where they join the frozen contour.
-            float top = BoardGeometry.surfaceZ(tile);
+            float top = BoardGeometry.surfaceZ(form);
             for (int edge = 0; edge < 6; edge++) {
                 if (!frozenBank(scene, shore, edge)) { continue; }
                 int start = frozenBank(scene, shore, (edge + 5) % 6) ? 0 : 1;
@@ -2211,7 +2317,7 @@ final class BoardSurface {
         }
         bedOutline = ring;
         Vector3 anchor = new Vector3(center.x, center.y, surface - full);
-        if (tile.liquid().molten() && !tile.frozen()) {
+        if (form.liquid().molten() && !form.frozen()) {
             lavaBasin(ring, liquid, full);
             return;
         }
@@ -2221,7 +2327,7 @@ final class BoardSurface {
         }
         // Ordinary pools need a level floor and a bank joining it to the shared contour. Keep detail in that
         // contour, rather than repeating all its samples in concentric rings across an almost flat seabed.
-        if (!shallow && !gradedWater && !tile.liquid().molten() && sparseBed(ring, anchor, levelBed)) { return; }
+        if (!shallow && !gradedWater && !form.liquid().molten() && sparseBed(ring, anchor, levelBed)) { return; }
         if (levelBed) {
             for (int i = 0; i < count; i++) {
                 triangle(anchor, ring[i], ring[(i + 1) % count], Finish.BED, i / SHORE_SEGMENTS);
@@ -2231,7 +2337,7 @@ final class BoardSurface {
         // The optical-depth field samples this bed across chunk boundaries, independently of their render LoDs.
         int rings = 2;
         // Preserve exposed bars and the varying water-height attribute beneath descending streams.
-        boolean simplify = !shallow && !gradedWater && !tile.frozen() && !tile.liquid().molten() && lod != TerrainLod.FULL;
+        boolean simplify = !shallow && !gradedWater && !form.frozen() && !form.liquid().molten() && lod != TerrainLod.FULL;
         Vector3[][] bedRings = new Vector3[rings + 1][];
         int[] bandEnds = new int[rings + 1];
         bedRings[0] = ring;
@@ -2280,7 +2386,7 @@ final class BoardSurface {
      */
     private void canalBed(Vector3[] outer) {
         int count = outer.length;
-        float surface = BoardGeometry.waterZ(tile), floor = surface - depth(tile);
+        float surface = BoardGeometry.waterZ(form), floor = surface - depth(form);
         float run = CANAL_HALF * BoardGeometry.hexScale() - canalFloor();
         Vector3[] ring = new Vector3[count], foot = new Vector3[count];
         for (int i = 0; i < count; i++) {
@@ -2331,7 +2437,7 @@ final class BoardSurface {
     /** Opaque lava and its shallow bed share every interior vertex and diagonal, so the bed cannot pierce the melt. */
     private void lavaBasin(Vector3[] boundary, Vector3[] liquid, float depth) {
         List<Integer> perimeter = boundarySamples(boundary, liquid);
-        Vector3 anchor = new Vector3(center.x, center.y, BoardGeometry.waterZ(tile));
+        Vector3 anchor = new Vector3(center.x, center.y, BoardGeometry.waterZ(form));
         int innerSamples = 12;
         float inward = 2 / 3f;
         List<Face> surface = basinFaces(liquid, anchor, !gradedWater, perimeter, innerSamples, inward);
@@ -2368,7 +2474,7 @@ final class BoardSurface {
         }
         if (plateau) { interiorFrom = faces.size() + surface.size() - innerSamples; }
         for (Face face : surface) {
-            waterFaces.add(new Face(face.a(), face.b(), face.c(), Finish.TOP));
+            if (!tile.bare()) { waterFaces.add(new Face(face.a(), face.b(), face.c(), Finish.TOP)); }
             triangle(bed.computeIfAbsent(face.a(), p -> new Vector3(p.x, p.y, p.z - depth)),
                   bed.computeIfAbsent(face.b(), p -> new Vector3(p.x, p.y, p.z - depth)),
                   bed.computeIfAbsent(face.c(), p -> new Vector3(p.x, p.y, p.z - depth)), Finish.BED, face.landEdge());
@@ -2590,11 +2696,11 @@ final class BoardSurface {
      * beds join only at their own level.
      */
     private float cornerDepth(BoardScene scene, int index) {
-        boolean molten = tile.liquid().molten();
+        boolean molten = form.liquid().molten();
         List<BoardScene.Tile> joined = corner(scene, index, (a, b) -> a.joins(b)
               && (a.elevation() == b.elevation() || !molten && waterSlope(a, b)));
         float sum = 0;
-        int low = tile.elevation(), high = low;
+        int low = form.elevation(), high = low;
         for (BoardScene.Tile other : joined) {
             sum += depth(other);
             low = Math.min(low, other.elevation());
@@ -2638,7 +2744,7 @@ final class BoardSurface {
             return beside.elevation() == below.elevation() && beside.joins(below)
                   ? edgeOutward(edge).add(edgeOutward(side)).nor() : null;
         }
-        if (shore[side] != 0 || beside.elevation() != tile.elevation() || beside.frozen() != tile.frozen()
+        if (shore[side] != 0 || beside.elevation() != form.elevation() || beside.frozen() != form.frozen()
               || !beside.joins(below)) { return null; }
         boolean before = side == (edge + 5) % 6;
         Vector3 corner = before ? corners[edge] : corners[side];
@@ -2740,7 +2846,7 @@ final class BoardSurface {
         float distance = (float) Math.hypot(boundary.x - waterline.x, boundary.y - waterline.y);
         float fraction = Math.min(1, BoardRelief.SHORE_LIP * BoardGeometry.hexScale() / Math.max(distance, .0001f));
         Vector3 lip = new Vector3(waterline).lerp(boundary, fraction);
-        boolean graded = !tile.liquid().molten();
+        boolean graded = !form.liquid().molten();
         if (graded && index % SHORE_SEGMENTS == 0) {
             int edge = index / SHORE_SEGMENTS, before = (edge + 5) % 6;
             graded = (!mouth(edge) || relief.gradedBankMouth(edge))
@@ -2769,7 +2875,7 @@ final class BoardSurface {
             Vector3 a = shoreCorners[k], b = shoreCorners[(k + 1) % 6];
             // A separated side keeps no bank of its own: its land is the strip in the shore field, which stops short of a free end.
             BoardScene.Tile across = neighbor(scene, k);
-            if (inset[k] > 0 && (across == null || !across.liquid().connects(tile.liquid()))) {
+            if (inset[k] > 0 && (across == null || !across.liquid().connects(form.liquid()))) {
                 float width = relief.slope(k) || rise[k] != 0 ? inset[k] : SHORE_BANK * scale;
                 Vector3 inward = new Vector3(b).sub(a).crs(Vector3.Z).nor().scl(-1);
                 banks.add(new Bank(a.x, a.y, inward.x, inward.y, width));
@@ -2793,7 +2899,7 @@ final class BoardSurface {
             } else if (relief.wetCliffCorner(k) || !in && !out && (relief.wetCliff(before) || relief.wetCliff(k))) {
                 // A beach ending against a cliff tapers to the shared rock seam, not to a freestanding sand shelf.
                 anchors[k] = relief.seam(k, k, 0);
-            } else if (BoardConcrete.concreteBank(scene, tile, before) || BoardConcrete.concreteBank(scene, tile, k)) {
+            } else if (BoardConcrete.concreteBank(scene, form, before) || BoardConcrete.concreteBank(scene, form, k)) {
                 // A poured edge meets the water directly. No beach setback, rounded corner or natural shore field.
                 anchors[k] = new Vector3(shoreCorners[k]);
             } else if (in && out || in != out && stripTip(scene, k, in)) {
@@ -2817,7 +2923,7 @@ final class BoardSurface {
         Vector3[] result = new Vector3[6 * SHORE_SEGMENTS];
         for (int edge = 0; edge < 6; edge++) {
             int next = (edge + 1) % 6;
-            Vector3[] bank = inset[edge] == 0 || !canal && (relief.wetCliff(edge) || BoardConcrete.concreteBank(scene, tile, edge))
+            Vector3[] bank = inset[edge] == 0 || !canal && (relief.wetCliff(edge) || BoardConcrete.concreteBank(scene, form, edge))
                   ? null : bank(anchors[edge], anchors[next], plunge, edge);
             // Across a canal's mouth its floor runs out to the edge between its linings, which meet the next canal's.
             boolean lined = canal && bank == null && (anchors[edge].dst2(shoreCorners[edge]) > 1e-6f
@@ -2888,7 +2994,7 @@ final class BoardSurface {
                     if (toCliff) { toCorrection = Math.min(toCorrection, room); }
                 }
                 float correction = fromCorrection * ease(2 * t) + toCorrection * ease(2 * (1 - t));
-                float core = Math.min(rawRadius, (tile.waterDepth() > 0 ? 12 : 4) * BoardGeometry.hexScale());
+                float core = Math.min(rawRadius, (form.waterDepth() > 0 ? 12 : 4) * BoardGeometry.hexScale());
                 float radius = Math.min(outerRadius, Math.max(core, rawRadius + correction));
                 trace[i].sub(center).scl(radius / rawRadius).add(center);
             }
@@ -2978,7 +3084,7 @@ final class BoardSurface {
     private boolean stripTip(BoardScene scene, int k, boolean mouthBefore) {
         BoardScene.Tile bank = neighbor(scene, mouthBefore ? k : (k + 5) % 6);
         BoardScene.Tile mouth = neighbor(scene, mouthBefore ? (k + 5) % 6 : k);
-        return bank != null && mouth != null && bank.liquid().connects(tile.liquid()) && bank.joins(mouth);
+        return bank != null && mouth != null && bank.liquid().connects(form.liquid()) && bank.joins(mouth);
     }
 
     /**
@@ -2992,7 +3098,7 @@ final class BoardSurface {
         float least = mouthLimit(k, plunge) / c.dst(o);
         float mx = (c.x + o.x) / 2, my = (c.y + o.y) / 2;
         float seed = .5f;
-        if (shore(mx, my) <= 0 && !tile.liquid().molten()) {
+        if (shore(mx, my) <= 0 && !form.liquid().molten()) {
             // A narrow curved stream can cross the side away from its midpoint. Find its wet centre, using the
             // same sampling order from either hex, before tracing toward either bank.
             boolean forward = c.x < o.x || c.x == o.x && c.y < o.y;
@@ -3026,7 +3132,7 @@ final class BoardSurface {
         float scale = BoardGeometry.hexScale(), reach = relief.cornerReach(k);
         // Water needs room for the whole sheet. Lava contracts into streams, so leave the bank at the
         // foot of the cliff instead of projecting two triangular corners of melt under the free sides.
-        float cut = plunge ? (tile.liquid().molten() ? HUG : PLUNGE_OPENING) : MOUTH_OPENING;
+        float cut = plunge ? (form.liquid().molten() ? HUG : PLUNGE_OPENING) : MOUTH_OPENING;
         float opening = (BEACH - cut) * scale * 1.1547005f;
         // Past a bank a deck has moved, a riverside's width across the corner, so the shore runs out to the mouth's end
         // without crossing the bank; elsewhere over lower land as at a corner that stays.
@@ -3185,9 +3291,10 @@ final class BoardSurface {
             List<Face> kept = carve(faces, outline);
             faces.clear();
             faces.addAll(kept);
-            kept = subtract(waterFaces, outline, false);
-            waterFaces.clear();
-            waterFaces.addAll(kept);
+            List<Face> sheet = tile.frozen() ? iceSlab : waterFaces;
+            kept = subtract(sheet, outline, false);
+            sheet.clear();
+            sheet.addAll(kept);
             List<Vector3> floor = new ArrayList<>();
             for (int i = 0; i < 4; i++) {
                 Vector3 p = outline.get(i), q = outline.get((i + 1) % 4);
@@ -3198,6 +3305,7 @@ final class BoardSurface {
                 float dx = q.x - p.x, dy = q.y - p.y, length2 = dx * dx + dy * dy;
                 List<Vector3[]> rim = new ArrayList<>();
                 for (Face face : faces) {
+                    if (face.finish() == Finish.ICE) { continue; } // The ramp's wall only joins the lining.
                     Vector3[] corners = { face.a(), face.b(), face.c() };
                     for (int k = 0; k < 3; k++) {
                         Vector3 u = corners[k], v = corners[(k + 1) % 3];
@@ -3397,7 +3505,7 @@ final class BoardSurface {
 
     /** A canal's floor half-width: its lining's batter, steepened where the floor would grow narrower than it keeps. */
     private float canalFloor() {
-        return Math.max(CANAL_FLOOR * BoardGeometry.hexScale(), CANAL_HALF * BoardGeometry.hexScale() - depth(tile) * CANAL_BATTER);
+        return Math.max(CANAL_FLOOR * BoardGeometry.hexScale(), CANAL_HALF * BoardGeometry.hexScale() - depth(form) * CANAL_BATTER);
     }
 
     /**
@@ -3416,7 +3524,7 @@ final class BoardSurface {
 
     /** The board's shore field of this hex's liquid at (x, y): positive in it (see {@link BoardRelief#shore}). */
     private float shore(float x, float y) {
-        return relief.shore(x, y, tile.liquid().molten());
+        return relief.shore(x, y, form.liquid().molten());
     }
 
     /**
@@ -3540,7 +3648,7 @@ final class BoardSurface {
         bank = new BoardRoadBank(scene, tile, relief);
         if (!bank.active()) {
             bank = null;
-        } else if (tile.liquid().present()) {
+        } else if (form.liquid().present()) {
             // A water hex's shore reaches into the dry hexes around, whose ground it shares: split on the same grid, it
             // eases alike, though the field leaves the water's own cell as it is. Its vertices move in place, as its
             // water shares them.
@@ -3554,7 +3662,7 @@ final class BoardSurface {
             faces.clear();
             faces.addAll(eased);
         }
-        boolean wet = tile.liquid().present();
+        boolean wet = form.liquid().present();
         if (wet) { bank = null; }
         if (wet && !BoardRoad.groundShown(tile)) {
             // Ice, lava or a deck keeps roads off this hex's ground, but its shore can reach into a road's reserved ground
@@ -3769,8 +3877,8 @@ final class BoardSurface {
         float tolerance = .01f * BoardGeometry.hexScale();
         for (int edge = 0; edge < 6; edge++) {
             var next = scene.tile(tile.coords().translated(BoardGeometry.edgeDirection(edge)));
-            if (next == null || next.backdrop().present() || next.elevation() == tile.elevation()
-                  || next.elevation() > tile.elevation() && next.surface() != BoardScene.Surface.CONCRETE) { continue; }
+            if (next == null || next.backdrop().present() || next.elevation() == form.elevation()
+                  || next.elevation() > form.elevation() && next.surface() != BoardScene.Surface.CONCRETE) { continue; }
             Vector3 p = moved(edge), q = moved((edge + 1) % 6);
             if (edgeDistance(a, p, q) < tolerance && edgeDistance(b, p, q) < tolerance) { return true; }
         }
@@ -4507,6 +4615,7 @@ final class BoardSurface {
 
     /** Neighbours must have completed construction; only their immutable edge topography is borrowed. */
     List<Face> walls(BoardScene scene, float floor, Map<Coords, BoardSurface> neighbors) {
+        if (tile.bare() && !columns) { scene = this.scene; }
         if (farHex) {
             // The far level's own walls, the ones it draws (#farWalls): picking meets what is drawn.
             if (wallFaces == null || wallFloor != floor) {
@@ -4525,7 +4634,7 @@ final class BoardSurface {
             wallFaces.addAll(retainingWalls);
             for (int d = 0; d < 6; d++) {
                 var lower = scene.tile(tile.coords().translated(d));
-                if (lower == null || lower.elevation() >= tile.elevation()) { continue; }
+                if (lower == null || lower.elevation() >= form.elevation()) { continue; }
                 for (var tunnel : BoardTunnel.entrances(scene, lower)) { tunnel.cut(wallFaces, relief); }
             }
             // The walls meet the hex's own ground at the bank's grid cuts and the road's vertices (#closeTJunctions).
@@ -4575,7 +4684,7 @@ final class BoardSurface {
             shoreShifts[k] = tile.backdrop().present() ? new float[2] : relief.shoreShift(k);
             wetCliffs[k] = relief.wetCliff(k);
             var next = scene.neighbor(tile, BoardGeometry.edgeDirection(k));
-            if (tile.liquid().present() || next != null && next.liquid().present()) { waterSeamEdges |= 1 << k; }
+            if (form.liquid().present() || next != null && next.liquid().present()) { waterSeamEdges |= 1 << k; }
         }
     }
 
@@ -4625,6 +4734,7 @@ final class BoardSurface {
 
     /** The build's completed surfaces save reconstructing neighbouring tops; the lookup is not retained. */
     List<Side> sides(BoardScene scene, float floor, Map<Coords, BoardSurface> neighbors) {
+        if (tile.bare() && !columns) { scene = this.scene; }
         if (tile.backdrop().present()) { return List.of(); }
         List<Side> result = new ArrayList<>();
         for (int edge = 0; edge < 6; edge++) {
@@ -4634,13 +4744,13 @@ final class BoardSurface {
             // An aerospace picking plane has no solid ground to hide this column's exposed side.
             if (neighbor != null && neighbor.backdrop().present()) { neighbor = null; }
             // The basin already joins the bed to this apron. Its nominal uphill level is not a second wall.
-            if (!columns && wetCliffs[edge] && neighbor != null && neighbor.elevation() < tile.elevation()) { continue; }
-            if (mouth(edge) && neighbor != null && neighbor.elevation() == tile.elevation()) {
+            if (!columns && wetCliffs[edge] && neighbor != null && neighbor.elevation() < form.elevation()) { continue; }
+            if (mouth(edge) && neighbor != null && neighbor.elevation() == form.elevation()) {
                 continue; // Beds of one level share their mouth's profile and their banks' top: nothing stands between.
             }
             // Water at this dry hex's level owns the bank between them: its sculpted shore rises to this hex's top.
-            if (!columns && neighbor != null && neighbor.liquid().present() && !tile.liquid().present()
-                  && neighbor.elevation() == tile.elevation() && relief.sculpted()) { continue; }
+            if (!columns && neighbor != null && neighbor.liquid().present() && !form.liquid().present()
+                  && neighbor.elevation() == form.elevation() && relief.sculpted()) { continue; }
             BoardSurface adjacent = neighbor == null ? null : neighbors.get(neighbor.coords());
             // A far neighbour (this hex keeps DISTANT, #keepsDistant): met as a DISTANT chunk's edge meets it.
             if (neighbor != null && (adjacent == null || columns && !adjacent.columns || adjacent.farHex)) {
@@ -4673,7 +4783,7 @@ final class BoardSurface {
                 if (from > spanA - 0.0001f && to < spanB + 0.0001f) { continue; }
                 // A graded bank or a bed running right up to the quay already meets the other pool.
                 // Sampling the dry rim at the endpoint would put a vertical fin across the mouth.
-                if (!columns && mouth(edge) && waterSlope(tile, neighbor)) {
+                if (!columns && mouth(edge) && waterSlope(form, neighbor)) {
                     int corner = from + to < 1 ? edge : edge + 1;
                     if (relief.sharedStreamBank(corner) || relief.wetCliffCorner(corner)) { continue; }
                 }
@@ -4682,7 +4792,7 @@ final class BoardSurface {
                 boolean graded = ramps != 0 || roadCut || adjacent != null && (adjacent.ramps != 0 || adjacent.roadCut);
                 // Graded roads and gentle liquid mouths need their exact endpoints, including beside water;
                 // inset samples shorten the wall at the bank's breaks and leave pinholes along the ramp.
-                boolean inset = !graded && !waterSlope(tile, neighbor);
+                boolean inset = !graded && !waterSlope(form, neighbor);
                 float sampleA = inset ? from + (to - from) * .001f : from;
                 float sampleB = inset ? to - (to - from) * .001f : to;
                 // A road cut is discontinuous; both endpoints must come from this interval's own roof.

@@ -157,7 +157,7 @@ final class VulkanBoardLoop {
             else if (edits == null || timeline.replaced()) { edits = new VulkanScene.EditCache(); }
             var preferences = source.uiPreferences();
             classic = preferences.graphics() == BoardGraphics.CLASSIC;
-            var request = new VulkanScene.Load(scene, camera, lighting.apply(sky), state,
+            var request = new VulkanScene.Load(timeline.landscape(), camera, lighting.apply(sky), state,
                   timeline.playback.reviewing() || timeline.history.replaying(), view.ui().switches(preferences), classic);
             var revision = load(view, request);
             if (revision == null) { return null; }
@@ -262,7 +262,8 @@ final class VulkanBoardLoop {
                 }
             }
             stroke = active;
-            request = new VulkanScene.Load(desired, camera, lighting.apply(timeline.atmosphere()), null, false, switches, classic);
+            request = new VulkanScene.Load(timeline.landscape(), camera, lighting.apply(timeline.atmosphere()), null,
+                  false, switches, classic);
             var job = request;
             pending = loader.submit(() -> job.build(edits));
             return false;
@@ -378,11 +379,6 @@ final class VulkanBoardLoop {
             boolean checkArtwork = host != null && host.droppedArtDue();
             timeline.take(source, first ? 0 : elapsed);
             if (source.isClosed()) { return false; }
-            // Sun, weather and exposure can change during preparation or playback without a terrain edit.
-            if (timeline.scene() != null && !Objects.equals(sky, timeline.atmosphere())) {
-                sky = timeline.atmosphere();
-                board.atmosphere(lighting.apply(sky));
-            }
             var switches = view.ui().switches(preferences);
             // A slider drag immediately thins the cover. Rebuild the static mesh only at a new level on release.
             boolean rebuild = false;
@@ -408,6 +404,11 @@ final class VulkanBoardLoop {
                 time = board.time();
                 return true;
             }
+            // Keep the installed light with its ground during a pending editor conversion.
+            if (upToDate && !Objects.equals(sky, timeline.atmosphere())) {
+                sky = timeline.atmosphere();
+                board.atmosphere(lighting.apply(sky));
+            }
             board.switches(switches);
             if (upToDate) { installed = timeline.scene(); }
             if (visibleRevision != camera.revision()) {
@@ -419,7 +420,12 @@ final class VulkanBoardLoop {
             board.unitLinks(overlays.unitLinks());
             boolean map = !source.isGameplay() && !source.isEditor();
             // Keep labels, pointer hits and callbacks on the geometry actually visible during a rebuild.
-            var frame = upToDate ? timeline.frame() : timeline.frame().withScene(installed);
+            var frame = timeline.frame();
+            if (!upToDate) { frame = frame.withScene(installed); }
+            else if (timeline.landscape().airless()) {
+                frame = frame.withScene(frame.scene() == timeline.landscape().source() ? installed
+                      : frame.scene().withTerrain(installed.tiles(), installed.ground()));
+            }
             float factor = size.framebufferScale(preference);
             view.ui().update(board, map && withHud ? timeline.scene() : null, overlays.hexTypes(),
                   overlays.hexLabelOutline(), map && !withHud ? frame.tooltip() : "", factor, frame.panels().los());
@@ -430,7 +436,7 @@ final class VulkanBoardLoop {
                     if (printer.current() == null) {
                         var request = source.takePrintRequest();
                         if (request != null) {
-                            printer.start(view, request, lighting.apply(sky), battle.tuning.atmosphereOptions(),
+                            printer.start(view, request, board.atmosphere(), battle.tuning.atmosphereOptions(),
                                   switches, classic, source.isEditor());
                         }
                     }

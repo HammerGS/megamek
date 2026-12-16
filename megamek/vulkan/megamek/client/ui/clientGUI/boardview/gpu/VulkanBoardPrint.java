@@ -40,7 +40,9 @@ final class VulkanBoardPrint implements AutoCloseable {
         camera.resize(GpuBoardPrint.TILE_SIZE, GpuBoardPrint.TILE_SIZE);
         camera.setIsometric(false);
         camera.camera.zoom = BoardGeometry.height() / GpuBoardPrint.PIXELS_PER_HEX;
-        var load = new VulkanScene.Load(request.scene(), camera, print.lighting(), null, false, switches, classic);
+        // Printing clears the weather for lighting, but the ground keeps the view's pressure and gravity.
+        var landscape = BoardScene.Landscape.of(request.scene(), sky, null);
+        var load = new VulkanScene.Load(landscape, camera, print.lighting(), null, false, switches, classic);
         // Retain the installed assets on the render thread before a later revision can retire them.
         var assets = new VulkanBoardSession.Assets(board.assets());
         active = print;

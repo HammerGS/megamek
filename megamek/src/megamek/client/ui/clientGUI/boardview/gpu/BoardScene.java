@@ -50,9 +50,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
     }
 
     BoardScene withGround(BoardGround retained) {
-        return retained == ground ? this : new BoardScene(boardId, width, height, tiles, units, plannedPath, selectedId,
-              phase, commands, light, firingLines, rangeBorders, markers, tactical, rangeLabels, fieldOfView,
-              electronicWarfare, designations, starShells, retained);
+        return withTerrain(tiles, retained);
     }
 
     /** Ground builders and queries read the tiles as their ground was made, while objects use the current tiles. */
@@ -164,13 +162,13 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
               hex.containsTerrain(Terrains.ICE),
               hex.containsTerrain(Terrains.ROAD) ? (hex.getTerrain(Terrains.ROAD).getExits() | hex.roadCuts(board)) & 63 : 0,
               BoardFeatures.surface(hex), BoardLiquid.capture(hex), BoardRoad.capture(hex), BoardFeatures.biome(hex),
-              cliffTopExits(hex, pixels.coords(), board), false, BoardSurfaceBlend.capture(hex),
+              cliffTopExits(hex, pixels.coords(), board), Environment.NORMAL, BoardSurfaceBlend.capture(hex),
               hex.containsTerrain(Terrains.ULTRA_SUBLEVEL), hex.getAppearance(), BoardRoad.deck(stood),
               stood.containsTerrain(Terrains.BRIDGE_ROAD) ? stood.getTerrain(Terrains.BRIDGE_ROAD).getExits() & 63 : 0,
               hex.deckMud(hex.terrainLevel(Terrains.BRIDGE_ELEV)) != null, RailRoute.groundSides(hex),
               RailRoute.corridor(hex, pixels.coords(), ways), RailRoute.corridor(stood, pixels.coords(), ways, true),
               BoardBackdrop.capture(hex), hex.roadCuts(board), RailRoute.cuts(hex, board),
-              hex.containsTerrain(Terrains.WATER) && hex.containsTerrain(Terrains.FIELDS));
+              hex.containsTerrain(Terrains.WATER) && hex.containsTerrain(Terrains.FIELDS), null);
         var building = buildings.apply(pixels.coords());
         return new Tile(pixels.coords(), ground,
               BoardFeatures.mobile(BoardFeatures.capture(hex, pixels.coords(), pixels.structureModels(), ways, pixels.scenery(),
@@ -424,6 +422,15 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
         }
     }
 
+    /** Only these changes in pressure and gravity alter the terrain mesh. */
+    enum Environment {
+        NORMAL, VACUUM, ZERO_GRAVITY;
+
+        static Environment of(boolean vacuum, boolean weightless) {
+            return weightless ? ZERO_GRAVITY : vacuum ? VACUUM : NORMAL;
+        }
+    }
+
     /**
      * Water depth -1 means dry. Placed decals are features independent from solid terrain geometry. A barren tile is the
      * airless ground of {@link #lunar}, or scorched ground: nothing grows on it, so its field cover keeps only stones. A bare tile is its
@@ -502,6 +509,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
          * these ({@link BoardGround#since}).
          */
         Tile asMade() {
+            if (ground.basin() != null) { return ground.basin().asMade(); }
             if (!history()) { return this; }
             List<Feature> made = new ArrayList<>();
             for (Feature feature : features) {
@@ -514,19 +522,21 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
 
         /**
          * What shapes a hex's ground: its level and liquid, its surface and cover, its roads, rails and decks, its hex
-         * designs, a field planted under its water ({@code fieldUnderWater}: a paddy, whose descents stay full). Its
+         * designs, a field planted under its water ({@code fieldUnderWater}: a paddy, whose descents stay full),
+         * and, only on a drained tile, the airless basin as it was shaped. Two channels can have the same
+         * dry floor but different banks, mouths and bridge approaches. Its
          * equality is the statement of "the same ground form", so no caller lists these fields to compare them: a
          * component added here is compared wherever grounds are ({@link #sameGeometry},
          * {@link BoardGround#sameInputs}). What only finishes the hex stays the tile's own: detected black ice changes
          * its material and no geometry, and {@code barren} its dressing.
          */
         record Ground(int elevation, int waterDepth, boolean frozen, int roadExits, Surface surface,
-              BoardLiquid liquid, BoardRoad.Kind road, Biome biome, int cliffTopExits, boolean bare,
+              BoardLiquid liquid, BoardRoad.Kind road, Biome biome, int cliffTopExits, Environment environment,
               BoardSurfaceBlend.Cover groundCover, boolean ultraSublevel,
               java.util.Map<String, megamek.common.board.HexAppearance> appearance, BoardRoad.Kind deckRoad,
               int deckRoadExits, boolean deckMud, int railBed, RailRoute.Corridor corridor,
               RailRoute.Corridor deckCorridor, BoardBackdrop backdrop, int roadCuts, RailRoute.Cuts railCuts,
-              boolean fieldUnderWater) {
+              boolean fieldUnderWater, Tile basin) {
             Ground {
                 appearance = java.util.Map.copyOf(appearance);
                 deckRoad = Objects.requireNonNullElse(deckRoad, BoardRoad.Kind.NONE);
@@ -537,23 +547,25 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
             /** Plain ground of one surface at a level: dry below a water depth of 0, no road, rail, deck or design. */
             static Ground plain(int elevation, int waterDepth, Surface surface) {
                 return new Ground(elevation, waterDepth, false, 0, surface,
-                      waterDepth >= 0 ? BoardLiquid.WATER : BoardLiquid.NONE, BoardRoad.Kind.NONE, Biome.NONE, 0, false,
+                      waterDepth >= 0 ? BoardLiquid.WATER : BoardLiquid.NONE, BoardRoad.Kind.NONE, Biome.NONE, 0, Environment.NORMAL,
                       BoardSurfaceBlend.solid(surface == null ? Surface.GRASS : surface), false, java.util.Map.of(),
                       BoardRoad.Kind.NONE, 0, false, 0, RailRoute.Corridor.NONE, RailRoute.Corridor.NONE,
-                      BoardBackdrop.NONE, 0, RailRoute.Cuts.NONE, false);
+                      BoardBackdrop.NONE, 0, RailRoute.Cuts.NONE, false, null);
             }
         }
 
         int elevation() { return ground.elevation(); }
         int waterDepth() { return ground.waterDepth(); }
         boolean frozen() { return ground.frozen(); }
+        boolean vacuumIce() { return frozen() && environment() == Environment.VACUUM; }
         int roadExits() { return ground.roadExits(); }
         Surface surface() { return ground.surface(); }
         BoardLiquid liquid() { return ground.liquid(); }
         BoardRoad.Kind road() { return ground.road(); }
         Biome biome() { return ground.biome(); }
         int cliffTopExits() { return ground.cliffTopExits(); }
-        boolean bare() { return ground.bare(); }
+        Environment environment() { return ground.environment(); }
+        boolean bare() { return environment() == Environment.ZERO_GRAVITY; }
         BoardSurfaceBlend.Cover groundCover() { return ground.groundCover(); }
         boolean ultraSublevel() { return ground.ultraSublevel(); }
         java.util.Map<String, megamek.common.board.HexAppearance> appearance() { return ground.appearance(); }
@@ -613,7 +625,14 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
          * bedrock outcrops.
          */
         Tile lunar(boolean weightless) {
-            int depth = weightless ? Math.max(0, waterDepth()) : 0;
+            if (weightless && bare()) { return this; }
+            // Retain even a depth-zero channel. Only ground builders read this wet profile.
+            Tile basin = weightless && liquid().present() ? airless(true, false, null) : null;
+            return airless(weightless, weightless, basin);
+        }
+
+        private Tile airless(boolean weightless, boolean drain, Tile basin) {
+            int depth = drain ? Math.max(0, waterDepth()) : 0;
             int level = elevation() - depth;
             Feature bridge = BoardBridge.feature(this);
             List<Feature> kept = new ArrayList<>();
@@ -643,6 +662,24 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
                     default -> kept.add(feature);
                 }
             }
+            boolean iced = !weightless && (frozen() || liquid().present() && !liquid().molten());
+            Surface airlessSurface = surface() == Surface.CONCRETE ? Surface.CONCRETE : Surface.LUNAR;
+            Ground airless = new Ground(level, drain ? -1 : waterDepth(), iced, roadExits(), airlessSurface,
+                  drain ? BoardLiquid.NONE : liquid(), road(), Biome.NONE, cliffTopExits(), Environment.of(true, weightless),
+                  BoardSurfaceBlend.solid(airlessSurface), ultraSublevel(), appearance(), deckRoad(), deckRoadExits(),
+                  false, railBed(), corridor(), deckCorridor(), backdrop(), roadCuts(), railCuts(),
+                  ground.fieldUnderWater(), basin);
+            // What shaped the ground is airless too; a tile without history derives it from what is kept.
+            Footing stood = !history() ? null : new Footing(footing.objects().stream()
+                  .filter(object -> keptAirless(object, weightless)).toList(), footing.cover());
+            var labels = weightless && !drain ? List.<BoardHexText>of() : lunarLabels(drain, bridge, depth, level);
+            return new Tile(coords, airless, kept, cover, stood, true, false, labels,
+                  null, null, fireSmoke, impassable, minimap.withSurface(level, airless.waterDepth(), iced,
+                        airlessSurface, airless.liquid().kind(), Biome.NONE));
+        }
+
+        private List<BoardHexText> lunarLabels(boolean weightless, Feature bridge, int depth, int level) {
+            if (text.isEmpty()) { return text; }
             String sourceLevel = BoardHexText.level(elevation());
             String depthPrefix = Messages.getString("BoardView1.DEPTH");
             String heightPrefix = Messages.getString("BoardView1.HEIGHT") + " ";
@@ -682,19 +719,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
                     labels.add(label);
                 }
             }
-            boolean iced = !weightless && (frozen() || liquid().present() && !liquid().molten());
-            Surface airlessSurface = surface() == Surface.CONCRETE ? Surface.CONCRETE : Surface.LUNAR;
-            Ground airless = new Ground(level, weightless ? -1 : waterDepth(), iced, roadExits(), airlessSurface,
-                  weightless ? BoardLiquid.NONE : liquid(), road(), Biome.NONE, cliffTopExits(), weightless,
-                  BoardSurfaceBlend.solid(airlessSurface), ultraSublevel(), appearance(), deckRoad(), deckRoadExits(),
-                  false, railBed(), corridor(), deckCorridor(), backdrop(), roadCuts(), railCuts(),
-                  ground.fieldUnderWater());
-            // What shaped the ground is airless too; a tile without history derives it from what is kept.
-            Footing stood = !history() ? null : new Footing(footing.objects().stream()
-                  .filter(object -> keptAirless(object, weightless)).toList(), footing.cover());
-            return new Tile(coords, airless, kept, cover, stood, true, false, BoardHexText.settled(labels, text), null, null,
-                  fireSmoke, impassable, minimap.withSurface(level, weightless ? -1 : waterDepth(), iced, airlessSurface,
-                        weightless ? BoardLiquid.Kind.NONE : liquid().kind(), Biome.NONE));
+            return BoardHexText.settled(labels, text);
         }
 
         /** Whether a plant or loose scatter is there without air: only what was placed, and stones where gravity holds them. */
@@ -1000,11 +1025,48 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
         }
     }
 
+    /** Pressure and gravity apply to the whole board, including concrete and backdrop hexes. */
+    Environment environment() { return tiles.getFirst().environment(); }
+
+    /** The view's terrain and the capture it came from. A change of atmosphere never clears the game's planting. */
+    record Landscape(BoardScene source, BoardScene shown) {
+        static Landscape of(BoardScene source, BoardAtmosphere.Settings sky, Landscape last) {
+            return of(source, Environment.of(sky.pressure().isVacuum(), sky.gravity() == 0), last);
+        }
+
+        static Landscape of(BoardScene source, Environment environment, Landscape last) {
+            if (last != null && last.shown.environment() != environment) { last = null; }
+            if (last != null && last.source == source) { return last; }
+            if (environment == Environment.NORMAL) { return new Landscape(source, source); }
+            // Unit motion keeps the tile list. An edit keeps every untouched tile for chunk comparisons.
+            var tiles = source.tiles();
+            if (last != null && last.source.tiles() == tiles) {
+                return new Landscape(source, source.withTerrain(last.shown.tiles(), last.shown.ground()));
+            }
+            boolean reuse = last != null && last.source.tiles().size() == tiles.size();
+            boolean weightless = environment == Environment.ZERO_GRAVITY;
+            var lunar = new ArrayList<Tile>(tiles.size());
+            for (int i = 0; i < tiles.size(); i++) {
+                var tile = tiles.get(i);
+                boolean same = reuse && last.source.tiles().get(i) == tile;
+                lunar.add(same ? last.shown.tiles().get(i) : tile.lunar(weightless));
+            }
+            var shown = List.copyOf(lunar);
+            return new Landscape(source, source.withTerrain(shown, BoardGround.since(null, shown)));
+        }
+
+        boolean airless() { return shown.environment() != Environment.NORMAL; }
+    }
+
     BoardScene withTiles(List<Tile> shown) {
-        if (shown == tiles) { return this; }
+        return shown == tiles ? this : withTerrain(shown, null);
+    }
+
+    BoardScene withTerrain(List<Tile> shown, BoardGround retained) {
+        if (shown == tiles && retained == ground) { return this; }
         return new BoardScene(boardId, width, height, shown, units, plannedPath, selectedId, phase, commands, light,
               firingLines, rangeBorders, markers, tactical, rangeLabels, fieldOfView, electronicWarfare, designations,
-              starShells);
+              starShells, retained);
     }
 
     BoardScene withUnits(List<Unit> shown) {

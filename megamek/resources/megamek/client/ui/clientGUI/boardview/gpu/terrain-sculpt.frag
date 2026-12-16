@@ -634,6 +634,10 @@ void main() {
         lunarCraters(world, pixelMetres, stepClear, stepGradient, lunar * smoothstep(.85, .97, face.z), albedo,
               normal, cavity);
     }
+    // The spare distance on an exposed riverbed carries its sediment. No water optics remain.
+    if (ground && !shore && u_gravity <= 0.0 && surfaceUV.x > 99.0) {
+        albedo *= 1.0 - lunar * clamp(surfaceUV.x - 99.0, 0.0, 1.0);
+    }
     // biomeMaskFlag: the board has biomes or liquids of two palettes (GpuBiomeSurface); without them this stage
     // finds no cover and leaves everything as it is.
 #ifdef biomeMaskFlag

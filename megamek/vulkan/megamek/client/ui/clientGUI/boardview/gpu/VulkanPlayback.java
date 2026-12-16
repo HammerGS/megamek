@@ -13,6 +13,7 @@ final class VulkanPlayback {
     private GpuHud hud;
     private GpuBoardTuning tuning;
     private BoardSource.Frame frame, shown;
+    private BoardScene.Landscape landscape;
     private boolean replaced, dirty, playing;
     /** A minefield the move just laid is landing. The HUD and the camera hold as they do for a playback. */
     private boolean landing;
@@ -32,6 +33,7 @@ final class VulkanPlayback {
     }
 
     BoardScene scene() { return shown == null ? null : shown.scene(); }
+    BoardScene.Landscape landscape() { return landscape; }
     BoardSource.Frame frame() { return frame; }
     BoardSource.Frame presented() { return shown; }
     boolean replaced() { return replaced; }
@@ -68,6 +70,7 @@ final class VulkanPlayback {
               || previous.boardId() != scene.boardId() || previous.width() != scene.width()
               || previous.height() != scene.height();
         if (replaced) {
+            landscape = null;
             resetGround |= frame != null;
             playback.clear();
             history.clear();
@@ -129,6 +132,9 @@ final class VulkanPlayback {
             hud.updateState(next, hudBusy(), dialog);
             presented = hud.state.presented(presented);
         }
+        // Conditions can change without a new capture, including while playback is paused.
+        landscape = BoardScene.Landscape.of(presented.scene(), atmosphere(), landscape);
+        presented = presented.withScene(landscape.shown());
         // Locating a unit or hex can change only the focus request, with no new geometry or motion.
         if (focus != null) {
             focus.update(presented.scene(), next.centerRequest(), instant, presented.status(), userCenterSequence, landing,

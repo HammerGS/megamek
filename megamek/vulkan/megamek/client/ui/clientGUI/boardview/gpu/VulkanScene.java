@@ -417,26 +417,22 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
         Load(BoardScene scene, BoardCamera camera, BoardAtmosphere.Settings atmosphere, GpuBoardState state,
               boolean reviewing) {
-            this(scene, camera, atmosphere, state, reviewing, BoardSwitches.BASE);
+            this(BoardScene.Landscape.of(scene, atmosphere, null), camera, atmosphere, state, reviewing, BoardSwitches.BASE, false);
         }
 
-        Load(BoardScene scene, BoardCamera camera, BoardAtmosphere.Settings atmosphere, GpuBoardState state,
-              boolean reviewing, BoardSwitches switches) {
-            this(scene, camera, atmosphere, state, reviewing, switches, false);
-        }
-
-        Load(BoardScene scene, BoardCamera camera, BoardAtmosphere.Settings atmosphere, GpuBoardState state,
+        Load(BoardScene.Landscape landscape, BoardCamera camera, BoardAtmosphere.Settings atmosphere, GpuBoardState state,
               boolean reviewing, BoardSwitches switches, boolean classic) {
             this.classic = classic;
             settings = TerrainSettings.capture(switches);
-            // Replay can consult the current planting, but cannot remove anything from the live board.
-            playing = state != null || !scene.units().isEmpty();
-            this.scene = state == null || reviewing ? scene : state.update(scene, settings);
-            progress = new VulkanLoadProgress(this.scene.width(), this.scene.height());
-            roots = state == null ? null : state.planting();
-            planting = new VulkanProps.Planting(this.scene, roots);
+            // Record real losses even during a lunar preview. Never seed the airless ground with the game's reeds.
+            var live = state == null || reviewing ? landscape.source() : state.update(landscape.source(), settings);
+            playing = state != null || !live.units().isEmpty();
+            scene = landscape.airless() ? landscape.shown() : live;
+            progress = new VulkanLoadProgress(scene.width(), scene.height());
+            roots = state == null || landscape.airless() ? null : state.planting();
+            planting = new VulkanProps.Planting(scene, roots);
             lod = detail(camera, switches.get(BoardSwitch.DETAIL_SCALE));
-            this.atmosphere = atmosphere == null ? BoardAtmosphere.DEFAULTS : atmosphere;
+            this.atmosphere = atmosphere;
         }
 
         static TerrainLod detail(BoardCamera camera, float scale) {
@@ -1027,6 +1023,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (shade != null && shade.kind() == BoardRelief.Kind.PIT_WALL) { occlusion = pitHeight(shade.rim()); }
         if (material == VulkanGround.CONCRETE_WALL && shade != null && !rock) {
             slabPoint(p, n, layer, occlusion, shade.rim(), shade.foot(), shade.projection());
+        } else if (shade == null && surface != null && surface.tile.bare()) {
+            float dust = 1 - surface.drySediment(p);
+            position(p, n, layer.scale(), occlusion);
+            vertices.add(dust, dust, dust, material.family());
         } else {
             terrainPoint(p, n, layer, material.family(), occlusion, rock ? shade.tint() : -1);
         }
@@ -1037,7 +1037,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             boolean ground = shade != null && shade.kind() == BoardRelief.Kind.GROUND;
             boolean drowned = shade != null && shade.kind() == BoardRelief.Kind.SUBMERGED_CLIFF;
             float foot = ground ? Math.max(0, shade.foot()) : 99;
-            if (surface.tile.liquid().present() && !surface.tile.liquid().molten()
+            if (surface.tile.liquid().present() && !surface.tile.liquid().molten() && !surface.tile.vacuumIce()
                   && (shade == null || ground || drowned || rock)) {
                 float water = ground ? surface.bankWaterHeight(p) : surface.waterHeight(p.x, p.y);
                 float tag = shoreTag(GpuTerrain.clearWater(surface.tile), !rock && surface.tile.waterDepth() == 0,

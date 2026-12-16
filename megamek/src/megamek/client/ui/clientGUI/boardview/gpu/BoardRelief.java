@@ -3280,7 +3280,7 @@ final class BoardRelief {
 
     /** Whether a water hex among paving stands above some of it (see {@link #canalHex}). */
     private static boolean canalWater(BoardScene scene, BoardScene.Tile water) {
-        if (!water.liquid().present() || water.liquid().molten() || water.frozen()
+        if (!water.liquid().present() || water.liquid().molten() || !BoardSurface.followsGrade(water)
               || waterFamily(scene, water) != BoardScene.Surface.CONCRETE) { return false; }
         for (int d = 0; d < 6; d++) {
             BoardScene.Tile next = scene.tile(water.coords().translated(d));

@@ -130,6 +130,18 @@ class GpuGameTerrainSmokeTest {
                     var shrub = new BoardScene.Feature("scatter-plant", 3, 4, 30, 1, 1, 0, BoardScene.FeatureKind.SCATTER);
                     scene = BoardScenes.replace(scene, scene.tile(at).withFeatures(List.of(shrub)));
                     terrain.update(scene);
+                    terrain.setVacuum(true);
+                    terrain.update(scene);
+                    assertTrue(terrain.presentation(scene).tile(at).features().isEmpty());
+                    terrain.setGravity(0);
+                    terrain.update(scene);
+                    assertTrue(terrain.presentation(scene).tile(at).bare());
+                    terrain.setVacuum(false);
+                    terrain.setGravity(1);
+                    terrain.update(scene);
+                    assertSame(scene.tile(at), terrain.presentation(scene).tile(at));
+                    BoardPlanting restored = GpuTestSupport.field(terrain, "planting");
+                    assertTrue(restored.allows(at, shrub), "A lunar preview must not permanently clear scatter");
                     var unburnedSupport = terrain.tacticalSurface(at);
                     var unburnedGround = ground(terrain);
                     scene = BoardScenes.replace(scene, scene.tile(at).withoutGroundCover(false));
