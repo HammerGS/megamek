@@ -513,24 +513,29 @@ final class VulkanProps {
 
     Models retain(long room) {
         var retained = new Models();
+        // A city's floor outlines cost far more to intersect than an equivalent amount of static mesh
+        // data costs to decode. Keep those and the clipped facades before larger interchangeable assets.
+        for (var type : List.of(SlabKey.class, DoorKey.class, RuinKey.class, PieceKey.class)) {
+            for (var entry : buildings.entrySet()) {
+                var building = entry.getValue();
+                for (var item : building.parts.entrySet()) {
+                    if (!type.isInstance(item.getKey())) { continue; }
+                    long size = 256L + item.getValue().bytes();
+                    if (size <= room) {
+                        var kit = retained.kits.computeIfAbsent(entry.getKey(),
+                              key -> new KitModels(building.kit, new HashMap<>()));
+                        kit.parts().put(item.getKey(), item.getValue());
+                        room -= size;
+                    }
+                }
+            }
+        }
         for (var entry : trees.entrySet()) {
             long size = entry.getValue().bytes();
             if (size <= room) {
                 retained.trees.put(entry.getKey(), entry.getValue());
                 room -= size;
             }
-        }
-        for (var entry : buildings.entrySet()) {
-            var building = entry.getValue();
-            var parts = new HashMap<Component, VulkanModel.Parts>();
-            for (var item : building.parts.entrySet()) {
-                long size = 256L + item.getValue().bytes();
-                if (size <= room) {
-                    parts.put(item.getKey(), item.getValue());
-                    room -= size;
-                }
-            }
-            if (!parts.isEmpty()) { retained.kits.put(entry.getKey(), new KitModels(building.kit, parts)); }
         }
         return retained;
     }
