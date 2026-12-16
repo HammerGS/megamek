@@ -4,6 +4,30 @@ layout(binding=8) uniform sampler2DArray u_ocean;
 
 layout(location=11) out vec4 currentShape; // surface slope, then fractional eddy velocity
 layout(location=12) out float restHeight;
+layout(location=14) out float windLee;
+
+// Sample the skyline upwind of the undisturbed surface, never the displaced crest.
+// The eased ocean bearing turns continuously, including through a compass wrap.
+float windShadow(vec3 point) {
+    vec2 uv = point.xy * u_waterExposureMap.xy + u_waterExposureMap.zw + vec2(0.0, .5);
+    vec2 stepUV = u_waterWind.xy * (u_metre * u_waterExposureMap.xy);
+    vec2 margin = .5 / vec2(textureSize(u_waterExposure, 0));
+    float level = point.z / u_levelHeight + 64.0;
+    // Exponentially spread probes. Use the broader skyline only where the gap
+    // between samples could otherwise miss a single building.
+    const float metres[7] = float[7](14.0, 35.0, 60.0, 94.0, 141.0, 204.0, 288.0);
+    float horizon = 0.0;
+    for (int i = 0; i < 7; ++i) {
+        vec2 at = clamp(uv - stepUV * metres[i], vec2(0.0, .5) + margin, 1.0 - margin);
+        vec2 top = textureLod(u_waterExposure, at, 0.0).gb * 255.0;
+        float height = mix(top.x, top.y, smoothstep(60.0, 178.0, metres[i])) - level;
+        horizon = max(horizon, (height - .10) * (.25 * WATER_COLUMN_METRES / metres[i]));
+    }
+    // Half shelter at about four obstacle heights. Let the wind recover
+    // continuously behind tall cliffs, without a flat strip of dead water.
+    float slope = 4.5 * max(0.0, horizon - .035);
+    return slope * slope / (1.0 + slope * slope);
+}
 
 // Average the surface across a vertex footprint and slope it toward the lower side.
 // The signed height is in metres. Reconstructing the slope here keeps individual
@@ -28,6 +52,7 @@ float waveLift(vec4 p, vec4 patchData, vec4 contact, vec2 landing) {
     float pixels = u_wavePixels / max(abs((u_view * p).w), 1.0);
     float visible = smoothstep(40.0, 90.0, pixels);
     float breeze = smoothstep(CALM_BREEZE, .22, u_waterWind.z);
+    windLee = breeze > 0.0 && u_wavePixels > 0.0 && patchData.x >= 0.0 ? breeze * windShadow(p.xyz) : 0.0;
     // A board cut follows its pool at the top. Its foot and the waterfall sheets stay anchored.
     bool pool = patchData.x == 0.0;
     bool plunge = pool && contact.x < 3.0;
@@ -46,7 +71,7 @@ float waveLift(vec4 p, vec4 patchData, vec4 contact, vec2 landing) {
         height = currentLift(uv, fieldPixel * (patchData.y * u_metre), reach);
     }
     if (breeze > 0.0) {
-        vec3 energy = waterWaveEnergy(p.xy, field, fetch);
+        vec3 energy = waterWaveEnergy(p.xy, field, fetch) * exposedBands(windLee);
         if (energy.y > 0.0 || energy.x > 0.0) {
             float spacing = max(3.5, 5.5 * pow(64.0 / pixels, .6));
             vec2 mip = max(vec2(0.0), log2(spacing * OCEAN_SIZE / WAVE_PATCHES.xy));
@@ -66,7 +91,7 @@ float waveLift(vec4 p, vec4 patchData, vec4 contact, vec2 landing) {
                 CoastSet waves = coastSet(at, lead);
                 float rise = wall * coastReach() * (1.35 * coastRun(waves, 0.0) - .45);
                 float echo = coastEcho(coastSet(at, -lead)).x;
-                height += breeze * reach * (rise + reflectance * echo);
+                height += breeze * reach * (1.0 - .72 * windLee) * (rise + reflectance * echo);
             }
         }
     }

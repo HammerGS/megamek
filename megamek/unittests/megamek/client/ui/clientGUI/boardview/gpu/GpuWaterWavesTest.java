@@ -150,6 +150,26 @@ class GpuWaterWavesTest {
     }
 
     @Test
+    void skylineMeasuresSurvivingStructuresAboveTheirBankIndependentlyOfFetch() {
+        var at = BoardScenes.CENTER;
+        var tower = new BoardScene.Feature("tower", 0, 0, 0, 1, 5, 1, BoardScene.FeatureKind.BUILDING);
+        var cliff = BoardScenes.tile(at, BoardScene.Surface.ROCK, -2, -1, 0);
+        var lake = BoardScenes.scene(p -> p.equals(at) ? cliff : BoardScenes.tile(p, BoardScene.Surface.SAND, -5, 3, 0));
+        var raised = BoardScenes.newTile(at, -2, -1, false, 0, BoardScene.Surface.ROCK, List.of(tower), List.of());
+        var slope = GpuWaterExposure.prepare(lake);
+        var built = GpuWaterExposure.prepare(BoardScenes.replace(lake, raised));
+        int i = 4 * ((2 * at.getY() + 1) * slope.width() + at.getX() + 1);
+        assertEquals(62, Byte.toUnsignedInt(slope.offshore()[i + 1]));
+        assertEquals(68, Byte.toUnsignedInt(built.offshore()[i + 1]));
+        assertEquals(59, Byte.toUnsignedInt(built.offshore()[i + 5]));
+        assertEquals(67, Byte.toUnsignedInt(built.offshore()[i + 6]));
+        assertArrayEquals(slope.fetch(), built.fetch());
+        for (int j = 0; j < slope.offshore().length; j += 4) {
+            assertEquals(slope.offshore()[j], built.offshore()[j]);
+        }
+    }
+
+    @Test
     void offshoreDistanceFollowsTheNearestIslandAndIgnoresTheMapCut() {
         int width = 41, height = 9;
         boolean[] dry = new boolean[width * height];

@@ -19,6 +19,12 @@ const float OCEAN_SIZE = 128.0;    // texels along a side of each ocean cascade 
 // WATER_CURRENT
 
 #ifdef VK_BOARD
+// Wind ripples disappear close behind a high bank. Longer waves already
+// travelling through the pool carry considerably farther into the lee.
+vec3 exposedBands(float lee) {
+    return 1.0 - lee * vec3(.18, .61, .81);
+}
+
 // Shallower water retards the shoreward part of a crest first. Backtrace
 // along its bearing, leaving the ends in deeper water free to wrap around a point.
 // A spatial delay shortens wavelengths without changing the clock at a depth seam.

@@ -8,6 +8,7 @@ layout(location=5) flat in uint objectID;
 layout(location=6) in vec3 lightPosition;
 layout(location=11) in vec4 currentShape;
 layout(location=12) in float restHeight;
+layout(location=14) in float windLee;
 layout(location=0) out vec4 outColor;
 layout(location=1) out uint outID;
 layout(constant_id=0) const bool blendStreams = false;
@@ -293,9 +294,11 @@ void main() {
             }
             float level = smoothstep(.975, .995, N.z);
             vec3 lit = waveLighting(field, energy, openWater, flowing, level, shore, gust);
-            float shelter = 1.0 - .85 * wake.b;
-            lit.yz *= shelter;
-            energy.yz *= shelter;
+            vec3 exposed = exposedBands(windLee);
+            exposed.yz *= 1.0 - .85 * wake.b;
+            lit *= exposed;
+            energy *= exposed;
+            float localWind = u_waterWind.z * exposed.z;
             // The mesh carries vertical motion. Reconstruct horizontal compression in the surface
             // so the water cannot pull sideways off a bank or a board cut.
             vec2 offset = vec2(0.0);
@@ -354,11 +357,11 @@ void main() {
             riffle = max(riffle, standing);
             large += river.rapid.rg * (.61 * running + .31 * riffle);
             slope += riverSlope(river, small.rg, running + .54 * riffle, descent, channel + .32 * riffle,
-                  agitation, detail, u_waterWind.z);
+                  agitation, detail, localWind);
             // Shorten the windward face of current-borne ripples. Leave their travel,
             // the foam backtrace and the underlying stream direction alone.
             float resistance = smoothstep(0.0, .085, -dot(current, u_waterWind.xy))
-                  * smoothstep(.22, .93, u_waterWind.z) * fetchEnergy.z * level;
+                  * smoothstep(.22, .93, localWind) * fetchEnergy.z * level;
             float windward = max(0.0, dot(slope, u_waterWind.xy));
             vec2 steepening = u_waterWind.xy * (.60 * resistance * windward);
             slope += steepening;
@@ -376,7 +379,8 @@ void main() {
                 vec4 bank = coastBank(u_field, uv, fieldPerHex / HEX_METRES, field);
                 float exposure = level * mix(bank.z * sqrt(incoming) * (1.0 - flowing), 1.0, bankWash);
                 vec2 seaward = bank.xy / max(length(bank.xy), .45);
-                exposure *= (1.0 - wetShore) * coastBacking(u_field, uv, fieldPerHex / HEX_METRES, seaward, distance);
+                exposure *= (1.0 - wetShore) * exposed.y
+                      * coastBacking(u_field, uv, fieldPerHex / HEX_METRES, seaward, distance);
                 if (exposure > .001) {
                     float pixel = max(length(dx), length(dy)) * HEX_METRES;
                     ShoreWave wave = shoreWave(u_detail, p, seaward, distance, pixel, fetchEnergy.x, metresDeep);
@@ -395,7 +399,7 @@ void main() {
             // cancel as well as reinforce. The reflected front also carries foam.
             float rebound = 0.0;
             float wallSplash = 0.0, foamLoad = 0.0;
-            float reflectedHeight = windReflection(distance, metresDeep);
+            float reflectedHeight = windReflection(distance, metresDeep) * exposed.y;
             if (!fall && (reflectedHeight > .001 || steepBank > .01) && level > .001
                   && u_waterWind.z > CALM_BREEZE && u_wavePixels > 0.0) {
                 CoastSet reflected = coastSet(p, -coastLead(distance, metresDeep));
@@ -410,7 +414,7 @@ void main() {
                 float run = coastRun(reflected, COAST_HIT);
                 float leap = coastLeap(seaward, reflected);
                 float reach = coastReach() * (.45 + run + 1.24 * leap);
-                wallSplash = steepBank * smoothstep(.13, .70, u_waterWind.z) * level
+                wallSplash = steepBank * smoothstep(.13, .70, localWind) * level
                       * (1.0 - smoothstep(.0, reach + .19, distance)) * (.62 + .38 * leap);
                 foamLoad = .32 * run + .28 * leap;
             }
@@ -556,7 +560,7 @@ void main() {
             aerated = max(aerated, max(.10 * carried.r + .025 * riffle, submergedAir) * wash);
             aerated = max(aerated, (.17 + .15 * rising) * standing * wash);
             vec2 footprint = (abs(dx) + abs(dy)) * (OCEAN_SIZE * WATER_WIDTH / (u_metre * WAVE_PATCHES.z));
-            rough = clamp(.16 + .04 * u_waterWind.z + .06 * log2(1.0 + max(footprint.x, footprint.y)), .16, .45);
+            rough = clamp(.16 + .04 * localWind + .06 * log2(1.0 + max(footprint.x, footprint.y)), .16, .45);
             rough = waterSlopeRoughness(tilt, max(rough, .22 * running));
             rough = mix(rough, .52, submergedAir);
         }
