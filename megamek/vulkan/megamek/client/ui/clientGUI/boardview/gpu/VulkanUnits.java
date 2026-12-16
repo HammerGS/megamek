@@ -17,6 +17,7 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 
 import com.badlogic.gdx.graphics.Camera;
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.Matrix4;
@@ -98,6 +99,7 @@ final class VulkanUnits implements AutoCloseable {
     private final Function<Ray, BoardGeometry.Hit> landscape;
     private final BiFunction<Ray, Float, BoardGeometry.Hit> segment;
     private UnitDisplayMode mode;
+    private boolean streaming;
     private final GpuUnitModels library;
     private VulkanUnitParts models;
     final VulkanSearchlights searchlights = new VulkanSearchlights();
@@ -149,6 +151,7 @@ final class VulkanUnits implements AutoCloseable {
     private BoardScene scene;
     private UnitPlayback playback = new UnitPlayback();
     private float clock, elapsed;
+    private VulkanUnitParts.Preview previewDamage = VulkanUnitParts.Preview.ACTUAL;
     private boolean instant;
     private boolean dirty = true, tactical, eid, overhead, visible;
     private int poseRevision;
@@ -195,6 +198,13 @@ final class VulkanUnits implements AutoCloseable {
         elapsed = skip ? 0 : elapsed + seconds;
         dirty |= instant != skip;
         instant = skip;
+        if (tuning != null) { damage(tuning.damageOverride(), tuning.damageLocation()); }
+    }
+
+    void damage(float loss, UnitDamageDisplay.Location location) {
+        if (loss == previewDamage.loss() && location == previewDamage.location()) { return; }
+        previewDamage = new VulkanUnitParts.Preview(loss, location);
+        dirty = true;
     }
 
     Coords placingHex() { return preview == null || placing == null ? null : placing.location().coords(); }
@@ -281,7 +291,8 @@ final class VulkanUnits implements AutoCloseable {
         return dirty || playback.attacks().isEmpty() ? Map.of() : combatView;
     }
 
-    VulkanUnits(VulkanScene.Picking ground, UnitDisplayMode mode, GpuUnitModels library) {
+    VulkanUnits(VulkanScene.Picking ground, UnitDisplayMode mode, GpuUnitModels library, boolean streaming) {
+        this.streaming = streaming;
         this.mode = mode;
         this.ground = ground;
         this.library = library;
@@ -557,7 +568,7 @@ final class VulkanUnits implements AutoCloseable {
             // A deployment zone or moving cloth can be visible before the first unit is placed.
             searchlights.clear();
             tactical = camera.tactical();
-            if (marks != null) { marks.prepare(seconds); }
+            if (marks != null) { marks.prepare(seconds, List.of(), cues == null ? List.of() : cues.notices()); }
             boolean changed = flags != null && (flags.update(cmd, List.of(), thermal || tactical) || previous.isEmpty());
             if (changed || trees.wide.changed || redraw) {
                 shadows(cmd, frame, shadow, previous, flags, trees.wide);
@@ -615,7 +626,7 @@ final class VulkanUnits implements AutoCloseable {
                   || scene.units().stream().anyMatch(unit -> unit.attachment() != null);
             boolean defer = riders || !attacks.isEmpty() || !tactical && scene.units().stream().anyMatch(UnitAnimator::troops);
             terrain(attacks);
-            if (outlines != null) { outlines.begin(scene); }
+            if (outlines != null) { outlines.begin(scene, coins.size()); }
             int id = scene.tiles().size();
             for (var unit : scene.units()) {
                 id++;
@@ -634,7 +645,7 @@ final class VulkanUnits implements AutoCloseable {
             if (!riders) { attachments.clear(); }
             dirty = false;
         }
-        if (marks != null) { marks.prepare(seconds); }
+        if (marks != null) { marks.prepare(seconds, List.of(), cues == null ? List.of() : cues.notices()); }
         boolean changed = false, relight = redraw;
         boolean contacts = sensors != null && sensors.used > 0;
         if (rebuild || markerLayout || (contacts || !coins.isEmpty()) && (moved || !GpuMarkers.flat(camera.camera))) {
@@ -737,7 +748,7 @@ final class VulkanUnits implements AutoCloseable {
         boolean resting = !airborne && (travel.motion() == null || !travel.motion().isMoving()) && tile != null;
         boolean waiting = resting && UnitAnimator.waiting(unit);
         var assembly = models != null && !tactical
-              ? models.pose(camera, unit, travel, playback, door, clock, seconds, instant) : null;
+              ? models.pose(camera, unit, travel, playback, door, clock, seconds, instant, previewDamage) : null;
         GpuUnitInstance instance;
         if (assembly != null) {
             instance = assembly.rig().instance;
@@ -825,6 +836,8 @@ final class VulkanUnits implements AutoCloseable {
         }
         if (assembly != null) {
             models.write(assembly, unit, id, eid);
+        } else if (!eid && !tactical && VulkanUnitParts.supported(unit)) {
+            models.writeToken(unit, token, instance.transform, previewDamage, id);
         } else {
             token.transform(token.used, instance.transform, eid ? 2 : tactical ? 1 : 0,
                   GpuThermalUnits.intensity(unit.heat()));
@@ -877,6 +890,7 @@ final class VulkanUnits implements AutoCloseable {
     }
 
     private void faceCoins(BoardCamera camera, float seconds, boolean layout) {
+        if (outlines != null) { outlines.beginCoins(); }
         if (layout) {
             posed.begin();
             occupied.clear();
@@ -897,6 +911,7 @@ final class VulkanUnits implements AutoCloseable {
             GpuMarkers.transform(m, camera.camera, coin.support, seconds, coin.size,
                   BoardGeometry.level() * GpuMarkers.CLEARANCE_LEVELS);
             m.scale(1, 1, 1 / MeepleVisual.HEIGHT);
+            if (outlines != null && GpuMarkers.outlineEnabled(marker.kind())) { outlines.coin(coin.pose); }
             int slot = coin.run.used++;
             // BoardMarker stores RGB24, exactly representable in the instance's tint float.
             coin.run.transform(slot, m, 4, marker.rgb());
@@ -932,6 +947,15 @@ final class VulkanUnits implements AutoCloseable {
         var mover = drawn(plotted.mover());
         if (mover == null) { return 0; }
         ghostColor(false);
+        float surge = marks == null ? 0 : marks.pulse.surge();
+        if (surge > 0) {
+            var glow = marks.pulse.arrivalColor(new Color()).mul(surge * GpuRoutePulse.GHOST_SURGE)
+                  .add(UnitPlacement.GHOST_GLOW);
+            ghostPush[19] = GpuColor.linear(glow.r);
+            ghostPush[23] = GpuColor.linear(glow.g);
+            ghostPush[27] = GpuColor.linear(glow.b);
+            ghostPush[31] += (1 - ghostPush[31]) * Math.min(1, surge) * GpuRoutePulse.GHOST_SURGE_OPACITY;
+        }
         plotted.place(destination, mover.pose());
         return drawPreview(cmd, camera, mover.group(), mover.assembly(), destination);
     }

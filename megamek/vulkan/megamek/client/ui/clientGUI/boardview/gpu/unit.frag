@@ -10,6 +10,7 @@ layout(location=7) flat in vec3 token;
 layout(location=8) flat in ivec2 layers;
 layout(location=9) in vec3 damage;
 layout(location=10) flat in vec3 paint;
+layout(location=11) in vec3 stripe;
 layout(binding=0) uniform texture2DArray albedoMap;
 layout(binding=1) uniform texture2DArray finishMap;
 layout(binding=2) uniform texture2DArray metalMap;
@@ -93,9 +94,13 @@ void main() {
                     N = normalize(mat3(tangent, bitangent, N) * detail);
                 }
             }
+            if (stripe.z >= 0.0) {
+                vec4 mark = mirroredArtwork(clamp(stripe.xy, 0.0, 1.0), stripe.z);
+                linear = mix(linear, mark.rgb, mark.a);
+            }
             if (layers.y > 0) {
                 vec4 overlay = mirroredArtwork(damageUV(damage.xy), float(textureSize(u_paint, 0).z - layers.y));
-                if (layers.y == 1 || damage.z > .5) { linear = mix(linear, overlay.rgb, overlay.a); }
+                linear = mix(linear, overlay.rgb, overlay.a * damage.z);
             }
             linear = materialReflectance(linear);
             finish.x = boardRoughness(clamp(finish.x, MIN_ROUGHNESS, 1.0), specularVariance(N));

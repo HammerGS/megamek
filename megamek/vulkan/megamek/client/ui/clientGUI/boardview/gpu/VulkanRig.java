@@ -11,7 +11,7 @@ import com.badlogic.gdx.math.Vector3;
 
 /** One unit's pose and paint. The unit library owns the shared meshes, and the view owns the playback clock. */
 final class VulkanRig {
-    final GpuUnitInstance instance;
+    GpuUnitInstance instance;
     /** The unit's facing in the last pose, which troops are not turned to ({@link GpuUnitModel#placedFacing}). */
     float facing;
     final UnitAnimator animator;
@@ -20,12 +20,15 @@ final class VulkanRig {
     private boolean focused;
     private final Supplier<BoardScene> scene;
 
-    VulkanRig(GpuUnitModel visual, BoardScene.Unit unit, BoardSurface.Cache surfaces, Supplier<BoardScene> scene,
-          HexCrowds crowds) {
+    VulkanRig(BoardSurface.Cache surfaces, Supplier<BoardScene> scene, HexCrowds crowds) {
         this.scene = scene;
         animator = new UnitAnimator(surfaces, scene, crowds);
+    }
+
+    /** Replace only the materials and part visibility. The animator keeps its eased joint angles. */
+    void dress(GpuUnitModel visual, BoardScene.Unit unit, BoardScene.LocationDamage damage) {
         instance = new GpuUnitInstance(visual);
-        UnitDamageDisplay.show(instance, unit.model().damage());
+        UnitDamageDisplay.show(instance, damage);
         var appearance = unit.model().state().appearance();
         if (appearance != null) { visual.showEquipment(instance, appearance); }
     }
@@ -36,7 +39,7 @@ final class VulkanRig {
 
     /** {@code door} is the carrier's while the unit goes into or comes out of its bay, else null. */
     void pose(BoardCamera camera, BoardScene.Unit unit, UnitPlacement travel, UnitPlayback playback, Vector3 door,
-          float clock, float seconds, boolean instant) {
+          float clock, float seconds, boolean instant, float loss) {
         var visual = instance.visual();
         var placement = travel.placement();
         var sample = travel.sample();
@@ -54,6 +57,7 @@ final class VulkanRig {
         var attacks = playback.attacks();
         animator.attacks(visual, unit, attacks);
         animator.conversion(playback.conversion(), unit);
+        if (visual.infantry()) { animator.previewCasualties(loss); }
         // The animator restores each shoulder from the rest pose before applying the gait.
         var pose = unit.model().state().pose();
         if (visual.flipsArms()) {
