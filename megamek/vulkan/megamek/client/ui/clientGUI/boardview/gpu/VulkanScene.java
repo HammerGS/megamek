@@ -349,6 +349,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         private static final long LIMIT = Math.min(192L << 20, Runtime.getRuntime().maxMemory() / 16);
         private final Map<Coords, Section> sections = new HashMap<>();
         private final Map<Coords, VulkanRoads.Section> streets = new HashMap<>();
+        private final BitSet streetSlots = new BitSet();
         private int keptRoads;
         private final Set<BoardScene.Pixels> masks = new HashSet<>();
         private final BoardScene scene;
@@ -382,6 +383,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             if (changed == null) { return Map.of(); }
             var result = new HashMap<>(previous.sections);
             if (playing) {
+                streetSlots.or(previous.streetSlots);
                 roads.retain(previous.scene, previous.streets, changed);
                 result.values().removeIf(s -> !Collections.disjoint(s.picking().keySet(), changed)
                       || floor != previous.floor && s.picking().keySet().stream().anyMatch(at -> TerrainEdits.boundary(scene, at)));
@@ -599,7 +601,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         float floor = BoardGeometry.floor(scene);
         var snapshot = cache == null ? null : new Snapshot(builder, load, floor);
         var classic = builder.classic;
-        var roads = new VulkanRoads(builder.assets, scene, load.classic ? null : load.roots);
+        boolean keepStreets = snapshot != null && load.playing && !load.classic;
+        var roads = new VulkanRoads(builder.assets, scene, load.classic ? null : load.roots,
+              keepStreets ? snapshot.streetSlots : null);
         var candidates = snapshot == null || load.classic ? Map.<Coords, Section>of()
               : snapshot.candidates(cache.last, roads);
         var props = new VulkanProps(builder, candidates.isEmpty() ? Map.of() : cache.last.plants);
@@ -675,8 +679,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 boolean saved = true;
                 for (var run : slice.runs) {
                     // The bridge deck and its paint travel together. The remaining road coats are independent.
-                    boolean retain = snapshot != null && load.playing && classic == null
-                          && BoardBridge.feature(scene.tile(run.owner())) == null;
+                    boolean retain = keepStreets && BoardBridge.feature(scene.tile(run.owner())) == null;
                     var coat = roads.collect(run, retain);
                     saved &= retain && snapshot.keepRoad(run.owner(), coat);
                 }
@@ -1979,12 +1982,13 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         load.progress.task.begin("roads", 1);
         var materials = reserveMeshes(roads, water, magma);
         if (editor != null) { editor.route = true; }
+        if (roads.split()) { roads.sections(geometry, previousGeometry, vertices.size / 16, indices.size, firstRoad); }
         var atlas = roads.pack(this, scenery.entrances());
         endHex();
         if (editor != null) { editor.route = false; }
         int afterRoad = draws.size();
         // A change to one building should not also upload every fitted road on the map.
-        if (geometry != null && afterRoad > firstRoad) {
+        if (geometry != null && !roads.split() && afterRoad > firstRoad) {
             geometry.section(vertices.size / 16, indices.size, afterRoad, previousGeometry);
         }
         load.check();

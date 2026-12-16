@@ -46,6 +46,23 @@ public final class VulkanGeometry {
         indexNext = next(entry.indices, matched ? current.indices : null, matched ? following.indices.target : -1, 3);
     }
 
+    /**
+     * A series of small meshes that can disappear independently. Pack them tightly on first load.
+     * A missing mesh still has a boundary but no draw or CPU data. Keep the following address
+     * until gaps would occupy more than an eighth of the packed prefix.
+     */
+    public void piece(int vertices, int indices, int draws, VulkanGeometry previous) {
+        var entry = add(vertices, indices, draws);
+        int next = sections.size();
+        var following = previous != null && next < previous.sections.size() ? previous.sections.get(next) : null;
+        vertexNext = retain(entry.vertices, vertices, following == null ? 0 : following.vertices.target);
+        indexNext = retain(entry.indices, indices, following == null ? 0 : following.indices.target);
+    }
+
+    private static int retain(Span span, int packed, int next) {
+        return next >= span.end() && next - packed <= Math.max(256, packed / 8) ? next : span.end();
+    }
+
     private Section add(int vertices, int indices, int draws) {
         if (packed || vertices < vertexEnd || indices < indexEnd || indices % 3 != 0
               || draws < (sections.isEmpty() ? 0 : sections.getLast().drawEnd)) {
@@ -229,6 +246,31 @@ public final class VulkanGeometry {
         return saved * Integer.BYTES;
     }
 
+    /** Adjacent pieces in both buffers still cost a single transfer on a cold load. Offsets are in words. */
+    static final class Copies {
+        interface Write { void copy(int source, int target, int words); }
+
+        private final Write write;
+        private int source, target, words;
+
+        Copies(Write write) { this.write = write; }
+
+        void add(int first, int at, int size) {
+            if (source + words != first || target + words != at) { flush(); }
+            if (words == 0) {
+                source = first;
+                target = at;
+            }
+            words += size;
+        }
+
+        void flush() {
+            if (words == 0) { return; }
+            write.copy(source, target, words);
+            words = 0;
+        }
+    }
+
     /**
      * Only vertices and indices persist. An offscreen snapshot can keep an immutable mesh alive while
      * the editor installs another revision. Instances, culling and indirect draws belong to each batch.
@@ -306,6 +348,12 @@ public final class VulkanGeometry {
 
         private int transfer(VulkanGeometry layout, VulkanUploads uploads, float[] vertices, int[] indices) {
             if (layout.fingerprints == null) { throw new IllegalStateException("Unsealed geometry"); }
+            var points = uploads == null ? null : new Copies((first, at, words) ->
+                  uploads.copyTo(arena.get(), at * Float.BYTES, words,
+                        (dst, start, n) -> dst.asFloatBuffer().put(vertices, first + start, n)));
+            var order = uploads == null ? null : new Copies((first, at, words) ->
+                  uploads.copyTo(arena.get(), at * Integer.BYTES, words,
+                        (dst, start, n) -> dst.asIntBuffer().put(indices, first + start, n)));
             int saved = 0;
             for (int i = 0; i < layout.sections.size(); i++) {
                 var entry = layout.sections.get(i);
@@ -316,9 +364,8 @@ public final class VulkanGeometry {
                     saved += v.count * STRIDE * Float.BYTES;
                 } else if (v.count != 0) {
                     var previous = retained && old.vertices.target == v.target ? resident : null;
-                    saved += layout.retainedBytes(previous, 2 * i, uploads == null ? null
-                          : (at, words) -> uploads.copyTo(arena.get(), (v.target * STRIDE + at) * Float.BYTES, words,
-                                (dst, start, n) -> dst.asFloatBuffer().put(vertices, v.first * STRIDE + at + start, n)));
+                    saved += layout.retainedBytes(previous, 2 * i, points == null ? null
+                          : (at, words) -> points.add(v.first * STRIDE + at, v.target * STRIDE + at, words));
                 }
                 Span t = entry.indices;
                 int target = layout.indexBase + t.target;
@@ -326,11 +373,12 @@ public final class VulkanGeometry {
                     saved += t.count * Integer.BYTES;
                 } else if (t.count != 0) {
                     var previous = old != null && resident.indexBase + old.indices.target == target ? resident : null;
-                    saved += layout.retainedBytes(previous, 2 * i + 1, uploads == null ? null
-                          : (at, words) -> uploads.copyTo(arena.get(), (target + at) * Integer.BYTES, words,
-                                (dst, start, n) -> dst.asIntBuffer().put(indices, t.first + at + start, n)));
+                    saved += layout.retainedBytes(previous, 2 * i + 1, order == null ? null
+                          : (at, words) -> order.add(t.first + at, target + at, words));
                 }
             }
+            if (points != null) { points.flush(); }
+            if (order != null) { order.flush(); }
             return saved;
         }
 

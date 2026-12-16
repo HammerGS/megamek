@@ -4,6 +4,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -15,6 +16,7 @@ import java.util.concurrent.ForkJoinPool;
 
 import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.board.Coords;
+import org.megamek.render.vulkan.VulkanGeometry;
 import org.megamek.render.vulkan.VulkanMaterials;
 
 /** Collects the prepared road coats without retaining their terrain chunks, then packs the board's coverage masks. */
@@ -36,6 +38,8 @@ final class VulkanRoads {
     private final Map<Coords, Section> previous = new ConcurrentHashMap<>();
     private final Map<BoardScene.Pixels, Cell> cells = new LinkedHashMap<>();
     private final List<Coat> coats = new ArrayList<>();
+    private final BitSet slots;
+    private final List<Coords> order = new ArrayList<>();
     private final FloatArray compact = new FloatArray();
     private final GeneratedMesh.Welder welded = new GeneratedMesh.Welder(compact, COAT_FLOATS);
     private float[] scratch = new float[0];
@@ -78,9 +82,10 @@ final class VulkanRoads {
     int vertexFloats() { return coats.stream().mapToInt(coat -> coat.vertexCount() * 16).reduce(0, Math::addExact); }
     int indexCount() { return coats.stream().mapToInt(coat -> coat.indices().length).reduce(0, Math::addExact); }
 
-    VulkanRoads(GpuAssets assets, BoardScene scene, BoardPlanting roots) {
+    VulkanRoads(GpuAssets assets, BoardScene scene, BoardPlanting roots, BitSet slots) {
         this.assets = assets;
         this.scene = scene;
+        this.slots = slots;
         // The game's first terrain is already retained for planting. A crater can retessellate a
         // whole concrete block and lower the board's outside rim, well beyond the destroyed road.
         original = roots != null && roots.scene.ground() != scene.ground() && roots.scene.tiles().stream()
@@ -144,10 +149,17 @@ final class VulkanRoads {
 
     /** Let the workers encode coverage while the caller packs the ground and buildings of this chunk. */
     List<Run> queueMasks(GpuTerrain.Prepared prepared, List<Coords> owners, ForkJoinPool workers) {
-        if (previous.isEmpty() && (prepared == null || prepared.roads().isEmpty())) { return List.of(); }
+        if (previous.isEmpty() && (slots == null || slots.isEmpty())
+              && (prepared == null || prepared.roads().isEmpty())) { return List.of(); }
         var sorted = new ArrayList<Run>();
         for (Coords owner : owners) {
             var cached = previous.get(owner);
+            var source = prepared == null ? null : prepared.roads().get(owner);
+            if (slots != null) {
+                int slot = VulkanScene.id(scene, owner) - 1;
+                if (cached != null || source != null) { slots.set(slot); }
+                if (slots.get(slot)) { order.add(owner); }
+            }
             if (cached != null) {
                 for (var mask : cached.masks()) {
                     cells.computeIfAbsent(mask.pixels(), pixels -> new Cell(mask));
@@ -155,8 +167,6 @@ final class VulkanRoads {
                 sorted.add(new Run(owner, null, List.of(), cached));
                 continue;
             }
-            if (prepared == null) { continue; }
-            var source = prepared.roads().get(owner);
             if (source == null) { continue; }
             var patches = new ArrayList<>(source);
             patches.sort(Comparator.comparingDouble(p -> p.patch().lift()));
@@ -282,6 +292,23 @@ final class VulkanRoads {
             }
         }
         return (Math.min(96, depth) + 96) / (512 * 64);
+    }
+
+    boolean split() { return slots != null; }
+
+    /** Coats on one receiver share a draw. Keep empty positions in traversal order across road cuts. */
+    void sections(VulkanGeometry geometry, VulkanGeometry prior, int vertices, int indices, int draws) {
+        int next = 0;
+        for (var owner : order) {
+            int first = indices;
+            while (next < coats.size() && coats.get(next).owner().equals(owner)) {
+                var coat = coats.get(next++);
+                vertices += coat.vertexCount();
+                indices += coat.indices().length;
+            }
+            if (first != indices) { draws++; }
+            geometry.piece(vertices, indices, draws, prior);
+        }
     }
 
     /** Finish and consume the collected board. A board without coats needs no atlas. */

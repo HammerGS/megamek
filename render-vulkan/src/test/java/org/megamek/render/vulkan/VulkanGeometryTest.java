@@ -141,6 +141,59 @@ class VulkanGeometryTest {
     }
 
     @Test
+    void removingAndRestoringAnInteriorPieceKeepsEveryOtherAddress() {
+        var first = pieces(false, null);
+        var cut = pieces(true, first.geometry());
+        var restored = pieces(false, cut.geometry());
+        for (int i : new int[] { 0, 2, 3 }) {
+            assertTrue(cut.geometry().sameVertices(first.geometry(), i));
+            assertTrue(cut.geometry().sameIndices(first.geometry(), i));
+            assertTrue(restored.geometry().sameVertices(first.geometry(), i));
+            assertTrue(restored.geometry().sameIndices(first.geometry(), i));
+        }
+        assertEquals(first.firstVertex(2), cut.firstVertex(1));
+        assertEquals(first.firstIndex(2), cut.firstIndex(1));
+        assertEquals(9, cut.indices().length);
+        assertEquals(12, restored.indices().length);
+    }
+
+    private static Packed pieces(boolean cut, VulkanGeometry previous) {
+        var geometry = new VulkanGeometry();
+        int draws = cut ? 3 : 4;
+        int[] indices = new int[3 * draws];
+        int[] commands = new int[COMMAND_WORDS * draws];
+        int n = 0;
+        for (int i = 0; i < 4; i++) {
+            if (i != 1 || !cut) {
+                commands[COMMAND_WORDS * n] = 3;
+                commands[COMMAND_WORDS * n + 1] = 1;
+                commands[COMMAND_WORDS * n + 2] = 3 * n;
+                for (int j = 3 * n; j < 3 * n + 3; j++) { indices[j] = j; }
+                n++;
+            }
+            if (i < 3) { geometry.piece(3 * n, 3 * n, n, previous); }
+        }
+        var packed = pack(geometry, indices, commands, indices.length, draws);
+        geometry.seal(new float[indices.length * 16], indices);
+        return packed;
+    }
+
+    @Test
+    void mergeCopiesOnlyWhenSourceAndDestinationAreBothContiguous() {
+        record Transfer(int first, int at, int words) { }
+        var writes = new ArrayList<Transfer>();
+        var copies = new VulkanGeometry.Copies((first, at, words) -> writes.add(new Transfer(first, at, words)));
+        copies.add(0, 0, 3);
+        copies.add(3, 3, 9);
+        copies.add(12, 15, 3);
+        copies.add(21, 18, 6);
+        copies.add(27, 24, 3);
+        copies.flush();
+        copies.flush();
+        assertEquals(List.of(new Transfer(0, 0, 12), new Transfer(12, 15, 3), new Transfer(21, 18, 9)), writes);
+    }
+
+    @Test
     void clearingTheLastGeometryLeavesAnEmptyBatch() {
         var previous = fan(2, null).geometry();
         var cleared = new VulkanGeometry();
