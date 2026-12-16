@@ -1706,6 +1706,10 @@ void main() {
 #ifdef ROAD_PASS
         if (roadOpacity <= 0.0 || (!blendRoad && roadOpacity < .5)) { discard; }
 #else
+        // A loose track's mask contains its whole working width. Only roadCoat resolves the gaps
+        // in it. These films lie flush with their receiver and cast no shadow of their own.
+        int finish = (int(round(fract(-1.0 - surface.z) * 64.0)) & 15) - 8;
+        if (finish == -5 || finish == -7) { discard; }
         if (textureLod(u_mask, vec3(tint.xy, floor(-1.0 - surface.z)), 0.0).r < .5) { discard; }
 #endif
     } else if (!mixed && surface.z > 0.0) {

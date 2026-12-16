@@ -203,10 +203,10 @@ float asphaltWear(vec2 m, float pixel, vec2 heading, float lane, float hub, vec2
 }
 
 // ---- Loose tracks ---------------------------------------------------------------------------------------------------
-// A dirt or gravel road is one track in one coat (GpuRoads#patches). Its mask carries a heading (RG) and its coverage
+// A dirt or gravel road is one track in one coat (GpuRoads#patches). Its mask carries tread or heading (RG) and coverage
 // (A); B says where across it a point lies. The coat never paints grass: where it opens, the ground under it shows. Its
 // maps tell the kinds apart. Sizes are metres.
-// - Dirt (dirtTrack): a farm track, pale packed wheel ruts along the courses its traffic drives, grass between them and
+// - Dirt (dirtTrack): a farm track, packed wheel ruts along the courses its traffic drives, grass between them and
 //   beside them. B is the signed distance from the nearest rut's centre line (BoardRoad#ruts).
 // - Gravel (looseTrack): a graded road of crushed stone: two smoother wheel paths where its fines are packed and its
 //   stones pressed in, loose stone windrows along its crown and edges (the grader's berms), a firm edge with stray stones
@@ -222,14 +222,9 @@ const float GRAVEL_STRAY = .5;  // how far beyond a gravel road's graded edge st
 const float DIRT_LIGHT = 1.85;
 const vec3 GRAVEL_MEAN = vec3(.31, .286, .252);
 
-// A tyre's lugs printed in soil, `off` metres from the tyre's middle: a chevron of lines across the track.
-float tread(float along, float off, float pixel) {
-    return wearLine((fract((along + off * .7) / .26) - .5) * .26, .035, pixel);
-}
-
 // A gravel road at m (metres, Y flipped as the road UVs) over a pixel of `pixel` metres, `across` metres from its centre
-// line: its albedo and surface (R height, G roughness, B cavity), its alpha, which opens onto the ground under it past
-// its edge and where it ends, never on a built deck; the slope its washboard gives the normal (in m's frame); and how
+// line: its albedo and surface (R height, G roughness, B cavity), its alpha, which reveals the ground or concrete past
+// its edge and where it ends, the slope its washboard gives the normal (in m's frame), and how
 // much water its potholes hold. Returns its normal maps' strength. Resolve its edge with trackCoverage after the branch.
 float looseTrack(vec2 m, float pixel, vec2 heading, float across, float hub, float coverage,
       inout vec3 albedo, inout vec4 surface, out vec3 edgeFields, out vec2 slope, out float water) {
@@ -290,20 +285,21 @@ float looseTrack(vec2 m, float pixel, vec2 heading, float across, float hub, flo
 }
 
 // A dirt track at m, as looseTrack, `rut` metres from the nearest wheel rut's centre line, negative between a course's
-// two ruts (BoardRoad#ruts). Pale packed ruts a few centimetres deep, each with a crumbly lip; between them the crown,
+// two ruts (BoardRoad#ruts). Packed ruts a few centimetres deep, each with a crumbly lip; between them the crown,
 // which grass has mostly taken back but for patches of bare soil beside the ruts; outside them a ragged band of loose
 // soil, dust and straw, then grass. Water stands in the ruts. Resolve its edge with trackCoverage after the branch.
-float dirtTrack(vec2 m, float pixel, vec2 heading, float rut, float coverage, vec2 across,
+float dirtTrack(vec2 m, float pixel, vec2 tread, float rut, float coverage, vec2 across,
       inout vec3 albedo, inout vec4 surface, out vec3 edgeFields, out vec2 slope, out float water) {
     float grain = surface.r;
     // Edges wander slowly along the track (2 m cells) and break up at the size of a clod or a tuft (0.3 to 1 m).
     vec4 slow = wearNoise(m, 128.0, .23, pixel), clump = wearNoise(m, 64.0, .17, pixel), tuft = wearNoise(m, 20.0, .61, pixel);
     float broad = wearNoise(m, 400.0, .57, pixel).r;
-    // Grass and crumbs nibble at a rut's edges, at the size of a tuft and of the soil's own clods.
-    float off = abs(rut) + (slow.g - .5) * .1 + (tuft.b - .5) * .14 + (grain - .5) * .08;
+    // Repeated passes wander a little within each rut. The lips and their slopes follow the pressed soil.
+    float wheel = rut + (slow.g - .5) * .24;
+    float off = abs(wheel) + (clump.r - .5) * .16 + (tuft.b - .5) * .12 + (grain - .5) * .1;
     float pressed = rutPressed(off);
     // Loose soil outside the ruts, in a ragged band; inside them the crown's bare patches, most beside the ruts.
-    float soil = dirtSoil(rut, clump.rg, tuft.rg, grain);
+    float soil = dirtSoil(wheel, clump.rg, tuft.rg, grain);
     float kept = max(soil, pressed - .5);
     // Where it wears out (its end, or its ruts' run-on over a paved road's landing) it crumbles at the soil's own grain.
     float ends = 2.0 * coverage - (.5 * slow.b + .3 * clump.r + .2 * tuft.g) - (grain - .5) * 1.4 * (1.0 - coverage);
@@ -314,31 +310,22 @@ float dirtTrack(vec2 m, float pixel, vec2 heading, float rut, float coverage, ve
     float gaps = trackFringe(soil, ends);
     float between = .6 * gaps - (.6 * tuft.b + .4 * wearNoise(m, 6.0, .71, pixel).b);
     edgeFields = vec3(kept, between, gaps);
-    // Packed ruts: pale and dusty, a little less of the soil's grain; loose soil darker and crumbly.
-    vec3 mean = vec3(.277, .213, .154);
-    albedo = mix(albedo, mean + (albedo - mean) * .8, pressed) * DIRT_LIGHT * mix(.8, 1.06, pressed) * mix(.93, 1.06, broad);
-    // A darker lip of crumbs along each rut's edge, and damp patches where water stood.
-    float lip = 1.0 - smoothstep(0.0, .09, abs(off - RUT_HALF - .03));
-    float damp = smoothstep(.62, .82, wearNoise(m, 9.0, .29, pixel).g) * pressed;
-    albedo *= (1.0 - .16 * lip * (.5 + .5 * clump.b)) * (1.0 - .2 * damp);
-    surface.g = mix(min(.98, surface.g + .05), .76, pressed);
-    surface.b = mix(surface.b, 1.0, .5 * pressed) * (1.0 - .25 * lip);
-    // Tread lugs where a pixel resolves them, each way printed in its own patches: the same whichever way the heading runs.
-    float along = dot(m, heading);
-    if (pixel < .05) {
-        // Faint and broken: most passes have been driven over and blown smooth.
-        vec2 passes = smoothstep(.5, .7, vec2(wearNoise(m + heading * .7, 14.0, .37, pixel).g,
-              wearNoise(m - heading * .7, 14.0, .37, pixel).g)) * (.4 + .6 * grain);
-        float lugs = max(tread(along, abs(rut), pixel) * passes.x, tread(-along, abs(rut), pixel) * passes.y);
-        lugs *= pressed * (1.0 - smoothstep(.03, .05, pixel));
-        albedo *= 1.0 - .16 * lugs;
-        surface.b *= 1.0 - .2 * lugs;
-    }
-    float wall = RUT_HALF + .06 - (RUT_HALF - .12), t = clamp((abs(rut) - RUT_HALF + .12) / wall, 0.0, 1.0);
-    float steep = .05 * 6.0 * t * (1.0 - t) / wall;
-    slope = -across / max(length(across), 1e-4) * steep * sign(rut) * (1.0 - smoothstep(.02, .06, pixel));
+    // Damp depressions hold darker compacted soil. Dry high spots keep the colour of the loose dust.
+    float damp = smoothstep(.32, .71, .56 * slow.r + .28 * clump.b + .16 * tuft.g - .24 * off);
+    float lip = (1.0 - smoothstep(.01, .15, abs(off - RUT_HALF - .045))) * (.45 + .55 * clump.b);
+    // The mask holds each direction's chevrons. Only patches of the latest pass survive in soft soil.
+    vec2 passes = smoothstep(.36, .72, vec2(slow.b, slow.g) + .35 * (tuft.rg - .5));
+    float lugs = max(tread.x * passes.x, tread.y * passes.y) * pressed
+          * (.38 + .62 * damp) * (1.0 - smoothstep(.06, .15, pixel));
+    albedo *= DIRT_LIGHT * mix(.66, .9, pressed) * mix(.76, 1.21, broad);
+    albedo *= mix(vec3(1.0), vec3(.52, .43, .36), damp) * (1.0 - .3 * lip) * (1.0 - .52 * lugs);
+    surface.g = mix(min(.98, surface.g + .05), .78 - .17 * damp, pressed);
+    surface.b *= 1.0 - .32 * lip - .26 * lugs;
+    float wall = .21, t = clamp((off - RUT_HALF + .115) / wall, 0.0, 1.0);
+    float steep = (.04 + .06 * damp) * 6.0 * t * (1.0 - t) / wall;
+    slope = -across / max(length(across), 1e-4) * steep * sign(wheel) * (1.0 - smoothstep(.06, .16, pixel));
     water = pressed * (.6 + .4 * damp);
-    return mix(1.15, .5, pressed);
+    return mix(1.25, .74, pressed);
 }
 
 // Road paint wears with its road, most on weathered stretches (asphaltWear's age): how much has flaked off (x), and
@@ -360,9 +347,9 @@ vec2 rutDirection(vec2 m, float rut) {
 }
 
 // Filter the loose edge after the material branches rejoin, with derivatives from the full pixel quad.
-float trackCoverage(vec3 fields, float coverage, bool dirt, bool built) {
+float trackCoverage(vec3 fields, float coverage, bool dirt) {
     vec2 width = max(vec2(dirt ? .03 : .04, .04), 1.5 * fwidth(fields.xy));
     vec2 edge = clamp(fields.xy / width + .5, 0.0, 1.0);
     float alpha = max(max(edge.x, edge.y), .18 * fields.z * fields.z);
-    return built ? coverage : alpha * (dirt ? mix(.5, 1.0, coverage) : 1.0);
+    return alpha * (dirt ? mix(.5, 1.0, coverage) : 1.0);
 }

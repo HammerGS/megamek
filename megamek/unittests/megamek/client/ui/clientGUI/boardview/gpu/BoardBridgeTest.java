@@ -5,13 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.IntStream;
 
-import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
 import com.badlogic.gdx.utils.GdxNativesLoader;
@@ -46,14 +44,7 @@ class BoardBridgeTest {
         assertEquals(1, features.size());
         assertEquals(exits, features.getFirst().connections());
 
-        List<float[]> top = new ArrayList<>();
-        List<float[]> geometry = new ArrayList<>();
-        for (var face : facets(exits)) {
-            float[] triangle = { face.a().x, face.a().y, face.a().z, face.b().x, face.b().y, face.b().z,
-                  face.c().x, face.c().y, face.c().z };
-            if (triangle[2] == triangle[5] && triangle[5] == triangle[8]) { top.add(triangle); }
-            geometry.add(triangle);
-        }
+        var top = BoardBridge.shape(BoardScene.Surface.CONCRETE, 0, facets(exits));
         var road = BoardRoad.clearance(at, exits);
         var carriageway = road.footprint(-.4f);
         var rails = road.footprint(BoardBridge.SHOULDER - .3f);
@@ -67,7 +58,12 @@ class BoardBridgeTest {
                     assertEquals(0, height(top, x, y), .001f, "Hole or rail in deck at " + x + "," + y);
                     deckSamples++;
                 } else if (rails.contains(x, y)) {
-                    assertEquals(2.5f, height(top, x, y), .001f, "Missing outside rail at " + x + "," + y);
+                    if (BoardRoad.roundabout(exits) && Math.hypot(x, y) < BoardRoad.ROUNDABOUT_RADIUS) {
+                        float z = height(top, x, y);
+                        assertTrue(z > 0 && z < 2.5f, "Missing rounded island edge at " + x + "," + y);
+                    } else {
+                        assertEquals(2.5f, height(top, x, y), .001f, "Missing outside rail at " + x + "," + y);
+                    }
                     railSamples++;
                 }
             }
@@ -78,6 +74,8 @@ class BoardBridgeTest {
             assertEquals(2.5f, height(top, 0, 0), .001f, "The bridge roundabout has a solid raised island");
             for (int angle = 0; angle < 360; angle += 5) {
                 float nx = (float) Math.cos(Math.toRadians(angle)), ny = (float) Math.sin(Math.toRadians(angle));
+                float middle = height(top, 5 * nx, 5 * ny), edge = height(top, 10 * nx, 10 * ny);
+                assertTrue(2.5f > middle && middle > edge && edge > 0, "The dome slopes down to the lane at " + angle);
                 for (float along : new float[] { -9, 9 }) {
                     for (float across : new float[] { -5, 5 }) {
                         assertEquals(0, height(top, (18 + across) * nx - along * ny, (18 + across) * ny + along * nx),
@@ -97,14 +95,7 @@ class BoardBridgeTest {
                 Vector3 along = new Vector3(gate).nor(), across = new Vector3(along.y, -along.x, 0);
                 for (float offset : new float[] { -6, 0, 6 }) {
                     Ray crossing = new Ray(new Vector3(gate).mulAdd(along, -.25f).mulAdd(across, offset).add(0, 0, 1), along);
-                    Vector3 hit = new Vector3();
-                    for (float[] triangle : geometry) {
-                        boolean blocked = Intersector.intersectRayTriangle(crossing,
-                              new Vector3(triangle[0], triangle[1], triangle[2]),
-                              new Vector3(triangle[3], triangle[4], triangle[5]),
-                              new Vector3(triangle[6], triangle[7], triangle[8]), hit) && hit.dst(crossing.origin) < .6f;
-                        assertTrue(!blocked, "Barrier across bridge exit " + d + " at " + offset);
-                    }
+                    assertTrue(top.hit(crossing) >= .6f * .6f, "Barrier across bridge exit " + d + " at " + offset);
                 }
             }
             else { assertEquals(Float.NEGATIVE_INFINITY, z, "Unconnected exit " + d); }
@@ -116,18 +107,6 @@ class BoardBridgeTest {
         var tile = BridgeScenes.bridge(new Coords(0, 0), 0, 2, exits);
         var scene = new BoardScene(0, 1, 1, List.of(tile), List.of(), List.of(), -1, "", List.of());
         return BoardBridgeMesh.build(tile, BoardBridge.deck(scene, tile));
-    }
-
-    private static float height(List<float[]> triangles, float x, float y) {
-        float highest = Float.NEGATIVE_INFINITY;
-        for (float[] t : triangles) {
-            float denominator = (t[4] - t[7]) * (t[0] - t[6]) + (t[6] - t[3]) * (t[1] - t[7]);
-            if (Math.abs(denominator) < 1e-6f) { continue; }
-            float a = ((t[4] - t[7]) * (x - t[6]) + (t[6] - t[3]) * (y - t[7])) / denominator;
-            float b = ((t[7] - t[1]) * (x - t[6]) + (t[0] - t[6]) * (y - t[7])) / denominator;
-            if (a >= -1e-5f && b >= -1e-5f && a + b <= 1.00001f) { highest = Math.max(highest, t[2]); }
-        }
-        return highest;
     }
 
     @Test
@@ -177,6 +156,8 @@ class BoardBridgeTest {
                   "A rail-bearing road hub must not grow a roundabout island");
             assertEquals(rail, deck.slab(AT).footprint(0).contains(0, 0),
                   "The structural bridge deck must carry the independent track across its hub");
+            var shape = BoardBridge.shape(BoardScene.Surface.CONCRETE, 0, BoardBridgeMesh.build(tile, deck));
+            assertEquals(rail ? 0 : 2.5f, height(shape, 0, 0), .001f);
             assertEquals(rail ? 5 : 0, deck.road(AT).stopApproaches(31).size());
         }
     }

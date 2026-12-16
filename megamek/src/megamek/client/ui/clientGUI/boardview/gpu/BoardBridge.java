@@ -113,7 +113,7 @@ final class BoardBridge {
     /**
      * {@code kind} and {@code roadExits}: the road the deck carries on its own sides, NONE and 0 on a clean deck;
      * {@code exits}: the bridge's. {@code natural}: a rock arch ({@link Family#NATURAL}). {@code neighbors}: per side, the
-     * road kind that meets the deck there (a joined deck's road leaving back, or a road approach's), else NONE.
+     * road kind to blend at that hex edge, else NONE. Asphalt on a bank can end at the physical landing instead.
      * {@code piers}: the hex's Pillars toggle ({@link HexAppearance#PILLARS}), see {@link BoardBridgeFooting#pier}.
      * {@code colours}: the look span's truss colours ({@link BridgeSpan#truss}), null for the standard design or a natural
      * span. {@code joints}: the exits whose neighbour is a joined deck of its family ({@link #connected}); a truss
@@ -152,8 +152,8 @@ final class BoardBridge {
             return (rail ? road.solidHub() : road).bridgeCorridor(corridor);
         }
 
-        /** Whether the deck road paints the whole top: it has every bridge exit. */
-        boolean paved() { return kind != BoardRoad.Kind.NONE && (roadExits & exits) == exits && corridor.beside() == 0; }
+        /** Only a road covering the entire top can supply the slab's own material. */
+        boolean paved() { return BoardRoad.paved(kind) && (roadExits & exits) == exits && corridor.beside() == 0; }
         boolean sloped() { return rises.stream().anyMatch(rise -> rise != 0) || cornerRises.stream().anyMatch(rise -> rise != 0); }
         boolean truss() { return colours != null; }
     }
@@ -173,6 +173,13 @@ final class BoardBridge {
     /** The road of {@code tile}'s deck where it has side {@code side}, else NONE. */
     static BoardRoad.Kind deckRoad(BoardScene.Tile tile, int side) {
         return (tile.deckRoadExits() & (1 << side)) != 0 ? tile.deckRoad() : BoardRoad.Kind.NONE;
+    }
+
+    /** A paved bank meets a built bridge's exposed concrete at its abutment, outside the hex-edge material blend. */
+    static boolean asphaltEndsAtBank(BoardScene.Tile bridge, int side, BoardRoad.Kind approach) {
+        var deck = deckRoad(bridge, side);
+        return BoardRoad.paved(approach) && (deck == BoardRoad.Kind.DIRT || deck == BoardRoad.Kind.GRAVEL)
+              && family(bridge) != Family.NATURAL;
     }
 
     private record Material(BoardScene.Surface surface, BoardDecoration.Colours truss) { }
@@ -302,7 +309,8 @@ final class BoardBridge {
             var next = scene.tile(tile.coords().translated(d));
             boolean joined = connected(tile, next, d);
             if (joined && family(next) == family) { joints |= 1 << d; }
-            neighbors.add(joined ? deckRoad(next, (d + 3) % 6) : road(tile, next, d) ? next.road() : BoardRoad.Kind.NONE);
+            neighbors.add(joined ? deckRoad(next, (d + 3) % 6)
+                  : road(tile, next, d) && !asphaltEndsAtBank(tile, d, next.road()) ? next.road() : BoardRoad.Kind.NONE);
             rises.add(edgeElevation(tile, next, d) - level);
         }
         return new Deck(tile.deckRoad(), tile.deckRoadExits(), bridge.connections(), family == Family.NATURAL,

@@ -32,6 +32,12 @@ final class BoardBridgeMesh {
         var faces = new ArrayList<BoardBridge.Facet>();
         cap(faces, carriageway, 0, true, BoardBridge.Part.TOP, null);
         cap(faces, slab, -BoardBridge.SLAB, false, BoardBridge.Part.STRUCTURE, null);
+        if (BoardRoad.roundabout(deck.exits()) && kerbs.contains(0, 0)) {
+            Area island = hub();
+            island.intersect(kerbs);
+            kerbs.subtract(island);
+            dome(faces, contours(island).getFirst());
+        }
         if (deck.truss()) {
             Area steel = BoardBridgeTruss.append(faces, carriageway, kerbs, deck);
             slabWalls(faces, slab, steel);
@@ -72,8 +78,7 @@ final class BoardBridgeMesh {
             }
         }
         if (BoardRoad.roundabout(deck.exits())) {
-            float radius = BoardRoad.ROUNDABOUT_RADIUS;
-            Area island = new Area(new Ellipse2D.Float(-radius, -radius, 2 * radius, 2 * radius));
+            Area island = hub();
             slab.add(island);
             if (rail) { carriageway.add(island); }
         }
@@ -83,6 +88,31 @@ final class BoardBridgeMesh {
         carriageway = polygon(carriageway);
         slab = polygon(slab);
         return new Outline(carriageway, slab);
+    }
+
+    private static Area hub() {
+        float r = BoardRoad.ROUNDABOUT_RADIUS;
+        return new Area(new Ellipse2D.Float(-r, -r, 2 * r, 2 * r));
+    }
+
+    /** Follow the actual inner edge of the lane from deck level up to a shallow, rounded crown. */
+    private static void dome(List<BoardBridge.Facet> faces, List<Vector3> rim) {
+        int bands = 10;
+        List<Vector3> outer = rim;
+        for (int i = 1; i <= bands; i++) {
+            double angle = i * Math.PI / (2 * bands);
+            float scale = (float) Math.cos(angle), height = PARAPET * (float) Math.sin(angle);
+            var inner = i == bands ? java.util.Collections.nCopies(rim.size(), new Vector3(0, 0, PARAPET))
+                  : rim.stream().map(p -> new Vector3(p.x * scale, p.y * scale, height)).toList();
+            for (int j = 0; j < rim.size(); j++) {
+                int k = (j + 1) % rim.size();
+                BoardBridge.triangle(faces, outer.get(j), inner.get(j), outer.get(k), BoardBridge.Part.STRUCTURE);
+                if (i < bands) {
+                    BoardBridge.triangle(faces, outer.get(k), inner.get(j), inner.get(k), BoardBridge.Part.STRUCTURE);
+                }
+            }
+            outer = inner;
+        }
     }
 
     private static Area band(Path2D path, float halfWidth) {

@@ -557,32 +557,32 @@ class GpuRoadSmokeTest {
     }
 
     /**
-     * The dirt track runs on past its border with the paved road, over the asphalt's broken end (GpuRoads#runOn): its two
-     * ruts paler than the ground between them.
+     * Both wheels carry brown soil onto the grey aggregate at the asphalt's broken end. Wet soil can be darker
+     * than the gravel, so compare the red and blue channels independently of brightness.
      */
     private static void checkDirtCarry(BoardCamera camera, BoardScene scene) {
         byte[] pixels = screen();
-        var dirt = BoardRoad.of(scene, scene.tile(BoardScenes.CENTER));
         Vector3 center = BoardGeometry.center(BoardScenes.CENTER, 0);
         Vector3 along = BoardGeometry.center(BoardScenes.CENTER.translated(3), 0).sub(center).nor();
-        float scale = BoardGeometry.hexScale(), traces = 0, between = 0;
+        float scale = BoardGeometry.hexScale();
+        var left = new Vector3();
+        var right = new Vector3();
+        var between = new Vector3();
         // Their border, half way between the hexes' centres.
         float edge = BoardGeometry.center(BoardScenes.CENTER.translated(3), 0).dst(center) / (2 * scale);
         for (float onto : new float[] { .2f, .35f, .5f }) {
             Vector3 at = new Vector3(center).mulAdd(along, (edge + onto * GpuRoads.runOn()) * scale).add(0, 0, .1f);
-            between += brightness(pixels, camera.camera.project(new Vector3(at)));
+            between.add(pixelColor(pixels, camera.camera.project(new Vector3(at))));
             for (int side : new int[] { -1, 1 }) {
-                traces += brightness(pixels, camera.camera.project(new Vector3(at)
-                      .add(-along.y * side * BoardRoad.RUT_OFFSET * scale, along.x * side * BoardRoad.RUT_OFFSET * scale, 0)))
-                      / 2;
+                var wheel = new Vector3(at).add(-along.y * side * BoardRoad.RUT_OFFSET * scale,
+                      along.x * side * BoardRoad.RUT_OFFSET * scale, 0);
+                (side < 0 ? left : right).add(pixelColor(pixels, camera.camera.project(wheel)));
             }
         }
-        assertTrue((traces - between) / 3 > 4, "The dirt track's ruts should run on over the asphalt's end");
-    }
-
-    private static float brightness(byte[] pixels, Vector3 point) {
-        Vector3 color = pixelColor(pixels, point);
-        return (color.x + color.y + color.z) / 3;
+        for (var trace : List.of(left, right)) {
+            float contrast = ((trace.x - trace.z) - (between.x - between.z)) / 3;
+            assertTrue(contrast > 4, "Each tyre should leave soil over the gravel, colour contrast " + contrast);
+        }
     }
 
     private static Vector3 pixelColor(byte[] pixels, Vector3 point) {

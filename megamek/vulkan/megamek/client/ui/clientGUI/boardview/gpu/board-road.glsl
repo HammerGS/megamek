@@ -13,7 +13,7 @@ vec4 wearNoise(vec2 m, float size, float offset, float pixel) {
 // ROAD_WEAR
 
 // The mask remains in world space while parallax moves the material. Its RGB channels contain
-// heading and distance on wheel paths, join coordinates at transitions or the original paint tint.
+// heading or tread and distance on wheel paths, join coordinates at transitions or the original paint tint.
 float roadCoat(vec4 mask, int tag, vec2 m, float pixel, vec3 uv, float lod, float grain,
       inout vec4 base, inout vec3 orm, out vec3 bump, out float water, out float response) {
     int finish = (tag & 15) - 8; // GpuRoads.finish
@@ -30,10 +30,10 @@ float roadCoat(vec4 mask, int tag, vec2 m, float pixel, vec3 uv, float lod, floa
     vec2 slope = vec2(0.0);
     float strength = 1.0;
     water = 0.0;
-    bool track = finish == -5 || finish == -6;
+    bool track = finish == -5;
     if (track) {
         if (dirt) {
-            strength = dirtTrack(m, pixel, heading, rut, mask.a, across, base.rgb, properties, edge, slope, water);
+            strength = dirtTrack(m, pixel, mask.rg, rut, mask.a, across, base.rgb, properties, edge, slope, water);
         } else {
             strength = looseTrack(m, pixel, heading, mask.b * TRACK_HALF, hub, mask.a,
                   base.rgb, properties, edge, slope, water);
@@ -93,7 +93,7 @@ float roadCoat(vec4 mask, int tag, vec2 m, float pixel, vec3 uv, float lod, floa
             }
         }
     }
-    float coverage = trackCoverage(edge, mask.a, dirt, finish == -6);
+    float coverage = trackCoverage(edge, mask.a, dirt);
     orm.rg = vec2(mix(1.0, properties.b, .7), properties.g);
     bump = vec3(slope.x, -slope.y, strength);
     return mask.a < .002 ? 0.0 : (track ? coverage : alpha);

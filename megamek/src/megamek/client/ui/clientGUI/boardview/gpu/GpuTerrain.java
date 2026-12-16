@@ -4975,11 +4975,14 @@ final class GpuTerrain implements Disposable {
 
     private record RoadCoat(GpuRoads.Patch patch, int density, Object maskKey) { }
 
-    private static RoadPaint roadPaint(BoardScene scene, BoardScene.Tile source, BoardRoad shared, TerrainLod lod, boolean columns) {
+    private static RoadPaint roadPaint(BoardScene scene, BoardScene.Tile source, BoardRoad shared, TerrainLod lod,
+          boolean columns, Function<BoardScene.Tile, BoardBridgeFooting> footings) {
         // A road ending on a cliff's top wears out to gravel at the rim (Enhanced).
         BoardRoad road = GpuRoads.painted(scene, source, shared, columns);
         List<RoadCoat> coats = new ArrayList<>();
-        for (var patch : GpuRoads.patches(scene, source, road, shared, lod)) {
+        var patches = GpuRoads.patches(scene, source, road, shared, lod);
+        GpuRoads.clipBridges(scene, source, patches, footings);
+        for (var patch : patches) {
             road.clipPaint(patch.shape());
             // An Area caches its bounds when first asked: settled here, before other workers read it.
             patch.shape().getBounds2D();
@@ -4998,6 +5001,10 @@ final class GpuTerrain implements Disposable {
         Map<Coords, BoardBridge.Deck> bridges = new java.util.concurrent.ConcurrentHashMap<>();
         Map<Coords, BoardBridge.Shape> bridgeShapes = new java.util.concurrent.ConcurrentHashMap<>();
         Map<Coords, RoadPaint> paints = new java.util.concurrent.ConcurrentHashMap<>(2 * chunkTiles.size());
+        // The deck and all its approaches use the same landing, even when the deck belongs to another chunk.
+        var landings = new ConcurrentHashMap<Coords, BoardBridgeFooting>();
+        Function<BoardScene.Tile, BoardBridgeFooting> footings = tile -> landings.computeIfAbsent(tile.coords(),
+              at -> BoardBridgeFooting.build(scene, tile, lod, surfaces, columns));
         progress.begin("roads", chunkTiles.size());
         chunkTiles.parallelStream().forEach(tile -> settings.run(() -> {
             check.run();
@@ -5013,7 +5020,7 @@ final class GpuTerrain implements Disposable {
                 // The far level paints a road on its own hex only: what spills past the hex's edge is under a pixel.
                 if (lod == TerrainLod.FAR && !shared.coords().equals(tile.coords())) { continue; }
                 var source = scene.tile(shared.coords());
-                var paint = paints.computeIfAbsent(source.coords(), at -> roadPaint(scene, source, shared, lod, columns));
+                var paint = paints.computeIfAbsent(source.coords(), at -> roadPaint(scene, source, shared, lod, columns, footings));
                 for (var coat : paint.coats()) {
                     check.run();
                     var patch = coat.patch();
@@ -5053,7 +5060,7 @@ final class GpuTerrain implements Disposable {
                     }
                     continue;
                 }
-                var footing = BoardBridgeFooting.build(scene, tile, lod, surfaces, columns);
+                var footing = footings.apply(tile);
                 // A fallen span's road stays painted on its landings, which still stand (builtShape).
                 var shape = builtShape(scene, tile, deck, footing, lod, surfaces, columns);
                 if (!shape.facets().isEmpty()) { bridgeShapes.put(tile.coords(), shape); }
@@ -5098,8 +5105,7 @@ final class GpuTerrain implements Disposable {
                             return BoardBridge.feature(next).ruined() ? null
                                   : BoardNaturalBridge.build(scene, next, deck, lod, surfaces, columns);
                         }
-                        var shape = builtShape(scene, next, deck, BoardBridgeFooting.build(scene, next, lod, surfaces, columns),
-                              lod, surfaces, columns);
+                        var shape = builtShape(scene, next, deck, footings.apply(next), lod, surfaces, columns);
                         return shape.facets().isEmpty() ? null : shape;
                     });
                 }
@@ -7350,8 +7356,8 @@ final class GpuTerrain implements Disposable {
     }
 
     /**
-     * Generate GPU batches from the same prepared bridge facets used for placement and picking. A deck road over every
-     * exit paints the whole top, which then takes its material; any other top is bare concrete.
+     * Generate GPU batches from the same prepared bridge facets used for placement and picking. Keep the concrete
+     * beneath any road that leaves some of the deck visible, including the shoulders of a gravel road.
      */
     private void builtBridge(GpuTerrainLayer solid, BoardBridge.Shape shape, BoardBridge.Deck bridge,
           BoardScene scene, BoardScene.Tile tile) {

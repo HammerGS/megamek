@@ -847,7 +847,7 @@ class BoardBridgeFootingTest {
             var road = footing.road(deck, at);
             var patches = GpuRoads.deckPatches(tile, deck, road, footing);
             String material = GpuRoads.texture(kind);
-            // A loose road's one coat is its track, which carries the heading as wheels do.
+            // A loose road on the bank carries the ground track profile.
             var tail = patches.stream().filter(p -> p.texture().equals(material) && p.endFade() > 0
                   && (!p.fade().wheels() || kind == BoardRoad.Kind.DIRT || kind == BoardRoad.Kind.GRAVEL))
                   .findFirst().orElseThrow();
@@ -876,8 +876,16 @@ class BoardBridgeFootingTest {
                   .allMatch(t -> t.a().z > BoardGeometry.level() * 2 && t.b().z > BoardGeometry.level() * 2
                         && t.c().z > BoardGeometry.level() * 2), "Nothing is painted down onto the underpass");
             float north = BoardGeometry.TILE_HEIGHT / 2 + footing.lengths().get(0) - .25f;
-            assertTrue(patches.stream().anyMatch(p -> p.texture().equals(material) && p.shape().contains(0, north)
-                  && GpuRoads.coverage(road, p, 0, north) == 1), "Attached roads retain full material coverage");
+            if (kind == BoardRoad.Kind.DIRT) {
+                float wheel = BoardRoad.RUT_OFFSET;
+                assertTrue(patches.stream().anyMatch(p -> p.shape().contains(wheel, north)
+                      && GpuRoads.coverage(road, p, wheel, north) > .01f
+                      && GpuRoads.coverage(road, p, wheel + BoardRoad.RUT_REACH, north) == 0),
+                      "Dirt transfers along the wheel paths right up to the attached road");
+            } else {
+                assertTrue(patches.stream().anyMatch(p -> p.texture().equals(material) && p.shape().contains(0, north)
+                      && GpuRoads.coverage(road, p, 0, north) == 1), "Attached roads retain full material coverage");
+            }
         }
     }
 

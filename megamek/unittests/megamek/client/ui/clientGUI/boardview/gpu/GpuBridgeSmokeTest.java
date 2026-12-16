@@ -265,11 +265,14 @@ class GpuBridgeSmokeTest {
                     camera.camera.zoom = .16f;
                     camera.center(BoardGeometry.center(CENTER, 0));
                     var plain = new EnumMap<BoardRoad.Kind, int[]>(BoardRoad.Kind.class);
-                    // The approaches' kinds, then the deck road's: first each kind with its own approaches.
+                    var shoulders = new EnumMap<BoardRoad.Kind, int[]>(BoardRoad.Kind.class);
+                    // The approaches' kinds, then the deck road's. Compare each loose road to the same span left bare.
                     for (var kinds : List.of(List.of(BoardRoad.Kind.PAVED, BoardRoad.Kind.PAVED, BoardRoad.Kind.PAVED),
                           List.of(BoardRoad.Kind.ALLEY, BoardRoad.Kind.ALLEY, BoardRoad.Kind.ALLEY),
                           List.of(BoardRoad.Kind.DIRT, BoardRoad.Kind.DIRT, BoardRoad.Kind.DIRT),
+                          List.of(BoardRoad.Kind.DIRT, BoardRoad.Kind.DIRT, BoardRoad.Kind.NONE),
                           List.of(BoardRoad.Kind.GRAVEL, BoardRoad.Kind.GRAVEL, BoardRoad.Kind.GRAVEL),
+                          List.of(BoardRoad.Kind.GRAVEL, BoardRoad.Kind.GRAVEL, BoardRoad.Kind.NONE),
                           List.of(BoardRoad.Kind.DIRT, BoardRoad.Kind.GRAVEL, BoardRoad.Kind.PAVED),
                           List.of(BoardRoad.Kind.PAVED, BoardRoad.Kind.GRAVEL, BoardRoad.Kind.DIRT),
                           List.of(BoardRoad.Kind.PAVED, BoardRoad.Kind.DIRT, BoardRoad.Kind.GRAVEL))) {
@@ -282,9 +285,20 @@ class GpuBridgeSmokeTest {
                         String name = kinds.stream().distinct().map(kind -> kind.name().toLowerCase(java.util.Locale.ROOT))
                               .collect(java.util.stream.Collectors.joining("-"));
                         GpuReviewFrame.save(new File(output, "material-" + name + "-top.png"));
-                        int[] pixels = deckPixels(camera, CENTER, 2);
-                        if (kinds.get(0) == deck && kinds.get(1) == deck) { plain.put(deck, pixels); }
-                        else {
+                        float rut = BoardRoad.RUT_OFFSET;
+                        int[] pixels = deckPixels(camera, CENTER, 2, -rut - .25f, -rut, -rut + .25f, rut - .25f, rut, rut + .25f);
+                        if (deck == BoardRoad.Kind.NONE) {
+                            var approach = kinds.getFirst();
+                            assertTrue(difference(plain.get(approach), pixels) > 5,
+                                  approach + " wheel paths must show on the concrete deck");
+                            assertTrue(difference(shoulders.get(approach), deckPixels(camera, CENTER, 2, -13.5f, 13.5f)) < 1,
+                                  "Both shoulders beside " + approach + " must keep the bare deck's concrete");
+                        } else if (kinds.get(0) == kinds.get(1)) {
+                            plain.put(deck, pixels);
+                            if (!BoardRoad.paved(deck)) {
+                                shoulders.put(deck, deckPixels(camera, CENTER, 2, -13.5f, 13.5f));
+                            }
+                        } else {
                             float error = difference(plain.get(deck), pixels);
                             assertTrue(error < 1, "Approaches must leave the deck road's surface at the deck centre: "
                                   + name + ", error " + error);
@@ -312,17 +326,17 @@ class GpuBridgeSmokeTest {
         if (failure.get() != null) { throw new AssertionError("Bridge road materials", failure.get()); }
     }
 
-    /** Sample exposed material at the deck centre, avoiding paint, wheel wear, rails, and bank transitions. */
-    private static int[] deckPixels(BoardCamera camera, Coords at, int direction) {
+    /** Sample the deck at lateral offsets from its centre, clear of the rails and bank transitions. */
+    private static int[] deckPixels(BoardCamera camera, Coords at, int direction, float... lanes) {
         var center = BoardGeometry.center(at, 0).add(0, 0, .1f * BoardGeometry.hexScale());
         var along = BoardGeometry.center(at.translated(direction), 0).sub(BoardGeometry.center(at, 0)).nor();
         var across = new Vector3(-along.y, along.x, 0);
         var pixels = Pixmap.createFromFrameBuffer(0, 0, Gdx.graphics.getBackBufferWidth(), Gdx.graphics.getBackBufferHeight());
-        int[] result = new int[12];
+        int[] result = new int[3 * lanes.length];
         int index = 0;
         try {
             for (float distance : new float[] { -12, 0, 12 }) {
-                for (float lane : new float[] { -6, -5, 5, 6 }) {
+                for (float lane : lanes) {
                     var point = new Vector3(center).mulAdd(along, distance * BoardGeometry.hexScale())
                           .mulAdd(across, lane * BoardGeometry.hexScale());
                     var screen = camera.camera.project(point);
