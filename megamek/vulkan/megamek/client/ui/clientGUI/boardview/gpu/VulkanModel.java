@@ -222,6 +222,26 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
         return builder.build();
     }
 
+    /** One weld per finish. Generated triangles need no intermediate model nodes or 16-bit index buffer. */
+    static VulkanModel rubble(BuildingRubble layout, int lod) {
+        var data = new RigidGlb.Data();
+        var mesh = layout.generate(lod, data);
+        var builder = new Builder();
+        int floats = 0;
+        for (var part : mesh.parts.values()) { floats = Math.addExact(floats, part.size); }
+        builder.packed.ensureCapacity(floats);
+        builder.indices.ensureCapacity(floats / RigidGlb.STRIDE);
+        var materials = materials(data, mesh.parts.keySet());
+        var welded = new GeneratedMesh.Welder(builder.packed, RigidGlb.STRIDE);
+        mesh.parts.forEach((id, part) -> {
+            if (id.endsWith(GeneratedMesh.BUILDING_FLOOR) || part.size == 0) { return; }
+            welded.clear();
+            builder.triangles(materials.get(id), welded, part.items, null, part.size / RigidGlb.STRIDE, Vector3.Zero);
+        });
+        builder.translate(0, Vector3.Zero);
+        return builder.build();
+    }
+
     /** All input nodes here have their transforms baked. Weld the full record so hard edges and UV seams survive. */
     static final class Builder {
         private final FloatArray packed = new FloatArray();
@@ -252,24 +272,29 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
                         throw new IllegalArgumentException("Expected indexed triangles in " + part.id);
                     }
                     var target = glass != null && material.blended() ? glass : this;
-                    int first = target.packed.size / RigidGlb.STRIDE;
                     var welded = material.ruby() ? new GeneratedMesh.Welder(target.packed, RigidGlb.STRIDE)
                           : byMaterial.computeIfAbsent(material.id(),
                                 key -> new GeneratedMesh.Welder(target.packed, RigidGlb.STRIDE));
-                    int startIndex = target.indices.size;
-                    int window = material.reverseWindow();
-                    for (int i = 0; i < part.indices.length; i += 3) {
-                        for (int k = i; k < i + 3; k++) {
-                            int at = Short.toUnsignedInt(part.indices[k]) * RigidGlb.STRIDE;
-                            target.indices.add(welded.add(mesh.vertices, at));
-                        }
-                        target.finishTriangle(startIndex, window);
-                    }
-                    target.finishRange(material, first, startIndex, offset);
+                    target.triangles(material, welded, mesh.vertices, part.indices, part.indices.length, offset);
                 }
             }
             translate(start, offset);
             if (glass != null) { glass.translate(0, offset); }
+        }
+
+        private void triangles(Material material, GeneratedMesh.Welder welded, float[] source, short[] order,
+              int count, Vector3 offset) {
+            int first = packed.size / RigidGlb.STRIDE;
+            int startIndex = indices.size;
+            int window = material.reverseWindow();
+            for (int i = 0; i < count; i += 3) {
+                for (int k = i; k < i + 3; k++) {
+                    int vertex = order == null ? k : Short.toUnsignedInt(order[k]);
+                    indices.add(welded.add(source, vertex * RigidGlb.STRIDE));
+                }
+                finishTriangle(startIndex, window);
+            }
+            finishRange(material, first, startIndex, offset);
         }
 
         boolean empty() { return indices.size == 0; }

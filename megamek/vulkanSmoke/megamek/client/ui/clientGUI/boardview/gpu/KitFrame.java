@@ -17,6 +17,7 @@ import com.badlogic.gdx.math.Vector3;
 import megamek.common.Configuration;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
+import megamek.common.board.TilesetScenery;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
 
@@ -121,7 +122,21 @@ final class KitFrame {
             var source = (RigidGlb.Data) treeLevels(species).getFirst();
             verifyIndexedPlacement(source, species);
         }
-        System.out.println("Verified repeated and mirrored model placement");
+        // Rubble is already in kit space. Check its direct packing against the indexed kit at each detail.
+        var at = new Coords(11, 5);
+        for (int standing : List.of(0, 2)) {
+            var hex = new Hex(0, "building:2:1;bldg_elev:5;bldg_cf:30", "");
+            hex.setStandingFloors(standing);
+            var structures = TilesetScenery.structureModels(hex);
+            var features = BoardFeatures.capture(hex, at, structures, ignored -> null,
+                  TilesetScenery.resolve(hex, structures, false).scenery());
+            var layout = BuildingRubble.layout(features.stream().filter(BoardScene.Feature::buildingRubble)
+                  .findFirst().orElseThrow(), at);
+            for (int lod = 0; lod < BuildingRubble.LODS; lod++) {
+                verifyPlacement(VulkanModel.baked(layout.model(lod)), VulkanModel.rubble(layout, lod));
+            }
+        }
+        System.out.println("Verified repeated and mirrored model placement and collapsed building meshes");
     }
 
     private static void verifyIndexedPlacement(RigidGlb.Data source, String species) {
@@ -154,7 +169,10 @@ final class KitFrame {
         var generated = new GeneratedMesh();
         for (var node : source.nodes) { generated.placed(source, node, new Matrix4()); }
         var reference = VulkanModel.baked(generated.data(source.id, source));
-        var indexed = VulkanModel.from(source);
+        verifyPlacement(reference, VulkanModel.from(source));
+    }
+
+    private static void verifyPlacement(VulkanModel reference, VulkanModel indexed) {
         if (!Arrays.equals(indexed.vertices(), reference.vertices()) || !Arrays.equals(indexed.indices(), reference.indices())
               || !Arrays.equals(indexed.bounds(), reference.bounds()) || indexed.ranges().size() != reference.ranges().size()) {
             throw new AssertionError("Indexed placement differs from generated triangles");

@@ -1011,9 +1011,12 @@ final class VulkanProps {
             var model = parts.computeIfAbsent(key, component -> {
                 var saved = retained.get(component);
                 if (saved != null) { return saved; }
+                if (component instanceof RuinKey ruin) {
+                    return new VulkanModel.Parts(VulkanModel.rubble(ruin.layout(), ruin.level()), null);
+                }
                 var source = build(component);
                 if (source == null) { return null; }
-                return baked ? new VulkanModel.Parts(VulkanModel.baked(source), null)
+                return component instanceof SlabKey ? new VulkanModel.Parts(VulkanModel.baked(source), null)
                       : VulkanModel.Parts.of(source, new Matrix4());
             });
             if (model != null) { sink.add(owner, model, pose, mask); }

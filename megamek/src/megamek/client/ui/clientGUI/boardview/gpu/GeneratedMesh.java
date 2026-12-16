@@ -6,11 +6,9 @@ import static de.javagl.jgltf.model.GltfConstants.GL_TRIANGLES;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
@@ -75,9 +73,15 @@ final class GeneratedMesh {
         return box.data(GpuAssets.MISSING, material);
     }
 
+    FloatArray triangles(String material, int count) {
+        int size = count * 3 * RigidGlb.STRIDE;
+        var part = parts.computeIfAbsent(material, ignored -> new FloatArray(size));
+        part.ensureCapacity(size);
+        return part;
+    }
+
     void triangle(String material, float[] a, float[] b, float[] c) {
-        var part = parts.computeIfAbsent(material, ignored -> new FloatArray(3 * RigidGlb.STRIDE));
-        part.ensureCapacity(a.length + b.length + c.length);
+        var part = triangles(material, 1);
         part.addAll(a);
         part.addAll(b);
         part.addAll(c);
@@ -587,7 +591,20 @@ final class GeneratedMesh {
     static RigidGlb.Data kit(String id, Map<String, GeneratedMesh> pieces, Map<String, Float> boardUVs) {
         var data = new RigidGlb.Data();
         data.id = id;
-        Set<String> materials = new HashSet<>();
+        for (var piece : pieces.values()) { piece.materials(data, boardUVs); }
+        return kit(data, pieces);
+    }
+
+    /** Register each board finish at its first use, in the same order as the mesh parts. */
+    void materials(RigidGlb.Data data, Map<String, Float> boardUVs) {
+        for (var name : parts.keySet()) {
+            if (data.surfaces.containsKey(name)) { continue; }
+            RigidGlb.boardMaterial(data, name, boardName(name));
+            if (boardUVs.containsKey(name)) { data.boardUVs.put(name, boardUVs.get(name)); }
+        }
+    }
+
+    static RigidGlb.Data kit(RigidGlb.Data data, Map<String, GeneratedMesh> pieces) {
         var vertices = new FloatArray();
         List<ModelMeshPart> meshParts = new ArrayList<>();
         var welded = new Welder(vertices, RigidGlb.STRIDE);
@@ -614,10 +631,6 @@ final class GeneratedMesh {
                     meshPart.indices[i] = (short) welded.add(part.items, i * RigidGlb.STRIDE);
                 }
                 meshParts.add(meshPart);
-                if (materials.add(material)) {
-                    RigidGlb.boardMaterial(data, material, boardName(material));
-                    if (boardUVs.containsKey(material)) { data.boardUVs.put(material, boardUVs.get(material)); }
-                }
                 var nodePart = new ModelNodePart();
                 nodePart.meshPartId = meshPart.id;
                 nodePart.materialId = material;

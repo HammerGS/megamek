@@ -10,6 +10,7 @@ import java.util.SplittableRandom;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
+import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.board.Coords;
 
 /** The exposed slab, torn perimeter and fallen floors of a modular building, in the kit's own frame. */
@@ -44,6 +45,13 @@ record BuildingRubble(String kit, float scale, int links, int floors, int patter
     }
 
     RigidGlb.Data model(int lod) {
+        var materials = new RigidGlb.Data();
+        var mesh = generate(lod, materials);
+        return GeneratedMesh.kit(materials, Map.of("ruin", mesh));
+    }
+
+    /** Keep raw triangles for consumers that weld directly into their final vertex format. */
+    GeneratedMesh generate(int lod, RigidGlb.Data materials) {
         var plan = GpuBuilding.footprint(kit, scale, links);
         var mesh = new GeneratedMesh(lod);
         if (plan == null) { throw new IllegalArgumentException("Missing building footprint " + kit); }
@@ -70,18 +78,18 @@ record BuildingRubble(String kit, float scale, int links, int floors, int patter
             scatter(mesh, plan, damage, i, i < area / 230 ? 2 : i < area / 70 ? 1 : 0);
         }
         if (ground && lod < 2) { spill(mesh, plan); }
-        // Weld the clipped walls and debris directly. The loose pile GLBs have no role in a building's footprint.
-        var result = GeneratedMesh.kit("building-ruin-" + pattern, Map.of("ruin", mesh), source.boardUVs);
+        materials.id = "building-ruin-" + pattern;
+        mesh.materials(materials, source.boardUVs);
         for (String material : mesh.parts.keySet()) {
             if (!source.surfaces.containsKey(material)) { continue; }
             if (source.alphaTests.containsKey(material)) {
-                result.alphaTests.put(material, source.alphaTests.get(material));
-                result.blends.remove(material);
+                materials.alphaTests.put(material, source.alphaTests.get(material));
+                materials.blends.remove(material);
             }
             // A distant baked facade may share one material for its wall and its powered windows.
-            result.emissions.put(material, RigidGlb.Emission.OFF);
+            materials.emissions.put(material, RigidGlb.Emission.OFF);
         }
-        return result;
+        return mesh;
     }
 
     private static double room(GeneratedKit.Footprint plan, double x, double y) {
@@ -330,16 +338,25 @@ record BuildingRubble(String kit, float scale, int links, int floors, int patter
         var n = b.cpy().sub(a).crs(c.cpy().sub(a));
         if (n.len2() < 1e-10f) { return; }
         n.nor();
-        float[] p = vertex(a, n), q = vertex(b, n), r = vertex(c, n);
-        if (d == null) { mesh.triangle(material, p, q, r); }
-        else { mesh.quad(material, p, q, r, vertex(d, n)); }
+        var target = mesh.triangles(material, d == null ? 1 : 2);
+        vertex(target, a, n);
+        vertex(target, b, n);
+        vertex(target, c, n);
+        if (d != null) {
+            vertex(target, a, n);
+            vertex(target, c, n);
+            vertex(target, d, n);
+        }
     }
 
-    private static float[] vertex(Vector3 p, Vector3 n) {
+    private static void vertex(FloatArray target, Vector3 p, Vector3 n) {
         boolean floor = Math.abs(n.z) > .65f;
         float u = floor ? p.x : p.x * n.y - p.y * n.x;
         float v = floor ? p.y : p.z;
         float shade = .56f + .44f * Math.clamp(p.z / 4, 0, 1);
-        return new float[] { p.x, p.y, p.z, n.x, n.y, n.z, shade, shade, shade, 1, u / 18, -v / 18 };
+        target.add(p.x, p.y, p.z);
+        target.add(n.x, n.y, n.z);
+        target.add(shade, shade, shade, 1);
+        target.add(u / 18, -v / 18);
     }
 }
