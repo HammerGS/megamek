@@ -22,7 +22,7 @@ final class GlKitReference implements AutoCloseable {
     private long window;
     private boolean ready;
     private int program, view, eye, light, levelClock, framebuffer, vao, mesh, elements, placements;
-    private int shadowProgram, shadowLight, shadowFramebuffer;
+    private int shadowProgram, shadowLight, shadowFramebuffer, edge;
 
     GlKitReference(String vertex, String fragment, String shadowVertex, String shadowFragment,
           int width, int height, int shadowSize, float[] illumination) {
@@ -46,6 +46,7 @@ final class GlKitReference implements AutoCloseable {
             glUseProgram(shadowProgram);
             shadowLight = glGetUniformLocation(shadowProgram, "u_light[0]");
             glUniform1i(glGetUniformLocation(shadowProgram, "u_albedo"), 0);
+            glUniform1i(glGetUniformLocation(shadowProgram, "u_edgeAlbedo"), 4);
             program = link(vertex, fragment);
             glUseProgram(program);
             view = glGetUniformLocation(program, "u_view");
@@ -57,6 +58,13 @@ final class GlKitReference implements AutoCloseable {
             glUniform1i(glGetUniformLocation(program, "u_finish"), 1);
             glUniform1i(glGetUniformLocation(program, "u_shadow"), 2);
             glUniform1i(glGetUniformLocation(program, "u_metal"), 3);
+            glUniform1i(glGetUniformLocation(program, "u_edgeAlbedo"), 4);
+            glUniform1i(glGetUniformLocation(program, "u_edgeFinish"), 5);
+            glUniform1i(glGetUniformLocation(program, "u_edgeMetal"), 7);
+            edge = glGenSamplers();
+            glSamplerParameteri(edge, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+            glSamplerParameteri(edge, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glSamplerParameteri(edge, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
             // Each layer of the last 1x1 metal mip holds one byte.
             glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
             glGenTextures(textureNames);
@@ -174,10 +182,17 @@ final class GlKitReference implements AutoCloseable {
         if (instance) { glVertexAttribDivisor(location, 1); }
     }
 
+    private void bind(int unit, int texture) {
+        glActiveTexture(GL_TEXTURE4 + unit);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, texture);
+        glBindSampler(4 + unit, edge);
+        glActiveTexture(GL_TEXTURE0 + unit);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, texture);
+    }
+
     private void upload(int unit, int format, int layers, ByteBuffer data) {
         int target = GL_TEXTURE_2D_ARRAY;
-        glActiveTexture(GL_TEXTURE0 + unit);
-        glBindTexture(target, textureNames[unit]);
+        bind(unit, textureNames[unit]);
         glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
         glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(target, GL_TEXTURE_WRAP_S, GL_REPEAT);
@@ -247,12 +262,14 @@ final class GlKitReference implements AutoCloseable {
     }
 
     private void uploadGeometry(KitView kit, float cutoffDelta) {
-        var vertices = kit.vertices;
-        if (cutoffDelta != 0) {
-            vertices = vertices.clone();
-            for (int at = 14; at < vertices.length; at += VERTEX_FLOATS) {
-                if (vertices[at] > 0) { vertices[at] += cutoffDelta; }
+        var vertices = kit.vertices.clone();
+        var surfaces = loaded.surfaceData();
+        for (int at = 12; at < vertices.length; at += VERTEX_FLOATS) {
+            // The neutral daylight reference takes roughness directly, including on painted and night-lit panels.
+            if (vertices[at] >= 1 << 24) {
+                vertices[at] = surfaces[(int) (vertices[at] - (1 << 24)) + 8];
             }
+            if (vertices[at + 2] > 0) { vertices[at + 2] += cutoffDelta; }
         }
         glBindBuffer(GL_ARRAY_BUFFER, mesh);
         glBufferData(GL_ARRAY_BUFFER, vertices, GL_STREAM_DRAW);
@@ -273,9 +290,8 @@ final class GlKitReference implements AutoCloseable {
         if (loaded != textures) {
             upload(0, GL_SRGB8_ALPHA8, textures.layers(), textures.albedo());
             upload(1, GL_RGBA8, textures.layers(), textures.finish());
-            glActiveTexture(GL_TEXTURE3);
             if (textures.metalLayers() == 0) {
-                glBindTexture(GL_TEXTURE_2D_ARRAY, textureNames[0]);
+                bind(3, textureNames[0]);
             } else {
                 upload(3, GL_R8, textures.metalLayers(), textures.metal());
             }
@@ -346,6 +362,7 @@ final class GlKitReference implements AutoCloseable {
             glDeleteFramebuffers(shadowFramebuffer);
             glDeleteRenderbuffers(attachments);
             glDeleteTextures(textureNames);
+            glDeleteSamplers(edge);
             loaded = null;
             GL.setCapabilities(null);
             ready = false;

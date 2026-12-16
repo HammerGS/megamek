@@ -1,6 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static de.javagl.jgltf.model.GltfConstants.GL_CLAMP_TO_EDGE;
+
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -12,7 +14,6 @@ import com.badlogic.gdx.graphics.g3d.model.data.ModelNode;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Configuration;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
@@ -24,7 +25,6 @@ final class KitFrame {
     private KitFrame() { }
 
     private static void prepare() {
-        GdxNativesLoader.load();
         String data = System.getProperty("megamek.vulkan.data");
         if (data != null) { Configuration.setDataDir(new File(data)); }
     }
@@ -92,28 +92,26 @@ final class KitFrame {
         var material = range.material();
         int vertex = range.first() * 16;
         int layer = textures.layer(material);
-        // Decode the vertex as mesh.frag does. Selectors zero and one cannot carry varying transmission.
-        int transmission = Math.round((vertices[vertex + 15] - layer) * 4096) - 2;
+        // mesh.frag removes the clamp bit before decoding the channel selector. Zero and one are constants.
+        var image = material.albedo();
+        float clamp = image.wrapS() == GL_CLAMP_TO_EDGE && image.wrapT() == GL_CLAMP_TO_EDGE ? .5f : 0;
+        int transmission = Math.round((vertices[vertex + 15] - clamp - layer) * 4096) - 2;
         if (vertices[vertex + 13] != -2 || transmission < 0 || transmission >= textures.metalLayers()) {
             throw new AssertionError("Missing leaf transmission layer for " + material.id());
         }
         var board = GpuMaterialMaps.boardMaterial(new File(material.albedo().file()), GpuMaterialMaps.boardTextures());
         if (board == null) { throw new AssertionError("Missing canopy material for " + material.albedo().file()); }
-        var source = GpuMaterialMaps.pack(board, GpuMaterialMaps.Layout.OCCLUSION);
-        try {
-            int size = textures.size(), pixels = size * size;
-            var expected = GpuColorTexture.arrayPixels(source, size, size, false);
-            var finish = textures.finish();
-            var channel = textures.metal();
-            for (int p = 0; p < pixels; p++) {
-                int at = 4 * (layer * pixels + p);
-                if (finish.get(at) != expected.get(4 * p) || finish.get(at + 1) != expected.get(4 * p + 1)
-                      || channel.get(transmission * pixels + p) != expected.get(4 * p + 2)) {
-                    throw new AssertionError("Leaf occlusion, roughness or transmission changed at texel " + p);
-                }
+        var source = GpuMaterialMaps.packPixels(board, GpuMaterialMaps.Layout.OCCLUSION);
+        int size = textures.size(), pixels = size * size;
+        var expected = GpuLinearImage.resize(source, size, size, false, false);
+        var finish = textures.finish();
+        var channel = textures.metal();
+        for (int p = 0; p < pixels; p++) {
+            int at = 4 * (layer * pixels + p);
+            if (finish.get(at) != expected[4 * p] || finish.get(at + 1) != expected[4 * p + 1]
+                  || channel.get(transmission * pixels + p) != expected[4 * p + 2]) {
+                throw new AssertionError("Leaf occlusion, roughness or transmission changed at texel " + p);
             }
-        } finally {
-            source.dispose();
         }
     }
 

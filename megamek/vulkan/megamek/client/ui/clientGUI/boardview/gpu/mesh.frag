@@ -34,6 +34,7 @@ layout(location=2) in vec2 texCoord;
 layout(location=3) in vec4 tint;
 #endif
 layout(location=4) flat in vec4 surface;
+bool clampedUV() { return surface.w >= 0.0 && fract(surface.w) >= .5; }
 #ifdef IMPOSTOR_PASS
 layout(binding=8) uniform sampler2DArray u_albedo;
 #elif defined(VK_BOARD)
@@ -41,7 +42,6 @@ layout(binding=0) uniform texture2DArray albedoMap;
 layout(binding=15) uniform sampler meshFilter;
 layout(binding=16) uniform sampler groundFilter;
 layout(binding=18) uniform sampler edgeFilter;
-bool clampedUV() { return surface.w >= 0.0 && fract(surface.w) >= .5; }
 vec4 modelSample(texture2DArray image, vec3 uv, float lod) {
     return clampedUV() ? textureLod(sampler2DArray(image, edgeFilter), uv, lod)
                        : textureLod(sampler2DArray(image, meshFilter), uv, lod);
@@ -49,12 +49,13 @@ vec4 modelSample(texture2DArray image, vec3 uv, float lod) {
 #define u_albedo sampler2DArray(albedoMap, meshFilter)
 #define u_groundAlbedo sampler2DArray(albedoMap, groundFilter)
 #else
-uniform sampler2DArray u_albedo;
-#define albedoMap u_albedo
-#define finishMap u_finish
-#define metalMap u_metal
-#define modelSample(image, uv, lod) textureLod(image, uv, lod)
-bool clampedUV() { return false; }
+uniform sampler2DArray u_albedo, u_edgeAlbedo, u_edgeFinish, u_edgeMetal;
+#define albedoMap u_albedo, u_edgeAlbedo
+#define finishMap u_finish, u_edgeFinish
+#define metalMap u_metal, u_edgeMetal
+vec4 modelSample(sampler2DArray image, sampler2DArray edge, vec3 uv, float lod) {
+    return clampedUV() ? textureLod(edge, uv, lod) : textureLod(image, uv, lod);
+}
 #endif
 #if !defined(IMPOSTOR_PASS) && !defined(OPAQUE_GROUND)
 #ifdef VK_BOARD
@@ -1486,7 +1487,7 @@ void main() {
         damp = soil.y;
     }
 #endif
-#if defined(THIN_LIGHTING) && !defined(CRYSTAL_PASS)
+#if defined(VK_BOARD) && defined(THIN_LIGHTING) && !defined(CRYSTAL_PASS)
     if (!projected && surface.y >= 3.0) {
         vec3 tissue = modelSample(albedoMap, vec3(uv.xy, surface.y - 3.0), lod).rgb;
         float pulse = .94 + .06 * sin(u_levelClock * .65 + dot(world.xy / u_boardScale.z, vec2(.073, .051)));
