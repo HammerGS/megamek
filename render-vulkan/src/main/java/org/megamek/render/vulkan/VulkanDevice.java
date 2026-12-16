@@ -18,6 +18,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.IntPredicate;
 import java.util.function.ToLongFunction;
 
 import org.lwjgl.system.JNI;
@@ -41,7 +42,7 @@ public final class VulkanDevice implements AutoCloseable {
     private int family;
     private long alignment;
     private String name;
-    private int apiVersion;
+    private int apiVersion, driverVersion;
     private boolean portability;
     private boolean indirectFirstInstance, independentBlend, bc4;
     private int indirectLimit, maxImageArrayLayers;
@@ -54,13 +55,13 @@ public final class VulkanDevice implements AutoCloseable {
 
     /** Select a device by name substring. With no preference, choose a discrete device when available. */
     public static VulkanDevice open(String preference) {
-        return open(preference, new String[0], null);
+        return open(preference, new String[0], null, null);
     }
 
     /** The host supplies required native WSI extensions and creates a surface on the window thread.
      * The callback may run again on surface loss. Keep the native window alive until this device is closed. */
     public static VulkanDevice open(String preference, String[] instanceExtensions,
-          ToLongFunction<VkInstance> createSurface) {
+          ToLongFunction<VkInstance> createSurface, IntPredicate preferredVendor) {
         var result = new VulkanDevice();
         try {
             result.createInstance(instanceExtensions, createSurface != null);
@@ -68,7 +69,7 @@ public final class VulkanDevice implements AutoCloseable {
                 result.surfaceFactory = createSurface;
                 result.recreateSurface();
             }
-            result.select(preference.toLowerCase(Locale.ROOT));
+            result.select(preference.toLowerCase(Locale.ROOT), preferredVendor);
             result.createDevice();
             return result;
         } catch (RuntimeException | Error failure) {
@@ -89,6 +90,8 @@ public final class VulkanDevice implements AutoCloseable {
     public int family() { return family; }
     public long storageAlignment() { return alignment; }
     public String name() { return name; }
+    /** Vendor-specific packed version, as reported by the driver. */
+    public long driverVersion() { return Integer.toUnsignedLong(driverVersion); }
     public boolean portability() { return portability; }
 
     /** The selected physical device's supported Vulkan API version, which may exceed the instance target. */
@@ -182,7 +185,20 @@ public final class VulkanDevice implements AutoCloseable {
         }
     }
 
-    private void select(String preference) {
+    /** A host's adapter preference only applies to physical GPUs. Software remains a last resort. */
+    static int rank(int type, int vendor, IntPredicate preferredVendor) {
+        return switch (type) {
+            case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU, VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU -> {
+                if (preferredVendor != null && preferredVendor.test(vendor)) { yield 5; }
+                yield type == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? 4 : 3;
+            }
+            case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU -> 2;
+            case VK_PHYSICAL_DEVICE_TYPE_CPU -> 0;
+            default -> 1;
+        };
+    }
+
+    private void select(String preference, IntPredicate preferredVendor) {
         try (var stack = MemoryStack.stackPush()) {
             var count = stack.ints(0);
             check(vkEnumeratePhysicalDevices(instance, count, null), "Count devices");
@@ -190,9 +206,12 @@ public final class VulkanDevice implements AutoCloseable {
             var devices = stack.mallocPointer(count.get(0));
             check(vkEnumeratePhysicalDevices(instance, count, devices), "Read devices");
             var properties = VkPhysicalDeviceProperties.malloc(stack);
+            int best = -1;
             for (int i = 0; i < count.get(0); i++) {
                 var candidate = new VkPhysicalDevice(devices.get(i), instance);
                 vkGetPhysicalDeviceProperties(candidate, properties);
+                int rank = rank(properties.deviceType(), properties.vendorID(), preferredVendor);
+                if (rank <= best) { continue; }
                 var limits = properties.limits();
                 if (!properties.deviceNameString().toLowerCase(Locale.ROOT).contains(preference)
                       || properties.apiVersion() < VK_API_VERSION_1_1
@@ -203,17 +222,19 @@ public final class VulkanDevice implements AutoCloseable {
                 var supported = extensions(candidate);
                 if (surface != 0 && (!supported.contains(VK_KHR_SWAPCHAIN_EXTENSION_NAME)
                       || !VulkanSwapchain.supported(candidate, surface))) { continue; }
+                best = rank;
                 portability = supported.contains(VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME);
                 presentFences = surfaceMaintenance && supported.contains(VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME);
                 physical = candidate;
                 name = properties.deviceNameString();
                 apiVersion = properties.apiVersion();
+                driverVersion = properties.driverVersion();
                 family = index;
                 alignment = limits.minStorageBufferOffsetAlignment();
                 maxAnisotropy = limits.maxSamplerAnisotropy();
                 maxImageArrayLayers = limits.maxImageArrayLayers();
                 indirectLimit = (int) Math.min(Integer.MAX_VALUE, Integer.toUnsignedLong(limits.maxDrawIndirectCount()));
-                if (properties.deviceType() == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) { break; }
+                if (best == (preferredVendor == null ? 4 : 5)) { break; }
             }
             if (physical == null) {
                 throw new IllegalStateException("No compatible Vulkan device matching '" + preference

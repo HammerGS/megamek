@@ -7,6 +7,7 @@ import static org.lwjgl.vulkan.VK11.*;
 import static org.megamek.render.vulkan.VulkanDevice.check;
 
 import java.util.function.BiConsumer;
+import java.util.function.IntPredicate;
 
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
@@ -125,17 +126,27 @@ public final class VulkanSwapchain implements AutoCloseable {
             var formats = VkSurfaceFormatKHR.malloc(count.get(0), stack);
             check(vkGetPhysicalDeviceSurfaceFormatsKHR(gpu, surface, count, formats), "Read surface formats");
             var properties = VkFormatProperties.malloc(stack);
-            for (int i = 0; i < count.get(0); i++) {
-                var candidate = formats.get(i);
-                if (candidate.colorSpace() != VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) { continue; }
-                int format = candidate.format();
-                if (format == VK_FORMAT_UNDEFINED) { format = SOURCE; }
-                if (format != SOURCE && format != VK_FORMAT_B8G8R8A8_UNORM) { continue; }
+            return chooseFormat(formats.limit(count.get(0)), format -> {
                 vkGetPhysicalDeviceFormatProperties(gpu, format, properties);
-                if ((properties.optimalTilingFeatures() & VK_FORMAT_FEATURE_BLIT_DST_BIT) != 0) { return format; }
-            }
-            return VK_FORMAT_UNDEFINED;
+                return (properties.optimalTilingFeatures() & VK_FORMAT_FEATURE_BLIT_DST_BIT) != 0;
+            });
         }
+    }
+
+    /** An X11 visual with 30-bit colour can expose only packed ten-bit SDR destinations. */
+    static int chooseFormat(VkSurfaceFormatKHR.Buffer formats, IntPredicate canBlit) {
+        int fallback = VK_FORMAT_UNDEFINED;
+        for (var candidate : formats) {
+            if (candidate.colorSpace() != VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) { continue; }
+            int format = candidate.format() == VK_FORMAT_UNDEFINED ? SOURCE : candidate.format();
+            if (format == SOURCE || format == VK_FORMAT_B8G8R8A8_UNORM) {
+                if (canBlit.test(format)) { return format; }
+            } else if ((format == VK_FORMAT_A2B10G10R10_UNORM_PACK32 || format == VK_FORMAT_A2R10G10B10_UNORM_PACK32)
+                  && fallback == VK_FORMAT_UNDEFINED && canBlit.test(format)) {
+                fallback = format;
+            }
+        }
+        return fallback;
     }
 
     private boolean resize(int framebufferWidth, int framebufferHeight) {
