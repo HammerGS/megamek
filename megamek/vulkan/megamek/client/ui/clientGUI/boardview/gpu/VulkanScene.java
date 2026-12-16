@@ -339,6 +339,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         // The picking faces already belong to the installed board. Never retain a Prepared or its scene-backed relief.
         private static final long LIMIT = Math.min(192L << 20, Runtime.getRuntime().maxMemory() / 16);
         private final Map<Coords, Section> sections = new HashMap<>();
+        private final Map<Coords, BoardSkyVisibility.Roof> roofs = new HashMap<>();
         private final Map<Coords, VulkanRoads.Section> streets = new HashMap<>();
         private final BitSet streetSlots = new BitSet();
         private int keptRoads;
@@ -380,6 +381,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 roads.retain(previous.scene, previous.streets, changed);
                 result.values().removeIf(s -> !Collections.disjoint(s.picking().keySet(), changed)
                       || floor != previous.floor && s.picking().keySet().stream().anyMatch(at -> TerrainEdits.boundary(scene, at)));
+                // Each roof stores its own contribution. Removing a taller neighbour exposes the exact lower roof.
+                previous.roofs.forEach((at, roof) -> {
+                    if (result.containsKey(at)) { roofs.put(at, roof); }
+                });
             } else {
                 changed.forEach(key -> result.remove(new Coords(key.getX() * GpuTerrain.CHUNK_SIZE,
                       key.getY() * GpuTerrain.CHUNK_SIZE)));
@@ -394,6 +399,15 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             road.count(masks);
             streets.put(at, road);
             return true;
+        }
+
+        void keepRoofs() {
+            roofs.entrySet().removeIf(entry -> {
+                long size = entry.getValue().bytes();
+                if (bytes + size > LIMIT || !sections.containsKey(entry.getKey())) { return true; }
+                bytes += size;
+                return false;
+            });
         }
 
         void keep(Coords key, Section section) {
@@ -716,8 +730,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                 load.progress.task.advance();
             }))).join();
             // Sample the terrain and building footprints alongside the chunks. The GPU searches the horizons.
+            var roofs = snapshot != null && load.playing && !load.classic ? snapshot.roofs : null;
             var heights = workers.submit(() -> settings.call(() -> builder.backdropOnly
-                  || BoardSkyVisibility.STRENGTH == 0 ? null : BoardSkyVisibility.field(scene)));
+                  || BoardSkyVisibility.STRENGTH == 0 ? null : BoardSkyVisibility.field(scene, roofs)));
             load.progress.task.begin("sections", load.progress.count());
             Packing previous = null;
             for (int x = 0; x + 1 < load.columns.length; x++) {
@@ -781,7 +796,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var revision = builder.finish(hits, roads, water, magma, load, sky, currents, props, previousGeometry);
         load.check();
         if (cache != null) {
-            // Terrain takes priority. Retain only models actually used here, within the existing editor budget.
+            // Terrain takes priority. Retain only sky coverage and models used here, within the existing budget.
+            snapshot.keepRoofs();
             snapshot.models = props.retain(Snapshot.LIMIT - snapshot.bytes);
             snapshot.water = water.layout;
             snapshot.keptRoads = roads.retained();
