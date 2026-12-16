@@ -238,6 +238,7 @@ tasks.register('vulkanPreview', JavaExec) {
         }
         // Isolate test log rotation from the running client.
         workingDir layout.buildDirectory.dir('vulkan').get().asFile
+        doFirst { workingDir.mkdirs() }
         systemProperty 'log4j2.configurationFile', file('mmconf/log4j2.xml').absolutePath
         // Use only the preview runtime unless the board check intentionally exercises OpenGL fallback.
         classpath = board ? sourceSets.vulkanSmoke.output + sourceSets.vulkan.output + sourceSets.main.output +

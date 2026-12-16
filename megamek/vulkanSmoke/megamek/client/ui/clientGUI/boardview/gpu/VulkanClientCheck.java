@@ -95,7 +95,8 @@ final class VulkanClientCheck {
                     complete.completeExceptionally(failure);
                 }
             });
-            complete.orTimeout(120, TimeUnit.SECONDS);
+            // A cold software Vulkan run can spend over two minutes preparing the client and map.
+            complete.orTimeout(5, TimeUnit.MINUTES);
             if (fallback) {
                 while (!complete.isDone()) {
                     GpuHost.post(() -> {
