@@ -118,8 +118,12 @@ vec4 oceanBand(int band, vec2 position, vec2 dx, vec2 dy) {
 }
 
 // Map screen-space distance derivatives back onto the water plane.
+vec2 waterGradient(vec2 slope, vec2 dx, vec2 dy) {
+    return vec2(dy.y * slope.x - dx.y * slope.y, dx.x * slope.y - dy.x * slope.x);
+}
+
 vec2 waterOutward(vec2 slope, vec2 dx, vec2 dy) {
-    vec2 gradient = vec2(dy.y * slope.x - dx.y * slope.y, dx.x * slope.y - dy.x * slope.x);
+    vec2 gradient = waterGradient(slope, dx, dy);
     return gradient * sign(dx.x * dy.y - dx.y * dy.x) * inversesqrt(max(1e-18, dot(gradient, gradient)));
 }
 
@@ -155,6 +159,8 @@ void main() {
     vec4 field = textureLod(u_field, vec3(uv, 0.0), 0.0);
     float shore = (field.r * 2.0 - 1.0) * SHORE_RANGE;
     vec2 shoreSlope = vec2(dFdx(shore), dFdy(shore));
+    vec2 delay = shelfOffset(field);
+    vec2 delayDx = dFdx(delay), delayDy = dFdy(delay);
     float depth = field.g * 4.0;
     // At a bank the vertical column can be ankle-deep while the eye sees gravel across
     // the river. Keep that bed submerged. Leave the physical depth for current and waves.
@@ -294,20 +300,21 @@ void main() {
             float compression = 0.0;
             if (energy.x > 0.0) {
                 float scale = WATER_WIDTH / (u_metre * WAVE_PATCHES.x);
-                vec4 shape = textureGrad(u_ocean, vec3(p * scale, 3.0), dx * scale, dy * scale);
+                vec4 shape = textureGrad(u_ocean, vec3((p - delay) * scale, 3.0),
+                      (dx - delayDx) * scale, (dy - delayDy) * scale);
                 offset = shape.xy * (energy.x * u_metre / WATER_WIDTH);
                 compression = shape.w * energy.x;
-                swell = oceanBand(0, p - offset, dx, dy);
+                swell = oceanBand(0, p - delay - offset, dx - delayDx, dy - delayDy);
             }
             vec2 shortA = a - offset + bend;
             vec2 shortDx = dx + bendDx, shortDy = dy + bendDy;
             vec4 chop = vec4(0.0), ripple = vec4(0.0);
             if (lit.y > 0.0 || lit.z > 0.0) {
-                chop = oceanBand(1, shortA, shortDx, shortDy);
+                chop = oceanBand(1, shortA - delay, shortDx - delayDx, shortDy - delayDy);
                 ripple = oceanBand(2, shortA, shortDx, shortDy);
                 if (flowing > 0.0) {
                     vec2 shortB = b - offset + bend;
-                    chop = mix(chop, oceanBand(1, shortB, shortDx, shortDy), flow.weight.y);
+                    chop = mix(chop, oceanBand(1, shortB - delay, shortDx - delayDx, shortDy - delayDy), flow.weight.y);
                     ripple = mix(ripple, oceanBand(2, shortB, shortDx, shortDy), flow.weight.y);
                     chop.xyz *= preserve;
                     ripple.xyz *= preserve / mix(1.0, u_seaWind.w, flowing);
@@ -316,6 +323,15 @@ void main() {
             vec2 slope, large;
             float elevation, caps;
             waveSlopes(swell, chop, ripple, energy, lit, flowing, slope, large, elevation, caps);
+            // Transform the normal by the same warp as the moving surface. A
+            // compressed crest steepens on the shallow side of a headland.
+            vec2 change = vec2(dot(large, delayDx), dot(large, delayDy));
+            float area = dx.x * dy.y - dy.x * dx.y;
+            vec2 bendSlope = waterGradient(change, dx, dy) * (area / max(1e-18, area * area));
+            // Bound compression at the silhouette, where derivatives can straddle a dry cell.
+            bendSlope *= inversesqrt(1.0 + 5.0 * dot(bendSlope, bendSlope));
+            slope -= bendSlope;
+            large -= bendSlope;
             slope += currentShape.xy;
             large += currentShape.xy;
             crest = max(smoothstep(-.1, 1.0, elevation / (.25 + 1.6 * u_waterWind.z)),
@@ -346,6 +362,7 @@ void main() {
             // Farther out only exposed shelves have room to carry the incoming set.
             float incoming = max(fetchEnergy.x, fetchEnergy.y * smoothstep(.0, .45, u_waterWind.z));
             float distance = max(0.0, shore * HEX_METRES);
+            float metresDeep = field.g * WATER_COLUMN_METRES;
             float bankWash = (1.0 - smoothstep(.0, 1.75, distance)) * (1.0 - steepBank)
                   * smoothstep(.025, .21, u_waterWind.z);
             if (!fall && u_wavePixels > 0.0 && level > .001 && distance < 7.0
@@ -361,16 +378,40 @@ void main() {
                 exposure *= mix(.22 * facing * facing, 1.0, backing);
                 if (exposure > .001) {
                     float pixel = max(length(dx), length(dy)) * HEX_METRES;
-                    ShoreWave wave = shoreWave(u_detail, p, seaward, distance, pixel, fetchEnergy.x);
+                    ShoreWave wave = shoreWave(u_detail, p, seaward, distance, pixel, fetchEnergy.x, metresDeep);
                     surf = wave.foam * exposure;
                     float shoal = exposure * (1.0 - smoothstep(2.0, 7.0, distance));
                     swash = shoal * (.34 + .66 * wave.sheet) * smoothstep(.05, .7, u_waterWind.z);
-                    vec2 roll = seaward * (.29 * wave.slope * shoal);
+                    float shoaling = 1.0 - smoothstep(.0, 2.4, metresDeep);
+                    vec2 roll = seaward * ((.25 + .15 * shoaling) * wave.slope * shoal);
                     slope = slope * (1.0 - .61 * shoal) - roll;
                     large = large * (1.0 - .61 * shoal) - roll;
                     float retreat = shoal * (.45 - wave.sheet) * .016;
                     edge = max(max(wetBank, wall), smoothstep(retreat, .02 + retreat, shore));
                 }
+            }
+            // Add both signed slopes before shading. Where crests cross they can
+            // cancel as well as reinforce. The reflected front also carries foam.
+            float rebound = 0.0;
+            float wallSplash = 0.0, foamLoad = 0.0;
+            float reflectedHeight = coastReflectance(distance, metresDeep);
+            if (!fall && (reflectedHeight > .001 || steepBank > .01) && level > .001
+                  && u_waterWind.z > CALM_BREEZE && u_wavePixels > 0.0) {
+                CoastSet reflected = coastSet(p, -coastLead(distance, metresDeep));
+                vec2 seaward = waterOutward(shoreSlope, dx, dy);
+                float facing = max(0.0, -dot(seaward, u_waterWind.xy));
+                vec2 echo = coastEcho(reflected);
+                float strength = reflectedHeight * level * openWater * (.21 + .79 * facing);
+                vec2 returned = seaward * (.69 * strength * echo.y);
+                slope += returned;
+                large += returned;
+                rebound = echo.x * strength;
+                float run = coastRun(reflected, COAST_HIT);
+                float leap = coastLeap(seaward, reflected);
+                float reach = coastReach() * (.45 + run + 1.24 * leap);
+                wallSplash = steepBank * smoothstep(.13, .70, u_waterWind.z) * level
+                      * (1.0 - smoothstep(.0, reach + .19, distance)) * (.62 + .38 * leap);
+                foamLoad = .32 * run + .28 * leap;
             }
             float boil = 0.0, landing = 0.0, submergedAir = 0.0;
             if (!fall && tint.x < 3.0) {
@@ -459,19 +500,8 @@ void main() {
                   + dot(river.capillary, vec2(.57, .37));
             // A reflected crest leaves short, torn streaks even where the bulk current runs parallel
             // to a quay. Break them into the existing foam, just behind the rising contact line.
-            if (!fall && steepBank > .01 && u_waterWind.z > CALM_BREEZE) {
-                vec2 seaward = waterOutward(shoreSlope, dx, dy);
-                // Read the impact at the foot of the wall. The rebound travels out
-                // from that line, opposite the incoming crest.
-                CoastSet waves = coastSet(p - seaward * shore, -distance * .76);
-                float run = coastRun(waves, COAST_HIT);
-                float leap = coastLeap(seaward, waves);
-                float reach = coastReach() * (.45 + run + 1.24 * leap);
-                float splash = steepBank * smoothstep(.13, .70, u_waterWind.z) * level
-                      * (1.0 - smoothstep(.0, reach + .19, distance));
-                float lace = smoothstep(.15, .53, strands + .32 * run + .17 * river.rapid.g + .28 * leap);
-                surf = max(surf, splash * lace * (.62 + .38 * leap));
-            }
+            surf = max(surf, wallSplash * smoothstep(.15, .53, strands + foamLoad + .17 * river.rapid.g));
+            surf = max(surf, 2.7 * rebound * smoothstep(.10, .48, strands + .23 * river.rapid.g));
             // The chop envelope survives when individual capillary waves are smaller than a pixel.
             // Let short opposing waves tear the moving crest into flecks of spray.
             float crestLoad = ripple.z + .38 * chop.z * fetchEnergy.y;

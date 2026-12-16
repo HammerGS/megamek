@@ -1,5 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 const float HEX_METRES = 30.0; // BoardRelief.metres, at any board scale.
+const float WATER_COLUMN_METRES = 24.0; // Four levels in field.g, six metres per level.
 // The current field and the signed history channels both use byte 128 for exact zero.
 vec2 waterSigned(vec2 encoded) { return (encoded * 255.0 - 128.0) / 127.0; }
 

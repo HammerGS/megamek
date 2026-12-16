@@ -93,7 +93,23 @@ float coastReach() {
     return .09 + .67 * u_seaWind.z;
 }
 
-float coastLead(float distance) {
-    return distance * (1.02 - .041 * distance);
+// Travel time to the contact. Integrate the inverse square root of depth
+// over a sloping shelf with a minimum speed for the last thin breaking lip.
+float coastLead(float distance, float metresDeep) {
+    return distance * (.29 + 1.76 / (1.0 + sqrt(1.0 + 2.45 * metresDeep + .56 * distance)));
+}
+
+// A deep column against a hard face can reflect a wave. Shelves absorb it.
+float coastReflectance(float distance, float metresDeep) {
+    return .24 * u_seaWind.z * smoothstep(.65, 2.8, metresDeep - .87 * distance)
+          * (1.0 - smoothstep(.0, 6.0, distance));
+}
+
+// A crest returning from a hard face passes through the next incoming trough.
+// The pulse and its derivative vanish before the phase wraps to the next slot.
+vec2 coastEcho(CoastSet reflected) {
+    float age = reflected.age - COAST_HIT;
+    float width = max(0.0, 1.0 - age * age);
+    return (.32 + .68 * reflected.power.x) * width * width * vec2(width, 6.0 * age);
 }
 #endif

@@ -56,7 +56,7 @@ vec4 shoreWetting(vec3 position, vec3 normal, vec2 profile, int owner, float rim
         // Keep the run-up on the sloping ground. The thin submerged overlap fills
         // the translucent edge where the water column fades into the bed.
         float height = above - (.044 * patchiness + .026 * runs) * detail * smoothstep(.0, .12, above);
-        ShoreWave wave = shoreWave(waterDetail, p, seaward, -RUN_PER_RISE * height, pixel, 0.0);
+        ShoreWave wave = shoreWave(waterDetail, p, seaward, -RUN_PER_RISE * height, pixel, 0.0, max(0.0, -height));
         visible *= 1.0 - smoothstep(.68 * rim, rim, above);
         visible *= smoothstep(.025, .21, u_seaWind.z);
         float cover = visible * smoothstep(.52, .86, normal.z) * smoothstep(-.16, -.025, above);

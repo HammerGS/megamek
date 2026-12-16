@@ -16,6 +16,21 @@ const float WATER_OFFSHORE = 480.0; // metres from land its lower half encodes (
 const float SHORE_RANGE = 0.4;     // hex widths of bank distance the field encodes (GpuWaterShader.SHORE_RANGE)
 const float OCEAN_SIZE = 128.0;    // texels along a side of each ocean cascade (GpuOcean.SIZE)
 
+// WATER_CURRENT
+
+#ifdef VK_BOARD
+// Shallower water retards the shoreward part of a crest first. Backtrace
+// along its bearing, leaving the ends in deeper water free to wrap around a point.
+// A spatial delay shortens wavelengths without changing the clock at a depth seam.
+vec2 shelfOffset(vec4 field) {
+    float bank = (field.r * 2.0 - 1.0) * SHORE_RANGE * HEX_METRES;
+    float depth = field.g * WATER_COLUMN_METRES;
+    float shelf = (1.0 - smoothstep(.35, 6.0, depth)) * (1.0 - smoothstep(.0, 12.0, bank));
+    float current = 1.0 - smoothstep(.005, .10, length(waterSigned(field.ba)));
+    return u_waterWind.xy * (1.65 / HEX_METRES * shelf * current * smoothstep(.05, .40, u_waterWind.z));
+}
+#endif
+
 // Metres of open water from the west, east, south and north; zero on descents, falls, ice and land.
 vec4 waterFetch(vec2 world) {
     return textureLod(u_waterExposure, world * u_waterExposureMap.xy + u_waterExposureMap.zw, 0.0) * WATER_FETCH;
@@ -26,8 +41,6 @@ float waterOffshore(vec2 world) {
     vec2 uv = world * u_waterExposureMap.xy + u_waterExposureMap.zw + vec2(0.0, .5);
     return smoothstep(60.0, 180.0, textureLod(u_waterExposure, uv, 0.0).r * WATER_OFFSHORE);
 }
-
-// WATER_CURRENT
 
 // A river carries its own small ripples, even in a shallow film. Use the routed
 // velocity before bottom drag to distinguish this from a still lake. Waves travelling

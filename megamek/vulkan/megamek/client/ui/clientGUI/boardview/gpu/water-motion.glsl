@@ -45,15 +45,24 @@ float waveLift(vec4 p, vec4 patchData, vec4 contact) {
         if (energy.y > 0.0 || energy.x > 0.0) {
             float spacing = max(3.5, 5.5 * pow(64.0 / pixels, .6));
             vec2 mip = max(vec2(0.0), log2(spacing * OCEAN_SIZE / WAVE_PATCHES.xy));
-            vec2 metres = p.xy / u_metre;
+            vec2 metres = p.xy / u_metre - shelfOffset(field) * HEX_METRES;
             float swell = textureLod(u_ocean, vec3(metres / WAVE_PATCHES.x, 3.0), mip.x).b;
             float chop = textureLod(u_ocean, vec3(metres / WAVE_PATCHES.y, 1.0), mip.y).b;
             height += breeze * (swell * energy.x + chop * energy.y);
         }
-        float wall = riverWall(field.g * 4.0, bank) * reach;
-        if (wall > 0.0) {
-            CoastSet waves = coastSet(p.xy / u_boardScale.x, coastLead(max(0.0, bank) * HEX_METRES));
-            height += breeze * wall * coastReach() * (1.35 * coastRun(waves, 0.0) - .45);
+        float distance = max(0.0, bank) * HEX_METRES;
+        if (distance < 6.0 && reach > 0.0) {
+            float depth = field.g * WATER_COLUMN_METRES;
+            float lead = coastLead(distance, depth);
+            vec2 at = p.xy / u_boardScale.x;
+            float wall = riverWall(field.g * 4.0, bank);
+            float reflectance = coastReflectance(distance, depth);
+            if (wall > 0.0 || reflectance > 0.0) {
+                CoastSet waves = coastSet(at, lead);
+                float rise = wall * coastReach() * (1.35 * coastRun(waves, 0.0) - .45);
+                float echo = coastEcho(coastSet(at, -lead)).x;
+                height += breeze * reach * (rise + reflectance * echo);
+            }
         }
     }
     // Shoaling limits the trough before the shallow bed can break through it.

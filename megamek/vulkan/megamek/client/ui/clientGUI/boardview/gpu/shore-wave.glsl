@@ -10,13 +10,14 @@ struct ShoreWave {
 
 // Project the bank's rise into the same units as distance across the shelf.
 const float RUN_PER_RISE = 5.0;
-ShoreWave shoreWave(sampler2DArray detail, vec2 p, vec2 seaward, float offshore, float pixel, float swell) {
+ShoreWave shoreWave(sampler2DArray detail, vec2 p, vec2 seaward, float offshore, float pixel, float swell,
+      float metresDeep) {
     float metres = u_boardScale.x / u_boardScale.z;
     vec2 landfall = p - seaward * (offshore / metres);
     float distance = max(0.0, offshore);
     // Travel time increases more slowly out in deeper water. At the contact the
     // incoming lip and the rising sheet have the same phase and texture origin.
-    float lead = coastLead(distance);
+    float lead = coastLead(distance, metresDeep);
     CoastSet waves = coastSet(landfall, lead);
     float incidence = max(0.0, -dot(seaward, u_seaWind.xy));
     float wind = u_seaWind.z * (.60 + .40 * incidence);
