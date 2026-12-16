@@ -80,6 +80,18 @@ final class VulkanSplashes {
         }
     }
 
+    void debris(BoardScene scene, MeepleCasualties.Casualty casualty) {
+        var entry = casualty.waterEntry(scene);
+        if (entry == null || rate <= 0 || count == MAX) { return; }
+        float age = (casualty.seconds() - entry.start()) * rate;
+        float size = Math.clamp(entry.radius() / BoardRelief.metres(6), .18f, .52f);
+        float lifetime = .68f + size;
+        if (age >= lifetime) { return; }
+        int id = casualty.unit.id();
+        float angle = BoardRelief.hash(id, 13) * MathUtils.PI2;
+        impact(scene, id, id, entry.origin(), MathUtils.cos(angle), MathUtils.sin(angle), age, size, lifetime);
+    }
+
     private void impact(BoardScene scene, int id, int seed, Vector3 p, float forwardX, float forwardY,
           float age, float size, float lifetime) {
         var pool = BoardGeometry.tile(scene, p.x, p.y);

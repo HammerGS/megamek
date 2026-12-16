@@ -267,6 +267,9 @@ final class VulkanUnits implements AutoCloseable {
                 var unit = release.event.before();
                 splashes.suits(scene, release, combat.get(unit.id() + ":" + unit.part()));
             }
+            if (splashes != null) {
+                for (var casualty : casualties()) { splashes.debris(scene, casualty); }
+            }
         }
         jets.endFrame();
     }

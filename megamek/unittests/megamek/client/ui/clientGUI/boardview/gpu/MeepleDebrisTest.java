@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -31,6 +32,28 @@ class MeepleDebrisTest {
 
     /** A three-storey block, 40 by 30, in twelve pieces: two by two per storey. */
     private record Block(ModelInstance instance, Node pieces, List<List<Vector3>> supports, List<Vector3> rests) { }
+
+    @Test
+    void fragmentsCrossOpenWaterBeforeLandingOnTheBed() {
+        for (int depth : new int[] { 2, -1 }) {
+            var scene = BoardScenes.scene(at -> BoardScenes.tile(at, BoardScene.Surface.SAND, 0, depth, 0));
+            var block = block();
+            block.instance().transform.setToTranslation(BoardGeometry.center(BoardScenes.CENTER, 1));
+            var debris = new MeepleDebris(block.instance(), block.pieces(), block.supports(), null, 5);
+            var ground = MeepleDebris.surface(() -> scene, ignored -> null);
+            MeepleDebris.WaterEntry first = null;
+            for (int frame = 0; frame < 120 && first == null; frame++) {
+                debris.advance(FRAME, ground, 1);
+                first = debris.waterEntry(scene, debris.seconds());
+                assertNull(debris.waterEntry(scene, debris.seconds()));
+            }
+            assertEquals(depth > 0, first != null);
+            if (first != null) {
+                assertEquals(BoardGeometry.waterZ(scene.tile(BoardScenes.CENTER)), first.origin().z);
+                assertTrue(first.start() > 0 && first.start() <= debris.seconds());
+            }
+        }
+    }
 
     @Test
     void piecesThrownPastTheBoardsEdgeFallAwayBelowIt() {

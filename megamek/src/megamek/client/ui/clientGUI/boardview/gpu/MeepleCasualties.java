@@ -51,6 +51,7 @@ final class MeepleCasualties implements Disposable {
         final UnitFootprint.Pose pose;
         private final List<Soldier> soldiers = new ArrayList<>();
         private final List<Debris> debris = new ArrayList<>();
+        private MeepleDebris.WaterEntry entry;
         /** What still waits for its cut (#shatter), drawn as it last stood meanwhile. */
         private final List<Pending> pending = new ArrayList<>();
         private final List<Blast> blasts = new ArrayList<>();
@@ -67,6 +68,19 @@ final class MeepleCasualties implements Disposable {
 
         float opacity() { return opacity; }
         int revision() { return revision; }
+
+        /** Group a shower of fragments into one burst at the first water contact. */
+        MeepleDebris.WaterEntry waterEntry(BoardScene scene) {
+            if (entry == null) {
+                for (var group : debris) {
+                    var hit = group.pieces().waterEntry(scene, seconds);
+                    if (hit != null && (entry == null || hit.start() < entry.start())) { entry = hit; }
+                }
+            }
+            return entry;
+        }
+
+        float seconds() { return seconds; }
 
         /** Infantry transports have internal explosions; infantry figures never do. */
         void explosions(GpuExplosionEffects effects) {

@@ -171,6 +171,8 @@ final class MeepleDebris {
     /** A piece meeting the ground hard: where, how fast, and its size. */
     record Landing(Vector3 point, float speed, float size) { }
 
+    record WaterEntry(Vector3 origin, float start, float radius) { }
+
     /**
      * Heights sampled from a {@link Ground}, by the column and row of a square grid ({@link MeepleDebris#key}): an
      * open-addressed table of primitives, which a lookup neither boxes nor allocates. A sample is never NaN, which marks
@@ -284,6 +286,8 @@ final class MeepleDebris {
     private float[] landed = { };
     private int landedFloats;
     private float pending, seconds;
+    private float[] lastPosition;
+    private float lastSample;
     /** How far the pieces have sunk below where they lie, as a share of their size. */
     private float sunk;
     /** A step's own numbers: a point turned with its body ({@link #turned}), and the deepest one's depth and arm ({@link #dip}). */
@@ -901,6 +905,33 @@ final class MeepleDebris {
 
     /** The seconds its pieces have run, in whole steps: what {@link #advance} was given, less under a step still owed. */
     float seconds() { return seconds; }
+
+    /** Sample only shattering figures. A fragment crosses the waterline before it lands on the bed. */
+    WaterEntry waterEntry(BoardScene scene, float clock) {
+        if (seconds == lastSample) { return null; }
+        float[] before = lastPosition == null ? rest : lastPosition;
+        WaterEntry entry = null;
+        for (int body = 0; body < count; body++) {
+            int at = body * 3;
+            float z = position[at + 2], drop = before[at + 2] - z;
+            if (drop <= 0 || gone[body] > 0) { continue; }
+            var tile = BoardGeometry.tile(scene, position[at], position[at + 1]);
+            if (tile == null || tile.waterDepth() <= 0 || tile.frozen() || tile.liquid().molten()) { continue; }
+            float line = BoardGeometry.waterZ(tile);
+            if (z > line || before[at + 2] <= line) { continue; }
+            float fraction = (line - z) / drop;
+            float start = clock - fraction * (seconds - lastSample);
+            if (entry != null && start >= entry.start()) { continue; }
+            float x = MathUtils.lerp(position[at], before[at], fraction);
+            float y = MathUtils.lerp(position[at + 1], before[at + 1], fraction);
+            if (BoardGeometry.tile(scene, x, y) != tile) { continue; }
+            entry = new WaterEntry(new Vector3(x, y, line), start, radius[body]);
+        }
+        if (lastPosition == null) { lastPosition = new float[3 * count]; }
+        System.arraycopy(position, 0, lastPosition, 0, lastPosition.length);
+        lastSample = seconds;
+        return entry;
+    }
 
     /**
      * Lowers each piece below where it lies by {@code share} of its own size, as rubble settling into the ground: at 1
