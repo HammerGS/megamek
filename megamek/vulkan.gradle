@@ -25,11 +25,13 @@ sourceSets {
 configurations {
     vulkanImplementation.extendsFrom implementation
     vulkanRuntimeOnly.extendsFrom runtimeOnly
-    // The viewer and board checks omit the desktop GL, audio and dialog bindings.
+    // The viewer and board checks use Vulkan without libGDX natives or desktop GL, audio and dialog bindings.
     vulkanPreviewRuntime {
         canBeConsumed = false
         extendsFrom vulkanImplementation, vulkanRuntimeOnly
         attributes { attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_RUNTIME)) }
+        exclude group: 'com.badlogicgames.gdx', module: 'gdx-platform'
+        exclude group: 'com.badlogicgames.gdx', module: 'gdx-jnigen-loader'
         ['opengl', 'openal', 'jemalloc', 'jawt', 'nfd'].each { name ->
             exclude group: 'org.lwjgl', module: "lwjgl-${name}"
         }
@@ -117,7 +119,7 @@ def vulkanPackage = { String mode, String name, String main, libraries ->
 def previewLibraries = configurations.vulkanPreviewRuntime.incoming.artifactView {
     componentFilter { id ->
         !(id instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier &&
-                id.group == 'com.badlogicgames.gdx' && id.module in ['gdx-backend-lwjgl3', 'gdx-platform', 'gdx-jnigen-loader'])
+                id.group == 'com.badlogicgames.gdx' && id.module == 'gdx-backend-lwjgl3')
     }
 }.files
 def previewMain = 'megamek.client.ui.clientGUI.boardview.gpu.VulkanMapPreview'
