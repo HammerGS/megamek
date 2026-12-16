@@ -84,6 +84,7 @@ final class VulkanBoardPrint implements AutoCloseable {
     private static void draw(GpuBoardPrint print, VulkanBoardSession view) {
         var target = view.target();
         var commands = view.commands();
+        boolean space = BoardBackdrop.hasSpaceTiles(view.board().scene());
         try (var pixels = new VulkanBuffer(view.gpu(), target.readbackBytes(), VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
             GpuBoardPrint.Tiles tiles = () -> {
                 var board = view.board();
@@ -95,6 +96,8 @@ final class VulkanBoardPrint implements AutoCloseable {
                 commands.submit();
                 commands.await();
                 var data = pixels.mapped();
+                // Space has no depth, but its star field is part of the map.
+                if (space) { return data; }
                 // Reversed depth clears to zero. Leave empty paper transparent for the shared JPEG compositor.
                 int plane = target.width() * target.height() * 4;
                 for (int offset = 0; offset < plane; offset += 4) {

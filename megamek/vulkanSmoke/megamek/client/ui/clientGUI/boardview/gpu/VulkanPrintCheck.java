@@ -55,16 +55,12 @@ final class VulkanPrintCheck {
                   empty -> revisions.remove(), true, Boolean.getBoolean("explicitOffsets"), null, view -> {
                       if (!revisions.isEmpty()) {
                           export(view, map.print());
+                          exportSpace(view);
                           start(view, map.print(), pending, DURING_EDIT);
                           return true;
                       }
                       // Only the print can still be holding the old terrain.
-                      long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(4);
-                      while (view.printer().current() != null) {
-                          if (System.nanoTime() > deadline) { throw new AssertionError("Print stalled across edit"); }
-                          LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
-                      }
-                      pending.join();
+                      await(view, pending);
                       if (Files.mismatch(OUTPUT, DURING_EDIT) != -1) { throw new AssertionError("Edit reached print"); }
                       System.out.println("Verified identical JPEG across terrain replacement");
                       start(view, map.replacement(), cancelled, Path.of("cancelled-print.jpg"));
@@ -82,6 +78,32 @@ final class VulkanPrintCheck {
         var gray = new GpuAtmosphere.Options(0, false, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1);
         view.printer().start(view, request, BoardAtmosphere.DEFAULTS, gray, view.board().switches(), false,
               view.board().picking().objects() != null);
+    }
+
+    private static void await(VulkanBoardSession view, CompletableFuture<Void> saved) {
+        long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(4);
+        while (view.printer().current() != null) {
+            if (System.nanoTime() > deadline) { throw new AssertionError("Print stalled"); }
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+        }
+        saved.join();
+    }
+
+    private static void exportSpace(VulkanBoardSession view) throws IOException {
+        var file = Path.of("board-print-space.jpg").toAbsolutePath();
+        var saved = new CompletableFuture<Void>();
+        start(view, VulkanSpaceCheck.scene(false), saved, file);
+        await(view, saved);
+        var image = ImageIO.read(file.toFile());
+        int dark = 0;
+        for (int y = 0; y < image.getHeight(); y += 13) {
+            for (int x = 0; x < image.getWidth(); x += 13) {
+                if ((image.getRGB(x, y) & 255) < 100) { dark++; }
+            }
+        }
+        if (dark < image.getWidth() * image.getHeight() / (13 * 13 * 2)) {
+            throw new AssertionError("Space printed as blank paper");
+        }
     }
 
     private static void export(VulkanBoardSession view, BoardScene scene) throws IOException {
