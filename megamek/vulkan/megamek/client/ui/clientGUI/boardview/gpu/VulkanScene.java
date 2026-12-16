@@ -465,7 +465,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         load.progress.task.begin("currents", 1);
         float floor = BoardGeometry.floor(scene);
         var snapshot = cache == null ? null : new Snapshot(builder, load, floor);
-        var classic = load.classic ? new VulkanClassic(scene) : null;
+        var classic = load.classic ? new VulkanClassic(scene, builder.assets) : null;
         var candidates = snapshot == null || load.classic ? Map.<Coords, Section>of() : snapshot.candidates(cache.last);
         var props = new VulkanProps(builder, candidates.isEmpty() ? Map.of() : cache.last.plants);
         if (snapshot != null) { builder.geometry = snapshot.geometry; }

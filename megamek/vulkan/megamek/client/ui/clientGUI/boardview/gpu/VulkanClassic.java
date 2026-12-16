@@ -32,7 +32,8 @@ final class VulkanClassic {
 
     private final Map<Coords, Region> regions = new HashMap<>();
 
-    VulkanClassic(BoardScene scene) {
+    VulkanClassic(BoardScene scene, GpuAssets assets) {
+        var rims = new BoardRim();
         var liquids = new HashMap<BoardLiquid.Textures, Region>();
         var slots = new HashMap<Art, Integer>();
         var artwork = new ArrayList<Art>();
@@ -47,7 +48,8 @@ final class VulkanClassic {
                 continue;
             }
             if (base == null) { continue; }
-            int index = slots.computeIfAbsent(new Art(base, tile.tilesetScenery(), null), key -> {
+            var rimmed = rims.column(scene, tile, base, assets.inclineMask(), assets.highInclineMask());
+            int index = slots.computeIfAbsent(new Art(rimmed, tile.tilesetScenery(), null), key -> {
                 artwork.add(key);
                 return artwork.size() - 1;
             });
