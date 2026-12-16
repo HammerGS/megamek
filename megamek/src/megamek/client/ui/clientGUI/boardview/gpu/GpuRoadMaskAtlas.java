@@ -95,6 +95,8 @@ final class GpuRoadMaskAtlas implements Disposable {
             }
         }
 
+        long bytes() { return (long) Integer.BYTES * sums.length; }
+
         /** UVs are local to the mask. Include both linear filter taps and its duplicated edge texels. */
         boolean intersects(float u0, float v0, float u1, float v1, float u2, float v2) {
             int left = first(u0, u1, u2, width), right = past(u0, u1, u2, width);

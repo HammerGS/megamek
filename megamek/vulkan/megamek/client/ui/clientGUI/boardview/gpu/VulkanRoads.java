@@ -8,8 +8,9 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ForkJoinPool;
-import java.util.concurrent.ForkJoinTask;
 
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.VertexAttributes;
@@ -45,12 +46,21 @@ final class VulkanRoads {
     }
 
     /** Keep the fitted, clipped coats. Atlas positions belong to the next board, even for a reused road. */
-    record Section(List<Coat> coats, List<BoardScene.Pixels> masks) {
-        long bytes() {
+    record Section(List<Coat> coats, List<Encoded> masks) {
+        long bytes(Set<BoardScene.Pixels> counted) {
             long bytes = 0;
             for (var coat : coats) { bytes += 96L + 4L * coat.data().length + 2L * coat.indices().length; }
-            for (var mask : masks) { bytes += 48L + 4L * mask.stored(); }
+            for (var mask : masks) {
+                if (!counted.contains(mask.pixels())) {
+                    bytes += 128L + 4L * mask.pixels().stored() + mask.mask().blocks().capacity()
+                          + mask.coverage().bytes();
+                }
+            }
             return bytes;
+        }
+
+        void count(Set<BoardScene.Pixels> counted) {
+            for (var mask : masks) { counted.add(mask.pixels()); }
         }
     }
 
@@ -65,13 +75,13 @@ final class VulkanRoads {
     record Run(Coords owner, BoardSurface surface, List<GpuTerrain.RoadPatch> patches) { }
 
     /** Let the workers encode coverage while the caller packs the ground and buildings of this chunk. */
-    List<Run> queueMasks(GpuTerrain.Prepared prepared, ForkJoinPool workers) {
+    List<Run> queueMasks(GpuTerrain.Prepared prepared, List<Coords> owners, ForkJoinPool workers) {
         if (prepared.roads().isEmpty()) { return List.of(); }
-        var owners = new ArrayList<>(prepared.roads().keySet());
-        owners.sort(Comparator.comparingInt(Coords::getX).thenComparingInt(Coords::getY));
-        var sorted = new ArrayList<Run>(owners.size());
+        var sorted = new ArrayList<Run>(Math.min(owners.size(), prepared.roads().size()));
         for (Coords owner : owners) {
-            var patches = new ArrayList<>(prepared.roads().get(owner));
+            var source = prepared.roads().get(owner);
+            if (source == null) { continue; }
+            var patches = new ArrayList<>(source);
             patches.sort(Comparator.comparingDouble(p -> p.patch().lift()));
             sorted.add(new Run(owner, prepared.surfaces().get(owner), patches));
             for (var p : patches) {
@@ -103,14 +113,17 @@ final class VulkanRoads {
         if (!retain || runs.isEmpty()) { return null; }
         // Keep mask discovery order, including a patch clipped away completely.
         var masks = runs.stream().flatMap(run -> run.patches().stream())
-              .map(p -> p.mask().pixels()).distinct().toList();
+              .map(p -> p.mask().pixels()).distinct().map(key -> cells.get(key).task.join()).toList();
         return new Section(List.copyOf(coats.subList(first, coats.size())), masks);
     }
 
-    void append(Section section, ForkJoinPool workers) {
+    void reuseMasks(Section section) {
         if (section == null) { return; }
-        for (var mask : section.masks()) { cells.computeIfAbsent(mask, pixels -> new Cell(pixels, workers)); }
-        coats.addAll(section.coats());
+        for (var mask : section.masks()) { cells.computeIfAbsent(mask.pixels(), pixels -> new Cell(mask)); }
+    }
+
+    void append(Section section) {
+        if (section != null) { coats.addAll(section.coats()); }
     }
 
     private void save(Coords owner, String material, GpuTerrain.RoadPatch patch, Cell cell) {
@@ -146,24 +159,30 @@ final class VulkanRoads {
         if (kept != indices.length) { indices = Arrays.copyOf(indices, kept); }
         int metadata = GpuRoads.finish(patch.patch()) + 8;
         if ("roads/dirt".equals(material)) { metadata |= 16; }
-        coats.add(new Coat(owner, material, metadata, patch.mask().pixels(), compact.toArray(), indices));
+        coats.add(new Coat(owner, material, metadata, cell.task.join().pixels(), compact.toArray(), indices));
     }
 
-    private record Encoded(GpuRoadMaskAtlas.Cell mask, GpuRoadMaskAtlas.Coverage coverage) { }
+    private record Encoded(BoardScene.Pixels pixels, GpuRoadMaskAtlas.Cell mask, GpuRoadMaskAtlas.Coverage coverage) { }
 
     /** Compress each unique mask once while later terrain sections are preparing. */
     private static final class Cell {
         final int width, height;
-        final ForkJoinTask<Encoded> task;
+        final CompletableFuture<Encoded> task;
         int x, y, layer;
 
         Cell(BoardScene.Pixels pixels, ForkJoinPool workers) {
             width = pixels.width();
             height = pixels.height();
-            task = workers.submit(() -> {
+            task = CompletableFuture.supplyAsync(() -> {
                 var mask = GpuRoadMaskAtlas.encode(pixels);
-                return new Encoded(mask, new GpuRoadMaskAtlas.Coverage(mask, width, height));
-            });
+                return new Encoded(pixels, mask, new GpuRoadMaskAtlas.Coverage(mask, width, height));
+            }, workers);
+        }
+
+        Cell(Encoded ready) {
+            width = ready.pixels().width();
+            height = ready.pixels().height();
+            task = CompletableFuture.completedFuture(ready);
         }
 
         // One exact 24-bit tint (0xRRGGBB) or the negative stride to the three wear channels, in texels.

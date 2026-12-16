@@ -67,6 +67,7 @@ final class TerrainEdits {
         var oldFit = sameGround ? null : BoardConcrete.of(from);
         var newFit = sameGround ? null : BoardConcrete.of(to);
         Set<Coords> affected = new HashSet<>();
+        Set<Coords> objects = new HashSet<>();
         boolean flow = false;
         for (int i = 0; i < after.tiles().size(); i++) {
             var was = before.tiles().get(i);
@@ -81,7 +82,17 @@ final class TerrainEdits {
             if (!fit && !formed && !bridge && (was == tile || was.sameGeometry(tile)
                   && was.blackIce() == tile.blackIce() && was.cover().equals(tile.cover()))) { continue; }
             flow |= GpuTerrain.changesFlow(after, was, tile);
-            dependents(before, after, at, fit || formed || bridge || reshapes(was, tile), affected, null);
+            if (fit || formed || bridge || reshapes(was, tile)) {
+                dependents(before, after, at, true, affected, null);
+            } else {
+                affected.add(at);
+                dependents(before, after, at, false, objects, null);
+            }
+        }
+        // A lost building can change connected walls, doors and neighbouring plant layouts. Its original
+        // footing still shapes the street. Leave bare ground and road paint alone until the ground changes.
+        for (var at : objects) {
+            if (!after.tile(at).features().isEmpty()) { affected.add(at); }
         }
         if (flow) {
             // An outlet can reverse a remote stretch even when none of its banks changed.

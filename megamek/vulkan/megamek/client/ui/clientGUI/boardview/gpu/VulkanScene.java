@@ -6,12 +6,13 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
@@ -292,14 +293,14 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
           int cliffFamilies,
           VulkanWater.Section water, VulkanReeds.Section reeds, List<VulkanIce.Patch> ice,
           VulkanProps.Section structures, VulkanRoads.Section roads) {
-        long bytes() {
-            return mesh.bytes() + ice.stream().mapToLong(VulkanIce.Patch::bytes).sum()
+        long bytes(Set<BoardScene.Pixels> masks) {
+            return 448L + mesh.bytes() + ice.stream().mapToLong(VulkanIce.Patch::bytes).sum()
                   + 192L * (ranges.size() + plants.size()) + 128L * picking.size()
                   + 96L * stones.size() + (water == null ? 0 : water.bytes()) + (reeds == null ? 0 : reeds.bytes())
-                  + structures.bytes() + (roads == null ? 0 : roads.bytes());
+                  + structures.bytes() + (roads == null ? 0 : roads.bytes(masks));
         }
 
-        void append(VulkanScene builder, VulkanProps props, Map<Coords, BoardTacticalGeometry.Surface> hits) {
+        void ground(VulkanScene builder, Map<Coords, BoardTacticalGeometry.Surface> hits) {
             // Replay materials introduced here in their original order. The mesh contains packed blend indices.
             for (int i = builder.surfaces.size(); i < slots.size(); i++) {
                 builder.surfaces.computeIfAbsent(slots.get(i), builder::surface);
@@ -307,7 +308,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             builder.terrainSlots = Math.max(builder.terrainSlots, terrainSlots);
             hits.putAll(picking);
             builder.cliffFamilies |= cliffFamilies;
-            builder.chunk = new VulkanLod.Group();
             int end = 0;
             for (Range range : ranges) {
                 end += range.count();
@@ -319,9 +319,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             builder.stageGround(mesh);
             if (builder.ice != null) { builder.ice.append(ice); }
             for (CachedStone stone : stones) { builder.stone(stone.owner(), stone.family(), stone.pose()); }
+        }
+
+        void props(VulkanScene builder, VulkanProps props) {
             for (Plant plant : plants) { props.plant(plant.owner(), plant.species(), plant.pose()); }
             props.append(builder.scene, structures);
-            if (builder.chunk.box.isValid()) { builder.groups.add(builder.chunk); }
         }
     }
 
@@ -329,6 +331,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         // The picking faces already belong to the installed board. Never retain a Prepared or its scene-backed relief.
         private static final long LIMIT = Math.min(192L << 20, Runtime.getRuntime().maxMemory() / 16);
         private final Map<Coords, Section> sections = new HashMap<>();
+        private final Set<BoardScene.Pixels> masks = new HashSet<>();
         private final BoardScene scene;
         private final TerrainSettings settings;
         private final TerrainLod lod;
@@ -369,8 +372,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
 
         void keep(Coords key, Section section) {
-            if (bytes + section.bytes() <= LIMIT) {
-                bytes += section.bytes();
+            long size = section.bytes(masks);
+            if (bytes + size <= LIMIT) {
+                bytes += size;
+                if (section.roads() != null) { section.roads().count(masks); }
                 sections.put(key, section);
             }
         }
@@ -390,10 +395,13 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         VulkanWater.Section waterSection;
         List<VulkanIce.Patch> iceSection = List.of();
 
-        void save(Snapshot next, Coords first, Map<Coords, BoardTacticalGeometry.Surface> hits, GroundMesh mesh) {
+        GroundMesh mesh;
+        List<String> names;
+
+        void save(Snapshot next, Coords first, Map<Coords, BoardTacticalGeometry.Surface> hits) {
             if (next.bytes + mesh.bytes() > Snapshot.LIMIT) { return; }
             next.keep(first, new Section(mesh, ranges, plants, stones,
-                  hits, List.copyOf(surfaces.keySet()), slotCount, slots, cliffs, waterSection, reedSection, iceSection,
+                  hits, names, slotCount, slots, cliffs, waterSection, reedSection, iceSection,
                   structures, roads));
         }
     }
@@ -420,13 +428,52 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return true;
     }
 
-    private boolean matches(Section section) {
-        // Any earlier section may have added or removed layers. Never reinterpret a packed slot.
-        if (section == null || surfaces.size() < section.firstSlot()) { return false; }
-        var names = surfaces.keySet().iterator();
-        for (String name : section.slots()) {
-            if (!names.hasNext()) { break; }
-            if (!name.equals(names.next())) { return false; }
+    /** A dry game hex can keep its own geometry while its neighbours change. Water fields and editor
+     * revisions still travel as complete chunks. Neither choice changes the draw or culling boundaries. */
+    private static final class Slice {
+        final List<Coords> owners;
+        final Section kept;
+        List<VulkanRoads.Run> runs;
+        Capture record;
+
+        Slice(List<Coords> owners, Section kept) {
+            this.owners = owners;
+            this.kept = kept;
+        }
+    }
+
+    private record Packing(List<Slice> slices, ForkJoinTask<GpuTerrain.Prepared> work) { }
+
+    private List<Slice> slices(List<Coords> owners, boolean individual, Map<Coords, Section> candidates) {
+        if (!individual || owners.size() < 2) {
+            var saved = owners.isEmpty() ? null : candidates.get(owners.getFirst());
+            if (saved != null && (saved.picking().size() != owners.size()
+                  || !matches(saved, List.copyOf(surfaces.keySet())))) { saved = null; }
+            return List.of(new Slice(owners, saved));
+        }
+        var slices = new ArrayList<Slice>(owners.size());
+        var names = candidates.isEmpty() ? List.<String>of() : List.copyOf(surfaces.keySet());
+        boolean prefix = true;
+        for (var at : owners) {
+            var saved = candidates.get(at);
+            // A rebuilt predecessor might add a different material. Only replay slots already accounted for.
+            if (saved == null || saved.picking().size() != 1 || !matches(saved, names)
+                  || !prefix && names.size() < saved.slots().size()) {
+                saved = null;
+                prefix = false;
+            } else if (names.size() < saved.slots().size()) {
+                names = saved.slots();
+            }
+            slices.add(new Slice(List.of(at), saved));
+        }
+        return slices;
+    }
+
+    private static boolean matches(Section section, List<String> names) {
+        if (names.size() < section.firstSlot()) { return false; }
+        int count = Math.min(section.slots().size(), names.size());
+        for (int i = 0; i < count; i++) {
+            if (!section.slots().get(i).equals(names.get(i))) { return false; }
         }
         return true;
     }
@@ -536,53 +583,87 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         // the revision to avoid quadratic probes in Map.copyOf's linear-probing table.
         var picking = HashMap.<Coords, BoardTacticalGeometry.Surface>newHashMap(scene.tiles().size());
         var paint = BoardDecals.index(scene);
-        BiConsumer<GpuTerrain.Prepared, ForkJoinPool> emit = (prepared, workers) -> {
+        BiConsumer<Packing, ForkJoinPool> emit = (job, workers) -> {
             load.check();
-            // Only topography owns the chunk's hexes. Surfaces can include borrowed neighbours.
-            var owners = new ArrayList<>(prepared.topography().keySet());
-            if (theme) { owners.retainAll(GpuEditorTerrainPreviews.THEME_HEXES); }
-            owners.sort(Comparator.comparingInt(Coords::getX).thenComparingInt(Coords::getY));
-            picking.putAll(prepared.topography());
-            builder.bridges.putAll(prepared.bridgeShapes());
+            var prepared = job.work() == null ? null : job.work().join();
+            if (prepared != null) {
+                picking.putAll(prepared.topography());
+                builder.bridges.putAll(prepared.bridgeShapes());
+            }
             builder.chunk = new VulkanLod.Group();
             var packing = load.progress.packing();
-            packing.begin("meshes", 5);
-            var roadRuns = roads.queueMasks(prepared, workers);
-            if (!load.classic && snapshot != null && snapshot.bytes < Snapshot.LIMIT && builder.cacheable(prepared, owners)) {
-                builder.capture = builder.new Capture();
+            packing.begin("meshes", 4);
+            for (var slice : job.slices()) {
+                if (slice.kept != null) { roads.reuseMasks(slice.kept.roads()); }
+                else { slice.runs = roads.queueMasks(prepared, slice.owners, workers); }
             }
-            if (classic == null) {
-                VulkanGround.emit(scene, prepared, owners, builder, load.planting, builder.elevators);
+            // Ground and then props in the same order for both a cold build and a partially retained chunk.
+            for (var slice : job.slices()) {
+                if (slice.kept != null) {
+                    slice.kept.ground(builder, picking);
+                    continue;
+                }
+                if (classic == null && snapshot != null && snapshot.bytes < Snapshot.LIMIT
+                      && builder.cacheable(prepared, slice.owners)) {
+                    slice.record = builder.capture = builder.new Capture();
+                }
+                if (classic == null) {
+                    VulkanGround.emit(scene, prepared, slice.owners, builder, load.planting, builder.elevators);
+                }
+                else { classic.emit(scene, prepared, slice.owners, builder); }
+                builder.endHex();
+                var mesh = new GroundMesh(builder.vertices.toArray(), builder.indices.toArray());
+                builder.stageGround(mesh);
+                if (slice.record != null) {
+                    slice.record.mesh = mesh;
+                    slice.record.names = List.copyOf(builder.surfaces.keySet());
+                    builder.capture = null;
+                }
             }
-            else { classic.emit(scene, prepared, owners, builder); }
-            builder.endHex();
-            var mesh = new GroundMesh(builder.vertices.toArray(), builder.indices.toArray());
-            builder.stageGround(mesh);
             if (snapshot != null) { builder.endSection(previousGeometry); }
-            if (classic == null) {
-                if (builder.capture == null) { builder.reeds.collect(scene, prepared, owners); }
-                else { builder.capture.reedSection = builder.reeds.capture(scene, prepared, owners); }
-            }
             packing.advance();
-            if (!props.collect(scene, prepared, owners, load.planting, builder.assets,
-                  builder.capture == null ? null : builder.capture.structures)) { builder.capture = null; }
-            packing.advance();
-            if (builder.chunk.box.isValid()) { builder.groups.add(builder.chunk); }
-            var coats = roads.collect(roadRuns, builder.capture != null);
-            if (builder.capture != null) { builder.capture.roads = coats; }
-            packing.advance();
-            if (builder.ice != null) {
-                var sheets = builder.ice.collect(prepared, owners);
-                if (builder.capture != null) { builder.capture.iceSection = sheets; }
-            }
-            if (builder.capture == null) { water.collect(scene, prepared, owners); }
-            else {
-                builder.capture.waterSection = water.capture(scene, prepared, owners);
-                builder.capture.save(snapshot, owners.getFirst(), prepared.topography(), mesh);
+            for (var slice : job.slices()) {
+                if (slice.kept != null) {
+                    builder.reeds.append(slice.kept.reeds());
+                    slice.kept.props(builder, props);
+                    continue;
+                }
+                builder.capture = slice.record;
+                if (classic == null) {
+                    if (slice.record == null) { builder.reeds.collect(scene, prepared, slice.owners); }
+                    else { slice.record.reedSection = builder.reeds.capture(scene, prepared, slice.owners); }
+                }
+                if (!props.collect(scene, prepared, slice.owners, load.planting, builder.assets,
+                      slice.record == null ? null : slice.record.structures)) { slice.record = null; }
                 builder.capture = null;
             }
+            if (builder.chunk.box.isValid()) { builder.groups.add(builder.chunk); }
             packing.advance();
-            magma.collect(scene, prepared, owners);
+            for (var slice : job.slices()) {
+                if (slice.kept != null) {
+                    roads.append(slice.kept.roads());
+                    water.append(slice.kept.water());
+                    snapshot.keep(slice.owners.getFirst(), slice.kept);
+                    continue;
+                }
+                var coats = roads.collect(slice.runs, slice.record != null);
+                if (slice.record != null) { slice.record.roads = coats; }
+                if (builder.ice != null) {
+                    var sheets = builder.ice.collect(prepared, slice.owners);
+                    if (slice.record != null) { slice.record.iceSection = sheets; }
+                }
+                if (slice.record == null) { water.collect(scene, prepared, slice.owners); }
+                else {
+                    slice.record.waterSection = water.capture(scene, prepared, slice.owners);
+                    var at = slice.owners.getFirst();
+                    var hits = slice.owners.size() == 1 ? Map.of(at, prepared.topography().get(at)) : prepared.topography();
+                    slice.record.save(snapshot, at, hits);
+                }
+            }
+            packing.advance();
+            if (prepared != null && prepared.lava() != null) {
+                magma.collect(scene, prepared, job.slices().getFirst().owners);
+            }
             packing.advance();
             load.progress.finish();
         };
@@ -601,46 +682,52 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             var heights = workers.submit(() -> settings.call(() -> builder.backdropOnly
                   || BoardSkyVisibility.STRENGTH == 0 ? null : BoardSkyVisibility.field(scene)));
             load.progress.task.begin("sections", load.progress.count());
-            ForkJoinTask<GpuTerrain.Prepared> previous = null;
+            Packing previous = null;
             for (int x = 0; x + 1 < load.columns.length; x++) {
                 for (int y = 0; y + 1 < load.rows.length; y++) {
                     load.check();
                     int column = load.columns[x], row = load.rows[y];
                     int endX = load.columns[x + 1], endY = load.rows[y + 1];
-                    // A pending predecessor can introduce a new material. Resolve it before reading packed slots.
-                    if (!candidates.isEmpty()) {
-                        var key = new Coords(column, row);
-                        var saved = candidates.get(key);
-                        if (saved != null) {
-                            if (previous != null) {
-                                emit.accept(previous.join(), workers);
-                                previous = null;
-                            }
-                            if (builder.matches(saved)) {
-                                load.progress.start();
-                                saved.append(builder, props, picking);
-                                roads.append(saved.roads(), workers);
-                                builder.endSection(previousGeometry);
-                                builder.reeds.append(saved.reeds());
-                                water.append(saved.water());
-                                snapshot.keep(key, saved);
-                                snapshot.reused++;
-                                load.progress.finish();
-                                continue;
-                            }
+                    var owners = new ArrayList<Coords>((endX - column) * (endY - row));
+                    boolean individual = load.playing && snapshot != null && !load.classic;
+                    boolean cached = false;
+                    for (int cx = column; cx < endX; cx++) {
+                        for (int cy = row; cy < endY; cy++) {
+                            var tile = scene.tile(cx, cy);
+                            var at = tile.coords();
+                            if (theme && !GpuEditorTerrainPreviews.THEME_HEXES.contains(at)) { continue; }
+                            owners.add(at);
+                            cached |= candidates.containsKey(at);
+                            individual &= !tile.liquid().present() && tile.biome() == BoardScene.Biome.NONE
+                                  && !tile.frozen() && !tile.blackIce() && BoardBridge.feature(tile) == null;
                         }
                     }
+                    // A pending predecessor can introduce a new material. Resolve it before reading packed slots.
+                    if (cached && previous != null) {
+                        emit.accept(previous, workers);
+                        previous = null;
+                    }
+                    var slices = builder.slices(owners, individual, candidates);
+                    var kept = new HashSet<Coords>();
+                    for (var slice : slices) {
+                        if (slice.kept != null) { kept.addAll(slice.owners); }
+                    }
                     var section = load.progress.start();
+                    if (!kept.isEmpty() && kept.size() == owners.size()) {
+                        emit.accept(new Packing(slices, null), workers);
+                        snapshot.reused++;
+                        continue;
+                    }
                     var next = workers.submit(() -> settings.call(() -> load.classic
                           ? GpuTerrain.prepareColumns(scene, column, row, floor, currents, java.util.Set.of(),
                                 Map.of(), paint, load::check, section)
                           : GpuTerrain.preparePersistent(scene, column, row, endX, endY, floor, load.lod, currents, settings,
-                                paint, load::check, section, masks, load.roots)));
-                    if (previous != null) { emit.accept(previous.join(), workers); }
-                    previous = next;
+                                paint, load::check, section, masks, load.roots, kept)));
+                    if (previous != null) { emit.accept(previous, workers); }
+                    previous = new Packing(slices, next);
                 }
             }
-            if (previous != null) { emit.accept(previous.join(), workers); }
+            if (previous != null) { emit.accept(previous, workers); }
             sky = heights.join();
         }
         props.decorations(scene, picking, builder.bridges, builder.buildings);

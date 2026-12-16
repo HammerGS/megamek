@@ -119,11 +119,16 @@ class TerrainEditsTest {
     @Test
     void gameKeepsRemoteCityBlocksAndInvalidatesOnlyTheRimForALowerFloor() {
         var avenue = BoardScenes.tile(new Coords(3, 4), BoardRoad.Kind.PAVED, 9, 0, BoardScene.Surface.CONCRETE);
-        var flat = replace(board(24), avenue);
+        var next = CENTER.translated(2);
+        var street = BoardScenes.tile(CENTER.translated(4), BoardRoad.Kind.PAVED, 9, 0, BoardScene.Surface.CONCRETE);
+        var flat = replace(board(24), avenue, street,
+              feature(next, "buildings/standard/building-medium", BoardScene.FeatureKind.BUILDING));
         var before = replace(flat, feature(CENTER, "buildings/standard/building-medium", BoardScene.FeatureKind.BUILDING));
         var after = replace(before, flat.tile(CENTER).since(before.tile(CENTER))).withGround(before.ground());
         var changed = TerrainEdits.gameTiles(before, after, -1, -1);
-        assertEquals(new HashSet<>(CENTER.allAtDistanceOrLess(2)), changed);
+        assertEquals(Set.of(CENTER, next), changed);
+        var crater = replace(before, raised(CENTER));
+        assertTrue(TerrainEdits.gameTiles(before, crater, -1, -1).contains(street.coords()));
         assertTrue(TerrainEdits.gameTiles(after, after, -1, -1).isEmpty());
         var lower = TerrainEdits.gameTiles(before, after, -1, -3);
         assertTrue(lower.removeAll(changed));

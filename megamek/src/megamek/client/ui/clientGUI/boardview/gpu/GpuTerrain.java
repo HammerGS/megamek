@@ -4797,8 +4797,8 @@ final class GpuTerrain implements Disposable {
     /** One installation serves all zoom levels. Keep the full reed lattice for camera-selected density prefixes. */
     static Prepared preparePersistent(BoardScene scene, int startX, int startY, int endX, int endY, float floor, TerrainLod lod,
           Map<Coords, BoardFlow.Current> currents, TerrainSettings settings, Map<Coords, List<BoardDecals.Stamp>> paint,
-          Runnable check, TerrainLoadProgress progress, GpuRoads.Masks masks, BoardPlanting planting) {
-        return prepare(scene, chunkTiles(scene, startX, startY, endX, endY, Set.of()), floor, lod, currents, settings,
+          Runnable check, TerrainLoadProgress progress, GpuRoads.Masks masks, BoardPlanting planting, Set<Coords> retained) {
+        return prepare(scene, chunkTiles(scene, startX, startY, endX, endY, retained), floor, lod, currents, settings,
               Set.of(), Map.of(), check, progress, masks, paint, Map.of(), planting, Map.of(), TerrainLod.FULL);
     }
 

@@ -205,16 +205,20 @@ final class VulkanEditorCheck {
         return revision;
     }
 
-    /** A crater lowers the board edge, but a distant building, its pavement and road should stay resident. */
+    /** A crater cuts a road. A surviving street inside the very same chunk must keep its installed support. */
     private static void verifyCityImpact() {
         var board = Board.createEmptyBoard(18, 5);
         var falling = new Coords(15, 2);
         var remote = new Coords(4, 2);
+        var street = new Coords(9, 2);
+        var crossing = new Coords(14, 2);
         for (var at : java.util.List.of(falling, remote)) {
             board.setHex(at, new Hex(0, "pavement:1;building:2:0;bldg_elev:3;bldg_cf:40", ""));
         }
-        for (int y = 0; y < board.getHeight(); y++) {
-            board.setHex(new Coords(5, y), new Hex(0, "pavement:1;road:1:9", ""));
+        for (int x : new int[] { 5, street.getX(), crossing.getX() }) {
+            for (int y = 0; y < board.getHeight(); y++) {
+                board.setHex(new Coords(x, y), new Hex(0, "pavement:1;road:1:9", ""));
+            }
         }
         var camera = new BoardCamera();
         camera.resize(WIDTH, HEIGHT);
@@ -225,11 +229,21 @@ final class VulkanEditorCheck {
         var original = GpuEditorTerrainPreviews.scene(board);
         var before = new VulkanScene.Load(original, camera, BoardAtmosphere.DEFAULTS, state, false).build(cache);
         board.setHex(falling, new Hex(-3, "rough:1", ""));
+        var lost = board.getHex(crossing);
+        lost.destroyRoad(board::getHex);
+        lost.removeAllTerrains();
+        lost.setLevel(-2);
+        board.setHex(crossing, lost);
         var changed = GpuEditorTerrainPreviews.scene(board);
+        if (changed.tile(crossing).road() != BoardRoad.Kind.NONE || changed.tile(crossing.translated(0)).roadCuts() != 8
+              || changed.tile(crossing.translated(3)).roadCuts() != 1 || changed.tile(street).roadCuts() != 0) {
+            throw new AssertionError("Only the two approaches to the crater should have burnt ends");
+        }
         var load = new VulkanScene.Load(changed, camera, BoardAtmosphere.DEFAULTS, state, false);
         var cached = load.build(cache);
         var fresh = new VulkanScene.Load(changed, camera, BoardAtmosphere.DEFAULTS, state, false).build();
         if (cache.reused() == 0 || cached.picking().surfaces().get(remote) != before.picking().surfaces().get(remote)
+              || cached.picking().surfaces().get(street) != before.picking().surfaces().get(street)
               || cached.picking().floor() >= before.picking().floor()
               || cached.picking().buildings().stream().noneMatch(p -> p.owner().equals(remote))
               || cached.picking().buildings().stream().anyMatch(p -> p.owner().equals(falling))
