@@ -207,7 +207,9 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     private void collectAttacks(BoardCamera camera, VulkanUnits units, VulkanDamage ground, float windSeconds) {
         var attacks = units.attacks();
         var completed = units.takeCompletedAttacks();
-        if (attacks.isEmpty() && completed.isEmpty() && (effects == null || effects.artilleryBlastCount() == 0)) {
+        var casualties = units.casualties();
+        if (attacks.isEmpty() && completed.isEmpty() && casualties.isEmpty()
+              && (effects == null || effects.artilleryBlastCount() == 0)) {
             if (active) {
                 effects.update(List.of(), List.of(), null, Map.of());
                 effects.clearArtilleryBlasts();
@@ -220,7 +222,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         effects.setWind(atmosphere.effects(), windSeconds);
         effects.update(attacks, completed, null, units.combatInstances());
         effects.groundImpacts(completed, ground::impact);
-        effects.collect(camera.camera, this);
+        effects.collect(camera.camera, this, casualties);
         effects.artilleryGroundMarks(ground::impact);
         effects.artilleryScorches(ground::scorch);
     }
