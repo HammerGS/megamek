@@ -115,7 +115,7 @@ final class BoardRail {
     /** The sides a marker draws: on a bridge deck only its bridge's exits. */
     static int drawnSides(BoardScene.Tile tile, BoardScene.Feature feature) {
         var bridge = BoardBridge.feature(tile);
-        return RailRoute.drawnSides(feature.decoration(), bridge == null ? 0 : bridge.bridgeExits());
+        return RailRoute.drawnSides(feature.decoration(), bridge == null ? 0 : bridge.connections());
     }
 
     /** The neighboring bridges whose approach carries this ground rail; underpasses keep their ground support. */

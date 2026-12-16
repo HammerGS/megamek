@@ -134,7 +134,7 @@ final class BoardIndustrial {
 
     /**
      * The roof's outline on a roof plant's hex in model units about the hex middle: the hex's building's floor pieces
-     * (its walls go straight up) for the sides its kit links across (GpuBuilding#outline, ConnectedKit#reach), placed as
+     * (its walls go straight up) for the sides its kit links across (GpuBuilding#footprint, ConnectedKit#reach), placed as
      * BoardConcrete places them, as polygons: the outline lists them one after another, a wedge from the hex middle
      * starting at (0, 0) and a junction piece closing on its first point. Null where the building has no generated outline.
      */

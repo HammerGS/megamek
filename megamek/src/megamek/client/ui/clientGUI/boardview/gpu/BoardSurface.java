@@ -1353,7 +1353,7 @@ final class BoardSurface {
         return bridge.features().stream().filter(feature -> feature.asset().equals("bridge")
               && HexTile.bridgeApproach(road.floor(), bridge.elevation(), bridge.elevation() + feature.elevation(),
                     continuation)
-              && (feature.bridgeExits() & (1 << reverse)) != 0).findFirst().orElse(null);
+              && (feature.connections() & (1 << reverse)) != 0).findFirst().orElse(null);
     }
 
     private void river(BoardScene scene) {

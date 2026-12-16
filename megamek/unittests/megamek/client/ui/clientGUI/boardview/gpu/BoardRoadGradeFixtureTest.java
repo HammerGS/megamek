@@ -373,7 +373,7 @@ class BoardRoadGradeFixtureTest {
                   name + " deck keeps its authored center height");
             for (int d = 0; d < 6; d++) {
                 var other = bridges.get(tile.coords().translated(d));
-                if (other == null || (BoardBridge.feature(tile).bridgeExits() & 1 << d) == 0) { continue; }
+                if (other == null || (BoardBridge.feature(tile).connections() & 1 << d) == 0) { continue; }
                 var next = scene.tile(tile.coords().translated(d));
                 var gate = new Vector3(center).lerp(BoardGeometry.center(next.coords(), next.elevation()), .5f);
                 float expected = (BoardBridge.deckZ(tile) + BoardBridge.deckZ(next)) / 2;

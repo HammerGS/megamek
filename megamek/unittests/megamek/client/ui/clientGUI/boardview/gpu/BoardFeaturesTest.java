@@ -257,7 +257,7 @@ class BoardFeaturesTest {
         var bridges = features.stream().filter(feature -> feature.asset().equals("bridge")).toList();
         assertEquals(1, bridges.size(), "One connected deck per bridge hex");
         assertEquals(2, bridges.getFirst().elevation());
-        assertEquals(18, bridges.getFirst().bridgeExits());
+        assertEquals(18, bridges.getFirst().connections());
         assertTrue(features.stream().anyMatch(feature -> feature.asset().equals(industrialRoof) && feature.height() == 3));
         assertEquals(features, BoardFeatures.capture(hex, new Coords(2, 2), models), "Placement must remain stable across snapshots");
         assertFalse(BoardFeatures.capture(hex, new Coords(2, 2), Map.of()).stream()

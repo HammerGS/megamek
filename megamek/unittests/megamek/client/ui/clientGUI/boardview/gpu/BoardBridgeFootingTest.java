@@ -503,7 +503,7 @@ class BoardBridgeFootingTest {
     private static BoardScene paved(BoardScene scene, Coords at, BoardRoad.Kind kind) {
         var tile = scene.tile(at);
         return BoardScenes.replace(scene, BridgeScenes.withDeckRoad(tile, kind,
-              BoardBridge.feature(tile).bridgeExits()));
+              BoardBridge.feature(tile).connections()));
     }
 
     @Test

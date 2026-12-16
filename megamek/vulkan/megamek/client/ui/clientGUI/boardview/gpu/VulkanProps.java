@@ -97,6 +97,7 @@ final class VulkanProps {
     private final Map<String, String> missing = new HashMap<>();
     private List<ModelData> marker;
     private final Map<BoardWall.Layout, List<ModelData>> walls = new HashMap<>();
+    private final Map<BuildingRubble, List<ModelData>> ruins = new HashMap<>();
     private final List<List<Pending>> deferred = new ArrayList<>();
     private Map<String, Float> vents;
     private final List<GpuGeysers.Emitter> geysers = new ArrayList<>();
@@ -273,6 +274,17 @@ final class VulkanProps {
         sink.beginStructure(feature);
         emit(at, key.path(), levels, world, false);
         sink.endStructure(at);
+    }
+
+    private List<ModelData> rubble(BuildingRubble layout) {
+        var key = new Asset(BuildingRubble.MATERIALS, BoardDecoration.Colours.NONE, "", 0);
+        var materials = objects.computeIfAbsent(key, this::object);
+        if (materials == marker) { return materials; }
+        List<ModelData> result = new ArrayList<>(BuildingRubble.LODS);
+        for (int lod = 0; lod < BuildingRubble.LODS; lod++) {
+            result.add(layout.model(materials.getFirst(), lod));
+        }
+        return result;
     }
 
     private static List<ModelData> wall(BoardWall.Layout layout) {
@@ -495,7 +507,11 @@ final class VulkanProps {
                     pending.add(new Pending(owner, feature));
                     continue;
                 }
-                if (feature.kind() == BoardScene.FeatureKind.SCATTER && feature.asset().equals("scatter-plant")) {
+                if (feature.buildingRubble()) {
+                    place(owner, feature, surface, 1, true);
+                    emit(owner, feature.asset(), ruins.computeIfAbsent(BuildingRubble.layout(feature, owner),
+                          this::rubble), world, true);
+                } else if (feature.kind() == BoardScene.FeatureKind.SCATTER && feature.asset().equals("scatter-plant")) {
                     if (!tile.liquid().present() && surface.ramps == 0) {
                         var support = prepared.plantSupports().getOrDefault(owner, surface);
                         var transform = GpuScatter.bush(tile, support, feature);
@@ -760,7 +776,7 @@ final class VulkanProps {
             int height = Math.round(feature.height());
             var recipe = GpuBuilding.recipe(kit, junctions, height, ConnectedKit.reach(scene, tile, height),
                   GpuBuilding.seed(tile, feature), tile.cover().interiors(), HexAppearance.steppedBuilding(tile.appearance()),
-                  ConnectedKit.corners(scene, tile), doors);
+                  ConnectedKit.corners(scene, tile), doors, feature.ruined());
             int last = Math.min(2, kit.lods().size() - 1);
             for (int first = 0; first <= last; ) {
                 int end = endLevel(kit.lods(), first, last);

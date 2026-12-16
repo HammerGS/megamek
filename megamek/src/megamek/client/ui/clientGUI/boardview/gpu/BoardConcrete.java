@@ -436,7 +436,7 @@ final class BoardConcrete {
     }
 
     /**
-     * A kit building's ground outline on its hex, from the kit's data alone (GpuBuilding#outline; no model is read): its
+     * A kit building's ground outline on its hex, from the kit's data alone (GpuBuilding#footprint; no model is read): its
      * footprint's floor polygons for the sides it links across (ConnectedKit#reach), placed as the building is drawn.
      * Null for a structure whose kit gives no such outline.
      */
@@ -452,7 +452,7 @@ final class BoardConcrete {
     }
 
     /**
-     * A kit building's floor outline for the sides it links across (ConnectedKit#reach, GpuBuilding#outline): each point
+     * A kit building's floor outline for the sides it links across (ConnectedKit#reach, GpuBuilding#footprint): each point
      * as its kit gives it (x, y) and stretched and turned as the building is drawn (x', y'), before its scale and offset.
      * Null for a structure whose kit gives no such outline. A roof plant reads its roof from it (BoardIndustrial#roofOutline).
      */
@@ -460,8 +460,9 @@ final class BoardConcrete {
         int links = 0;
         int[] reach = ConnectedKit.reach(scene, tile, Math.max(1, Math.round(feature.height())));
         for (int direction = 0; direction < 6; direction++) { links |= reach[direction] > 0 ? 1 << direction : 0; }
-        List<double[]> outline = GpuBuilding.outline(feature.asset(), feature.footprintScale(), links);
-        if (outline == null) { return null; }
+        var footprint = GpuBuilding.footprint(feature.asset(), feature.footprintScale(), links);
+        if (footprint == null) { return null; }
+        List<double[]> outline = footprint.outline();
         double turn = Math.toRadians(feature.rotation()), c = Math.cos(turn), s = Math.sin(turn);
         List<double[]> points = new ArrayList<>(outline.size());
         for (double[] p : outline) {

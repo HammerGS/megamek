@@ -594,7 +594,7 @@ final class BoardObstacles {
         float s = BoardGeometry.hexScale(), centreZ = BoardBridge.deckZ(tile);
         var centre = BoardGeometry.center(tile.coords(), 0);
         for (int d = 0; d < 6; d++) {
-            if ((bridge.bridgeExits() & (1 << d)) == 0) { continue; }
+            if ((bridge.connections() & (1 << d)) == 0) { continue; }
             var next = scene.tile(tile.coords().translated(d));
             var bank = BoardGeometry.center(tile.coords().translated(d), 0);
             var edge = new Vector3(bank).add(centre).scl(.5f);

@@ -1648,13 +1648,13 @@ final class GpuAssets implements Disposable {
     /** {@code corners}: {@link ConnectedKit#corners}, for its walls' junctions with the neighbours' (null: none). */
     GpuBuilding.Assembly building(String asset, int levels, int[] reach, long seed,
           megamek.common.board.BuildingInteriors interiors, boolean stepped, float footprintScale, int[] corners) {
-        return building(asset, levels, reach, seed, interiors, stepped, footprintScale, corners, KitDoors.Layout.NONE);
+        return building(asset, levels, reach, seed, interiors, stepped, footprintScale, corners, KitDoors.Layout.NONE, false);
     }
 
     /** The hex's large doors and terrain-facing wall panels. */
     GpuBuilding.Assembly building(String asset, int levels, int[] reach, long seed,
           megamek.common.board.BuildingInteriors interiors, boolean stepped, float footprintScale, int[] corners,
-          KitDoors.Layout doors) {
+          KitDoors.Layout doors, boolean brokenRoof) {
         if (!GpuBuilding.kitAsset(asset)) { return null; }
         File file = TilesetScenery.customBuildingFile(asset);
         // A kit that cannot load is reported under its own name; the caller then draws the asset's model, or its box.
@@ -1663,7 +1663,7 @@ final class GpuAssets implements Disposable {
         if (unloadable.containsKey(kit)) { missing(kit, unloadable.get(kit)); return null; }
         try {
             return buildings.computeIfAbsent(GpuBuilding.kit(asset, footprintScale), key -> new GpuBuilding(key, this::createModel))
-                  .assemble(levels, reach, seed, interiors, stepped, corners, doors);
+                  .assemble(levels, reach, seed, interiors, stepped, corners, doors, brokenRoof);
         } catch (RuntimeException failure) {
             missing(kit, reason(failure));
             return null;
@@ -1994,6 +1994,21 @@ final class GpuAssets implements Disposable {
     /** Two authored component levels; remaining slots reuse the far mesh, like the ordinary rigid model loader. */
     List<Model> wallLevels(String asset, int levels) {
         return wallLevels(BoardWall.layout(asset, levels));
+    }
+
+    List<Model> rubbleLevels(BuildingRubble layout) {
+        String shape = "scenery/rubble/" + layout;
+        return modelLods.computeIfAbsent(shape, ignored -> {
+            var materials = decoded(BuildingRubble.MATERIALS).getFirst();
+            List<Model> result = new ArrayList<>();
+            for (int lod = 0; lod < BuildingRubble.LODS; lod++) {
+                int own = lod;
+                result.add(models.computeIfAbsent(MeshLod.name(shape, lod),
+                      key -> createModel(layout.model(materials, own))));
+            }
+            while (result.size() < RigidGlb.LEVELS) { result.add(result.getLast()); }
+            return List.copyOf(result);
+        });
     }
 
     /** The captured wall layout determines the shared meshes; this asset owner's ordinary cache disposes them. */

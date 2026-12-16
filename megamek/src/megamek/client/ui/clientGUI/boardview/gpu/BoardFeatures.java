@@ -181,7 +181,13 @@ final class BoardFeatures {
         // Every scenery model is a layouts.json key (TilesetScenery counts nothing else as a model). Only terrain-owned
         // art is left (geysers, rubble, fortified, cleared-rubble paths, elevator plates): BoardTiles draws a hex without
         // the tokens the conversion took, whose objects stand for them.
-        for (String asset : scenery.models()) { result.addAll(features(BoardSceneryLayouts.layout(asset), coords, hex)); }
+        var ruin = buildingRubble(hex, coords, board, structureModels);
+        for (String asset : scenery.models()) {
+            for (var feature : features(BoardSceneryLayouts.layout(asset), coords, hex)) {
+                if (ruin == null || ruin.elevation() > 0 || !feature.rubble()) { result.add(feature); }
+            }
+        }
+        if (ruin != null) { result.add(ruin); }
         // Terrain levels are the game's collectable limb counts, not damage inferred from nearby units.
         Random limbs = new Random(coords.getX() * 73_856_093L ^ coords.getY() * 19_349_663L ^ 0x41524D534C454753L);
         List<BoardScene.Feature> placedLimbs = new ArrayList<>();
@@ -217,19 +223,10 @@ final class BoardFeatures {
                 case Terrains.FUEL_TANK -> Terrains.FUEL_TANK_ELEV;
                 default -> Terrains.INDUSTRIAL;
             };
-            var design = hex.getAppearance().get("building");
             boolean isolated = structure.getKey() == Terrains.BUILDING && !TilesetScenery.buildingConnected(hex, coords, board);
-            float rotation = structure.getKey() == Terrains.BUILDING && design != null && design.rotation() != null
-                  && isolated ? -design.rotation() : 0;
-            float scale = 1;
-            if (isolated && TilesetScenery.generatedKit(structure.getValue())) {
-                scale = (float) (1 - HexAppearance.padding(hex.getAppearance()) / 100);
-                if (HexAppearance.footprint(hex.getAppearance()) == HexAppearance.Footprint.ANGLED) {
-                    // Fit the rotated hex (including its curb) back within the board hex.
-                    double angle = Math.toRadians(30 - Math.floorMod(Math.round(rotation), 60));
-                    scale *= (float) (Math.cos(Math.PI / 6) / Math.cos(angle));
-                }
-            }
+            var design = hex.getAppearance().get("building");
+            float rotation = buildingRotation(design, isolated);
+            float scale = buildingScale(hex, structure.getValue(), isolated, rotation);
             // A plant on a building's hex stands on its roof; its height stays its hex's industrial level, so it rises
             // above the roof to that level (BoardIndustrial#levels); where the roof is as high, none of it shows, as
             // the building hides it.
@@ -241,7 +238,8 @@ final class BoardFeatures {
                       case Terrains.FUEL_TANK -> BoardScene.FeatureKind.FUEL_TANK;
                       default -> BoardScene.FeatureKind.INDUSTRIAL;
                   }, 0, false, null, BoardDecoration.Stretch.NONE,
-                  structure.getKey() == Terrains.BUILDING && design != null ? design.colours() : BoardDecoration.Colours.NONE));
+                  structure.getKey() == Terrains.BUILDING && design != null ? design.colours() : BoardDecoration.Colours.NONE,
+                  0, structure.getKey() == Terrains.BUILDING && ruin != null));
         }
         addBridge(hex, result);
         result.addAll(BoardMetalDeposits.capture(hex, coords));
@@ -260,6 +258,47 @@ final class BoardFeatures {
         result.addAll(decorations(hex, coords, board, buildingReferences));
         result.addAll(roadControls(hex, coords, board, true));
         return List.copyOf(result);
+    }
+
+    /** Keep the kit and the number of lost storeys. Only the surviving floors belong to the live cover. */
+    private static BoardScene.Feature buildingRubble(Hex hex, Coords at, Function<Coords, Hex> board,
+          Map<Integer, String> structures) {
+        if (hex.getRuin(Terrains.BLDG_ELEV) == null || hex.getBuildingReference() != null) { return null; }
+        int standing = 0;
+        if (hex.hasRoofRubble()) {
+            standing = hex.terrainLevel(Terrains.BLDG_ELEV);
+        } else {
+            // Clearing a rubble hex can leave its history in place. A cleared site must stay clear.
+            if (!hex.containsTerrain(Terrains.RUBBLE) || hex.containsTerrain(Terrains.BUILDING)
+                  || hex.getRuin(Terrains.BUILDING) == null) { return null; }
+            hex = hex.duplicate();
+            hex.restoreRuins();
+            structures = TilesetScenery.structureModels(hex, TilesetScenery.buildingConnected(hex, at, board));
+        }
+        String asset = structures.get(Terrains.BUILDING);
+        if (asset == null || !TilesetScenery.generatedKit(asset)) { return null; }
+        boolean isolated = !TilesetScenery.buildingConnected(hex, at, board);
+        var design = hex.getAppearance().get("building");
+        float rotation = buildingRotation(design, isolated);
+        return new BoardScene.Feature(asset, 0, 0, rotation, buildingScale(hex, asset, isolated, rotation),
+              hex.originalBuildingHeight() - standing, standing, BoardScene.FeatureKind.SCENERY,
+              hex.getTerrain(Terrains.BUILDING).getExits() & 63, false, null, BoardDecoration.Stretch.NONE,
+              design == null ? BoardDecoration.Colours.NONE : design.colours(), 0, true);
+    }
+
+    private static float buildingRotation(HexAppearance design, boolean isolated) {
+        return isolated && design != null && design.rotation() != null ? -design.rotation() : 0;
+    }
+
+    private static float buildingScale(Hex hex, String asset, boolean isolated, float rotation) {
+        if (!isolated || !TilesetScenery.generatedKit(asset)) { return 1; }
+        float scale = (float) (1 - HexAppearance.padding(hex.getAppearance()) / 100);
+        if (HexAppearance.footprint(hex.getAppearance()) == HexAppearance.Footprint.ANGLED) {
+            // Fit the rotated hex (including its curb) back within the board hex.
+            double angle = Math.toRadians(30 - Math.floorMod(Math.round(rotation), 60));
+            scale *= (float) (Math.cos(Math.PI / 6) / Math.cos(angle));
+        }
+        return scale;
     }
 
     /** The body of every mobile structure, one kit whatever its type and class (models/buildings/README.md). */
@@ -299,7 +338,7 @@ final class BoardFeatures {
             float foot = feature.height() - body;
             float drawnFoot = foot < 0 ? foot + hex.depth() : foot;
             result.add(new BoardScene.Feature(MOBILE_STRUCTURE, feature.x(), feature.y(), feature.rotation(), feature.scale(),
-                  body, feature.elevation() + drawnFoot, feature.kind(), feature.bridgeExits(), feature.authoredPlacement(),
+                  body, feature.elevation() + drawnFoot, feature.kind(), feature.connections(), feature.authoredPlacement(),
                   null, feature.stretch(), feature.colours(), feature.parts(), feature.ruined()));
             if (gear != null && foot >= gearLevels) {
                 // Under the body, not on the highest support as placed scenery stands (GpuTerrain).

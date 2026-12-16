@@ -232,7 +232,7 @@ final class BoardGroundCut {
         float elevation = feature.elevation() - (rubble ? BoardRelief.metres(RUBBLE_EMBED)
               / (BoardGeometry.MODEL_LEVEL_HEIGHT * BoardGeometry.hexScale()) : 0);
         return new BoardScene.Feature(feature.asset(), feature.x(), feature.y(), feature.rotation(), feature.scale(),
-              feature.height(), elevation, feature.kind(), feature.bridgeExits(), true, null,
+              feature.height(), elevation, feature.kind(), feature.connections(), true, null,
               new BoardDecoration.Stretch(stretch.x() * fit, stretch.y() * fit, stretch.z()), feature.colours(),
               feature.parts());
     }

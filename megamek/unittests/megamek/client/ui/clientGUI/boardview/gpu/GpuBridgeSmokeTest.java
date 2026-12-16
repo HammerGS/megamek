@@ -40,8 +40,8 @@ class GpuBridgeSmokeTest {
     void canalsCurvedBridgeEntrancesRenderInBothGraphicsModes() throws Exception {
         var scene = BoardScenes.installedScene("Templates/Canals.board");
         var entrances = List.of(new Coords(10, 11), new Coords(7, 12));
-        assertEquals(17, BoardBridge.feature(scene.tile(entrances.get(0))).bridgeExits(), "1112 turns onto bank 1111");
-        assertEquals(10, BoardBridge.feature(scene.tile(entrances.get(1))).bridgeExits(), "0813 turns onto bank 0814");
+        assertEquals(17, BoardBridge.feature(scene.tile(entrances.get(0))).connections(), "1112 turns onto bank 1111");
+        assertEquals(10, BoardBridge.feature(scene.tile(entrances.get(1))).connections(), "0813 turns onto bank 0814");
         File output = new File(System.getProperty("megamek.gpu.screenshots", "build/gpu-board-review"), "bridges");
         Files.createDirectories(output.toPath());
         var failure = new AtomicReference<Throwable>();
@@ -210,7 +210,7 @@ class GpuBridgeSmokeTest {
     private static void checkMarkings(BoardScene scene, BoardCamera camera, Coords at, BoardBridge.Shape shape) {
         var tile = scene.tile(at);
         var bridge = tile.features().stream().filter(f -> f.asset().equals("bridge")).findFirst().orElseThrow();
-        var paint = BoardRoad.clearance(at, bridge.bridgeExits()).markings(at, bridge.bridgeExits());
+        var paint = BoardRoad.clearance(at, bridge.connections()).markings(at, bridge.connections());
         float scale = BoardGeometry.hexScale();
         var center = BoardGeometry.center(at, 0);
         var along = BoardGeometry.center(at.translated(2), 0).sub(BoardGeometry.center(at, 0)).nor();

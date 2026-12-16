@@ -82,7 +82,7 @@ final class GpuBuilding implements Disposable {
      * large doors and wall bays blocked by terrain.
      */
     record Recipe(List<String> modules, List<Integer> reach, BuildingInteriors interiors, boolean stepped,
-          List<Integer> junctions, KitDoors.Layout doors) { }
+          List<Integer> junctions, KitDoors.Layout doors, boolean brokenRoof) { }
 
     /**
      * No expanded Model is cached: each level of detail places the shared kit's nodes ({@link #instance}). A hex with
@@ -157,16 +157,16 @@ final class GpuBuilding implements Disposable {
     }
 
     /**
-     * A building asset's ground outline on a hex whose kit links across {@code links} (GeneratedKit#outline), in model
+     * A building asset's footprint on a hex whose kit links across {@code links} (GeneratedKit#footprint), in model
      * units; null where the asset has no generated kit.
      */
-    static List<double[]> outline(String asset, float footprintScale, int links) {
+    static GeneratedKit.Footprint footprint(String asset, float footprintScale, int links) {
         if (!kitAsset(asset)) { return null; }
         File file = megamek.common.board.TilesetScenery.customBuildingFile(asset);
         if (!file.getName().endsWith(".json")) { return null; }
         int at = asset.indexOf('@');
         String design = at < 0 ? asset : asset.substring(0, at);
-        return GeneratedKit.outline(file, design.endsWith("-square"), at < 0 ? null : asset.substring(at + 1), footprintScale, links);
+        return GeneratedKit.footprint(file, design.endsWith("-square"), at < 0 ? null : asset.substring(at + 1), footprintScale, links);
     }
 
     /** The walkway a building asset's kit lays round its ground storey (GeneratedKit#walkway), in model units; 0 for none. */
@@ -220,7 +220,11 @@ final class GpuBuilding implements Disposable {
 
     /** A stable per-placement seed, independent of camera, height, LOD, frame order and JVM hash randomization. */
     static long seed(BoardScene.Tile tile, BoardScene.Feature feature) {
-        return tile.coords().getX() * 73_856_093L ^ tile.coords().getY() * 19_349_663L ^ feature.asset().hashCode();
+        return seed(tile.coords(), feature.asset());
+    }
+
+    static long seed(megamek.common.board.Coords coords, String asset) {
+        return coords.getX() * 73_856_093L ^ coords.getY() * 19_349_663L ^ asset.hashCode();
     }
 
     /** A stable per-placement seed, independent of camera, height, LOD, frame order and JVM hash randomization. */
@@ -247,13 +251,13 @@ final class GpuBuilding implements Disposable {
 
     /** {@code corners}: {@link ConnectedKit#corners}, or null for none of its walls' junctions with the neighbours'. */
     Assembly assemble(int levels, int[] reach, long seed, BuildingInteriors policy, boolean stepped, int[] corners) {
-        return assemble(levels, reach, seed, policy, stepped, corners, KitDoors.Layout.NONE);
+        return assemble(levels, reach, seed, policy, stepped, corners, KitDoors.Layout.NONE, false);
     }
 
     /** Only generated kits can adapt their doors and bays to this hex. */
     Assembly assemble(int levels, int[] reach, long seed, BuildingInteriors policy, boolean stepped, int[] corners,
-          KitDoors.Layout doors) {
-        var recipe = recipe(kit, junctions, levels, reach, seed, policy, stepped, corners, doors);
+          KitDoors.Layout doors, boolean brokenRoof) {
+        var recipe = recipe(kit, junctions, levels, reach, seed, policy, stepped, corners, doors, brokenRoof);
         return assemblies.computeIfAbsent(recipe, key -> {
             var near = placements(key, 0);
             return new Assembly(key, near, this, key.doors().isEmpty() ? null : doored(key, near));
@@ -303,13 +307,13 @@ final class GpuBuilding implements Disposable {
 
     /** Choose the modules and connected corners before either renderer places the kit. */
     static Recipe recipe(ConnectedKit.Kit kit, boolean hasJunctions, int levels, int[] reach, long seed,
-          BuildingInteriors policy, boolean stepped, int[] corners, KitDoors.Layout doors) {
+          BuildingInteriors policy, boolean stepped, int[] corners, KitDoors.Layout doors, boolean brokenRoof) {
         // Pieces stand by the ground's connections where the kit caps the links above.
         boolean capped = ConnectedKit.capped(kit, stepped);
         List<Integer> junctions = corners == null || !hasJunctions ? List.of()
               : Arrays.stream(ConnectedKit.junctions(levels, reach, corners, capped)).boxed().toList();
         return new Recipe(select(kit.roles(), levels, seed), Arrays.stream(reach).boxed().toList(), policy, stepped,
-              junctions, kit.doors() == null ? KitDoors.Layout.NONE : doors);
+              junctions, kit.doors() == null ? KitDoors.Layout.NONE : doors, brokenRoof);
     }
 
     private List<ConnectedKit.Placement> placements(Recipe recipe, int lod) {
@@ -317,8 +321,10 @@ final class GpuBuilding implements Disposable {
     }
 
     static List<ConnectedKit.Placement> placements(ConnectedKit.Kit kit, Recipe recipe, int lod) {
-        return ConnectedKit.placements(kit, lod, recipe.modules(), recipe.reach().stream().mapToInt(Integer::intValue).toArray(),
+        var parts = ConnectedKit.placements(kit, lod, recipe.modules(), recipe.reach().stream().mapToInt(Integer::intValue).toArray(),
               0, recipe.stepped(), recipe.junctions().isEmpty() ? null : recipe.junctions().stream().mapToInt(Integer::intValue).toArray());
+        // The broken slab replaces only the top roof. Keep any roofs over the lower, stepped wings.
+        return recipe.brokenRoof() ? parts.stream().filter(p -> p.level() < recipe.modules().size() - 1).toList() : parts;
     }
 
     /**

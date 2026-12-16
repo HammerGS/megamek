@@ -305,7 +305,7 @@ final class BoardBridge {
             neighbors.add(joined ? deckRoad(next, (d + 3) % 6) : road(tile, next, d) ? next.road() : BoardRoad.Kind.NONE);
             rises.add(edgeElevation(tile, next, d) - level);
         }
-        return new Deck(tile.deckRoad(), tile.deckRoadExits(), bridge.bridgeExits(), family == Family.NATURAL,
+        return new Deck(tile.deckRoad(), tile.deckRoadExits(), bridge.connections(), family == Family.NATURAL,
               List.copyOf(neighbors), material.surface(), List.copyOf(rises), HexAppearance.pillars(tile.appearance()),
               material.truss(), joints, tile.deckCorridor(), cornerRises(scene, tile),
               tile.features().stream().anyMatch(feature -> RailRoute.isRoute(feature.decoration())
@@ -426,7 +426,7 @@ final class BoardBridge {
     static boolean abutment(BoardScene.Tile tile, BoardScene.Tile next, int direction) {
         var bridge = feature(tile);
         return bridge != null && next != null && BoardRoad.groundShown(next) && feature(next) == null
-              && (bridge.bridgeExits() & (1 << direction)) != 0
+              && (bridge.connections() & (1 << direction)) != 0
               && next.floor() >= tile.elevation() + bridge.elevation() - 1;
     }
 
@@ -464,7 +464,7 @@ final class BoardBridge {
         var own = feature(tile);
         for (int d = 0; d < 6; d++) {
             var next = scene.tile(tile.coords().translated(d));
-            boolean span = own != null && (own.bridgeExits() & (1 << d)) != 0
+            boolean span = own != null && (own.connections() & (1 << d)) != 0
                   && (!own.ruined() || family(tile) != Family.NATURAL && bank(tile, next, d));
             boolean landing = bank(next, tile, (d + 3) % 6) && (standing(next) != null || family(next) != Family.NATURAL);
             if (!span && !landing) { continue; }
@@ -494,8 +494,8 @@ final class BoardBridge {
     static boolean connected(BoardScene.Tile tile, BoardScene.Tile next, int direction) {
         var bridge = feature(tile);
         var other = feature(next);
-        return bridge != null && other != null && BridgeSpan.joined(bridge.bridgeExits(), tile.elevation() + bridge.elevation(),
-              other.bridgeExits(), next.elevation() + other.elevation(), direction);
+        return bridge != null && other != null && BridgeSpan.joined(bridge.connections(), tile.elevation() + bridge.elevation(),
+              other.connections(), next.elevation() + other.elevation(), direction);
     }
 
     /** Connected decks and approaches share the grade; built bridges also ramp down onto bare banks. */

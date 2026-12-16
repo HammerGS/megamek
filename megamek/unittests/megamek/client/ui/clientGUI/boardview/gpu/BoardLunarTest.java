@@ -70,7 +70,7 @@ class BoardLunarTest {
         var lunar = original.lunar(true);
         var raised = BoardBridge.feature(lunar);
         assertEquals(expectedHeight, raised.elevation());
-        assertEquals(bridge.bridgeExits(), raised.bridgeExits());
+        assertEquals(bridge.connections(), raised.connections());
         assertEquals(elevation + height, lunar.elevation() + raised.elevation());
         assertEquals(Messages.getString("BoardView1.HEIGHT") + " " + expectedHeight, lunar.text().getFirst().text());
         assertEquals(elevation + height, lunar.elevation() + lunar.text().getFirst().elevation());

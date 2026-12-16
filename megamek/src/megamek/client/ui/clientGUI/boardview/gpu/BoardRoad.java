@@ -2847,7 +2847,7 @@ final class BoardRoad {
         List<RailRoute.Line> lines = new ArrayList<>();
         int shared = 0;
         var bridge = BoardBridge.feature(tile);
-        int bridgeExits = bridge == null ? 0 : bridge.bridgeExits();
+        int bridgeExits = bridge == null ? 0 : bridge.connections();
         float level = tile.elevation() + (deck && bridge != null ? bridge.elevation() : 0);
         for (var feature : tile.features()) {
             var marker = feature.decoration();

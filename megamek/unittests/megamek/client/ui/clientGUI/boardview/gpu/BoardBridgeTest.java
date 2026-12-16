@@ -44,7 +44,7 @@ class BoardBridgeTest {
         var features = BoardFeatures.capture(hex, at, Map.of()).stream()
               .filter(f -> f.asset().equals("bridge")).toList();
         assertEquals(1, features.size());
-        assertEquals(exits, features.getFirst().bridgeExits());
+        assertEquals(exits, features.getFirst().connections());
 
         List<float[]> top = new ArrayList<>();
         List<float[]> geometry = new ArrayList<>();

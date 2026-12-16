@@ -346,7 +346,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
      * still stand and the roads still end at them, but it has no deck and is no structure.
      */
     record Feature(String asset, float x, float y, float rotation, float scale, float height, float elevation,
-          FeatureKind kind, int bridgeExits, boolean authoredPlacement, megamek.common.board.BoardDecoration decoration,
+          FeatureKind kind, int connections, boolean authoredPlacement, megamek.common.board.BoardDecoration decoration,
           megamek.common.board.BoardDecoration.Stretch stretch, megamek.common.board.BoardDecoration.Colours colours,
           int parts, boolean ruined) {
         // Generated kits fit their outline before laying full-size facade pieces and roof fittings.
@@ -377,39 +377,41 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
                   && !rubble();
         }
 
-        /** Whether the feature is a pile of rubble. */
-        boolean rubble() { return kind == FeatureKind.SCENERY && asset.startsWith("scenery/rubble/"); }
+        /** A collapsed kit uses its original asset and connections to rebuild the footprint. */
+        boolean buildingRubble() { return kind == FeatureKind.SCENERY && ruined; }
+
+        boolean rubble() { return kind == FeatureKind.SCENERY && (ruined || asset.startsWith("scenery/rubble/")); }
 
         /** Whether the feature is relief: ground formed anew when it changes ({@link Tile#since}). */
         boolean relief() {
             return kind == FeatureKind.ROUGH || kind == FeatureKind.BOULDER || kind == FeatureKind.SHAFT;
         }
         Feature(String asset, float x, float y, float rotation, float scale, float height, float elevation,
-              FeatureKind kind, int bridgeExits, boolean authoredPlacement, megamek.common.board.BoardDecoration decoration,
+              FeatureKind kind, int connections, boolean authoredPlacement, megamek.common.board.BoardDecoration decoration,
               megamek.common.board.BoardDecoration.Stretch stretch, megamek.common.board.BoardDecoration.Colours colours,
               int parts) {
-            this(asset, x, y, rotation, scale, height, elevation, kind, bridgeExits, authoredPlacement, decoration, stretch,
+            this(asset, x, y, rotation, scale, height, elevation, kind, connections, authoredPlacement, decoration, stretch,
                   colours, parts, false);
         }
         Feature(String asset, float x, float y, float rotation, float scale, float height, float elevation,
-              FeatureKind kind, int bridgeExits, boolean authoredPlacement, megamek.common.board.BoardDecoration decoration,
+              FeatureKind kind, int connections, boolean authoredPlacement, megamek.common.board.BoardDecoration decoration,
               megamek.common.board.BoardDecoration.Stretch stretch, megamek.common.board.BoardDecoration.Colours colours) {
-            this(asset, x, y, rotation, scale, height, elevation, kind, bridgeExits, authoredPlacement, decoration, stretch,
+            this(asset, x, y, rotation, scale, height, elevation, kind, connections, authoredPlacement, decoration, stretch,
                   colours, 0);
         }
         Feature(String asset, float x, float y, float rotation, float scale, float height, float elevation,
-              FeatureKind kind, int bridgeExits, boolean authoredPlacement, megamek.common.board.BoardDecoration decoration) {
-            this(asset, x, y, rotation, scale, height, elevation, kind, bridgeExits, authoredPlacement, decoration,
+              FeatureKind kind, int connections, boolean authoredPlacement, megamek.common.board.BoardDecoration decoration) {
+            this(asset, x, y, rotation, scale, height, elevation, kind, connections, authoredPlacement, decoration,
                   decoration == null ? megamek.common.board.BoardDecoration.Stretch.NONE : decoration.stretch(),
                   decoration == null ? megamek.common.board.BoardDecoration.Colours.NONE : decoration.colours());
         }
         Feature(String asset, float x, float y, float rotation, float scale, float height, float elevation,
-              FeatureKind kind, int bridgeExits, boolean authoredPlacement) {
-            this(asset, x, y, rotation, scale, height, elevation, kind, bridgeExits, authoredPlacement, null);
+              FeatureKind kind, int connections, boolean authoredPlacement) {
+            this(asset, x, y, rotation, scale, height, elevation, kind, connections, authoredPlacement, null);
         }
         Feature(String asset, float x, float y, float rotation, float scale, float height, float elevation,
-              FeatureKind kind, int bridgeExits) {
-            this(asset, x, y, rotation, scale, height, elevation, kind, bridgeExits, false);
+              FeatureKind kind, int connections) {
+            this(asset, x, y, rotation, scale, height, elevation, kind, connections, false);
         }
 
         Feature(String asset, float x, float y, float rotation, float scale, float height, float elevation,
@@ -641,7 +643,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
                 // Keep the deck at its original absolute level when the ground beneath it drops.
                 if (feature == bridge && depth > 0) {
                     feature = new Feature(feature.asset(), feature.x(), feature.y(), feature.rotation(), feature.scale(),
-                          feature.height(), feature.elevation() + depth, feature.kind(), feature.bridgeExits(), false, null,
+                          feature.height(), feature.elevation() + depth, feature.kind(), feature.connections(), false, null,
                           megamek.common.board.BoardDecoration.Stretch.NONE, megamek.common.board.BoardDecoration.Colours.NONE,
                           0, feature.ruined());
                 }

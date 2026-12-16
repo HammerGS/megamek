@@ -36,7 +36,7 @@ final class GeneratedKit {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Map<String, BoardKit<ConnectedKit.Kit>> KITS = new ConcurrentHashMap<>();
     private static final Map<String, Double> WALKWAYS = new ConcurrentHashMap<>();
-    private static final Map<String, List<double[]>> OUTLINES = new ConcurrentHashMap<>();
+    private static final Map<String, Footprint> OUTLINES = new ConcurrentHashMap<>();
 
     private GeneratedKit() { }
 
@@ -103,20 +103,25 @@ final class GeneratedKit {
         });
     }
 
+    /** The original floor and perimeter stay separate from the sidewalk used to fit the ground. */
+    record Footprint(List<List<double[]>> floors, List<KitOutline.Wall> walls, List<double[]> outline) {
+        private static final Footprint EMPTY = new Footprint(List.of(), List.of(), List.of());
+    }
+
     /**
      * A kit's ground outline on a hex, from its spec alone (no model is read): the floor polygons of its footprint's
      * pieces (KitOutline#footprint) for the sides it links across ({@code links}, a mask of kit directions), and the
      * outer corners of the walkway the kit lays out from each wall (BayKit: {@code sidewalk.width}, mitred where two
      * walls meet in an outward corner). Points in model units, their corners not rounded. Null for an unreadable spec.
      */
-    static List<double[]> outline(File spec, boolean square, String variant, float footprintScale, int links) {
+    static Footprint footprint(File spec, boolean square, String variant, float footprintScale, int links) {
         String key = spec.getAbsolutePath() + (square ? "#square" : "") + "@" + variant + ":" + footprintScale + ":" + links;
-        List<double[]> outline = OUTLINES.computeIfAbsent(key, ignored -> {
+        var footprint = OUTLINES.computeIfAbsent(key, ignored -> {
             JsonNode chosen;
             try {
                 chosen = chosen(spec, variant);
             } catch (IOException | RuntimeException unreadable) {
-                return List.of();
+                return Footprint.EMPTY;
             }
             JsonNode lone = chosen.path("lone");
             double bandEnd = chosen.path("bandEnd").asDouble(lone.path("bandEnd").asDouble(0));
@@ -135,9 +140,11 @@ final class GeneratedKit {
                 }
             }
             List<double[]> points = new ArrayList<>();
+            List<List<double[]>> floors = new ArrayList<>();
             List<KitOutline.Wall> walls = new ArrayList<>();
             for (KitOutline.Piece piece : KitOutline.footprint(square, bandEnd, false, footprintScale)) {
                 if (!wanted.contains(piece.tags())) { continue; }
+                floors.addAll(piece.polygons());
                 piece.polygons().forEach(points::addAll);
                 walls.addAll(KitOutline.sides(piece.walls()));
             }
@@ -155,9 +162,9 @@ final class GeneratedKit {
                     }
                 }
             }
-            return List.copyOf(points);
+            return new Footprint(List.copyOf(floors), List.copyOf(walls), List.copyOf(points));
         });
-        return outline.isEmpty() ? null : outline;
+        return footprint.floors.isEmpty() ? null : footprint;
     }
 
     /** The spec of {@code variant} in its file, its shared part resolved in (#resolved). */

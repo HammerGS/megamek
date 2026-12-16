@@ -337,7 +337,7 @@ class GpuRoadSourceTest {
         var scene = BoardScenes.installedScene("unofficial/Strategoslevel3/32x17 (CW) Forests End  - Road.board");
         var bridge = scene.tile(new Coords(8, 8));
         assertEquals(36, bridge.features().stream().filter(f -> f.asset().equals("bridge"))
-              .findFirst().orElseThrow().bridgeExits());
+              .findFirst().orElseThrow().connections());
         for (int direction : new int[] { 2, 5 }) {
             var tile = scene.tile(bridge.coords().translated(direction));
             assertTrue(BoardRoad.rendered(tile));

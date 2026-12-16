@@ -1571,8 +1571,7 @@ final class GpuTerrain implements Disposable {
     private final Map<Shader, Shader> prepassTwins = new IdentityHashMap<>();
     /** Tree species whose stand parts are warm-up samples, so their programs and twins build behind the loading stage. */
     private final Set<String> standSpecies = new HashSet<>();
-    /** The pile whose program stands for all rubble's, and whether it was asked for (ChunkBuild#finish). */
-    private static final String RUBBLE_PILE = "scenery/rubble/medium";
+    /** Whether the shared rubble materials have been prepared (ChunkBuild#finish). */
     private boolean rubblePrepared;
     /** The kits' level models whose programs were asked for (prepareKitLevels); weak, as the assets own them. */
     private final Set<Model> kitLevelsPrepared = Collections.newSetFromMap(new java.util.WeakHashMap<>());
@@ -3236,8 +3235,9 @@ final class GpuTerrain implements Disposable {
         java.util.Set<String> names = new java.util.LinkedHashSet<>();
         for (BoardScene.Tile tile : scene.tiles()) {
             // What comes down leaves rubble: the load links its program from this pile (ChunkBuild#finish).
-            if (BoardScene.TileTransition.structure(tile)) { names.add(RUBBLE_PILE); }
+            if (BoardScene.TileTransition.structure(tile)) { names.add(BuildingRubble.MATERIALS); }
             for (BoardScene.Feature feature : tile.features()) {
+                if (feature.buildingRubble()) { names.add(BuildingRubble.MATERIALS); continue; }
                 var kind = feature.kind();
                 if (kind == BoardScene.FeatureKind.SCATTER && !BoardFungus.asset(feature.asset())
                       || kind == BoardScene.FeatureKind.BOULDER || kind == BoardScene.FeatureKind.ROUGH
@@ -5805,12 +5805,13 @@ final class GpuTerrain implements Disposable {
             boolean wallBuilding = BoardWall.building(tile.cover(), feature);
             var wallLayout = BoardWall.supports(feature.asset()) ? BoardWall.layout(scene, tile, feature) : null;
             var multiHexLayout = BoardMultiHexBuilding.supports(feature.asset()) ? BoardMultiHexBuilding.layout(scene, tile, feature) : null;
-            GpuBuilding.Assembly building = generatedIndustrial || feature.decoration() != null ? null : assets.building(feature.asset(), Math.round(feature.height()),
+            GpuBuilding.Assembly building = generatedIndustrial || feature.decoration() != null || feature.buildingRubble()
+                  ? null : assets.building(feature.asset(), Math.round(feature.height()),
                   ConnectedKit.reach(scene, tile, Math.round(feature.height())), GpuBuilding.seed(tile, feature),
                   feature.kind() == BoardScene.FeatureKind.BUILDING && !wallBuilding ? tile.cover().interiors() : BuildingInteriors.NO,
                   HexAppearance.steppedBuilding(tile.appearance()), feature.footprintScale(), ConnectedKit.corners(scene, tile),
                   feature.kind() == BoardScene.FeatureKind.BUILDING ? KitDoors.layout(scene, tile, feature, prepared.surfaces())
-                        : KitDoors.Layout.NONE);
+                        : KitDoors.Layout.NONE, feature.ruined());
             // A placed object draws the same way in every view: one shared mesh per model and level (GpuAssets#slotted),
             // its colours passed per placement, its parts instanced (Chunk#cacheDecorations). Rail and maglev routes keep
             // their own route caching. What a rail owns (its buffer stops) is drawn as an object but never edited as one.
@@ -5830,6 +5831,7 @@ final class GpuTerrain implements Disposable {
                         : BoardBillboard.ASSET.equals(feature.asset()) ? assets.billboardLevels(feature.decoration().billboard(),
                               BoardBillboardMesh.legs(feature.decoration(), tile.elevation()))
                         : assets.objectLevels(feature.asset()))
+                  : feature.buildingRubble() ? assets.rubbleLevels(BuildingRubble.layout(feature, tile.coords()))
                   : generatedIndustrial ? assets.industrialLevels()
                   : wallLayout != null ? assets.wallLevels(wallLayout)
                   : multiHexLayout != null ? assets.multiHexLevels(multiHexLayout)
@@ -5950,7 +5952,7 @@ final class GpuTerrain implements Disposable {
                 placeAuthored(instance, px, py, base, BoardGroundCut.fitted(scene, tile, feature));
             } else {
                 placeProp(instance.transform, feature, px, py, base, sourceHeight(feature, bounds), bounds.min.z, 0,
-                      building != null || wallLayout != null || multiHexLayout != null);
+                      building != null || feature.buildingRubble() || wallLayout != null || multiHexLayout != null);
             }
             if (savedPose == null && poses != null) {
                 poses.put(feature, java.util.Optional.of(new Matrix4(instance.transform)));
@@ -6681,7 +6683,7 @@ final class GpuTerrain implements Disposable {
                   .anyMatch(tile -> tile != null && BoardScene.TileTransition.structure(tile))
                   || chunk.props.stream().anyMatch(prop -> prop.building != null))) {
                 rubblePrepared = true;
-                ModelInstance pile = new ModelInstance(assets.model(RUBBLE_PILE));
+                ModelInstance pile = new ModelInstance(assets.model(BuildingRubble.MATERIALS));
                 for (Material material : pile.materials) { groundScenery(material); }
                 for (Renderable part : GpuTerrainDepth.snapshot(List.of(pile))) {
                     prepareTerrainMaterial(GpuTreeInstances.instancedMaterial(risingMaterial(part.material)),
