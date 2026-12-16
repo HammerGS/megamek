@@ -878,6 +878,10 @@ final class VulkanUnits implements AutoCloseable {
                 group.run.records[group.run.used++ * INSTANCE_FLOATS + 15] = id;
                 return;
             }
+            // Match the flat icon in unit.vert. Hidden walls must neither raise the cap nor take a perspective pick.
+            for (var part : instance.getNode(MeepleVisual.ROOT).parts) {
+                part.enabled = !tactical || "meeple-artwork".equals(part.material.id);
+            }
             var placement = travel.placement();
             if (resting && !waiting) { UnitPlacement.pit(scene, tile, surfaces, position); }
             var anchor = MeepleAnimator.place(group.model, instance, placement, travel.sample(), camera.camera, position,

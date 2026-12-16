@@ -701,6 +701,7 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
           throws IOException {
         var units = view.units();
         var presented = state.presented(frame);
+        boolean perspective = camera.perspective();
         camera.setTactical(true, frame.scene());
         try {
             units.marks(view.ui(), presented, state, Entity.NONE, null, BoardSource.UiPreferences.Overlays.DEFAULTS);
@@ -718,11 +719,59 @@ record VulkanUnitCheck(VulkanBoardRenderer board, VulkanTarget target, VulkanCom
             if (plain.equals(bases) || !plain.slice(bytes, bytes * 2).equals(bases.slice(bytes, bytes * 2))) {
                 throw new AssertionError("Missing tactical bases or changed picks or depth");
             }
+            for (boolean projected : List.of(false, true)) {
+                camera.setPerspective(projected);
+                tacticalPicks(frame.scene(), copyFrame());
+            }
             System.out.println("Verified first tactical frame, bases and badges with unchanged picks and depth");
         } finally {
             units.clearMarks();
+            camera.setPerspective(perspective);
             camera.setTactical(false, frame.scene());
         }
+    }
+
+    /** The Tactical View picks the flat artwork, then the unit's occupied hex under the rest of the base. */
+    private void tacticalPicks(BoardScene scene, ByteBuffer frame) {
+        int w = target.width(), h = target.height(), ink = 0, base = 0;
+        int id = scene.tiles().size();
+        var picking = new UnitPicking();
+        for (var unit : scene.units()) {
+            id++;
+            var icon = GpuUnitModel.icon(unit.image(), null);
+            try {
+                var center = center(unit.location());
+                var tile = scene.tile(unit.location().coords());
+                UnitPlacement.ground(scene, tile, tile, center, false, board.picking().bridges()::get);
+                MeepleAnimator.place(icon, icon.instance, unit, UnitMotion.Sample.STILL, camera.camera,
+                      center, 60 * unit.location().facing(), null, true);
+                var oval = GpuUnitBases.oval(scene, unit);
+                for (int angle = 0; angle < 360; angle += 15) {
+                    var rim = oval.rim(angle);
+                    for (float radius : new float[]{.25f, .5f, .75f, .95f}) {
+                        var p = center.cpy().add(rim.x * radius, rim.y * radius, 0).prj(camera.camera.combined);
+                        int x = (int) ((1 + p.x) * .5f * w), y = (int) ((1 - p.y) * .5f * h);
+                        if (x < 0 || y < 0 || x >= w || y >= h) { continue; }
+                        var ray = VulkanCamera.ray(camera, x, y, w, h);
+                        boolean cap = Float.isFinite(picking.distance(icon.instance, ray));
+                        boolean drawn = frame.getInt(4 * (w * h + x + y * w)) == id;
+                        boolean picked = unit.equals(board.pickUnit(x, y, w, h));
+                        var resolved = board.selection(x, y, w, h);
+                        if (cap != picked || drawn != cap || resolved.entityId() != unit.id()) {
+                            throw new AssertionError("Tactical " + unit.id() + " at " + x + "," + y + " cap " + cap
+                                  + " drawn " + drawn + " picked " + picked + " resolved " + resolved);
+                        }
+                        if (cap) { ink++; }
+                        else { base++; }
+                    }
+                }
+            } finally {
+                icon.dispose();
+            }
+        }
+        if (ink < 8 || base < 8) { throw new AssertionError("Missing tactical icon or free base samples"); }
+        System.out.printf("Verified %d tactical icon picks and %d base picks, perspective %s%n",
+              ink, base, camera.perspective());
     }
 
     /** Force a ridge on any board by lowering the mover until the camera ray crosses the next hex's ground. */
