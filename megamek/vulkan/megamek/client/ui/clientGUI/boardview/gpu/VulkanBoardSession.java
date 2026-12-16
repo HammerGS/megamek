@@ -173,7 +173,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
 
         boolean install(VulkanScene.Revision revision, boolean wireframe, boolean offsets, UnitDisplayMode gameplay,
               Frames frames) throws IOException {
-            // Only editable and printable maps retain immutable GPU assets across installations.
+            // A retained revision shares unchanged textures and mesh pages across edits and combat impacts.
             boolean retain = revision != null && revision.retained();
             if (!retain) {
                 assets.textures.close();

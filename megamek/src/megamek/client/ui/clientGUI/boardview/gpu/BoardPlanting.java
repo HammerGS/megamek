@@ -48,6 +48,17 @@ final class BoardPlanting {
         remove(scene);
     }
 
+    /** A shot in flight can be skipped or superseded. Only a released checkpoint may permanently remove plants. */
+    BoardPlanting(BoardPlanting current) {
+        scene = current.scene;
+        paint = current.paint;
+        previous = current.previous;
+        removed.addAll(current.removed);
+        uprooted.addAll(current.uprooted);
+        current.remaining.forEach((at, features) -> remaining.put(at, new HashSet<>(features)));
+        poses.putAll(current.poses);
+    }
+
     /** Destruction can remove a planting, including a crater's unsupported roots, but cannot restore it. */
     void remove(BoardScene current) {
         for (var tile : current.tiles()) {

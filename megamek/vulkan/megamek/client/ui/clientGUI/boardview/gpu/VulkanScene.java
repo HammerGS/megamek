@@ -448,6 +448,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             return TerrainLod.select(BoardGeometry.width() * pixels, null, scale);
         }
 
+        boolean current(BoardSwitches switches) {
+            return settings.revision() == BoardGeometry.liveRevision() && sameLayers(settings.switches(), switches)
+                  && settings.switches().get(BoardSwitch.DETAIL_SCALE) == switches.get(BoardSwitch.DETAIL_SCALE);
+        }
+
         Revision build() { return build(null); }
         Revision build(EditCache cache) { return build(cache, false); }
         Revision build(EditCache cache, boolean printable) {

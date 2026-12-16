@@ -36,6 +36,9 @@ final class VulkanGameCheck {
     private int originalWidth, originalHeight;
     private long resizeDeadline;
     private long generation;
+    private int editFrames, presetFrames;
+    private long terrainDeadline;
+    private long modelDeadline;
 
     private VulkanGameCheck(VulkanUnitFixture fixture) {
         this.fixture = fixture;
@@ -50,7 +53,8 @@ final class VulkanGameCheck {
         SwingUtilities.invokeLater(opening);
         try {
             int installed = loop.run(filter, offsets, opening, UnitDisplayMode.MODELS);
-            if (check.step != Step.CLOSED || installed != 3 || !check.source.isClosed() || !window.pollEvents()) {
+            if (check.step != Step.CLOSED || installed != 3 || check.editFrames == 0 || check.presetFrames == 0
+                  || !check.source.isClosed() || !window.pollEvents()) {
                 throw new AssertionError("Unexpected game exit at " + check.step + " with " + installed + " installations");
             }
             System.out.println("Verified late board, declined close, saved and live resolution, SMAA and normal maps,"
@@ -165,6 +169,7 @@ final class VulkanGameCheck {
                     source.refresh();
                 });
                 step = Step.SAVED;
+                modelDeadline = System.nanoTime() + 30_000_000_000L;
                 return;
             }
             var scene = frame.scene();
@@ -172,7 +177,22 @@ final class VulkanGameCheck {
                 throw new AssertionError("Lost the deployed unit");
             }
             if (session.units().modelsDrawn() != 2) {
+                // The first interactive installation streams the rigs. Once present, keep checking
+                // them on every frame through the edit and preset replacement.
+                if (step == Step.SAVED && System.nanoTime() < modelDeadline) { return; }
                 throw new AssertionError("Expected two identified Atlas rigs, got " + session.units().modelsDrawn());
+            }
+            var progress = session.input().battle().tuning.terrainRows().<Label>findActor("terrain-build-progress");
+            if (!progress.getText().isEmpty()) {
+                // The previous ground remains visible and interactive under the progress line.
+                if (System.nanoTime() > terrainDeadline
+                      || !session.board().scene().tile(vacated).sameGeometry(scene.tile(vacated))) {
+                    throw new AssertionError("Lost or stalled ground while preparing " + step);
+                }
+                if (step == Step.EDITED) { editFrames++; }
+                else if (step == Step.PRESET) { presetFrames++; }
+                else { throw new AssertionError("Unexpected pending terrain at " + step); }
+                return;
             }
             checkDisplay(session);
             if (step == Step.SAVED) {
@@ -205,6 +225,7 @@ final class VulkanGameCheck {
                     board.setHex(vacated.getX(), vacated.getY(), hex);
                     source.refresh();
                 });
+                terrainDeadline = System.nanoTime() + 120_000_000_000L;
                 step = Step.EDITED;
             } else {
                 if (scene.tile(vacated).elevation() != fixture.after().tile(vacated).elevation() + 1) {
@@ -218,6 +239,7 @@ final class VulkanGameCheck {
                     var display = session.input().battle().tuning.displayRows();
                     display.<SelectBox<BoardSwitches.Preset>>findActor("tuning-quality").setSelected(preset);
                     VulkanUiCheck.onSwing(() -> { });
+                    terrainDeadline = System.nanoTime() + 120_000_000_000L;
                     step = Step.PRESET;
                 } else if (step == Step.PRESET) {
                     var display = session.input().battle().tuning.displayRows();

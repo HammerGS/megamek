@@ -12,6 +12,33 @@ import org.junit.jupiter.api.Test;
 
 class GpuBoardStateTest {
     @Test
+    void cancelledImpactLeavesTheLiveGroundAndSurvivingPlantsAlone() {
+        var at = new Coords(4, 4);
+        var sample = new BoardScene.Feature("scatter-plant", 0, 0, 0, 1, 1, 0, BoardScene.FeatureKind.SCATTER);
+        var original = BoardScenes.scene(coords -> BoardScenes.tile(coords, BoardScene.Biome.NONE, 0));
+        var board = BoardScenes.replace(original, original.tile(at).withFeatures(List.of(sample)));
+        var state = new GpuBoardState();
+        var settings = TerrainSettings.capture();
+        var live = state.update(board, settings);
+        assertTrue(state.planting().allows(at, sample));
+
+        var changed = BoardScenes.replace(board, BoardScenes.tile(at, BoardScene.Biome.NONE, -2));
+        var prediction = state.forecast();
+        var future = prediction.update(changed, settings);
+        assertFalse(prediction.planting().allows(at, sample));
+        assertTrue(prediction.planting().cleared(at));
+        assertEquals(-2, future.groundScene().tile(at).elevation());
+        assertSame(live.ground(), state.update(board, settings).ground());
+        assertTrue(state.planting().allows(at, sample));
+        assertFalse(state.planting().cleared(at));
+
+        var released = state.update(changed, settings);
+        assertEquals(future.groundScene().tiles(), released.groundScene().tiles());
+        assertTrue(state.planting().cleared(at));
+        assertFalse(state.planting().allows(at, sample));
+    }
+
+    @Test
     void capturedGroundNeverAliasesAMutableTileBuilder() {
         var original = BoardScenes.scene(at -> BoardScenes.tile(at, BoardScene.Biome.NONE, 0));
         var builder = new ArrayList<>(original.tiles());

@@ -15,6 +15,9 @@ final class VulkanUpdateCheck implements BoardSource {
     private final VulkanUnitFixture fixture;
     private final UiPreferences preferences = UiPreferences.capture();
     private Frame taken;
+    private Frame waiting;
+    private boolean closed;
+    private int presentations;
     private boolean walking, concealed, replaced, hoverCleared;
 
     private VulkanUpdateCheck(VulkanUnitFixture fixture) {
@@ -44,13 +47,17 @@ final class VulkanUpdateCheck implements BoardSource {
     static void verify(VulkanUnitFixture fixture, String filter, VulkanWindow window, boolean offsets) throws Exception {
         var capture = new FutureTask<>(() -> new VulkanUpdateCheck(fixture));
         SwingUtilities.invokeLater(capture);
-        var loop = new VulkanBoardLoop(window, 19, System.nanoTime());
+        var source = capture.get();
+        var loop = new VulkanBoardLoop(window, -1, System.nanoTime());
         loop.onPresented((view, frame) -> {
             if (view.board() == null) { return; }
+            if (++source.presentations > 10000) { throw new AssertionError("Terrain publication stalled"); }
             var sky = frame.scenarioAtmosphere();
             if (!sky.equals(view.board().atmosphere())) {
                 throw new AssertionError("Lighting did not follow the current publication");
             }
+            if (source.waiting != null && source.waiting.scenarioAtmosphere().equals(sky)) { source.waiting = null; }
+            if (source.queued.size() == 1 && source.replaced) { source.closed = true; }
             var tile = view.board().picking().scene().tiles().getFirst();
             if (tile != frame.scene().tiles().getFirst()
                   || tile.environment() != BoardScene.Environment.of(sky.pressure().isVacuum(), sky.gravity() == 0)) {
@@ -58,7 +65,6 @@ final class VulkanUpdateCheck implements BoardSource {
             }
         });
         int revisions = loop.run(filter, offsets, capture, UnitDisplayMode.DEFAULT);
-        var source = capture.get();
         if (source.taken != null || source.queued.size() != 1 || !source.walking || !source.concealed || !source.replaced
               || !source.hoverCleared || revisions != 5) {
             throw new AssertionError("Live updates lost a publication or rebuilt unexpected terrain: " + revisions);
@@ -69,7 +75,9 @@ final class VulkanUpdateCheck implements BoardSource {
     @Override
     public Frame takeFrame() {
         if (taken != null) { throw new AssertionError("Skipped playback feedback"); }
-        taken = queued.size() > 1 ? queued.remove() : queued.getFirst();
+        // Keep each weather setting until its first presentation even on a slow, asynchronous build.
+        taken = waiting != null ? waiting : queued.size() > 1 ? queued.remove() : queued.getFirst();
+        if (taken.scene() != null && taken.scene().units().isEmpty()) { waiting = taken; }
         return taken;
     }
 
@@ -85,7 +93,7 @@ final class VulkanUpdateCheck implements BoardSource {
     }
 
     @Override public boolean isGameplay() { return true; }
-    @Override public boolean isClosed() { return false; }
+    @Override public boolean isClosed() { return closed; }
     @Override public void close() { }
     @Override public void refresh() { throw new AssertionError(); }
     @Override public UiPreferences uiPreferences() { return preferences; }
