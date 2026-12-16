@@ -942,22 +942,34 @@ final class UnitAnimator {
 
     /** Re-evaluate after aiming as well: a gun's own correction changes its barrel direction inside the arm. */
     private void applyRecoil(GpuUnitModel model) {
+        // Each frame starts with the mounts at rest. Only the firing ones need a correction.
+        if (mountRecoil.isEmpty()) { return; }
+        var rest = model.restPose();
+        boolean changed = false;
         for (var binding : model.equipment()) {
             Float recoil = mountRecoil.get(binding.node());
+            if (recoil == null) { continue; }
             if (binding.aimNode() != null) {
-                // New modules opt in to a mechanical recoil joint. A laser/launcher with only aim stays fixed.
-                if (binding.recoilNode() != null) { applyWeaponRecoil(pose, model.restPose(), binding, recoil == null ? 0 : recoil); }
-                Float spin = mountSpin.get(binding.node());
-                if (binding.spinNode() != null) { applyWeaponSpin(pose, model.restPose(), binding, spin == null ? 0 : spin); }
+                if (binding.recoilNode() != null) {
+                    applyWeaponRecoil(pose, rest, binding, recoil);
+                    changed = true;
+                }
+                if (binding.spinNode() != null) {
+                    applyWeaponSpin(pose, rest, binding, mountSpin.getOrDefault(binding.node(), 0f));
+                    changed = true;
+                }
                 continue;
             }
-            UnitPose.Joint node = pose.joint(binding.node()), rest = model.restPose().joint(binding.node());
-            if (recoil == null || node == null || rest == null) { continue; }
+            var node = pose.joint(binding.node());
+            var original = rest.joint(binding.node());
+            if (node == null || original == null) { continue; }
             var emitter = binding.emitters().isEmpty() ? null : binding.emitters().getFirst();
             barrelDirection(node, emitter, recoilDirection);
-            node.translation.set(rest.translation).mulAdd(recoilDirection, -UnitAttack.RECOIL_DISTANCE * recoil);
+            node.translation.set(original.translation).mulAdd(recoilDirection, -UnitAttack.RECOIL_DISTANCE * recoil);
+            changed = true;
         }
-        pose.calculateTransforms();
+        // The correction of one mount is independent of the others. Publish the new joint transforms together.
+        if (changed) { pose.calculateTransforms(); }
     }
 
     /** Authored barrel direction in the attachment parent's space, including its fitting and emitter transforms. */
@@ -980,16 +992,14 @@ final class UnitAnimator {
         UnitPose.Joint node = posed.joint(binding.recoilNode()), original = rest.joint(binding.recoilNode());
         if (node == null || original == null) { return; }
         node.translation.set(original.translation).mulAdd(Vector3.Y, -UnitAttack.RECOIL_DISTANCE * strength);
-        posed.calculateTransforms();
     }
 
     /** Turns a rotary barrel cluster about its barrel axis (local +Y) from its rest pose. */
-    static void applyWeaponSpin(UnitPose posed, UnitPose rest, UnitEquipmentAssembly.Binding binding, float degrees) {
+    private static void applyWeaponSpin(UnitPose posed, UnitPose rest, UnitEquipmentAssembly.Binding binding, float degrees) {
         if (binding.spinNode() == null) { return; }
         UnitPose.Joint node = posed.joint(binding.spinNode()), original = rest.joint(binding.spinNode());
         if (node == null || original == null) { return; }
         node.rotation.set(original.rotation).mul(new Quaternion(Vector3.Y, degrees));
-        posed.calculateTransforms();
     }
 
     private Quaternion aimRotation(Aim request, UnitPose.Joint joint, float limit) {

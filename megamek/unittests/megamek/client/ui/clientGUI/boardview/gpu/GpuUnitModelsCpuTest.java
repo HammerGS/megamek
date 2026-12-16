@@ -17,7 +17,9 @@ import java.util.Set;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import megamek.common.Configuration;
+import megamek.common.ResolvedAttack;
 import megamek.common.equipment.EquipmentType;
+import megamek.common.equipment.GunEmplacement;
 import megamek.common.loaders.MekFileParser;
 import megamek.common.units.BipedMek;
 import megamek.common.units.EntityMovementMode;
@@ -110,6 +112,50 @@ class GpuUnitModelsCpuTest {
         assertTrue(UnitBounds.local(instance).isValid());
         instance.bodyDetail(.01f, true);
         assertEquals(0, instance.detailLevel());
+    }
+
+    @Test
+    void alternatingMountsPublishTheirOwnPoseAndReturnToRest() throws Exception {
+        var turret = new GunEmplacement();
+        turret.addEquipment(EquipmentType.get("ISRotaryAC5"), GunEmplacement.LOC_GUNS);
+        turret.addEquipment(EquipmentType.get("ISRotaryAC5"), GunEmplacement.LOC_GUNS);
+        var selection = new BoardScene.UnitModel(BuildingTurretVisual.ROOT + "turret.json", null, "", 1, 0,
+              BoardScene.LocationDamage.NONE, UnitModelState.capture(turret));
+        var source = UnitPlaybackFixture.unit(1, 0);
+        var unit = new BoardScene.Unit(1, -1, "Twin", source.location(), null, false, null, 2, false, selection, 0);
+        var event = UnitPlaybackFixture.attack(unit, UnitPlaybackFixture.unit(2, 1), ResolvedAttack.Kind.SHOT, true);
+        var result = event.result();
+        var models = GpuUnitModels.cpu();
+        try {
+            var model = models.get(selection, unit.id());
+            assertNotNull(model);
+            assertEquals(2, model.equipment().size());
+            var drawn = new GpuUnitInstance(model);
+            var animator = new UnitAnimator();
+            for (var firing : model.equipment()) {
+                var shot = ResolvedAttack.Shot.capture(turret.getEquipment(firing.index()));
+                var resolved = new ResolvedAttack(result.id(), result.kind(), result.attacker(), result.target(),
+                      result.targetType(), firing.index(), "Twin", result.limb(), true,
+                      List.of(new ResolvedAttack.Mount(unit.id(), firing.index(), shot)), shot);
+                var attack = new UnitAttack(new BoardScene.Combat(resolved, unit, event.target(), event.destination()));
+                attack.seconds = UnitAttack.ANTICIPATION_SECONDS + UnitAttack.RECOIL_KICK_SECONDS;
+                animator.apply(model, drawn, unit, UnitMotion.Sample.STILL, 0, 0, false, 0);
+                animator.attack(model, unit, attack);
+                for (var mount : model.equipment()) {
+                    var barrel = drawn.getNode(mount.recoilNode());
+                    var spin = drawn.getNode(mount.spinNode());
+                    boolean resting = mount != firing;
+                    assertEquals(resting, barrel.translation.equals(model.instance.getNode(mount.recoilNode()).translation));
+                    assertEquals(resting, spin.rotation.equals(model.instance.getNode(mount.spinNode()).rotation));
+                }
+                var tip = drawn.getNode(firing.spinNode());
+                float[] published = tip.globalTransform.val.clone();
+                drawn.calculateTransforms();
+                assertArrayEquals(published, tip.globalTransform.val);
+            }
+        } finally {
+            models.dispose();
+        }
     }
 
     @Test

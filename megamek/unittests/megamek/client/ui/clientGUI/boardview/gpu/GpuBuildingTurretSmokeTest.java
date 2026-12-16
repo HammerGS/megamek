@@ -529,6 +529,7 @@ class GpuBuildingTurretSmokeTest {
             var collar = posed.getNode(binding.node() + "-collar");
             var collarRest = collar == null ? null : collar.globalTransform.cpy();
             UnitAnimator.applyWeaponRecoil(pose, model.restPose(), binding, 1);
+            pose.calculateTransforms();
             UnitModelAttachment.emitter(posed, tip, after, new Vector3());
             assertTrue(mount.translation.epsilonEquals(rest, .0001f), "The attachment must not recoil");
             if (collar != null) { assertArrayEquals(collarRest.val, collar.globalTransform.val, .0001f, "Receiver stays on its bearings"); }
@@ -536,6 +537,7 @@ class GpuBuildingTurretSmokeTest {
             else {
                 assertTrue(before.y > after.y + .1f);
                 UnitAnimator.applyWeaponRecoil(pose, model.restPose(), binding, 0);
+                pose.calculateTransforms();
                 UnitModelAttachment.emitter(posed, tip, after, new Vector3());
                 assertTrue(after.epsilonEquals(before, .0001f), "Return to battery");
             }
