@@ -7,7 +7,6 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.IntArray;
 import megamek.common.board.Coords;
@@ -46,6 +45,9 @@ final class VulkanGround {
 
         void ground(Coords owner, Layer material, TerrainVertex a, TerrainVertex b, TerrainVertex c,
               BoardSurface shore);
+
+        void muddyDeck(Coords owner, Layer material, BoardBridge.Facet face, Map<Vector3, Vector3> normals,
+              Map<Vector3, Float> drop);
 
         void blended(Coords owner, GpuSurfaceBlend.Palette palette, GpuSurfaceBlend.Triangle t);
 
@@ -271,11 +273,6 @@ final class VulkanGround {
         for (var face : supports) { concrete(sink, owner, face); }
     }
 
-    private static TerrainVertex muddyCorner(Vector3 p, Map<Vector3, Vector3> normals, Map<Vector3, Float> drop) {
-        // Negative blue distinguishes deck mud from the water profiles carried by clipped terrain.
-        return new TerrainVertex(p, normals.get(p), Math.min(8, drop.getOrDefault(p, 0f)), 0, new Color(1, 1, -1, 1));
-    }
-
     static void bridge(Sink sink, BoardScene.Tile tile, BoardBridge.Shape shape, BoardBridge.Deck deck, boolean tileCap) {
         var owner = tile.coords();
         boolean guideway = BoardBridge.guideway(tile);
@@ -298,8 +295,7 @@ final class VulkanGround {
             var layer = material(family, f.part() != BoardBridge.Part.TOP);
             if (mud && (f.part() == BoardBridge.Part.TOP || f.part() == BoardBridge.Part.RIM
                   || f.part() == BoardBridge.Part.SIDE)) {
-                sink.ground(owner, layer, muddyCorner(f.a(), normals, drop), muddyCorner(f.b(), normals, drop),
-                      muddyCorner(f.c(), normals, drop), null);
+                sink.muddyDeck(owner, layer, f, normals, drop);
                 continue;
             }
             sink.triangle(owner, layer, f.a(), f.b(), f.c(),

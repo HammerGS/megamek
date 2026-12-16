@@ -19,23 +19,28 @@ import megamek.common.board.HexAppearance;
 final class VulkanBridgeFallCheck {
     private VulkanBridgeFallCheck() { }
 
+    static BoardScene span(HexAppearance type, boolean muddy) {
+        var board = Board.createEmptyBoard(7, 7);
+        boolean guideway = type == HexAppearance.IMPLICIT_PILLARS;
+        for (int y = 1; y <= 5; y++) {
+            if (y == 1 || y == 5) {
+                board.setHex(3, y, new Hex(2));
+            } else {
+                var hex = new Hex(0, "water:1;bridge:2:9;bridge_elev:2;bridge_cf:40"
+                      + (guideway ? ";bridge_rail:2:9" : "") + (muddy ? ";bridge_mud:1" : ""), "grass");
+                hex.setAppearance(Map.of("bridge", type));
+                board.setHex(3, y, hex);
+            }
+        }
+        return GpuEditorTerrainPreviews.scene(board);
+    }
+
     static void verify() {
         var assets = new GpuAssets();
         for (var type : List.of(HexAppearance.PILLARS, HexAppearance.TRUSS_PILLARS, HexAppearance.NATURAL_BRIDGE,
               HexAppearance.IMPLICIT_PILLARS)) {
-            var board = Board.createEmptyBoard(7, 7);
             boolean guideway = type == HexAppearance.IMPLICIT_PILLARS;
-            for (int y = 1; y <= 5; y++) {
-                if (y == 1 || y == 5) {
-                    board.setHex(3, y, new Hex(2));
-                } else {
-                    var hex = new Hex(0, "water:1;bridge:2:9;bridge_elev:2;bridge_cf:40"
-                          + (guideway ? ";bridge_rail:2:9" : ""), "grass");
-                    hex.setAppearance(Map.of("bridge", type));
-                    board.setHex(3, y, hex);
-                }
-            }
-            var scene = GpuEditorTerrainPreviews.scene(board);
+            var scene = span(type, false);
             var tile = scene.tile(3, type == HexAppearance.PILLARS ? 2 : 3);
             var deck = BoardBridge.deck(scene, tile);
             var surfaces = new HashMap<Coords, BoardSurface>();

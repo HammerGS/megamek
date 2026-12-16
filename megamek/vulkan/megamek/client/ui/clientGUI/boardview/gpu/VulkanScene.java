@@ -1042,15 +1042,22 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         weld(v.position);
     }
 
-    private void groundPoint(TerrainVertex v, Surface layer, VulkanGround.Layer material, BoardSurface shore) {
-        if (v.color.b < 0) {
-            position(v.position, v.normal, layer.scale(), 1);
-            // A negative green channel carries the drop in metres from the walking surface.
-            vertices.add(1, -1 - v.uv.x, 1, material.family());
+    @Override
+    public void muddyDeck(Coords owner, VulkanGround.Layer material, BoardBridge.Facet face,
+          Map<Vector3, Vector3> normals, Map<Vector3, Float> drop) {
+        beginHex(owner);
+        if (!prepareFace(face.a(), face.b(), face.c())) { return; }
+        var layer = surfaces.computeIfAbsent(material.name(), this::surface);
+        for (var p : List.of(face.a(), face.b(), face.c())) {
+            position(p, normals.get(p), layer.scale(), 1);
+            // The signed drop from the local walking surface must bypass the clamped colour channels.
+            vertices.add(1, -1 - Math.min(8, drop.getOrDefault(p, 0f)), 1, material.family());
             single(layer);
-            weld(v.position);
-            return;
+            weld(p);
         }
+    }
+
+    private void groundPoint(TerrainVertex v, Surface layer, VulkanGround.Layer material, BoardSurface shore) {
         if (material == VulkanGround.CONCRETE_WALL && v.color.b < .625f) {
             // Water clipping preserves both wall distances. Depth-zero water tags the rim by its sign.
             float projection = v.color.b == .45f ? (v.color.a - .5f) * (2 * (float) Math.PI) : Float.NaN;

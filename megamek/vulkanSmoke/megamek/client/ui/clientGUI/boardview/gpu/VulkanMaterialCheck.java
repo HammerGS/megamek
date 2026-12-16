@@ -134,7 +134,43 @@ final class VulkanMaterialCheck {
             }
             return false;
         });
+        checkDeckMud(device, offsets);
         System.out.println("Verified billboard lighting, elevator finishes, wet mud, beach sand and colony road lights");
+    }
+
+    /** The bridge's mud darkens the walking surface without tinting nearby ground. */
+    private static void checkDeckMud(String device, boolean offsets) throws IOException {
+        record Light(float deck, float field) { }
+        var shots = new ArrayList<Light>(2);
+        var camera = new BoardCamera();
+        camera.resize(WIDTH, HEIGHT);
+        camera.setPerspective(false);
+        camera.setIsometric(false);
+        camera.camera.zoom = .2f;
+        var deck = BoardGeometry.center(new Coords(3, 3), 2);
+        VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, camera, ignored -> {
+            camera.center(deck);
+            var span = VulkanBridgeFallCheck.span(HexAppearance.NATURAL_BRIDGE, !shots.isEmpty());
+            return new VulkanScene.Load(span, camera, DAY).build();
+        }, false, offsets, null, view -> {
+            try (var buffer = new VulkanBuffer(view.gpu(), view.target().readbackBytes(),
+                  VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
+                float top = centerLight(view, buffer);
+                camera.center(BoardGeometry.center(new Coords(5, 5), 0));
+                shots.add(new Light(top, centerLight(view, buffer)));
+                return shots.size() < 2;
+            }
+        });
+        var dry = shots.getFirst();
+        var mud = shots.getLast();
+        if (mud.deck() >= dry.deck() - 5 || Math.abs(mud.field() - dry.field()) > 2) {
+            throw new AssertionError("Bridge lighting dry " + dry + ", muddy " + mud);
+        }
+    }
+
+    private static float centerLight(VulkanBoardSession view, VulkanBuffer buffer) {
+        var pixels = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), buffer, 0);
+        return mean(pixels, WIDTH / 2 - 20, HEIGHT / 2 - 20, 40, 40);
     }
 
     /** The same installed records travel in both directions, including a held frame and the return to rest. */
