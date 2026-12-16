@@ -116,13 +116,16 @@ void main() {
 #else
     surface = material;
 #endif
-#if defined(VK_BOARD) && !defined(SHADOW_PASS) && !defined(CAMERA_DEPTH)
-    // Classic liquid atlas. Select the frame once per vertex, keeping all frames in a single layer.
+#if defined(VK_BOARD) && !defined(SHADOW_PASS) && !defined(CAMERA_DEPTH) && !defined(LIQUID_PASS)
+    // Classic liquid atlas. Keep continuous UVs across the frame boundary for the fragment derivatives.
     if (material.y == -11.0 && material.w >= 0.0 && material.z == 0.0) {
-        float frame = floor(fract(u_levelClock * color.y) * color.x);
-        texCoord += vec2(mod(frame, color.w), floor(frame / color.w)) * color.z;
-        surface.y = 0.0;
-        tint = vec4(1.0);
+        float frame = floor(fract(u_fallTime * color.z) * floor(material.x));
+        float cell = fract(material.x);
+        float across = floor(1.0 / cell);
+        vec2 center = (vec2(mod(frame, across), floor(frame / across)) + .5) * cell;
+        texCoord += fract(u_fallTime * color.xy);
+        tint = vec4(center, cell, color.a);
+        surface = vec4(.5, 1.75, 0.0, material.w);
     }
 #endif
 #ifdef CAMERA_DEPTH

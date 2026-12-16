@@ -718,7 +718,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (!eid && !tacticalShadow && atmosphere.gravity() > 0) {
             units.stir(cmd, surfaceBreeze, liquidSeconds);
         }
-        if (waterDraws > 0) {
+        if (waterDraws > 0 || picking.classic()) {
             materials.water(weather.surfaceWind.trail().offsets, flowTime, reflection, wavePixels);
         }
         if (waterDraws > 0 && !snapshot.isEmpty()) {

@@ -1165,6 +1165,16 @@ void main() {
     if (!foliageOnly) { portalDaylight(wx, wy); }
 #endif
 #ifdef VK_BOARD
+    // Opaque Classic magma uses the same animated atlas as the translucent pools in glass.frag.
+    if (!projected && !foliageOnly && surface.y == 1.75) {
+        float span = tint.z - 6.0 / float(textureSize(u_albedo, 0).x);
+        uv.xy = tint.xy + (fract(texCoord) - .5) * span;
+        vec3 lava = modelSample(albedoMap, uv, max(0.0, lod + log2(span))).rgb;
+        vec3 lit = boardSurface(lava * toLinear(vec3(.35)), shadingNormal(N, face, V), face, V, .5, 0.0, 1.0, 0.0);
+        outColor = vec4(toDisplay(exposed(lit + lava * toLinear(vec3(.65)))), 1.0);
+        outID = objectID;
+        return;
+    }
     // Ultra-sublevels absorb even grazing reflections, with the same pick and depth as a solid hex.
     if (!topOnly && !foliageOnly && !coat && surface.y == -12.0) {
         outColor = vec4(0.0, 0.0, 0.0, 1.0);

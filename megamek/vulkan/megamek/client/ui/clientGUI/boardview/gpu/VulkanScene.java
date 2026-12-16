@@ -239,10 +239,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final float metres = BoardRelief.metres(1);
 
     private final VulkanIce ice;
+    private final VulkanClassic classic;
     private final GroundCoverPlan planting = new GroundCoverPlan();
     private final VulkanReeds.Plan reeds = new VulkanReeds.Plan();
 
-    private VulkanScene(BoardScene scene, boolean editing) {
+    private VulkanScene(BoardScene scene, boolean editing, boolean columns) {
         this.scene = scene;
         editor = editing ? new VulkanEditorObjects.Builder() : null;
         // Clear space and unlit clouds have no ground to occlude or scorch.
@@ -250,6 +251,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         // Survey once before packing relief. The installed revision takes ownership of this run planner.
         planting.survey(scene);
         ice = scene.tiles().stream().anyMatch(tile -> tile.frozen() || tile.blackIce()) ? new VulkanIce() : null;
+        classic = columns ? new VulkanClassic(scene, assets) : null;
         separateTops = planting.needsProfile();
     }
 
@@ -461,11 +463,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var scene = load.scene;
         var settings = load.settings;
         load.progress.task.begin("layout", 1);
-        var builder = new VulkanScene(scene, cache != null && !load.playing);
+        var builder = new VulkanScene(scene, cache != null && !load.playing, load.classic);
         load.progress.task.begin("currents", 1);
         float floor = BoardGeometry.floor(scene);
         var snapshot = cache == null ? null : new Snapshot(builder, load, floor);
-        var classic = load.classic ? new VulkanClassic(scene, builder.assets) : null;
+        var classic = builder.classic;
         var candidates = snapshot == null || load.classic ? Map.<Coords, Section>of() : snapshot.candidates(cache.last);
         var props = new VulkanProps(builder, candidates.isEmpty() ? Map.of() : cache.last.plants);
         if (snapshot != null) { builder.geometry = snapshot.geometry; }
@@ -613,7 +615,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return VulkanModel.Material.read(source, source.materials.first());
     }
 
-    private VulkanModel.Material sharedMaterial(String name) {
+    VulkanModel.Material sharedMaterial(String name) {
         return boardMaterials.computeIfAbsent(name, VulkanScene::boardMaterial);
     }
 
@@ -1650,6 +1652,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         decals.materials(materials);
         vertexFloats = Math.addExact(vertexFloats, decals.vertexFloats);
         indexCount = Math.addExact(indexCount, decals.indexCount);
+        if (classic != null) {
+            vertexFloats = Math.addExact(vertexFloats, classic.blendedVertices * 16);
+            indexCount = Math.addExact(indexCount, classic.blendedIndices);
+        }
         for (var pass : List.of(placements, panes)) {
             for (var group : pass) {
                 var model = group.model();
@@ -1914,6 +1920,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var liquid = water.pack(this, planting.wetland(), scene);
         endHex();
         int firstTranslucent = draws.size();
+        if (classic != null) {
+            classic.blend(this, textures);
+            endHex();
+        }
         appendPaint(textures);
         int paintDraws = draws.size() - firstTranslucent;
         appendGroups(panes, textures);

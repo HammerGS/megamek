@@ -52,6 +52,7 @@ final class GpuTilesetTerrain {
      */
     private static final float FALL_CLEARANCE = .06f, FALL_REPEAT = 48, FALL_SPAN = 24;
     private static final int FALL_SEGMENTS = 4;
+    static final int FALL_ROWS = 2 * (FALL_SEGMENTS + 1);
 
     /** One animated material: a liquid's frames, on its surface moving with its current, or running down its falls. */
     private record Liquid(BoardLiquid liquid, BoardLiquid.Textures source, BoardFlow.Current current, boolean falling) { }
@@ -318,11 +319,21 @@ final class GpuTilesetTerrain {
         mesh.triangle(vertices[0], vertices[1], vertices[2]);
     }
 
-    /**
-     * As the libGDX board's fall, from the column's edge: the liquid curves over the lip, hangs just clear of the wall
-     * and spreads into the liquid it lands in. Its art scrolls down with the clock.
-     */
     private static void fall(MeshPartBuilder mesh, BoardScene.Tile tile, BoardSurface.Side side) {
+        MeshPartBuilder.VertexInfo a = null, b = null;
+        for (var row : fall(tile, side)) {
+            var c = new MeshPartBuilder.VertexInfo().setPos(row.a()).setNor(row.normal()).setUV(0, row.v()).setCol(Color.WHITE);
+            var d = new MeshPartBuilder.VertexInfo().setPos(row.b()).setNor(row.normal()).setUV(row.u(), row.v()).setCol(Color.WHITE);
+            if (a != null) { mesh.rect(a, c, d, b); }
+            a = c;
+            b = d;
+        }
+    }
+
+    record FallRow(Vector3 a, Vector3 b, Vector3 normal, float u, float v) { }
+
+    /** The Classic sheet rounds the lip, hangs clear of the wall and spreads at the foot. UVs follow world height. */
+    static List<FallRow> fall(BoardScene.Tile tile, BoardSurface.Side side) {
         float scale = BoardGeometry.hexScale(), lift = LIQUID_LIFT * scale, clearance = FALL_CLEARANCE * scale;
         float top = side.a().z + lift, low = side.lowA() + lift;
         float foot = Math.min(.5f * BoardSurface.fallLip(top, low), top - clearance - low);
@@ -330,24 +341,19 @@ final class GpuTilesetTerrain {
         outward.z = 0;
         outward.nor();
         // Each step of the profile, from the edge: over the lip a quarter turn down, then a quarter turn out at the foot.
-        List<Vector3> steps = new ArrayList<>(), normals = new ArrayList<>();
+        float along = side.a().dst(side.b()) / (FALL_SPAN * scale), repeat = FALL_REPEAT * scale;
+        var rows = new ArrayList<FallRow>(FALL_ROWS);
         for (int i = 0; i <= FALL_SEGMENTS; i++) {
             Vector3 normal = arc(outward, MathUtils.HALF_PI * i / FALL_SEGMENTS);
-            steps.add(new Vector3(normal).scl(clearance).add(0, 0, top - clearance));
-            normals.add(normal);
+            var step = new Vector3(normal).scl(clearance).add(0, 0, top - clearance);
+            rows.add(row(side, step, normal, along, repeat));
         }
         for (int i = FALL_SEGMENTS; i >= 0; i--) {
             Vector3 normal = arc(outward, MathUtils.HALF_PI * i / FALL_SEGMENTS);
-            steps.add(new Vector3(outward).scl(clearance + foot).mulAdd(normal, -foot).add(0, 0, low + foot));
-            normals.add(normal);
+            var step = new Vector3(outward).scl(clearance + foot).mulAdd(normal, -foot).add(0, 0, low + foot);
+            rows.add(row(side, step, normal, along, repeat));
         }
-        float along = side.a().dst(side.b()) / (FALL_SPAN * scale), repeat = FALL_REPEAT * scale;
-        for (int i = 0; i + 1 < steps.size(); i++) {
-            mesh.rect(fallVertex(side.a(), steps.get(i), normals.get(i), 0, repeat),
-                  fallVertex(side.a(), steps.get(i + 1), normals.get(i + 1), 0, repeat),
-                  fallVertex(side.b(), steps.get(i + 1), normals.get(i + 1), along, repeat),
-                  fallVertex(side.b(), steps.get(i), normals.get(i), along, repeat));
-        }
+        return rows;
     }
 
     /** A fall's normal a quarter turn from up (zero) to outward. */
@@ -355,10 +361,10 @@ final class GpuTilesetTerrain {
         return new Vector3(outward).scl(MathUtils.sin(angle)).add(0, 0, MathUtils.cos(angle));
     }
 
-    /** A step of the profile beside an end of the edge; the art's height follows the world's, so it scrolls evenly. */
-    private static MeshPartBuilder.VertexInfo fallVertex(Vector3 end, Vector3 step, Vector3 normal, float u, float repeat) {
-        Vector3 point = new Vector3(end.x + step.x, end.y + step.y, step.z);
-        return new MeshPartBuilder.VertexInfo().setPos(point).setNor(normal).setUV(u, point.z / repeat).setCol(Color.WHITE);
+    private static FallRow row(BoardSurface.Side side, Vector3 step, Vector3 normal, float along, float repeat) {
+        var a = new Vector3(side.a().x + step.x, side.a().y + step.y, step.z);
+        var b = new Vector3(side.b().x + step.x, side.b().y + step.y, step.z);
+        return new FallRow(a, b, normal, along, step.z / repeat);
     }
 
     /** Classic artwork retains the nominal hex coordinates, including its actual route ramps. */
