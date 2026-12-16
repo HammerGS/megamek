@@ -832,6 +832,10 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
          */
         int wayExits() { return roadExits() | railExits(); }
 
+        /** The road still occupies its lane up to a destroyed edge, but no longer ramps down into the crater.
+         * A rail sharing the same edge keeps its own approach. */
+        int approachExits() { return (roadExits() & ~roadCuts()) | railExits(); }
+
         /** Inputs shared by terrain meshes, support surfaces and draped tactical geometry. */
         boolean sameGeometry(Tile other) {
             return this == other || coords.equals(other.coords) && ground.equals(other.ground)

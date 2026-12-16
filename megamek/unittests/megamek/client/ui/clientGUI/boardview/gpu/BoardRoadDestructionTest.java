@@ -27,12 +27,17 @@ class BoardRoadDestructionTest {
                 board.setHex(lost, new Hex(0, "road:" + kind, ""));
                 Hex destroyed = board.getHex(lost);
                 destroyed.destroyRoad(board::getHex);
-                for (int level : List.of(0, -3)) {
+                for (int level : List.of(0, -1, -2, -3)) {
                     destroyed.setLevel(level);
                     board.setHex(lost, destroyed);
                     var scene = BoardScenes.scene(board);
                     var tile = scene.tile(at);
                     assertEquals(1 << direction, tile.roadCuts());
+                    var pit = scene.tile(lost);
+                    assertFalse(BoardSurface.hasRoadApproach(tile, pit, direction));
+                    assertFalse(BoardSurface.hasRoadApproach(pit, tile, (direction + 3) % 6));
+                    assertEquals(0, BoardRoadGrade.edgeLevel(tile, pit, direction));
+                    assertEquals(0, BoardRoadGrade.ramps(scene, tile) & (1 << direction));
                     var road = GpuRoads.painted(scene, tile, BoardRoad.of(scene, tile));
                     var shape = road.footprint(0);
                     assertTrue(shape.equals(GpuRoads.painted(scene, tile, BoardRoad.of(scene, tile), true).footprint(0)),

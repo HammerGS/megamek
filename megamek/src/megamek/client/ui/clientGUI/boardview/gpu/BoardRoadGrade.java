@@ -302,20 +302,20 @@ final class BoardRoadGrade {
               || !BoardRoad.groundShown(tile)) { return false; }
         // A road onto this hex's bridge deck leaves the ground beneath the deck as it is.
         if (BoardSurface.connectingBridge(next, tile, (direction + 3) % 6) != null) { return false; }
-        return partners(tile, next, direction) || (tile.wayExits() & 1 << direction) != 0
+        return partners(tile, next, direction) || (tile.approachExits() & 1 << direction) != 0
               && Math.abs(tile.floor() - next.floor()) <= 2;
     }
 
     /** Both hexes reserve ground at this edge: reciprocal carriageways, or a road ending at a roadless concrete apron. */
     private static boolean partners(BoardScene.Tile tile, BoardScene.Tile next, int direction) {
         int reverse = (direction + 3) % 6;
-        return (tile.wayExits() & 1 << direction) != 0 && (next.wayExits() & 1 << reverse) != 0
+        return (tile.approachExits() & 1 << direction) != 0 && (next.approachExits() & 1 << reverse) != 0
               || apron(tile, next, direction) || apron(next, tile, reverse);
     }
 
     /** A road ending at a roadless concrete hex within two levels ramps into that apron. */
     static boolean apron(BoardScene.Tile road, BoardScene.Tile apron, int direction) {
-        return (road.wayExits() & 1 << direction) != 0 && BoardRoad.groundShown(road)
+        return (road.approachExits() & 1 << direction) != 0 && BoardRoad.groundShown(road)
               && apron.surface() == BoardScene.Surface.CONCRETE && !BoardRoad.carriageway(apron)
               && !apron.liquid().present() && Math.abs(road.floor() - apron.floor()) <= 2
               && BoardSurface.connectingBridge(road, apron, direction) == null;

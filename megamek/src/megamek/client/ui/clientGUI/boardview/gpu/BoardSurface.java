@@ -1332,9 +1332,9 @@ final class BoardSurface {
               || !BoardRoad.groundShown(tile) || !BoardRoad.groundShown(neighbor)) {
             return false;
         }
-        boolean exit = (tile.wayExits() & (1 << direction)) != 0;
+        boolean exit = (tile.approachExits() & (1 << direction)) != 0;
         int reverse = (direction + 3) % 6;
-        boolean continuation = (neighbor.wayExits() & (1 << reverse)) != 0;
+        boolean continuation = (neighbor.approachExits() & (1 << reverse)) != 0;
         // A bridge approach changes only the road hex, leaving the ground beneath the deck intact.
         if (connectingBridge(tile, neighbor, direction) != null
               || connectingBridge(neighbor, tile, reverse) != null) {
