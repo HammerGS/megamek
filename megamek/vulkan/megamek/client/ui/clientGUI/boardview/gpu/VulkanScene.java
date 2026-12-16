@@ -945,6 +945,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return -3 - foot - 128 * Math.round(Math.clamp((tint - .3f) * 10, 0, 7));
     }
 
+    // Only actual crater vertices carry the plateau level. As with groundTag, retain the 0..99 m distance.
+    private static float impactRim(float rim, float level) {
+        return rim + 128 * (65 + Math.round(level));
+    }
+
     // In mesh.vert: (rim, groundTag) on dry ground, (depth, 1 + height) on walls.
     private void profile(VertexInfo v, int slots, int main) {
         // GpuWaterCover stores a fractional level in blue bytes 224..254 on clipped rock. 255 is dry.
@@ -959,7 +964,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             vertices.add(slots, v.uv.y, 1 + Math.max(0, v.uv.x), -1 - main);
         } else {
             float foot = v.color.b < .125f ? Math.max(0, v.uv.y) : 99;
-            vertices.add(slots, v.color.b < .125f ? v.uv.x : 99, groundTag(foot, v.color.a), -1 - main);
+            float rim = v.color.b < .125f ? v.uv.x : 99;
+            if (v.color.b == GpuTerrain.IMPACT) { rim = impactRim(rim, v.color.g * 255 - 64); }
+            vertices.add(slots, rim, groundTag(foot, v.color.a), -1 - main);
         }
     }
 
@@ -1039,7 +1046,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             } else if (shade != null && shade.kind().cliff()) {
                 vertices.add(-1, shade.foot(), 1 + Math.max(0, shade.rim()), -1 - main);
             } else {
-                vertices.add(-1, ground ? shade.rim() : 99, groundTag(foot, ground ? shade.tint() : 0), -1 - main);
+                float rim = ground ? shade.rim() : 99;
+                if (ground && shade.impact()) { rim = impactRim(rim, shade.level()); }
+                vertices.add(-1, rim, groundTag(foot, ground ? shade.tint() : 0), -1 - main);
             }
         }
         weld(p);

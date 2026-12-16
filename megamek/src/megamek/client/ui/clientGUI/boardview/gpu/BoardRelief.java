@@ -248,10 +248,16 @@ final class BoardRelief {
      * earth has its variation below one half and its kerb stone one. A submerged cliff uses ground data and water
      * optics, with rim measuring height above its bed so rock can blend into sediment at the foot. A finite
      * {@code projection} gives a wall's fixed texture azimuth, independently of its triangles' lighting normals.
+     * Only the bowl and ejecta built by {@link BoardLunar} carry the impact marker.
      */
-    record Shade(Vector3 normal, Kind kind, float occlusion, float level, float rim, float foot, float tint, float projection) {
+    record Shade(Vector3 normal, Kind kind, float occlusion, float level, float rim, float foot, float tint,
+          float projection, boolean impact) {
         Shade(Vector3 normal, Kind kind, float occlusion, float level, float rim, float foot, float tint) {
             this(normal, kind, occlusion, level, rim, foot, tint, Float.NaN);
+        }
+
+        Shade(Vector3 normal, Kind kind, float occlusion, float level, float rim, float foot, float tint, float projection) {
+            this(normal, kind, occlusion, level, rim, foot, tint, projection, false);
         }
     }
 
@@ -982,7 +988,7 @@ final class BoardRelief {
         shades.put(p, new Shade(normal, sa.kind(), sa.occlusion() * wa + sb.occlusion() * wb + sc.occlusion() * wc,
               sa.level() * wa + sb.level() * wb + sc.level() * wc, sa.rim() * wa + sb.rim() * wb + sc.rim() * wc,
               sa.foot() * wa + sb.foot() * wb + sc.foot() * wc, sa.tint() * wa + sb.tint() * wb + sc.tint() * wc,
-              projection));
+              projection, sa.impact() && sb.impact() && sc.impact()));
     }
 
     /**
@@ -1011,7 +1017,7 @@ final class BoardRelief {
         shades.put(p, new Shade(new Vector3(sa.normal()).lerp(sb.normal(), t).nor(), sa.kind(),
               lerp(sa.occlusion(), sb.occlusion(), t), lerp(sa.level(), sb.level(), t),
               lerp(sa.rim(), sb.rim(), t), lerp(sa.foot(), sb.foot(), t), lerp(sa.tint(), sb.tint(), t),
-              lerp(sa.projection(), sb.projection(), t)));
+              lerp(sa.projection(), sb.projection(), t), sa.impact() && sb.impact()));
     }
 
     // ---- Board context ---------------------------------------------------------------------------------------
@@ -5431,18 +5437,18 @@ final class BoardRelief {
     }
 
     private Shade groundShade(Vector3 p) {
-        return groundShade(p, groundNormal(p), 1);
+        return groundShade(p, groundNormal(p), 1, false);
     }
 
     private void impactShade(Vector3 p, Vector3 normal, float light) {
-        shades.put(p, groundShade(p, normal, light));
+        shades.put(p, groundShade(p, normal, light, true));
     }
 
-    private Shade groundShade(Vector3 p, Vector3 normal, float light) {
+    private Shade groundShade(Vector3 p, Vector3 normal, float light, boolean impact) {
         if (drops == null) { segments(); }
         StepDistance crest = nearest(drops, p.x, p.y), toe = nearest(rises, p.x, p.y);
         return new Shade(normal, Kind.GROUND, groundOcclusion(toe.metres()) * light, self.level(),
-              crest.metres(), toe.metres(), cliffTint(crest.metres() <= toe.metres() ? crest : toe));
+              crest.metres(), toe.metres(), cliffTint(crest.metres() <= toe.metres() ? crest : toe), Float.NaN, impact);
     }
 
     /**

@@ -100,6 +100,13 @@ void main() {
             float levels = floor((-3.0 - tag) / 128.0);
             lowerCover.x = levels;
             bankProfile.xyz = vec3(material.y, 0.0, -3.0 - tag - levels * 128.0);
+            // Only an impact carries a plateau above the ordinary rim-distance range. Interpolate its signed
+            // height in metres over the bowl and ejecta. Clipped stones carry a waterline distance instead.
+            if (material.y >= 128.0 && uv.y >= 0.0) {
+                float plateau = floor(material.y / 128.0);
+                bankProfile.x -= 128.0 * plateau;
+                lowerCover.y = (p.z - (plateau - 65.0) * u_boardScale.y) / u_boardScale.z;
+            }
         } else {
             float kind = ceil(tag * 2.0) * .5;
             bankProfile.xyz = vec3(material.y, kind, (kind - tag) * 256.0);

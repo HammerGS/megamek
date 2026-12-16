@@ -60,6 +60,8 @@ class BoardLunarImpactTest {
                 var shade = surface.relief.shade(v);
                 if (v.z < center.z - BoardRelief.metres(.035f) && shade != null
                       && shade.kind() == BoardRelief.Kind.GROUND && shade.normal().z == 1) {
+                    assertTrue(shade.impact());
+                    assertEquals(tile.elevation(), shade.level());
                     result.add(v);
                 }
             }

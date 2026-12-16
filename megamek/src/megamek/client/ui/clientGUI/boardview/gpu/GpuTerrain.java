@@ -7913,6 +7913,9 @@ final class GpuTerrain implements Disposable {
         float water = !wet ? 0 : submergedCliff ? surface.waterHeight(p.x, p.y) : surface.bankWaterHeight(p);
         Color data = wet ? waterColor(shade.occlusion(), water, shoreTint(shore, (shade.tint() - .3f) / .1f))
               : shadeColor(shade.kind(), shade.occlusion(), shade.level(), shade.tint(), shade.projection());
+        // Preserve the impact marker when a lunar top goes through cover blending. This is still dry ground
+        // in terrain-sculpt.frag, below the .05 mud threshold. Wet vertices use blue for fractional levels.
+        if (!wet && shade.impact()) { data.b = IMPACT; }
         // Ordinary ground stores rim/foot distances; the shore shader reads foot/rim, as drowned walls do.
         // Drowned cliffs already carry that wall-oriented order and must not be swapped again.
         boolean wetGround = wet && shade.kind() == BoardRelief.Kind.GROUND;
@@ -7920,6 +7923,8 @@ final class GpuTerrain implements Disposable {
         return vertex(p, shade.normal(), wetGround ? shade.foot() : shade.rim(),
               wet ? shoreRim(rim, surface.tile) : rim, data);
     }
+
+    static final float IMPACT = .03125f;
 
     /**
      * A dry vertex's packed data as {@link #sculptVertex} writes it: occlusion; a cliff's rockiness or else the integer
