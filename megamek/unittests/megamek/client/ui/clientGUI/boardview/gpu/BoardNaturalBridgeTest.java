@@ -106,7 +106,7 @@ class BoardNaturalBridgeTest {
         int loweredContacts = 0;
         for (var lod : TerrainLod.values()) {
             var shape = BoardNaturalBridge.build(scene, tile, BoardBridge.deck(scene, tile), lod, new HashMap<>());
-            var depths = GpuTerrain.naturalMudDepth(shape);
+            var depths = BoardBridge.naturalMudDepth(shape);
             var top = new HashSet<Vector3>();
             shape.facets().stream().filter(face -> face.part() == BoardBridge.Part.TOP)
                   .forEach(face -> { top.add(face.a()); top.add(face.b()); top.add(face.c()); });

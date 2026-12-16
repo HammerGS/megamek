@@ -68,7 +68,7 @@ final class BoardPlanting {
             if (tile.elevation() != original.elevation() || tile.waterDepth() != original.waterDepth()) {
                 uprooted.add(tile.coords());
             }
-            if (tile != previous.get(tile.coords().getX() * scene.height() + tile.coords().getY())) {
+            if (tile != previous.get(scene.index(tile.coords()))) {
                 remaining.computeIfAbsent(tile.coords(), key -> new HashSet<>(features(scene, original)))
                       .retainAll(features(current, tile));
             }

@@ -169,7 +169,7 @@ final class GpuHexGrid implements Disposable {
 
     /** The first float of a hex's instance, in the scene's column order. */
     private static int index(BoardScene scene, Coords coords) {
-        return (coords.getX() * scene.height() + coords.getY()) * FLOATS;
+        return scene.index(coords) * FLOATS;
     }
 
     @Override

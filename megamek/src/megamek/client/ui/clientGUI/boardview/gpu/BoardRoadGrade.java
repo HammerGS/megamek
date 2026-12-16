@@ -221,7 +221,7 @@ final class BoardRoadGrade {
         if (tile == null || !eased && tile.liquid().present()) { return null; }
         var grades = Cache.of(scene).grades;
         // Adjacent terrain workers request the same grade. Build it once and spread the keys by tile index.
-        int key = (tile.coords().getX() * scene.height() + tile.coords().getY()) * 2 + (eased ? 1 : 0);
+        int key = scene.index(tile.coords()) * 2 + (eased ? 1 : 0);
         return grades.computeIfAbsent(key, ignored -> {
             int arms = arms(scene, tile);
             boolean carriageway = BoardRoad.carriageway(tile);

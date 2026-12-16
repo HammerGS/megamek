@@ -169,7 +169,7 @@ final class VulkanEditorGhosts implements AutoCloseable {
             if (count > 0) { props.decorations(scene, board.surfaces(), board.bridges(), board.buildings()); }
             if (brush.routes().isEmpty()) { return Set.of(); }
             var tiles = new ArrayList<>(scene.tiles());
-            brush.routes().forEach((at, tile) -> tiles.set(at.getX() * scene.height() + at.getY(), tile));
+            brush.routes().forEach((at, tile) -> tiles.set(scene.index(at), tile));
             var change = GpuTerrain.compare(scene, scene.withTiles(tiles), List.copyOf(brush.routes().keySet()),
                   TerrainLod.FULL, board.settings(), false);
             emitted.clear();

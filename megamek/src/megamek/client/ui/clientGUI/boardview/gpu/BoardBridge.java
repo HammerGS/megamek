@@ -3,8 +3,11 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 
 import com.badlogic.gdx.graphics.Color;
@@ -262,6 +265,49 @@ final class BoardBridge {
     static boolean stable(Vector3 a, Vector3 b, Vector3 c) {
         float longest = Math.max(a.dst2(b), Math.max(b.dst2(c), c.dst2(a)));
         return new Vector3(b).sub(a).crs(new Vector3(c).sub(a)).len2() > Math.max(1e-8f, 1e-8f * longest * longest);
+    }
+
+    /** Collect the existing approach faces for concrete and leave the remaining terrain on its native material. */
+    static List<BoardSurface.Face> collectBridgeSupports(BoardSurface surface, List<BoardSurface.Face> faces,
+          List<BoardSurface.Face> supports) {
+        if (surface.ramps == 0) { return faces; }
+        var ground = new ArrayList<BoardSurface.Face>();
+        for (var face : faces) {
+            if (surface.bridgeSupport(face)) { supports.add(face); }
+            else { ground.add(face); }
+        }
+        return ground;
+    }
+
+    /** Drop below the nearest walking-surface edge, shared by the rim and sides even on a descending span. */
+    static Map<Vector3, Float> naturalMudDepth(Shape shape) {
+        Set<Vector3> top = new HashSet<>(), shell = new HashSet<>();
+        shape.facets().stream().filter(face -> face.part() == Part.TOP)
+              .forEach(face -> { top.add(face.a()); top.add(face.b()); top.add(face.c()); });
+        var edges = new ArrayList<Vector3[]>();
+        for (var face : shape.facets()) {
+            if (face.part() != Part.RIM && face.part() != Part.SIDE) { continue; }
+            Vector3[] points = { face.a(), face.b(), face.c() };
+            for (int i = 0; i < 3; i++) {
+                var a = points[i]; var b = points[(i + 1) % 3];
+                shell.add(a);
+                if (top.contains(a) && top.contains(b)) { edges.add(new Vector3[] { a, b }); }
+            }
+        }
+        var result = new HashMap<Vector3, Float>();
+        for (var point : shell) {
+            float nearest = Float.POSITIVE_INFINITY, height = point.z;
+            for (var edge : edges) {
+                var a = edge[0]; var b = edge[1];
+                float dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy;
+                float t = length == 0 ? 0 : Math.clamp(((point.x - a.x) * dx + (point.y - a.y) * dy) / length, 0, 1);
+                float x = point.x - a.x - t * dx, y = point.y - a.y - t * dy;
+                float distance = x * x + y * y;
+                if (distance < nearest) { nearest = distance; height = a.z + (b.z - a.z) * t; }
+            }
+            result.put(point, Math.max(0, height - point.z) / BoardRelief.metres(1));
+        }
+        return result;
     }
 
     static BoardScene.Feature feature(BoardScene.Tile tile) {

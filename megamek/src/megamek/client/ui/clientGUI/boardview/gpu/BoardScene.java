@@ -293,10 +293,15 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
     /** Flat lettering at positions chosen by the weapon handler, independently oriented toward the camera. */
     record RangeLabel(Coords coords, int rgb, String label) { }
 
+    /** Column order shared by tiles, terrain masks and hex picking. The coordinates must be on this board. */
+    int index(Coords coords) { return index(coords.getX(), coords.getY()); }
+
+    private int index(int x, int y) { return x * height + y; }
+
     public Tile tile(Coords coords) { return tile(coords.getX(), coords.getY()); }
 
     Tile tile(int x, int y) {
-        return x < 0 || y < 0 || x >= width || y >= height ? null : tiles.get(x * height + y);
+        return x < 0 || y < 0 || x >= width || y >= height ? null : tiles.get(index(x, y));
     }
 
     /** The tile beside another in a hex direction, without constructing its coordinates. */

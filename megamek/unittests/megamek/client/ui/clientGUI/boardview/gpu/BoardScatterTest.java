@@ -294,7 +294,7 @@ class BoardScatterTest {
                         assertEquals(polygon.color().r, shade.rim(), 0, "Keep authored red");
                         assertEquals(polygon.color().g, shade.foot(), 0, "Keep authored green");
                         assertEquals(polygon.color().b, shade.tint(), 0, "Keep authored blue");
-                        var vertex = GpuTerrain.sculptVertex(point, shade, Float.NaN, surface);
+                        var vertex = TerrainSculpt.sculptVertex(point, shade, Float.NaN, surface);
                         int packed = Float.floatToRawIntBits(vertex.color.toFloatBits());
                         float kind = (packed >>> 16 & 255) / 255f;
                         assertTrue(kind >= .125f && kind < .375f, "Both tissues retain the existing plant material range");

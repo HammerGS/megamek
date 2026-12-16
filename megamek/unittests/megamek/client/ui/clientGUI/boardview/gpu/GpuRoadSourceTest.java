@@ -195,7 +195,7 @@ class GpuRoadSourceTest {
                     var face = sources.get(triangles.get(offset / stride / 3));
                     assertTrue(face != null, "The coat must use an original supporting triangle");
                     var point = List.of(face.a(), face.b(), face.c()).get(offset / stride % 3);
-                    var support = GpuTerrain.sculptVertex(point, surface.relief.shade(point), Float.NaN, surface);
+                    var support = TerrainSculpt.sculptVertex(point, surface.relief.shade(point), Float.NaN, surface);
                     assertEquals(point, new Vector3(v[0], v[1], v[2]), "Original control position before lift");
                     String contact = "Support at " + support.position + " in " + at + " / " + patch.texture();
                     assertEquals(support.normal.x, v[3], contact);
@@ -245,8 +245,8 @@ class GpuRoadSourceTest {
             for (var surface : List.copyOf(surfaces.values())) {
                 var tile = surface.tile;
                 if (!BoardRoad.rendered(tile) || !surface.relief.sculpted()) { continue; }
-                var plan = GpuTerrain.prepareSculpt(scene, tile, surface, BoardGeometry.floor(scene), TerrainLod.FULL,
-                      surfaces);
+                var plan = TerrainSculpt.prepare(scene, tile, surface, BoardGeometry.floor(scene), TerrainLod.FULL,
+                      surfaces, true);
                 // The ground as drawn: the blend plan's triangles, and the other sculpted faces as their mesh writes
                 // them.
                 Map<List<Vector3>, List<Corner>> ground = new HashMap<>();

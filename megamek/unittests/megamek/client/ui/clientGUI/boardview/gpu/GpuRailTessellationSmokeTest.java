@@ -57,9 +57,9 @@ class GpuRailTessellationSmokeTest {
                 surface.walls(scene, BoardGeometry.floor(scene));
                 for (var face : surface.groundFaces()) {
                     if (face.finish() != BoardSurface.Finish.TOP) { continue; }
-                    var a = GpuTerrain.sculptVertex(face.a(), surface.relief.shade(face.a()), Float.NaN, surface);
-                    var b = GpuTerrain.sculptVertex(face.b(), surface.relief.shade(face.b()), Float.NaN, surface);
-                    var c = GpuTerrain.sculptVertex(face.c(), surface.relief.shade(face.c()), Float.NaN, surface);
+                    var a = TerrainSculpt.sculptVertex(face.a(), surface.relief.shade(face.a()), Float.NaN, surface);
+                    var b = TerrainSculpt.sculptVertex(face.b(), surface.relief.shade(face.b()), Float.NaN, surface);
+                    var c = TerrainSculpt.sculptVertex(face.c(), surface.relief.shade(face.c()), Float.NaN, surface);
                     boolean curved = GpuTessellation.curves(a.position, a.normal, b.position, b.normal, c.position, c.normal);
                     if (curved && !surface.fixedTessellation(a.position) && !surface.fixedTessellation(b.position)
                           && !surface.fixedTessellation(c.position)) { freeCurves++; }
@@ -88,9 +88,9 @@ class GpuRailTessellationSmokeTest {
                                 if (face.finish() != BoardSurface.Finish.TOP
                                       || !Float.isFinite(face.height(p.x, p.y))
                                       || Math.abs(face.height(p.x, p.y) - support) > .001f) { continue; }
-                                var a = GpuTerrain.sculptVertex(face.a(), surface.relief.shade(face.a()), Float.NaN, surface);
-                                var b = GpuTerrain.sculptVertex(face.b(), surface.relief.shade(face.b()), Float.NaN, surface);
-                                var c = GpuTerrain.sculptVertex(face.c(), surface.relief.shade(face.c()), Float.NaN, surface);
+                                var a = TerrainSculpt.sculptVertex(face.a(), surface.relief.shade(face.a()), Float.NaN, surface);
+                                var b = TerrainSculpt.sculptVertex(face.b(), surface.relief.shade(face.b()), Float.NaN, surface);
+                                var c = TerrainSculpt.sculptVertex(face.c(), surface.relief.shade(face.c()), Float.NaN, surface);
                                 supports++;
                                 if (GpuTessellation.curves(a.position, a.normal, b.position, b.normal, c.position, c.normal)) {
                                     for (var vertex : List.of(a, b, c)) {
@@ -119,9 +119,9 @@ class GpuRailTessellationSmokeTest {
         int curved = 0;
         for (var face : surface.groundFaces()) {
             if (face.finish() != BoardSurface.Finish.TOP) { continue; }
-            var a = GpuTerrain.sculptVertex(face.a(), surface.relief.shade(face.a()), Float.NaN, surface);
-            var b = GpuTerrain.sculptVertex(face.b(), surface.relief.shade(face.b()), Float.NaN, surface);
-            var c = GpuTerrain.sculptVertex(face.c(), surface.relief.shade(face.c()), Float.NaN, surface);
+            var a = TerrainSculpt.sculptVertex(face.a(), surface.relief.shade(face.a()), Float.NaN, surface);
+            var b = TerrainSculpt.sculptVertex(face.b(), surface.relief.shade(face.b()), Float.NaN, surface);
+            var c = TerrainSculpt.sculptVertex(face.c(), surface.relief.shade(face.c()), Float.NaN, surface);
             if (GpuTessellation.curves(a.position, a.normal, b.position, b.normal, c.position, c.normal)) {
                 assertFalse(surface.fixedTessellation(a.position));
                 assertFalse(surface.fixedTessellation(b.position));

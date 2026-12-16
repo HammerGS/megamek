@@ -212,8 +212,8 @@ class GpuWaterCoverageTest {
         Vector3 point = BoardGeometry.center(surface.tile.coords(), surface.tile.elevation());
         for (var kind : new BoardRelief.Kind[] { BoardRelief.Kind.GROUND, BoardRelief.Kind.SUBMERGED_CLIFF }) {
             var shade = new BoardRelief.Shade(Vector3.Z, kind, .6f, surface.tile.elevation(), 2.25f, 7.5f, .4f);
-            var dry = GpuTerrain.sculptVertex(point, shade, Float.NaN, surface);
-            var wet = GpuTerrain.sculptVertex(point, shade, GpuWaterShader.palette(surface.tile.liquid()), surface);
+            var dry = TerrainSculpt.sculptVertex(point, shade, Float.NaN, surface);
+            var wet = TerrainSculpt.sculptVertex(point, shade, GpuWaterShader.palette(surface.tile.liquid()), surface);
             assertEquals(shade.rim(), dry.uv.x, 0);
             assertEquals(shade.foot(), dry.uv.y, 0);
             boolean ground = kind == BoardRelief.Kind.GROUND;
@@ -279,7 +279,7 @@ class GpuWaterCoverageTest {
         var surface = new BoardSurface(scene, scene.tile(new Coords(4, 4)));
         Vector3 point = BoardGeometry.center(surface.tile.coords(), surface.tile.elevation() - depth);
         assertNull(surface.relief.shade(point), "Exercise a bed point without a ground shade");
-        var wet = GpuTerrain.bedVertex(point, surface, Map.of(point, Vector3.Z),
+        var wet = TerrainSculpt.bedVertex(point, surface, Map.of(point, Vector3.Z),
               GpuWaterShader.palette(surface.tile.liquid()));
         assertEquals(depth == 0, wet.uv.y < 0);
         assertEquals(99, wet.uv.x, 0);
@@ -295,8 +295,8 @@ class GpuWaterCoverageTest {
         Color water = null;
         for (float tint : new float[] { 0, .5f, 1 }) {
             var shade = new BoardRelief.Shade(Vector3.Z, BoardRelief.Kind.ROCK, .6f, 5, 2.25f, 7.5f, tint);
-            var dry = GpuTerrain.sculptVertex(point, shade, Float.NaN, surface);
-            var wet = GpuTerrain.sculptVertex(point, shade, GpuWaterShader.palette(surface.tile.liquid()), surface);
+            var dry = TerrainSculpt.sculptVertex(point, shade, Float.NaN, surface);
+            var wet = TerrainSculpt.sculptVertex(point, shade, GpuWaterShader.palette(surface.tile.liquid()), surface);
             assertEquals(shade.occlusion(), dry.color.r, 0);
             assertEquals(shade.occlusion(), wet.color.r, 0, "Wet rock pigment must not attenuate geometric occlusion");
             assertEquals(tint, dry.color.a, 0);

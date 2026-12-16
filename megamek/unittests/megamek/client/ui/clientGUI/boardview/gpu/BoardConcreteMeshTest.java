@@ -447,7 +447,7 @@ class BoardConcreteMeshTest {
                     assertTrue(Float.isFinite(shade.projection()), "The cut has an explicit texture frame");
                     Float previous = projections.putIfAbsent(face.landEdge(), shade.projection());
                     if (previous != null) { assertEquals(previous, shade.projection(), .0001f); }
-                    var vertex = GpuTerrain.sculptVertex(p, shade, Float.NaN, surface);
+                    var vertex = TerrainSculpt.sculptVertex(p, shade, Float.NaN, surface);
                     int packed = Float.floatToRawIntBits(vertex.color.toFloatBits());
                     float kind = (packed >>> 16 & 255) / 255f;
                     assertTrue(kind >= .375f && kind < .475f, "The shader uses the fixed wall projection");

@@ -4353,7 +4353,7 @@ final class BoardSurface {
                 quayTops.add(face);
             }
             // The relief shades only its own vertices: each corner of the extension's top takes the shading of the hex's
-            // paving nearest it, so the top is drawn and blended as that paving (GpuTerrain#prepareSculpt), not as
+            // paving nearest it, so the top is drawn and blended as that paving (TerrainSculpt#prepareSculpt), not as
             // formed stone.
             for (Vector3 at : ring) {
                 BoardRelief.Shade nearest = null;
@@ -4375,7 +4375,7 @@ final class BoardSurface {
             // they stand on the side toward it; over lower ground they are poured walls, bound to no side.
             // The last one closes the top's side on the fitted line: where that line runs on past the hex's corner over
             // water, the top would stand open toward the land.
-            boolean water = GpuTerrain.openWater(across) != null;
+            boolean water = TerrainShore.openWater(across) != null;
             for (int i = 0; i < polygon.size(); i++) {
                 Vector3 p = new Vector3(polygon.get(i)).add(0, 0, top);
                 Vector3 q = new Vector3(polygon.get((i + 1) % polygon.size())).add(0, 0, top);

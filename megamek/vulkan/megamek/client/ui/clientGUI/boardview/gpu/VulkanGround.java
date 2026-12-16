@@ -191,7 +191,7 @@ final class VulkanGround {
             var layer = faceMaterial(surface, face);
             // Clipping supplies the wet side. Keep a reference for the dry fringe too, except on
             // waterfall shoulders where the upper pool would wet an entire cliff below its lip.
-            var shore = layer.stone() && !surface.fallRock(face) && GpuTerrain.clearWater(water.tile) ? water : null;
+            var shore = layer.stone() && !surface.fallRock(face) && TerrainShore.clearWater(water.tile) ? water : null;
             GpuWaterCover.coveredPolygons(surface, face, cover, polygon -> GpuWaterCover.fan(polygon,
                   t -> sink.ground(surface.tile.coords(), layer, t.get(0), t.get(1), t.get(2), shore)));
         }
@@ -252,21 +252,21 @@ final class VulkanGround {
                 sculpt(sink, surface, f, Map.of());
             } else { tops.add(f); }
         }
-        if (!banks.isEmpty()) { blends(sink, owner, GpuTerrain.blendBank(surface.lod(), scene, surface, banks)); }
+        if (!banks.isEmpty()) { blends(sink, owner, TerrainSculpt.blendBank(surface.lod(), scene, surface, banks)); }
         if (!tops.isEmpty()) {
             var lod = surface.farHex() ? TerrainLod.FAR : TerrainLod.FULL;
-            blends(sink, owner, GpuTerrain.blendTop(lod, scene, tile, tops));
+            blends(sink, owner, TerrainSculpt.blendTop(lod, scene, tile, tops));
         }
         List<BoardSurface.Face> supports = surface.ramps == 0 ? List.of() : new ArrayList<>();
         if (!surface.retainingWalls.isEmpty()) {
-            var walls = GpuTerrain.collectBridgeSupports(surface, surface.retainingWalls, supports);
-            if (!walls.isEmpty()) { blends(sink, owner, GpuTerrain.blendBank(surface.lod(), scene, surface, walls)); }
+            var walls = BoardBridge.collectBridgeSupports(surface, surface.retainingWalls, supports);
+            if (!walls.isEmpty()) { blends(sink, owner, TerrainSculpt.blendBank(surface.lod(), scene, surface, walls)); }
         }
         for (var side : prepared.walls().getOrDefault(owner, Map.of()).entrySet()) {
-            var walls = volcanic ? side.getValue() : GpuTerrain.collectBridgeSupports(surface, side.getValue(), supports);
+            var walls = volcanic ? side.getValue() : BoardBridge.collectBridgeSupports(surface, side.getValue(), supports);
             if (walls.isEmpty()) { continue; }
             if (volcanic || surface.relief.naturalEdge(side.getKey().edge())) {
-                blends(sink, owner, GpuTerrain.blendBank(surface.lod(), scene, surface, walls));
+                blends(sink, owner, TerrainSculpt.blendBank(surface.lod(), scene, surface, walls));
             } else {
                 for (var face : walls) { sculpt(sink, surface, face, Map.of()); }
             }
@@ -278,7 +278,7 @@ final class VulkanGround {
         var owner = tile.coords();
         boolean guideway = BoardBridge.guideway(tile);
         boolean mud = deck.natural() && tile.deckMud();
-        var drop = mud ? GpuTerrain.naturalMudDepth(shape) : Map.<Vector3, Float>of();
+        var drop = mud ? BoardBridge.naturalMudDepth(shape) : Map.<Vector3, Float>of();
         int family = deck.natural() ? shape.surface().ordinal() : BoardScene.Surface.CONCRETE.ordinal();
         var normals = deck.natural() ? BoardSurface.vertexNormals(shape.facets().stream()
               .map(f -> new BoardSurface.Face(f.a(), f.b(), f.c(), BoardSurface.Finish.WALL)).toList()) : null;

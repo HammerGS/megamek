@@ -904,7 +904,7 @@ final class GpuTerrain implements Disposable {
             if (result.program.hasUniform("u_bankMaterials")) {
                 // Fine, wave-washed sand takes over from the inland SAND ripples toward the water.
                 float[] soil = bankMaterials("temperate-bank", "dirt-debris");
-                float sandLayer = SCULPT_LAYERS.indexOf(BEACH_MATERIAL), sandTile = assets.sculptTile(BEACH_MATERIAL);
+                float sandLayer = SCULPT_LAYERS.indexOf(TerrainShore.BEACH_MATERIAL), sandTile = assets.sculptTile(TerrainShore.BEACH_MATERIAL);
                 result.register("u_beachMaterial", new BaseShader.LocalSetter() {
                     @Override
                     public void set(BaseShader target, int id, Renderable renderable, Attributes attributes) {
@@ -1333,7 +1333,7 @@ final class GpuTerrain implements Disposable {
     record Prepared(Map<Coords, BoardSurface> surfaces, GpuWaterShader.Field.Prepared water,
           GpuWaterShader.Field.Prepared lava,
           Map<Coords, BoardTacticalGeometry.Surface> topography, Map<Coords, BoardPlants> plants,
-          Map<Coords, SculptPlan> sculpts,
+          Map<Coords, TerrainSculpt.Plan> sculpts,
           Map<Coords, BoardFlow.Current> currents, Map<Coords, List<RoadPatch>> roads,
           Map<Coords, BoardBridge.Deck> bridges, Map<Coords, BoardBridge.Shape> bridgeShapes,
           Map<Coords, Map<BoardSurface.Side, List<BoardSurface.Face>>> walls, Set<Coords> reused,
@@ -1342,7 +1342,7 @@ final class GpuTerrain implements Disposable {
           Map<Coords, BoardSurface> plantSupports, boolean objectsOnly) {
         Prepared(Map<Coords, BoardSurface> surfaces, GpuWaterShader.Field.Prepared water, GpuWaterShader.Field.Prepared lava,
               Map<Coords, BoardTacticalGeometry.Surface> topography, Map<Coords, BoardPlants> plants,
-              Map<Coords, SculptPlan> sculpts, Map<Coords, BoardFlow.Current> currents, Map<Coords, List<RoadPatch>> roads,
+              Map<Coords, TerrainSculpt.Plan> sculpts, Map<Coords, BoardFlow.Current> currents, Map<Coords, List<RoadPatch>> roads,
               Map<Coords, BoardBridge.Deck> bridges, Map<Coords, BoardBridge.Shape> bridgeShapes,
               Map<Coords, Map<BoardSurface.Side, List<BoardSurface.Face>>> walls, Set<Coords> reused,
               Map<Coords, List<BoardDecals.Stamp>> paint, boolean paintOnly,
@@ -2270,14 +2270,13 @@ final class GpuTerrain implements Disposable {
      */
     static final boolean VISIBLE_BUILDING_INTERIORS = true;
 
-    static final String BEACH_MATERIAL = "beach-ground";
     private static final List<String> SCULPT_LAYERS = java.util.stream.Stream.of(
           BoardScene.Surface.FAMILIES.stream().flatMap(family -> family.layers.stream()),
           java.util.stream.Stream.of("tundra-crust", "tundra-ground", "tundra-mat", "biome-soil",
                 "tundra-ground-variant",
                 "concrete-mulch", "ground-scorch", "biome-mud"),
           BoardScene.Surface.FAMILIES.stream().map(family -> family.floorMaterial).filter(Objects::nonNull),
-          java.util.stream.Stream.of(BEACH_MATERIAL))
+          java.util.stream.Stream.of(TerrainShore.BEACH_MATERIAL))
           .flatMap(names -> names).distinct().toList();
     /**
      * The board materials whose finish the terrain reads from arrays (finish-arrays.glsl): the sculpt layers, at their
@@ -4718,7 +4717,7 @@ final class GpuTerrain implements Disposable {
         Map<Coords, BoardTacticalGeometry.Surface> topography = new java.util.concurrent.ConcurrentHashMap<>();
         topography.putAll(paintSurfaces);
         Map<Coords, BoardPlants> plants = new java.util.concurrent.ConcurrentHashMap<>();
-        Map<Coords, SculptPlan> sculpts = new java.util.concurrent.ConcurrentHashMap<>();
+        Map<Coords, TerrainSculpt.Plan> sculpts = new java.util.concurrent.ConcurrentHashMap<>();
         Map<Coords, Map<BoardSurface.Side, List<BoardSurface.Face>>> walls = new java.util.concurrent.ConcurrentHashMap<>();
         progress.begin("topography", chunkTiles.size());
         chunkTiles.parallelStream().forEach(tile -> settings.run(() -> obstacles.run(() -> {
@@ -4726,7 +4725,8 @@ final class GpuTerrain implements Disposable {
             BoardSurface surface = surfaces.get(tile.coords());
             topography.put(surface.tile.coords(), BoardTacticalGeometry.Surface.of(surface, scene, floor));
             if (surface.relief.sculpted()) {
-                sculpts.put(surface.tile.coords(), prepareSculpt(scene, surface.tile, surface, floor, lod, surfaces));
+                sculpts.put(surface.tile.coords(), TerrainSculpt.prepare(scene, surface.tile, surface, floor, lod, surfaces,
+                      keptRoads == null && lod == TerrainLod.FULL));
             } else {
                 // Side sampling can scan thousands of top faces. Keep it on the terrain worker, like sculpted cliffs.
                 walls.put(tile.coords(), prepareWalls(scene, surface, floor, surfaces));
@@ -5031,39 +5031,6 @@ final class GpuTerrain implements Disposable {
         return result;
     }
 
-    /** GpuSurfaceBlend#prepare at its full spacing; the far level's fans keep their triangles (its #spacing). */
-    private static Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> blend(TerrainLod lod, BoardScene scene,
-          BoardScene.Tile tile, List<BoardSurface.Face> faces, Function<Vector3, TerrainVertex> vertices) {
-        return GpuSurfaceBlend.prepare(scene, tile, faces, vertices,
-              GpuSurfaceBlend.spacing(lod == TerrainLod.FAR ? lod : TerrainLod.FULL));
-    }
-
-    static Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> blendTop(TerrainLod lod, BoardScene scene,
-          BoardScene.Tile tile, List<BoardSurface.Face> faces) {
-        var normals = BoardSurface.vertexNormals(faces);
-        return blend(lod, scene, tile, faces, p -> new TerrainVertex(p, normals.get(p), 99, 99,
-              new Color(1, (tile.elevation() + 64) / 255f, 0, 1)));
-    }
-
-    /** Natural sides, retaining walls and far bank bands use the same relief normals and cliff-foot samples. */
-    static Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> blendBank(TerrainLod lod, BoardScene scene,
-          BoardSurface surface, List<BoardSurface.Face> faces) {
-        return blend(lod, scene, scene.tile(surface.tile.coords()), faces,
-              p -> sculptVertex(p, surface.relief.shade(p), Float.NaN, surface));
-    }
-
-    /** Collect the existing approach faces for concrete and leave the remaining terrain on its native material. */
-    static List<BoardSurface.Face> collectBridgeSupports(BoardSurface surface, List<BoardSurface.Face> faces,
-          List<BoardSurface.Face> supports) {
-        if (surface.ramps == 0) { return faces; }
-        var ground = new ArrayList<BoardSurface.Face>();
-        for (var face : faces) {
-            if (surface.bridgeSupport(face)) { supports.add(face); }
-            else { ground.add(face); }
-        }
-        return ground;
-    }
-
     /**
      * A Classic hex: its tileset column, then the features a Classic build keeps
      * ({@link BoardFeatures#columnFeature}) standing and painted on that column.
@@ -5139,7 +5106,7 @@ final class GpuTerrain implements Disposable {
         // of the bank, including a neighbouring tile's share of a blended SAND cover.
         float[] beach = null;
         if (build.beachShore.length > 0) {
-            if (nearBeach(scene, tile, prepared.currents(), openWater(scene, prepared.currents()))) {
+            if (TerrainShore.nearBeach(scene, tile, prepared.currents(), openWater(scene, prepared.currents()))) {
                 beach = build.beachShore;
             }
         }
@@ -5163,7 +5130,7 @@ final class GpuTerrain implements Disposable {
                 frozenFall.set(new Ground(1), IntAttribute.createCullFace(GL20.GL_BACK));
                 for (var frozen : surface.frozenFalls()) {
                     var frozenFaces = frozen.faces();
-                    var frozenNormals = wallNormals(frozenFaces);
+                    var frozenNormals = BoardSurface.vertexNormals(frozenFaces);
                     liquid.addTriangles(frozenFall, meshes -> {
                         for (int index = 0; index < frozenFaces.size(); index++) {
                             iceTriangle(meshes.get(), frozenFaces.get(index), point -> Color.WHITE, frozenNormals,
@@ -5210,14 +5177,14 @@ final class GpuTerrain implements Disposable {
                   mesh -> sculptedFaces(mesh, surface, group.getValue(), shore, scene, surfaces));
         }
         if (!banks.isEmpty()) {
-            blended(solid, blendBank(lod, scene, surface, banks), null, null, chunk.ground.lavaField, beach);
+            blended(solid, TerrainSculpt.blendBank(lod, scene, surface, banks), null, null, chunk.ground.lavaField, beach);
         }
         if (!sculpted && !smoothTop.isEmpty()) {
-            blended(solid, blendTop(lod, scene, tile, smoothTop), scene, tile, chunk.ground.lavaField, beach);
+            blended(solid, TerrainSculpt.blendTop(lod, scene, tile, smoothTop), scene, tile, chunk.ground.lavaField, beach);
         }
         if (!sculpted && !surface.retainingWalls.isEmpty()) {
-            var walls = collectBridgeSupports(surface, surface.retainingWalls, bridgeSupports);
-            blended(solid, blendBank(lod, scene, surface, walls), null, null, chunk.ground.lavaField, beach);
+            var walls = BoardBridge.collectBridgeSupports(surface, surface.retainingWalls, bridgeSupports);
+            blended(solid, TerrainSculpt.blendBank(lod, scene, surface, walls), null, null, chunk.ground.lavaField, beach);
             for (var face : surface.retainingWalls) { chunk.bounds.ext(face.a()).ext(face.b()).ext(face.c()); }
         }
         if (!surface.containmentWalls.isEmpty()) {
@@ -5255,7 +5222,7 @@ final class GpuTerrain implements Disposable {
             BoardSurface.Side side = wall.getKey();
             if (BoardFeatures.shaft(tile)) { continue; }
             if (magma != null) {
-                blended(solid, blendBank(lod, scene, surface, wall.getValue()), null, null,
+                blended(solid, TerrainSculpt.blendBank(lod, scene, surface, wall.getValue()), null, null,
                       chunk.ground.lavaField, beach);
                 for (var face : wall.getValue()) {
                     chunk.bounds.ext(face.a()).ext(face.b()).ext(face.c());
@@ -5263,10 +5230,10 @@ final class GpuTerrain implements Disposable {
                 continue;
             }
             for (var face : wall.getValue()) { chunk.bounds.ext(face.a()).ext(face.b()).ext(face.c()); }
-            var wallFaces = collectBridgeSupports(surface, wall.getValue(), bridgeSupports);
+            var wallFaces = BoardBridge.collectBridgeSupports(surface, wall.getValue(), bridgeSupports);
             if (wallFaces.isEmpty()) { continue; }
             if (surface.relief.naturalEdge(side.edge())) {
-                blended(solid, blendBank(lod, scene, surface, wallFaces), null, null, chunk.ground.lavaField, beach);
+                blended(solid, TerrainSculpt.blendBank(lod, scene, surface, wallFaces), null, null, chunk.ground.lavaField, beach);
                 continue;
             }
             solid.addTriangles(shoreSand(sculptMaterial(tile.surface()), beach),
@@ -5300,7 +5267,7 @@ final class GpuTerrain implements Disposable {
             GpuTerrainLayer destination = tile.liquid().molten() ? solid : liquid;
             List<BoardSurface.Face> waterFaces = proceduralWater && !tile.liquid().molten()
                   ? GpuWaterWaves.faces(surface.waterFaces, lod) : surface.waterFaces;
-            Map<Vector3, Vector3> waterNormals = wallNormals(waterFaces);
+            Map<Vector3, Vector3> waterNormals = BoardSurface.vertexNormals(waterFaces);
             if (tile.liquid().molten() && !water.has(GpuMagmaShader.TYPE)) {
                 for (BoardSurface.Face face : waterFaces) {
                     destination.add(water, mesh -> surface(mesh, tile.coords(), face, waterArt, 0));
@@ -6905,144 +6872,11 @@ final class GpuTerrain implements Disposable {
     }
 
     /**
-     * Sculpted tops, cliffs and rock formations share a material per surface family; {@code ground} are the volcanic
-     * tops, which keep their magma material. Shared vertices carry the canonical normal, occlusion and material masks
-     * across mesh boundaries. {@code supports} are each blended face's final triangles, after water clipping and
-     * material subdivision, as vertex triples (coatSupports).
-     */
-    record SculptPlan(List<BoardSurface.Face> walls, List<BoardSurface.Face> ground,
-          List<BoardSurface.Face> formed, List<BoardSurface.Face> bed,
-          Map<Vector3, Vector3> bedNormals,
-          Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> blended,
-          Map<BoardSurface.Face, List<TerrainVertex>> supports) { }
-
-    static SculptPlan prepareSculpt(BoardScene scene, BoardScene.Tile tile, BoardSurface surface, float floor,
-          TerrainLod lod, Map<Coords, BoardSurface> surfaces) {
-        List<BoardSurface.Face> walls = surface.walls(scene, floor);
-        boolean liquid = tile.liquid().present();
-        List<BoardSurface.Face> ground = new ArrayList<>();
-        List<BoardSurface.Face> formed = new ArrayList<>(walls);
-        List<BoardSurface.Face> bed = new ArrayList<>();
-        for (BoardSurface.Face face : surface.faces) {
-            // A water hex's banks are sculpted ground whatever its artwork; its ice keeps the artwork.
-            if (face.scatter()) { continue; }
-            // Rough cover and dug ground are drawn by their models.
-            if (face.finish() == BoardSurface.Finish.ROUGH || face.finish() == BoardSurface.Finish.DUG) { continue; }
-            if (face.finish() == BoardSurface.Finish.ICE) { continue; }
-            boolean volcanic = face.finish() == BoardSurface.Finish.TOP && tile.liquid().volcanic() && !liquid;
-            (face.finish() == BoardSurface.Finish.BED ? bed : volcanic ? ground : formed).add(face);
-        }
-        // Keep canonical lighting across LoDs and material splits, including exposed bars at bank junctions.
-        Map<Vector3, Vector3> bedNormals = wallNormals(bed);
-        bed = surface.renderBed(bed);
-        Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> groups = new LinkedHashMap<>();
-        Map<BoardSurface.Face, List<TerrainVertex>> supports = new HashMap<>();
-        float spacing = GpuSurfaceBlend.spacing(lod);
-        var sampler = new BoardSurfaceBlend.Sampler(scene, tile);
-        // Open-water banks belong to their adjacent land. Process them with the shared water field below,
-        // before a water hex's authored mixture can consume these faces and repaint the shore with its nominal theme.
-        if (openWater(tile) == null && BoardSurfaceBlend.cliffBoundary(scene, tile)) {
-            if (tile.liquid().volcanic()) {
-                formed.addAll(ground);
-                ground.clear();
-            }
-            List<BoardSurface.Face> blended = new ArrayList<>();
-            formed.removeIf(face -> {
-                var a = surface.relief.shade(face.a());
-                var b = surface.relief.shade(face.b());
-                var c = surface.relief.shade(face.c());
-                boolean cover = a != null && b != null && c != null
-                      && (a.kind() == BoardRelief.Kind.GROUND || a.kind().cliff()
-                            || a.kind() == BoardRelief.Kind.SUBMERGED_CLIFF)
-                      && a.kind() == b.kind() && a.kind() == c.kind();
-                if (cover) { blended.add(face); }
-                return cover;
-            });
-            var waters = GpuWaterCover.coveringWaters(scene, surface, surfaces);
-            for (var face : blended) {
-                boolean cliff = surface.relief.shade(face.a()).kind() != BoardRelief.Kind.GROUND;
-                blendFace(groups, supports, face, pieces -> GpuWaterCover.coveredPolygons(surface, face, waters,
-                      polygon -> GpuSurfaceBlend.appendPolygon(pieces, BoardSurfaceBlend.family(tile), polygon,
-                            p -> cliff ? sampler.sampleCliff(p.x, p.y, p.z) : sampler.sample(p.x, p.y, p.z), spacing)));
-            }
-        }
-        if (openWater(tile) != null) {
-            // Every natural bank and bed triangle queries one shared field. Processing only the sectors facing
-            // mixed land leaves radial wedges with the water hex's material, including at water-to-water edges.
-            List<BoardSurface.Face> blended = new ArrayList<>();
-            formed.removeIf(face -> {
-                var land = face.landEdge() < 0 ? null
-                      : scene.tile(tile.coords().translated(BoardGeometry.edgeDirection(face.landEdge())));
-                if (land != null && !land.liquid().present() && !BoardSurfaceBlend.natural(land)) { return false; }
-                var a = surface.relief.shade(face.a());
-                var b = surface.relief.shade(face.b());
-                var c = surface.relief.shade(face.c());
-                boolean cover = a != null && b != null && c != null
-                      && (a.kind() == BoardRelief.Kind.GROUND || a.kind() == BoardRelief.Kind.SUBMERGED_CLIFF)
-                      && b.kind() == a.kind() && c.kind() == a.kind();
-                if (cover) { blended.add(face); }
-                return cover;
-            });
-            var waters = GpuWaterCover.coveringWaters(scene, surface, surfaces);
-            for (var face : blended) {
-                blendFace(groups, supports, face, pieces -> GpuWaterCover.coveredPolygons(surface, face,
-                      waters, polygon -> GpuSurfaceBlend.appendPolygon(pieces, surface.family(face), polygon,
-                            p -> sampler.sample(p.x, p.y, p.z), spacing)));
-            }
-            float shore = surface.bedUnderLevelWater() ? GpuWaterShader.palette(tile.liquid()) : Float.NaN;
-            Function<Vector3, TerrainVertex> vertices = p -> bedVertex(p, surface, bedNormals, shore);
-            for (var face : bed) {
-                Consumer<List<TerrainVertex>> blend = polygon -> {
-                    if (tile.waterDepth() == 0) {
-                        // An exposed bar still belongs to this shallow pool. Keep its water reference across the
-                        // clipping boundary so sediment fades into dry cover instead of stopping at a triangle edge.
-                        for (var vertex : polygon) {
-                            if (vertex.color.a < .25f) { continue; }
-                            var p = vertex.position;
-                            vertex.color.set(waterColor(vertex.color.r, surface.waterHeight(p.x, p.y),
-                                  shoreTint(GpuWaterShader.palette(tile.liquid()), (vertex.color.a - .3f) / .1f)));
-                            vertex.uv.set(vertex.uv.y, shoreRim(vertex.uv.x, tile));
-                        }
-                    }
-                    GpuSurfaceBlend.appendPolygon(groups, surface.family(face), polygon,
-                          p -> sampler.sample(p.x, p.y, p.z), spacing);
-                };
-                // The entire bed shares one water plane. Its surface's internal diagonals add no information
-                // here; clipping against them would turn a six-triangle floor into hundreds of slivers. So does a
-                // shallow pool's face that only level water at its own height reaches: wet or dry, the stamp
-                // above gives its ground that one height.
-                var corners = List.of(vertices.apply(face.a()), vertices.apply(face.b()), vertices.apply(face.c()));
-                if (!Float.isNaN(shore) || tile.waterDepth() == 0
-                      && corners.stream().allMatch(v -> v.color.b < .125f && v.color.a >= .25f)
-                      && waters.oneLevel(face, corners, surface)) {
-                    blend.accept(corners);
-                } else { GpuWaterCover.coveredPolygons(surface, face, waters, Integer.MAX_VALUE, vertices, blend); }
-            }
-            bed.clear();
-        }
-        return new SculptPlan(walls, ground, formed, bed, bedNormals, groups, supports);
-    }
-
-    /** Appends one face's blended triangles to {@code groups}, keeping their vertices as its {@code supports} too. */
-    private static void blendFace(Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> groups,
-          Map<BoardSurface.Face, List<TerrainVertex>> supports, BoardSurface.Face face,
-          Consumer<Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>>> append) {
-        Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> pieces = new LinkedHashMap<>();
-        append.accept(pieces);
-        List<TerrainVertex> triangles = new ArrayList<>();
-        pieces.forEach((palette, part) -> {
-            groups.computeIfAbsent(palette, key -> new ArrayList<>()).addAll(part);
-            for (var t : part) { triangles.addAll(List.of(t.a().vertex(), t.b().vertex(), t.c().vertex())); }
-        });
-        supports.put(face, triangles);
-    }
-
-    /**
      * The ground's final triangles over a face, as vertex triples, where they are not the face itself: material
      * subdivision's and water clipping's (sculptedFaces) pieces; null where the ground draws the face whole. A curving
      * road coat follows them (GpuRoads.write), as a split edge's new point can curve where the whole edge would not.
      */
-    static Function<BoardSurface.Face, List<TerrainVertex>> coatSupports(SculptPlan plan,
+    static Function<BoardSurface.Face, List<TerrainVertex>> coatSupports(TerrainSculpt.Plan plan,
           BoardSurface surface, BoardScene scene, Map<Coords, BoardSurface> surfaces) {
         Set<BoardSurface.Face> formed = new HashSet<>(plan.formed());
         Map<BoardSurface, GpuWaterCover> coverage = new IdentityHashMap<>();
@@ -7060,7 +6894,7 @@ final class GpuTerrain implements Disposable {
     }
 
     private void sculpt(GpuTerrainLayer solid, GpuTerrainLayer overlay, Chunk chunk, BoardScene scene,
-          BoardScene.Tile tile, BoardSurface surface, Map<Coords, BoardSurface> surfaces, SculptPlan plan,
+          BoardScene.Tile tile, BoardSurface surface, Map<Coords, BoardSurface> surfaces, TerrainSculpt.Plan plan,
           Material magma, float[] beach) {
         List<BoardSurface.Face> walls = plan.walls(), ground = plan.ground(), formed = plan.formed();
         List<BoardSurface.Face> bed = plan.bed();
@@ -7141,8 +6975,8 @@ final class GpuTerrain implements Disposable {
     private void naturalBridge(GpuTerrainLayer solid, BoardBridge.Shape shape, boolean mud, boolean artTop,
           boolean beds) {
         float metre = BoardRelief.metres(1);
-        var mudDepth = mud ? naturalMudDepth(shape) : Map.<Vector3, Float>of();
-        var normals = wallNormals(shape.facets().stream().map(face ->
+        var mudDepth = mud ? BoardBridge.naturalMudDepth(shape) : Map.<Vector3, Float>of();
+        var normals = BoardSurface.vertexNormals(shape.facets().stream().map(face ->
               new BoardSurface.Face(face.a(), face.b(), face.c(), BoardSurface.Finish.WALL, -1)).toList());
         int family = shape.surface().ordinal();
         solid.addTriangles(sculptMaterial(shape.surface()), meshes -> {
@@ -7170,37 +7004,6 @@ final class GpuTerrain implements Disposable {
                 meshes.get().triangle(points[0], points[1], points[2]);
             }
         });
-    }
-
-    /** Drop below the nearest walking-surface edge, shared by the rim and sides even on a descending span. */
-    static Map<Vector3, Float> naturalMudDepth(BoardBridge.Shape shape) {
-        Set<Vector3> top = new HashSet<>(), shell = new HashSet<>();
-        shape.facets().stream().filter(face -> face.part() == BoardBridge.Part.TOP)
-              .forEach(face -> { top.add(face.a()); top.add(face.b()); top.add(face.c()); });
-        var edges = new ArrayList<Vector3[]>();
-        for (var face : shape.facets()) {
-            if (face.part() != BoardBridge.Part.RIM && face.part() != BoardBridge.Part.SIDE) { continue; }
-            Vector3[] points = { face.a(), face.b(), face.c() };
-            for (int i = 0; i < 3; i++) {
-                var a = points[i]; var b = points[(i + 1) % 3];
-                shell.add(a);
-                if (top.contains(a) && top.contains(b)) { edges.add(new Vector3[] { a, b }); }
-            }
-        }
-        var result = new HashMap<Vector3, Float>();
-        for (var point : shell) {
-            float nearest = Float.POSITIVE_INFINITY, height = point.z;
-            for (var edge : edges) {
-                var a = edge[0]; var b = edge[1];
-                float dx = b.x - a.x, dy = b.y - a.y, length = dx * dx + dy * dy;
-                float t = length == 0 ? 0 : Math.clamp(((point.x - a.x) * dx + (point.y - a.y) * dy) / length, 0, 1);
-                float x = point.x - a.x - t * dx, y = point.y - a.y - t * dy;
-                float distance = x * x + y * y;
-                if (distance < nearest) { nearest = distance; height = a.z + (b.z - a.z) * t; }
-            }
-            result.put(point, Math.max(0, height - point.z) / BoardRelief.metres(1));
-        }
-        return result;
     }
 
     /**
@@ -7422,22 +7225,11 @@ final class GpuTerrain implements Disposable {
             if (mesh != previous) {
                 indices.clear();
                 shared = p -> indices.computeIfAbsent(p, key ->
-                      GpuMeshWriter.terrain(mesh, bedVertex(key, surface, normals, shore)));
+                      GpuMeshWriter.terrain(mesh, TerrainSculpt.bedVertex(key, surface, normals, shore)));
                 previous = mesh;
             }
             mesh.triangle(shared.apply(face.a()), shared.apply(face.b()), shared.apply(face.c()));
         }
-    }
-
-    static TerrainVertex bedVertex(Vector3 p, BoardSurface surface,
-          Map<Vector3, Vector3> normals, float shore) {
-        BoardRelief.Shade bank = surface.relief.shade(p);
-        if (bank != null) { return sculptVertex(p, bank, shore, surface); }
-        Color data = Float.isNaN(shore) ? new Color(1, (surface.tile.elevation() + 64) / 255f, 0, .3f)
-              : waterColor(1, surface.waterHeight(p.x, p.y), shoreTint(shore, 0));
-        // An interior bed has no rim (99 m). Only a drained channel carries fines beyond that range.
-        return new TerrainVertex(p, normals.get(p), 99 + surface.drySediment(p),
-              Float.isNaN(shore) ? 99 : shoreRim(99, surface.tile), data);
     }
 
     private Material sculptMaterial(BoardScene.Surface family) {
@@ -7472,109 +7264,13 @@ final class GpuTerrain implements Disposable {
     }
 
     /**
-     * Whether a hex holds still water: open clear water whose surface current (GpuWaterShader#surfaceCurrents, in hex
-     * widths a second) is slower than .05, where the surface's own measure of running water (water-pool.glsl's flowing)
-     * crosses one half. Where it is open water too ({@link #openWaters}), its shore is a beach, sand down to a shelf
-     * under the water ({@link Ground#beach}); running water, a pond and a small lake keep the soil bank's earth and
-     * gravel.
-     */
-    static boolean stillWater(BoardScene.Tile tile, Map<Coords, BoardFlow.Current> currents) {
-        if (openWater(tile) == null || GpuWaterShader.palette(tile.liquid()) != GpuWaterShader.CLEAR) { return false; }
-        BoardFlow.Current current = currents.getOrDefault(tile.coords(), BoardFlow.Current.STILL);
-        // A river's tail passes through exactly .05 (surfaceCurrents' fade): that hex runs, whatever the rounding.
-        return GpuWaterShader.speed(current) < .0499f;
-    }
-
-    /** The currents map whose open water is kept, and that water ({@link #openWater}). */
-    private Map<Coords, BoardFlow.Current> openWaterCurrents;
-    private Set<Coords> openWater = Set.of();
-
-    /**
-     * The scene's open water ({@link #openWaters}), kept beside its currents: one flood fill for each currents map.
-     * The currents are derived again whenever the scene's water changes (prepareUpdate's changedFlow: a liquid, a
-     * water hex's level, ice or authored flow, or land elevation near an outlet).
-     */
-    private synchronized Set<Coords> openWater(BoardScene scene, Map<Coords, BoardFlow.Current> currents) {
-        if (currents != openWaterCurrents) {
-            openWater = openWaters(scene);
-            openWaterCurrents = currents;
-        }
-        return openWater;
-    }
-
-    /** Open clear water (neither frozen nor molten, the clear palette): what a beach and a body of open water are of. */
-    static boolean clearWater(BoardScene.Tile tile) {
-        return openWater(tile) != null && GpuWaterShader.palette(tile.liquid()) == GpuWaterShader.CLEAR;
-    }
-
-    /**
-     * The hexes of open water: every connected body of clear water at one level that holds a hex three or more hex
-     * steps from the nearest hex that is not its water (land, another liquid, ice, another level). Beyond the board
-     * the water runs on. A sea or a large lake is open water; a river arm, a pond and a small lake are not.
-     */
-    static Set<Coords> openWaters(BoardScene scene) {
-        // Steps to the nearest hex outside the body, breadth first from the hexes beside one.
-        Map<Coords, Integer> steps = new HashMap<>();
-        ArrayDeque<BoardScene.Tile> queue = new ArrayDeque<>();
-        for (BoardScene.Tile tile : scene.tiles()) {
-            if (!clearWater(tile)) { continue; }
-            for (int direction = 0; direction < 6; direction++) {
-                BoardScene.Tile next = scene.tile(tile.coords().translated(direction));
-                if (next != null && !(clearWater(next) && next.elevation() == tile.elevation())) {
-                    steps.put(tile.coords(), 1);
-                    queue.add(tile);
-                    break;
-                }
-            }
-        }
-        while (!queue.isEmpty()) {
-            BoardScene.Tile tile = queue.poll();
-            for (int direction = 0; direction < 6; direction++) {
-                BoardScene.Tile next = scene.tile(tile.coords().translated(direction));
-                if (next != null && clearWater(next) && next.elevation() == tile.elevation()
-                      && steps.putIfAbsent(next.coords(), steps.get(tile.coords()) + 1) == null) { queue.add(next); }
-            }
-        }
-        // A body with such a hex is open water, all of it; a hex no bank reaches lies in water that fills the board.
-        Set<Coords> open = new HashSet<>();
-        for (BoardScene.Tile tile : scene.tiles()) {
-            if (clearWater(tile) && steps.getOrDefault(tile.coords(), 3) >= 3 && open.add(tile.coords())) {
-                queue.add(tile);
-            }
-        }
-        while (!queue.isEmpty()) {
-            BoardScene.Tile tile = queue.poll();
-            for (int direction = 0; direction < 6; direction++) {
-                BoardScene.Tile next = scene.tile(tile.coords().translated(direction));
-                if (next != null && clearWater(next) && next.elevation() == tile.elevation()
-                      && open.add(next.coords())) { queue.add(next); }
-            }
-        }
-        return open;
-    }
-
-    /** Only the first ring can contribute a sandy shore to this tile. */
-    static boolean nearBeach(BoardScene scene, BoardScene.Tile tile, Map<Coords, BoardFlow.Current> currents,
-          Set<Coords> open) {
-        for (int direction = -1; direction < 6; direction++) {
-            var next = direction < 0 ? tile : scene.neighbor(tile, direction);
-            if (next != null && (next.groundCover().sand() > 0
-                  || (open.contains(next.coords()) && stillWater(next, currents)))) { return true; }
-        }
-        return false;
-    }
-
-    /** The edges of a chunk's beach shoreline the ground's programs take (terrain-beach.glsl's BEACH_SHORE). */
-    private static final int BEACH_SHORE = 48;
-
-    /**
-     * The beach shoreline for a chunk or single hex ({@link Ground#beach}):
+     * The beach shoreline for a chunk or single hex:
      * Collect from the land side so a dry sand tile sees the far shore of its immediate neighbours
      * across a chunk boundary. A single hex and its first ring have at most 42 candidate edges.
      * Store midpoint XY in metres, water level and the sign of the edge slope. A slope code offset by
      * four only guides existing sand on a river or pond. It cannot deposit beach sand over the gravel.
      */
-    static float[] beachShore(BoardScene scene, Map<Coords, BoardFlow.Current> currents, Set<Coords> open,
+    private static float[] beachShore(BoardScene scene, Map<Coords, BoardFlow.Current> currents, java.util.BitSet open,
           int firstX, int firstY, int size) {
         Set<Coords> banks = new java.util.LinkedHashSet<>();
         for (int x = firstX; x < Math.min(scene.width(), firstX + size); x++) {
@@ -7582,27 +7278,32 @@ final class GpuTerrain implements Disposable {
                 banks.addAll(new Coords(x, y).allAtDistanceOrLess(1));
             }
         }
-        float metre = BoardRelief.metres(1);
         FloatArray edges = new FloatArray();
         for (Coords hex : banks) {
-            BoardScene.Tile land = scene.tile(hex);
-            if (!BoardSurfaceBlend.natural(land)
-                  || (land.surface() != BoardScene.Surface.GRASS && land.surface() != BoardScene.Surface.DIRT
-                  && land.surface() != BoardScene.Surface.TROPICAL && land.surface() != BoardScene.Surface.DESERT
-                  && land.groundCover().sand() == 0)) { continue; }
-            for (int edge = 0; edge < 6; edge++) {
-                BoardScene.Tile water = scene.neighbor(land, BoardGeometry.edgeDirection(edge));
-                if (water == null || !clearWater(water) || land.elevation() < water.elevation()
-                      || land.elevation() > water.elevation() + 1) { continue; }
-                boolean beach = open.contains(water.coords()) && stillWater(water, currents);
-                if (!beach && (land.groundCover().sand() == 0 || land.elevation() != water.elevation())) { continue; }
-                Vector3 a = BoardGeometry.corner(hex, 0, edge), b = BoardGeometry.corner(hex, 0, edge + 1);
-                edges.add((a.x + b.x) / (2 * metre), (a.y + b.y) / (2 * metre), water.elevation(),
-                      Math.signum((b.x - a.x) * (b.y - a.y)) + (beach ? 0 : 4));
-            }
+            TerrainShore.appendBank(scene, scene.tile(hex), currents, open, edges);
         }
         return edges.toArray();
     }
+
+    /** The currents map whose open water is kept, and that water ({@link #openWater}). */
+    private Map<Coords, BoardFlow.Current> openWaterCurrents;
+    private java.util.BitSet openWater = new java.util.BitSet();
+
+    /**
+     * Keep {@link TerrainShore#openWaters} beside the currents to flood each body of water once.
+     * The currents are derived again whenever the scene's water changes (prepareUpdate's changedFlow: a liquid, a
+     * water hex's level, ice or authored flow, or land elevation near an outlet).
+     */
+    private synchronized java.util.BitSet openWater(BoardScene scene, Map<Coords, BoardFlow.Current> currents) {
+        if (currents != openWaterCurrents) {
+            openWater = TerrainShore.openWaters(scene);
+            openWaterCurrents = currents;
+        }
+        return openWater;
+    }
+
+    /** The edges of a chunk's beach shoreline the ground's programs take (terrain-beach.glsl's BEACH_SHORE). */
+    private static final int BEACH_SHORE = 48;
 
     /** A ground material's beach shoreline ({@link Ground#beach}) for the ground map, or null. */
     static float[] beachShore(Material material) {
@@ -7703,101 +7404,11 @@ final class GpuTerrain implements Disposable {
                 // Cached indices belong to the old mesh, including when wet polygons caused the split.
                 indices.clear();
                 vertex = p -> indices.computeIfAbsent(p,
-                      key -> GpuTessellation.vertex(mesh, sculptVertex(key, surface.relief.shade(key), shore, surface), surface));
+                      key -> GpuTessellation.vertex(mesh, TerrainSculpt.sculptVertex(key, surface.relief.shade(key), shore, surface), surface));
                 previous = mesh;
             }
             mesh.triangle(vertex.apply(face.a()), vertex.apply(face.b()), vertex.apply(face.c()));
         }
-    }
-
-    static TerrainVertex sculptVertex(Vector3 p, BoardRelief.Shade shade, float shore, BoardSurface surface) {
-        if (shade == null) {
-            return new TerrainVertex(p, Vector3.Z, 0, 0, new Color(1, 64 / 255f, 1, 1));
-        }
-        if (shade.kind() == BoardRelief.Kind.ROCK && openWater(surface.tile) != null && !Float.isNaN(shore)) {
-            // Keep the rock projection and pack water optics in its spare kind range (blue bytes 224..254).
-            // Alpha carries the water palette; the unused second UV retains pigment variation separately from AO.
-            Color data = waterColor(shade.occlusion(),
-                  surface.waterHeight(p.x, p.y), shoreTint(shore, 0));
-            data.b = (224 + 240 * data.b) / 255f;
-            return new TerrainVertex(p, shade.normal(), shade.rim(), shade.tint(), data);
-        }
-        boolean submergedCliff = shade.kind() == BoardRelief.Kind.SUBMERGED_CLIFF;
-        boolean wet = !Float.isNaN(shore) && (shade.kind() == BoardRelief.Kind.GROUND || submergedCliff);
-        float water = !wet ? 0 : submergedCliff ? surface.waterHeight(p.x, p.y) : surface.bankWaterHeight(p);
-        Color data = wet ? waterColor(shade.occlusion(), water, shoreTint(shore, (shade.tint() - .3f) / .1f))
-              : shadeColor(shade.kind(), shade.occlusion(), shade.level(), shade.tint(), shade.projection());
-        // Preserve the impact marker when a lunar top goes through cover blending. This is still dry ground
-        // in terrain-sculpt.frag, below the .05 mud threshold. Wet vertices use blue for fractional levels.
-        if (!wet && shade.impact()) { data.b = IMPACT; }
-        // Ordinary ground stores rim/foot distances; the shore shader reads foot/rim, as drowned walls do.
-        // Drowned cliffs already carry that wall-oriented order and must not be swapped again.
-        boolean wetGround = wet && shade.kind() == BoardRelief.Kind.GROUND;
-        float rim = wetGround ? shade.rim() : shade.foot();
-        return new TerrainVertex(p, shade.normal(), wetGround ? shade.foot() : shade.rim(),
-              wet ? shoreRim(rim, surface.tile) : rim, data);
-    }
-
-    static final float IMPACT = .03125f;
-
-    /**
-     * A dry vertex's packed data as {@link #sculptVertex} writes it: occlusion; a cliff's rockiness or else the integer
-     * game level; the kind; the tint, or a cliff's fixed texture azimuth where it has one.
-     */
-    static Color shadeColor(BoardRelief.Kind shadeKind, float occlusion, float shadeLevel, float tint, float projection) {
-        float kind = switch (shadeKind) {
-            case GROUND, SUBMERGED_CLIFF -> 0;
-            // .25 is the earlier shrub format; .3/.35 carry authored wood/leaf RGB in UV/alpha.
-            case PLANT -> .3f;
-            case LEAF -> .35f;
-            case CLIFF -> Float.isFinite(projection) ? .45f : .5f;
-            case PIT_WALL -> .6f;
-            case PIT -> .75f;
-            case ROCK -> 1;
-        };
-        // A cliff carries its rockiness here; everything else its integer game level.
-        float level = shadeKind.cliff() ? Math.clamp(shadeLevel, 0, 1) : Math.clamp((Math.round(shadeLevel) + 64) / 255f, 0, 1);
-        Color data = new Color(occlusion, level, kind, tint);
-        if (shadeKind == BoardRelief.Kind.CLIFF && Float.isFinite(projection)) {
-            data.a = .5f + projection / (2 * (float) Math.PI);
-        }
-        return data;
-    }
-
-    /** Depth-zero ownership in the sign of an otherwise nonnegative shore distance; no extra vertex channel. */
-    static float shoreRim(float distance, BoardScene.Tile water) {
-        return water.waterDepth() == 0 ? -1 - distance : distance;
-    }
-
-    /** Ground's otherwise unused blue range holds the fractional water level, preserving sloped-bed optics. */
-    static Color waterColor(float occlusion, float waterHeight, float tint) {
-        float level = (waterHeight + BoardGeometry.hexScale()) / BoardGeometry.level();
-        return setWaterLevel(new Color(occlusion, 0, 0, tint), level);
-    }
-
-    static Color setWaterLevel(Color data, float level) {
-        float whole = (float) Math.floor(level);
-        data.g = Math.clamp((whole + 64) / 255f, 0, 1);
-        data.b = (level - whole) / 8;
-        return data;
-    }
-
-    /**
-     * The tint of a water hex's ground: below a quarter, which tells the shader to wet it and tint it under the hex's
-     * water. It packs the water's palette with the nearest step's height in levels, up to seven, as terrain-sculpt.frag
-     * unpacks them; packed colours keep only even alpha bytes.
-     */
-    static float shoreTint(float palette, float levels) {
-        return (16 * palette + 1 + 2 * Math.clamp(levels, 0, 7)) / 255f;
-    }
-
-    private static Map<Vector3, Vector3> wallNormals(List<BoardSurface.Face> faces) {
-        return BoardSurface.vertexNormals(faces);
-    }
-
-    /** The tile itself when it holds open water that can cover a face; frozen, molten and dry tiles do not. */
-    static BoardScene.Tile openWater(BoardScene.Tile tile) {
-        return tile != null && tile.liquid().present() && !tile.liquid().molten() && !tile.frozen() ? tile : null;
     }
 
     /**

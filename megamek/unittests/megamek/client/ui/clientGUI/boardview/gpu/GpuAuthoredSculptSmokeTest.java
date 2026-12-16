@@ -318,9 +318,9 @@ class GpuAuthoredSculptSmokeTest {
             if (a.kind() == target && b.kind() == target && c.kind() == target) {
                 bounds.ext(face.a()).ext(face.b()).ext(face.c()); targetFaces++;
             }
-            GpuMeshWriter.triangle(builder, GpuTerrain.sculptVertex(face.a(), a, Float.NaN, surface),
-                  GpuTerrain.sculptVertex(face.b(), b, Float.NaN, surface),
-                  GpuTerrain.sculptVertex(face.c(), c, Float.NaN, surface));
+            GpuMeshWriter.triangle(builder, TerrainSculpt.sculptVertex(face.a(), a, Float.NaN, surface),
+                  TerrainSculpt.sculptVertex(face.b(), b, Float.NaN, surface),
+                  TerrainSculpt.sculptVertex(face.c(), c, Float.NaN, surface));
         }
         assertTrue(targetFaces > 0, "Actual BoardSurface must construct the requested material geometry");
         Mesh mesh = builder.end();

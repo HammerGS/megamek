@@ -164,7 +164,7 @@ final class BoardScenes {
                 if (shade == null || point.z >= BoardGeometry.waterZ(surface.tile)) { continue; }
                 boolean rock = shade.kind() == BoardRelief.Kind.ROCK;
                 if (!rock && shade.kind() != BoardRelief.Kind.GROUND && shade.kind() != BoardRelief.Kind.SUBMERGED_CLIFF) { continue; }
-                var vertex = GpuTerrain.sculptVertex(point, shade, 0f, surface);
+                var vertex = TerrainSculpt.sculptVertex(point, shade, 0f, surface);
                 int packed = Float.floatToRawIntBits(vertex.color.toFloatBits());
                 int blue = packed >>> 16 & 255;
                 assertTrue((packed >>> 24 & 255) < 64 && (rock ? blue >= 224 && blue < 255 : blue < 32),
@@ -642,7 +642,7 @@ final class BoardScenes {
     }
 
     /** The ground's blended triangles as drawn: the plan's groups. */
-    static List<GpuSurfaceBlend.Triangle> blendedTriangles(GpuTerrain.SculptPlan plan) {
+    static List<GpuSurfaceBlend.Triangle> blendedTriangles(TerrainSculpt.Plan plan) {
         List<GpuSurfaceBlend.Triangle> triangles = new ArrayList<>();
         plan.blended().values().forEach(triangles::addAll);
         return triangles;

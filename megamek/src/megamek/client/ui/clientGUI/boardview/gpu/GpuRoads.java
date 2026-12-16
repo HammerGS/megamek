@@ -1506,7 +1506,7 @@ final class GpuRoads {
         if (support == null) { return null; }
         Vector3 p = corner == 0 ? support.a() : corner == 1 ? support.b() : support.c();
         float shore = surface.tile.liquid().present() ? GpuWaterShader.palette(surface.tile.liquid()) : Float.NaN;
-        return GpuTerrain.sculptVertex(p, surface.relief.shade(p), shore, surface);
+        return TerrainSculpt.sculptVertex(p, surface.relief.shade(p), shore, surface);
     }
 
     private static Vector3 normalKey(Vector3 p, float lift) {

@@ -833,7 +833,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     static int id(BoardScene scene, Coords owner) {
-        return 1 + owner.getX() * scene.height() + owner.getY();
+        return 1 + scene.index(owner);
     }
 
     static VulkanModel.Material boardMaterial(String name) {
@@ -943,7 +943,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         var a = t.a().vertex();
         var b = t.b().vertex();
         var c = t.c().vertex();
-        // GpuTerrain.shadeColor encodes cliffs above the foliage range, followed by pits and rocks.
+        // TerrainSculpt.shadeColor encodes cliffs above the foliage range, followed by pits and rocks.
         boolean wall = a.color.b > .375f;
         int base = palette.base();
         if (base == palette.first() && base == palette.second() && base == palette.third()) {
@@ -977,7 +977,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         beginHex(at);
         if (!prepareFace(a.position, b.position, c.position)) { return; }
         int family = material.family();
-        // GpuTerrain.shadeColor tags unprojected cliffs with .5. Keep clipped wet rock and fixed panels intact.
+        // TerrainSculpt.shadeColor tags unprojected cliffs with .5. Keep clipped wet rock and fixed panels intact.
         if (naturalBank(a, b, c) && dryBank(scene.tile(at), family)) {
             int packed = cliffPalette(family, family, family, family);
             cliffPoint(a, packed);
@@ -985,7 +985,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             cliffPoint(c, packed);
             return;
         }
-        if (a.color.b == .5f && planting.riverbed() && GpuTerrain.clearWater(scene.tile(at))
+        if (a.color.b == .5f && planting.riverbed() && TerrainShore.clearWater(scene.tile(at))
               && family < BoardSurfaceBlend.CRUST && family != BoardScene.Surface.CONCRETE.ordinal()
               && bankSlope(a.normal, b.normal, c.normal)) {
             int main = terrainSlot(family, true) | families(family, family, family, family);
@@ -1185,7 +1185,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (wetRock || (v.color.b < .125f && v.color.a < .25f)) {
             float fraction = wetRock ? (v.color.b * 255 - 224) / 30 : 8 * v.color.b;
             float water = (v.color.g * 255 - 64 + fraction) * BoardGeometry.level() - BoardGeometry.hexScale();
-            // GpuTerrain.shoreTint reserves the first 16 alpha codes for clear water.
+            // TerrainShore.shoreTint reserves the first 16 alpha codes for clear water.
             float tag = shoreTag(v.color.a < 16 / 255f, !wetRock && v.uv.y < 0, false, v.uv.x);
             vertices.add(slots, (v.position.z - water) / metres, tag, -1 - main);
         } else if (v.color.b >= .375f && v.color.b < .625f) {
@@ -1193,7 +1193,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         } else {
             float foot = v.color.b < .125f ? Math.max(0, v.uv.y) : 99;
             float rim = v.color.b < .125f ? v.uv.x : 99;
-            if (v.color.b == GpuTerrain.IMPACT) { rim = impactRim(rim, v.color.g * 255 - 64); }
+            if (v.color.b == TerrainSculpt.IMPACT) { rim = impactRim(rim, v.color.g * 255 - 64); }
             vertices.add(slots, rim, groundTag(foot, v.color.a), -1 - main);
         }
     }
@@ -1271,7 +1271,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             if (surface.tile.liquid().present() && !surface.tile.liquid().molten() && !surface.tile.vacuumIce()
                   && (shade == null || ground || drowned || rock)) {
                 float water = ground ? surface.bankWaterHeight(p) : surface.waterHeight(p.x, p.y);
-                float tag = shoreTag(GpuTerrain.clearWater(surface.tile), !rock && surface.tile.waterDepth() == 0,
+                float tag = shoreTag(TerrainShore.clearWater(surface.tile), !rock && surface.tile.waterDepth() == 0,
                       surface.tile.frozen(), drowned || rock ? shade.rim() : foot);
                 vertices.add(-1, (p.z - water) / metres, tag, -1 - main);
             } else if (shade != null && shade.kind().cliff()) {
@@ -1772,21 +1772,23 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     // The ground and planting passes use the same edge lists, keyed by the hex picking ID.
     // Store vector offsets so the directory and the edges can share the existing material buffer.
-    private FloatArray beachEdges(Map<Coords, BoardFlow.Current> currents) {
-        if (!planting.riverbed()) { return null; }
-        var open = GpuTerrain.openWaters(scene);
+    static FloatArray beachEdges(BoardScene scene, Map<Coords, BoardFlow.Current> currents) {
+        var open = TerrainShore.openWaters(scene);
         int cells = scene.width() * scene.height();
+        // No banks at sea. Rivers and small ponds only tint sand already painted on their shores.
+        if (open.cardinality() == cells || (open.isEmpty()
+              && scene.tiles().stream().noneMatch(tile -> tile != null && tile.groundCover().sand() > 0))) {
+            return null;
+        }
         int words = (cells + 4) & ~3;
         var edges = new FloatArray(words);
         edges.setSize(words);
-        for (int x = 0; x < scene.width(); x++) {
-            for (int y = 0; y < scene.height(); y++) {
-                var at = new Coords(x, y);
-                edges.items[id(scene, at) - 1] = edges.size / 4;
-                var tile = scene.tile(at);
-                if (tile != null && GpuTerrain.nearBeach(scene, tile, currents, open)) {
-                    edges.addAll(GpuTerrain.beachShore(scene, currents, open, x, y, 1));
-                }
+        // Scene storage and the picking directory both run down each column, including empty slots.
+        for (int index = 0; index < cells; index++) {
+            edges.items[index] = edges.size / 4;
+            var tile = scene.tiles().get(index);
+            if (tile != null && TerrainShore.nearBeach(scene, tile, currents, open)) {
+                TerrainShore.appendBeach(scene, tile, currents, open, edges);
             }
         }
         edges.items[cells] = edges.size / 4;
@@ -2127,8 +2129,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             }
         }
         if (planting.mud()) { variants[tundraStart + 4] = terrainSurface("biome-mud"); }
-        var beaches = beachEdges(currents);
-        if (beaches != null) { variants[tundraStart + 5] = terrainSurface(GpuTerrain.BEACH_MATERIAL); }
+        var beaches = planting.riverbed() ? beachEdges(scene, currents) : null;
+        if (beaches != null) { variants[tundraStart + 5] = terrainSurface(TerrainShore.BEACH_MATERIAL); }
         // Keep the terrain and coat layers ahead of model materials in the texture array.
         materials.addAll(0, surfaces.values().stream().map(Surface::material).toList());
         load.check();

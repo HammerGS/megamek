@@ -21,7 +21,7 @@ import megamek.common.board.Coords;
  * Sculpted faces split at the drawn water triangles, so absorption cannot escape onto an exposed bank or cliff. An
  * instance holds the drawn water triangles that can cover a hex's faces, in the order they are applied, binned on a
  * grid so a face tests the few triangles near it rather than every triangle of up to seven water hexes. The pieces
- * keep the terrain's vertex encoding (GpuTerrain.sculptVertex).
+ * keep the terrain's vertex encoding (TerrainSculpt.sculptVertex).
  */
 final class GpuWaterCover {
     private final List<WaterTop> tops;
@@ -129,10 +129,10 @@ final class GpuWaterCover {
     /** The open water whose drawn triangles clip a sculpted face: its own hex's, or the one past its land edge. */
     static BoardSurface clippingWater(BoardSurface surface, BoardSurface.Face face, BoardScene scene,
           Map<Coords, BoardSurface> surfaces) {
-        if (GpuTerrain.openWater(surface.tile) != null) { return surface; }
+        if (TerrainShore.openWater(surface.tile) != null) { return surface; }
         if (face.landEdge() < 0) { return null; }
-        BoardScene.Tile adjacent = GpuTerrain.openWater(scene.tile(surface.tile.coords()
-              .translated(BoardGeometry.edgeDirection(face.landEdge()))));
+        BoardScene.Tile adjacent = TerrainShore.openWater(scene.neighbor(surface.tile,
+              BoardGeometry.edgeDirection(face.landEdge())));
         return adjacent == null ? null
               : surfaces.computeIfAbsent(adjacent.coords(), key -> new BoardSurface(scene, adjacent));
     }
@@ -174,7 +174,7 @@ final class GpuWaterCover {
         waterTops(own, joined);
         // Rocks and cliff corners can project across a mouth into the next water hex.
         for (int direction = 0; direction < 6; direction++) {
-            BoardScene.Tile next = GpuTerrain.openWater(scene.tile(own.tile.coords().translated(direction)));
+            BoardScene.Tile next = TerrainShore.openWater(scene.neighbor(own.tile, direction));
             if (next != null) {
                 waterTops(surfaces.computeIfAbsent(next.coords(), key -> new BoardSurface(scene, next)), joined);
             }
@@ -330,9 +330,9 @@ final class GpuWaterCover {
             // undercut, where an XY coverage test cannot decide submersion. Exterior cliffs still use clipping.
             // Frozen banks need the same material reference, including when neighbouring ground materials blend.
             float shore = GpuWaterShader.palette(basin.tile.liquid());
-            polygonConsumer.accept(List.of(GpuTerrain.sculptVertex(face.a(), a, shore, basin),
-                  GpuTerrain.sculptVertex(face.b(), b, shore, basin),
-                  GpuTerrain.sculptVertex(face.c(), c, shore, basin)));
+            polygonConsumer.accept(List.of(TerrainSculpt.sculptVertex(face.a(), a, shore, basin),
+                  TerrainSculpt.sculptVertex(face.b(), b, shore, basin),
+                  TerrainSculpt.sculptVertex(face.c(), c, shore, basin)));
             return;
         }
         // Exterior walls stand outside the basin. A recess beneath the upper pool's footprint is still solid
@@ -343,7 +343,7 @@ final class GpuWaterCover {
         boolean exterior = surface.fallRock(face) || cliff(a) && cliff(b) && cliff(c);
         int ceiling = exterior ? surface.tile.elevation() : Integer.MAX_VALUE;
         coveredPolygons(surface, face, waters, ceiling,
-              p -> GpuTerrain.sculptVertex(p, surface.relief.shade(p), Float.NaN, surface), polygonConsumer);
+              p -> TerrainSculpt.sculptVertex(p, surface.relief.shade(p), Float.NaN, surface), polygonConsumer);
     }
 
     /** The water of these past the side that a land hex's {@code face} stands on, or null. */
@@ -415,17 +415,17 @@ final class GpuWaterCover {
                         float height = origin.z - (water.nx() * (p.x - origin.x) + water.ny() * (p.y - origin.y)) / water.nz();
                         float kind = vertex.color.b;
                         boolean ground = kind < .125f;
-                        Color data = GpuTerrain.waterColor(vertex.color.r, height,
-                              GpuTerrain.shoreTint(GpuWaterShader.palette(water.water().tile.liquid()),
+                        Color data = TerrainShore.waterColor(vertex.color.r, height,
+                              TerrainShore.shoreTint(GpuWaterShader.palette(water.water().tile.liquid()),
                                     ground ? (vertex.color.a - .3f) / .1f : 0));
                         var shaded = new TerrainVertex(vertex.position, vertex.normal, vertex.uv.x, vertex.uv.y, data);
                         if (ground) {
                             // Water-tagged ground uses foot/rim order, like the shore material's wall projection.
-                            shaded.uv.set(vertex.uv.y, GpuTerrain.shoreRim(vertex.uv.x, water.water().tile));
+                            shaded.uv.set(vertex.uv.y, TerrainShore.shoreRim(vertex.uv.x, water.water().tile));
                         } else if (quay) {
                             // A descending pool can cover part of the dry wall above its submerged panels.
                             // Use the same concrete shore material. The wall already stores foot before rim.
-                            shaded.uv.y = GpuTerrain.shoreRim(vertex.uv.y, water.water().tile);
+                            shaded.uv.y = TerrainShore.shoreRim(vertex.uv.y, water.water().tile);
                         } else {
                             shaded.color.b = (224 + 240 * data.b) / 255f;
                             // Wet rock uses alpha for the water palette. Preserve its pigment variation in the
