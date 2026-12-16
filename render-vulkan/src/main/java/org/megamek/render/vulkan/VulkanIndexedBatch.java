@@ -315,6 +315,22 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         return firstInstances[draw + 1 == writableRuns ? count : draw + 1];
     }
 
+    private long sourceOffset(int first) {
+        return layout.source + (long) first * InstancePass.INSTANCE_FLOATS * Float.BYTES;
+    }
+
+    /**
+     * Replace disjoint source instances without changing any run counts. All alternative meshes sharing
+     * those records see the new placement. Record between beginUpdates and endUpdates, before culling.
+     */
+    public void updateInstances(VkCommandBuffer cmd, int firstInstance, float[] records) {
+        if (records.length % InstancePass.INSTANCE_FLOATS != 0) {
+            throw new IllegalArgumentException("Expected complete instances");
+        }
+        Objects.checkFromIndexSize(firstInstance, records.length / InstancePass.INSTANCE_FLOATS, firstInstances[count]);
+        updateFloats(cmd, arena, sourceOffset(firstInstance), records, records.length);
+    }
+
     /**
      * Update one disjoint draw once per pass. Offset and the new total count are in instances.
      * Unwritten instances retain their previous values. A growing run must include its entire new tail.
@@ -329,8 +345,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         if (floats % InstancePass.INSTANCE_FLOATS != 0) {
             throw new IllegalArgumentException("Incomplete instance update for draw " + draw);
         }
-        long start = layout.source + (long) (first + offset) * InstancePass.INSTANCE_FLOATS * Float.BYTES;
-        updateFloats(cmd, arena, start, records, floats);
+        updateFloats(cmd, arena, sourceOffset(first + offset), records, floats);
         // The fixed source, destination and mask remain intact, including when clearing a run.
         long countOffset = layout.runs + ((long) draw * InstancePass.JOB_WORDS + 2) * Integer.BYTES;
         vkCmdUpdateBuffer(cmd, arena.handle(), countOffset, scratch.clear().putInt(instances).flip());
@@ -472,7 +487,7 @@ public final class VulkanIndexedBatch implements AutoCloseable {
         Objects.checkIndex(firstInstance, firstInstances[count]);
         Objects.checkIndex(baseVertex, layout.indices / VERTEX_BYTES);
         if (indexCount == 0) { return; }
-        long source = layout.source + (long) firstInstance * InstancePass.INSTANCE_FLOATS * Float.BYTES;
+        long source = sourceOffset(firstInstance);
         long buffer = meshData.handle();
         try (var stack = MemoryStack.stackPush()) {
             vkCmdBindVertexBuffers(cmd, 0, stack.longs(buffer, arena.handle()), stack.longs(0, source));

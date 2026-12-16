@@ -145,6 +145,10 @@ public final class InstancePass {
 
           bool visible(int at, vec4 sphere, int mask, inout float stamp) {
               vec4 place = source[at], turn = source[at + 1];
+          #ifdef INSTANCE_LEVEL_MASKS
+              // Disabling both scales suppresses a sparse placement in every Vulkan pass, including shadows.
+              if (place.w == 0.0 && turn.z == 0.0) { return false; }
+          #endif
               vec3 centre = placePoint(place, turn, sphere.xyz);
               float radius = sphere.w * max(abs(place.w), turn.z) * (source[at + 3].x > 0.5 ? SWAY_ROOM : 1.0);
               bool shown = radius >= u_minRadius;
