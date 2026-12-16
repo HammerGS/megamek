@@ -9,7 +9,7 @@ layout(location=6) in vec3 lightPosition;
 layout(location=11) in vec4 currentShape;
 layout(location=12) in float restHeight;
 layout(location=14) in float windLee;
-layout(location=15) flat in vec3 rowBearing;
+layout(location=15) flat in vec4 rowBearing;
 layout(location=0) out vec4 outColor;
 layout(location=1) out uint outID;
 layout(constant_id=0) const bool blendStreams = false;
@@ -130,6 +130,11 @@ vec2 waterOutward(vec2 slope, vec2 dx, vec2 dy) {
     return gradient * sign(dx.x * dy.y - dx.y * dy.x) * inversesqrt(max(1e-18, dot(gradient, gradient)));
 }
 
+// This projection is linear. Project its gradients only where a jet lands.
+vec2 impactProjection(vec2 p, float arrival) {
+    return vec2(dot(p, vec2(1.63, -.79)), arrival * .69) + .24 * p;
+}
+
 void main() {
     bool fall = surface.x > 0.0;
     bool cut = surface.x < 0.0;
@@ -148,8 +153,7 @@ void main() {
     vec2 sheetDx = dFdx(texCoord), sheetDy = dFdy(texCoord);
     vec2 gapSlope = vec2(dFdx(tint.x), dFdy(tint.x));
     float arrival = waterImpactTime(texCoord.y, tint.x);
-    vec2 impactUv = vec2(dot(p, vec2(1.63, -.79)), arrival * .69) + .24 * p;
-    vec2 impactDx = dFdx(impactUv), impactDy = dFdy(impactUv);
+    vec2 arrivalSlope = vec2(dFdx(arrival), dFdy(arrival));
 
     // The first strip of the fall is still horizontal river. Keep its waves, refraction
     // and foam, and only pay for both paths while water is turning over the rock.
@@ -322,6 +326,18 @@ void main() {
                 compression = shape.w * energy.x;
                 swell = oceanBand(0, p - delay - offset, dx - delayDx, dy - delayDy);
             }
+            // Sample the windrows while both the swell and the short-wave warp are available.
+            float rows = smoothstep(WINDROW_START, .95, localWind) * fetchEnergy.y * waterCoast;
+            float ribbon = 0.0;
+            if (rows > 0.0) {
+                vec2 at = p - .032 * u_waterDrift - .6 * offset + .49 * bend + .021 * small.rg;
+                vec2 rowDx = dx + .49 * bendDx, rowDy = dy + .49 * bendDy;
+                const float c = cos(WINDROW_STEP), s = sin(WINDROW_STEP);
+                const mat2 turn = mat2(c, s, -s, c);
+                float first = windrow(rowBearing.xy, at, rowDx, rowDy);
+                float next = rowBearing.w > 0.0 ? windrow(turn * rowBearing.xy, at, rowDx, rowDy) : 0.0;
+                ribbon = dot(vec2(first, next), rowBearing.zw) + .22 * (gust - .5);
+            }
             vec2 shortA = a - offset + bend;
             vec2 shortDx = dx + bendDx, shortDy = dy + bendDy;
             vec4 chop = vec4(0.0), ripple = vec4(0.0);
@@ -435,6 +451,9 @@ void main() {
                 vec2 outward = waterOutward(gapSlope, dx, dy);
                 float volume = waterBoil(texCoord.x, texCoord.y, tint.y, tint.x);
                 // Move the broad upwelling outwards. Fine bubbles tear away on the local current.
+                vec2 impactUv = impactProjection(p, arrival);
+                vec2 impactDx = impactProjection(dx, arrivalSlope.x);
+                vec2 impactDy = impactProjection(dy, arrivalSlope.y);
                 vec4 roll = riverSample(impactUv, impactDx, impactDy);
                 vec2 eddy = .12 * roll.rg + .043 * small.gr;
                 vec4 spray = riverSample(CROSSING * a * 9.2 + eddy, wx * 9.2, wy * 9.2);
@@ -534,21 +553,8 @@ void main() {
                   + dot(river.capillary, vec2(.57, .37));
             // Only exposed water accumulates windrows. Leave the rapids and falls
             // to transport their own foam, even when the wind blows upstream.
-            float rows = smoothstep(WINDROW_START, .95, localWind) * fetchEnergy.y * waterCoast;
-            if (rows > 0.0) {
-                vec2 at = p - .032 * u_waterDrift - .6 * offset + .49 * bend + .021 * small.rg;
-                vec2 rowDx = dx + .49 * bendDx, rowDy = dy + .49 * bendDy;
-                float ribbon = windrow(rowBearing.xy, at, rowDx, rowDy);
-                if (rowBearing.z > 0.0) {
-                    const float c = cos(WINDROW_STEP), s = sin(WINDROW_STEP);
-                    const mat2 turn = mat2(c, s, -s, c);
-                    float next = windrow(turn * rowBearing.xy, at, rowDx, rowDy);
-                    vec2 weight = vec2(1.0 - rowBearing.z, rowBearing.z);
-                    ribbon = dot(vec2(ribbon, next), normalize(weight));
-                }
-                float fleck = ribbon + .48 * strands + .22 * (gust - .5) + .07 * caps;
-                whitecap = max(whitecap, .51 * rows * smoothstep(.24, .51, fleck));
-            }
+            float fleck = ribbon + .48 * strands + .07 * caps;
+            whitecap = max(whitecap, .51 * rows * smoothstep(.24, .51, fleck));
             // A reflected crest leaves short, torn streaks even where the bulk current runs parallel
             // to a quay. Break them into the existing foam, just behind the rising contact line.
             surf = max(surf, wallSplash * smoothstep(.15, .53, strands + foamLoad + .17 * river.rapid.g));

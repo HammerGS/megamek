@@ -10,6 +10,10 @@ float mirrorDepth(bool wide, vec2 pixel) {
     return texelFetch(u_depth, ivec2(pixel), 0).r;
 }
 
+float reflectionTap(bool wide, float reach, float fraction) {
+    return reach * fraction * (wide ? (1.5 - .5 * fraction) : fraction * (2.2 - 1.2 * fraction));
+}
+
 // Along a screen ray reversed depth is linear in pixels, even in the flight camera.
 // Return premultiplied radiance and confidence, plus the world distance at which
 // the wider view can take over if this interval runs out of screen.
@@ -48,13 +52,19 @@ vec4 traceReflection(bool wide, vec3 ray, float from, out float resume) {
     float surface = 0.0;
     // Keep steps short along the bank. All taps, including refinement, stay inside the copied rectangle.
     int steps = wide ? 10 : 14;
+    float next = reflectionTap(wide, reach, 1.0 / float(steps));
+    float ahead = mirrorDepth(wide, start.xy + stepRay.xy * next);
     for (int i = 1; i <= steps; i++) {
-        float fraction = float(i) / float(steps);
-        hi = reach * fraction * (wide ? (1.5 - .5 * fraction) : fraction * (2.2 - 1.2 * fraction));
+        hi = next;
         vec3 q = start.xyz + stepRay * hi;
         if (q.z <= 0.0 || q.z >= 1.0) return vec4(0.0);
         float last = surface;
-        surface = mirrorDepth(wide, q.xy);
+        surface = ahead;
+        // Queue the next independent depth read before waiting for this one.
+        if (i < steps) {
+            next = reflectionTap(wide, reach, float(i + 1) / float(steps));
+            ahead = mirrorDepth(wide, start.xy + stepRay.xy * next);
+        }
         if (surface > q.z) break;
         // A deck can enter and leave the ray within one step. Check the near side
         // of a jump toward the viewer before passing over its front edge.

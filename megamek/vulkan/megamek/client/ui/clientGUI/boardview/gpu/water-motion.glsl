@@ -5,14 +5,15 @@ layout(binding=8) uniform sampler2DArray u_ocean;
 layout(location=11) out vec4 currentShape; // surface slope, then fractional eddy velocity
 layout(location=12) out float restHeight;
 layout(location=14) out float windLee;
-layout(location=15) flat out vec3 rowBearing;
+layout(location=15) flat out vec4 rowBearing;
 
 // Interpolate between fixed world bearings. Rotating one texture with the
 // wind would sweep the foam sideways faster the farther it is from the origin.
-vec3 foamBearing() {
+vec4 foamBearing() {
     float bearing = atan(u_waterWind.y, u_waterWind.x) / WINDROW_STEP;
     float angle = mod(floor(bearing), WINDROW_SECTORS) * WINDROW_STEP;
-    return vec3(cos(angle), sin(angle), smoothstep(0.0, 1.0, fract(bearing)));
+    float weight = smoothstep(0.0, 1.0, fract(bearing));
+    return vec4(cos(angle), sin(angle), normalize(vec2(1.0 - weight, weight)));
 }
 
 // Sample the skyline upwind of the undisturbed surface, never the displaced crest.
@@ -56,7 +57,7 @@ float currentLift(vec2 uv, vec2 scale, float weight) {
 // Use the projected size at the shared vertex, independent of the chunk and its mesh LOD.
 float waveLift(vec4 p, vec4 patchData, vec4 contact, vec2 landing) {
     restHeight = p.z;
-    rowBearing = u_waterWind.z > WINDROW_START ? foamBearing() : vec3(0.0);
+    rowBearing = u_waterWind.z > WINDROW_START ? foamBearing() : vec4(0.0);
     currentShape = vec4(0.0);
     pressure = vec3(0.0);
     float pixels = u_wavePixels / max(abs((u_view * p).w), 1.0);
