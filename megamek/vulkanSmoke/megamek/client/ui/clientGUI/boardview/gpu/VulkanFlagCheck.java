@@ -102,6 +102,9 @@ record VulkanFlagCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffer
         if (!settled.equals(frame(4).slice(2 * BYTES, BYTES))) {
             throw new AssertionError("Calm flag responded to the clock or bearing");
         }
+        camera.setTactical(true, board.scene());
+        var tactical = ByteBuffer.allocate(BYTES).put(0, frame(4), 2 * BYTES, BYTES);
+        camera.setTactical(false, board.scene());
         board.atmosphere(wind(1, 270));
         var reversed = frame(1);
         double west = measure(reversed, reference, false);
@@ -110,6 +113,11 @@ record VulkanFlagCheck(VulkanBoardSession view, BoardCamera camera, VulkanBuffer
         if (!(east > 40 && west < -40 && Math.abs(calm) < .85 * east)) {
             throw new AssertionError("Unexpected flag centres west/calm/east " + west + "/" + calm + "/" + east);
         }
+        camera.setTactical(true, board.scene());
+        if (!tactical.equals(frame(1).slice(2 * BYTES, BYTES))) {
+            throw new AssertionError("Tactical cloth retained the previous wind pose");
+        }
+        camera.setTactical(false, board.scene());
         board.atmosphere(wind(1, 90));
         if (!reference.equals(frame(1))) { throw new AssertionError("Flag replay changed colour, IDs or depth"); }
         board.eid(true);

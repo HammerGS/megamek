@@ -678,9 +678,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
                   opaqueDraws - firstMagma + waterDraws, phase, hexPixels);
         }
         detail(cmd, seconds, (float) target.height() / output.height());
-        if (flags != null && !eid && !board.tactical()) {
-            flags.wind(phase, prevailing, breeze, atmosphere.pressure().isVacuum());
-            flags.visibility(board.camera.frustum, worldSun, picking.floor());
+        if (flags != null && !eid) {
+            if (tacticalShadow) { flags.wind(0, Vector3.Zero, Vector3.Zero, false); }
+            else { flags.wind(phase, prevailing, breeze, atmosphere.pressure().isVacuum()); }
+            flags.visibility(board.camera.frustum, tacticalShadow ? TACTICAL_SUN : worldSun, picking.floor());
         }
         trees.wind(wind);
         units.waves(prevailing, surfaceBreeze, atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY, liquidSeconds);
