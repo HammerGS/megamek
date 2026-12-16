@@ -164,8 +164,8 @@ final class VulkanEditorSelection {
             }
             if (picking.objects() == null) { continue; }
             for (var object : picking.objects().at(at)) {
-                if (object.shown() && inside(p.set(object.anchor()).prj(camera.camera.combined), width, height,
-                      left, right, top, bottom)) {
+                if (picking.objects().get(object.id()).shown() && inside(p.set(object.anchor()).prj(camera.camera.combined),
+                      width, height, left, right, top, bottom)) {
                     hits.add(new Selection(at, object.id()));
                 }
             }

@@ -6,6 +6,7 @@ import static org.lwjgl.vulkan.VK11.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
@@ -26,6 +27,7 @@ final class VulkanStructureCheck {
     private static final Coords WALL = new Coords(3, 2), HIGH = new Coords(3, 1);
     private static final Coords ORE = new Coords(1, 2), SALVAGE = new Coords(1, 1);
     private static final Coords TEETH = new Coords(1, 3), TIMBER = new Coords(3, 3);
+    private static final Coords CAR = new Coords(2, 1);
 
     private static BoardScene scene() {
         var board = Board.createEmptyBoard(5, 5);
@@ -42,6 +44,10 @@ final class VulkanStructureCheck {
         board.setHex(TEETH, new Hex(0, "rough:1;fluff:1", ""));
         board.setHex(TIMBER, new Hex(0, "rough:1;fluff:2", ""));
         BoardSceneryLayouts.convert(board, List.of(TEETH, TIMBER));
+        var parking = new Hex(0, "pavement:1", "");
+        parking.setDecorations(List.of(new BoardDecoration("car", "prop", "scenery/vehicles/car",
+              null, 0, 0, 30, false, 1, BoardDecoration.Placement.ground(), 0, false)));
+        board.setHex(CAR, parking);
         return GpuEditorTerrainPreviews.scene(board);
     }
 
@@ -156,6 +162,17 @@ final class VulkanStructureCheck {
                     expect(board.scene(), heights, TEETH, .15f, .45f, width);
                     // The standing stumps among the felled trunks are 1.8–2.1 levels tall before burial.
                     expect(board.scene(), heights, TIMBER, 1.6f, 2.2f, width);
+                }
+            }
+            var objects = board.picking().objects();
+            if (board.picking().decoration(ray(CAR)) == null) { throw new AssertionError("Missing parked car"); }
+            camera.camera.zoom = BoardGeometry.width() / 9;
+            camera.center(BoardGeometry.center(CAR, 0));
+            for (boolean pinned : new boolean[] { false, true, false }) {
+                objects.pinned = pinned ? Set.of("car") : Set.of();
+                VulkanBoardPreview.render(board, view.target(), view.commands(), readback, 0);
+                if (objects.get("car").shown() != pinned || (board.picking().decoration(ray(CAR)) != null) != pinned) {
+                    throw new AssertionError("Small object visibility and picking disagree with the editor pin");
                 }
             }
         }

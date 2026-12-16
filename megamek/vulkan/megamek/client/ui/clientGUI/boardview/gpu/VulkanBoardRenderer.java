@@ -9,6 +9,7 @@ import java.io.UncheckedIOException;
 import java.util.BitSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.BiConsumer;
 
 import com.badlogic.gdx.math.Intersector;
@@ -74,7 +75,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final VulkanFlags flags;
     private final VulkanLod.Group[] groups;
     private final float[] masks;
-    private boolean perspective, grouped;
+    private boolean perspective, grouped, smallHidden;
     private int scatter;
     private final VulkanWaveField waves;
     private final VulkanIcePass ice;
@@ -279,6 +280,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         fading = revision.fading();
         trees.install(batch, depth);
         groups = revision.groups();
+        smallHidden = TreeLod.hideSmall(1 / board.camera.zoom, board.perspective(), false);
         masks = new float[groups.length * 4];
         var box = revision.box();
         mirror = waterDraws > 0 ? new VulkanWaterReflection(revision) : null;
@@ -578,7 +580,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         }
         var shadowLod = new VulkanLod();
         shadowLod.update(texels, 0, false);
-        int mask = shadowLod.casters(scatter);
+        int mask = shadowLod.casters(scatter, smallHidden);
         int stationary = flags == null ? trees.firstDraw() : flags.firstDraw;
         var layer = map == shadow ? trees.wide : trees.near;
         batch.cullRange(cmd, light.lightPlanes, 0, stationary, mask, 0, 0, null);
@@ -650,6 +652,9 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
           VulkanTimings timings) {
         // The wireframe shader measures line widths in physical pixels. Keep its cached shaded scene for the return.
         var target = eid ? output : filters.fsr().scene(output);
+        // Crossing this threshold updates future shadow draws without discarding a cached whole-board map.
+        float sceneScale = (float) target.height() / output.height();
+        smallHidden = TreeLod.hideSmall(sceneScale / board.camera.zoom, board.perspective(), smallHidden);
         // Preparatory draws must never capture a descriptor set this frame is about to rewrite.
         materials.clearOverlay();
         camera.update(board);
@@ -722,7 +727,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             cover.prepare(cmd, batch, picking.scene(), board, switches, afterRoad, firstMagma,
                   opaqueDraws - firstMagma + waterDraws, phase, hexPixels);
         }
-        detail(cmd, seconds, (float) target.height() / output.height());
+        detail(cmd, seconds, sceneScale);
         if (flags != null && !eid) {
             if (tacticalShadow) { flags.wind(0, Vector3.Zero, Vector3.Zero, false); }
             else { flags.wind(phase, prevailing, breeze, atmosphere.pressure().isVacuum()); }
@@ -938,8 +943,10 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (!perspective) { lod.update(pixels, now, !eid); }
         boolean dressing = !eid && !board.tactical();
         boolean visible = false, hidden = false, placed = false;
+        var pinned = picking.objects() == null ? Set.<String>of() : picking.objects().pinned;
         for (var group : groups) {
             group.measure(board, pixels, sceneScale, dressing);
+            if (group.visibility(smallHidden, pinned)) { pointer = null; }
             placed |= group.placed != null;
             if (group.stoneDiameter > 0) {
                 if (group.stones()) { visible = true; }
@@ -969,6 +976,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
         VulkanInstancePass.beforeRewrite(cmd);
         int mask = VulkanLod.display(VulkanLod.FAR) | VulkanLod.STONES;
+        if (smallHidden) { mask &= ~VulkanLod.small(VulkanLod.FAR); }
         batch.cullPrefix(cmd, view.planes, mirror.minimumRadius(), firstMagma, mask);
         boolean actors = tokens != null && mirror.drawsUnits();
         if (actors) { units.cull(cmd, view); }

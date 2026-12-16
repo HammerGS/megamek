@@ -588,6 +588,7 @@ final class GpuMapHud implements GpuBoardHud {
 
     /** The editor objects hovered in the side view or Layers, which the board outlines. */
     java.util.List<String> editorHoverObjects() { return editor == null ? java.util.List.of() : editor.hoveredObjects(); }
+    java.util.Set<String> editorPinnedObjects() { return editor == null ? java.util.Set.of() : editor.pinnedObjects(); }
     /** The object under the board pointer in the editor's inspected hex, or "". */
     void editorBoardHover(String object) { if (editor != null) { editor.boardHover(object); } }
 

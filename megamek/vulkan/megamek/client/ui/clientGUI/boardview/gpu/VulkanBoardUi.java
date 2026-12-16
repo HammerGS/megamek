@@ -340,6 +340,7 @@ final class VulkanBoardUi implements AutoCloseable {
         var objects = board.picking().objects();
         if (objects == null) { return; }
         objects.preview(board.picking(), published);
+        objects.pinned = battle != null && battle.ui instanceof GpuMapHud hud ? hud.editorPinnedObjects() : Set.of();
         objects.instances.routes(ghosts != null && projection != null && footprint != null
               ? ghosts.prepare(target) : Set.of());
     }

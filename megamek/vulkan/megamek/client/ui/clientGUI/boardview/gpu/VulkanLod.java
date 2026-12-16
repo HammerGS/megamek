@@ -1,6 +1,8 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.util.Set;
+
 import com.badlogic.gdx.math.collision.BoundingBox;
 
 /** Structure levels and field dressing share the draw mask used by the GPU visibility pass. */
@@ -12,7 +14,9 @@ final class VulkanLod {
     static final int FINE_STONES = 1 << 13;
 
     static int authored(int levels) { return levels << 7; }
-    static int display(int level) { return level | authored(level) | FLOORS; }
+    // Shadow and reflection passes use a single mask. Give small placements their own levels there too.
+    static int small(int levels) { return levels << 14; }
+    static int display(int level) { return level | authored(level) | small(level) | FLOORS; }
 
     /** Equal-sized objects in a chunk can share a transition. The editor can pin a small object independently. */
     record Placed(float side, boolean small, String id) { }
@@ -23,6 +27,7 @@ final class VulkanLod {
         final Placed placed;
         final int index;
         boolean hasStructures;
+        boolean hidden;
         float stoneDiameter, shrubDiameter;
         private final VulkanLod structures = new VulkanLod();
         private float pixels;
@@ -39,6 +44,14 @@ final class VulkanLod {
 
         float pixels() { return pixels; }
         boolean stones() { return (scatter & STONES) != 0; }
+
+        boolean visibility(boolean hideSmall, Set<String> pinned) {
+            boolean hide = hideSmall && placed != null && placed.small()
+                  && (placed.id() == null || !pinned.contains(placed.id()));
+            if (hidden == hide) { return false; }
+            hidden = hide;
+            return true;
+        }
 
         // Smaller casters cannot be resolved by a whole-board shadow map.
         int casters(float texels) {
@@ -58,7 +71,7 @@ final class VulkanLod {
             if (levels && !shared) { structures.update(pixels, now, dissolve, placed); }
             var lod = shared ? parallel : structures;
             // Shrubs carry their own per-instance timestamps. Stones use the shared dissolve.
-            int current = lod.current(scatter), previous = lod.previous(scatter);
+            int current = hidden ? 0 : lod.current(scatter), previous = hidden ? 0 : lod.previous(scatter);
             if (masks[at] == current && masks[at + 1] == previous && masks[at + 2] == lod.began) { return false; }
             masks[at] = current;
             masks[at + 1] = previous;
@@ -95,7 +108,9 @@ final class VulkanLod {
 
     // The coarser authored roofs can be taller than the near shell and cast stripes onto it.
     // Shadow maps outlive the camera LOD. Use the real roof there, without the interior slabs.
-    int casters(int scatter) { return current | authored(NEAR) | dressing(current, scatter); }
+    int casters(int scatter, boolean hideSmall) {
+        return current | authored(NEAR) | (hideSmall ? 0 : small(current)) | dressing(current, scatter);
+    }
     int current() { return display(current); }
     int current(int scatter) { return display(current) | dressing(current, scatter); }
     int previous(int scatter) { return previous == 0 ? 0 : display(previous) | dressing(previous, scatter); }

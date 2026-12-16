@@ -11800,8 +11800,7 @@ final class GpuTerrain implements Disposable {
         // Small placed objects hide while a hex is under TreeLod.SMALL_OBJECTS pixels; perspective views keep them, like
         // grass. A crossing alone does not redraw the shadow map: the objects and their shadows are at most a few
         // pixels, and a forced redraw would drop the cached board-wide shadow on every zoom-out.
-        smallHidden = smallObjects && !perspective && TreeLod.level(TreeLod.SMALL_OBJECTS,
-              BoardGeometry.width() * pixelsPerUnit, smallHidden ? 1 : 0) == 1;
+        smallHidden = smallObjects && TreeLod.hideSmall(pixelsPerUnit, perspective, smallHidden);
         // Further out, building shells' twins cost more than the shading they save; the twins stay built.
         objectsFar = !perspective && TreeLod.level(TreeLod.PREPASS_OBJECTS, BoardGeometry.width() * pixelsPerUnit,
               objectsFar ? 1 : 0) == 1;

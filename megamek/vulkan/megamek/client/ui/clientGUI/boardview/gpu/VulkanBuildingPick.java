@@ -15,7 +15,7 @@ import megamek.common.board.Coords;
 
 /** Borrowed near geometry, independent of camera LOD. Distinguish authored roof helpers from the visible shell. */
 record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, BoundingBox bounds, Faces shell,
-      List<Vector3> roof, Faces floors, boolean terrainOwned) {
+      List<Vector3> roof, Faces floors, boolean terrainOwned, VulkanLod.Group detail) {
     enum Query { IMPACT, SELECTION, FLOOR, PLACEMENT }
 
     /** The editor also needs the individual piece under the pointer, even in a group with a shared owner. */
@@ -23,14 +23,15 @@ record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, Boun
         VulkanBuildingPick part;
     }
 
-    VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, BoundingBox box, Faces shell, boolean terrainOwned) {
+    VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, BoundingBox box, Faces shell,
+          boolean terrainOwned, VulkanLod.Group detail) {
         this(owner, new Matrix4(transform), receiver, VulkanModel.transformBounds(new BoundingBox(box), transform),
-              shell, null, null, terrainOwned);
+              shell, null, null, terrainOwned, detail);
     }
 
     VulkanBuildingPick(Coords owner, Matrix4 transform, VulkanModel shell, List<Vector3> roof, VulkanModel floors) {
         this(owner, new Matrix4(transform), roof == null ? "ground" : "building",
-              new BoundingBox(shell.box()), Faces.of(shell), roof, floors == null ? null : Faces.of(floors), false);
+              new BoundingBox(shell.box()), Faces.of(shell), roof, floors == null ? null : Faces.of(floors), false, null);
         if (floors != null) { bounds.ext(floors.box()); }
         if (roof != null) { roof.forEach(bounds::ext); }
         VulkanModel.transformBounds(bounds, transform);
@@ -71,6 +72,7 @@ record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, Boun
             Coords picked = null;
             for (int i = first; i < end; i++) {
                 var part = parts.get(i);
+                if (part.detail != null && part.detail.hidden) { continue; }
                 if (!Intersector.intersectRayBoundsFast(ray, part.bounds)) { continue; }
                 inverse.set(part.transform).inv();
                 local.origin.set(ray.origin).mul(inverse);
@@ -95,7 +97,7 @@ record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, Boun
     VulkanBuildingPick deck() {
         if (roof != null || shell.deck == null) { return null; }
         return new VulkanBuildingPick(owner, transform, receiver, bounds, new Faces(shell.xyz, shell.deck),
-              null, null, terrainOwned);
+              null, null, terrainOwned, detail);
     }
 
     /** Cast only against the requested receiver, including its authored roof helper. */

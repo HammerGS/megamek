@@ -310,6 +310,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     /** The terrain and the outlined objects that {@link GpuTerrain#keepShown} last received. */
     private GpuTerrain pinnedBoard;
     private List<String> pinnedOutlined;
+    private java.util.Set<String> pinned = java.util.Set.of();
     /** Reads of the installed objects so far; an idle editor makes none. */
     int installedReads;
 
@@ -754,10 +755,11 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             section.highlight(hover); shownHover = hover;
         }
         // The selected objects and those hovered in Layers or the side view draw and pick at every zoom.
-        if (board != null && (changed || board != pinnedBoard || outlined != pinnedOutlined)) {
+        if (changed || board != pinnedBoard || outlined != pinnedOutlined) {
             java.util.Set<String> ids = new java.util.HashSet<>(outlined);
             for (var item : next.selection()) { if (!item.object().isEmpty()) { ids.add(item.object()); } }
-            board.keepShown(ids);
+            pinned = java.util.Set.copyOf(ids);
+            if (board != null) { board.keepShown(pinned); }
             pinnedBoard = board;
             pinnedOutlined = outlined;
         }
@@ -856,6 +858,9 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
 
     /** The objects hovered in the side view (all of a shared pill's) or Layers, which the 3D view outlines. */
     List<String> hoveredObjects() { return outlined; }
+
+    /** Selected and hovered objects remain visible and pickable at every zoom. */
+    java.util.Set<String> pinnedObjects() { return pinned; }
 
     /** The object under the board pointer in the inspected hex, or "". */
     void boardHover(String object) { boardHover = object; }

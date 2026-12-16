@@ -109,6 +109,11 @@ final class TreeLod {
         return width * width + height * height + depth * depth < limit * limit;
     }
 
+    /** A perspective view has no single screen-space hex width. Keep even the nearest tiny details there. */
+    static boolean hideSmall(float pixelsPerUnit, boolean perspective, boolean hidden) {
+        return !perspective && level(SMALL_OBJECTS, BoardGeometry.width() * pixelsPerUnit, hidden ? 1 : 0) == 1;
+    }
+
     /** The level of a building or placed object, small or not, with this larger side (world units) at this scale. */
     static int prop(float side, float pixelsPerUnit, int previous, boolean small) {
         return level(small ? SMALL_PROPS : PROPS, Math.min(side, PROPS_SIDE) * pixelsPerUnit, previous);

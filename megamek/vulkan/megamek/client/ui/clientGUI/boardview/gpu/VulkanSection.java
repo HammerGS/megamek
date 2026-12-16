@@ -44,7 +44,8 @@ final class VulkanSection implements GpuHexSection.SideView, AutoCloseable {
             this.names = names.toArray(String[]::new);
             var data = new IntArray();
             data.add(0);
-            int near = VulkanLod.NEAR | VulkanLod.authored(VulkanLod.NEAR) | VulkanLod.FINE_STONES | VulkanLod.SHRUBS;
+            int near = VulkanLod.NEAR | VulkanLod.authored(VulkanLod.NEAR) | VulkanLod.small(VulkanLod.NEAR)
+                  | VulkanLod.FINE_STONES | VulkanLod.SHRUBS;
             for (int job = batch.jobs().length / JOB_WORDS - 1; job >= 0; job--) {
                 int draw = job;
                 if (job >= trees.firstCaster()) {

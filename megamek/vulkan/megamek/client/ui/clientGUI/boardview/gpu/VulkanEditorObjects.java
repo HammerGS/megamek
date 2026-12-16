@@ -7,6 +7,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Matrix4;
@@ -20,11 +21,12 @@ import megamek.common.board.Coords;
 
 /** Editor-only links from the installed pick triangles to the document objects that own them. */
 final class VulkanEditorObjects {
-    record Item(Coords owner, BoardDecoration object, GpuTerrain.EditorObject geometry) {
+    record Item(Coords owner, BoardDecoration object, GpuTerrain.EditorObject geometry, VulkanLod.Group detail) {
         Selection selection() { return new Selection(owner, object.id()); }
+        boolean shown() { return geometry.shown() && (detail == null || !detail.hidden); }
 
         boolean contains(Ray ray) {
-            if (geometry.decal()) { return false; }
+            if (geometry.decal() || !shown()) { return false; }
             var box = geometry.outline();
             var local = new Ray(ray.origin, ray.direction).mul(new Matrix4(box.getTransform()).inv());
             return Intersector.intersectRayBoundsFast(local, box.getBounds());
@@ -32,6 +34,7 @@ final class VulkanEditorObjects {
     }
 
     VulkanSection.Index section;
+    Set<String> pinned = Set.of();
     final VulkanEditorInstances instances = new VulkanEditorInstances();
     private final Map<String, Item> items = new LinkedHashMap<>();
     private final Map<VulkanBuildingPick, Item> owners = new IdentityHashMap<>();
@@ -125,14 +128,14 @@ final class VulkanEditorObjects {
             var anchor = pose.getTranslation(new Vector3());
             var item = reset ? base : new Item(owner, object, new GpuTerrain.EditorObject(id, bounds,
                   new OrientedBoundingBox(initial.getBounds(), pose), anchor.z / BoardGeometry.level(), anchor,
-                  object.placement(), true, false));
+                  object.placement(), true, false), base.detail());
             for (var piece : affected) {
                 var original = picking.buildings().get(piece.index());
                 var previous = parts.get(piece.index());
                 if (previous != original) { owners.remove(previous); }
                 var next = reset ? original : new VulkanBuildingPick(owner, new Matrix4(delta).mul(original.transform()),
                       original.receiver(), new BoundingBox(original.bounds()).mul(delta), original.shell(),
-                      original.roof(), null, original.terrainOwned());
+                      original.roof(), null, original.terrainOwned(), original.detail());
                 parts.set(piece.index(), next);
                 owners.put(next, item);
                 bounds.ext(next.bounds());
@@ -195,7 +198,7 @@ final class VulkanEditorObjects {
             for (var point : points) { local.ext(p.set(point).mul(toLocal)); }
             var outline = new OrientedBoundingBox(local, toLocal.inv());
             return new Item(stamp.owner(), object, new GpuTerrain.EditorObject(object.id(), world, outline,
-                  anchor.z / BoardGeometry.level(), anchor, object.placement(), true, true));
+                  anchor.z / BoardGeometry.level(), anchor, object.placement(), true, true), null);
         }
     }
 
@@ -315,7 +318,7 @@ final class VulkanEditorObjects {
                 var anchor = transform.getTranslation(new Vector3());
                 return new Item(owner, object, new GpuTerrain.EditorObject(object.id(), world,
                       new OrientedBoundingBox(local, transform), anchor.z / BoardGeometry.level(), anchor,
-                      object.placement(), true, false));
+                      object.placement(), true, false), parts.isEmpty() ? null : parts.getFirst().detail());
             }
         }
 

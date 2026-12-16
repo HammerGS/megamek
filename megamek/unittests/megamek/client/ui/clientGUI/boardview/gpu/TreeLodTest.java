@@ -40,6 +40,16 @@ class TreeLodTest {
     }
 
     @Test
+    void tinyPlacedObjectsStayVisibleThroughSmallZoomChangesAndInPerspective() {
+        float width = BoardGeometry.width();
+        assertFalse(TreeLod.hideSmall(11 / width, false, false));
+        assertTrue(TreeLod.hideSmall(9 / width, false, false));
+        assertTrue(TreeLod.hideSmall(12 / width, false, true));
+        assertFalse(TreeLod.hideSmall(14 / width, false, true));
+        assertFalse(TreeLod.hideSmall(9 / width, true, true));
+    }
+
+    @Test
     void smallZoomOscillationsDoNotRebuildMeshesAtEitherBoundary() {
         for (float pixels : new float[] { 74, 80, 86, 80 }) {
             assertEquals(0, TreeLod.level(pixels, 0));

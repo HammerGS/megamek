@@ -1444,7 +1444,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     private VulkanBuildingPick pick(Coords at, Matrix4 transform, VulkanModel model) {
         var faces = pickMeshes.computeIfAbsent(model, VulkanBuildingPick.Faces::of);
-        var part = new VulkanBuildingPick(at, transform, receiver, model.box(), faces, terrainOwned);
+        var part = new VulkanBuildingPick(at, transform, receiver, model.box(), faces, terrainOwned, placedGroup);
         if (editor != null) { editor.include(part, model.box()); }
         return part;
     }
@@ -1511,7 +1511,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             float phase = BoardWind.flagPhase(flag.transform, wind, 0);
             flag.solve(phase, wind, settings.pressure().isVacuum(), List.of());
             // The broad phase uses the full reach. The narrow phase borrows this pose's exact positions.
-            var part = new VulkanBuildingPick(flag.owner, identity, "ground", flag.reach, flag.faces, flag.terrainOwned);
+            var part = new VulkanBuildingPick(flag.owner, identity, "ground", flag.reach, flag.faces,
+                  flag.terrainOwned, null);
             buildings.add(part);
             if (editor != null) { editor.cloth(flag, part); }
         }
@@ -1578,7 +1579,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             if (group.solid() != null) { placements.add(new Group(group.solid(), group.runs())); }
             if (group.glass() != null) { panes.add(new Group(group.glass(), group.runs())); }
         }
-        prop(group.runs().computeIfAbsent(mask, ignored -> new FloatArray()), at, transform, group.shape(),
+        int key = placedGroup != null && placedGroup.placed.small() ? VulkanLod.small(mask) : mask;
+        prop(group.runs().computeIfAbsent(key, ignored -> new FloatArray()), at, transform, group.shape(),
               group.solid() == null ? 0 : mask);
         // Open kits use one set of slabs at every detail level, independent of the shell's near parts.
         if (mask == VulkanLod.FLOORS && receiver != null && group.solid() != null) {
