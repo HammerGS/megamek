@@ -215,7 +215,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     private final List<Group> panes = new ArrayList<>();
     private final Map<String, VulkanModel[]> treeModels = new LinkedHashMap<>();
     private final VulkanTrees trees = new VulkanTrees();
-    private VulkanLocalLights lights;
+    private final VulkanLocalLights lights = new VulkanLocalLights();
     private VulkanFlags flags;
     private final Map<Coords, BoardBridge.Shape> bridges = new HashMap<>();
     private final List<VulkanBuildingPick> buildings = new ArrayList<>();
@@ -268,7 +268,13 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         backdropOnly = scene.tiles().stream().allMatch(tile -> tile.backdrop().present() && tile.features().isEmpty());
         // Survey once before packing relief. The installed revision takes ownership of this run planner.
         planting.survey(scene);
-        ice = scene.tiles().stream().anyMatch(tile -> tile.frozen() || tile.blackIce()) ? new VulkanIce() : null;
+        boolean frozen = false;
+        for (int i = 0; i < scene.tiles().size(); i++) {
+            var tile = scene.tiles().get(i);
+            frozen |= tile.frozen() || tile.blackIce();
+            if (tile.fireSmoke().fire() > 0) { lights.add(GpuLavaLighting.fire(i, tile), false); }
+        }
+        ice = frozen ? new VulkanIce() : null;
         classic = columns ? new VulkanClassic(scene, assets) : null;
         separateTops = planting.needsProfile();
     }
@@ -1599,7 +1605,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     private void nightLights(Coords at, Matrix4 transform, List<RigidGlb.NightLight> lamps) {
         if (lamps.isEmpty()) { return; }
-        if (lights == null) { lights = new VulkanLocalLights(); }
         for (var lamp : GpuTerrain.placedLights(lamps, transform, id(scene, at) - 1)) {
             lights.add(lamp, true);
         }
@@ -1608,9 +1613,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     @Override
     public void light(Coords at, String asset, BoundingBox placed) {
         var source = GpuFungus.light(scene.height(), at, asset, placed);
-        if (source == null) { return; }
-        if (lights == null) { lights = new VulkanLocalLights(); }
-        lights.add(source, false);
+        if (source != null) { lights.add(source, false); }
     }
 
     @Override
@@ -2093,7 +2096,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             terrain.items[4] = BoardSurfaceBlend.CRUST;
             terrain.items[5] = BoardSurfaceBlend.BANK;
             if (volcanic.field() != null) {
-                if (lights == null) { lights = new VulkanLocalLights(); }
                 // One area sample per hot tile, binned with the other static lights at board installation.
                 for (int i = 0; i < scene.tiles().size(); i++) {
                     var tile = scene.tiles().get(i);
@@ -2136,7 +2138,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         appendPaint(textures);
         int paintDraws = draws.size() - firstTranslucent;
         appendGroups(panes, textures);
-        if (lights != null) { lights.pack(scene, textures, terrain.items); }
+        lights.pack(scene, textures, terrain.items);
         water.habitat(scene, textures, groundCover);
         int jobsCount = draws.size() + trees.casterCount();
         int[] jobs = new int[jobsCount * InstancePass.JOB_WORDS];

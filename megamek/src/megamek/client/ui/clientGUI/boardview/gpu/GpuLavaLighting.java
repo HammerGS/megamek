@@ -191,11 +191,7 @@ final class GpuLavaLighting implements Disposable {
             var next = new ArrayList<Source>();
             for (int i = 0; i < tiles.size(); i++) {
                 var tile = tiles.get(i);
-                if (tile.fireSmoke().fire() > 0) {
-                    var flames = BoardGeometry.center(tile.coords(), tile.elevation());
-                    flames.z += BoardRelief.metres(4);
-                    next.add(new Source(i, flames, .2f + .08f * tile.fireSmoke().fire(), FIRE, width * .9f));
-                }
+                if (tile.fireSmoke().fire() > 0) { next.add(fire(i, tile)); }
                 if (tile.liquid().volcanic()) {
                     var source = lava(i, tile, assets);
                     if (source != null) { next.add(source); }
@@ -214,6 +210,12 @@ final class GpuLavaLighting implements Disposable {
             }
         }
         bin(visible);
+    }
+
+    static Source fire(int index, BoardScene.Tile tile) {
+        var flames = BoardGeometry.center(tile.coords(), tile.elevation());
+        flames.z += BoardRelief.metres(4);
+        return new Source(index, flames, .2f + .08f * tile.fireSmoke().fire(), FIRE, BoardGeometry.width() * .9f);
     }
 
     static Source lava(int index, BoardScene.Tile tile, GpuAssets assets) {

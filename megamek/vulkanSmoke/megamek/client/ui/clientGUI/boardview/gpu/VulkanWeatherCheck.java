@@ -135,15 +135,27 @@ final class VulkanWeatherCheck {
             camera.camera.zoom = BoardGeometry.width() / 84;
             camera.center(BoardGeometry.center(CENTER, 0));
             var first = frame(view, readback, wind(90), 0);
-            if (board.picking().classic() || !scene.tile(CENTER).fireSmoke().present()) {
+            if (!scene.tile(CENTER).fireSmoke().present()) {
                 if (reference[i] == null) { reference[i] = first; }
                 else if (!Arrays.equals(reference[i], first)) {
-                    throw new AssertionError("Unexpected plumes on clear terrain or Classic tiles");
+                    throw new AssertionError("Unexpected plumes or firelight on clear terrain");
                 }
                 continue;
             }
             var clear = reference[i];
             checkGeometry(clear, first);
+            if (board.picking().classic()) {
+                // Classic depicts the flames in the tiles. Their light reaches neighbouring ground without a plume.
+                if (board.combatDraws() != 0) { throw new AssertionError("Unexpected plumes on Classic tiles"); }
+                int adjacent = VulkanScene.id(scene, new Coords(4, 5));
+                int warm = 0;
+                for (int p = 0; p < COUNT; p++) {
+                    if (first[p + COUNT] == adjacent && (first[p] & 255) > (clear[p] & 255) + 1) { warm++; }
+                }
+                if (warm < 64) { throw new AssertionError("Classic fire cast too little light: " + warm); }
+                System.out.printf("Verified Classic firelight on %d neighbouring pixels without plumes%n", warm);
+                continue;
+            }
             for (int step = 0; step < 20; step++) { board.advance(.1); }
             var east = sample(view, readback, 0, 0);
             checkGeometry(clear, east);
