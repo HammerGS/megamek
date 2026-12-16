@@ -92,6 +92,46 @@ final class VulkanProps {
     }
 
     private record Pending(Coords at, BoardScene.Feature feature) { }
+    private record Modular(Coords at, BoardScene.Feature feature, Matrix4 pose, KitDoors.Layout doors) { }
+
+    /** The small part of a modular building that needs its original support. Rebuild shared models once
+     * per asset and resolve decorations against the new board's final roofs, including adjacent chunks. */
+    static final class Section {
+        private final List<Modular> structures = new ArrayList<>();
+        private List<Pending> objects;
+
+        long bytes() {
+            long size = objects == null ? 0 : 40L * objects.size();
+            for (var item : structures) {
+                var doors = item.doors();
+                size += 224L + 64L * doors.doors().size() + 32L * doors.blocks().size();
+            }
+            return size;
+        }
+    }
+
+    void append(BoardScene scene, Section section) {
+        for (var item : section.structures) {
+            world.set(item.pose());
+            modular(scene, scene.tile(item.at()), item.feature(), item.doors(), null);
+        }
+        if (section.objects != null) { deferred.add(section.objects); }
+    }
+
+    private void modular(BoardScene scene, BoardScene.Tile tile, BoardScene.Feature feature, KitDoors.Layout doors,
+          Section section) {
+        var owner = tile.coords();
+        if (section != null) { section.structures.add(new Modular(owner, feature, new Matrix4(world), doors)); }
+        if (feature.buildingRubble()) {
+            emit(owner, feature.asset(), ruins.computeIfAbsent(BuildingRubble.layout(feature, owner),
+                  VulkanProps::rubble), world, true);
+        } else {
+            sink.beginStructure(feature);
+            var key = new KitKey(feature.asset(), feature.footprintScale());
+            buildings.computeIfAbsent(key, Building::new).add(scene, tile, feature, doors);
+            sink.endStructure(owner);
+        }
+    }
     private record Portal(String asset, String road, BoardTunnel.Bore bore) { }
     private final Map<Portal, RigidGlb.Data> portals = new HashMap<>();
     private final Map<Coords, List<BoardTunnel>> entrances = new HashMap<>();
@@ -431,7 +471,7 @@ final class VulkanProps {
     }
 
     void preview(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners) {
-        collect(scene, prepared, owners, null, null);
+        collect(scene, prepared, owners, null, null, null);
     }
 
     void preview(Coords owner, BoardScene.Feature feature) {
@@ -465,9 +505,9 @@ final class VulkanProps {
         return model;
     }
 
-    /** A section with missing vegetation must retry placement on the next build. */
+    /** Retain only sections that can be fully replayed. Missing vegetation must retry placement next time. */
     boolean collect(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners, Planting planting,
-          GpuAssets assets) {
+          GpuAssets assets, Section section) {
         boolean routes = planting == null;
         boolean complete = true;
         List<Pending> pending = null;
@@ -478,7 +518,10 @@ final class VulkanProps {
             // Match the wall cut exactly, including raised bridge decks and widened road/rail corridors.
             if (tile.roadExits() != 0 || tile.deckRoadExits() != 0) {
                 var mouths = BoardTunnel.entrances(scene, tile);
-                if (!mouths.isEmpty()) { entrances.put(owner, mouths); }
+                if (!mouths.isEmpty()) {
+                    entrances.put(owner, mouths);
+                    complete = false;
+                }
                 for (var tunnel : mouths) {
                     var key = new Portal(tunnel.asset(), GpuRoads.texture(tunnel.kind()), tunnel.bore());
                     var model = portals.computeIfAbsent(key, k -> portal(k, assets));
@@ -489,6 +532,7 @@ final class VulkanProps {
                 GpuGeysers.addLava(geysers, scene, surface);
                 // Picking and support use these same fitted pieces, including the stacked logs after clearing.
                 for (var piece : surface.roughModels()) {
+                    complete = false;
                     var key = new Asset(piece.asset(), BoardDecoration.Colours.NONE, "", 0);
                     emit(owner, key.path(), objects.computeIfAbsent(key, this::object), piece.transform(), false);
                 }
@@ -512,6 +556,7 @@ final class VulkanProps {
                 if (surface.columns() && !BoardFeatures.columnFeature(tile, feature, this::foliage)) { continue; }
                 sink.feature(tile, feature);
                 if (GpuAuthoredBuilding.supports(feature)) {
+                    complete = false;
                     var layout = GpuAuthoredBuilding.layout(scene, tile, feature);
                     sink.beginStructure(feature);
                     authored(scene, prepared.authored().get(layout));
@@ -520,6 +565,7 @@ final class VulkanProps {
                 }
                 if (feature.decoration() != null || feature.authoredPlacement()) {
                     if (BoardRail.route(feature)) {
+                        complete = false;
                         var layout = BoardRail.layout(scene, tile, feature, surface, prepared.bridgeShapes()::get);
                         var model = rails.computeIfAbsent(layout, VulkanRails::model);
                         if (model != null) {
@@ -537,8 +583,7 @@ final class VulkanProps {
                 }
                 if (feature.buildingRubble()) {
                     place(owner, feature, surface, 1, true);
-                    emit(owner, feature.asset(), ruins.computeIfAbsent(BuildingRubble.layout(feature, owner),
-                          VulkanProps::rubble), world, true);
+                    modular(scene, tile, feature, KitDoors.Layout.NONE, section);
                 } else if (feature.kind() == BoardScene.FeatureKind.SCATTER && feature.asset().equals("scatter-plant")) {
                     if (!tile.liquid().present() && surface.ramps == 0) {
                         var support = prepared.plantSupports().getOrDefault(owner, surface);
@@ -546,11 +591,13 @@ final class VulkanProps {
                         if (transform != null) { complete &= plant(owner, BoardScatter.plantAsset(tile.surface()), transform); }
                     }
                 } else if (BoardIndustrial.supports(feature)) {
+                    complete = false;
                     sink.beginStructure(feature);
                     place(owner, feature, surface, 1, false);
                     industrial(owner, BoardIndustrial.layout(scene, tile));
                     sink.endStructure(owner);
                 } else if (feature.kind() == BoardScene.FeatureKind.BUILDING && BoardWall.supports(feature.asset())) {
+                    complete = false;
                     var layout = BoardWall.layout(scene, tile, feature);
                     sink.beginStructure(feature);
                     place(owner, feature, surface, 1, true);
@@ -558,25 +605,24 @@ final class VulkanProps {
                     sink.endStructure(owner);
                 } else if (feature.kind() == BoardScene.FeatureKind.BUILDING
                       && BoardMultiHexBuilding.supports(feature.asset())) {
+                    complete = false;
                     sink.beginStructure(feature);
                     place(owner, feature, surface, 1, true);
                     multiHex(owner, BoardMultiHexBuilding.layout(scene, tile, feature));
                     sink.endStructure(owner);
                 } else if (feature.kind() == BoardScene.FeatureKind.BUILDING && GpuBuilding.kitAsset(feature.asset())
                       && TilesetScenery.customBuildingFile(feature.asset()).isFile()) {
-                    sink.beginStructure(feature);
-                    var key = new KitKey(feature.asset(), feature.footprintScale());
                     place(owner, feature, surface, 1, true);
-                    buildings.computeIfAbsent(key, Building::new).add(scene, tile, feature,
-                          KitDoors.layout(scene, tile, feature, prepared.surfaces()));
-                    sink.endStructure(owner);
+                    modular(scene, tile, feature, KitDoors.layout(scene, tile, feature, prepared.surfaces()), section);
                 } else if (feature.kind() == BoardScene.FeatureKind.BUILDING
                       || feature.kind() == BoardScene.FeatureKind.FUEL_TANK
                       || feature.kind() == BoardScene.FeatureKind.INDUSTRIAL || BoardFeatures.mobileGear(feature.asset())) {
+                    complete = false;
                     rigid(tile, feature, surface);
                 } else if (!surface.columns() && (feature.kind() == BoardScene.FeatureKind.LIMB
                       || feature.kind() == BoardScene.FeatureKind.METAL
                       && BoardMetalDeposits.accepts(scene, tile, surface, feature))) {
+                    complete = false;
                     rigid(tile, feature, surface);
                 } else if (feature.kind() == BoardScene.FeatureKind.TREE
                       || (feature.kind() == BoardScene.FeatureKind.SCATTER && BoardFungus.asset(feature.asset()))) {
@@ -610,6 +656,7 @@ final class VulkanProps {
             }
             sink.feature(tile, null);
         }
+        if (section != null) { section.objects = pending; }
         return complete;
     }
 

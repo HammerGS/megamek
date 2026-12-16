@@ -117,6 +117,34 @@ class TerrainEditsTest {
     }
 
     @Test
+    void gameKeepsRemoteCityBlocksAndInvalidatesOnlyTheRimForALowerFloor() {
+        var avenue = BoardScenes.tile(new Coords(3, 4), BoardRoad.Kind.PAVED, 9, 0, BoardScene.Surface.CONCRETE);
+        var flat = replace(board(24), avenue);
+        var before = replace(flat, feature(CENTER, "buildings/standard/building-medium", BoardScene.FeatureKind.BUILDING));
+        var after = replace(before, flat.tile(CENTER).since(before.tile(CENTER))).withGround(before.ground());
+        var changed = TerrainEdits.gameTiles(before, after, -1, -1);
+        assertEquals(new HashSet<>(CENTER.allAtDistanceOrLess(2)), changed);
+        assertTrue(TerrainEdits.gameTiles(after, after, -1, -1).isEmpty());
+        var lower = TerrainEdits.gameTiles(before, after, -1, -3);
+        assertTrue(lower.removeAll(changed));
+        assertEquals(4 * (24 - 1), lower.size());
+        assertTrue(lower.stream().allMatch(at -> TerrainEdits.boundary(after, at)));
+        assertNull(TerrainEdits.gameTiles(before, board(23), -1, -1));
+    }
+
+    @Test
+    void gameplayOutletChangeReachesTheRemoteCurrent() {
+        var mouth = new Coords(0, 3);
+        var upstream = new Coords(22, 3);
+        var before = replace(board(24), BoardScenes.tile(mouth, BoardScene.Surface.GRASS, 0, 1, 0),
+              BoardScenes.tile(upstream, BoardScene.Surface.GRASS, 0, 1, 0));
+        var after = replace(before, raised(mouth.translated(2)));
+        var affected = TerrainEdits.gameTiles(before, after, -1, -1);
+        assertTrue(affected.contains(upstream));
+        assertTrue(affected.contains(mouth));
+    }
+
+    @Test
     void shoreUsesExactReachAndLocalPlannerDefersComplexEdits() {
         var dry = board(24);
         var wet = replace(dry, BoardScenes.tile(CENTER, BoardScene.Surface.GRASS, 0, 1, 0));

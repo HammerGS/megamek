@@ -52,6 +52,46 @@ final class TerrainEdits {
         chunks.add(new Coords(at.getX() / TerrainLod.CHUNK_SIZE, at.getY() / TerrainLod.CHUNK_SIZE));
     }
 
+    /**
+     * A game keeps the original foundations as buildings come down. Compare those separately from the live
+     * scenery. A new crater can also displace a distant pavement corner or change a bridge approach or outlet.
+     * The emitting backend decides which sections it can retain.
+     */
+    static Set<Coords> gameTiles(BoardScene before, BoardScene after, float previousFloor, float nextFloor) {
+        if (!GpuTerrain.sameBoard(before, after) || before.environment() != after.environment()) { return null; }
+        boolean floorChanged = previousFloor != nextFloor;
+        if (!floorChanged && before.tiles() == after.tiles() && before.ground() == after.ground()) { return Set.of(); }
+        var from = before.groundScene();
+        var to = after.groundScene();
+        boolean sameGround = before.ground() == after.ground();
+        var oldFit = sameGround ? null : BoardConcrete.of(from);
+        var newFit = sameGround ? null : BoardConcrete.of(to);
+        Set<Coords> affected = new HashSet<>();
+        boolean flow = false;
+        for (int i = 0; i < after.tiles().size(); i++) {
+            var was = before.tiles().get(i);
+            var tile = after.tiles().get(i);
+            var at = tile.coords();
+            if (!at.equals(was.coords())) { return null; }
+            if (floorChanged && boundary(after, at)) { affected.add(at); }
+            boolean fit = oldFit != newFit && !newFit.sameCorners(oldFit, at);
+            boolean formed = !sameGround && !BoardGround.sameInputs(from.tiles().get(i), to.tiles().get(i));
+            boolean bridge = (BoardBridge.feature(was) != null || BoardBridge.feature(tile) != null)
+                  && !java.util.Objects.equals(BoardBridge.deck(before, was), BoardBridge.deck(after, tile));
+            if (!fit && !formed && !bridge && (was == tile || was.sameGeometry(tile)
+                  && was.blackIce() == tile.blackIce() && was.cover().equals(tile.cover()))) { continue; }
+            flow |= GpuTerrain.changesFlow(after, was, tile);
+            dependents(before, after, at, fit || formed || bridge || reshapes(was, tile), affected, null);
+        }
+        if (flow) {
+            // An outlet can reverse a remote stretch even when none of its banks changed.
+            for (var tile : after.tiles()) {
+                if (tile.liquid().present()) { affected.add(tile.coords()); }
+            }
+        }
+        return affected;
+    }
+
     /** A tree or stone is placed again on its support. Routes and authored objects can span other chunks. */
     private static boolean local(BoardScene.Tile tile) {
         return !tile.liquid().present() && natural(tile);

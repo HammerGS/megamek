@@ -51,6 +51,7 @@ final class VulkanEditorCheck {
 
     static void verify(String device, boolean offsets) throws Exception {
         verifyTops();
+        verifyCityImpact();
         VulkanEditorObjectCheck.verify(device, offsets);
         VulkanDecalCheck.verify(device, offsets);
         VulkanStructureCheck.verify(device, offsets);
@@ -204,14 +205,54 @@ final class VulkanEditorCheck {
         return revision;
     }
 
-    private void compare(VulkanScene.Revision cached, VulkanScene.Revision fresh) {
+    /** A crater lowers the board edge, but a distant building, its pavement and road should stay resident. */
+    private static void verifyCityImpact() {
+        var board = Board.createEmptyBoard(18, 5);
+        var falling = new Coords(15, 2);
+        var remote = new Coords(4, 2);
+        for (var at : java.util.List.of(falling, remote)) {
+            board.setHex(at, new Hex(0, "pavement:1;building:2:0;bldg_elev:3;bldg_cf:40", ""));
+        }
+        for (int y = 0; y < board.getHeight(); y++) {
+            board.setHex(new Coords(5, y), new Hex(0, "pavement:1;road:1:9", ""));
+        }
+        var camera = new BoardCamera();
+        camera.resize(WIDTH, HEIGHT);
+        camera.camera.zoom = BoardGeometry.width() / 54;
+        camera.center(BoardGeometry.center(falling, 0));
+        var state = new GpuBoardState();
+        var cache = new VulkanScene.EditCache();
+        var original = GpuEditorTerrainPreviews.scene(board);
+        var before = new VulkanScene.Load(original, camera, BoardAtmosphere.DEFAULTS, state, false).build(cache);
+        board.setHex(falling, new Hex(-3, "rough:1", ""));
+        var changed = GpuEditorTerrainPreviews.scene(board);
+        var load = new VulkanScene.Load(changed, camera, BoardAtmosphere.DEFAULTS, state, false);
+        var cached = load.build(cache);
+        var fresh = new VulkanScene.Load(changed, camera, BoardAtmosphere.DEFAULTS, state, false).build();
+        if (cache.reused() == 0 || cached.picking().surfaces().get(remote) != before.picking().surfaces().get(remote)
+              || cached.picking().floor() >= before.picking().floor()
+              || cached.picking().buildings().stream().noneMatch(p -> p.owner().equals(remote))
+              || cached.picking().buildings().stream().anyMatch(p -> p.owner().equals(falling))
+              || !Objects.equals(cached.masks(), fresh.masks()) || cached.firstRoad() == cached.afterRoad()) {
+            throw new AssertionError("City crater reused " + cache.reused() + " sections, with "
+                  + (cached.afterRoad() - cached.firstRoad()) + " road draws and "
+                  + cached.picking().buildings().size() + " building parts");
+        }
+        compareBatch(cached, fresh);
+    }
+
+    private static void compareBatch(VulkanScene.Revision cached, VulkanScene.Revision fresh) {
         var a = cached.batch();
         var b = fresh.batch();
         if (!equalBits(a.vertices(), b.vertices()) || !sameTriangles(a, b)
               || !equalBits(a.instances(), b.instances()) || !Arrays.equals(a.jobs(), b.jobs())
               || !Arrays.equals(a.parts(), b.parts()) || !equalBits(a.bounds(), b.bounds())) {
-            throw new AssertionError("Cached batch differs from fresh build at step " + step);
+            throw new AssertionError("Cached batch differs from fresh build");
         }
+    }
+
+    private void compare(VulkanScene.Revision cached, VulkanScene.Revision fresh) {
+        compareBatch(cached, fresh);
         var actual = cached.textures();
         var expected = fresh.textures();
         if (!cached.hasCrust() || cached.plainGround().length == 0) {

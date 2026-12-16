@@ -4191,7 +4191,8 @@ final class GpuTerrain implements Disposable {
                           () -> checkBuild(generation, stale), progress, roadMaskData)
                           : onlyPaint ? preparePaint(scene, x, y, bottom, buildLod, paintSurfaces, paint, repainted,
                           () -> checkBuild(generation, stale), plants)
-                          : prepare(scene, x, y, bottom, buildLod, flow, settings, reuse, waterShapes,
+                          : prepare(scene, chunkTiles(scene, x, y, x + CHUNK_SIZE, y + CHUNK_SIZE, reuse),
+                          bottom, buildLod, flow, settings, reuse, waterShapes,
                           () -> checkBuild(generation, stale), progress, roadMaskData, paint, paintSurfaces, plants,
                           keptPlants, buildLod)))), detailWorker),
               null, null, progress, stale);
@@ -4814,19 +4815,32 @@ final class GpuTerrain implements Disposable {
     static Prepared prepare(BoardScene scene, int startX, int startY, float floor, TerrainLod lod,
           Map<Coords, BoardFlow.Current> currents, TerrainSettings settings, Map<Coords, List<BoardDecals.Stamp>> paint,
           Runnable check, TerrainLoadProgress progress, GpuRoads.Masks masks) {
-        return prepare(scene, startX, startY, floor, lod, currents, settings, Set.of(), Map.of(), check, progress,
-              masks, paint, Map.of(), null, Map.of(), lod);
+        return prepare(scene, chunkTiles(scene, startX, startY, startX + CHUNK_SIZE, startY + CHUNK_SIZE, Set.of()),
+              floor, lod, currents, settings, Set.of(), Map.of(), check, progress, masks, paint, Map.of(), null,
+              Map.of(), lod);
     }
 
     /** One installation serves all zoom levels. Keep the full reed lattice for camera-selected density prefixes. */
-    static Prepared preparePersistent(BoardScene scene, int startX, int startY, float floor, TerrainLod lod,
+    static Prepared preparePersistent(BoardScene scene, int startX, int startY, int endX, int endY, float floor, TerrainLod lod,
           Map<Coords, BoardFlow.Current> currents, TerrainSettings settings, Map<Coords, List<BoardDecals.Stamp>> paint,
           Runnable check, TerrainLoadProgress progress, GpuRoads.Masks masks, BoardPlanting planting) {
-        return prepare(scene, startX, startY, floor, lod, currents, settings, Set.of(), Map.of(), check, progress,
-              masks, paint, Map.of(), planting, Map.of(), TerrainLod.FULL);
+        return prepare(scene, chunkTiles(scene, startX, startY, endX, endY, Set.of()), floor, lod, currents, settings,
+              Set.of(), Map.of(), check, progress, masks, paint, Map.of(), planting, Map.of(), TerrainLod.FULL);
     }
 
-    private static Prepared prepare(BoardScene scene, int startX, int startY, float floor, TerrainLod lod,
+    private static List<BoardScene.Tile> chunkTiles(BoardScene scene, int startX, int startY, int endX, int endY,
+          Set<Coords> reused) {
+        List<BoardScene.Tile> tiles = new ArrayList<>();
+        for (int x = startX; x < Math.min(scene.width(), endX); x++) {
+            for (int y = startY; y < Math.min(scene.height(), endY); y++) {
+                var tile = scene.tile(x, y);
+                if (!reused.contains(tile.coords())) { tiles.add(tile); }
+            }
+        }
+        return tiles;
+    }
+
+    private static Prepared prepare(BoardScene scene, List<BoardScene.Tile> chunkTiles, float floor, TerrainLod lod,
           Map<Coords, BoardFlow.Current> currents, TerrainSettings settings, Set<Coords> reused,
           Map<Coords, BoardSurface.WaterGeometry> waterShapes, Runnable check, TerrainLoadProgress progress,
           GpuRoads.Masks masks, Map<Coords, List<BoardDecals.Stamp>> paint,
@@ -4835,13 +4849,6 @@ final class GpuTerrain implements Disposable {
         var obstacles = new BoardObstacles.Cache(scene.groundScene());
         check.run();
         // Sculpting is pure CPU work per hex: prepare the chunk's surfaces and cliffs in parallel, then build meshes.
-        List<BoardScene.Tile> chunkTiles = new ArrayList<>();
-        for (int x = startX; x < Math.min(scene.width(), startX + CHUNK_SIZE); x++) {
-            for (int y = startY; y < Math.min(scene.height(), startY + CHUNK_SIZE); y++) {
-                Coords coords = new Coords(x, y);
-                if (!reused.contains(coords)) { chunkTiles.add(scene.tile(coords)); }
-            }
-        }
         Map<Coords, BoardSurface> surfaces = new java.util.concurrent.ConcurrentHashMap<>();
         progress.begin("surfaces", chunkTiles.size() + reused.size());
         waterShapes.forEach((coords, shape) -> surfaces.put(coords, shape.surface(scene)));

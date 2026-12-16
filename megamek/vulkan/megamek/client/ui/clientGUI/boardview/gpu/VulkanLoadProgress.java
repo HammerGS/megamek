@@ -19,9 +19,9 @@ final class VulkanLoadProgress {
     private int ready;
     private Sections sections;
 
-    VulkanLoadProgress(int width, int height) {
-        columns = Math.ceilDiv(width, GpuTerrain.CHUNK_SIZE);
-        rows = Math.ceilDiv(height, GpuTerrain.CHUNK_SIZE);
+    VulkanLoadProgress(int columns, int rows) {
+        this.columns = columns;
+        this.rows = rows;
     }
 
     int count() { return columns * rows; }

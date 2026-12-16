@@ -42,8 +42,18 @@ final class VulkanRoads {
     private float[] scratch = new float[0];
 
     // Keep just position, normal and the two UV pairs until the shared mask has a place.
-    private record Coat(Coords owner, String material, int metadata, Cell cell, float[] data, short[] indices) {
+    private record Coat(Coords owner, String material, int metadata, BoardScene.Pixels mask, float[] data, short[] indices) {
         int vertexCount() { return data.length / COAT_FLOATS; }
+    }
+
+    /** Keep the fitted, clipped coats. Atlas positions belong to the next board, even for a reused road. */
+    record Section(List<Coat> coats, List<BoardScene.Pixels> masks) {
+        long bytes() {
+            long bytes = 0;
+            for (var coat : coats) { bytes += 96L + 4L * coat.data().length + 2L * coat.indices().length; }
+            for (var mask : masks) { bytes += 48L + 4L * mask.stored(); }
+            return bytes;
+        }
     }
 
     int vertexFloats() { return coats.stream().mapToInt(coat -> coat.vertexCount() * 16).reduce(0, Math::addExact); }
@@ -73,7 +83,8 @@ final class VulkanRoads {
         return sorted;
     }
 
-    void collect(List<Run> runs) {
+    Section collect(List<Run> runs, boolean retain) {
+        int first = coats.size();
         for (var run : runs) {
             Coords owner = run.owner();
             for (var p : run.patches()) {
@@ -91,6 +102,17 @@ final class VulkanRoads {
                 save(owner, material, p, cell);
             }
         }
+        if (!retain || runs.isEmpty()) { return null; }
+        // Keep mask discovery order, including a patch clipped away completely.
+        var masks = runs.stream().flatMap(run -> run.patches().stream())
+              .map(p -> p.mask().pixels()).distinct().toList();
+        return new Section(List.copyOf(coats.subList(first, coats.size())), masks);
+    }
+
+    void append(Section section, ForkJoinPool workers) {
+        if (section == null) { return; }
+        for (var mask : section.masks()) { cells.computeIfAbsent(mask, pixels -> new Cell(pixels, workers)); }
+        coats.addAll(section.coats());
     }
 
     private void save(Coords owner, String material, GpuTerrain.RoadPatch patch, Cell cell) {
@@ -126,7 +148,7 @@ final class VulkanRoads {
         if (kept != indices.length) { indices = Arrays.copyOf(indices, kept); }
         int metadata = GpuRoads.finish(patch.patch()) + 8;
         if ("roads/dirt".equals(material)) { metadata |= 16; }
-        coats.add(new Coat(owner, material, metadata, cell, compact.toArray(), indices));
+        coats.add(new Coat(owner, material, metadata, patch.mask().pixels(), compact.toArray(), indices));
     }
 
     private record Encoded(GpuRoadMaskAtlas.Cell mask, GpuRoadMaskAtlas.Coverage coverage) { }
@@ -202,7 +224,7 @@ final class VulkanRoads {
         var pixels = ByteBuffer.allocateDirect(Math.multiplyExact(width * height / 2, layer + 1));
         for (Cell cell : ordered) { cell.write(pixels, width, height); }
         for (Coat coat : coats) {
-            var cell = coat.cell();
+            var cell = cells.get(coat.mask());
             var mouths = entrances.get(coat.owner());
             // A negative cutoff marks a coat. Five fractional bits below .5 keep array sampling on the same layer.
             float tag = -1 - cell.layer - coat.metadata() / 64f;
