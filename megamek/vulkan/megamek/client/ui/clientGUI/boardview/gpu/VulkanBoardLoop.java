@@ -43,6 +43,7 @@ final class VulkanBoardLoop {
     private boolean eid;
     private VulkanBoardRenderer.Time time;
     private TerrainLod installedDetail;
+    private VulkanProps.Planting pendingPlants;
     private boolean classic;
     private boolean reloadAssets;
     private VulkanScene.EditCache edits;
@@ -179,6 +180,7 @@ final class VulkanBoardLoop {
                 continue;
             }
             installedDetail = request.lod;
+            pendingPlants = request.planting;
             LOGGER.debug("Prepared geometry and textures in {} ms ({} cached layers)",
                   (System.nanoTime() - began) / 1e6, revision.textures().cachedLayers());
             return revision;
@@ -304,6 +306,7 @@ final class VulkanBoardLoop {
             if (forecast && boardState() != null) { boardState().update(desired.source(), prepared.picking().settings()); }
             pending = null;
             installedDetail = request.lod;
+            pendingPlants = request.planting;
             return true;
         }
 
@@ -406,6 +409,10 @@ final class VulkanBoardLoop {
         var installed = board.scene();
         var displayed = timeline.frame().withScene(installed);
         var state = boardState();
+        if (state != null && !timeline.playback.reviewing() && !timeline.history.replaying()) {
+            pendingPlants.install(state.planting());
+        }
+        pendingPlants = null;
         BoardAtmosphere.Settings sky = null;
         var settings = TerrainSettings.current();
         float detailScale = settings.switches().get(BoardSwitch.DETAIL_SCALE);

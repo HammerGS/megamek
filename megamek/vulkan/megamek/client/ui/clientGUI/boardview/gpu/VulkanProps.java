@@ -13,6 +13,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.ObjIntConsumer;
 
 import com.badlogic.gdx.graphics.Color;
@@ -60,7 +61,11 @@ final class VulkanProps {
 
     /** Window-thread snapshot. Terrain workers never query the mutable planting or its placement cache. */
     static final class Planting {
+        private record Placement(Coords owner, BoardScene.Feature feature, Optional<Matrix4> pose) { }
+
         private final Map<Coords, List<BoardScene.Feature>> retained;
+        private final Map<Coords, Map<BoardScene.Feature, Optional<Matrix4>>> poses;
+        private final List<Placement> added = new ArrayList<>();
         private final BitSet fields;
         private final int height;
 
@@ -68,9 +73,11 @@ final class VulkanProps {
             height = scene.height();
             if (planting == null) {
                 retained = Map.of();
+                poses = Map.of();
                 fields = null;
                 return;
             }
+            poses = Map.copyOf(planting.poses);
             fields = new BitSet(scene.tiles().size());
             var changed = new HashMap<Coords, List<BoardScene.Feature>>();
             for (var tile : scene.tiles()) {
@@ -89,6 +96,11 @@ final class VulkanProps {
 
         List<BoardScene.Feature> features(BoardScene.Tile tile) {
             return retained.getOrDefault(tile.coords(), tile.features());
+        }
+
+        /** Called only on the window thread after a successful install, never by a forecast or a cancelled worker. */
+        void install(BoardPlanting planting) {
+            for (var item : added) { planting.poses(item.owner()).put(item.feature(), item.pose()); }
         }
     }
 
@@ -657,14 +669,16 @@ final class VulkanProps {
                     var tree = trees.computeIfAbsent(feature.asset(), this::tree);
                     if (tree == null) { complete = false; continue; }
                     var support = prepared.plantSupports().getOrDefault(owner, surface);
-                    if (!scatter && BoardFeatures.rigid(feature.asset())) {
+                    if (!routes && !scatter && BoardFeatures.rigid(feature.asset())) {
                         if (colony == null) {
                             colony = new BoardPlantColony(scene, tile,
                                   next -> prepared.plantSupports().getOrDefault(next.coords(), support));
                         }
-                        var root = BoardPlantColony.rooted(feature.asset())
-                              ? roots.computeIfAbsent(feature.asset(), asset -> roots(asset, tree)) : null;
-                        if (!colony.place(feature, tree.bounds(), root, support, world)) { continue; }
+                        // A speculative section must not replay a pose whose installation was cancelled.
+                        int count = planting.added.size();
+                        boolean visible = placeColony(planting, colony, tile, feature, tree, support);
+                        complete &= count == planting.added.size();
+                        if (!visible) { continue; }
                     } else {
                         place(owner, feature, support, tree.bounds().getDepth(), false);
                     }
@@ -682,6 +696,26 @@ final class VulkanProps {
         }
         if (section != null) { section.objects = pending; }
         return complete;
+    }
+
+    /** A rejected pose stays rejected even after a neighbour disappears. New decisions are provisional. */
+    private boolean placeColony(Planting planting, BoardPlantColony colony, BoardScene.Tile tile, BoardScene.Feature feature,
+          Tree tree, BoardSurface support) {
+        var saved = planting.poses.getOrDefault(tile.coords(), Map.of()).get(feature);
+        if (saved != null) {
+            if (saved.isEmpty()) { return false; }
+            world.set(saved.orElseThrow());
+            colony.retain(feature, tree.bounds(), world, tile.elevation());
+            return true;
+        }
+        var root = BoardPlantColony.rooted(feature.asset())
+              ? roots.computeIfAbsent(feature.asset(), asset -> roots(asset, tree)) : null;
+        boolean placed = colony.place(feature, tree.bounds(), root, support, world);
+        if (planting.fields != null) {
+            var pose = placed ? Optional.of(new Matrix4(world)) : Optional.<Matrix4>empty();
+            planting.added.add(new Planting.Placement(tile.coords(), feature, pose));
+        }
+        return placed;
     }
 
     private static BoardPlantColony.Roots roots(String asset, Tree tree) {

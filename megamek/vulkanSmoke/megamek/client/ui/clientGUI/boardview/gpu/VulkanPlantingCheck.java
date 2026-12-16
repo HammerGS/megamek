@@ -1,9 +1,14 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
+import com.badlogic.gdx.math.Vector3;
+import megamek.common.board.Board;
 import megamek.common.board.Coords;
+import org.megamek.render.InstancePass;
 
 /** Exercise window-thread load capture without allocating GPU resources or loading a second map. */
 final class VulkanPlantingCheck {
@@ -53,6 +58,54 @@ final class VulkanPlantingCheck {
                 throw new AssertionError("A later revision changed another terrain job's planting");
             }
         }
+    }
+
+    /** Overpack one patch so a casualty would let previously rejected crystals take root. */
+    static void colonies() {
+        var at = new Coords(2, 2);
+        var plants = new ArrayList<BoardScene.Feature>();
+        for (int i = 0; i < 17; i++) {
+            plants.add(new BoardScene.Feature("crystal/single-pointed", 0, 0, 17 * i, 1, 2, 0, BoardScene.FeatureKind.TREE));
+        }
+        var plain = GpuEditorTerrainPreviews.scene(Board.createEmptyBoard(5, 5));
+        var tiles = new ArrayList<>(plain.tiles());
+        int index = at.getX() * plain.height() + at.getY();
+        tiles.set(index, tiles.get(index).withStanding(List.copyOf(plants)));
+        var scene = plain.withTiles(List.copyOf(tiles));
+        var camera = VulkanMapPreview.camera(scene, null, 1);
+        var state = new GpuBoardState();
+        var cache = new VulkanScene.EditCache();
+        new VulkanScene.Load(scene, camera, BoardAtmosphere.DEFAULTS, state, false).build(cache);
+        if (!state.planting().poses.isEmpty()) { throw new AssertionError("Uninstalled planting changed the board"); }
+        var request = new VulkanScene.Load(scene, camera, BoardAtmosphere.DEFAULTS, state, false);
+        request.build(cache);
+        request.planting.install(state.planting());
+        var saved = state.planting().poses(at);
+        if (saved.size() != plants.size() || saved.values().stream().noneMatch(Optional::isEmpty)
+              || saved.get(plants.getFirst()).isEmpty()) {
+            throw new AssertionError("Missing accepted or rejected colony members");
+        }
+        plants.removeFirst();
+        var expected = plants.stream().flatMap(feature -> saved.get(feature).stream())
+              .map(pose -> pose.getTranslation(new Vector3())).toList();
+        tiles.set(index, tiles.get(index).withStanding(List.copyOf(plants)));
+        var changed = scene.withTiles(List.copyOf(tiles));
+        var revision = new VulkanScene.Load(changed, camera, BoardAtmosphere.DEFAULTS, state, false).build(cache);
+        var actual = new ArrayList<Vector3>();
+        var batch = revision.batch();
+        var data = batch.instances();
+        int owner = VulkanScene.id(scene, at);
+        // Caster runs contain one near instance per visible plant, independent of the current zoom.
+        for (int i = revision.trees().firstCaster() * InstancePass.JOB_WORDS; i < batch.jobs().length;
+              i += InstancePass.JOB_WORDS) {
+            for (int p = 0; p < batch.jobs()[i + 2]; p++) {
+                int k = (batch.jobs()[i] + p) * InstancePass.INSTANCE_FLOATS;
+                if (data[k + 13] == owner) {
+                    actual.add(new Vector3(data[k], data[k + 1], data[k + 2]));
+                }
+            }
+        }
+        if (expected.isEmpty() || !expected.equals(actual)) { throw new AssertionError("Colony moved after damage"); }
     }
 
     private static BoardScene.Tile tile(int x) {

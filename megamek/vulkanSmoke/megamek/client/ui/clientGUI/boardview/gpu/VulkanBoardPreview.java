@@ -83,6 +83,7 @@ public final class VulkanBoardPreview {
             }
             if (updates) {
                 VulkanPlantingCheck.verify();
+                VulkanPlantingCheck.colonies();
                 VulkanFlagCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
                 VulkanTreeShadowCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
                 VulkanPlacedWindCheck.verify(args[0], Boolean.getBoolean("explicitOffsets"));
