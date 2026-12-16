@@ -45,18 +45,30 @@ final class GpuDesignators implements Disposable {
      */
     void render(Camera camera, List<BoardScene.Designation> designations, float seconds) {
         clock += seconds;
-        beams.begin();
-        if (designations.isEmpty()) {
-            return;
+        if (collect(camera, designations, clock) > 0) {
+            beams.render(camera, 0);
         }
-        float pulse = pulse(clock);
+    }
+
+    /**
+     * Queues every designation still in effect, pulsing at {@code seconds} on any steady clock; the Vulkan board draws
+     * the queue ({@link #vertices}) in its own beam pass.
+     *
+     * @return the quads queued
+     */
+    int collect(Camera camera, List<BoardScene.Designation> designations, float seconds) {
+        beams.begin();
+        float pulse = pulse(seconds);
         for (BoardScene.Designation designation : designations) {
             UnitAttack.center(null, designation.source(), from);
             UnitAttack.center(null, designation.target(), to);
             draw(beams, camera, from, to, pulse, pulse);
         }
-        beams.render(camera, 0);
+        return beams.size();
     }
+
+    /** The quads {@link #collect} queued, borrowed until it next runs. */
+    float[] vertices() { return beams.vertices(); }
 
     /** Links its program now (GpuBattleView's warm-up), not at the first designator in play. */
     void prepare() { beams.prepare(); }
