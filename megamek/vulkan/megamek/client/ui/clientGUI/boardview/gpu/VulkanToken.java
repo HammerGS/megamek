@@ -20,7 +20,7 @@ record VulkanToken(GpuUnitModel visual, float[] vertices, int[] indices, float r
         var parts = visual.instance.getNode(MeepleVisual.ROOT).parts;
         int vertexCount = 0, indexCount = 0;
         for (var part : parts) {
-            vertexCount += part.meshPart.mesh.getNumVertices();
+            vertexCount += UnitMesh.geometry(part).count();
             indexCount += part.meshPart.size;
         }
         float[] vertices = new float[vertexCount * 16];
@@ -28,15 +28,12 @@ record VulkanToken(GpuUnitModel visual, float[] vertices, int[] indices, float r
         int base = 0, next = 0;
         double radius2 = 0;
         for (var part : parts) {
-            var mesh = part.meshPart.mesh;
-            var source = mesh.getVerticesBuffer(false);
-            var order = mesh.getIndicesBuffer(false);
+            var mesh = UnitMesh.geometry(part);
             var diffuse = part.material.get(ColorAttribute.class, ColorAttribute.Diffuse);
             var color = diffuse == null ? Color.WHITE : diffuse.color;
-            for (int i = 0; i < mesh.getNumVertices(); i++) {
+            for (int i = 0; i < mesh.count(); i++) {
                 int at = (base + i) * 16;
-                // MeepleVisual's MeshBuilder layout is position, normal and UV.
-                source.get(i * 8, vertices, at, 8);
+                System.arraycopy(mesh.vertices(), i * mesh.stride(), vertices, at, mesh.stride());
                 vertices[at + 8] = color.r;
                 vertices[at + 9] = color.g;
                 vertices[at + 10] = color.b;
@@ -45,9 +42,9 @@ record VulkanToken(GpuUnitModel visual, float[] vertices, int[] indices, float r
                 radius2 = Math.max(radius2, x * x + y * y + z * z);
             }
             for (int i = 0; i < part.meshPart.size; i++) {
-                indices[next++] = base + Short.toUnsignedInt(order.get(part.meshPart.offset + i));
+                indices[next++] = base + mesh.index(part.meshPart.offset + i);
             }
-            base += mesh.getNumVertices();
+            base += mesh.count();
         }
         float radius = radius2 == 0 ? 0 : Math.nextUp((float) Math.sqrt(radius2));
         return new VulkanToken(visual, vertices, indices, radius);

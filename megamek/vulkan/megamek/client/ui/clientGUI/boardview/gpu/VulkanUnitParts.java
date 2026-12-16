@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.graphics.g3d.model.NodePart;
@@ -39,37 +38,37 @@ final class VulkanUnitParts {
     }
 
     private record Key(int id, int part) { }
-    private record Surface(Mesh mesh, int start, int length, float roughness, float metal, String board) {
+    private record Surface(UnitGeometry mesh, int start, int length, float roughness, float metal, String board) {
         static Surface of(NodePart part) {
             var range = part.meshPart;
             var material = part.material;
             var finish = material.get(GpuModelMaterial.class, GpuModelMaterial.TYPE);
-            return new Surface(range.mesh, range.offset, range.size,
+            return new Surface(UnitMesh.geometry(part), range.offset, range.size,
                   finish == null ? .85f : finish.roughness, finish == null ? 0 : finish.metallic,
                   finish == null ? null : finish.board);
         }
 
         /** Remap only referenced vertices. Several material ranges can occupy the same source buffer. */
         float pack(FloatArray vertices, IntArray indices, int layer) {
-            var data = mesh.getVerticesBuffer(false);
-            var order = mesh.getIndicesBuffer(false);
-            int[] remap = new int[mesh.getNumVertices()];
+            float[] data = mesh.vertices();
+            int[] remap = new int[mesh.count()];
             Arrays.fill(remap, -1);
             int count = 0;
             float radius2 = 0;
             var point = new Vector3();
             for (int i = start; i < start + length; i++) {
-                int index = Short.toUnsignedInt(order.get(i));
+                int index = mesh.index(i);
                 if (remap[index] < 0) {
                     remap[index] = count++;
-                    int at = index * RigidGlb.STRIDE;
-                    point.set(data.get(at), data.get(at + 1), data.get(at + 2));
+                    int at = index * mesh.stride();
+                    int position = at + mesh.position(), normal = at + mesh.normal(), color = at + mesh.color();
+                    point.set(data[position], data[position + 1], data[position + 2]);
                     radius2 = Math.max(radius2, point.len2());
                     vertices.add(point.x, point.y, point.z);
-                    vertices.add(data.get(at + 3), data.get(at + 4), data.get(at + 5));
+                    vertices.add(data[normal], data[normal + 1], data[normal + 2]);
                     if (layer < 0) { vertices.add(roughness, metal); }
-                    else { vertices.add(data.get(at + 10), data.get(at + 11)); }
-                    vertices.add(data.get(at + 6), data.get(at + 7), data.get(at + 8), layer);
+                    else { vertices.add(data[at + mesh.uv()], data[at + mesh.uv() + 1]); }
+                    vertices.add(data[color], data[color + 1], data[color + 2], layer);
                     vertices.add(0, 0, 0, -1); // Token coordinates are unused by rigid parts.
                 }
                 indices.add(remap[index]);

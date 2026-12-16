@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.function.Function;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.VertexAttributes.Usage;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.graphics.g3d.model.NodePart;
@@ -117,15 +116,9 @@ final class VulkanCasualtyPass implements AutoCloseable {
             next.put(geometry.flip());
             geometry = next;
         }
-        var mesh = range.mesh;
-        int stride = mesh.getVertexSize() / Float.BYTES;
-        var vertices = mesh.getVerticesBuffer(false);
-        var indices = mesh.getNumIndices() == 0 ? null : mesh.getIndicesBuffer(false);
-        var attributes = mesh.getVertexAttributes();
-        int pos = attributes.getOffset(Usage.Position);
-        int normal = attributes.getOffset(Usage.Normal, -1);
-        int uv = attributes.getOffset(Usage.TextureCoordinates, -1);
-        int rgb = attributes.getOffset(Usage.ColorUnpacked, -1);
+        var mesh = UnitMesh.geometry(part);
+        float[] vertices = mesh.vertices();
+        int pos = mesh.position(), normal = mesh.normal(), uv = mesh.uv(), rgb = mesh.color();
         var diffuse = part.material.get(ColorAttribute.class, ColorAttribute.Diffuse);
         var base = diffuse == null ? Color.WHITE : diffuse.color;
         if ("paint".equals(part.material.id) && VulkanUnitParts.supported(unit)) {
@@ -142,13 +135,13 @@ final class VulkanCasualtyPass implements AutoCloseable {
         }
         float textured = "meeple-artwork".equals(part.material.id) ? 1 : 0;
         for (int i = range.offset; i < range.offset + range.size; i++) {
-            int at = (indices == null ? i : Short.toUnsignedInt(indices.get(i))) * stride;
-            for (int j = 0; j < 3; j++) { geometry.putFloat(vertices.get(at + pos + j)); }
-            for (int j = 0; j < 3; j++) { geometry.putFloat(normal < 0 ? j == 2 ? 1 : 0 : vertices.get(at + normal + j)); }
-            for (int j = 0; j < 2; j++) { geometry.putFloat(uv < 0 ? 0 : vertices.get(at + uv + j)); }
-            geometry.putFloat(base.r * (rgb < 0 ? 1 : vertices.get(at + rgb)));
-            geometry.putFloat(base.g * (rgb < 0 ? 1 : vertices.get(at + rgb + 1)));
-            geometry.putFloat(base.b * (rgb < 0 ? 1 : vertices.get(at + rgb + 2)));
+            int at = mesh.offset(i);
+            for (int j = 0; j < 3; j++) { geometry.putFloat(vertices[at + pos + j]); }
+            for (int j = 0; j < 3; j++) { geometry.putFloat(normal < 0 ? j == 2 ? 1 : 0 : vertices[at + normal + j]); }
+            for (int j = 0; j < 2; j++) { geometry.putFloat(uv < 0 ? 0 : vertices[at + uv + j]); }
+            geometry.putFloat(base.r * (rgb < 0 ? 1 : vertices[at + rgb]));
+            geometry.putFloat(base.g * (rgb < 0 ? 1 : vertices[at + rgb + 1]));
+            geometry.putFloat(base.b * (rgb < 0 ? 1 : vertices[at + rgb + 2]));
             geometry.putFloat(textured);
         }
     }
