@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.Arrays;
 import javax.imageio.ImageIO;
 
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
@@ -30,15 +31,17 @@ public final class VulkanClient implements GpuHost.DesktopRenderer {
     private VulkanDevice gpu;
     private VulkanPipelineCache cache;
 
-    VulkanClient() { }
-
-    public static void main(String[] args) {
+    public VulkanClient() {
         System.getProperties().putIfAbsent("org.lwjgl.system.stackSize", "256");
         // A direct connection can skip the lobby. Select the same Cocoa main-thread dispatch before GLFW loads.
         Lwjgl3ApplicationConfiguration.useGlfwAsync();
-        var client = new VulkanClient();
-        GpuHost.desktopRenderer = client;
-        GpuBoardWindow.gameRenderer = client::play;
+    }
+
+    public static void main(String[] args) {
+        if (args.length > 0 && ("--opengl".equalsIgnoreCase(args[0]) || "--vulkan".equalsIgnoreCase(args[0]))) {
+            System.setProperty(GpuHost.RENDERER_PROPERTY, args[0].substring(2));
+            args = Arrays.copyOfRange(args, 1, args.length);
+        }
         MegaMek.main(args);
     }
 
@@ -47,7 +50,7 @@ public final class VulkanClient implements GpuHost.DesktopRenderer {
         VulkanDesktop.run(root, window, gpu, cache);
     }
 
-    void play(GpuBoardWindow game) {
+    @Override public void play(GpuBoardWindow game) {
         if (!game.gameRequested()) { return; }
         long start = System.nanoTime();
         try {
@@ -58,8 +61,6 @@ public final class VulkanClient implements GpuHost.DesktopRenderer {
             if (GpuHost.keepsOpen()) { cache.save(); }
         } catch (IOException failure) {
             throw new UncheckedIOException("Could not open the Vulkan board", failure);
-        } finally {
-            if (GpuHost.desktopRenderer != this) { close(); }
         }
     }
 
@@ -69,6 +70,7 @@ public final class VulkanClient implements GpuHost.DesktopRenderer {
             glfwSetWindowShouldClose(window.handle(), false);
             return;
         }
+        GpuHost.requestGraphicsCard();
         GdxNativesLoader.load();
         var bounds = GpuHost.loadBounds();
         window = VulkanWindow.standalone(title, bounds.width(), bounds.height(), false);
@@ -93,7 +95,11 @@ public final class VulkanClient implements GpuHost.DesktopRenderer {
             LOGGER.info("3D board: Vulkan {} on {}, driver {}", gpu.apiVersion(), gpu.name(), gpu.driverVersion());
             cache = new VulkanPipelineCache(gpu, Configuration.configDir().toPath().resolve("gpu-pipeline-cache"));
         } catch (RuntimeException | Error failure) {
-            close();
+            try {
+                close();
+            } catch (RuntimeException | Error cleanup) {
+                failure.addSuppressed(cleanup);
+            }
             throw failure;
         }
     }

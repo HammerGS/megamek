@@ -5,6 +5,8 @@ import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
+import java.util.ServiceConfigurationError;
+import java.util.ServiceLoader;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.SwingUtilities;
 
@@ -35,6 +37,8 @@ import com.badlogic.gdx.scenes.scene2d.utils.TransformDrawable;
 import com.badlogic.gdx.utils.BufferUtils;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.GdxRuntimeException;
+import com.badlogic.gdx.utils.Os;
+import com.badlogic.gdx.utils.SharedLibraryLoader;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.gdx.DisplayScale;
@@ -118,11 +122,26 @@ public final class GpuHost {
     /** Owns native resources across desktop and board scenes for the lifetime of this GPU thread. */
     interface DesktopRenderer extends AutoCloseable {
         void render(Root root);
+        void play(GpuBoardWindow game);
         @Override void close();
     }
 
-    static volatile DesktopRenderer desktopRenderer;
+    static final String RENDERER_PROPERTY = "megamek.renderer";
+    static volatile DesktopRenderer desktopRenderer = renderer();
     static Desktop desktop;
+
+    /** Suite hosts can open a battle without ever invoking MegaMek's launcher. The Vulkan source set
+     * supplies the provider when packaged. Keep macOS opt-in until MoltenVK passes the hardware checks. */
+    private static DesktopRenderer renderer() {
+        String platform = SharedLibraryLoader.os == Os.MacOsX ? "opengl" : "vulkan";
+        if (!"vulkan".equalsIgnoreCase(System.getProperty(RENDERER_PROPERTY, platform))) { return null; }
+        try {
+            return ServiceLoader.load(DesktopRenderer.class, GpuHost.class.getClassLoader()).findFirst().orElse(null);
+        } catch (ServiceConfigurationError | LinkageError failure) {
+            LOGGER.warn(failure, "Vulkan renderer unavailable, using OpenGL");
+            return null;
+        }
+    }
 
     interface Desktop {
         Batch batch();
@@ -525,7 +544,6 @@ public final class GpuHost {
     private static void fallback(Throwable failure) {
         var renderer = desktopRenderer;
         desktopRenderer = null;
-        GpuBoardWindow.gameRenderer = null;
         try {
             if (renderer != null) { renderer.close(); }
         } catch (RuntimeException | LinkageError disposal) {

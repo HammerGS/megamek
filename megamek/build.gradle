@@ -531,6 +531,7 @@ tasks.register('generateDynamicFiles') {
         new File("${projectDir}/docs/mm-revision.txt").text = versionDetails().gitHashFull
         new File("${projectDir}/MegaMek.l4j.ini").text = """# Launch4j runtime config
 # you can add arguments here that will be processed by the JVM at runtime
+# To override the default renderer, add -Dmegamek.renderer=opengl or -Dmegamek.renderer=vulkan
 ${jvmOptions}
 """
     }

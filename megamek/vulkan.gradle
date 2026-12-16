@@ -3,7 +3,7 @@ sourceSets {
     vulkan {
         java.srcDirs = ['vulkan']
         resources.srcDirs = ['vulkan']
-        resources.include '**/*.vert', '**/*.frag', '**/*.glsl'
+        resources.include '**/*.vert', '**/*.frag', '**/*.glsl', 'META-INF/services/**'
         compileClasspath += sourceSets.main.output
         runtimeClasspath += sourceSets.main.output
     }
@@ -74,7 +74,7 @@ tasks.register('stageVulkanBoardConfig', Copy) {
 
 // The desktop client seals its Java packages. Keep the game and board in one JAR in every launch mode.
 def includeVulkanBoard = { Jar archive ->
-    archive.from sourceSets.vulkan.output.classesDirs
+    archive.from(sourceSets.vulkan.output) { include '**/*.class', 'META-INF/services/**' }
     archive.from(tasks.named('bakeVulkanShaders')) { include '**/*.spv' }
 }
 tasks.named('jar', Jar, includeVulkanBoard)
@@ -132,10 +132,12 @@ def clientScripts = tasks.register('vulkanClientScripts') {
         new File(dir, 'sentry.properties').setText('enabled=false\n', 'UTF-8')
         new File(dir, 'MegaMekVulkan.bat').setText(
                 '@echo off\r\nsetlocal\r\ncd /d "%~dp0" || exit /b 1\r\n' +
+                'rem Pass --opengl or --vulkan first to choose a renderer.\r\n' +
                 'set "JAVA=java"\r\nif defined JAVA_HOME set "JAVA=%JAVA_HOME%\\bin\\java.exe"\r\n' +
                 '"%JAVA%" ' + options + ' -jar MegaMekVulkan.jar %*\r\n', 'UTF-8')
         new File(dir, 'MegaMekVulkan.sh').setText(
                 '#!/bin/sh\nCDPATH= cd -- "$(dirname -- "$0")" || exit 1\n' +
+                '# Pass --opengl or --vulkan first to choose a renderer.\n' +
                 'JAVA=java\nif [ -n "$JAVA_HOME" ]; then JAVA="$JAVA_HOME/bin/java"; fi\n' +
                 'exec "$JAVA" ' + options + ' -jar MegaMekVulkan.jar "$@"\n', 'UTF-8')
     }
@@ -187,6 +189,7 @@ tasks.register('vulkanClient', JavaExec) { launch ->
     dependsOn 'stageDataFiles'
     jvmArgs project.ext.mmJvmOptions
     useVulkanClient(launch)
+    systemProperty 'megamek.renderer', 'vulkan'
 }
 
 tasks.register('vulkanPreview', JavaExec) {
@@ -236,6 +239,7 @@ tasks.register('vulkanPreview', JavaExec) {
         mainClass = 'megamek.client.ui.clientGUI.boardview.gpu.' + (board ? 'VulkanBoardPreview' : kits ? 'VulkanKitSmoke' : 'VulkanBoardSmoke')
         // LWJGL 3.3.3 constructs VkInstance with a stack array of every driver extension.
         systemProperty 'org.lwjgl.system.stackSize', 256
+        systemProperty 'megamek.renderer', 'vulkan'
         systemProperty 'present', present
         for (def flag : ['compareOpenGl', 'explicitOffsets', 'showWindow', 'checkLevels', 'checkFlight', 'checkUi', 'checkAuthored', 'checkWeather', 'checkSpace', 'checkSmaa', 'checkScale', 'checkNormals', 'eid']) {
             systemProperty flag, providers.gradleProperty(flag).getOrElse('false')

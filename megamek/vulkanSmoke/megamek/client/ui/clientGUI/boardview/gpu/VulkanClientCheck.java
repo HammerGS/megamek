@@ -69,28 +69,23 @@ final class VulkanClientCheck {
     static void verify(File input, String device, boolean offsets) throws IOException {
         var check = new VulkanClientCheck();
         var complete = new CompletableFuture<Integer>();
-        var previous = GpuBoardWindow.gameRenderer;
+        var previous = GpuHost.desktopRenderer;
+        if (!(previous instanceof VulkanClient)) { throw new AssertionError("Missing Vulkan desktop provider"); }
         boolean fallback = Boolean.getBoolean("checkFallback");
         GpuHost.keepSavedBounds();
-        GpuBoardWindow.gameRenderer = game -> {
-            if (fallback) {
-                try {
-                    try (var client = new VulkanClient()) { client.play(game); }
-                    complete.completeExceptionally(new AssertionError("Unexpected Vulkan device match"));
-                    return;
-                } catch (IllegalStateException failure) {
-                    if (!failure.getMessage().contains(System.getProperty("megamek.vulkan.device"))) {
+        if (!fallback) {
+            GpuHost.desktopRenderer = new GpuHost.DesktopRenderer() {
+                @Override public void render(GpuHost.Root root) { throw new AssertionError("Unexpected desktop"); }
+                @Override public void close() { }
+                @Override public void play(GpuBoardWindow game) {
+                    try {
+                        complete.complete(check.play(game, device, offsets));
+                    } catch (Throwable failure) {
                         complete.completeExceptionally(failure);
                     }
-                    throw failure;
                 }
-            }
-            try {
-                complete.complete(check.play(game, device, offsets));
-            } catch (Throwable failure) {
-                complete.completeExceptionally(failure);
-            }
-        };
+            };
+        }
         try {
             SwingUtilities.invokeLater(() -> {
                 try {
@@ -105,8 +100,7 @@ final class VulkanClientCheck {
                 while (!complete.isDone()) {
                     GpuHost.post(() -> {
                         if (GpuHost.sceneListener() instanceof GpuBattleView battle && battle.frames() > 2) {
-                            if (GpuHost.desktopRenderer != null || GpuBoardWindow.gameRenderer != null
-                                  || !battle.cards().isOpen()) {
+                            if (GpuHost.desktopRenderer != null || !battle.cards().isOpen()) {
                                 complete.completeExceptionally(new AssertionError("Missing fallback notice or retry still armed"));
                             } else {
                                 complete.complete(0);
@@ -125,7 +119,7 @@ final class VulkanClientCheck {
             System.out.println("Verified Vulkan host, viewport, EID to tactical, unit display, selection, stale and modal guards, "
                   + "Next, phase keys, shared HUD prompt, movement, deployment and firing");
         } finally {
-            GpuBoardWindow.gameRenderer = previous;
+            GpuHost.desktopRenderer = previous;
             VulkanUiCheck.onSwing(check::close);
         }
     }
