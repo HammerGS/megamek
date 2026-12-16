@@ -12,7 +12,6 @@ import java.util.function.BiConsumer;
 
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.math.collision.Ray;
@@ -79,8 +78,6 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final VulkanOcean ocean;
     private final BoundingBox heatBounds;
     private final float[] heatParams = new float[32];
-    private final float[] gridParams = new float[32];
-    private final Matrix4 gridInverse = new Matrix4();
     private final VulkanMeshPass mesh, roads, foliage, impostors, magma, water, fringe, glass, edges, tokens;
     private final VulkanAirPass spray, shimmer;
     private final BoundingBox sprayBounds;
@@ -384,6 +381,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     /** Borrow the reversed-depth view matrix through this frame's overlay draws. */
     float[] projection() { return camera.camera; }
     VulkanCamera camera() { return camera; }
+    VulkanHexInk ink() { return filters.ink(); }
 
     private static float[] palette(BoardAtmosphere.Settings settings, GpuAtmosphere.Options options) {
         var palette = BoardAtmosphere.skyPalette(settings, options.taintStrength(), false);
@@ -830,14 +828,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             fieldOfView.draw(cmd, target, board, camera);
             calls++;
         }
-        // The top view's grid over the finished scene, as GpuHexGrid draws it in OpenGL.
-        if (filters.grid() != null && !eid && !board.tactical() && board.isTopDown() && BoardGeometry.gridShade() < 1) {
-            System.arraycopy(gridInverse.set(camera.camera).inv().val, 0, gridParams, 0, 16);
-            gridParams[16] = BoardGeometry.width();
-            gridParams[17] = BoardGeometry.gridShade();
-            filters.grid().draw(cmd, target, gridParams);
-            calls++;
-        }
+        calls += ink().draw(cmd, target, output, board, camera.camera, picking.scene(), eid);
         if (target != output) { calls += filters.fsr().draw(cmd, output); }
         if (measureFilters) { timings.mark(cmd); }
         calls += combatDraws + units.drawOverlays(cmd, output, camera);
