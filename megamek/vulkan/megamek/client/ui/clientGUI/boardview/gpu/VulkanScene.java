@@ -707,7 +707,8 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             vertices.add(.5f, -11, 0, layer.index());
         } else {
             vertices.add(1, 1, 1, 1);
-            vertices.add(layer.material().roughness(), 0, 0, layer.index());
+            // A non-metallic Classic tile carries the elevation cue. A frozen liquid keeps its first frame plain.
+            vertices.add(layer.material().roughness(), scene.tile(at).liquid().present() ? 0 : 1.25f, 0, layer.index());
         }
         weld(p);
     }

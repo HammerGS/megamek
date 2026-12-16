@@ -1249,6 +1249,13 @@ void main() {
         vec2 finish = vec2(factors >> 12, factors & 4095) / 4095.0;
 #else
         vec2 finish = surface.xy;
+#ifdef VK_BOARD
+        // Classic art uses its original UVs and shares only the elevation cue with projected terrain.
+        if (surface.y == 1.25) {
+            finish.y = 0.0;
+            base.rgb = levelGrade(base.rgb, world.z / u_boardScale.y);
+        }
+#endif
 #ifdef THIN_LIGHTING
         if (tunnel || surface.y >= 3.0) { finish.y = 0.0; }
 #endif
