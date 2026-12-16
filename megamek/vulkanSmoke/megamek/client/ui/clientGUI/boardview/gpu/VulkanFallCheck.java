@@ -5,6 +5,9 @@ import static org.lwjgl.vulkan.VK11.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.FutureTask;
@@ -103,6 +106,7 @@ final class VulkanFallCheck {
             }
             if (step == 0) {
                 roof = initial.getFloat(depth);
+                grove(board.falls().source(board.picking().bridges()));
             } else if (step == 1) {
                 if (!timeline.collapsing() || board.falls().pieces() < 2
                       || Math.abs(initial.getFloat(depth) - roof) > 1e-4f) {
@@ -127,6 +131,32 @@ final class VulkanFallCheck {
             }
         }
         return ++step < 3;
+    }
+
+    /** Equivalent editor captures can enumerate the same grove in a different hash order in another JVM. */
+    private static void grove(VulkanFalls.Source source) {
+        var trees = new LinkedHashMap<>(source.standing());
+        trees.keySet().removeIf(k -> k.tree() == null);
+        if (trees.size() < 2) { throw new AssertionError("Expected overlapping tree models"); }
+        var forward = new VulkanFalls.Source(source.scene(), source.bridges(), trees, source.moving());
+        var reverse = new VulkanFalls.Source(source.scene(), source.bridges(), trees.reversed(), source.moving());
+        var a = fallen(forward);
+        var b = fallen(reverse);
+        if (a.size() != b.size() || a.size() < 2) { throw new AssertionError("Missing falling tree models"); }
+        for (int i = 0; i < a.size(); i++) {
+            if (!Arrays.equals(a.get(i).vertices(), b.get(i).vertices())
+                  || !Arrays.equals(a.get(i).indices(), b.get(i).indices())) {
+                throw new AssertionError("Foliage draw order depends on capture map iteration");
+            }
+        }
+    }
+
+    private static List<VulkanModel> fallen(VulkanFalls.Source source) {
+        var falls = new VulkanFalls();
+        falls.capture(source.scene());
+        var meshes = new ArrayList<VulkanModel>();
+        falls.prepare(source, source.bridges(), new GpuAssets(), (mesh, ignored) -> meshes.add(mesh));
+        return meshes;
     }
 
     private static ByteBuffer copy(ByteBuffer source) {

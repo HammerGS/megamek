@@ -29,7 +29,7 @@ import org.megamek.render.vulkan.VulkanIndexedBatch;
 final class VulkanFalls {
     private static final int STRIDE = InstancePass.INSTANCE_FLOATS;
     private record Part(VulkanModel model, Matrix4 pose, int paint) { }
-    private record Moving(List<Part> pieces, boolean span) { }
+    private record Moving(List<Part> pieces, boolean span, int treeOrder) { }
 
     /** No reference to the old device, texture atlas, complete scene batch or a speculative loader result. */
     record Source(BoardScene scene, Map<Coords, BoardBridge.Shape> bridges, Map<Key, List<Part>> standing,
@@ -84,7 +84,7 @@ final class VulkanFalls {
         var active = new HashMap<Key, Moving>();
         for (var site : sites.values()) {
             if (site.event != null && (!site.finished || site.dust(clock.seconds()))) {
-                active.put(site.key, new Moving(site.parts, site.span));
+                active.put(site.key, new Moving(site.parts, site.span, site.treeOrder));
             }
         }
         return new Source(scene, bridges, standing, active);
@@ -98,6 +98,7 @@ final class VulkanFalls {
         final float[] motion = new float[4 * FallForm.TEXELS];
         VulkanFallClock.Start event;
         boolean finished, joined;
+        int treeOrder;
 
         Site(BoardScene scene, Key key, List<Part> parts, boolean span) {
             this.key = key;
@@ -160,13 +161,24 @@ final class VulkanFalls {
 
         int count = 0;
         for (var site : sites.values()) {
-            if (!old.moving().containsKey(site.key)) { count += site.parts.size(); }
+            var moving = old.moving().get(site.key);
+            if (moving == null) { count += site.parts.size(); }
+            if (site.key.tree() != null) {
+                // A carried tree no longer appears among the standing features on its tile.
+                site.treeOrder = moving != null ? moving.treeOrder()
+                      : old.scene().tile(site.key.at()).features().indexOf(site.key.tree());
+            }
         }
         // The source is already split at modular seams. Spend additional cuts on smaller events.
         int cuts = count < 160 ? 3 : count < 750 ? 2 : count < 2400 ? 1 : 0;
         var pieces = new IdentityHashMap<VulkanModel, List<VulkanModel>>();
         var groups = new LinkedHashMap<VulkanModel, List<Body>>();
-        for (var site : sites.values()) {
+        // Keep equal-depth building faces in their draw order. Collect foliage last in board order so
+        // hash buckets cannot scatter its blended pass among the opaque fragments.
+        var ordered = new ArrayList<>(sites.values());
+        ordered.sort(Comparator.comparingInt((Site s) -> s.key.tree() == null ? -1 : scene.index(s.key.at()))
+              .thenComparingInt(s -> s.treeOrder));
+        for (var site : ordered) {
             // A second terrain change must not fracture a moving wall a second time or change its pivot.
             if (cuts > 0 && !old.moving().containsKey(site.key)) {
                 var parts = new ArrayList<Part>();
