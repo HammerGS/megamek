@@ -548,7 +548,7 @@ public final class VulkanMaterials implements AutoCloseable {
         if (current.directory != directory) {
             int start = OVERLAY_FLOATS + relief.length;
             var params = VulkanBuffer.fit(gpu, current.params, (start + directory.length) * Integer.BYTES,
-                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, start * Integer.BYTES);
             if (params != current.params) {
                 current.params = params;
                 params.mapped().asFloatBuffer().position(OVERLAY_FLOATS).put(relief);
