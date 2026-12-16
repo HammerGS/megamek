@@ -1905,20 +1905,21 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             vertexFloats = Math.addExact(vertexFloats, classic.blendedVertices * 16);
             indexCount = Math.addExact(indexCount, classic.blendedIndices);
         }
-        for (var pass : List.of(placements, falling, panes)) {
-            for (var group : pass) {
-                var model = group.model();
-                model.ranges().forEach(range -> materials.add(range.material()));
-                vertexFloats = Math.addExact(vertexFloats, model.packedSize());
-                indexCount = Math.addExact(indexCount, model.indices().length);
-            }
-        }
+        // Reserve tree layers before structures so rubble can enter the palette without renumbering foliage.
         for (var models : treeModels.values()) {
             for (int i = 0; i < models.length; i++) {
                 if (i > 0 && models[i] == models[i - 1]) { continue; }
                 models[i].ranges().forEach(range -> materials.add(range.material()));
                 vertexFloats = Math.addExact(vertexFloats, models[i].packedSize());
                 indexCount = Math.addExact(indexCount, models[i].indices().length);
+            }
+        }
+        for (var pass : List.of(placements, falling, panes)) {
+            for (var group : pass) {
+                var model = group.model();
+                model.ranges().forEach(range -> materials.add(range.material()));
+                vertexFloats = Math.addExact(vertexFloats, model.packedSize());
+                indexCount = Math.addExact(indexCount, model.indices().length);
             }
         }
         packGround(vertexFloats, indexCount);
@@ -2090,6 +2091,13 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (sedge != null) { materials.add(sedge); }
         var textures = new VulkanTextures(materials, load.progress.task, () -> load.cancelled,
               flags == null ? Map.of() : flags.paints);
+        // Model vertices contain offsets into the data following the relief vectors. Keep those offsets stable
+        // across small palette changes with at most 31 spare vectors, independent of board size.
+        int reliefWords = textures.surfaceData().length;
+        if (!placements.isEmpty() && reliefWords % 128 != 0) {
+            int aligned = Math.ceilDiv(reliefWords, 128) * 128;
+            textures.storage(aligned - reliefWords).setSize(aligned);
+        }
         if (sedge != null) { reeds.layer = textures.layer(sedge); }
         load.check();
         load.progress.task.begin("meshes", 1);
@@ -2129,6 +2137,11 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         appendGroups(placements, textures);
         falls.first(instances.size / InstancePass.INSTANCE_FLOATS);
         appendGroups(falling, textures);
+        // Keep large tree meshes at stable addresses when a structure is added or removed. Animated flags
+        // must remain in the final section, whose device shift is applied once during packing.
+        if (geometry != null && draws.size() > afterRoad && !treeModels.isEmpty()) {
+            geometry.section(vertices.size / 16, indices.size, draws.size(), previousGeometry);
+        }
         if (flags != null) { appendFlags(textures); }
         trees.prepare(instances, draws.size());
         appendTrees(textures, false);
