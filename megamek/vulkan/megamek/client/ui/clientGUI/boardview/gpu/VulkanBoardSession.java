@@ -19,7 +19,43 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
       implements BiConsumer<VkCommandBuffer, VulkanTarget> {
     private static final MMLogger LOGGER = MMLogger.create(VulkanBoardSession.class);
 
-    record Filters(VulkanSmaa smaa, VulkanFsr fsr, VulkanHexInk ink, long cache) { }
+    private static final int SHADOW_SIZE = 2048;
+
+    record Filters(VulkanSmaa smaa, VulkanFsr fsr, VulkanHexInk ink, Shadows shadows, long cache) { }
+
+    /** Terrain replacements reuse the near map and occlusion kernels. A print owns a separate set. */
+    static final class Shadows implements AutoCloseable {
+        VulkanShadow near;
+        VulkanOcclusion ambient;
+
+        void install(VulkanDevice gpu) {
+            // A later roster or a swaying tree may need a dynamic overlay even on an initially bare map.
+            if (near == null) { near = new VulkanShadow(gpu, SHADOW_SIZE, true); }
+        }
+
+        VulkanOcclusion ambient(VulkanDevice gpu, long cache) throws IOException {
+            if (ambient == null) {
+                ambient = new VulkanOcclusion(gpu, cache, shader("occlusion"), shader("occlusion-blur"));
+            }
+            return ambient;
+        }
+
+        void releaseTargets() {
+            if (ambient != null) { ambient.releaseTargets(); }
+        }
+
+        /** A genuinely empty session can drop its image memory without recompiling shaders later. */
+        void clear() {
+            releaseTargets();
+            if (near != null) { near.close(); near = null; }
+        }
+
+        @Override
+        public void close() {
+            if (ambient != null) { ambient.close(); ambient = null; }
+            clear();
+        }
+    }
 
     @FunctionalInterface
     interface Frames {
@@ -61,6 +97,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               var background = new VulkanBackdrop(gpu, cache.handle(), target);
               var smaa = new VulkanSmaa(gpu, cache.handle());
               var fsr = new VulkanFsr(gpu, cache.handle());
+              var shadows = new Shadows();
               var volumes = new VulkanVolumes(gpu, cache.handle(), target, assets.noise,
                     shader("ground-weather.vert"), shader("ground-weather.frag"), shader("depth-focus"));
               var grade = new VulkanComposite(gpu, cache.handle(), target, shader("fov.vert"), shader("color-grade.frag"));
@@ -77,7 +114,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
               var printer = new VulkanBoardPrint()) {
             if (chain != null) { chain.vsync(GpuBoardWindow.DEFAULT_VSYNC); }
             var host = new Host(gpu, commands, target, window, chain, input, camera, ui, background,
-                  new Filters(smaa, fsr, ink, cache.handle()),
+                  new Filters(smaa, fsr, ink, shadows, cache.handle()),
                   new VulkanWeather(volumes, clouds, precipitation, storm, grade), combat, damage, assets, printer);
             var empty = host.empty();
             while (host.install(prepare.load(empty), wireframe, offsets, gameplay, frames)) {
@@ -191,12 +228,14 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
             boolean heat = lava != null && !lava.heat().plumes.isEmpty();
             if (!refractive && !frozen && !heat) { sceneTarget.releaseSnapshot(); }
             if (revision == null) {
+                filters.shadows().clear();
                 assets.releaseSky();
                 combat.clearTerrain();
                 damage.reset();
                 return frames.run(empty());
             }
             var scene = revision.picking().scene();
+            filters.shadows().install(gpu);
             var cache = assets.cache;
             boolean dynamic = gameplay != null || scene.units().stream().anyMatch(VulkanUnits::drawable);
             boolean drawTokens = dynamic || scene.markers().stream().anyMatch(marker -> GpuMarkers.hasCoin(marker.kind()));
@@ -224,7 +263,8 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                         shader("compact"), shader("cull"));
                   var wake = refractive && dynamic ? new VulkanWake(gpu, cache.handle(), revision, assets.wake) : null;
                   var units = new VulkanUnits(revision.picking(), ui.unitDisplayMode(), assets.models, window != null);
-                  var shadow = new VulkanShadow(gpu, 2048, dynamic || revision.flags() != null || revision.trees().sways());
+                  var shadow = new VulkanShadow(gpu, SHADOW_SIZE,
+                        dynamic || revision.flags() != null || revision.trees().sways());
                   var volcanic = lava == null ? null : new VulkanMaterials(gpu,
                         VulkanMaterials.Layers.triplets(lava.size(), lava.levels(), lava.layers()), shadow, sky,
                         anisotropy, retain ? assets.lavaTextures : null, lava.field(), null,
@@ -279,6 +319,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
                               glass, edges, new VulkanBoardRenderer.Actors(units, tokens, ghost, unitDepth),
                               shadow, depth, background, filters, weather, effects ? combat : null, damage),
                         offsets, retain ? assets.geometry : null)) {
+                board.prepareOcclusion();
                 if (dynamic) { units.casualtyPass(gpu, cache.handle(), target, materials); }
                 if (retain) {
                     assets.textures.commit();
@@ -360,7 +401,7 @@ record VulkanBoardSession(VulkanDevice gpu, VulkanCommands commands, VulkanTarge
         }
         if (chain != null) { chain.await(); }
         commands.await();
-        if (board != null) { board.releaseOcclusionTargets(); }
+        filters.shadows().releaseTargets();
         filters.smaa().releaseTargets();
         if (sceneTarget() == target) { target.releaseSnapshot(); }
         fsr.resize(target, width, height);

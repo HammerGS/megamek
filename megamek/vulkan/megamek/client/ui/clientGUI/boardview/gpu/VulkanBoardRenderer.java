@@ -428,6 +428,11 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     void switches(BoardSwitches next) {
         if (switches.equals(next)) { return; }
         switches = next;
+        try {
+            prepareOcclusion();
+        } catch (IOException problem) {
+            throw new UncheckedIOException(problem);
+        }
         float filter = switches.get(BoardSwitch.TERRAIN_ANISOTROPY);
         materials.anisotropy(filter);
         if (magma != null) { magma.materials().anisotropy(filter); }
@@ -450,8 +455,6 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         if (section != null) { section.close(); }
         if (impostorDepth != null) { impostorDepth.close(); }
         if (cameraDepth != null) { cameraDepth.close(); }
-        if (occlusion != null) { occlusion.close(); }
-        if (nearShadow != null) { nearShadow.close(); }
         batch.close();
     }
 
@@ -692,9 +695,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         boolean nearRefit = !eid && nearLight.fitShadow(board, camera, shadow.size(),
               switches.on(BoardSwitch.HIGH_SHADOWS), shadowCrop);
         if (nearRefit) {
-            if (nearShadow == null) {
-                nearShadow = new VulkanShadow(gpu, shadow.size(), tokens != null || flags != null || trees.sways());
-            }
+            // The first crop of a new board always refits the shared image before any receiver can sample it.
+            nearShadow = filters.shadows().near;
             cast(cmd, nearLight, nearShadow);
         }
         // Explicit samples may use a different time from the presentation clock.
@@ -985,8 +987,12 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         return batch.draw(cmd, pass, first, end - first);
     }
 
-    void releaseOcclusionTargets() {
-        if (occlusion != null) { occlusion.releaseTargets(); }
+    /** Link the material-dependent depth passes at install or when the user enables occlusion. */
+    void prepareOcclusion() throws IOException {
+        if (hasSpaceTiles || meshDraws == 0 || !switches.on(BoardSwitch.AMBIENT_OCCLUSION)) { return; }
+        if (occlusion == null) { occlusion = filters.shadows().ambient(gpu, filters.cache()); }
+        if (cameraDepth == null) { cameraDepth = depthPipeline("mesh"); }
+        if (impostors != null && impostorDepth == null) { impostorDepth = depthPipeline("impostor"); }
     }
 
     private VulkanMeshPass depthPipeline(String name) throws IOException {
@@ -996,7 +1002,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     // Detect subpixel radii before allocating images or recording the pre-pass for a distant board.
     private boolean screenOcclusion(int height) {
-        if (hasSpaceTiles || board.tactical() || meshDraws == 0 || !switches.on(BoardSwitch.AMBIENT_OCCLUSION)) {
+        if (occlusion == null || board.tactical() || !switches.on(BoardSwitch.AMBIENT_OCCLUSION)) {
             return false;
         }
         var view = board.camera;
@@ -1028,15 +1034,6 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             return 0;
         }
         boolean billboards = drawsImpostors();
-        try {
-            if (occlusion == null) {
-                occlusion = new VulkanOcclusion(gpu, filters.cache(), shader("occlusion"), shader("occlusion-blur"));
-            }
-            if (cameraDepth == null) { cameraDepth = depthPipeline("mesh"); }
-            if (billboards && impostorDepth == null) { impostorDepth = depthPipeline("impostor"); }
-        } catch (IOException problem) {
-            throw new UncheckedIOException(problem);
-        }
         // Coats inherit the terrain surface. Leave transparent water and moving units out of the static depth.
         occlusion.begin(cmd, target);
         int calls = drawRange(cmd, target, cameraDepth, 0, firstRoad);

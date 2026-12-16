@@ -12,14 +12,18 @@ import java.util.zip.CRC32C;
 
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanDevice;
+import org.megamek.render.vulkan.VulkanOcclusion;
+import org.megamek.render.vulkan.VulkanShadow;
 import org.megamek.render.vulkan.VulkanTarget;
 
 /** Repeatedly install, draw and drop a real board on the same device and target, including the final teardown. */
 final class VulkanLifetimeCheck {
     private VulkanDevice.MemoryUsage empty;
+    private VulkanShadow near;
+    private VulkanOcclusion ambient;
     private long checksum, colorDepth;
     private int completed;
-    private boolean load;
+    private boolean load, expectOcclusion;
 
     static void verify(String filter, BoardCamera camera, Supplier<VulkanScene.Revision> prepare, int cycles)
           throws IOException {
@@ -35,13 +39,16 @@ final class VulkanLifetimeCheck {
     private static VulkanLifetimeCheck measure(String filter, BoardCamera camera, Supplier<VulkanScene.Revision> prepare,
           VulkanTarget.Mode mode, int cycles) throws IOException {
         var check = new VulkanLifetimeCheck();
-        VulkanBoardSession.run(filter, null, mode, camera, ignored -> check.load ? prepare.get() : null, false,
+        VulkanBoardSession.run(filter, null, mode, camera, ignored -> check.prepare(prepare), false,
               Boolean.getBoolean("explicitOffsets"), null, view -> {
                   if (view.board() != null) {
                       check.draw(view);
-                      check.load = false;
+                      // Exercise a direct terrain replacement first, then fully retire each board.
+                      check.load = check.completed == 1 && cycles > 1;
                       return true;
                   }
+                  if (view.filters().shadows().near != null) { throw new AssertionError("Retained a near map"); }
+                  check.near = null;
                   check.retired(view.gpu());
                   check.load = true;
                   return check.completed < cycles;
@@ -49,7 +56,26 @@ final class VulkanLifetimeCheck {
         return check;
     }
 
+    private VulkanScene.Revision prepare(Supplier<VulkanScene.Revision> prepare) {
+        if (!load) { return null; }
+        var revision = prepare.get();
+        expectOcclusion = revision.meshDraws() > 0 && !BoardBackdrop.hasSpaceTiles(revision.picking().scene());
+        return revision;
+    }
+
     private void draw(VulkanBoardSession view) {
+        var shadows = view.filters().shadows();
+        if (shadows.near == null || near != null && shadows.near != near) {
+            throw new AssertionError("Near map absent or recreated on terrain replacement");
+        }
+        near = shadows.near;
+        if (expectOcclusion) {
+            view.board().switches(view.board().switches().with(BoardSwitch.AMBIENT_OCCLUSION, true));
+            if (shadows.ambient == null || ambient != null && shadows.ambient != ambient) {
+                throw new AssertionError("Occlusion kernels absent before recording or recreated");
+            }
+            ambient = shadows.ambient;
+        }
         var target = view.target();
         var usage = view.gpu().memoryUsage();
         int bytes = target.readbackBytes();
