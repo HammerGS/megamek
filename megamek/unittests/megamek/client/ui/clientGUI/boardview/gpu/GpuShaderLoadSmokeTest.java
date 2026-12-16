@@ -262,7 +262,7 @@ class GpuShaderLoadSmokeTest {
                                 }
                                 for (Object instance : (List<?>) GpuTestSupport.field(GpuTestSupport.field(chunk, "ground"), "overlays")) {
                                     for (var material : ((ModelInstance) instance).materials) {
-                                        coated |= GpuTessellation.curved(material) && material.has(GpuRoads.Mask.TYPE);
+                                        coated |= GpuTessellation.curved(material) && material.has(GpuRoadMaterial.Mask.TYPE);
                                     }
                                 }
                             }

@@ -246,7 +246,7 @@ final class GpuTerrain implements Disposable {
               GpuShaderSource.read("terrain-pit.frag"));
         private final DefaultShader.Config backdropShader = new DefaultShader.Config(config.vertexShader,
               GpuShaderSource.read("terrain-backdrop.frag"));
-        private final DefaultShader.Config roadShader = new DefaultShader.Config(GpuRoads.vertex(config.vertexShader),
+        private final DefaultShader.Config roadShader = new DefaultShader.Config(GpuRoadMaterial.vertex(config.vertexShader),
               litFragment("terrain-road.frag"));
         private final DefaultShader.Config sculptShader = new DefaultShader.Config(
               GpuSurfaceBlend.vertex(config.vertexShader), litFragment("terrain-sculpt.frag"));
@@ -303,7 +303,7 @@ final class GpuTerrain implements Disposable {
                   : renderable.material.has(GpuGroundCover.Wind.TYPE) ? vegetationShader
                   : renderable.material.has(Sculpt.TYPE) ? sculptShader
                   : renderable.material.has(Ground.TYPE)
-                        ? renderable.material.has(GpuRoads.TYPE) || renderable.material.has(BridgeDeck.TYPE)
+                        ? renderable.material.has(GpuRoadMaterial.TYPE) || renderable.material.has(BridgeDeck.TYPE)
                               ? roadShader : groundShader
                   : waterMode != null ? switch (waterMode) {
                       case SURFACE -> animated ? waterLiquidShader : waterShader;
@@ -329,7 +329,7 @@ final class GpuTerrain implements Disposable {
                         || renderable.material.has(GpuGroundCover.Wind.TYPE)
                         || renderable.material.has(GpuBiomeVegetation.Kind.TYPE)
                         || renderable.material.has(Impostor.TYPE)
-                        || renderable.material.has(GpuRoads.Coats.TYPE) ? "#define vertexDataFlag\n" : "")
+                        || renderable.material.has(GpuRoadMaterial.Coats.TYPE) ? "#define vertexDataFlag\n" : "")
                   + "#define LUNAR_FAMILY " + BoardScene.Surface.LUNAR.ordinal() + ".0\n"
                   + "#define FUNGUS_FAMILY " + BoardScene.Surface.FUNGUS.ordinal() + ".0\n"
                   + "#define DESERT_FAMILY " + BoardScene.Surface.DESERT.ordinal() + ".0\n"
@@ -351,12 +351,12 @@ final class GpuTerrain implements Disposable {
                   + (renderable.material.has(GpuMagmaShader.TYPE) ? "#define volcanicFlag\n" : "")
                   + (chosen == sculptShader && magma == null && plainSculptFinish(groundRows)
                         ? "#define plainSculptFinishFlag\n" : "")
-                  + (renderable.material.has(GpuRoads.TYPE) ? "#define roadFlag\n" : "")
-                  + (renderable.material.has(GpuRoads.Mask.TYPE) ? "#define roadMaskFlag\n" : "")
-                  + (renderable.material.has(GpuRoads.Coats.TYPE) ? "#define roadCoatFlag\n" : "")
-                  + (renderable.material.has(GpuRoads.Soil.TYPE) ? "#define roadSoilFlag\n" : "")
+                  + (renderable.material.has(GpuRoadMaterial.TYPE) ? "#define roadFlag\n" : "")
+                  + (renderable.material.has(GpuRoadMaterial.Mask.TYPE) ? "#define roadMaskFlag\n" : "")
+                  + (renderable.material.has(GpuRoadMaterial.Coats.TYPE) ? "#define roadCoatFlag\n" : "")
+                  + (renderable.material.has(GpuRoadMaterial.Soil.TYPE) ? "#define roadSoilFlag\n" : "")
                   + (renderable.material.has(BridgeDeck.TYPE) ? "#define bridgeDeckFlag\n" : "")
-                  + (renderable.material.has(GpuRoads.Maps.TYPE) ? "#define roadMapsFlag\n" : "")
+                  + (renderable.material.has(GpuRoadMaterial.Maps.TYPE) ? "#define roadMapsFlag\n" : "")
                   + (renderable.material.has(Impostor.TYPE) && GpuTreeInstances.instanced(renderable)
                         ? "#define impostorFlag\n" : "")
                   + (dissolving ? "#define levelDissolveFlag\n#define LEVEL_DISSOLVE " + TreeLod.DISSOLVE + "\n" : "")
@@ -950,14 +950,14 @@ final class GpuTerrain implements Disposable {
             result.register("u_roadFinish", new BaseShader.LocalSetter() {
                 @Override
                 public void set(BaseShader target, int id, Renderable renderable, Attributes attributes) {
-                    GpuRoads.Maps maps = attributes.get(GpuRoads.Maps.class, GpuRoads.Maps.TYPE);
+                    GpuRoadMaterial.Maps maps = attributes.get(GpuRoadMaterial.Maps.class, GpuRoadMaterial.Maps.TYPE);
                     if (maps != null) { target.set(id, (float) maps.material); }
                 }
             });
             result.register("u_roadSurface", new BaseShader.LocalSetter() {
                 @Override
                 public void set(BaseShader target, int id, Renderable renderable, Attributes attributes) {
-                    GpuRoads.Maps maps = attributes.get(GpuRoads.Maps.class, GpuRoads.Maps.TYPE);
+                    GpuRoadMaterial.Maps maps = attributes.get(GpuRoadMaterial.Maps.class, GpuRoadMaterial.Maps.TYPE);
                     if (maps != null) { target.set(id, maps.textureDescription); }
                 }
             });
@@ -967,7 +967,7 @@ final class GpuTerrain implements Disposable {
                     result.register(uniform, new BaseShader.LocalSetter() {
                         @Override
                         public void set(BaseShader target, int id, Renderable renderable, Attributes attributes) {
-                            GpuRoads.Coats coats = attributes.get(GpuRoads.Coats.class, GpuRoads.Coats.TYPE);
+                            GpuRoadMaterial.Coats coats = attributes.get(GpuRoadMaterial.Coats.class, GpuRoadMaterial.Coats.TYPE);
                             if (coats != null) {
                                 var maps = roads ? coats.roads : coats.sculpt;
                                 target.set(id, color ? maps.color() : maps.data());
@@ -979,7 +979,7 @@ final class GpuTerrain implements Disposable {
             result.register("u_roadMask", new BaseShader.LocalSetter() {
                 @Override
                 public void set(BaseShader target, int id, Renderable renderable, Attributes attributes) {
-                    var mask = attributes.get(TextureAttribute.class, GpuRoads.Mask.TYPE);
+                    var mask = attributes.get(TextureAttribute.class, GpuRoadMaterial.Mask.TYPE);
                     // The coat's texture names the board's mask array, which its layers lie in.
                     if (mask != null) { target.set(id, GpuRoadMaskAtlas.array(mask.textureDescription.texture)); }
                 }
@@ -994,7 +994,7 @@ final class GpuTerrain implements Disposable {
             result.register("u_roadTransition", new BaseShader.LocalSetter() {
                 @Override
                 public void set(BaseShader target, int id, Renderable renderable, Attributes attributes) {
-                    FloatAttribute road = attributes.get(FloatAttribute.class, GpuRoads.TYPE);
+                    FloatAttribute road = attributes.get(FloatAttribute.class, GpuRoadMaterial.TYPE);
                     target.set(id, road == null ? 0 : road.value);
                 }
             });
@@ -1241,7 +1241,7 @@ final class GpuTerrain implements Disposable {
         if (blend != null && !material.has(GpuMagmaShader.TYPE)
               || material.has(FloatAttribute.AlphaTest) || material.has(GpuWaterShader.TYPE)
               || material.has(GpuLiquidShader.Frame.TYPE) || material.has(GpuGroundCover.Wind.TYPE)
-              || material.has(GpuBiomeVegetation.Kind.TYPE) || material.has(GpuRoads.Mask.TYPE)) { return null; }
+              || material.has(GpuBiomeVegetation.Kind.TYPE) || material.has(GpuRoadMaterial.Mask.TYPE)) { return null; }
         Ground ground = material.get(Ground.class, Ground.TYPE);
         if (ground != null && ground.cliffs) { return Prepass.CLIFFS; }
         return ground != null || material.has(Sculpt.TYPE) || material.has(Pit.TYPE)
@@ -1610,7 +1610,7 @@ final class GpuTerrain implements Disposable {
 
     /** Whether a sculpted material has a curving copy where its chunk is built for tessellation (sculptedTriangles). */
     private static boolean curvable(Material material) {
-        return GpuTessellation.available() && (material.has(Sculpt.TYPE) || material.has(GpuRoads.Mask.TYPE))
+        return GpuTessellation.available() && (material.has(Sculpt.TYPE) || material.has(GpuRoadMaterial.Mask.TYPE))
               && !material.has(GpuMagmaShader.TYPE)
               && !GpuTessellation.curved(material);
     }
@@ -4323,7 +4323,7 @@ final class GpuTerrain implements Disposable {
         // programs link now, behind the loading stage, so a zoom never links one (GpuTessellation.curvedCopy).
         if (tessellation && curvable(material)) {
             prepareTerrainMaterial(GpuTessellation.curvedCopy(material),
-                  material.has(GpuRoads.Mask.TYPE) ? GpuRoads.TESSELLATED_VERTICES
+                  material.has(GpuRoadMaterial.Mask.TYPE) ? GpuRoadMaterial.TESSELLATED_VERTICES
                         : GpuTessellation.contacts(attributes), instances);
         }
         for (Renderable sample : terrainMaterialSamples) {
@@ -5645,7 +5645,7 @@ final class GpuTerrain implements Disposable {
             if (source != null) {
                 for (Coords coords : prepared.reused()) {
                     for (TileRange range : source.tileMeshes.get(coords).ranges) {
-                        var mask = range.material().get(GpuRoads.Mask.class, GpuRoads.Mask.TYPE);
+                        var mask = range.material().get(GpuRoadMaterial.Mask.class, GpuRoadMaterial.Mask.TYPE);
                         if (mask != null) { masks.put(mask.data.pixels(), mask.data.pixels()); }
                     }
                 }
@@ -5745,7 +5745,7 @@ final class GpuTerrain implements Disposable {
                             if (water != null) { copy.set(water.withField(chunk.ground.waterField)); }
                             GpuMagmaShader magma = copy.get(GpuMagmaShader.class, GpuMagmaShader.TYPE);
                             if (magma != null) { copy.set(magma.withField(chunk.ground.lavaField)); }
-                            var mask = copy.get(GpuRoads.Mask.class, GpuRoads.Mask.TYPE);
+                            var mask = copy.get(GpuRoadMaterial.Mask.class, GpuRoadMaterial.Mask.TYPE);
                             if (mask != null) { copy.set(mask.withPlace(chunk.ground.roadMasks.place(mask.data.pixels()))); }
                             return copy;
                         });
@@ -5885,10 +5885,10 @@ final class GpuTerrain implements Disposable {
             // draws the faces that do not curve with the coat itself: its program links beside the curving one.
             if (tessellation && !editable) {
                 for (Renderable part : GpuTerrainDepth.snapshot(chunk.ground.overlays)) {
-                    if (part.material.has(GpuRoads.Mask.TYPE)) {
+                    if (part.material.has(GpuRoadMaterial.Mask.TYPE)) {
                         prepareTerrainMaterial(part.material, part.meshPart.mesh.getVertexAttributes());
                         if (GpuTessellation.curved(part.material)) {
-                            prepareTerrainMaterial(GpuTessellation.flatCopy(part.material), GpuRoads.VERTICES);
+                            prepareTerrainMaterial(GpuTessellation.flatCopy(part.material), GpuRoadMaterial.VERTICES);
                         }
                     }
                 }
@@ -5904,7 +5904,7 @@ final class GpuTerrain implements Disposable {
                     Material copy = GpuTessellation.curvedCopy(GpuFamilyPrograms.unflat(part.material));
                     curvedFamilies.add(copy);
                     familyPrograms.request(copy, part.meshPart.size,
-                          part.material.has(GpuRoads.Mask.TYPE) ? GpuRoads.TESSELLATED_VERTICES
+                          part.material.has(GpuRoadMaterial.Mask.TYPE) ? GpuRoadMaterial.TESSELLATED_VERTICES
                                 : GpuTessellation.contacts(part.meshPart.mesh.getVertexAttributes()));
                 }
             }
@@ -6421,7 +6421,7 @@ final class GpuTerrain implements Disposable {
     /**
      * The ground's final triangles over a face, as vertex triples, where they are not the face itself: material
      * subdivision's and water clipping's (sculptedFaces) pieces; null where the ground draws the face whole. A curving
-     * road coat follows them (GpuRoads.write), as a split edge's new point can curve where the whole edge would not.
+     * road coat follows them (GpuRoadMaterial.write), as a split edge's new point can curve where the whole edge would not.
      */
     static Function<BoardSurface.Face, List<TerrainVertex>> coatSupports(TerrainSculpt.Plan plan,
           BoardSurface surface, BoardScene scene, Map<Coords, BoardSurface> surfaces) {
@@ -6701,7 +6701,7 @@ final class GpuTerrain implements Disposable {
         for (var preparedPatch : prepared) {
             overlay.route = TerrainRoutes.routeCoat(preparedPatch);
             var patch = preparedPatch.patch();
-            var mask = new GpuRoads.Mask(masks.place(preparedPatch.mask().pixels()), preparedPatch.mask());
+            var mask = new GpuRoadMaterial.Mask(masks.place(preparedPatch.mask().pixels()), preparedPatch.mask());
             String road = GpuRoads.material(preparedPatch.source(), preparedPatch.flat(), patch.texture());
             int maps = road != null ? GpuRoads.MATERIALS.indexOf(road)
                   : GpuRoads.MATERIALS.size() + SCULPT_LAYERS.indexOf(patch.texture());
@@ -6712,8 +6712,8 @@ final class GpuTerrain implements Disposable {
                 // The mask page stands in as the diffuse texture only to give the coat its texture coordinates.
                 material = material(mask.textureDescription.texture, true);
                 material.set(new Ground(.65f));
-                material.set(new GpuRoads.Coats(roadMaps, terrainLayers()));
-                coat = GpuRoads.coat(maps, patch, roadResponse(road));
+                material.set(new GpuRoadMaterial.Coats(roadMaps, terrainLayers()));
+                coat = GpuRoadMaterial.coat(maps, patch, roadResponse(road));
             } else if (road != null) {
                 material = roadMaterial(road, true);
             } else {
@@ -6722,7 +6722,7 @@ final class GpuTerrain implements Disposable {
                 material.set(TextureAttribute.createNormal(sculpt.normal()));
                 material.set(new Ground(.65f));
             }
-            material.set(GpuRoads.attribute(patch));
+            material.set(GpuRoadMaterial.attribute(patch));
             material.set(mask);
             material = GpuIceShader.road(material, scene, tile);
             // A coat lies lifted over its ground. Past a crest steeper than the view its underside would show as a dark
@@ -6735,7 +6735,7 @@ final class GpuTerrain implements Disposable {
             boolean curves = supports != null && !preparedPatch.flat() && !tile.liquid().volcanic();
             if (curves) { material = GpuTessellation.curvedCopy(material); }
             Material coatMaterial = material;
-            overlay.addTriangles(coatMaterial, meshes -> GpuRoads.write(() -> new GpuMeshWriter(meshes.get()),
+            overlay.addTriangles(coatMaterial, meshes -> GpuRoadMaterial.write(() -> new GpuMeshWriter(meshes.get()),
                   preparedPatch.triangles(), patch, mask, surface, preparedPatch.source().coords(), preparedPatch.flat(),
                   vertexCoat, coverage, curves, curves ? supports : null));
         }
@@ -6746,9 +6746,9 @@ final class GpuTerrain implements Disposable {
         var maps = assets.road(name);
         Material material = material(maps.color(), blended);
         if (maps.normal() != null) { material.set(TextureAttribute.createNormal(maps.normal())); }
-        if (maps.surface() != null) { material.set(new GpuRoads.Maps(maps.surface(), GpuRoads.MATERIALS.indexOf(name))); }
+        if (maps.surface() != null) { material.set(new GpuRoadMaterial.Maps(maps.surface(), GpuRoads.MATERIALS.indexOf(name))); }
         material.set(new Ground(roadResponse(name)));
-        if (name.equals("dirt")) { material.set(new GpuRoads.Soil()); }
+        if (name.equals("dirt")) { material.set(new GpuRoadMaterial.Soil()); }
         return material;
     }
 
@@ -9299,7 +9299,7 @@ final class GpuTerrain implements Disposable {
             // Both at once: a zoom past the lines' size, which every chunk passes in one frame, then makes neither.
             List<TileRange> lines = new ArrayList<>();
             for (TileMesh tile : chunk.tileMeshes.values()) {
-                for (TileRange range : tile.ranges) { if (GpuRoads.lines(range.material())) { lines.add(range); } }
+                for (TileRange range : tile.ranges) { if (GpuRoadMaterial.lines(range.material())) { lines.add(range); } }
             }
             Array<Renderable> rest = without(chunk, lines, Layer.OVERLAY);
             ground.linelessParts = rest == null ? ground.overlayParts : overlayBuckets.parts(rest);

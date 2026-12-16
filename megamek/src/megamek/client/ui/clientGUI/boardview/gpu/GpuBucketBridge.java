@@ -154,8 +154,8 @@ final class GpuBucketBridge implements Disposable {
             // Another piece of the part before (GpuTerrain#without) is the next row of its bucket.
             if (last == null || part.material != last.material || part.meshPart.mesh != last.meshPart.mesh) {
                 int place = 0;
-                if (part.material.has(GpuRoads.Mask.TYPE)) {
-                    float layer = GpuRoads.layer(part.material);
+                if (part.material.has(GpuRoadMaterial.Mask.TYPE)) {
+                    float layer = GpuRoadMaterial.layer(part.material);
                     for (int i = 0; i < coatLayers.size; i++) {
                         if (coatLayers.get(i) == layer) { place++; }
                     }

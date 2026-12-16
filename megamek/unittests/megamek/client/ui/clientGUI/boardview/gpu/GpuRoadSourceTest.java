@@ -110,7 +110,7 @@ class GpuRoadSourceTest {
             var data = GpuRoads.mask(road, patch);
             var shifted = new GpuRoads.MaskData(data.pixels(), data.x() + (origin.x - centre.x) / scale,
                   data.y() + (origin.y - centre.y) / scale, data.width(), data.height());
-            var mask = new GpuRoads.Mask(new GpuRoadMaskAtlas.Place(texture, 0, 0, 1, 1), shifted);
+            var mask = new GpuRoadMaterial.Mask(new GpuRoadMaskAtlas.Place(texture, 0, 0, 1, 1), shifted);
             var hex = new Path2D.Float();
             for (int corner = 0; corner < 6; corner++) {
                 var point = BoardGeometry.corner(receiving.coords(), 0, corner);
@@ -120,11 +120,11 @@ class GpuRoadSourceTest {
             Area bounds = new Area(hex);
             bounds.add(new Area(new BasicStroke(.005f * scale).createStrokedShape(hex)));
             for (boolean tessellated : new boolean[] { false, true }) {
-                var attributes = tessellated ? GpuRoads.TESSELLATED_VERTICES : GpuRoads.VERTICES;
+                var attributes = tessellated ? GpuRoadMaterial.TESSELLATED_VERTICES : GpuRoadMaterial.VERTICES;
                 var mesh = new MeshBuilder();
                 mesh.begin(attributes, GL20.GL_TRIANGLES);
                 var writer = new GpuMeshWriter(mesh);
-                GpuRoads.write(() -> writer, triangles, patch, mask, surface, source.coords(), false, 0, 1, tessellated, null);
+                GpuRoadMaterial.write(() -> writer, triangles, patch, mask, surface, source.coords(), false, 0, 1, tessellated, null);
                 int stride = attributes.vertexSize / Float.BYTES;
                 float[] vertices = new float[mesh.getNumVertices() * stride];
                 short[] indices = new short[mesh.getNumIndices()];
@@ -182,12 +182,12 @@ class GpuRoadSourceTest {
                     sources.put(new BoardTacticalGeometry.Triangle(new Vector3(face.a()).add(0, 0, lift),
                           new Vector3(face.b()).add(0, 0, lift), new Vector3(face.c()).add(0, 0, lift), -1), face);
                 }
-                var mask = new GpuRoads.Mask(new GpuRoadMaskAtlas.Place(texture, 0, 0, 1, 1), GpuRoads.mask(road, patch));
+                var mask = new GpuRoadMaterial.Mask(new GpuRoadMaskAtlas.Place(texture, 0, 0, 1, 1), GpuRoads.mask(road, patch));
                 var mesh = new MeshBuilder();
-                mesh.begin(GpuRoads.TESSELLATED_VERTICES, GL20.GL_TRIANGLES);
+                mesh.begin(GpuRoadMaterial.TESSELLATED_VERTICES, GL20.GL_TRIANGLES);
                 var writer = new GpuMeshWriter(mesh);
-                GpuRoads.write(() -> writer, triangles, patch, mask, surface, tile.coords(), false, 0, 1, true, null);
-                int stride = GpuRoads.TESSELLATED_VERTICES.vertexSize / Float.BYTES;
+                GpuRoadMaterial.write(() -> writer, triangles, patch, mask, surface, tile.coords(), false, 0, 1, true, null);
+                int stride = GpuRoadMaterial.TESSELLATED_VERTICES.vertexSize / Float.BYTES;
                 float[] vertices = new float[mesh.getNumVertices() * stride];
                 mesh.getVertices(vertices, 0);
                 for (int offset = 0; offset < vertices.length; offset += stride) {
@@ -212,9 +212,9 @@ class GpuRoadSourceTest {
                     checked++;
                 }
                 float[] original = vertices.clone();
-                var relocated = new GpuRoads.Mask(new GpuRoadMaskAtlas.Place(texture, .25f, .25f, .5f, .5f), mask.data);
-                GpuRoads.relocate(vertices, relocated, GpuRoads.TESSELLATED_VERTICES);
-                int region = GpuRoads.VERTICES.vertexSize / Float.BYTES - 4;
+                var relocated = new GpuRoadMaterial.Mask(new GpuRoadMaskAtlas.Place(texture, .25f, .25f, .5f, .5f), mask.data);
+                GpuRoadMaterial.relocate(vertices, relocated, GpuRoadMaterial.TESSELLATED_VERTICES);
+                int region = GpuRoadMaterial.VERTICES.vertexSize / Float.BYTES - 4;
                 float[] placement = { relocated.offsetU, relocated.offsetV, relocated.scaleU, relocated.scaleV };
                 for (int i = 0; i < vertices.length; i++) {
                     int field = i % stride - region;
@@ -298,13 +298,13 @@ class GpuRoadSourceTest {
                 parts.removeAll(whole);
                 var road = BoardRoad.of(scene, tile);
                 for (var patch : GpuRoads.patches(tile, road)) {
-                    var mask = new GpuRoads.Mask(new GpuRoadMaskAtlas.Place(texture, 0, 0, 1, 1), GpuRoads.mask(road, patch));
+                    var mask = new GpuRoadMaterial.Mask(new GpuRoadMaskAtlas.Place(texture, 0, 0, 1, 1), GpuRoads.mask(road, patch));
                     var mesh = new MeshBuilder();
-                    mesh.begin(GpuRoads.TESSELLATED_VERTICES, GL20.GL_TRIANGLES);
+                    mesh.begin(GpuRoadMaterial.TESSELLATED_VERTICES, GL20.GL_TRIANGLES);
                     var writer = new GpuMeshWriter(mesh);
-                    GpuRoads.write(() -> writer, GpuRoads.drape(tile, surface, patch), patch, mask, surface, tile.coords(), false, 0, 1,
+                    GpuRoadMaterial.write(() -> writer, GpuRoads.drape(tile, surface, patch), patch, mask, surface, tile.coords(), false, 0, 1,
                           true, GpuTerrain.coatSupports(plan, surface, scene, surfaces));
-                    int stride = GpuRoads.TESSELLATED_VERTICES.vertexSize / Float.BYTES, shape = stride - 5;
+                    int stride = GpuRoadMaterial.TESSELLATED_VERTICES.vertexSize / Float.BYTES, shape = stride - 5;
                     float[] vertices = new float[mesh.getNumVertices() * stride];
                     mesh.getVertices(vertices, 0);
                     for (int offset = 0; offset < vertices.length; offset += 3 * stride) {

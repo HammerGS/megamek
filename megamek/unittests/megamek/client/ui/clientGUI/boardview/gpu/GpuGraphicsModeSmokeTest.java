@@ -302,7 +302,7 @@ class GpuGraphicsModeSmokeTest {
             for (Object tile : ((Map<?, ?>) get(chunk, "tileMeshes")).values()) {
                 for (Object range : (List<?>) get(tile, "ranges")) {
                     Material material = (Material) get(range, "material");
-                    var mask = material.get(GpuRoads.Mask.class, GpuRoads.Mask.TYPE);
+                    var mask = material.get(GpuRoadMaterial.Mask.class, GpuRoadMaterial.Mask.TYPE);
                     if (mask != null) { masks.add(mask.data); }
                 }
             }

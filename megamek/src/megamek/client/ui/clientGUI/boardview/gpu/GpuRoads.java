@@ -25,17 +25,8 @@ import java.util.function.Supplier;
 import java.util.stream.IntStream;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.VertexAttribute;
-import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g3d.Attribute;
-import com.badlogic.gdx.graphics.g3d.Material;
-import com.badlogic.gdx.graphics.g3d.attributes.FloatAttribute;
-import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.FloatArray;
-import com.badlogic.gdx.utils.NumberUtils;
 import megamek.common.board.BoardEditorBlueprint;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
@@ -45,23 +36,6 @@ import megamek.common.board.SingleLane;
 
 /** Road material masks on terrain or bridge decks; the supporting surfaces own their physical shape. */
 final class GpuRoads {
-    static final VertexAttributes VERTICES = attributes(false);
-    static final VertexAttributes TESSELLATED_VERTICES = attributes(true);
-
-    private static VertexAttributes attributes(boolean tessellated) {
-        var attributes = new ArrayList<>(List.of(VertexAttribute.Position(), VertexAttribute.Normal(),
-              VertexAttribute.ColorPacked(), VertexAttribute.TexCoords(0),
-              new VertexAttribute(VertexAttributes.Usage.Generic, 2, "a_roadMaskUV"),
-              new VertexAttribute(VertexAttributes.Usage.Generic, 4, "a_roadMaskRegion", 1)));
-        if (tessellated) {
-            attributes.add(new VertexAttribute(VertexAttributes.Usage.Generic, 4, GL20.GL_UNSIGNED_BYTE, true, "a_tessColor", 2));
-            attributes.add(new VertexAttribute(VertexAttributes.Usage.Generic, 2, "a_tessUV", 3));
-            attributes.add(new VertexAttribute(VertexAttributes.Usage.Generic, 1, "a_tessLift", 4));
-            // Whether the support stays where its mesh puts it (BoardSurface#fixedTessellation), as the ground's own.
-            attributes.add(new VertexAttribute(VertexAttributes.Usage.Generic, 1, "a_tessFixed", 5));
-        }
-        return new VertexAttributes(attributes.toArray(VertexAttribute[]::new));
-    }
     record MaskData(BoardScene.Pixels pixels, float x, float y, float width, float height) { }
 
     /** Renderer-owned exact sharing across chunks/workers; only live materials keep masks in memory. */
@@ -141,77 +115,6 @@ final class GpuRoads {
         }
     }
 
-    /**
-     * A coat's mask: its place in the board's mask array (GpuRoadMaskAtlas), retained per tile range so an edit can
-     * relocate unchanged road vertices. The texture it carries only names the array (GpuRoadMaskAtlas#array); the
-     * U offset holds the layer in its integer part.
-     */
-    static final class Mask extends TextureAttribute {
-        static final long TYPE = GpuAttributeTypes.ROAD_MASK;
-        static { TextureAttribute.Mask |= TYPE; }
-        final MaskData data;
-
-        Mask(GpuRoadMaskAtlas.Place place, MaskData data) {
-            super(TYPE, place.texture());
-            offsetU = place.u();
-            offsetV = place.v();
-            scaleU = place.width();
-            scaleV = place.height();
-            this.data = data;
-        }
-
-        Mask withPlace(GpuRoadMaskAtlas.Place place) { return new Mask(place, data); }
-
-        @Override
-        public Mask copy() {
-            var copy = new Mask(new GpuRoadMaskAtlas.Place(textureDescription.texture, offsetU, offsetV, scaleU, scaleV), data);
-            copy.textureDescription.set(textureDescription);
-            return copy;
-        }
-    }
-    private static final class Surface extends FloatAttribute {
-        static final long TYPE = GpuAttributeTypes.ROAD_SURFACE;
-        final float lift;
-        /** Whether the coat is lines and symbols ({@link #linesShown}). */
-        final boolean lines;
-        Surface(float transition, float lift, boolean lines) {
-            super(TYPE, transition);
-            this.lift = lift;
-            this.lines = lines;
-        }
-        @Override public Surface copy() { return new Surface(value, lift, lines); }
-        @Override public int hashCode() {
-            return 31 * (31 * super.hashCode() + Float.floatToIntBits(lift)) + Boolean.hashCode(lines);
-        }
-        @Override public int compareTo(Attribute other) {
-            if (type != other.type) { return Long.compare(type, other.type); }
-            Surface surface = (Surface) other;
-            int transition = Float.compare(value, surface.value), height = Float.compare(lift, surface.lift);
-            return transition != 0 ? transition : height != 0 ? height : Boolean.compare(lines, surface.lines);
-        }
-    }
-    /** A road material's own draw: its surface map, and its place in {@link #MATERIALS}, which finds its finish. */
-    static final class Maps extends TextureAttribute {
-        static final long TYPE = GpuAttributeTypes.ROAD_MATERIAL_MAPS;
-        static { TextureAttribute.Mask |= TYPE; }
-        final int material;
-        Maps(Texture texture, int material) {
-            super(TYPE, texture);
-            this.material = material;
-        }
-        @Override
-        public Maps copy() { return new Maps(textureDescription.texture, material); }
-        @Override public int hashCode() { return 31 * super.hashCode() + material; }
-        @Override
-        public int compareTo(Attribute other) {
-            int order = super.compareTo(other);
-            return order != 0 || type != other.type ? order : Integer.compare(material, ((Maps) other).material);
-        }
-    }
-    static final class Soil extends FloatAttribute {
-        static final long TYPE = GpuAttributeTypes.ROAD_SOIL;
-        Soil() { super(TYPE, 1); }
-    }
     /** Road materials, in the order of their maps in {@link GpuAssets#roadArray}. */
     static final List<String> MATERIALS = List.of("asphalt", "dirt", "gravel", "colony-slabs", "markings");
     static final String MARKINGS = "roads/markings";
@@ -222,34 +125,6 @@ final class GpuRoads {
      * own (#sides). Units on it stand on the ground, so it stays a slab's thickness.
      */
     static final float SLAB_RISE = 1.8f;
-    /**
-     * The road and sculpt map arrays that merged coats sample. Each coat's own maps, finish and wet response travel in
-     * its vertices ({@link #coat}), so all coats of a chunk share one material and one draw.
-     */
-    static final class Coats extends Attribute {
-        static final long TYPE = GpuAttributeTypes.ROAD_COATS;
-        final GpuAssets.MaterialArrays roads, sculpt;
-
-        Coats(GpuAssets.MaterialArrays roads, GpuAssets.MaterialArrays sculpt) {
-            super(TYPE);
-            this.roads = roads;
-            this.sculpt = sculpt;
-        }
-
-        @Override
-        public Coats copy() { return new Coats(roads, sculpt); }
-
-        @Override
-        public int compareTo(Attribute other) {
-            if (type != other.type) { return Long.compare(type, other.type); }
-            int result = Integer.compare(System.identityHashCode(roads), System.identityHashCode(((Coats) other).roads));
-            return result != 0 ? result : Integer.compare(System.identityHashCode(sculpt), System.identityHashCode(((Coats) other).sculpt));
-        }
-
-        @Override
-        public int hashCode() { return java.util.Objects.hash(super.hashCode(), roads, sculpt); }
-    }
-    static final long TYPE = Surface.TYPE;
     /** Pavement and bridge decks share this small clearance above their supporting elevation. */
     static final float SURFACE_LIFT = .04f;
     /** Additional offset of the base road layer above the structural bridge surface, in model pixels. */
@@ -290,25 +165,12 @@ final class GpuRoads {
     /** {@code repeat} is a multiple of its material's own repeat (GpuAssets.roadCoverage, GpuAssets.sculptCoverage). */
     record Patch(Area shape, String texture, Color tint, float repeat, float lift, Fade fade) {
         boolean blended() { return fade != null; }
+        boolean lines() { return paint(this) && !tint.equals(CLEAR_BOX); }
+        float textureRepeat(float coverage) { return BoardRelief.detailMetres(repeat) * coverage; }
         float endFade() { return fade == null ? 0 : fade.end(); }
     }
 
     private GpuRoads() { }
-
-    static String vertex(String source) {
-        return source.replace("void main() {",
-              GpuShaderSource.read("road-mask.vert") + "\nvoid main() {\nroadMaskCoordinates();\n");
-    }
-
-    static FloatAttribute attribute(Patch patch) {
-        return new Surface(finish(patch), patch.lift(), paint(patch) && !patch.tint().equals(CLEAR_BOX));
-    }
-
-    /** Whether a coat's material paints a road's lines and symbols ({@link #linesShown}). */
-    static boolean lines(Material coat) {
-        Surface surface = coat.get(Surface.class, TYPE);
-        return surface != null && surface.lines;
-    }
 
     static int finish(Patch patch) {
         if (prints(patch)) { return 0; }
@@ -361,44 +223,6 @@ final class GpuRoads {
     private static final float PAINT_LIFT = .065f;
     /** A junction's keep-clear box's paint. */
     private static final Color CLEAR_BOX = new Color(1, .78f, .08f, 1);
-
-    /**
-     * A merged coat's vertex colour: its maps (a {@link #MATERIALS} index, or their count plus a sculpt material's index), its
-     * finish offset by 8, and its wet response in 255ths. Unmerged coats keep white.
-     */
-    static float coat(int maps, Patch patch, float response) {
-        return Color.toFloatBits(maps, finish(patch) + 8, Math.round(response * 255), 255);
-    }
-
-    /** Region placement is vertex data; only the atlas page and actual surface state split draw calls. */
-    static Material batchMaterial(Material material) {
-        Mask mask = material.get(Mask.class, Mask.TYPE);
-        if (mask == null) { return material; }
-        Material shared = new Material(material);
-        shared.set(new TextureAttribute(Mask.TYPE, mask.textureDescription));
-        // A merged coat's finish is in its vertices, and its lift orders it within the chunk's one draw.
-        if (shared.has(Coats.TYPE)) { shared.set(new Surface(0, 0, false)); }
-        return shared;
-    }
-
-    /** A merged draw's continuation in another mesh starts at the given coat's lift, which orders it after the first. */
-    static Material lifted(Material batch, Material coat) {
-        Material continued = new Material(batch);
-        continued.set(new Surface(0, layer(coat), false));
-        return continued;
-    }
-
-    static float layer(Material material) { return material.get(Surface.class, TYPE).lift; }
-
-    /** Atlas replacements must update every reused vertex, even when different masks now share a draw. */
-    static void relocate(float[] vertices, Mask mask, VertexAttributes attributes) {
-        int stride = attributes.vertexSize / Float.BYTES;
-        int region = VERTICES.get(VERTICES.size() - 1).offset / Float.BYTES;
-        for (int i = region; i < vertices.length; i += stride) {
-            vertices[i] = mask.offsetU; vertices[i + 1] = mask.offsetV;
-            vertices[i + 2] = mask.scaleU; vertices[i + 3] = mask.scaleV;
-        }
-    }
 
     static String texture(BoardRoad.Kind kind) {
         return "roads/" + switch (kind) {
@@ -1345,16 +1169,33 @@ final class GpuRoads {
         return new MaskData(new BoardScene.Pixels(image).compact(), x, y, w, h);
     }
 
-    /**
-     * {@code coverage} widens the patch's world-space texture repeat with its texture (GpuAssets.coverage); a
-     * {@code tessellated} coat writes its support's control data (TESSELLATED_VERTICES), on the ground's own final
-     * triangles where water clipping or material subdivision split its face ({@code supports}, GpuTerrain.coatSupports).
-     */
-    static void write(Supplier<BoardMeshWriter> meshes, List<BoardTacticalGeometry.Triangle> triangles,
-          Patch patch, Mask mask, BoardSurface surface, Coords source, boolean flat, float coat, float coverage, boolean tessellated,
-          Function<BoardSurface.Face, List<TerrainVertex>> supports) {
+    /** The two renderers use different vertex layouts. Raised slab walls sample just inside the kerb. */
+    @FunctionalInterface
+    interface Corner {
+        int write(BoardMeshWriter mesh, Vector3 point, Vector3 sample, Vector3 normal, TerrainVertex support);
+    }
+
+    /** Position and normal are first in both layouts. The two UV pairs follow the optional packed color. */
+    static void corner(float[] vertex, int uv, Vector3 p, Vector3 sample, Vector3 normal, float repeat,
+          MaskData mask, Coords at) {
+        vertex[0] = p.x;
+        vertex[1] = p.y;
+        vertex[2] = p.z;
+        vertex[3] = normal.x;
+        vertex[4] = normal.y;
+        vertex[5] = normal.z;
+        vertex[uv] = p.x / repeat;
+        vertex[uv + 1] = -p.y / repeat;
+        vertex[uv + 2] = maskU(at, mask, sample);
+        vertex[uv + 3] = maskV(at, mask, sample);
+    }
+
+    /** Curved coats follow their support's final triangles after water clipping and material subdivision. */
+    static void write(Supplier<BoardMeshWriter> meshes, List<BoardTacticalGeometry.Triangle> triangles, Patch patch,
+          BoardSurface surface, Coords source, boolean flat, boolean tessellated,
+          Function<BoardSurface.Face, List<TerrainVertex>> supports, Corner corner) {
         Map<Vector3, Vector3> normals = new HashMap<>();
-        Map<BoardTacticalGeometry.Triangle, BoardSurface.Face> ground = new HashMap<>();
+        Map<BoardTacticalGeometry.Triangle, BoardSurface.Face> ground = tessellated ? new HashMap<>() : Map.of();
         float lift = patch.lift() * BoardGeometry.hexScale();
         for (var face : flat ? List.<BoardSurface.Face>of() : surface.coatingFaces()) {
             if (tessellated) {
@@ -1369,16 +1210,15 @@ final class GpuRoads {
                 normals.computeIfAbsent(normalKey(p, 0), unused -> new Vector3()).add(normal);
             }
         }
-        float repeat = BoardRelief.detailMetres(patch.repeat()) * coverage;
         if (slab(patch) && patch.lift() >= SLAB_RISE) {
-            sides(meshes, patch.shape(), source, triangles, mask, surface, coat, tessellated, lift, repeat);
+            sides(meshes, patch.shape(), source, triangles, surface, lift, corner);
         }
         for (var t : triangles) {
             Vector3 fallback = new Vector3(t.b()).sub(t.a()).crs(new Vector3(t.c()).sub(t.a())).nor();
             Vector3 a = flat ? fallback : new Vector3(normals.getOrDefault(normalKey(t.a(), lift), fallback)).nor();
             Vector3 b = flat ? fallback : new Vector3(normals.getOrDefault(normalKey(t.b(), lift), fallback)).nor();
             Vector3 c = flat ? fallback : new Vector3(normals.getOrDefault(normalKey(t.c(), lift), fallback)).nor();
-            var support = ground.get(t);
+            var support = tessellated ? ground.get(t) : null;
             var pieces = support == null || supports == null ? null : supports.apply(support);
             if (pieces != null) {
                 // The ground's midpoints may curve where this face's own edges would not; follow them exactly.
@@ -1387,9 +1227,9 @@ final class GpuRoads {
                     var pb = pieces.get(i + 1);
                     var pc = pieces.get(i + 2);
                     BoardMeshWriter mesh = meshes.get();
-                    mesh.triangle(carrier(mesh, pa.position, fallback, repeat, mask, surface, coat, tessellated, lift, pa),
-                          carrier(mesh, pb.position, fallback, repeat, mask, surface, coat, tessellated, lift, pb),
-                          carrier(mesh, pc.position, fallback, repeat, mask, surface, coat, tessellated, lift, pc));
+                    mesh.triangle(corner.write(mesh, pa.position, pa.position, fallback, pa),
+                          corner.write(mesh, pb.position, pb.position, fallback, pb),
+                          corner.write(mesh, pc.position, pc.position, fallback, pc));
                 }
                 continue;
             }
@@ -1397,9 +1237,9 @@ final class GpuRoads {
             var gb = sculpted(support, 1, surface);
             var gc = sculpted(support, 2, surface);
             BoardMeshWriter mesh = meshes.get();
-            mesh.triangle(carrier(mesh, t.a(), a, repeat, mask, surface, coat, tessellated, lift, ga),
-                  carrier(mesh, t.b(), b, repeat, mask, surface, coat, tessellated, lift, gb),
-                  carrier(mesh, t.c(), c, repeat, mask, surface, coat, tessellated, lift, gc));
+            mesh.triangle(corner.write(mesh, t.a(), t.a(), a, ga),
+                  corner.write(mesh, t.b(), t.b(), b, gb),
+                  corner.write(mesh, t.c(), t.c(), c, gc));
         }
     }
 
@@ -1412,7 +1252,7 @@ final class GpuRoads {
      * put a wall across the road at every hex boundary.
      */
     private static void sides(Supplier<BoardMeshWriter> meshes, Area shape, Coords source, List<BoardTacticalGeometry.Triangle> triangles,
-          Mask mask, BoardSurface surface, float coat, boolean tessellated, float lift, float repeat) {
+          BoardSurface surface, float lift, Corner corner) {
         if (triangles.isEmpty()) { return; }
         float scale = BoardGeometry.hexScale(), cx = BoardGeometry.centerX(source);
         float cy = BoardGeometry.centerY(source), depth = 1.6f * lift, inside = .4f;
@@ -1445,10 +1285,10 @@ final class GpuRoads {
                     Vector3 inA = new Vector3(a.x - nx * inside * scale, a.y - ny * inside * scale, a.z);
                     Vector3 inB = new Vector3(b.x - nx * inside * scale, b.y - ny * inside * scale, b.z);
                     BoardMeshWriter mesh = meshes.get();
-                    int topA = side(mesh, a, inA, normal, repeat, mask, surface, coat, tessellated);
-                    int topB = side(mesh, b, inB, normal, repeat, mask, surface, coat, tessellated);
-                    int footA = side(mesh, new Vector3(a.x, a.y, a.z - depth), inA, normal, repeat, mask, surface, coat, tessellated);
-                    int footB = side(mesh, new Vector3(b.x, b.y, b.z - depth), inB, normal, repeat, mask, surface, coat, tessellated);
+                    int topA = corner.write(mesh, a, inA, normal, null);
+                    int topB = corner.write(mesh, b, inB, normal, null);
+                    int footA = corner.write(mesh, new Vector3(a.x, a.y, a.z - depth), inA, normal, null);
+                    int footB = corner.write(mesh, new Vector3(b.x, b.y, b.z - depth), inB, normal, null);
                     // Counter-clockwise seen from outside, whichever way the outline runs.
                     if (dx * ny - dy * nx < 0) {
                         mesh.triangle(footA, footB, topB);
@@ -1483,21 +1323,6 @@ final class GpuRoads {
         return Math.abs(n.z) < 1e-9f ? a.z : a.z - (n.x * (x - a.x) + n.y * (y - a.y)) / n.z;
     }
 
-    /** A side's vertex at {@code p}, its mask read at {@code sample} (#carrier, without a support). */
-    private static int side(BoardMeshWriter mesh, Vector3 p, Vector3 sample, Vector3 normal, float repeat, Mask mask,
-          BoardSurface surface, float coat, boolean tessellated) {
-        var tile = surface.tile;
-        float[] vertex = { p.x, p.y, p.z, normal.x, normal.y, normal.z, underWater(coat, p.x, p.y, p.z, surface),
-              p.x / repeat, -p.y / repeat, maskU(tile.coords(), mask.data, sample), maskV(tile.coords(), mask.data, sample),
-              mask.offsetU, mask.offsetV, mask.scaleU, mask.scaleV };
-        if (tessellated) {
-            // Flat (no support): it keeps its own positions.
-            vertex = Arrays.copyOf(vertex, vertex.length + 5);
-            vertex[vertex.length - 1] = 1;
-        }
-        return mesh.vertex(vertex);
-    }
-
     /**
      * The ground vertex at a support face's corner, as its own mesh writes it (a water hex's ground carries its water's
      * palette); null without a support.
@@ -1511,47 +1336,6 @@ final class GpuRoads {
 
     private static Vector3 normalKey(Vector3 p, float lift) {
         return new Vector3(p.x, p.y, Math.round((p.z - lift) / (.001f * BoardGeometry.hexScale())));
-    }
-
-    /** {@code ground}: the ground vertex a tessellated coat stands on, null where it has none (it stays flat). */
-    private static int carrier(BoardMeshWriter mesh, Vector3 p, Vector3 normal, float repeat, Mask mask,
-          BoardSurface surface, float coat, boolean tessellated, float lift, TerrainVertex ground) {
-        // Tessellate the same control triangle as the ground, then lift the coating in the evaluation stage. Lifting
-        // its control points first changes the screen-space split and can expose the ground between the two meshes.
-        var tile = surface.tile;
-        if (ground != null) { normal = ground.normal; }
-        float z = ground == null ? p.z : ground.position.z;
-        float[] vertex = { p.x, p.y, z, normal.x, normal.y, normal.z,
-              underWater(coat, p.x, p.y, z, surface), p.x / repeat, -p.y / repeat,
-              maskU(tile.coords(), mask.data, p), maskV(tile.coords(), mask.data, p),
-              mask.offsetU, mask.offsetV, mask.scaleU, mask.scaleV };
-        if (tessellated) {
-            int shape = vertex.length;
-            vertex = Arrays.copyOf(vertex, shape + 5);
-            vertex[shape + 4] = 1;
-            if (ground != null) {
-                vertex[shape] = ground.color.toFloatBits();
-                vertex[shape + 1] = ground.uv.x;
-                vertex[shape + 2] = ground.uv.y;
-                vertex[shape + 3] = lift;
-                vertex[shape + 4] = surface.fixedTessellation(ground.position) ? 1 : 0;
-            }
-        }
-        return mesh.vertex(vertex);
-    }
-
-    /**
-     * A coat's colour at a point of a water hex's ground: its alpha packs the water's palette and the levels over the
-     * point, which tint the coat as they tint the bed (terrain-road.frag). A packed colour keeps only even alpha bytes,
-     * so each palette has 31 steps: tenths of a level up to three, past which the tint hardly changes. They stay linear,
-     * as the mesh interpolates them. A deck's ramp can leave the water it crosses: none lies over it there.
-     */
-    static float underWater(float coat, float x, float y, float z, BoardSurface surface) {
-        var liquid = surface.tile.liquid();
-        if (!liquid.present() || liquid.molten()) { return coat; }
-        float levels = surface.overBank(x, y) ? 0 : (surface.waterHeight(x, y) - z) / BoardGeometry.level();
-        int alpha = 2 * (31 * Math.round(GpuWaterShader.palette(liquid)) + Math.round(Math.clamp(levels, 0, 3) * 10));
-        return NumberUtils.intToFloatColor(NumberUtils.floatToIntColor(coat) & 0x00ffffff | alpha << 24);
     }
 
     /** Where the point {@code p} of the hex at {@code at} lies across {@code mask}: 0 at its left edge, 1 at its right. */

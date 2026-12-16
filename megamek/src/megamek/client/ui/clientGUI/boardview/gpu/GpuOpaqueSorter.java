@@ -205,7 +205,7 @@ final class GpuOpaqueSorter implements RenderableSorter {
 
     private static boolean road(Key key) {
         if (!key.roaded) {
-            key.road = key.part.material.has(GpuRoads.Mask.TYPE);
+            key.road = key.part.material.has(GpuRoadMaterial.Mask.TYPE);
             key.roaded = true;
         }
         return key.road;
@@ -213,7 +213,7 @@ final class GpuOpaqueSorter implements RenderableSorter {
 
     private static float layer(Key key) {
         if (!key.layered) {
-            key.layer = GpuRoads.layer(key.part.material);
+            key.layer = GpuRoadMaterial.layer(key.part.material);
             key.layered = true;
         }
         return key.layer;

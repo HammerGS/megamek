@@ -31,7 +31,7 @@ import org.lwjgl.system.MemoryUtil;
  * The board's road masks, each different picture once, in the layers of one texture array. Roads alike across a board
  * have the same masks ({@link GpuRoads.Masks} shares them by {@link GpuRoads#maskKey}), so the chunks draw with pieces
  * of one array where each chunk held its own atlas; and since every chunk's coats sample the one array, a chunk's coats
- * stay one draw ({@link GpuRoads#batchMaterial}). A chunk holds a {@link Use}: the masks it draws with, counted here.
+ * stay one draw ({@link GpuRoadMaterial#batchMaterial}). A chunk holds a {@link Use}: the masks it draws with, counted here.
  * <p>
  * A mask's place is its layer and its rectangle there, carried in the coat's vertices as an atlas region with the layer
  * added to its U offset ({@link Place}). A slot never moves while a chunk uses it, so an edit packs and uploads only the

@@ -114,7 +114,7 @@ class GpuRoadRailSmokeTest {
      * Records the overlapping coats of a hex and checks their draws keep their order, without changing the visible
      * geometry: within a draw the coats lie in index order by lift, base coats first, and none below the draw's sort
      * layer, which is the lift its first coat starts at: 0 for a chunk's merged draw, the coat's own lift for one drawn
-     * apart or a merged draw's continuation in another mesh (GpuTerrainLayer#prepare, #roadGroups; GpuRoads#lifted).
+     * apart or a merged draw's continuation in another mesh (GpuTerrainLayer#prepare, #roadGroups; GpuRoadMaterial#lifted).
      */
     @SuppressWarnings("unchecked")
     private static java.util.List<String> installedCoats(GpuTerrain terrain, Coords at) throws Exception {
@@ -128,7 +128,7 @@ class GpuRoadRailSmokeTest {
             int coats = 0;
             for (Object range : (java.util.List<?>) GpuTestSupport.field(tile, "ranges")) {
                 Material material = (Material) GpuTestSupport.field(range, "material");
-                var mask = material.get(GpuRoads.Mask.class, GpuRoads.Mask.TYPE);
+                var mask = material.get(GpuRoadMaterial.Mask.class, GpuRoadMaterial.Mask.TYPE);
                 if (mask == null) { continue; }
                 coats++;
                 int start = (int) GpuTestSupport.field(range, "offset"), end = start + (int) GpuTestSupport.field(range, "count");
@@ -136,13 +136,13 @@ class GpuRoadRailSmokeTest {
                 for (var draw : draws) {
                     if (draw.meshPart.mesh != GpuTestSupport.field(range, "mesh") || draw.meshPart.offset > start
                           || draw.meshPart.offset + draw.meshPart.size < end) { continue; }
-                    assertTrue(GpuRoads.layer(material) >= GpuRoads.layer(draw.material),
-                          "No coat lies below its draw's sort layer: " + GpuRoads.layer(material) + " in " + GpuRoads.layer(draw.material));
-                    ordered.computeIfAbsent(draw, ignored -> new java.util.TreeMap<>()).put(start, GpuRoads.layer(material));
+                    assertTrue(GpuRoadMaterial.layer(material) >= GpuRoadMaterial.layer(draw.material),
+                          "No coat lies below its draw's sort layer: " + GpuRoadMaterial.layer(material) + " in " + GpuRoadMaterial.layer(draw.material));
+                    ordered.computeIfAbsent(draw, ignored -> new java.util.TreeMap<>()).put(start, GpuRoadMaterial.layer(material));
                     found = true;
                 }
                 assertTrue(found, "Every affected coat belongs to an installed draw");
-                lines.add("lift=" + GpuRoads.layer(material) + " page="
+                lines.add("lift=" + GpuRoadMaterial.layer(material) + " page="
                       + mask.textureDescription.texture.getTextureObjectHandle() + " range="
                       + GpuTestSupport.field(range, "offset") + "+" + GpuTestSupport.field(range, "count") + " mask=" + mask.data.pixels().hashCode());
             }

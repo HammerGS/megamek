@@ -1057,7 +1057,7 @@ final class TerrainFalls {
                     sources.add(new MeepleShatter.Source(span, copies.computeIfAbsent(material, TerrainFalls::pieceMaterial),
                           frame, 0));
                 }
-            } else if (range.material().has(GpuRoads.Mask.TYPE)) {
+            } else if (range.material().has(GpuRoadMaterial.Mask.TYPE)) {
                 coats.put(range, material);
             }
         }
@@ -1065,7 +1065,7 @@ final class TerrainFalls {
 
             Map<BoardScene.Pixels, BoardScene.Pixels> pixels = new HashMap<>();
             for (TileRange range : coats.keySet()) {
-                var data = range.material().get(GpuRoads.Mask.class, GpuRoads.Mask.TYPE).data.pixels();
+                var data = range.material().get(GpuRoadMaterial.Mask.class, GpuRoadMaterial.Mask.TYPE).data.pixels();
                 pixels.put(data, data);
             }
             masks = terrain.roadMasks().use(pixels.keySet());
@@ -1234,14 +1234,14 @@ final class TerrainFalls {
      */
     private static MeepleShatter.Source coatSource(TileRange range, Material drawn, GpuRoadMaskAtlas.Use masks,
           Matrix4 frame, Map<List<Object>, Material> materials, List<Mesh> owned, Predicate<Vector3[]> carried) {
-        var mask = range.material().get(GpuRoads.Mask.class, GpuRoads.Mask.TYPE);
+        var mask = range.material().get(GpuRoadMaterial.Mask.class, GpuRoadMaterial.Mask.TYPE);
         var place = masks.place(mask.data.pixels());
         var points = new com.badlogic.gdx.utils.FloatArray();
         var indices = kept(points, copied(range, points), range.mesh().getVertexAttributes(), carried);
         if (indices.isEmpty()) { return null; }
         float[] vertices = points.toArray();
         var attributes = range.mesh().getVertexAttributes();
-        GpuRoads.relocate(vertices, new GpuRoads.Mask(place, mask.data), attributes);
+        GpuRoadMaterial.relocate(vertices, new GpuRoadMaterial.Mask(place, mask.data), attributes);
         var copy = new Mesh(Mesh.VertexDataType.VertexArray, false, vertices.length / (attributes.vertexSize / Float.BYTES),
               indices.size, attributes);
         copy.setVertices(vertices);

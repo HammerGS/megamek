@@ -129,12 +129,12 @@ class GpuRoadBatchSmokeTest {
             List<ModelInstance> batched = List.copyOf(target);
             Array<Renderable> parts = new Array<>();
             for (Renderable part : GpuTerrainDepth.snapshot(target)) {
-                if (!part.material.has(GpuRoads.Mask.TYPE)) { parts.add(part); }
+                if (!part.material.has(GpuRoadMaterial.Mask.TYPE)) { parts.add(part); }
             }
             for (Object tile : ((java.util.Map<?, ?>) GpuTestSupport.field(chunk, "tileMeshes")).values()) {
                 for (Object range : (List<?>) GpuTestSupport.field(tile, "ranges")) {
                     Material material = (Material) GpuTestSupport.field(range, "material");
-                    if (!material.has(GpuRoads.Mask.TYPE)) { continue; }
+                    if (!material.has(GpuRoadMaterial.Mask.TYPE)) { continue; }
                     Renderable part = new Renderable();
                     part.material = material;
                     part.meshPart.set("road-range", (Mesh) GpuTestSupport.field(range, "mesh"), (int) GpuTestSupport.field(range, "offset"),

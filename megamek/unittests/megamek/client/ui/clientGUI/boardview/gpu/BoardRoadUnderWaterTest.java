@@ -320,7 +320,7 @@ class BoardRoadUnderWaterTest {
 
     /** The tint a road's coat takes at this point of the hex: tenths of a level of water over it. */
     private static int tint(BoardSurface water, Vector3 at, float z) {
-        return (Float.floatToRawIntBits(GpuRoads.underWater(Color.WHITE_FLOAT_BITS, at.x, at.y, z, water)) >>> 24) / 2 % 31;
+        return (Float.floatToRawIntBits(GpuRoadMaterial.underWater(Color.WHITE_FLOAT_BITS, at.x, at.y, z, water)) >>> 24) / 2 % 31;
     }
 
     @Test

@@ -65,7 +65,7 @@ class GpuTerrainEditReachSmokeTest {
     private static final int LAYERS = GpuTerrain.Layer.values().length,
           SCATTER_LAYER = GpuTerrain.Layer.SCATTER.ordinal();
     /** A road mask's slot in its section's atlas: where the mask lies there, not what is drawn. */
-    private static final String MASK_SLOT = GpuRoads.VERTICES.get(GpuRoads.VERTICES.size() - 1).alias;
+    private static final String MASK_SLOT = GpuRoadMaterial.VERTICES.get(GpuRoadMaterial.VERTICES.size() - 1).alias;
 
     private record Edit(String name, Coords at, Consumer<Hex> change) { }
     private record Kind(String name, Predicate<Hex> applies, Consumer<Hex> change) { }

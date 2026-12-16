@@ -377,7 +377,7 @@ final class GpuGroundMap implements Disposable {
         covers.setUniformf(opacity, 1f);
         for (Renderable part : draws.roads) {
             // A road is its mask's alpha; a coat without one covers whole.
-            var region = part.material.get(TextureAttribute.class, GpuRoads.Mask.TYPE);
+            var region = part.material.get(TextureAttribute.class, GpuRoadMaterial.Mask.TYPE);
             if (region != null) {
                 GpuRoadMaskAtlas.array(region.textureDescription.texture).bind(1);
                 Gdx.gl.glActiveTexture(GL20.GL_TEXTURE0);

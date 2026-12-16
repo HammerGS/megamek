@@ -28,10 +28,10 @@ final class VulkanRoads {
 
     private static final int PAGE = 2048;
     private static final int COAT_FLOATS = 10;
-    private static final GpuRoadMaskAtlas.Place LOCAL = new GpuRoadMaskAtlas.Place(null, 0, 0, 1, 1);
 
-    // GpuRoads writes one packed colour between the normal and the two UV pairs. The atlas comes later.
-    private final VulkanMeshWriter mesh = new VulkanMeshWriter(COAT_FLOATS + 1);
+    // Atlas placement and finish are added at pack time. Keep only the geometry and local UVs here.
+    private final VulkanMeshWriter mesh = new VulkanMeshWriter(COAT_FLOATS);
+    private final float[] corner = new float[COAT_FLOATS];
     private final GpuAssets assets;
     private final BoardScene scene;
     private final BoardScene original;
@@ -200,13 +200,17 @@ final class VulkanRoads {
             String road = GpuRoads.material(p.source(), p.flat(), texture);
             String material = road == null ? "terrain/surfaces/" + texture : "roads/" + road;
             float coverage = road == null ? assets.sculptCoverage(texture) : assets.roadCoverage(material);
-            var mask = new GpuRoads.Mask(LOCAL, p.mask());
+            float repeat = p.patch().textureRepeat(coverage);
             var cell = cells.get(p.mask().pixels());
             // Prepared triangles already carry the lift. A slab side can append four vertices per request.
             GpuRoads.write(() -> {
                 if (mesh.size() + 4 > 65536) { save(owner, material, p, cell); }
                 return mesh;
-            }, p.triangles(), p.patch(), mask, p.surface(), p.source().coords(), p.flat(), 0, coverage, false, null);
+            }, p.triangles(), p.patch(), p.surface(), p.source().coords(), p.flat(), false, null,
+                  (target, point, sample, normal, ground) -> {
+                      GpuRoads.corner(corner, 6, point, sample, normal, repeat, p.mask(), owner);
+                      return target.vertex(corner);
+                  });
             save(owner, material, p, cell);
         }
         if (!retain) { return null; }
@@ -222,9 +226,6 @@ final class VulkanRoads {
         if (mesh.size() == 0) { return; }
         int stride = mesh.stride();
         var points = mesh.vertices.items;
-        for (int at = 0; at < mesh.vertices.size; at += stride) {
-            System.arraycopy(points, at + 7, points, at + 6, 4);
-        }
         short[] indices = new short[mesh.indices.size];
         // Only equal corners of this coat share a vertex. Adjacent coats can have different masks.
         compact.clear();

@@ -52,7 +52,7 @@ final class GpuTerrainLayer {
 
     /** Request a mesh before each triangle; a new mesh also requires fresh shared vertex indices. */
     void addTriangles(Material material, Consumer<Supplier<MeshPartBuilder>> shape) {
-        geometry.computeIfAbsent(GpuRoads.batchMaterial(material), key -> new ArrayList<>())
+        geometry.computeIfAbsent(GpuRoadMaterial.batchMaterial(material), key -> new ArrayList<>())
               .add(new Shape(owner, material, route, lift, batch -> shape.accept(() -> batch.reserve(3))));
     }
 
@@ -62,11 +62,11 @@ final class GpuTerrainLayer {
         ShortArray indices = new ShortArray();
         GpuPropBatch.copyVertices(range.mesh(), range.offset(), range.count(), points, indices);
         float[] vertices = points.toArray();
-        var mask = material.get(GpuRoads.Mask.class, GpuRoads.Mask.TYPE);
-        if (mask != null) { GpuRoads.relocate(vertices, mask, range.mesh().getVertexAttributes()); }
+        var mask = material.get(GpuRoadMaterial.Mask.class, GpuRoadMaterial.Mask.TYPE);
+        if (mask != null) { GpuRoadMaterial.relocate(vertices, mask, range.mesh().getVertexAttributes()); }
         short[] elements = indices.toArray();
         int count = vertices.length / (range.mesh().getVertexSize() / Float.BYTES);
-        geometry.computeIfAbsent(GpuRoads.batchMaterial(material), key -> new ArrayList<>()).add(new Shape(owner, material, range.route(), range.lift(), batch -> {
+        geometry.computeIfAbsent(GpuRoadMaterial.batchMaterial(material), key -> new ArrayList<>()).add(new Shape(owner, material, range.route(), range.lift(), batch -> {
             MeshPartBuilder mesh = batch.reserve(count);
             int base = mesh.lastIndex() + 1;
             // MeshBuilder.addMesh uses a static remapping table, so it cannot run on multiple workers.
@@ -93,9 +93,9 @@ final class GpuTerrainLayer {
             check.run();
             batch.part(entry.getKey());
             var ordered = entry.getValue();
-            if (entry.getKey().has(GpuRoads.Coats.TYPE)) {
+            if (entry.getKey().has(GpuRoadMaterial.Coats.TYPE)) {
                 // One draw blends its triangles in index order: base coats first, wear and paint over them.
-                ordered = ordered.stream().sorted(Comparator.comparingDouble(shape -> GpuRoads.layer(shape.material()))).toList();
+                ordered = ordered.stream().sorted(Comparator.comparingDouble(shape -> GpuRoadMaterial.layer(shape.material()))).toList();
             }
             for (var shape : ordered) {
                 if ((shapes++ & 63) == 0) { check.run(); }
@@ -114,15 +114,15 @@ final class GpuTerrainLayer {
      * gravel/markings page before or after a whole asphalt page, or a verge after it, cannot preserve both.
      */
     private Map<Material, List<Shape>> roadGroups(Map<Material, List<Shape>> groups) {
-        if (groups.keySet().stream().noneMatch(material -> material.has(GpuRoads.Coats.TYPE))
-              || groups.keySet().stream().filter(material -> material.has(GpuRoads.Mask.TYPE)).limit(2).count() < 2) {
+        if (groups.keySet().stream().noneMatch(material -> material.has(GpuRoadMaterial.Coats.TYPE))
+              || groups.keySet().stream().filter(material -> material.has(GpuRoadMaterial.Mask.TYPE)).limit(2).count() < 2) {
             return groups;
         }
         Map<Material, List<Shape>> result = new LinkedHashMap<>();
         for (var entry : groups.entrySet()) {
-            if (!entry.getKey().has(GpuRoads.Coats.TYPE)) { result.put(entry.getKey(), entry.getValue()); continue; }
+            if (!entry.getKey().has(GpuRoadMaterial.Coats.TYPE)) { result.put(entry.getKey(), entry.getValue()); continue; }
             for (var shape : entry.getValue()) {
-                result.computeIfAbsent(GpuRoads.lifted(entry.getKey(), shape.material()), ignored -> new ArrayList<>())
+                result.computeIfAbsent(GpuRoadMaterial.lifted(entry.getKey(), shape.material()), ignored -> new ArrayList<>())
                       .add(shape);
             }
         }
@@ -210,8 +210,8 @@ final class GpuTerrainLayer {
             endRange();
             material = next;
             VertexAttributes attributes = material.has(GpuSurfaceBlend.TYPE) ? GpuSurfaceBlend.VERTICES
-                  : material.has(GpuRoads.Mask.TYPE) ? GpuTessellation.curved(material)
-                        ? GpuRoads.TESSELLATED_VERTICES : GpuRoads.VERTICES : STANDARD;
+                  : material.has(GpuRoadMaterial.Mask.TYPE) ? GpuTessellation.curved(material)
+                        ? GpuRoadMaterial.TESSELLATED_VERTICES : GpuRoadMaterial.VERTICES : STANDARD;
             if (material.has(Sculpt.TYPE) && GpuTessellation.curved(material)) {
                 attributes = GpuTessellation.contacts(attributes);
             }
@@ -242,7 +242,7 @@ final class GpuTerrainLayer {
         MeshPartBuilder reserve(int vertices) {
             if (current.builder.lastIndex() + 1 + vertices > 65536) {
                 active.remove(current.builder.getAttributes());
-                part(material.has(GpuRoads.Coats.TYPE) ? GpuRoads.lifted(material, rangeMaterial)
+                part(material.has(GpuRoadMaterial.Coats.TYPE) ? GpuRoadMaterial.lifted(material, rangeMaterial)
                       : material.has(GpuDecalOrder.TYPE) ? continued(material) : material);
             }
             return current.builder;
