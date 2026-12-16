@@ -792,7 +792,7 @@ public final class VulkanMaterials implements AutoCloseable {
                     } else if (i == HISTORY && transport != null && destination == (ocean == null ? set : water)) {
                         write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(transport.view())
                               .imageLayout(VK_IMAGE_LAYOUT_GENERAL));
-                    } else if (destination == water && contacts != null && (i == HEXES || i == OVERLAY)) {
+                    } else if (destination == water && (i == HEXES && wake != null || i == OVERLAY && cuts != null)) {
                         write.pImageInfo(VkDescriptorImageInfo.calloc(1, stack)
                               .imageView(i == HEXES ? wake.view() : cuts.view())
                               .sampler(i == HEXES ? maskSampler : overlaySampler)

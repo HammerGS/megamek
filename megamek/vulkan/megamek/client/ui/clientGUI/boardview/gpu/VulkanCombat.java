@@ -48,6 +48,8 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     private final GpuJumpJets jets = new GpuJumpJets();
     private final GpuPilotFlames pilots = new GpuPilotFlames();
     private int jetSmoke, jetQuads, pilotTongues, pilotQuads;
+    private GpuEffectBatch spray;
+    private float exposure;
     private float lastTime = Float.NaN;
     /** Illumination rounds' flares, their parachutes and their pools of light. */
     private final VulkanStarShells starShells = new VulkanStarShells();
@@ -73,6 +75,9 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
                   shader("explosion.vert"), shader("explosion.frag"));
         }
         if (dynamic) { starShells.prepare(gpu, cache, target); }
+        if (dynamic && revision.water() != null && revision.water().hasField() && !quads.ready(SPLASH)) {
+            quads.prepareQuad(SPLASH, cache, target, shader("effect-quads.vert"), shader("unit-splash.frag"));
+        }
         if (plumes) { installTerrain(cache, target, revision.picking()); }
         if (vents) { scenery = new VulkanSceneryEffects(revision, quads, cache, target); }
         return true;
@@ -105,6 +110,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
 
     void atmosphere(BoardAtmosphere.Settings settings, BoardAtmosphere.Lighting sun, float exposure) {
         atmosphere = settings;
+        this.exposure = exposure;
         // Jump smoke and pilot flames need the light before any attack starts the attack effects.
         light = GpuAtmosphere.sceneParticleLight(sun);
         daylight = sun.daylight();
@@ -176,10 +182,16 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
         designationCount = scene != null && quads != null && quads.ready(BEAM)
               ? designators.collect(camera.camera, scene.designations(), windSeconds) : 0;
         collectAttacks(camera, units, ground, windSeconds);
+        spray = null;
         if (scene != null && quads != null && quads.modelsReady()) {
             float elapsed = Float.isNaN(lastTime) ? 0 : Math.max(0, windSeconds - lastTime);
             lastTime = windSeconds;
-            units.exhaust(jets, pilots, elapsed);
+            VulkanSplashes splashes = units.wake == null ? null : units.wake.splashes;
+            if (splashes != null) {
+                splashes.begin(camera.camera, atmosphere, wind != null);
+                spray = splashes.spray;
+            }
+            units.effects(jets, pilots, splashes, elapsed);
             jetSmoke = jets.collect(camera.camera);
             jetQuads = jets.quads();
             pilotTongues = pilots.collect(camera.camera);
@@ -223,8 +235,9 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
     }
 
     private int effects(VkCommandBuffer cmd, VulkanTarget target, BoardCamera camera, float[] projection, int flares) {
+        int droplets = spray == null ? 0 : spray.size();
         if (!active && plumeCount == 0 && sceneryCount == 0
-              && linkCount + designationCount + jetQuads + pilotQuads + flares == 0) {
+              && linkCount + designationCount + jetQuads + pilotQuads + flares + droplets == 0) {
             return 0;
         }
         if (active && showVolumes && effects.explosionCount() != 0) {
@@ -235,7 +248,7 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
             VulkanCamera.pixelToWorld(pixelToWorld, projection, target.width(), target.height());
         }
         int count = plumeCount + drawnVolumes + sceneryCount + linkCount + designationCount + jetQuads + pilotQuads
-              + flares;
+              + flares + droplets;
         if (active) {
             count += effects.exhaust().size() + effects.flames().size() + effects.projectiles().size() + effects.beams().size();
         }
@@ -245,6 +258,10 @@ final class VulkanCombat implements GpuMissileEffects.Bodies, AutoCloseable {
             calls += pass.draw(arrow, large.items, large.size / 12);
             if (plumeCount > 0) { calls += pass.drawTerrain(terrain.instances, plumeCount, pixelToWorld.val); }
             if (sceneryCount > 0) { calls += scenery.draw(pass); }
+            if (droplets > 0) {
+                pass.light(light.r * exposure, light.g * exposure, light.b * exposure);
+                calls += pass.draw(SPLASH, spray.vertices(), 0, droplets);
+            }
             if (linkCount > 0) { calls += pass.draw(BEAM, links.vertices(), 0, linkCount); }
             if (designationCount > 0) { calls += pass.draw(BEAM, designators.vertices(), 0, designationCount); }
             if (jetQuads + pilotQuads > 0) {

@@ -547,6 +547,9 @@ public final class VulkanShaders {
             compiler.compile("effect-model.vert", shaderc_vertex_shader, read("effect-model.vert"));
             compiler.compile("missile.frag", shaderc_fragment_shader, effect("missile.frag"));
             compiler.compile("effect-quads.vert", shaderc_vertex_shader, read("effect-quads.vert"));
+            compiler.compile("unit-splash.frag", shaderc_fragment_shader, read("unit-splash.frag")
+                  .replace("// SPLASH_LIGHTING", String.join("\n", read("color-space.glsl"), read("tone-curve.glsl"),
+                        read("water-column.glsl"), read("effect-noise.glsl"))));
             for (String name : new String[] { "particles.frag", "projectiles.frag", "beams.frag",
                   "geyser-spray.frag", "fungus-spores.frag" }) {
                 compiler.compile(name, shaderc_fragment_shader, effect(name));

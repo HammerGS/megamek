@@ -42,8 +42,9 @@ final class VulkanWake implements AutoCloseable {
     private final IntArray[] parts = new IntArray[GpuWaders.MAX];
     private int poseCount;
     private boolean redraw;
-    // World mapping, contact count and three vec4s per contact (tile, wind and relative flow).
-    private final float[] parameters = new float[8 + GpuWaders.MAX * 12];
+    final VulkanSplashes splashes;
+    // World mapping, counts, then three vec4s per cross-section followed by the active impact rings.
+    private final float[] parameters = new float[8 + (GpuWaders.MAX + VulkanSplashes.MAX) * 12];
     private VulkanDynamicImage trail;
     private VulkanCrossSection cuts;
     private boolean changed;
@@ -54,6 +55,7 @@ final class VulkanWake implements AutoCloseable {
         this.cache = cache;
         scene = revision.picking().scene();
         currents = revision.currents();
+        splashes = new VulkanSplashes(currents);
     }
 
     void reset() {
@@ -106,7 +108,10 @@ final class VulkanWake implements AutoCloseable {
             redraw |= previousCount != waders.count;
             changed = false;
         }
-        if (waders.count == 0 && !field.active()) { return; }
+        if (waders.count == 0 && !field.active()) {
+            if (splashes.count() > 0) { contacts(materials, wind, time); }
+            return;
+        }
         field.update(scene, currents, waders, wind.z, wind.x, wind.y, time, delta);
         if (!field.dirty.isEmpty()) {
             if (trail == null) { trail = new VulkanDynamicImage(gpu, field.width(), field.height()); }
@@ -116,14 +121,20 @@ final class VulkanWake implements AutoCloseable {
             intersect(cmd, runs, batch);
             redraw = false;
         }
-        if (!field.active()) { return; }
+        if (field.active() || splashes.count() > 0) { contacts(materials, wind, time); }
+    }
+
+    private void contacts(VulkanMaterials materials, Vector3 wind, float time) {
         System.arraycopy(field.mapping, 0, parameters, 0, 4);
+        if (!field.active()) { parameters[0] = 0; }
         parameters[4] = waders.count;
+        parameters[5] = splashes.count();
         for (int i = 0; i < waders.count; i++) {
             int at = 8 + 12 * i;
             waders.cutParameters(i, wind.z, wind.x, wind.y, time, parameters, at, parameters, at + 4);
             System.arraycopy(waders.flows, i * 4, parameters, at + 8, 4);
         }
+        splashes.pack(parameters, 8 + waders.count * 12);
         materials.waterContacts(trail, cuts, parameters);
     }
 

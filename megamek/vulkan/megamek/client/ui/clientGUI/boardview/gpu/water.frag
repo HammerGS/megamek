@@ -26,8 +26,40 @@ struct WaterCut { vec4 tile; vec4 wind; vec4 flow; };
 layout(std430,set=0,binding=14) readonly buffer Contacts {
     vec4 wakeMap;
     float cutCount;
+    float splashCount;
     WaterCut cuts[];
 };
+
+// The last contact records describe recent falls. Resolve them on the displaced water
+// itself, so foam follows waves, lighting and the shoreline without a projected decal.
+float impactRings(vec3 point, vec4 small, vec2 noise, inout vec2 slope) {
+    float foam = 0.0;
+    for (int i = int(cutCount); i < int(cutCount + splashCount); i++) {
+        vec4 source = cuts[i].tile; // XYZ at the waterline, radius in metres
+        vec4 flow = cuts[i].flow; // current displacement, energy, body scale
+        vec2 d = (point.xy - source.xy - flow.xy) / u_metre;
+        if (abs(point.z - source.z) > .45 * WATER_LEVEL || dot(d, d) > (source.w + 4.0) * (source.w + 4.0)) continue;
+        vec4 shape = cuts[i].wind; // long axis, front width, age in seconds
+        // An elongated entry rounds out as the leading pulse travels away.
+        d -= shape.xy * dot(d, shape.xy) * (.38 / (1.0 + shape.w));
+        float distance = length(d);
+        vec2 outward = d / max(.08, distance);
+        float ripple = .68 * small.b + .39 * small.a + .64 * noise.x;
+        float crest = (distance - source.w + .54 * ripple + .29 * dot(outward, small.rg)) / shape.z;
+        float wave = 1.0 - smoothstep(.0, 1.85, abs(crest));
+        float echo = 1.0 - smoothstep(.0, 1.33, abs(crest + 2.8));
+        float froth = 1.0 - smoothstep(1.1, 3.8, distance / flow.w - shape.w);
+        float air = froth * (1.0 - smoothstep(.54, 2.45, shape.w));
+        slope += flow.z * (outward * (.38 * (crest + .13) * wave + .13 * (crest + 2.8) * echo)
+              + .66 * air * small.rg);
+        float bubbles = smoothstep(-.28, .17, ripple + .69 * noise.y - .12 * shape.w);
+        float front = 1.0 - smoothstep(.16, 1.42, abs(crest + .36));
+        float side = 1.0 - abs(dot(outward, shape.xy));
+        float lace = mix(.41, 1.0, side) * front + .30 * echo;
+        foam = max(foam, flow.z * max(lace, air) * (.12 + 1.03 * bubbles));
+    }
+    return min(foam, 1.0);
+}
 
 // Return foam, churn and shelter. At contact, use the actual submerged cross-section
 // in place of this frame's footprint. All lookups have explicit levels.
@@ -157,7 +189,7 @@ void main() {
     float wall = steepBank * running;
     float descent = running * smoothstep(.025, .28, tilt);
     vec4 wake = vec4(0.0);
-    if (pool && u_wakeEnabled > 0.0) { wake = waterContact(world.xy); }
+    if (pool && u_wakeEnabled > 0.0 && wakeMap.x > 0.0) { wake = waterContact(world.xy); }
     float paletteIndex = round(tint.w);
     float quench = fall ? 0.0 : clamp(4.0 * (tint.w - paletteIndex), 0.0, 1.0);
     float agitation = pool ? max(fall ? tint.w : tint.z, .48 * wake.g) : 0.0;
@@ -371,6 +403,10 @@ void main() {
                 slope += rings.xy;
                 rainCrest = rings.z;
             }
+            float burst = 0.0;
+            if (!fall && u_wakeEnabled > 0.0 && splashCount > 0.0) {
+                burst = impactRings(world, small, river.capillary, slope);
+            }
             vec3 broadNormal = normalize(N - vec3(large, 0.0));
             N = normalize(mix(N, vec3(0.0, 0.0, 1.0), .62 * descent * river.milk) - vec3(slope * edge, 0.0));
             light += sun * (.8 * (max(dot(broadNormal, L), 0.0) - max(L.z, 0.0)));
@@ -381,12 +417,12 @@ void main() {
             // Even over a visible bed, air caught at a pier or in a rock's wake breaks the surface.
             wash = max(wash, .68 * smoothstep(.04, .42, carried.r) * smoothstep(.0, .04, depth)
                   * smoothstep(.0, .01, shore));
-            float whitecap = 0.0;
+            float whitecap = burst;
             if (caps > 0.0) {
                 float lace = riverSample(CROSSING * p * 2.3 + .53, wx * 2.3, wy * 2.3).b;
                 float limit = 1.0 - .65 * caps;
-                whitecap = smoothstep(limit, limit + mix(.8, .12, detail), .5 + mix(small.b, lace, .6))
-                      * smoothstep(0.0, .35, caps) * churn;
+                whitecap = max(whitecap, smoothstep(limit, limit + mix(.8, .12, detail), .5 + mix(small.b, lace, .6))
+                      * smoothstep(0.0, .35, caps) * churn);
             }
             if (wake.r > 0.0 || wake.a > 0.0) {
                 // The field carries energy. Only patches of the stretched, aerated surface break white.

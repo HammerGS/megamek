@@ -3,7 +3,7 @@
 // the wind would sweep across the whole board whenever the wind changed.
 const mat2 CROSSING = mat2(0.52, 0.85, -0.85, 0.52);
 
-#ifdef VK_BOARD
+#if defined(VK_BOARD) && !defined(UNIT_SPLASH)
 // Project a world-space separation into the reversed depth difference from this
 // fragment to depth z. Includes the change in clip.w under perspective.
 vec3 waterDepthGradient(mat4 view, float z) {

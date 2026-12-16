@@ -15,7 +15,7 @@ import org.lwjgl.vulkan.*;
 public final class VulkanEffects implements AutoCloseable {
     public enum Style {
         /** FLARE blends premultiplied colour: alpha 0 adds light, alpha 1 covers. */
-        SMOKE, GLOW, PROJECTILE, BEAM, SPRAY, MIST, FLARE;
+        SMOKE, GLOW, PROJECTILE, BEAM, SPRAY, MIST, FLARE, SPLASH;
 
         private boolean additive() { return this == GLOW || this == PROJECTILE || this == BEAM; }
     }

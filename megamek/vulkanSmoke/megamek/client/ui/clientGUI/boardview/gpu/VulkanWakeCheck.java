@@ -15,6 +15,7 @@ import javax.imageio.ImageIO;
 import megamek.common.Configuration;
 import megamek.common.board.Coords;
 import megamek.common.units.EntityMovementType;
+import megamek.common.units.ProneCause;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanTarget;
 
@@ -166,9 +167,44 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
         present(empty, idle);
         frame(0);
         if (!reference.equals(frame(arrived))) { throw new AssertionError("Wake survived rewind"); }
+        checkFall(scene, unit);
         checkSwell(scene, unit, idle);
         System.out.printf("Verified %d wake pixels, %d after one second, %d windward surf pixels, pause, fade and picks%n",
               marked, remaining, foam);
+    }
+
+    private void checkFall(BoardScene scene, BoardScene.Unit unit) throws IOException {
+        var start = unit.location().withProneCause(ProneCause.NONE);
+        var end = start.withProneCause(ProneCause.FORCED);
+        var destination = scene.withUnits(List.of(unit.at(end)));
+        var playback = new UnitPlayback();
+        var motion = new UnitMotion(start);
+        motion.append(List.of(start, end), EntityMovementType.MOVE_NONE, 0);
+        playback.motions.put(unit.id(), motion);
+        present(destination, playback);
+        frame(0);
+        var splashes = view.units().wake.splashes;
+        if (splashes.count() != 0) { throw new AssertionError("Splash before contact"); }
+        motion.advance(motion.remainingSeconds() + .05, 1);
+        present(destination, playback);
+        var crown = capture(1, "entry");
+        if (splashes.count() != 1 || splashes.spray.size() == 0 || !crown.equals(frame(1))) {
+            throw new AssertionError("Missing or unstable entry spray");
+        }
+        motion.advance(.95, 1);
+        present(destination, playback);
+        var ring = capture(2, "ring");
+        if (splashes.count() != 1 || splashes.spray.size() != 0) {
+            throw new AssertionError("The ring should outlive the spray");
+        }
+        // Identical prone pose and sea clock. Only the impact should disappear on skip.
+        motion.finish();
+        present(destination, playback);
+        var still = frame(2);
+        if (splashes.count() != 0 || ring.slice(0, BYTES).equals(still.slice(0, BYTES))
+              || !ring.slice(BYTES, 2 * BYTES).equals(still.slice(BYTES, 2 * BYTES))) {
+            throw new AssertionError("Missing ring, stale impact or changed water depth/picking");
+        }
     }
 
     private void checkSwell(BoardScene scene, BoardScene.Unit unit, UnitPlayback idle) {

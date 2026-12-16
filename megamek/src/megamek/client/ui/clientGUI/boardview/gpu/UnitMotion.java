@@ -842,15 +842,21 @@ final class UnitMotion {
         arrivedPlayback = null;
     }
 
-    record WaterImpact(Vector3 position, float age) { }
+    record WaterImpact(Vector3 position, float age, float drop, float facing, long sequence) { }
 
     /** A fall's splash is sampled from the posture clock, so pausing, skipping and low frame rates agree. */
     WaterImpact waterImpact(BoardScene scene) {
+        return waterImpact(scene, GpuWaterImpacts.LIFETIME);
+    }
+
+    WaterImpact waterImpact(BoardScene scene, float lifetime) {
         Playback playback = isMoving() ? remaining.getFirst() : arrivedPlayback;
         if (playback == null) { return null; }
-        double time = isMoving() ? elapsed : playback.end() + settledSeconds;
+        // Arrival already counted the settle interval in settledSeconds.
+        double time = isMoving() ? elapsed : playback.duration() + playback.stagger() + settledSeconds;
         WaterImpact impact = null;
         for (var pause : playback.postures()) {
+            if (time < pause.start() || time > pause.end() + lifetime) { continue; }
             if (Posture.of(pause.from()).fallen() > 0 || Posture.of(pause.to()).fallen() == 0) { continue; }
             BoardScene.Tile water = scene.tile(pause.to().coords());
             if (water == null || !water.liquid().present() || water.liquid().molten() || water.frozen()) { continue; }
@@ -866,13 +872,16 @@ final class UnitMotion {
                 }
             }
             float age = (float) (time - contact);
-            if (age < 0 || age > GpuWaterImpacts.LIFETIME) { continue; }
+            if (age < 0 || age > lifetime) { continue; }
             var point = position(playback, contact);
             if (!BoardGeometry.contains(water.coords(), point.x, point.y)) {
                 point = BoardGeometry.center(water.coords(), water.elevation());
             }
             point.z = BoardGeometry.waterZ(water) + .25f;
-            impact = new WaterImpact(point, age);
+            float drop = Math.max(0, pause.from().elevation() - water.elevation());
+            var side = pause.to().fallSide();
+            float heading = pause.to().facing() * 60 + Posture.lead(side) - Posture.lyingTurn(side);
+            impact = new WaterImpact(point, age, drop, heading, playback.sequence());
         }
         return impact;
     }

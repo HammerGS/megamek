@@ -209,10 +209,9 @@ final class VulkanUnits implements AutoCloseable {
     }
 
     /**
-     * Feeds the shown units' posed models to the jump exhaust and the flamers' pilot flames, as the OpenGL board does
-     * after posing: jets follow each unit's motion sample, pilot flames burn on {@code seconds} of real time.
+     * Sample only identified, shown units. Splashes and jets follow playback, pilot flames burn on real time.
      */
-    void exhaust(GpuJumpJets jets, GpuPilotFlames pilots, float seconds) {
+    void effects(GpuJumpJets jets, GpuPilotFlames pilots, VulkanSplashes splashes, float seconds) {
         jets.beginFrame();
         pilots.beginFrame(seconds);
         if (!dirty && visible) {
@@ -220,9 +219,11 @@ final class VulkanUnits implements AutoCloseable {
                 for (int i = 0; i < group.used; i++) {
                     var unit = group.shown[i];
                     var instance = group.active[i];
-                    var model = instance == null ? null : instance.visual();
-                    if (model == null || unit.sensorContact()) { continue; }
+                    if (instance == null || unit.sensorContact()) { continue; }
                     var motion = playback.motions.get(unit.id());
+                    var model = instance.visual();
+                    if (motion != null && splashes != null) { splashes.add(scene, unit, motion, model); }
+                    if (model == null) { continue; }
                     var sample = motion == null ? null : motion.sample();
                     if (sample != null && (sample.jets() != null || sample.group() != null)) {
                         jets.update(unit.id() + ":" + unit.part(), model, instance, unit, sample);
