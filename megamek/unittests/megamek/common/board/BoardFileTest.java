@@ -22,6 +22,30 @@ import org.junit.jupiter.api.io.TempDir;
 
 class BoardFileTest {
     @Test
+    void nativeRooftopDebrisRoundTripsWithTheSurvivingBuilding() throws Exception {
+        var board = Board.createEmptyBoard(1, 1);
+        var hex = new Hex(0, "building:2:0;bldg_cf:25;bldg_elev:6;pavement:1", "");
+        hex.setStandingFloors(2);
+        board.setHex(0, 0, hex);
+        var text = encode(board);
+        var restored = BoardFile.readNative(text);
+        assertNotNull(restored.getBuildingAt(new Coords(0, 0)));
+        for (var copy : List.of(hex.duplicate(), restored.getHex(0, 0), BoardFile.fromClipboard(BoardFile.clipboard(hex)))) {
+            assertEquals(2, copy.terrainLevel(Terrains.BLDG_ELEV));
+            assertEquals(6, copy.originalBuildingHeight());
+            assertEquals(2, copy.roofRubble(2).getLevel());
+            assertFalse(copy.containsTerrain(Terrains.RUBBLE));
+            copy.setStandingFloors(6);
+            assertFalse(copy.hasRuins());
+            assertFalse(copy.hasRoofRubble());
+            assertEquals(6, copy.terrainLevel(Terrains.BLDG_ELEV));
+        }
+        assertEquals(2, hex.terrainLevel(Terrains.BLDG_ELEV));
+        assertThrows(IllegalArgumentException.class, () -> hex.setStandingFloors(7));
+        assertThrows(IllegalArgumentException.class, () -> hex.setStandingFloors(-1));
+    }
+
+    @Test
     void legacyRuinsKeepTheFootprintWithoutAStandingBuilding() throws Exception {
         String text = """
               size 1 3

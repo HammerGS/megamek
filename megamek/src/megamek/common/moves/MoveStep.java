@@ -3622,8 +3622,11 @@ public class MoveStep implements Serializable {
 
         }
 
-        // Account for terrain, unless we're moving along a road.
-        if (!isPavementStep()) {
+        // An exposed floor has its own walking surface. A road below cannot bypass the debris above.
+        Terrain roofRubble = destHex.roofRubble(elevation);
+        if (roofRubble != null) {
+            mp += roofRubble.movementCost(getEntity());
+        } else if (!isPavementStep()) {
 
             if ((moveMode != EntityMovementMode.BIPED_SWIM) &&
                 (moveMode != EntityMovementMode.QUAD_SWIM) &&

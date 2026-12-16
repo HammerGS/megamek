@@ -9705,16 +9705,20 @@ public abstract class Entity extends TurnOrdered
                                             boolean isLastStep,
                                             boolean isPavementStep) {
         PilotingRollData roll = getBasePilotingRoll(moveType);
-        addPilotingModifierForTerrain(roll, curPos, step.getBoardId(), true);
+        Terrain rubble = curHex.roofRubble(step.getElevation());
+        if (rubble != null) {
+            rubble.applyPilotingModifier(getMovementMode(), roll, true);
+        } else {
+            addPilotingModifierForTerrain(roll, curPos, step.getBoardId(), true);
+            if (step.getElevation() == 0 && !isPavementStep) { rubble = curHex.getTerrain(Terrains.RUBBLE); }
+        }
 
         if (!lastPos.equals(curPos) &&
             ((moveType != EntityMovementType.MOVE_JUMP) || isLastStep) &&
-            (curHex.terrainLevel(Terrains.RUBBLE) > 0) &&
-            !isPavementStep &&
-            (step.getElevation() == 0) &&
+            (rubble != null && rubble.getLevel() > 0) &&
             canFall()) {
             adjustDifficultTerrainPSRModifier(roll);
-            if (curHex.terrainLevel(Terrains.RUBBLE) > 5) {
+            if (rubble.getLevel() > 5) {
                 // Ultra-rubble (destroyed Castle Brian / fortress) is exceptionally hard to navigate (TacOps:AR p.37).
                 roll.addModifier(1, "ultra-rubble");
             }
