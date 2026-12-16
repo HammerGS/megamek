@@ -483,7 +483,7 @@ final class VulkanBoardLoop {
             var frame = source.isGameplay() ? displayed : timeline.frame().withScene(installed);
             float factor = size.framebufferScale(preference);
             view.ui().update(board, withHud ? frame.scene() : null, overlays.hexTypes(),
-                  overlays.hexLabelOutline(), map && !withHud ? frame.tooltip() : "", factor, frame.panels().los());
+                  overlays.hexLabelOutline(), map ? frame.tooltip() : "", factor, frame.panels().los());
             if (battle != null) {
                 if (battle.ui instanceof GpuMapHud mapHud) {
                     var printer = view.printer();

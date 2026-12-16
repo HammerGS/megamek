@@ -260,6 +260,35 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         if (cleared.open() || !check.draw().equals(clean)) { throw new AssertionError("Ruler lingered after closing"); }
         System.out.printf("Verified %s from %s to %s, stable ruler and dismissal%n", GpuLosResult.range(los),
               a.coords().getBoardNum(), b.coords().getBoardNum());
+        check.mapPreview(source, a.coords());
+    }
+
+    private void mapPreview(GpuMapSource source, Coords hex) throws IOException {
+        var ui = view.ui();
+        var hud = ui.battle(view, source, new GpuPlaybackHistory(new UnitPlayback()), null);
+        int w = view.target().width(), h = view.target().height();
+        source.inspect(hex);
+        var frame = published(source);
+        if (frame.tooltip().isEmpty()) { throw new AssertionError("No data for inspected hex"); }
+        for (float scale : new float[] { 1, 1.5f }) {
+            ui.update(view.board(), false, false, frame.tooltip(), scale, RulerModel.Snapshot.NONE);
+            hud.prepare(frame, view.units(), GpuBoardClicks.Pick.NONE, false, 0, scale);
+            var pixels = draw();
+            if (ui.panel().empty() || hud.stage().getRoot().findActor("map-hex") != null) {
+                throw new AssertionError("Map preview must draw one native card");
+            }
+            int gap = Math.round(GpuBoardHud.GAP * scale);
+            int corner = 4 * ((h - gap - 1) * w + w - gap - 1);
+            for (int c = 0; c < 3; c++) {
+                if ((pixels.get(corner + c) & 255) < 220) {
+                    throw new AssertionError("Missing map card corner at " + scale + "x, pixel "
+                          + Integer.toHexString(pixels.getInt(corner)));
+                }
+            }
+        }
+        source.inspect(null);
+        ui.clear();
+        System.out.println("Verified a single native hex card in the interactive map HUD at 1x and 1.5x");
     }
 
     /** Sample the center of a stroke or the undisturbed board between two dashes. */

@@ -616,6 +616,12 @@ final class GpuMapSource implements BoardSource {
         return editor != null;
     }
 
+    static String[] cardCells(String row) {
+        int column = row.indexOf(COLUMN);
+        return column < 0 ? new String[] { row, "" }
+              : new String[] { row.substring(0, column), row.substring(column + 1) };
+    }
+
     /**
      * The hovered or inspected hex as the map tools' card lists it, one row a line, a {@link #COLUMN} before a row's
      * detail: its number with its level and theme; each terrain a player sees with its terrain factor, by MegaMek's

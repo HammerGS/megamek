@@ -14,6 +14,7 @@ import java.util.function.Consumer;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.g2d.Batch;
+import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.Stage;
@@ -89,7 +90,8 @@ final class GpuMapHud implements GpuBoardHud {
     private final UiPopover contextMenu;
     private long boardGeneration;
     /** The hovered or inspected hex's card in the bottom-right corner. */
-    private final GpuMapHexCard hexCard;
+    private GpuMapHexCard hexCard;
+    private Rectangle nativeCard;
     private GpuHud.Metrics metrics;
     private float scale = 1;
     private BoardScene scene;
@@ -137,7 +139,6 @@ final class GpuMapHud implements GpuBoardHud {
         tuningSlot.setTouchable(Touchable.childrenOnly);
         stage.addActor(tuningSlot);
 
-        hexCard = new GpuMapHexCard(ui);
         bottom.setFillParent(true);
         bottom.setTouchable(Touchable.disabled);
         bottom.bottom().right();
@@ -243,15 +244,12 @@ final class GpuMapHud implements GpuBoardHud {
         tuning.update(new GpuHud.Inputs(frame, view, dialog, preferences, metrics, List.of()));
         if (state.dialog == Dialog.TUNING && UiModal.active(stage) == null) { tuningSlot.toFront(); }
         showMenu(frame.globalCommands());
-        List<com.badlogic.gdx.math.Rectangle> occupied = new ArrayList<>();
+        List<Rectangle> occupied = new ArrayList<>();
         if (editor == null) {
-            showCard(frame.tooltip());
-            bottom.validate();
-            top.validate();
-            var bounds = hexCard.actor().localToStageCoordinates(new Vector2());
-            if (hexCard.actor().hasChildren()) {
-                occupied.add(new com.badlogic.gdx.math.Rectangle(bounds.x, bounds.y,
-                      hexCard.actor().getWidth(), hexCard.actor().getHeight()));
+            if (nativeCard != null) {
+                if (nativeCard.width > 0) { occupied.add(nativeCard); }
+            } else {
+                showCard(frame.tooltip(), occupied);
             }
         } else {
             editor.update(frame.boardGeneration());
@@ -261,15 +259,15 @@ final class GpuMapHud implements GpuBoardHud {
             // Keep the shared ruler in the editor's board area, clear of its columns, toolbar and corner panels.
             float left = GpuBoardEditor.LIBRARY_WIDTH + 2 * GAP;
             float right = metrics.width() - GpuBoardEditor.INSPECTOR_WIDTH - 2 * GAP;
-            occupied.add(new com.badlogic.gdx.math.Rectangle(0, 0, left, metrics.height()));
-            occupied.add(new com.badlogic.gdx.math.Rectangle(right, 0, metrics.width() - right, metrics.height()));
-            occupied.add(new com.badlogic.gdx.math.Rectangle(left, 0, right - left, editor.bottomInset()));
-            occupied.add(new com.badlogic.gdx.math.Rectangle(left, metrics.height() - editor.topInset(),
+            occupied.add(new Rectangle(0, 0, left, metrics.height()));
+            occupied.add(new Rectangle(right, 0, metrics.width() - right, metrics.height()));
+            occupied.add(new Rectangle(left, 0, right - left, editor.bottomInset()));
+            occupied.add(new Rectangle(left, metrics.height() - editor.topInset(),
                   right - left, editor.topInset()));
         }
         top.validate();
         var bounds = utilityRow.localToStageCoordinates(new Vector2());
-        occupied.add(new com.badlogic.gdx.math.Rectangle(bounds.x, bounds.y, utilityRow.getWidth(), utilityRow.getHeight()));
+        occupied.add(new Rectangle(bounds.x, bounds.y, utilityRow.getWidth(), utilityRow.getHeight()));
         losPanel.update(new GpuHud.Inputs(frame, view, dialog, preferences, metrics, occupied));
     }
 
@@ -352,18 +350,29 @@ final class GpuMapHud implements GpuBoardHud {
         return about != null && about.isOpen() ? about : null;
     }
 
-    /**
-     * The hex card: the hex with its level and theme as a panel's header, a rule,
-     * then each row's name with its detail on the right; laid out again only when its text changes.
-     */
-    private void showCard(String card) {
+    /** The preview renderer already painted this area. Reserve it for LOS in the stage's y-up units. */
+    void previewCard(float left, float bottom, float width, float height) {
+        if (nativeCard == null) { nativeCard = new Rectangle(); }
+        nativeCard.set(left / scale, bottom / scale, width / scale, height / scale);
+    }
+
+    private void showCard(String card, List<Rectangle> occupied) {
+        if (hexCard == null) {
+            if (card.isEmpty()) { return; }
+            hexCard = new GpuMapHexCard(kit.ui);
+        }
         if (hexCard.update(card)) { layoutBottom(); }
+        if (hexCard.actor().hasChildren()) {
+            bottom.validate();
+            var bounds = hexCard.actor().localToStageCoordinates(new Vector2());
+            occupied.add(new Rectangle(bounds.x, bounds.y, hexCard.actor().getWidth(), hexCard.actor().getHeight()));
+        }
     }
 
     /** Keep the inspected hex in the bottom-right corner, clear of the board centre. */
     private void layoutBottom() {
         bottom.clearChildren();
-        if (hexCard.actor().hasChildren()) {
+        if (hexCard != null && hexCard.actor().hasChildren()) {
             bottom.add(hexCard.actor()).width(Math.min(CARD_WIDTH, metrics.width() - 2 * metrics.gap())).row();
         }
     }

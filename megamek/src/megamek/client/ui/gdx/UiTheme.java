@@ -60,8 +60,8 @@ public final class UiTheme implements Disposable {
     public static final Color PANEL2 = rgba(28, 36, 38, .97f);
     public static final Color POP = Color.valueOf("172022");
     public static final Color LINE = UiDefaults.LINE;
-    public static final Color RAIL = rgba(158, 170, 164, .6f);
-    public static final Color CORNER = Color.valueOf("EEF5EF");
+    public static final Color RAIL = UiDefaults.RAIL;
+    public static final Color CORNER = UiDefaults.CORNER;
     public static final Color TICK = Color.valueOf("75817C");
     public static final Color MINT = UiDefaults.MINT;
     public static final Color CORAL = Color.valueOf("EC9189");
@@ -498,7 +498,7 @@ public final class UiTheme implements Disposable {
 
     /** Upper-cases titles, captions and buttons at display time, so source strings stay searchable. */
     public static String upper(String text) {
-        return UiDefaults.upper(text);
+        return HudFonts.upper(text);
     }
 
     /** A CSS rgba() color: channels of 0 to 255 and an alpha of 0 to 1. */

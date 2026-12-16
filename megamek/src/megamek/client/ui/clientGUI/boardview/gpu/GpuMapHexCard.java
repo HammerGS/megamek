@@ -31,13 +31,13 @@ final class GpuMapHexCard {
         actor.clearChildren();
         if (!card.isEmpty()) {
             List<String> rows = List.of(card.split("\n"));
-            String[] head = cells(rows.getFirst());
+            String[] head = GpuMapSource.cardCells(rows.getFirst());
             actor.add(ui.header(head[0], head[1].isEmpty() ? null : head[1])).growX().row();
             actor.add(new Image(ui.skin.getDrawable("rule"))).growX().height(1).row();
             Table list = new Table();
             list.pad(6, 14, 10, 14);
             for (String row : rows.subList(1, rows.size())) {
-                String[] cells = cells(row);
+                String[] cells = GpuMapSource.cardCells(row);
                 Label name = ui.label(cells[0], "hud-small", 12, UiTheme.TEXT);
                 name.setWrap(true);
                 list.add(name).growX().left();
@@ -46,11 +46,5 @@ final class GpuMapHexCard {
             actor.add(list).growX();
         }
         return true;
-    }
-
-    static String[] cells(String row) {
-        int column = row.indexOf(GpuMapSource.COLUMN);
-        return column < 0 ? new String[] { row, "" }
-              : new String[] { row.substring(0, column), row.substring(column + 1) };
     }
 }

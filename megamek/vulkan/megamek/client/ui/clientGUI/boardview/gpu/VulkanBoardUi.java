@@ -215,13 +215,14 @@ final class VulkanBoardUi implements AutoCloseable {
             panel.projection(null);
         }
         ruler = los;
+        if (battle != null) { line = null; }
         if (card.equals(text) && (text.isEmpty() || (width == w && height == h && scale == factor))) {
             if (moved && !text.isEmpty()) { map.avoid(panel, line, w, h); }
             return;
         }
         panel.clear();
         if (!text.isEmpty()) {
-            if (map == null) { map = new VulkanMapCard(fonts); }
+            if (map == null) { map = new VulkanMapCard(fonts, battle != null); }
             map.draw(panel, atlas, text, w, h, factor);
             map.avoid(panel, line, w, h);
         }
@@ -236,25 +237,35 @@ final class VulkanBoardUi implements AutoCloseable {
         var window = view.window();
         var chain = view.chain();
         if (battle == null) {
+            // A standalone ruler may have populated the compact card before the interactive HUD attached.
+            if (map != null) {
+                if (!card.isEmpty()) { panel.clear(); }
+                card = "";
+                map = null;
+            }
             battle = new VulkanBattleHud(gpu, cache, target, renderer(), camera, source, history);
             if (source.isEditor()) {
                 prepareGhosts();
                 battle.editor = new VulkanEditorOverlay(renderer, camera, view.input(), source, outline.retained(2));
             }
             battle.tuning.setUnitDisplayMode(initialMode);
-            battle.tuning.onDisplayMode(window::fullscreen);
-            battle.tuning.onVsync(enabled -> {
-                chain.vsync(enabled);
-                battle.services.frameRate.reset();
-            });
+            if (window != null) {
+                battle.tuning.onDisplayMode(window::fullscreen);
+                battle.tuning.onVsync(enabled -> {
+                    chain.vsync(enabled);
+                    battle.services.frameRate.reset();
+                });
+            }
             if (host != null) {
                 host.gameHud(battle.ui, battle::cameraCommand);
                 battle.tuning.conditionsEditor(host::cards);
             }
         }
         if (view.board() != null) { installed(view.board()); }
-        battle.tuning.showFullscreen(window.fullscreen());
-        battle.tuning.showVsync(chain.vsync(), chain.vsyncAdjustable());
+        if (window != null) {
+            battle.tuning.showFullscreen(window.fullscreen());
+            battle.tuning.showVsync(chain.vsync(), chain.vsyncAdjustable());
+        }
         return battle;
     }
 
@@ -471,6 +482,10 @@ final class VulkanBoardUi implements AutoCloseable {
             outline.draw(cmd, target, projection, 1, 1, 1, GpuBattleView.HOVER_OCCLUDED_ALPHA);
         }
         if (batch != null) { batch.draw(cmd, target, view.board() == null ? null : view.board().ink().inverse()); }
+        if (battle != null && battle.ui instanceof GpuMapHud hud && battle.editor == null) {
+            if (card.isEmpty()) { hud.previewCard(0, 0, 0, 0); }
+            else { hud.previewCard(map.left(), target.height() - map.bottom(), map.width(), map.height()); }
+        }
         VulkanUnits badges = null;
         if (loading == null) {
             if (pulse == null) { pulse = plottedPulse(); }

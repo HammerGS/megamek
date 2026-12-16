@@ -78,6 +78,16 @@ class PanelTest {
     }
 
     @Test
+    void cornerMarksStayInsideSmallPanelsAndRailsArePaintedUnderneath() {
+        var surface = new Surface();
+        new Frame(20, 12, 2, 13, 1, 2).draw(surface, 3, 4);
+        assertEquals(List.of(new Box(3, 4, 20, 2, 1), new Box(3, 4, 6, 2, 2), new Box(17, 4, 6, 2, 2),
+              new Box(3, 4, 2, 6, 2), new Box(21, 4, 2, 6, 2),
+              new Box(3, 14, 20, 2, 1), new Box(3, 14, 6, 2, 2), new Box(17, 14, 6, 2, 2),
+              new Box(3, 10, 2, 6, 2), new Box(21, 10, 2, 6, 2)), surface.draws);
+    }
+
+    @Test
     void progressStaysWithinTheTrack() {
         var surface = new Surface();
         new ProgressBar(80, 4, -.1f, 1, 2).draw(surface, 10, 5);

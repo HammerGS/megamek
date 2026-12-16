@@ -9,6 +9,7 @@ import java.io.File;
 import java.io.IOException;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import org.megamek.render.GlyphAtlas;
@@ -66,6 +67,8 @@ public final class HudFonts {
     public Font face(String path) {
         return faces.computeIfAbsent(path, this::read);
     }
+
+    public static String upper(String text) { return text.toUpperCase(Locale.ROOT); }
 
     public Font at(Style style, float scale) {
         Font font = face(style.face.path).deriveFont(style.size * scale);
