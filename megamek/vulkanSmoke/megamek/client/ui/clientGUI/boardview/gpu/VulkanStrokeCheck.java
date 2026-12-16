@@ -132,11 +132,107 @@ final class VulkanStrokeCheck {
             case 5 -> {
                 if (scene.tile(A).elevation() == 0) { return; }
                 line(scene, A, B, -1);
+                try {
+                    controls(view, frame);
+                } catch (IOException failure) {
+                    throw new UncheckedIOException(failure);
+                }
                 source.close();
                 flush();
                 step++;
             }
             default -> throw new AssertionError("Presented after close");
         }
+    }
+
+    private BoardSource.Frame publish() {
+        flush();
+        return source.takeFrame();
+    }
+
+    /** Use the same callbacks again with the native editor HUD attached. */
+    private void controls(VulkanBoardSession view, BoardSource.Frame frame) throws IOException {
+        var input = view.input();
+        var window = view.window();
+        input.standalone(false);
+        VulkanClientCheck.key(view, GLFW_KEY_ESCAPE);
+        input.pick(window, null, null, null);
+        if (glfwWindowShouldClose(window.handle())) { throw new AssertionError("Escape closed a loading editor"); }
+
+        var battle = view.ui().battle(view, source, new GpuPlaybackHistory(new UnitPlayback()), null);
+        input.battle(battle);
+        var size = window.metrics();
+        var camera = battle.camera;
+        camera.fit(frame.scene());
+        battle.prepare(frame, view.units(), GpuBoardClicks.Pick.NONE, false, view.update(1), size.framebufferScale(1));
+        if (!view.present(source, frame)) { throw new AssertionError("No editor frame"); }
+        var at = new Coords(8, 8);
+        var next = new Coords(8, 10);
+        var start = point(view, at);
+        battle.stage().setKeyboardFocus(battle.stage().getRoot());
+        input.key(window, GLFW_KEY_LEFT_CONTROL, GLFW_PRESS, GLFW_MOD_CONTROL);
+        for (int i = 0; i < 4; i++) { input.scroll(start.x, start.y, 0, .5); }
+        input.key(window, GLFW_KEY_LEFT_CONTROL, GLFW_RELEASE, 0);
+        if (battle.stage().getKeyboardFocus() != null) { throw new AssertionError("Wheel kept editor focus"); }
+        frame = publish();
+        line(frame.scene(), at, at, 2);
+        source.editorCommand(new Command(Action.UNDO), frame.boardGeneration());
+        frame = publish();
+        line(frame.scene(), at, at, 0);
+
+        // B belongs to the press, even if the player releases it before the mouse button.
+        input.key(window, GLFW_KEY_B, GLFW_PRESS, 0);
+        input.button(start.x, start.y, GLFW_MOUSE_BUTTON_LEFT, GLFW_PRESS, 0);
+        input.key(window, GLFW_KEY_B, GLFW_RELEASE, 0);
+        VulkanClientCheck.endDrag(view, start);
+        input.pick(window, view.board(), source, frame);
+        frame = publish();
+        if (!at.equals(source.editorState().activeBrush().sampledHex())) { throw new AssertionError("No brush sample"); }
+
+        source.editorCommand(new Command(Action.TOOL, BoardEditorSession.Tool.SELECT.name()), frame.boardGeneration());
+        frame = publish();
+        input.pick(window, view.board(), source, frame);
+        var selected = source.editorState().selection();
+        var end = VulkanClientCheck.beginDrag(view, next, at);
+        if (input.stroke() == null || input.stroke().marquee() == null) { throw new AssertionError("No box"); }
+        VulkanClientCheck.key(view, GLFW_KEY_ESCAPE);
+        VulkanClientCheck.endDrag(view, end);
+        input.pick(window, view.board(), source, frame);
+        frame = publish();
+        if (!selected.equals(source.editorState().selection()) || battle.ui.isModal()) {
+            throw new AssertionError("Escape applied a box selection or opened the menu");
+        }
+
+        source.editorCommand(new Command(Action.CHOOSE_BRUSH, "road", ""), frame.boardGeneration());
+        frame = publish();
+        input.pick(window, view.board(), source, frame);
+        end = VulkanClientCheck.beginDrag(view, at, next);
+        if (input.stroke() == null || !input.stroke().drawingRoute()) { throw new AssertionError("No route"); }
+        VulkanClientCheck.key(view, GLFW_KEY_V);
+        frame = publish();
+        if (!source.editorState().drawsRoutes()) { throw new AssertionError("Erase replaced an unfinished road"); }
+        var before = camera.camera.position.cpy();
+        end.set((battle.ui.framingLeft() + battle.ui.framingWidth() - 8) / size.ratioX(), start.y);
+        input.move(end.x, end.y);
+        view.update(1);
+        if (before.equals(camera.camera.position)) { throw new AssertionError("Road did not pan at the edge"); }
+        VulkanClientCheck.key(view, GLFW_KEY_ESCAPE);
+        VulkanClientCheck.endDrag(view, end);
+        input.pick(window, view.board(), source, frame);
+        frame = publish();
+        if (frame.scene().tile(at).roadExits() != 0 || input.stroke() != null) {
+            throw new AssertionError("Escape left a road on the board");
+        }
+        source.editorCommand(new Command(Action.CLEAR_SELECTION), frame.boardGeneration());
+        frame = publish();
+        battle.prepare(frame, view.units(), GpuBoardClicks.Pick.NONE, false, .05f, size.framebufferScale(1));
+        view.present(source, frame);
+        VulkanClientCheck.key(view, GLFW_KEY_ESCAPE);
+        if (!battle.ui.isModal()) { throw new AssertionError("Menu did not open"); }
+        camera.enter(frame.scene());
+        float opacity = camera.entranceOpacity();
+        view.update(1);
+        if (camera.entranceOpacity() <= opacity) { throw new AssertionError("Camera stalled behind a modal"); }
+        System.out.println("Verified wheel undo, brush picker, marquee cancel, route keys and pan, modal camera and loading Escape");
     }
 }

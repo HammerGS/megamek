@@ -13,6 +13,7 @@ import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.Messages;
 import megamek.client.ui.boardeditor.BoardEditorSession;
+import megamek.client.ui.gdx.UiTheme;
 import megamek.common.board.BuildingVolumes;
 import megamek.common.board.Coords;
 
@@ -46,6 +47,7 @@ final class VulkanEditorOverlay {
     }
 
     void install(VulkanBoardRenderer renderer) {
+        if (board == renderer) { return; }
         board = renderer;
         picking = board.picking();
         selected = null;
@@ -224,11 +226,12 @@ final class VulkanEditorOverlay {
               1, 1, MathUtils.atan2Deg(v - y, u - x));
     }
 
-    void rectangle(int x, int y, float u, float v) {
+    void rectangle(int x, int y, float u, float v, boolean removing) {
         float bottom = height - Math.max(y, v);
-        batch.setColor(.45f, 1, .8f, .12f);
+        Color tone = removing ? UiTheme.CORAL : UiTheme.MINT;
+        batch.setColor(tone.r, tone.g, tone.b, .12f);
         batch.draw(white, Math.min(x, u), bottom, Math.abs(u - x), Math.abs(v - y));
-        batch.setColor(MINT);
+        batch.setColor(tone);
         line(x, height - y, u, height - y, 1);
         line(u, height - y, u, height - v, 1);
         line(u, height - v, x, height - v, 1);

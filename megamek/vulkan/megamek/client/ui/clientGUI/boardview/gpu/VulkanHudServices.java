@@ -82,18 +82,18 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
     WindowMetrics metrics() { return metrics; }
 
     /** Match LWJGL3 input. GLFW's character callback supplies printable text, but omits editing characters. */
-    void key(VulkanBattleHud battle, int glfwKey, int action, int awtModifiers) {
+    void key(VulkanBattleHud battle, int glfwKey, int action, int awtModifiers, boolean cameraOnly) {
         int code = gdxKey(glfwKey);
         if (code == Input.Keys.UNKNOWN) { return; }
         if (action == GLFW_RELEASE) {
             keys.clear(code);
-            if (battle != null) { battle.key(code, false, awtModifiers); }
+            if (battle != null) { battle.key(code, false, awtModifiers, cameraOnly); }
             else if (processor != null) { processor.keyUp(code); }
             return;
         }
         if (action == GLFW_PRESS) {
             keys.set(code);
-            if (battle != null) { battle.key(code, true, awtModifiers); }
+            if (battle != null) { battle.key(code, true, awtModifiers, cameraOnly); }
             else if (processor != null) { processor.keyDown(code); }
         } else if (action != GLFW_REPEAT || !keys.get(code)) {
             return;
@@ -254,6 +254,7 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
         current = shape;
         long cursor = cursors.computeIfAbsent(shape, key -> glfwCreateStandardCursor(switch (key) {
             case AllResize -> GLFW_RESIZE_ALL_CURSOR;
+            case NotAllowed -> GLFW_NOT_ALLOWED_CURSOR;
             case Hand -> GLFW_HAND_CURSOR;
             case Ibeam -> GLFW_IBEAM_CURSOR;
             case Crosshair -> GLFW_CROSSHAIR_CURSOR;

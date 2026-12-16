@@ -71,9 +71,9 @@ final class VulkanBattleHud implements AutoCloseable {
 
     Stage stage() { return ui.stage(); }
 
-    void key(int code, boolean down, int modifiers) {
+    void key(int code, boolean down, int modifiers, boolean cameraOnly) {
         if (down) {
-            keys.down(code, modifiers, source, frame == null ? null : frame.scene(), ui, false, false);
+            keys.down(code, modifiers, source, frame == null ? null : frame.scene(), ui, cameraOnly, false);
         } else {
             keys.up(code, source, ui);
         }
@@ -122,7 +122,10 @@ final class VulkanBattleHud implements AutoCloseable {
         busy = playing;
         // Normal frames have already applied this state before playback and camera framing.
         if (models == null) { hud.updateState(next, playing, game.dialog()); }
-        else { cues.track(next.boardGeneration(), next.status(), playing); }
+        else {
+            cues.track(next.boardGeneration(), next.status(), playing);
+            models.arrivals(cues, next.panels().move());
+        }
         hovered = hud.clicks.clickedUnit(next, pick.coords(), pick.entityId());
     }
 
@@ -189,6 +192,14 @@ final class VulkanBattleHud implements AutoCloseable {
             if (hud != null) { markerLabels(); }
             if (preview != null && !preview.label().isEmpty()) { previewLabel(); }
             if (ui.isModal()) { keys.cancel(source); }
+            float opacity = camera.entranceOpacity();
+            if (!renderer.loading() && opacity < 1) {
+                batch.beginPixels(camera.camera);
+                batch.setColor(.035f, .055f, .075f, 1 - opacity);
+                batch.draw(renderer.theme.skin.getRegion("white"), 0, 0, width, height);
+                batch.setColor(Color.WHITE);
+                batch.end();
+            }
             ui.draw();
         }
     }
