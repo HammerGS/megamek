@@ -641,7 +641,12 @@ void main() {
         if (pool && u_reflectionRange > 0.0 && foam < .96 && spill < .95) {
             // Fine capillaries broaden the light lobe. Let larger waves and the current steer its centre.
             vec3 mirror = normalize(mix(baseNormal, N, .32 + .42 * u_waterWind.z + .18 * running));
-            vec4 hit = waterReflection(reflect(-V, mirror), rough);
+            // Keep the full search along banks, at grazing angles and in contact with units.
+            // Use the underlying surface for this decision so individual ripples cannot flip it.
+            bool sparse = shore > .30 && dot(baseNormal, V) > .35 && wake.a <= 0.0
+                  && (u_waterWind.z * (1.0 - windLee) > WINDROW_START || waterOpen > 0.0
+                  || (u_wavePixels > 0.0 && u_wavePixels * gl_FragCoord.w < 64.0));
+            vec4 hit = waterReflection(reflect(-V, mirror), rough, sparse);
             reflection += (hit.rgb - hit.a * reflection) * (1.0 - spill);
         }
         float glint = pointReflectance(N, L, V, rough, f0).r;
