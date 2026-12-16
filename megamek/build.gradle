@@ -47,6 +47,9 @@ sourceSets {
 // processResources is also used by run and test, so Version() sees the same identity as the archive.
 def suiteReleaseVersion = rootProject.findProperty('suiteReleaseVersion')
 def suiteProductVersion = rootProject.findProperty('suiteMegaMekVersion') ?: suiteReleaseVersion
+// Machine-specific render data is neither a package input nor a distributable default.
+def boardCaches = ['mmconf/gpu-pipeline-cache', 'mmconf/gpu-program-cache', 'mmconf/gpu-program-cache-fragments',
+                   'mmconf/gpu-texture-cache', 'mmconf/board-editor-thumbnails']
 def suitePins = [megamekCommit: ['suiteMegaMekCommit', rootDir],
                  megameklabCommit: ['suiteMegaMekLabCommit', new File(rootDir, '../megameklab')],
                  mekhqCommit: ['suiteMekHQCommit', new File(rootDir, '../mekhq')],
@@ -91,10 +94,11 @@ def gitOutput = { File directory, String... arguments ->
             def scopes = directory.canonicalFile == new File(rootDir, '../mm-data').canonicalFile
                     ? ['data', 'src']
                     : directory.canonicalFile == rootDir.canonicalFile
-                            ? ['render-engine/src/main', 'megamek/src', 'megamek/resources', 'megamek/data', 'megamek/docs',
+                            ? ['render-engine/src', 'render-vulkan/src', 'megamek/vulkan', 'megamek/vulkanCompiler',
+                               'megamek/src', 'megamek/resources', 'megamek/data', 'megamek/docs', 'megamek/packaging',
                                'megamek/mmconf', 'megamek/scripts', 'megamek/userdata',
                                ':(top,glob)megamek/*.ini', 'megamek/SubmitBug.html',
-                               'megamek/sentry.properties']
+                               'megamek/sentry.properties'] + boardCaches.collect { ":(top,exclude)megamek/$it".toString() }
                             : directory.name == 'megameklab'
                                     ? ['megameklab/src', 'megameklab/resources', 'megameklab/data',
                                        'megameklab/docs', 'megameklab/mmconf', 'megameklab/scripts',
@@ -591,6 +595,7 @@ tasks.register('copyFiles', Copy) {
     exclude "**/*.psd"
 
     // User Config Files
+    exclude boardCaches.collect { "${it}/**".toString() }
     exclude "mmconf/clientsettings.xml"
     exclude "mmconf/gameoptions.xml"
     exclude "mmconf/megameklab.properties"
