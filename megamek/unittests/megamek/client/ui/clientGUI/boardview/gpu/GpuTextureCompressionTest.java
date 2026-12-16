@@ -242,14 +242,17 @@ class GpuTextureCompressionTest {
             GpuTextureCompression.writeArray(key, layers, sources, channel);
             var kept = GpuTextureCompression.readArray(key, layer.format(), 2, 1, 2, 2, scratch);
             assertEquals(ByteBuffer.wrap(channel), scratch.channel());
+            assertEquals(sources, scratch.sources);
             assertEquals(List.of(layer.data()), List.of(kept[1].data()));
         }
         Files.writeString(source, "b");
         assertNull(GpuTextureCompression.readArray(key, layer.format(), 2, 1, 2, 2, scratch));
         assertNull(scratch.channel());
+        assertTrue(scratch.sources.isEmpty());
         GpuTextureCompression.writeArray(key, layers, Set.of(), new byte[] { 0, -1, 72 });
         assertNotNull(GpuTextureCompression.readArray(key, layer.format(), 2, 1, 2, 2, scratch));
         assertEquals(3, scratch.channel().remaining());
+        assertTrue(scratch.sources.isEmpty());
         GpuTextureCompression.writeArray(key, layers, Set.of());
         assertNotNull(GpuTextureCompression.readArray(key, layer.format(), 2, 1, 2, 2, scratch));
         assertNull(scratch.channel());

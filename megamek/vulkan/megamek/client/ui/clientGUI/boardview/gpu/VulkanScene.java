@@ -514,6 +514,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         final VulkanProps.Planting planting;
         final BoardPlanting roots;
         VulkanFalls.Source fallSource;
+        VulkanTextures.Palette palette;
         final TerrainLod lod;
         final boolean classic;
         private final boolean playing;
@@ -2091,8 +2092,16 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         load.check();
         var sedge = reeds.empty() ? null : boardMaterial(GpuBiomeVegetation.SEDGE);
         if (sedge != null) { materials.add(sedge); }
+        var walls = new LinkedHashMap<BoardScene.Surface, Surface>();
+        if (editor != null) {
+            for (var family : families) {
+                var wall = surfaces.get(VulkanGround.material(family.ordinal(), true).name());
+                if (wall == null) { wall = surfaces.get(VulkanGround.material(family.ordinal(), false).name()); }
+                if (wall != null) { walls.put(family, wall); }
+            }
+        }
         var textures = new VulkanTextures(materials, load.progress.task, () -> load.cancelled,
-              flags == null ? Map.of() : flags.paints);
+              flags == null ? Map.of() : flags.paints, load.palette, walls.values().stream().map(Surface::material).toList());
         // Model vertices contain offsets into the data following the relief vectors. Keep those offsets stable
         // across small palette changes with at most 31 spare vectors, independent of board size.
         int reliefWords = textures.surfaceData().length;
@@ -2245,11 +2254,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (editor != null) {
             var section = new VulkanSection.Index(scene, batch, trees, firstTranslucent, editor.identifiers);
             picking.objects().instances.index(scene, batch, editor.identifiers, trees, flags);
-            for (var family : families) {
-                var wall = surfaces.get(VulkanGround.material(family.ordinal(), true).name());
-                if (wall == null) { wall = surfaces.get(VulkanGround.material(family.ordinal(), false).name()); }
-                if (wall != null) { section.layer(family, textures, wall.material(), wall.scale()); }
-            }
+            walls.forEach((family, wall) -> section.layer(family, textures.bed(wall.material()), wall.scale()));
             picking.objects().section = section;
         }
         // Use the static coats' spare wind lanes once the editor has consumed its temporary ownership tags.

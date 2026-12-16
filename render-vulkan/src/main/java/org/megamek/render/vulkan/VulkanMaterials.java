@@ -227,6 +227,14 @@ public final class VulkanMaterials implements AutoCloseable {
             return total;
         }
 
+        /** Keep this owner's verified colour, finish, metal and impostor planes. Terrain fields can still change. */
+        public void reusePalette(VulkanDevice gpu, ByteBuffer masks, Water water, Cover cover) {
+            if (device != gpu || entries[0] == null || entries[1] == null) {
+                throw new IllegalStateException("No installed material palette");
+            }
+            prepare(gpu, null, null, null, null, masks, water, null, cover);
+        }
+
         /** Fingerprint all mip levels in layer order without retaining the source buffers. */
         public void prepare(VulkanDevice gpu, Layers layout, ByteBuffer albedo, ByteBuffer finish, ByteBuffer metal,
               ByteBuffer masks, Water water, Atlas atlas, Cover cover) {
@@ -248,6 +256,13 @@ public final class VulkanMaterials implements AutoCloseable {
                 pixels[SHAPE] = atlas.shape;
             }
             var hashes = new byte[entries.length][][];
+            if (layout == null) {
+                for (int i : SLOTS) {
+                    if (entries[i] != null && (i < MATERIAL_PLANES || i == ATLAS || i == SHAPE)) {
+                        hashes[i] = entries[i].digest;
+                    }
+                }
+            }
             if (water != null) {
                 // A digest of the ordered source tiles lets us skip assembling a large sparse atlas on hits.
                 if (water.fieldDigest != null) { hashes[FIELD] = new byte[][] { water.fieldDigest }; }
@@ -1054,7 +1069,7 @@ public final class VulkanMaterials implements AutoCloseable {
     /** Record once before sampling. Each mip holds all layers, tightly packed. Masks always contain BC4 blocks. */
     public void upload(VulkanUploads uploads, ByteBuffer albedo, ByteBuffer finish, ByteBuffer metal,
           ByteBuffer masks, Water water, Atlas atlas, Artwork artwork, Cover cover) {
-        if ((metal == null) != (planes[2] == null)
+        if ((metal == null && !borrowed[2]) != (planes[2] == null)
               || (cover == null) != (planes[NOISE] == null)
               || (cover == null || cover.hexes == null) != (planes[HEXES] == null)
               || (water == null || water.exposure == null) != (planes[EXPOSURE] == null)

@@ -78,7 +78,7 @@ final class VulkanEditorCheck {
         try {
             var check = new VulkanEditorCheck(source);
             VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, check.camera,
-                  ignored -> check.revision(), true, offsets, null, check::sample);
+                  empty -> check.revision(empty.assets().palette), true, offsets, null, check::sample);
             System.out.println("Verified Vulkan editor depth and picks through sculpt, undo, redo and Ctrl-click,"
                   + " plus cache parity for interior, corner and FAR builds");
         } finally {
@@ -178,7 +178,7 @@ final class VulkanEditorCheck {
         }
     }
 
-    private VulkanScene.Revision revision() throws IOException {
+    private VulkanScene.Revision revision(VulkanTextures.Palette installed) throws IOException {
         // Wait for the queued pointer and its release to finish before taking the next publication.
         try {
             SwingUtilities.invokeAndWait(source::refresh);
@@ -191,7 +191,13 @@ final class VulkanEditorCheck {
         timeline.take(source, 0);
         var load = new VulkanScene.Load(timeline.scene(), camera, timeline.atmosphere());
         if (step == 9 || step == 12) { return load.build(); }
+        if (step == 8) { load.palette = installed; }
+        if (step == 10 && installed != null) { throw new AssertionError("Fresh build kept a stale palette"); }
         var revision = load.build(cache);
+        if (step == 8 && (!revision.textures().resident() || revision.textures().palette != installed
+              || installed.beds().isEmpty() || revision.textures().metal() != null)) {
+            throw new AssertionError("Repeated editor build repacked the installed materials or lost the section bed");
+        }
         if ((step == 1 || step == 7) && cache.reused() <= 0) {
             throw new AssertionError("Interior sculpt did not reuse any distant terrain chunks");
         }

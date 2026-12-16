@@ -171,6 +171,7 @@ final class VulkanBoardLoop {
             classic = preferences.graphics() == BoardGraphics.CLASSIC;
             var request = new VulkanScene.Load(timeline.landscape(), camera, lighting.apply(sky), state,
                   timeline.playback.reviewing() || timeline.history.replaying(), view.ui().switches(preferences), classic);
+            if (edits != null) { request.palette = view.assets().palette; }
             var revision = load(view, request);
             if (revision == null) { return null; }
             // A terrain edit during preparation supersedes this work before it reaches the device.
@@ -247,6 +248,7 @@ final class VulkanBoardLoop {
      * its replacement. A travel preview may finish early but must never be installed before the impact.
      */
     private final class TerrainLoad implements AutoCloseable {
+        private final VulkanTextures.Palette palette;
         private final ExecutorService loader =
               Executors.newSingleThreadExecutor(Thread.ofPlatform().name("Vulkan terrain loader").factory());
         private VulkanScene.Load request;
@@ -254,6 +256,8 @@ final class VulkanBoardLoop {
         private VulkanEditorStroke stroke;
         private BoardScene target;
         private boolean forecast;
+
+        TerrainLoad(VulkanTextures.Palette palette) { this.palette = palette; }
 
         int percent() { return pending == null ? -1 : request.progress.percent(); }
 
@@ -273,6 +277,7 @@ final class VulkanBoardLoop {
             if (ahead && state != null) { state = state.forecast(); }
             request = new VulkanScene.Load(terrain, camera, lighting.apply(timeline.atmosphere()), state,
                   timeline.playback.reviewing() || timeline.history.replaying(), switches, classic);
+            if (edits != null) { request.palette = palette; }
             if (source.isGameplay() || timeline.collapsing()) { request.fallSource = timeline.fallSource(); }
             var job = request;
             boolean printable = source instanceof GpuMapSource;
@@ -387,7 +392,7 @@ final class VulkanBoardLoop {
             }
             return false;
         }
-        try (var update = new TerrainLoad()) {
+        try (var update = new TerrainLoad(view.assets().palette)) {
             return draw(view, update);
         }
     }

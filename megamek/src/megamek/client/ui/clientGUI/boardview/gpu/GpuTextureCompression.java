@@ -246,8 +246,9 @@ final class GpuTextureCompression {
 
     /** Verify the source contents with one bounded buffer shared by the files of a cache entry. */
     record Source(File file, String digest) {
-        boolean unchanged(byte[] buffer) {
+        boolean unchanged() {
             if (digest.equals(ABSENT)) { return !file.isFile(); }
+            byte[] buffer = SOURCE_BUFFER.get();
             var crc = new CRC32();
             var castagnoli = new CRC32C();
             try (var in = Files.newInputStream(file.toPath())) {
@@ -344,6 +345,8 @@ final class GpuTextureCompression {
         private final int capacity;
         private ByteBuffer bytes;
         private ByteBuffer channel;
+        /** Sources of this layer, from either a successful read or the subsequent cook on a miss. */
+        final Set<Source> sources = new LinkedHashSet<>();
 
         /** Optional single-channel mip data, borrowed for the same lifetime as the array levels. */
         ByteBuffer channel() { return channel; }
@@ -363,9 +366,13 @@ final class GpuTextureCompression {
     /** With scratch, consume all returned levels before reading another file into it. */
     static Levels[] readArray(String key, int format, int width, int height, int levels, int count,
           ReadBuffer scratch) {
-        if (scratch != null) { scratch.channel = null; }
+        if (scratch != null) {
+            scratch.channel = null;
+            scratch.sources.clear();
+        }
         var kept = read(key, null, new Layout(format, width, height, levels, count), scratch, null);
         if (kept != null) { COOKED_HITS.incrementAndGet(); }
+        else if (scratch != null) { scratch.sources.clear(); }
         return kept;
     }
 
@@ -854,7 +861,7 @@ final class GpuTextureCompression {
                 auxiliary = metadata.slice(4 + CHANNEL.length, size - CHANNEL.length);
                 metadata.position(4 + (size + 3) / 4 * 4);
             }
-            if (!unchanged(metadata)) { return null; }
+            if (!unchanged(metadata, scratch)) { return null; }
             in.position(end);
             int layers = Math.max(1, count);
             if (destination != null && in.remaining() != Integer.BYTES * levels) { return damaged(file); }
@@ -886,9 +893,8 @@ final class GpuTextureCompression {
     }
 
     /** Whether every source the key/value data lists holds what it held when the file was made. */
-    private static boolean unchanged(ByteBuffer keyValues) {
+    private static boolean unchanged(ByteBuffer keyValues, ReadBuffer scratch) {
         if (!keyValues.hasRemaining()) { return true; }
-        byte[] buffer = SOURCE_BUFFER.get();
         boolean checked = false;
         while (keyValues.remaining() >= 4) {
             int size = keyValues.getInt();
@@ -903,7 +909,8 @@ final class GpuTextureCompression {
                 String[] parts = line.split(" ", 2);
                 if (parts.length < 2) { return false; }
                 var source = new Source(new File(parts[1]), parts[0]);
-                if (!source.unchanged(buffer)) { return false; }
+                if (!source.unchanged()) { return false; }
+                if (scratch != null) { scratch.sources.add(source); }
                 checked = true;
             }
         }
