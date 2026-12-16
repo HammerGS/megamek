@@ -381,14 +381,14 @@ final class GpuBoardTuning {
               : "Detected when the board opens: the board compiles its shaders for the newest "
                     + "shading language the graphics driver offers, from GLSL 3.30 up to 4.60.", skin, "menu"));
         rows.add(graphics).colspan(3).left().height(18).row();
-        if (!vulkan && !GpuGraphicsCard.cards().isEmpty()) {
+        if ((!vulkan || !GpuGraphicsCard.vulkanDeviceOverride()) && !GpuGraphicsCard.cards().isEmpty()) {
             graphicsCard = choice(skin, "Graphics card", "tuning-graphics-card", GpuGraphicsCard.values(),
                   this::applyGraphicsCard);
             syncing = true;
             graphicsCard.setSelected(GpuGraphicsCard.preferred());
             syncing = false;
-            graphicsCard.addListener(new TextTooltip("The card the board draws with. Windows keeps a program on the "
-                  + "card it started with, so a change applies the next time MegaMek starts.", skin, "menu"));
+            graphicsCard.addListener(new TextTooltip("Choose the graphics card MegaMek should use on its next start.",
+                  skin, "menu"));
         }
         if (vulkan || graphicsCard != null) {
             cardInUse = new Label(vulkan ? "In use: " + gpuName : "", skin, "small");
@@ -1512,9 +1512,11 @@ final class GpuBoardTuning {
     }
 
     private void updateGraphicsCard() {
-        // Drivers append their bus and instruction set: "NVIDIA GeForce RTX 4070 Laptop GPU/PCIe/SSE2".
-        String renderer = GpuGlsl.renderer().split("/")[0];
-        cardInUse.setText(renderer.isEmpty() ? "" : "In use: " + renderer);
+        if (!vulkan) {
+            // OpenGL drivers append their bus and instruction set, for example "/PCIe/SSE2".
+            String renderer = GpuGlsl.renderer().split("/")[0];
+            cardInUse.setText(renderer.isEmpty() ? "" : "In use: " + renderer);
+        }
         cardPending.setVisible(graphicsCard.getSelected() != GpuGraphicsCard.applied());
     }
 

@@ -25,7 +25,9 @@ class GpuGraphicsCardTest {
     @AfterEach
     void restore() {
         GUIPreferences.getInstance().setBoardGraphicsCard("");
-        if (property != null) {
+        if (property == null) {
+            System.clearProperty(GpuGraphicsCard.PROPERTY);
+        } else {
             System.setProperty(GpuGraphicsCard.PROPERTY, property);
         }
     }
@@ -48,15 +50,22 @@ class GpuGraphicsCardTest {
     }
 
     @Test
+    void vulkanUsesTheSavedOptimusVendorGroup() {
+        GUIPreferences.getInstance().setBoardGraphicsCard(GpuGraphicsCard.INTEGRATED.name());
+        assertTrue(GpuGraphicsCard.preferred().matches(0x8086));
+        assertTrue(GpuGraphicsCard.preferred().matches(0x1002));
+        assertFalse(GpuGraphicsCard.preferred().matches(0x10DE));
+        System.setProperty(GpuGraphicsCard.PROPERTY, "DISCRETE");
+        assertTrue(GpuGraphicsCard.preferred().matches(0x10DE));
+        assertFalse(GpuGraphicsCard.preferred().matches(0x8086));
+    }
+
+    @Test
     void thePropertyChoosesForTheRun() {
         GUIPreferences.getInstance().setBoardGraphicsCard("");
         System.setProperty(GpuGraphicsCard.PROPERTY, "integrated");
-        try {
-            assertTrue(GpuGraphicsCard.chosen(), "a run with the property never asks");
-            assertFalse(GpuGraphicsCard.asks());
-            assertEquals(GpuGraphicsCard.INTEGRATED, GpuGraphicsCard.preferred());
-        } finally {
-            System.clearProperty(GpuGraphicsCard.PROPERTY);
-        }
+        assertTrue(GpuGraphicsCard.chosen(), "a run with the property never asks");
+        assertFalse(GpuGraphicsCard.asks());
+        assertEquals(GpuGraphicsCard.INTEGRATED, GpuGraphicsCard.preferred());
     }
 }

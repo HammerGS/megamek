@@ -3,20 +3,29 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.lwjgl.glfw.GLFW.*;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.file.Path;
+import javax.imageio.ImageIO;
 
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.MegaMek;
 import megamek.client.ui.util.ScreenFit;
+import megamek.logging.MMLogger;
+import org.lwjgl.glfw.GLFWImage;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanPipelineCache;
 import org.megamek.render.vulkan.VulkanWindow;
 
 /** Desktop launcher. The ordinary client owns game startup, networking, phases and shutdown. */
 public final class VulkanClient implements GpuHost.DesktopRenderer {
+    private static final MMLogger LOGGER = MMLogger.create(VulkanClient.class);
     private VulkanWindow window;
     private VulkanDevice gpu;
     private VulkanPipelineCache cache;
@@ -64,6 +73,7 @@ public final class VulkanClient implements GpuHost.DesktopRenderer {
         window = VulkanWindow.standalone(title, bounds.width(), bounds.height(), false);
         try {
             long handle = window.handle();
+            icons(handle);
             glfwSetWindowSizeLimits(handle, GpuWindowBounds.MINIMUM_WIDTH, GpuWindowBounds.MINIMUM_HEIGHT,
                   GLFW_DONT_CARE, GLFW_DONT_CARE);
             if (!bounds.centred() && glfwGetPlatform() != GLFW_PLATFORM_WAYLAND) {
@@ -75,11 +85,46 @@ public final class VulkanClient implements GpuHost.DesktopRenderer {
             }
             if (bounds.maximized()) { glfwMaximizeWindow(handle); }
             GpuHost.beginStandaloneWindow(handle, bounds);
-            gpu = window.openDevice(System.getProperty("megamek.vulkan.device", ""));
+            String filter = System.getProperty(GpuGraphicsCard.VULKAN_DEVICE, "").strip();
+            var card = GpuGraphicsCard.applied();
+            gpu = window.openDevice(filter, filter.isEmpty() && card != null && !GpuGraphicsCard.cards().isEmpty()
+                  ? card::matches : null);
+            LOGGER.info("3D board: Vulkan {} on {}, driver {}", gpu.apiVersion(), gpu.name(), gpu.driverVersion());
             cache = new VulkanPipelineCache(gpu, Path.of("cache"));
         } catch (RuntimeException | Error failure) {
             close();
             throw failure;
+        }
+    }
+
+    /** GLFW copies the program's icons. The Windows taskbar also reads the shared window class. */
+    private static void icons(long handle) {
+        if (glfwGetPlatform() != GLFW_PLATFORM_WIN32 && glfwGetPlatform() != GLFW_PLATFORM_X11) { return; }
+        var files = GpuBoardWindow.windowIcons();
+        if (files.length == 0) { return; }
+        var pixels = new ByteBuffer[files.length];
+        try (var stack = MemoryStack.stackPush()) {
+            var icons = GLFWImage.malloc(files.length, stack);
+            int count = 0;
+            for (String path : files) {
+                var image = ImageIO.read(new File(path));
+                if (image == null) { continue; }
+                int w = image.getWidth(), h = image.getHeight();
+                var rgba = MemoryUtil.memAlloc(w * h * 4).order(ByteOrder.BIG_ENDIAN);
+                pixels[count] = rgba;
+                for (int argb : image.getRGB(0, 0, w, h, null, 0, w)) {
+                    rgba.putInt(Integer.rotateLeft(argb, 8));
+                }
+                icons.get(count++).set(w, h, rgba.flip());
+            }
+            if (count != 0) {
+                glfwSetWindowIcon(handle, icons.limit(count));
+                GpuNativeDialogOwner.Win32.useWindowIconsForClass(handle);
+            }
+        } catch (IOException | RuntimeException failure) {
+            LOGGER.warn(failure, "Could not set the Vulkan window icon");
+        } finally {
+            for (var buffer : pixels) { MemoryUtil.memFree(buffer); }
         }
     }
 

@@ -34,9 +34,10 @@ enum GpuGraphicsCard {
 
     /** Overrides the saved choice for one run, as tests and benchmarks do: {@code -Dmegamek.gpu.card=DISCRETE}. */
     static final String PROPERTY = "megamek.gpu.card";
+    static final String VULKAN_DEVICE = "megamek.vulkan.device";
     private static final int NVIDIA = 0x10DE;
     private static final MMLogger LOGGER = MMLogger.create(GpuGraphicsCard.class);
-    /** The card requested at startup. The driver reports the actual renderer through GpuGlsl. */
+    /** The card requested at startup. Each renderer reports the actual adapter separately. */
     private static volatile GpuGraphicsCard applied;
     /** {@link #cards()}, listed once per run; null until first asked. */
     private static volatile List<String> cards;
@@ -80,8 +81,15 @@ enum GpuGraphicsCard {
 
     /** Whether this start asks which card to draw with: none is {@link #chosen} and this computer has a choice. */
     static boolean asks() {
-        return !chosen() && !cards().isEmpty();
+        return !chosen() && (GpuHost.desktop == null || !vulkanDeviceOverride()) && !cards().isEmpty();
     }
+
+    static boolean vulkanDeviceOverride() {
+        return !System.getProperty(VULKAN_DEVICE, "").isBlank();
+    }
+
+    /** Match the same two vendor groups as the DXGI list, even if the Vulkan and Windows names differ. */
+    boolean matches(int vendor) { return (vendor == NVIDIA) == (this == DISCRETE); }
 
     /** Whether a card is chosen: saved, or by the system property for this run. */
     static boolean chosen() {
