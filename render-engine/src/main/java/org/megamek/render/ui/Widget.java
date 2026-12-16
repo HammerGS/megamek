@@ -12,5 +12,9 @@ public interface Widget {
     float width();
     float height();
 
+    default boolean contains(float x, float y) {
+        return x >= 0 && y >= 0 && x < width() && y < height();
+    }
+
     void draw(Canvas canvas, float left, float top);
 }

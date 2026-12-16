@@ -2,6 +2,8 @@
 package org.megamek.render.ui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.awt.Font;
 import java.util.ArrayList;
@@ -85,6 +87,41 @@ class PanelTest {
               new Box(3, 4, 2, 6, 2), new Box(21, 4, 2, 6, 2),
               new Box(3, 14, 20, 2, 1), new Box(3, 14, 6, 2, 2), new Box(17, 14, 6, 2, 2),
               new Box(3, 10, 2, 6, 2), new Box(21, 10, 2, 6, 2)), surface.draws);
+    }
+
+    @Test
+    void pointerFollowsNestedPaintOrderAndOnlyActivatesTheCapturedButton() {
+        var events = new ArrayList<String>();
+        var idle = new Panel(20, 10, 0xFF000001);
+        var over = new Panel(20, 10, 0xFF000002);
+        var lower = new Button(idle, over, () -> events.add("lower"));
+        var upper = new Button(idle, over, () -> events.add("upper"));
+        var outer = new Panel(80, 60, 0);
+        var inner = new Panel(40, 20, 0);
+        outer.add(lower, 10, 8);
+        outer.add(inner, 12, 6);
+        inner.add(upper, 4, 2);
+        assertSame(lower, outer.buttonAt(15, 8));
+        assertSame(upper, outer.buttonAt(16, 8));
+        assertNull(outer.buttonAt(36, 8));
+        assertNull(outer.buttonAt(16, 18));
+        var pointer = new Button.Pointer();
+        pointer.press(upper);
+        pointer.release(lower);
+        pointer.press(upper);
+        pointer.cancel();
+        pointer.release(upper);
+        pointer.press(upper);
+        pointer.release(null);
+        assertEquals(List.of(), events);
+        pointer.press(upper);
+        pointer.move(null);
+        pointer.release(upper);
+        pointer.release(upper);
+        assertEquals(List.of("upper"), events);
+        var canvas = new Surface();
+        outer.draw(canvas, 0, 0);
+        assertEquals(List.of(new Box(10, 8, 20, 10, 0xFF000001), new Box(16, 8, 20, 10, 0xFF000002)), canvas.draws);
     }
 
     @Test

@@ -29,6 +29,21 @@ public final class Panel implements Widget {
         add(label, x, baseline - label.baseline());
     }
 
+    /** Hit-test in reverse paint order. Non-interactive artwork such as labels is transparent to the pointer. */
+    public Button buttonAt(float x, float y) {
+        if (!contains(x, y)) { return null; }
+        for (int i = children.size() - 1; i >= 0; i--) {
+            Child child = children.get(i);
+            float u = x - child.x, v = y - child.y;
+            if (child.widget instanceof Button button && button.contains(u, v)) { return button; }
+            if (child.widget instanceof Panel panel) {
+                var button = panel.buttonAt(u, v);
+                if (button != null) { return button; }
+            }
+        }
+        return null;
+    }
+
     @Override
     public void draw(Canvas canvas, float left, float top) {
         if ((background >>> 24) != 0) { canvas.rectangle(left, top, width, height, background); }
