@@ -14,6 +14,14 @@ record GpuMeshWriter(MeshPartBuilder mesh, MeshPartBuilder.VertexInfo liquid) im
         return new GpuMeshWriter(mesh, new MeshPartBuilder.VertexInfo());
     }
 
+    static short terrain(MeshPartBuilder mesh, TerrainVertex vertex) {
+        return mesh.vertex(vertex.position, vertex.normal, vertex.color, vertex.uv);
+    }
+
+    static void triangle(MeshPartBuilder mesh, TerrainVertex a, TerrainVertex b, TerrainVertex c) {
+        mesh.triangle(terrain(mesh, a), terrain(mesh, b), terrain(mesh, c));
+    }
+
     @Override
     public int vertex(float... data) {
         if (liquid == null) { return Short.toUnsignedInt(mesh.vertex(data)); }

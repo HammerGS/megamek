@@ -122,8 +122,10 @@ final class GpuSurfaceBlend extends Attribute {
     }
 
     /** A vertex and its cover; a bank's vertex also carries the ground below's uncut share of it (BoardSurfaceBlend.Footing). */
-    record Point(MeshPartBuilder.VertexInfo vertex, BoardSurfaceBlend.Cover cover, BoardSurfaceBlend.Cover foot) {
-        Point(MeshPartBuilder.VertexInfo vertex, BoardSurfaceBlend.Footing footing) { this(vertex, footing.cover(), footing.foot()); }
+    record Point(TerrainVertex vertex, BoardSurfaceBlend.Cover cover, BoardSurfaceBlend.Cover foot) {
+        Point(TerrainVertex vertex, BoardSurfaceBlend.Footing footing) {
+            this(vertex, footing.cover(), footing.foot());
+        }
     }
 
     record Triangle(Point a, Point b, Point c) {
@@ -159,7 +161,7 @@ final class GpuSurfaceBlend extends Attribute {
 
     /** Subdivision changes only interpolation, never the support surface or its silhouette. */
     static Map<Palette, List<Triangle>> prepare(BoardScene scene, BoardScene.Tile tile, List<BoardSurface.Face> faces,
-          Function<Vector3, MeshPartBuilder.VertexInfo> vertices) {
+          Function<Vector3, TerrainVertex> vertices) {
         return prepare(scene, tile, faces, vertices, spacing(TerrainLod.FULL));
     }
 
@@ -171,7 +173,7 @@ final class GpuSurfaceBlend extends Attribute {
     }
 
     static Map<Palette, List<Triangle>> prepare(BoardScene scene, BoardScene.Tile tile, List<BoardSurface.Face> faces,
-          Function<Vector3, MeshPartBuilder.VertexInfo> vertices, float spacing) {
+          Function<Vector3, TerrainVertex> vertices, float spacing) {
         var sampler = new BoardSurfaceBlend.Sampler(scene, tile);
         return prepare(BoardSurfaceBlend.family(tile), faces, vertices,
               v -> v.color.b > .375f && v.color.b < .625f
@@ -181,8 +183,8 @@ final class GpuSurfaceBlend extends Attribute {
     }
 
     private static Map<Palette, List<Triangle>> prepare(int family, List<BoardSurface.Face> faces,
-          Function<Vector3, MeshPartBuilder.VertexInfo> vertices,
-          Function<MeshPartBuilder.VertexInfo, BoardSurfaceBlend.Footing> cover, float spacing) {
+          Function<Vector3, TerrainVertex> vertices,
+          Function<TerrainVertex, BoardSurfaceBlend.Footing> cover, float spacing) {
         Map<Palette, List<Triangle>> groups = new LinkedHashMap<>();
         // Coincident cliff/top vertices deliberately carry different packed roles and UV meanings.
         Map<Vector3, Point> points = new IdentityHashMap<>();
@@ -198,14 +200,14 @@ final class GpuSurfaceBlend extends Attribute {
 
     /** Water coverage may split a bank first; retain those vertices and their dry/submerged shading data. */
     static void appendPolygon(Map<Palette, List<Triangle>> groups, BoardScene.Surface family,
-          List<MeshPartBuilder.VertexInfo> polygon, Function<Vector3, BoardSurfaceBlend.Cover> cover, float spacing) {
+          List<TerrainVertex> polygon, Function<Vector3, BoardSurfaceBlend.Cover> cover, float spacing) {
         appendPolygon(groups, family.ordinal(), polygon, cover, spacing);
     }
 
     static void appendPolygon(Map<Palette, List<Triangle>> groups, int family,
-          List<MeshPartBuilder.VertexInfo> polygon, Function<Vector3, BoardSurfaceBlend.Cover> cover, float spacing) {
+          List<TerrainVertex> polygon, Function<Vector3, BoardSurfaceBlend.Cover> cover, float spacing) {
         List<Point> points = new ArrayList<>(polygon.size());
-        Function<MeshPartBuilder.VertexInfo, BoardSurfaceBlend.Footing> vertexCover
+        Function<TerrainVertex, BoardSurfaceBlend.Footing> vertexCover
               = v -> new BoardSurfaceBlend.Footing(cover.apply(v.position), BoardSurfaceBlend.NO_FOOT);
         for (var vertex : polygon) { points.add(new Point(vertex, vertexCover.apply(vertex))); }
         for (int i = 1; i + 1 < points.size(); i++) {
@@ -224,7 +226,7 @@ final class GpuSurfaceBlend extends Attribute {
     }
 
     private static void append(Map<Palette, List<Triangle>> groups, int family,
-          Function<MeshPartBuilder.VertexInfo, BoardSurfaceBlend.Footing> cover,
+          Function<TerrainVertex, BoardSurfaceBlend.Footing> cover,
           Point a, Point b, Point c, float spacing, int depth) {
         int mask = a.cover().mask() | b.cover().mask() | c.cover().mask();
         float ab = a.vertex().position.dst2(b.vertex().position), bc = b.vertex().position.dst2(c.vertex().position);
@@ -271,7 +273,7 @@ final class GpuSurfaceBlend extends Attribute {
     }
 
     private static boolean appendSplit(Map<Palette, List<Triangle>> groups, int family,
-          Function<MeshPartBuilder.VertexInfo, BoardSurfaceBlend.Footing> cover,
+          Function<TerrainVertex, BoardSurfaceBlend.Footing> cover,
           Point a, Point b, Point c, float spacing, int depth, int mask) {
         var mid = between(cover, a, b, .5f);
         if (Integer.bitCount(mask) <= 4 && accurate(mid, a, b, c, .5f, .5f, 0)
@@ -285,9 +287,9 @@ final class GpuSurfaceBlend extends Attribute {
         return true;
     }
 
-    private static Point between(Function<MeshPartBuilder.VertexInfo, BoardSurfaceBlend.Footing> cover,
+    private static Point between(Function<TerrainVertex, BoardSurfaceBlend.Footing> cover,
           Point a, Point b, float amount) {
-        var v = new MeshPartBuilder.VertexInfo().set(a.vertex()).lerp(b.vertex(), amount);
+        var v = a.vertex().interpolate(b.vertex(), amount);
         // Subdivision across a whole water level puts part of the fraction in green. Move it back to
         // blue before packing the channels to bytes, or the riverbed shows a dry wedge under water.
         if (v.color.a < .25f && v.color.b <= .125f && a.vertex().color.g != b.vertex().color.g) {

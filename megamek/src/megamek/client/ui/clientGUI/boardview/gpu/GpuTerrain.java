@@ -5163,9 +5163,16 @@ final class GpuTerrain implements Disposable {
 
     /** GpuSurfaceBlend#prepare at its full spacing; the far level's fans keep their triangles (its #spacing). */
     private static Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> blend(TerrainLod lod, BoardScene scene,
-          BoardScene.Tile tile, List<BoardSurface.Face> faces, Function<Vector3, MeshPartBuilder.VertexInfo> vertices) {
+          BoardScene.Tile tile, List<BoardSurface.Face> faces, Function<Vector3, TerrainVertex> vertices) {
         return GpuSurfaceBlend.prepare(scene, tile, faces, vertices,
               GpuSurfaceBlend.spacing(lod == TerrainLod.FAR ? lod : TerrainLod.FULL));
+    }
+
+    static Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> blendTop(TerrainLod lod, BoardScene scene,
+          BoardScene.Tile tile, List<BoardSurface.Face> faces) {
+        var normals = BoardSurface.vertexNormals(faces);
+        return blend(lod, scene, tile, faces, p -> new TerrainVertex(p, normals.get(p), 99, 99,
+              new Color(1, (tile.elevation() + 64) / 255f, 0, 1)));
     }
 
     /** Natural sides, retaining walls and far bank bands use the same relief normals and cliff-foot samples. */
@@ -5336,10 +5343,7 @@ final class GpuTerrain implements Disposable {
             blended(solid, blendBank(lod, scene, surface, banks), null, null, chunk.ground.lavaField, beach);
         }
         if (!sculpted && !smoothTop.isEmpty()) {
-            Map<Vector3, Vector3> normals = wallNormals(smoothTop);
-            blended(solid, blend(lod, scene, tile, smoothTop,
-                  p -> vertex(p, normals.get(p), 99, 99,
-                        new Color(1, (tile.elevation() + 64) / 255f, 0, 1))), scene, tile, chunk.ground.lavaField, beach);
+            blended(solid, blendTop(lod, scene, tile, smoothTop), scene, tile, chunk.ground.lavaField, beach);
         }
         if (!sculpted && !surface.retainingWalls.isEmpty()) {
             var walls = collectBridgeSupports(surface, surface.retainingWalls, bridgeSupports);
@@ -5352,7 +5356,7 @@ final class GpuTerrain implements Disposable {
             solid.add(material(assets.material(RETAINING_CONCRETE), false), mesh -> {
                 for (var face : panels) {
                     var corners = precastPanel(face);
-                    mesh.triangle(corners[0], corners[1], corners[2]);
+                    GpuMeshWriter.triangle(mesh, corners[0], corners[1], corners[2]);
                 }
             });
             for (var face : panels) { chunk.bounds.ext(face.a()).ext(face.b()).ext(face.c()); }
@@ -7080,7 +7084,7 @@ final class GpuTerrain implements Disposable {
           List<BoardSurface.Face> formed, List<BoardSurface.Face> bed,
           Map<Vector3, Vector3> bedNormals,
           Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> blended,
-          Map<BoardSurface.Face, List<MeshPartBuilder.VertexInfo>> supports) { }
+          Map<BoardSurface.Face, List<TerrainVertex>> supports) { }
 
     static SculptPlan prepareSculpt(BoardScene scene, BoardScene.Tile tile, BoardSurface surface, float floor,
           TerrainLod lod, Map<Coords, BoardSurface> surfaces) {
@@ -7102,7 +7106,7 @@ final class GpuTerrain implements Disposable {
         Map<Vector3, Vector3> bedNormals = wallNormals(bed);
         bed = surface.renderBed(bed);
         Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> groups = new LinkedHashMap<>();
-        Map<BoardSurface.Face, List<MeshPartBuilder.VertexInfo>> supports = new HashMap<>();
+        Map<BoardSurface.Face, List<TerrainVertex>> supports = new HashMap<>();
         float spacing = GpuSurfaceBlend.spacing(lod);
         var sampler = new BoardSurfaceBlend.Sampler(scene, tile);
         // Open-water banks belong to their adjacent land. Process them with the shared water field below,
@@ -7156,16 +7160,16 @@ final class GpuTerrain implements Disposable {
                             p -> sampler.sample(p.x, p.y, p.z), spacing)));
             }
             float shore = surface.bedUnderLevelWater() ? GpuWaterShader.palette(tile.liquid()) : Float.NaN;
-            Function<Vector3, MeshPartBuilder.VertexInfo> vertices = p -> bedVertex(p, surface, bedNormals, shore);
+            Function<Vector3, TerrainVertex> vertices = p -> bedVertex(p, surface, bedNormals, shore);
             for (var face : bed) {
-                Consumer<List<MeshPartBuilder.VertexInfo>> blend = polygon -> {
+                Consumer<List<TerrainVertex>> blend = polygon -> {
                     if (tile.waterDepth() == 0) {
                         // An exposed bar still belongs to this shallow pool. Keep its water reference across the
                         // clipping boundary so sediment fades into dry cover instead of stopping at a triangle edge.
                         for (var vertex : polygon) {
                             if (vertex.color.a < .25f) { continue; }
                             var p = vertex.position;
-                            vertex.setCol(waterColor(vertex.color.r, surface.waterHeight(p.x, p.y),
+                            vertex.color.set(waterColor(vertex.color.r, surface.waterHeight(p.x, p.y),
                                   shoreTint(GpuWaterShader.palette(tile.liquid()), (vertex.color.a - .3f) / .1f)));
                             vertex.uv.set(vertex.uv.y, shoreRim(vertex.uv.x, tile));
                         }
@@ -7191,11 +7195,11 @@ final class GpuTerrain implements Disposable {
 
     /** Appends one face's blended triangles to {@code groups}, keeping their vertices as its {@code supports} too. */
     private static void blendFace(Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> groups,
-          Map<BoardSurface.Face, List<MeshPartBuilder.VertexInfo>> supports, BoardSurface.Face face,
+          Map<BoardSurface.Face, List<TerrainVertex>> supports, BoardSurface.Face face,
           Consumer<Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>>> append) {
         Map<GpuSurfaceBlend.Palette, List<GpuSurfaceBlend.Triangle>> pieces = new LinkedHashMap<>();
         append.accept(pieces);
-        List<MeshPartBuilder.VertexInfo> triangles = new ArrayList<>();
+        List<TerrainVertex> triangles = new ArrayList<>();
         pieces.forEach((palette, part) -> {
             groups.computeIfAbsent(palette, key -> new ArrayList<>()).addAll(part);
             for (var t : part) { triangles.addAll(List.of(t.a().vertex(), t.b().vertex(), t.c().vertex())); }
@@ -7208,7 +7212,7 @@ final class GpuTerrain implements Disposable {
      * subdivision's and water clipping's (sculptedFaces) pieces; null where the ground draws the face whole. A curving
      * road coat follows them (GpuRoads.write), as a split edge's new point can curve where the whole edge would not.
      */
-    static Function<BoardSurface.Face, List<MeshPartBuilder.VertexInfo>> coatSupports(SculptPlan plan,
+    static Function<BoardSurface.Face, List<TerrainVertex>> coatSupports(SculptPlan plan,
           BoardSurface surface, BoardScene scene, Map<Coords, BoardSurface> surfaces) {
         Set<BoardSurface.Face> formed = new HashSet<>(plan.formed());
         Map<BoardSurface, GpuWaterCover> coverage = new IdentityHashMap<>();
@@ -7217,7 +7221,7 @@ final class GpuTerrain implements Disposable {
             if (blended != null || !formed.contains(face)) { return blended; }
             BoardSurface water = GpuWaterCover.clippingWater(surface, face, scene, surfaces);
             if (water == null) { return null; }
-            List<MeshPartBuilder.VertexInfo> pieces = new ArrayList<>();
+            List<TerrainVertex> pieces = new ArrayList<>();
             GpuWaterCover waters = coverage.computeIfAbsent(water,
                   own -> GpuWaterCover.coveringWaters(scene, own, surfaces));
             GpuWaterCover.coveredPolygons(surface, face, waters, polygon -> GpuWaterCover.fan(polygon, pieces::addAll));
@@ -7414,7 +7418,7 @@ final class GpuTerrain implements Disposable {
             for (var face : shape.facets()) {
                 if (face.part() != BoardBridge.Part.STEEL) { continue; }
                 var corners = steelPanel(face);
-                meshes.get().triangle(corners[0], corners[1], corners[2]);
+                GpuMeshWriter.triangle(meshes.get(), corners[0], corners[1], corners[2]);
             }
         });
     }
@@ -7507,7 +7511,7 @@ final class GpuTerrain implements Disposable {
     /** {@code supports}: the ground's final triangles where its coats curve with it (coatSupports), else null. */
     private void roads(GpuTerrainLayer overlay, List<RoadPatch> prepared, BoardSurface surface,
           GpuRoadMaskAtlas.Use masks, BoardScene scene, BoardScene.Tile tile,
-          Function<BoardSurface.Face, List<MeshPartBuilder.VertexInfo>> supports) {
+          Function<BoardSurface.Face, List<TerrainVertex>> supports) {
         // A hex without coats needs no road arrays: a board without any never builds them.
         if (prepared.isEmpty()) {
             overlay.route = false;
@@ -7587,21 +7591,22 @@ final class GpuTerrain implements Disposable {
             MeshPartBuilder mesh = triangles.get();
             if (mesh != previous) {
                 indices.clear();
-                shared = p -> indices.computeIfAbsent(p, key -> mesh.vertex(bedVertex(key, surface, normals, shore)));
+                shared = p -> indices.computeIfAbsent(p, key ->
+                      GpuMeshWriter.terrain(mesh, bedVertex(key, surface, normals, shore)));
                 previous = mesh;
             }
             mesh.triangle(shared.apply(face.a()), shared.apply(face.b()), shared.apply(face.c()));
         }
     }
 
-    private static MeshPartBuilder.VertexInfo bedVertex(Vector3 p, BoardSurface surface,
+    static TerrainVertex bedVertex(Vector3 p, BoardSurface surface,
           Map<Vector3, Vector3> normals, float shore) {
         BoardRelief.Shade bank = surface.relief.shade(p);
         if (bank != null) { return sculptVertex(p, bank, shore, surface); }
         Color data = Float.isNaN(shore) ? new Color(1, (surface.tile.elevation() + 64) / 255f, 0, .3f)
               : waterColor(1, surface.waterHeight(p.x, p.y), shoreTint(shore, 0));
         // An interior bed has no rim (99 m). Only a drained channel carries fines beyond that range.
-        return vertex(p, normals.get(p), 99 + surface.drySediment(p),
+        return new TerrainVertex(p, normals.get(p), 99 + surface.drySediment(p),
               Float.isNaN(shore) ? 99 : shoreRim(99, surface.tile), data);
     }
 
@@ -7842,7 +7847,7 @@ final class GpuTerrain implements Disposable {
               && shade.normal().z >= GpuFamilyPrograms.FLAT_Z;
     }
 
-    private static boolean flatVertex(MeshPartBuilder.VertexInfo vertex) {
+    private static boolean flatVertex(TerrainVertex vertex) {
         return vertex.color.b < .125f && vertex.normal.z >= GpuFamilyPrograms.FLAT_Z;
     }
 
@@ -7875,9 +7880,9 @@ final class GpuTerrain implements Disposable {
         }
     }
 
-    static MeshPartBuilder.VertexInfo sculptVertex(Vector3 p, BoardRelief.Shade shade, float shore, BoardSurface surface) {
+    static TerrainVertex sculptVertex(Vector3 p, BoardRelief.Shade shade, float shore, BoardSurface surface) {
         if (shade == null) {
-            return vertex(p, Vector3.Z, 0, 0, new Color(1, 64 / 255f, 1, 1));
+            return new TerrainVertex(p, Vector3.Z, 0, 0, new Color(1, 64 / 255f, 1, 1));
         }
         if (shade.kind() == BoardRelief.Kind.ROCK && openWater(surface.tile) != null && !Float.isNaN(shore)) {
             // Keep the rock projection and pack water optics in its spare kind range (blue bytes 224..254).
@@ -7885,7 +7890,7 @@ final class GpuTerrain implements Disposable {
             Color data = waterColor(shade.occlusion(),
                   surface.waterHeight(p.x, p.y), shoreTint(shore, 0));
             data.b = (224 + 240 * data.b) / 255f;
-            return vertex(p, shade.normal(), shade.rim(), shade.tint(), data);
+            return new TerrainVertex(p, shade.normal(), shade.rim(), shade.tint(), data);
         }
         boolean submergedCliff = shade.kind() == BoardRelief.Kind.SUBMERGED_CLIFF;
         boolean wet = !Float.isNaN(shore) && (shade.kind() == BoardRelief.Kind.GROUND || submergedCliff);
@@ -7899,7 +7904,7 @@ final class GpuTerrain implements Disposable {
         // Drowned cliffs already carry that wall-oriented order and must not be swapped again.
         boolean wetGround = wet && shade.kind() == BoardRelief.Kind.GROUND;
         float rim = wetGround ? shade.rim() : shade.foot();
-        return vertex(p, shade.normal(), wetGround ? shade.foot() : shade.rim(),
+        return new TerrainVertex(p, shade.normal(), wetGround ? shade.foot() : shade.rim(),
               wet ? shoreRim(rim, surface.tile) : rim, data);
     }
 
@@ -8115,11 +8120,11 @@ final class GpuTerrain implements Disposable {
     }
 
     /** One flat face of a precast wall; its concrete repeats every three metres along and up the wall. */
-    static MeshPartBuilder.VertexInfo[] precastPanel(BoardSurface.Face face) {
+    static TerrainVertex[] precastPanel(BoardSurface.Face face) {
         return panel(face, BoardRelief.metres(3), p -> Color.WHITE);
     }
 
-    static MeshPartBuilder.VertexInfo[] steelPanel(BoardBridge.Facet face) {
+    static TerrainVertex[] steelPanel(BoardBridge.Facet face) {
         var triangle = new BoardSurface.Face(face.a(), face.b(), face.c(), BoardSurface.Finish.WALL);
         return panel(triangle, BoardRelief.metres(3), p -> face.colour());
     }
@@ -8130,10 +8135,9 @@ final class GpuTerrain implements Disposable {
         return BoardElevator.build(scene, tile.coords(), BoardGeometry.surfaceZ(tile), walls);
     }
 
-    static MeshPartBuilder.VertexInfo[] liftPanel(BoardElevator.Lift lift, BoardElevator.Part part, BoardSurface.Face face) {
-        Color tint = new Color();
+    static TerrainVertex[] liftPanel(BoardElevator.Lift lift, BoardElevator.Part part, BoardSurface.Face face) {
         return panel(face, BoardRelief.metres(part.metres),
-              p -> part.worn ? tint.set(Color.WHITE).lerp(LIFT_GRIME, lift.wear(p)) : Color.WHITE);
+              p -> part.worn ? Color.WHITE.cpy().lerp(LIFT_GRIME, lift.wear(p)) : Color.WHITE);
     }
 
     /**
@@ -8149,7 +8153,7 @@ final class GpuTerrain implements Disposable {
             solid.add(assets.finish(finish, material(assets.material(finish), false)), mesh -> {
                 for (var face : faces) {
                     var corners = liftPanel(lift, part.getKey(), face);
-                    mesh.triangle(corners[0], corners[1], corners[2]);
+                    GpuMeshWriter.triangle(mesh, corners[0], corners[1], corners[2]);
                 }
             });
         }
@@ -8210,19 +8214,19 @@ final class GpuTerrain implements Disposable {
      * tinted by {@code tint}. A lying face on a hex edge ({@code landEdge}), as a band along a platform's rim, runs its
      * material along that edge.
      */
-    private static MeshPartBuilder.VertexInfo[] panel(BoardSurface.Face face, float repeat,
+    private static TerrainVertex[] panel(BoardSurface.Face face, float repeat,
           java.util.function.Function<Vector3, Color> tint) {
         Vector3 normal = new Vector3(face.b()).sub(face.a()).crs(new Vector3(face.c()).sub(face.a())).nor();
         boolean lying = Math.abs(normal.z) > .7f;
         Vector3 along = lying && face.landEdge() >= 0 ? BoardGeometry.corner(new Coords(0, 0), 0, face.landEdge() + 1)
               .sub(BoardGeometry.corner(new Coords(0, 0), 0, face.landEdge())).nor() : new Vector3(1, 0, 0);
-        MeshPartBuilder.VertexInfo[] corners = new MeshPartBuilder.VertexInfo[3];
+        TerrainVertex[] corners = new TerrainVertex[3];
         Vector3[] points = { face.a(), face.b(), face.c() };
         for (int i = 0; i < 3; i++) {
             Vector3 p = points[i];
             float u = lying ? p.x * along.x + p.y * along.y : Math.abs(normal.y) > Math.abs(normal.x) ? p.x : p.y;
             float v = lying ? p.y * along.x - p.x * along.y : -p.z;
-            corners[i] = vertex(p, normal, u / repeat, v / repeat, tint.apply(p));
+            corners[i] = new TerrainVertex(p, normal, u / repeat, v / repeat, tint.apply(p));
         }
         return corners;
     }

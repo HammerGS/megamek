@@ -700,9 +700,10 @@ class GpuShadingNormalSmokeTest {
               new Vector3(40, 40, 0), new Vector3(-40, 40, 0) };
         for (int side : new int[] { 1, -1 }) {
             var shade = new BoardRelief.Shade(new Vector3(0, 0, side), kind, 1, 0, colour, colour, colour);
-            var vertices = new MeshPartBuilder.VertexInfo[4];
+            short[] vertices = new short[4];
             for (int index = 0; index < 4; index++) {
-                vertices[index] = GpuTerrain.sculptVertex(corners[index], shade, Float.NaN, null);
+                var point = GpuTerrain.sculptVertex(corners[index], shade, Float.NaN, null);
+                vertices[index] = GpuMeshWriter.terrain(mesh, point);
             }
             if (side > 0) { mesh.rect(vertices[0], vertices[1], vertices[2], vertices[3]); }
             else { mesh.rect(vertices[3], vertices[2], vertices[1], vertices[0]); }

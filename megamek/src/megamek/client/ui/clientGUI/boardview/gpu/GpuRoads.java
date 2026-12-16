@@ -33,7 +33,6 @@ import com.badlogic.gdx.graphics.g3d.Attribute;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.attributes.FloatAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
-import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.NumberUtils;
@@ -1353,7 +1352,7 @@ final class GpuRoads {
      */
     static void write(Supplier<BoardMeshWriter> meshes, List<BoardTacticalGeometry.Triangle> triangles,
           Patch patch, Mask mask, BoardSurface surface, Coords source, boolean flat, float coat, float coverage, boolean tessellated,
-          Function<BoardSurface.Face, List<MeshPartBuilder.VertexInfo>> supports) {
+          Function<BoardSurface.Face, List<TerrainVertex>> supports) {
         Map<Vector3, Vector3> normals = new HashMap<>();
         Map<BoardTacticalGeometry.Triangle, BoardSurface.Face> ground = new HashMap<>();
         float lift = patch.lift() * BoardGeometry.hexScale();
@@ -1503,7 +1502,7 @@ final class GpuRoads {
      * The ground vertex at a support face's corner, as its own mesh writes it (a water hex's ground carries its water's
      * palette); null without a support.
      */
-    private static MeshPartBuilder.VertexInfo sculpted(BoardSurface.Face support, int corner, BoardSurface surface) {
+    private static TerrainVertex sculpted(BoardSurface.Face support, int corner, BoardSurface surface) {
         if (support == null) { return null; }
         Vector3 p = corner == 0 ? support.a() : corner == 1 ? support.b() : support.c();
         float shore = surface.tile.liquid().present() ? GpuWaterShader.palette(surface.tile.liquid()) : Float.NaN;
@@ -1516,7 +1515,7 @@ final class GpuRoads {
 
     /** {@code ground}: the ground vertex a tessellated coat stands on, null where it has none (it stays flat). */
     private static int carrier(BoardMeshWriter mesh, Vector3 p, Vector3 normal, float repeat, Mask mask,
-          BoardSurface surface, float coat, boolean tessellated, float lift, MeshPartBuilder.VertexInfo ground) {
+          BoardSurface surface, float coat, boolean tessellated, float lift, TerrainVertex ground) {
         // Tessellate the same control triangle as the ground, then lift the coating in the evaluation stage. Lifting
         // its control points first changes the screen-space split and can expose the ground between the two meshes.
         var tile = surface.tile;

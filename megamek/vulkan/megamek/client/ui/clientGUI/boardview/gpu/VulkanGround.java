@@ -7,7 +7,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder.VertexInfo;
+import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.IntArray;
 import megamek.common.board.Coords;
@@ -44,11 +44,12 @@ final class VulkanGround {
         void triangle(Coords owner, Layer material, Vector3 a, Vector3 b, Vector3 c,
               Vector3 na, Vector3 nb, Vector3 nc, BoardSurface surface);
 
-        void ground(Coords owner, Layer material, VertexInfo a, VertexInfo b, VertexInfo c, BoardSurface shore);
+        void ground(Coords owner, Layer material, TerrainVertex a, TerrainVertex b, TerrainVertex c,
+              BoardSurface shore);
 
         void blended(Coords owner, GpuSurfaceBlend.Palette palette, GpuSurfaceBlend.Triangle t);
 
-        void textured(Coords owner, String material, VertexInfo a, VertexInfo b, VertexInfo c);
+        void textured(Coords owner, String material, TerrainVertex a, TerrainVertex b, TerrainVertex c);
 
         void stone(Coords owner, BoardScene.Surface family, BoardRelief.Stone stone);
 
@@ -250,11 +251,8 @@ final class VulkanGround {
         }
         if (!banks.isEmpty()) { blends(sink, owner, GpuTerrain.blendBank(surface.lod(), scene, surface, banks)); }
         if (!tops.isEmpty()) {
-            var normals = BoardSurface.vertexNormals(tops);
-            float spacing = GpuSurfaceBlend.spacing(surface.farHex() ? TerrainLod.FAR : TerrainLod.FULL);
-            blends(sink, owner, GpuSurfaceBlend.prepare(scene, tile, tops, p -> new VertexInfo()
-                  .setPos(p).setNor(normals.get(p)).setUV(99, 99)
-                  .setCol(1, (tile.elevation() + 64) / 255f, 0, 1), spacing));
+            var lod = surface.farHex() ? TerrainLod.FAR : TerrainLod.FULL;
+            blends(sink, owner, GpuTerrain.blendTop(lod, scene, tile, tops));
         }
         List<BoardSurface.Face> supports = surface.ramps == 0 ? List.of() : new ArrayList<>();
         if (!surface.retainingWalls.isEmpty()) {
@@ -273,10 +271,9 @@ final class VulkanGround {
         for (var face : supports) { concrete(sink, owner, face); }
     }
 
-    private static VertexInfo muddyCorner(Vector3 p, Map<Vector3, Vector3> normals, Map<Vector3, Float> drop) {
+    private static TerrainVertex muddyCorner(Vector3 p, Map<Vector3, Vector3> normals, Map<Vector3, Float> drop) {
         // Negative blue distinguishes deck mud from the water profiles carried by clipped terrain.
-        return new VertexInfo().setPos(p).setNor(normals.get(p)).setCol(1, 1, -1, 1)
-              .setUV(Math.min(8, drop.getOrDefault(p, 0f)), 0);
+        return new TerrainVertex(p, normals.get(p), Math.min(8, drop.getOrDefault(p, 0f)), 0, new Color(1, 1, -1, 1));
     }
 
     static void bridge(Sink sink, BoardScene.Tile tile, BoardBridge.Shape shape, BoardBridge.Deck deck, boolean tileCap) {

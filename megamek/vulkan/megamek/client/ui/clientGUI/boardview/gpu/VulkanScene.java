@@ -19,7 +19,6 @@ import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinTask;
 import java.util.function.BiConsumer;
 
-import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder.VertexInfo;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
@@ -936,7 +935,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     @Override
-    public void ground(Coords at, VulkanGround.Layer material, VertexInfo a, VertexInfo b, VertexInfo c,
+    public void ground(Coords at, VulkanGround.Layer material, TerrainVertex a, TerrainVertex b, TerrainVertex c,
           BoardSurface shore) {
         beginHex(at);
         if (!prepareFace(a.position, b.position, c.position)) { return; }
@@ -986,7 +985,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return a != null && b != null && c != null && Math.max(a.z, Math.max(b.z, c.z)) > BANK_UP;
     }
 
-    private static boolean naturalBank(VertexInfo a, VertexInfo b, VertexInfo c) {
+    private static boolean naturalBank(TerrainVertex a, TerrainVertex b, TerrainVertex c) {
         return a.color.b == .5f && b.color.b == .5f && c.color.b == .5f;
     }
 
@@ -1016,7 +1015,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         weld(p);
     }
 
-    private void cliffPoint(VertexInfo v, int packed) {
+    private void cliffPoint(TerrainVertex v, int packed) {
         position(v.position, v.normal, cliffScale(v.color.g, v.color.a), v.color.r);
         vertices.add(1, 0, 0, 0);
         profile(v, -2, packed);
@@ -1040,7 +1039,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         weld(v.position);
     }
 
-    private void bankPoint(VertexInfo v, int main, int top) {
+    private void bankPoint(TerrainVertex v, int main, int top) {
         float cover = BoardRelief.smooth((v.normal.z - BANK_UP) / .29f);
         position(v.position, v.normal, 1, v.color.r);
         vertices.add(1 - cover, cover, 0, 0);
@@ -1048,7 +1047,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         weld(v.position);
     }
 
-    private void groundPoint(VertexInfo v, Surface layer, VulkanGround.Layer material, BoardSurface shore) {
+    private void groundPoint(TerrainVertex v, Surface layer, VulkanGround.Layer material, BoardSurface shore) {
         if (v.color.b < 0) {
             position(v.position, v.normal, layer.scale(), 1);
             // A negative green channel carries the drop in metres from the walking surface.
@@ -1136,7 +1135,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     // In mesh.vert: (rim, groundTag) on dry ground, (depth, 1 + height) on walls.
-    private void profile(VertexInfo v, int slots, int main) {
+    private void profile(TerrainVertex v, int slots, int main) {
         // GpuWaterCover stores a fractional level in blue bytes 224..254 on clipped rock. 255 is dry.
         boolean wetRock = v.color.b >= .875f && v.color.b < .999f;
         if (wetRock || (v.color.b < .125f && v.color.a < .25f)) {
@@ -1156,7 +1155,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     }
 
     @Override
-    public void textured(Coords at, String name, VertexInfo a, VertexInfo b, VertexInfo c) {
+    public void textured(Coords at, String name, TerrainVertex a, TerrainVertex b, TerrainVertex c) {
         beginHex(at);
         // Explicit UVs and vertex colours are independent of the same finish projected onto terrain.
         var layer = surfaces.computeIfAbsent("mesh/" + name, this::surface);
@@ -1165,7 +1164,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         texturedPoint(c, layer);
     }
 
-    private void texturedPoint(VertexInfo v, Surface layer) {
+    private void texturedPoint(TerrainVertex v, Surface layer) {
         vertices.add(v.position.x, v.position.y, v.position.z);
         vertices.add(v.normal.x, v.normal.y, v.normal.z);
         vertices.add(v.uv.x, v.uv.y);
@@ -1248,7 +1247,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return 2 + metresAboveCap * metres / BoardGeometry.level();
     }
 
-    private float groundLight(VertexInfo v) {
+    private float groundLight(TerrainVertex v) {
         return v.color.b == .6f ? pitHeight(v.uv.x) : v.color.r;
     }
 
@@ -1350,7 +1349,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         return shade != null && shade.kind() == BoardRelief.Kind.GROUND && shade.foot() > 0 && level(n);
     }
 
-    private static boolean level(VertexInfo v) {
+    private static boolean level(TerrainVertex v) {
         // Keep rocks, banks and the ground touching a wall in their original tie order.
         return v.color.b < .125f && v.color.a >= .25f && v.uv.y > 0 && level(v.normal);
     }

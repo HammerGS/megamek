@@ -318,7 +318,7 @@ class GpuAuthoredSculptSmokeTest {
             if (a.kind() == target && b.kind() == target && c.kind() == target) {
                 bounds.ext(face.a()).ext(face.b()).ext(face.c()); targetFaces++;
             }
-            builder.triangle(GpuTerrain.sculptVertex(face.a(), a, Float.NaN, surface),
+            GpuMeshWriter.triangle(builder, GpuTerrain.sculptVertex(face.a(), a, Float.NaN, surface),
                   GpuTerrain.sculptVertex(face.b(), b, Float.NaN, surface),
                   GpuTerrain.sculptVertex(face.c(), c, Float.NaN, surface));
         }

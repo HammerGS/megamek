@@ -43,11 +43,10 @@ class GpuWaterCoverageTest {
         }
         var face = new BoardSurface.Face(new Vector3(-1, -1, 0), new Vector3(18, -1, 0),
               new Vector3(-1, 18, 0), BoardSurface.Finish.TOP);
-        var polygons = new ArrayList<List<com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder.VertexInfo>>();
+        var polygons = new ArrayList<List<TerrainVertex>>();
         var cover = GpuWaterCover.coveringWaters(scene, water, Map.of(tile.coords(), water));
         GpuWaterCover.coveredPolygons(water, face, cover, Integer.MAX_VALUE,
-              p -> new com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder.VertexInfo().setPos(p)
-                    .setNor(Vector3.Z).setUV(2, 3).setCol(new Color(1, 0, 0, .35f)), polygons::add);
+              p -> new TerrainVertex(p, Vector3.Z, 2, 3, new Color(1, 0, 0, .35f)), polygons::add);
         float wet = 0, total = 0;
         int wetPieces = 0;
         for (var polygon : polygons) {
@@ -275,15 +274,13 @@ class GpuWaterCoverageTest {
 
     @ParameterizedTest
     @ValueSource(ints = { 0, 1 })
-    void unshadedBedVerticesKeepTheShallowFlagAndTheirNeutralRim(int depth) throws ReflectiveOperationException {
+    void unshadedBedVerticesKeepTheShallowFlagAndTheirNeutralRim(int depth) {
         var scene = raisedPool(depth);
         var surface = new BoardSurface(scene, scene.tile(new Coords(4, 4)));
         Vector3 point = BoardGeometry.center(surface.tile.coords(), surface.tile.elevation() - depth);
         assertNull(surface.relief.shade(point), "Exercise a bed point without a ground shade");
-        var encode = GpuTerrain.class.getDeclaredMethod("bedVertex", Vector3.class, BoardSurface.class, Map.class, float.class);
-        encode.setAccessible(true);
-        var wet = (com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder.VertexInfo) encode.invoke(null,
-              point, surface, Map.of(point, Vector3.Z), GpuWaterShader.palette(surface.tile.liquid()));
+        var wet = GpuTerrain.bedVertex(point, surface, Map.of(point, Vector3.Z),
+              GpuWaterShader.palette(surface.tile.liquid()));
         assertEquals(depth == 0, wet.uv.y < 0);
         assertEquals(99, wet.uv.x, 0);
         assertEquals(99, shoreRim(wet.uv.y), 0, "Encoding depth must not create a rim on the flat bed");

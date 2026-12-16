@@ -111,7 +111,7 @@ final class GpuWaterCover {
      * height and marks ground as {@code own}'s does (its palette, shallow or not): every piece a cut along these waters
      * would make of the face takes that one reference.
      */
-    boolean oneLevel(BoardSurface.Face face, List<MeshPartBuilder.VertexInfo> corners, BoardSurface own) {
+    boolean oneLevel(BoardSurface.Face face, List<TerrainVertex> corners, BoardSurface own) {
         float level = BoardGeometry.waterZ(own.tile);
         int count = collect(face, Integer.MAX_VALUE);
         for (int i = 0; i < count; i++) {
@@ -153,7 +153,7 @@ final class GpuWaterCover {
          * clips only ever cut a piece, so each crossing they create lies between two of its vertices and is beyond
          * that plane too: the clip at that plane would keep nothing, and the piece would be handed back whole.
          */
-        boolean misses(List<MeshPartBuilder.VertexInfo> polygon) {
+        boolean misses(List<TerrainVertex> polygon) {
             for (int plane = 0; plane <= outline.size(); plane++) {
                 boolean edge = plane < outline.size();
                 Vector3 origin = edge ? outline.get(plane) : top.a();
@@ -315,7 +315,7 @@ final class GpuWaterCover {
     }
 
     static void coveredPolygons(BoardSurface surface, BoardSurface.Face face, GpuWaterCover waters,
-          Consumer<List<MeshPartBuilder.VertexInfo>> polygonConsumer) {
+          Consumer<List<TerrainVertex>> polygonConsumer) {
         BoardRelief.Shade a = surface.relief.shade(face.a()), b = surface.relief.shade(face.b()), c = surface.relief.shade(face.c());
         boolean bank = (face.finish() == BoardSurface.Finish.TOP || face.finish() == BoardSurface.Finish.SHORE)
               && a != null && b != null && c != null && a.kind() == BoardRelief.Kind.GROUND
@@ -363,8 +363,8 @@ final class GpuWaterCover {
     private static boolean cliff(BoardRelief.Shade shade) { return shade != null && shade.kind().cliff(); }
 
     static void coveredPolygons(BoardSurface surface, BoardSurface.Face face, GpuWaterCover waters, int ceiling,
-          Function<Vector3, MeshPartBuilder.VertexInfo> vertices, Consumer<List<MeshPartBuilder.VertexInfo>> polygonConsumer) {
-        List<MeshPartBuilder.VertexInfo> corners = List.of(vertices.apply(face.a()), vertices.apply(face.b()),
+          Function<Vector3, TerrainVertex> vertices, Consumer<List<TerrainVertex>> polygonConsumer) {
+        List<TerrainVertex> corners = List.of(vertices.apply(face.a()), vertices.apply(face.b()),
               vertices.apply(face.c()));
         int count = waters.collect(face, ceiling);
         if (count == 0) {
@@ -372,13 +372,13 @@ final class GpuWaterCover {
             return;
         }
         boolean quay = face.finish() == BoardSurface.Finish.WALL && surface.family(face) == BoardScene.Surface.CONCRETE;
-        List<List<MeshPartBuilder.VertexInfo>> dry = new ArrayList<>();
+        List<List<TerrainVertex>> dry = new ArrayList<>();
         dry.add(corners);
         // The wet pieces, with the water's height at each of their points (x, y, z, height); the face's corners as the
         // water over them marks them, with its height there; that water while it is one hex's.
-        List<List<MeshPartBuilder.VertexInfo>> wetPieces = new ArrayList<>();
+        List<List<TerrainVertex>> wetPieces = new ArrayList<>();
         FloatArray heights = new FloatArray();
-        MeshPartBuilder.VertexInfo[] marked = new MeshPartBuilder.VertexInfo[3];
+        TerrainVertex[] marked = new TerrainVertex[3];
         float[] cornerHeights = new float[3];
         BoardSurface over = null;
         boolean oneWater = true;
@@ -388,12 +388,12 @@ final class GpuWaterCover {
             Vector3 origin = top.a();
             float[] edges = water.edges();
             // The pieces stay as they are until this triangle actually splits one of them.
-            List<List<MeshPartBuilder.VertexInfo>> remaining = null;
+            List<List<TerrainVertex>> remaining = null;
             for (int index = 0; index < dry.size(); index++) {
-                List<MeshPartBuilder.VertexInfo> polygon = dry.get(index);
+                List<TerrainVertex> polygon = dry.get(index);
                 boolean reaches = !water.misses(polygon);
-                List<MeshPartBuilder.VertexInfo> wet = reaches ? polygon : List.of();
-                List<List<MeshPartBuilder.VertexInfo>> outside = reaches ? new ArrayList<>() : List.of();
+                List<TerrainVertex> wet = reaches ? polygon : List.of();
+                List<List<TerrainVertex>> outside = reaches ? new ArrayList<>() : List.of();
                 for (int edge = 0; edge < water.outline().size() && wet.size() >= 3; edge++) {
                     Vector3 corner = water.outline().get(edge);
                     float nx = edges[edge * 2], ny = edges[edge * 2 + 1];
@@ -409,7 +409,7 @@ final class GpuWaterCover {
                 if (wet.size() >= 3) {
                     if (remaining == null) { remaining = new ArrayList<>(dry.subList(0, index)); }
                     remaining.addAll(outside);
-                    List<MeshPartBuilder.VertexInfo> tinted = new ArrayList<>();
+                    List<TerrainVertex> tinted = new ArrayList<>();
                     for (var vertex : wet) {
                         Vector3 p = vertex.position;
                         float height = origin.z - (water.nx() * (p.x - origin.x) + water.ny() * (p.y - origin.y)) / water.nz();
@@ -418,7 +418,7 @@ final class GpuWaterCover {
                         Color data = GpuTerrain.waterColor(vertex.color.r, height,
                               GpuTerrain.shoreTint(GpuWaterShader.palette(water.water().tile.liquid()),
                                     ground ? (vertex.color.a - .3f) / .1f : 0));
-                        var shaded = new MeshPartBuilder.VertexInfo().set(vertex).setCol(data);
+                        var shaded = new TerrainVertex(vertex.position, vertex.normal, vertex.uv.x, vertex.uv.y, data);
                         if (ground) {
                             // Water-tagged ground uses foot/rim order, like the shore material's wall projection.
                             shaded.uv.set(vertex.uv.y, GpuTerrain.shoreRim(vertex.uv.x, water.water().tile));
@@ -462,7 +462,7 @@ final class GpuWaterCover {
     /** The share of a face's area that the slivers between a sloping water's triangles stay under. */
     private static final float SLIVERS = .001f;
 
-    private static double area(List<List<MeshPartBuilder.VertexInfo>> polygons) {
+    private static double area(List<List<TerrainVertex>> polygons) {
         double area = 0;
         Vector3 ab = new Vector3(), ac = new Vector3();
         for (var polygon : polygons) {
@@ -485,7 +485,7 @@ final class GpuWaterCover {
      * Whether the water's height at each of {@code points} (x, y, z, height) lies as near the height the face's
      * {@code corners} give that point between them as {@link #STRAIGHT_DEPTH} allows.
      */
-    private static boolean straight(List<MeshPartBuilder.VertexInfo> corners, float[] cornerHeights,
+    private static boolean straight(List<TerrainVertex> corners, float[] cornerHeights,
           FloatArray points) {
         Vector3 a = corners.get(0).position;
         Vector3 ab = new Vector3(corners.get(1).position).sub(a), ac = new Vector3(corners.get(2).position).sub(a);
@@ -504,8 +504,8 @@ final class GpuWaterCover {
     }
 
     /** Keep the half-space below a plane and retain the outside polygon for subsequent water triangles. */
-    private static List<MeshPartBuilder.VertexInfo> splitCovered(List<MeshPartBuilder.VertexInfo> polygon,
-          Vector3 origin, float nx, float ny, float nz, List<List<MeshPartBuilder.VertexInfo>> outside) {
+    private static List<TerrainVertex> splitCovered(List<TerrainVertex> polygon,
+          Vector3 origin, float nx, float ny, float nz, List<List<TerrainVertex>> outside) {
         // Most clipping planes do not cross this polygon. Keep its vertices instead of allocating two
         // replacement lists for every nearby water triangle; only an actual crossing needs interpolation.
         int count = 0;
@@ -516,14 +516,14 @@ final class GpuWaterCover {
             return List.of();
         }
         // A plane cut adds at most one vertex to each side.
-        List<MeshPartBuilder.VertexInfo> inside = new ArrayList<>(polygon.size() + 1);
-        List<MeshPartBuilder.VertexInfo> dry = new ArrayList<>(polygon.size() + 1);
+        List<TerrainVertex> inside = new ArrayList<>(polygon.size() + 1);
+        List<TerrainVertex> dry = new ArrayList<>(polygon.size() + 1);
         var previous = polygon.getLast();
         float before = planeDistance(previous.position, origin, nx, ny, nz);
         for (var point : polygon) {
             float after = planeDistance(point.position, origin, nx, ny, nz);
             if ((before <= 0) != (after <= 0)) {
-                var crossing = new MeshPartBuilder.VertexInfo().set(previous).lerp(point, before / (before - after));
+                var crossing = previous.interpolate(point, before / (before - after));
                 inside.add(crossing);
                 dry.add(crossing);
             }
@@ -539,7 +539,7 @@ final class GpuWaterCover {
         return (point.x - origin.x) * nx + (point.y - origin.y) * ny + (point.z - origin.z) * nz;
     }
 
-    private static void surfacePolygon(Supplier<MeshPartBuilder> triangles, List<MeshPartBuilder.VertexInfo> polygon,
+    private static void surfacePolygon(Supplier<MeshPartBuilder> triangles, List<TerrainVertex> polygon,
           BoardSurface surface, GpuTessellation.Written written) {
         fan(polygon, t -> {
             MeshPartBuilder mesh = triangles.get();
@@ -551,7 +551,7 @@ final class GpuWaterCover {
     }
 
     /** A clipped polygon's triangles, as a fan from its first vertex, without the degenerate ones. */
-    static void fan(List<MeshPartBuilder.VertexInfo> polygon, Consumer<List<MeshPartBuilder.VertexInfo>> triangle) {
+    static void fan(List<TerrainVertex> polygon, Consumer<List<TerrainVertex>> triangle) {
         for (int i = 1; i + 1 < polygon.size(); i++) {
             var a = polygon.getFirst();
             var b = polygon.get(i);

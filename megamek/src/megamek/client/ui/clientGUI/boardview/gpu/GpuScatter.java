@@ -8,7 +8,6 @@ import com.badlogic.gdx.graphics.GL30;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder;
-import com.badlogic.gdx.graphics.g3d.utils.MeshPartBuilder.VertexInfo;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
@@ -120,20 +119,21 @@ final class GpuScatter {
 
     /** The texture-array path uses the original swatch UVs. Only the atlas path needs the border and offset. */
     interface Triangles {
-        void triangle(int material, VertexInfo a, VertexInfo b, VertexInfo c);
+        void triangle(int material, TerrainVertex a, TerrainVertex b, TerrainVertex c);
     }
 
     static String material(int index) { return MATERIALS[index]; }
 
     static void build(MeshPartBuilder mesh, BoardScene.Tile tile, BoardSurface surface, BoardScene.Feature feature) {
-        emit((material, a, b, c) -> mesh.triangle(atlas(material, a), atlas(material, b), atlas(material, c)),
-              tile, surface, feature);
+        emit((material, a, b, c) -> GpuMeshWriter.triangle(mesh, atlas(material, a), atlas(material, b),
+              atlas(material, c)), tile, surface, feature);
     }
 
-    private static VertexInfo atlas(int material, VertexInfo point) {
+    private static TerrainVertex atlas(int material, TerrainVertex point) {
         float interior = CELL - 2 * BORDER - 1;
-        return point.setUV((material % 2 * CELL + BORDER + .5f + point.uv.x * interior) / WIDTH,
+        point.uv.set((material % 2 * CELL + BORDER + .5f + point.uv.x * interior) / WIDTH,
               (material / 2 * CELL + BORDER + .5f + point.uv.y * interior) / HEIGHT);
+        return point;
     }
 
     static void emit(Triangles mesh, BoardScene.Tile tile, BoardSurface surface, BoardScene.Feature feature) {
@@ -218,13 +218,12 @@ final class GpuScatter {
             span = Math.max(.0001f, high - low);
         }
         Vector3[] world = { a, b, c };
-        VertexInfo[] vertices = new VertexInfo[3];
+        TerrainVertex[] vertices = new TerrainVertex[3];
         for (int i = 0; i < points.length; i++) {
             Vector3 local = points[i];
             float u = ((alongY ? local.y : local.x) - low) / span;
             float v = top ? local.y + .5f : local.z / height;
-            vertices[i] = new VertexInfo().setPos(world[i]).setNor(normal).setCol(color)
-                  .setUV(Math.clamp(u, 0, 1), Math.clamp(v, 0, 1));
+            vertices[i] = new TerrainVertex(world[i], normal, Math.clamp(u, 0, 1), Math.clamp(v, 0, 1), color);
         }
         mesh.triangle(material, vertices[0], vertices[1], vertices[2]);
     }
