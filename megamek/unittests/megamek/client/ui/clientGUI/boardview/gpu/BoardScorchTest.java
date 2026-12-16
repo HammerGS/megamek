@@ -39,7 +39,6 @@ class BoardScorchTest {
 
     @Test
     void aLaterScorchReusesClearedTilesAndRetainsTheirFootingUntilBoardReset() throws Exception {
-        com.badlogic.gdx.utils.GdxNativesLoader.load();
         var source = BoardScenes.scene(board());
         var dressing = new GpuGroundDamage.Dressing();
         var damage = new GpuGroundDamage();
@@ -65,6 +64,33 @@ class BoardScorchTest {
             damage.dispose();
         }
         assertSame(source, dressing.apply(source, damage));
+    }
+
+    @Test
+    void anInterruptedTileUploadCanRetryTheSameRgbaSamples() throws Exception {
+        var damage = new GpuGroundDamage();
+        try {
+            damage.update(BoardScenes.scene(board()), 256);
+            damage.write(false, (layer, bytes) -> assertEquals(0, bytes.getInt(0)));
+            var tile = damage.surfaceTile();
+            GpuGroundDamage.blend(tile, 2, 1, 0x80402010, 1);
+            damage.changed(tile);
+            int offset = (GpuGroundDamage.TILE_SIZE + 2) * 4;
+            assertThrows(IllegalStateException.class, () -> damage.write(false, (layer, bytes) -> {
+                assertTrue(bytes.isReadOnly());
+                assertEquals(tile.layer(), layer);
+                assertEquals(0x80402010, bytes.position(offset).getInt());
+                throw new IllegalStateException("Transfer interrupted");
+            }));
+            assertEquals(1, damage.dirtyLayers());
+            damage.write(false, (layer, bytes) -> {
+                assertEquals(0, bytes.position());
+                assertEquals(0x80402010, bytes.getInt(offset));
+            });
+            assertEquals(0, damage.dirtyLayers());
+        } finally {
+            damage.dispose();
+        }
     }
 
     @Test

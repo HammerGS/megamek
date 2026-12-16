@@ -222,10 +222,10 @@ class GpuGroundDamageSmokeTest {
             int peak = 0;
             for (var tile : tiles(damage).values()) {
                 // Only interiors count; shared border samples must not inflate the measured footprint.
-                var image = tile.pixels();
+                var image = tile.texels();
                 for (int y = GpuGroundDamage.TILE_BORDER; y < GpuGroundDamage.TILE_SIZE - GpuGroundDamage.TILE_BORDER; y++) {
                     for (int x = GpuGroundDamage.TILE_BORDER; x < GpuGroundDamage.TILE_SIZE - GpuGroundDamage.TILE_BORDER; x++) {
-                        int value = image.getPixel(x, y);
+                        int value = image.get(y * GpuGroundDamage.TILE_SIZE + x);
                         soot += value >>> 24;
                         chips += value >>> 16 & 255;
                         glass += value >>> 8 & 255;
