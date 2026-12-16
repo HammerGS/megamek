@@ -336,6 +336,15 @@ final class VulkanEditorCheck {
     }
 
     private static void compareBatch(VulkanScene.Revision cached, VulkanScene.Revision fresh) {
+        var sky = cached.sky();
+        var other = fresh.sky();
+        if (sky != other && (sky == null || other == null || sky.width() != other.width()
+              || sky.height() != other.height() || sky.layers() != other.layers()
+              || !equalBits(new float[] { sky.x(), sky.y(), sky.z(), sky.cell(), sky.layer() },
+                    new float[] { other.x(), other.y(), other.z(), other.cell(), other.layer() })
+              || !equalBits(sky.heights(), other.heights()) || !equalBits(sky.floors(), other.floors()))) {
+            throw new AssertionError("Cached sky heights, floors or placement differ from fresh build");
+        }
         var a = cached.batch();
         var b = fresh.batch();
         if (!equalBits(a.vertices(), b.vertices()) || !sameTriangles(a, b)
