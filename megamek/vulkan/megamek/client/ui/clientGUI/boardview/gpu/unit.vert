@@ -117,10 +117,7 @@ void main() {
         if (kind == 1 || kind == 2) { token.y = -1.0; }
         if (kind == 3) { token.y = -2.0; }
         if (layers.y > 0) {
-            vec4 t = u_unitMaterials[joint];
-            vec3 n = abs(normal);
-            vec2 local = n.x > n.y && n.x > n.z ? position.yz : n.y > n.z ? position.xz : position.xy;
-            damage.xy = mat2(t.x, t.y, -t.y, t.x) * (local * .04) + t.zw;
+            damage.xy = unitDamageProjection(position, normal, u_unitMaterials[joint]);
             vec3 glass = color.rgb - toLinear(vec3(.21, .67, .73));
             damage.z = wall ? overlay.y : layers.y == 1 ? 1.0 : step(.000025, dot(glass, glass));
         }

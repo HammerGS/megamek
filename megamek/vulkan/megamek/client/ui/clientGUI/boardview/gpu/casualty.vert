@@ -1,5 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later
 #version 450
+// DAMAGE_PROJECTION
 layout(push_constant) uniform Pose {
     mat4 mvp;
     vec4 x, y, z;
@@ -21,4 +22,8 @@ void main() {
     texCoord = uv * artwork.xy;
     pigment = color.rgb;
     layerOpacity = vec2(color.a > 0.5 ? artwork.z : -1.0, artwork.w);
+    if (color.a < 0.0 && artwork.z >= 0.0) {
+        texCoord = unitDamageProjection(position, normal, vec4(x.w, y.w, uv));
+        layerOpacity.x = -2.0;
+    }
 }

@@ -26,7 +26,8 @@ final class VulkanCasualtyPass implements AutoCloseable {
     private static final int STRIDE = 12 * Float.BYTES;
 
     private record Source(MeepleCasualties.Casualty casualty, int revision) { }
-    private record Piece(MeepleCasualties.Casualty casualty, Node node, int first, int count) { }
+    private record Piece(MeepleCasualties.Casualty casualty, Node node, int first, int count,
+          UnitDamageDisplay.Transform damage) { }
 
     private final VulkanDevice gpu;
     private final VulkanMeshPass pipeline;
@@ -79,6 +80,11 @@ final class VulkanCasualtyPass implements AutoCloseable {
                 System.arraycopy(view.camera, 0, parameters, 0, 16);
                 Matrix4.mul(parameters, pose.val);
                 System.arraycopy(pose.val, 0, parameters, 16, 12);
+                if (piece.damage != null) {
+                    // The affine basis leaves x.w and y.w free. Burnt parts carry the offsets in their unused UVs.
+                    parameters[19] = piece.damage.cos();
+                    parameters[23] = piece.damage.sin();
+                }
                 pipeline.drawFragment(cmd, piece.first, piece.count, parameters);
             }
         } finally {
@@ -99,16 +105,22 @@ final class VulkanCasualtyPass implements AutoCloseable {
     private void pack(MeepleCasualties.Casualty casualty, Node node) {
         if (!casualty.instance.visible(node)) { return; }
         int first = geometry.position() / STRIDE;
+        UnitDamageDisplay.Transform damage = null;
         for (var part : node.parts) {
-            if (part.enabled) { pack(casualty.unit, part); }
+            if (!part.enabled) { continue; }
+            boolean burnt = part.material.id.endsWith(UnitDamageDisplay.WRECKED_SUFFIX);
+            if (burnt && damage == null) {
+                damage = UnitDamageDisplay.transform(UnitDamageDisplay.seed(casualty.unit.id(), node.id));
+            }
+            pack(casualty.unit, part, burnt ? damage : null);
         }
         int count = geometry.position() / STRIDE - first;
-        if (count > 0) { pieces.add(new Piece(casualty, node, first, count)); }
+        if (count > 0) { pieces.add(new Piece(casualty, node, first, count, damage)); }
         for (var child : node.getChildren()) { pack(casualty, child); }
     }
 
     /** The original bodies use short indices. Cuts already come as non-indexed triangles. */
-    private void pack(BoardScene.Unit unit, NodePart part) {
+    private void pack(BoardScene.Unit unit, NodePart part, UnitDamageDisplay.Transform damage) {
         var range = part.meshPart;
         int required = geometry.position() + range.size * STRIDE;
         if (required > geometry.capacity()) {
@@ -133,12 +145,16 @@ final class VulkanCasualtyPass implements AutoCloseable {
                 }
             }
         }
-        float textured = "meeple-artwork".equals(part.material.id) ? 1 : 0;
+        float textured = damage != null ? -1 : "meeple-artwork".equals(part.material.id) ? 1 : 0;
         for (int i = range.offset; i < range.offset + range.size; i++) {
             int at = mesh.offset(i);
             for (int j = 0; j < 3; j++) { geometry.putFloat(vertices[at + pos + j]); }
             for (int j = 0; j < 3; j++) { geometry.putFloat(normal < 0 ? j == 2 ? 1 : 0 : vertices[at + normal + j]); }
-            for (int j = 0; j < 2; j++) { geometry.putFloat(uv < 0 ? 0 : vertices[at + uv + j]); }
+            if (damage != null) {
+                geometry.putFloat(damage.offsetU()).putFloat(damage.offsetV());
+            } else {
+                for (int j = 0; j < 2; j++) { geometry.putFloat(uv < 0 ? 0 : vertices[at + uv + j]); }
+            }
             geometry.putFloat(base.r * (rgb < 0 ? 1 : vertices[at + rgb]));
             geometry.putFloat(base.g * (rgb < 0 ? 1 : vertices[at + rgb + 1]));
             geometry.putFloat(base.b * (rgb < 0 ? 1 : vertices[at + rgb + 2]));

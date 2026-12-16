@@ -68,7 +68,12 @@ final class VulkanUnitLosses implements AutoCloseable {
             String key = unit.id() + ":" + unit.part();
             var old = standing.get(key);
             var death = playback.death(unit);
-            boolean destroyed = death == null ? unit.dead() || playback.reviewedDead(unit) : death.seconds >= 0;
+            boolean destroyed = playback.destroyed(unit, death);
+            if (!destroyed && dead.remove(key)) {
+                // A repair or replay back before the kill also undoes the hit remembered for later trooper losses.
+                hits.remove(unit.id());
+                fallen.revived(unit);
+            }
             var recent = instant ? null : UnitHit.track(hits, playback, standing, unit, clock);
             var push = recent == null ? null : recent.push();
             var cause = recent == null ? null : recent.cause();
@@ -79,7 +84,6 @@ final class VulkanUnitLosses implements AutoCloseable {
                 }
                 continue;
             }
-            if (dead.remove(key)) { fallen.revived(unit); }
             if (old == null || instant) { continue; }
             if (death != null && !death.event.result().crewLoss()) { fallen.prepare(death, old, unit); }
             if (old.visual().infantry() && unit.attachment() == null && mode.meeple(unit.model())

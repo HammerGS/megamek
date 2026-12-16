@@ -178,7 +178,7 @@ public final class VulkanShaders {
         }
         if (file.equals("unit.vert")) {
             return prefix + "#define ICON_DEPTH " + MeepleVisual.ICON_DEPTH + "\n"
-                  + (shadow ? "" : read("color-space.glsl") + "\n") + source;
+                  + (shadow ? "" : read("color-space.glsl") + "\n" + read("unit-damage.glsl") + "\n") + source;
         }
         if (file.equals("spray.vert")) {
             String motion = read("water-spray.glsl").replace("@SPRAY_SPEED@", Float.toString(GpuWaterfall.SPRAY_SPEED))
@@ -228,7 +228,8 @@ public final class VulkanShaders {
                 return prefix + source.replace("// COVER_LIGHTING", lighting);
             }
             if (file.equals("unit.frag")) {
-                return prefix + source.replace("// UNIT_LIGHTING", lighting + "\n" + read("model-frame.glsl")
+                return prefix + read("unit-artwork.glsl") + "\n"
+                      + source.replace("// UNIT_LIGHTING", lighting + "\n" + read("model-frame.glsl")
                       + "\n" + read("model-parallax.glsl") + "\n" + read("unit-surface.glsl")
                       + "\n" + read("unit-thermal.glsl"));
             }
@@ -612,8 +613,10 @@ public final class VulkanShaders {
             compiler.compile("starshell.frag", shaderc_fragment_shader, starShell());
             compiler.compile("ghost.vert", shaderc_vertex_shader, read("ghost.vert"));
             compiler.compile("ghost.frag", shaderc_fragment_shader, read("ghost.frag"));
-            compiler.compile("casualty.vert", shaderc_vertex_shader, read("casualty.vert"));
-            compiler.compile("casualty.frag", shaderc_fragment_shader, read("casualty.frag"));
+            compiler.compile("casualty.vert", shaderc_vertex_shader, read("casualty.vert")
+                  .replace("// DAMAGE_PROJECTION", read("unit-damage.glsl")));
+            compiler.compile("casualty.frag", shaderc_fragment_shader, read("casualty.frag")
+                  .replace("// UNIT_ARTWORK", read("unit-artwork.glsl") + "\n" + read("unit-surface.glsl")));
             compiler.compile("unit-shadow.vert", shaderc_vertex_shader, mesh("unit.vert", true, true));
             compiler.finish();
         }

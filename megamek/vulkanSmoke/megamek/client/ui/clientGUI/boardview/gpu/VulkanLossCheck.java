@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import static megamek.client.ui.clientGUI.boardview.gpu.VulkanBayCheck.present;
 import static megamek.client.ui.clientGUI.boardview.gpu.VulkanBoardPreview.render;
 import static megamek.client.ui.clientGUI.boardview.gpu.VulkanBoardPreview.save;
 
@@ -8,9 +9,14 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.List;
+import java.util.UUID;
 
+import megamek.common.ResolvedAttack;
 import megamek.common.units.Entity;
+import megamek.common.units.Targetable;
+import megamek.common.units.UnitLocation;
 import org.megamek.render.vulkan.VulkanBuffer;
 
 /** Force a visible fatal transition and verify the falling pieces, pick removal and final clear on the device. */
@@ -27,12 +33,12 @@ final class VulkanLossCheck {
         next.set(next.indexOf(victim), destroyed(victim));
         var gone = scene.withUnits(next);
         try {
-            present(view, scene, playback);
+            install(view, scene, playback);
             frame(view, readback, 0);
             var standing = (GpuUnitInstance) units.posed(victim.id());
             boolean shatter = standing.visual().meeple() && !UnitAnimator.troops(victim);
             boolean troopers = UnitAnimator.troops(victim) && standing.visual().infantry();
-            present(view, gone, playback);
+            install(view, gone, playback);
             frame(view, readback, 0);
             if (units.posed(victim.id()) != null || units.casualties().size() != 1) {
                 throw new AssertionError("A dying unit retained its active pose or failed to leave a casualty");
@@ -67,9 +73,87 @@ final class VulkanLossCheck {
             System.out.printf("Cleared %d casualty pixels after %s%n", changed,
                   shatter ? "token shatter" : troopers ? "troopers fell" : "model fade");
         } finally {
-            present(view, scene, playback);
+            install(view, scene, playback);
             view.board().status(status);
             frame(view, readback, 0);
+        }
+    }
+
+    /** A lethal beam, its checkpoint and its death arrive together. The shot must land before the squad burns. */
+    static void laser(VulkanBoardSession view, VulkanBuffer readback, BoardSource.Frame parked,
+          BoardScene.Unit tank, BoardScene.Unit squad, Path output) throws IOException {
+        var idle = parked.withTimeline(List.of());
+        var scene = idle.scene();
+        var from = new UnitLocation(tank.id(), tank.location().coords(), 0, 0, scene.boardId());
+        var to = new UnitLocation(squad.id(), squad.location().coords(), 0, 0, scene.boardId());
+        var hit = new ResolvedAttack(new UUID(7, 846), ResolvedAttack.Kind.SHOT,
+              from, to, Targetable.TYPE_ENTITY, 0, "ISMediumLaser", 0, true);
+        var fatal = new ResolvedAttack(new UUID(7, 847), ResolvedAttack.Kind.DEATH,
+              to, to, Targetable.TYPE_ENTITY, 0, "", 0, true);
+        var shot = new BoardScene.Combat(hit, tank, squad, squad.location());
+        var death = new BoardScene.Combat(fatal, squad, squad, squad.location());
+        var result = idle.withScene(scene.withUnits(List.of(tank, destroyed(squad))));
+        var timeline = new VulkanPlayback();
+        var history = timeline.history;
+        var units = view.units();
+        try {
+            present(view, readback, timeline, idle, 0);
+            var actions = result.withTimeline(List.of(shot, new BoardScene.SceneUpdate(result.scene()), death));
+            present(view, readback, timeline, actions, 0);
+            var loss = timeline.playback.death(squad);
+            if (loss == null || loss.cause == null || !loss.cause.burnsInfantry() || loss.seconds >= 0) {
+                throw new AssertionError("Lethal laser did not lead its death");
+            }
+            double rate = history.speed().rate;
+            float lead = UnitSlowMotion.DEATH_LEAD_SECONDS / 2;
+            present(view, readback, timeline, result, (-loss.seconds - lead) / rate);
+            float slow = history.timeScale(true);
+            var standing = present(view, readback, timeline, result, lead / rate);
+            if (slow >= 1 || Math.abs(loss.seconds + lead * (1 - slow)) > .0001f
+                  || units.posed(squad.id()) == null || !units.casualties().isEmpty()) {
+                throw new AssertionError("The squad vanished before the slowed hit arrived");
+            }
+            int size = view.target().width() * view.target().height();
+            int id = scene.tiles().size() + 1 + timeline.scene().units().indexOf(squad);
+            var pixels = new BitSet(size);
+            for (int i = 0; i < size; i++) {
+                if (standing.getInt(4 * (size + i)) == id) { pixels.set(i); }
+            }
+            present(view, readback, timeline, result, (.001 - loss.seconds) / (rate * history.timeScale(true)));
+            if (history.timeScale(true) != 1 || units.posed(squad.id()) != null || units.casualties().size() != 1) {
+                throw new AssertionError("Impact missed its casualty or left a slowed clock");
+            }
+            var burnt = units.casualties().getFirst();
+            var held = present(view, readback, timeline, result, .8 * MeepleCasualties.BURN_HOLD_SECONDS / rate);
+            save(held, output);
+            // Plain grey has edges only between faces. Burnt armor has contrast within those same faces.
+            int remaining = 0, textured = 0;
+            for (int i = pixels.nextSetBit(0); i >= 0; i = pixels.nextSetBit(i + 1)) {
+                if (pixels.get(i + 1) && Math.abs((held.get(4 * i) & 255) - (held.get(4 * i + 4) & 255)) >= 2) {
+                    textured++;
+                }
+                if (held.getInt(4 * (size + i)) == id) { remaining++; }
+            }
+            if (textured < 32 || textured * 3 < pixels.cardinality()) {
+                throw new AssertionError("Missing destroyed armor detail on the burnt squad: " + textured);
+            }
+            if (burnt.opacity() != 1 || remaining > 0 || burnt.instance.nodes.size != 4) {
+                throw new AssertionError("Burnt suits lost their pose, faded early or remained pickable");
+            }
+            history.togglePaused();
+            float seconds = burnt.seconds();
+            present(view, readback, timeline, result, 1);
+            if (burnt.seconds() != seconds) { throw new AssertionError("Paused casualty kept fading"); }
+            history.togglePaused();
+            double half = MeepleCasualties.BURN_HOLD_SECONDS + UnitAttack.FADE_SECONDS / 2;
+            present(view, readback, timeline, result, (half - seconds) / rate);
+            if (Math.abs(burnt.opacity() - .5f) > .001f) { throw new AssertionError("Missing casualty fade"); }
+            present(view, readback, timeline, result, 10);
+            if (!units.casualties().isEmpty() || timeline.busy()) { throw new AssertionError("Lingering death"); }
+            System.out.printf("Slowed lethal shot to %.2f, held four burnt suits with %d/%d textured pixels%n",
+                  slow, textured, pixels.cardinality());
+        } finally {
+            present(view, readback, new VulkanPlayback(), idle, 0);
         }
     }
 
@@ -117,7 +201,7 @@ final class VulkanLossCheck {
         }
     }
 
-    private static void present(VulkanBoardSession view, BoardScene scene, UnitPlayback playback) {
+    private static void install(VulkanBoardSession view, BoardScene scene, UnitPlayback playback) {
         if (!view.board().units(scene, playback)) { throw new AssertionError("A fatal hit requested new artwork"); }
     }
 

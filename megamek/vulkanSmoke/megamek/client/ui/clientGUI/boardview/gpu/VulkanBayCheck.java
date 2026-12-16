@@ -92,6 +92,8 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
                 if (mode == UnitDisplayMode.ALL_MEEPLES) {
                     VulkanLossCheck.verify(view, readback, camera, parked, unit(scene),
                           path.resolve(name + "-lost-squad.png"));
+                    VulkanLossCheck.laser(view, readback, parked, tank, unit(scene),
+                          path.resolve(name + "-burnt-squad.png"));
                     individualLoss(view, readback);
                 }
                 riders(view, readback, path.resolve(name + "-swarm-" + mode.name() + ".png"));
@@ -253,7 +255,7 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
     }
 
     /** Present a publication after {@code seconds} of playback, as the window's loop does. */
-    private static ByteBuffer present(VulkanBoardSession view, VulkanBuffer readback, VulkanPlayback timeline,
+    static ByteBuffer present(VulkanBoardSession view, VulkanBuffer readback, VulkanPlayback timeline,
           BoardSource.Frame next, double seconds) {
         timeline.accept(next, seconds, false);
         if (!timeline.apply(view.board(), true)) {
