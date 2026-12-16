@@ -212,7 +212,12 @@ final class VulkanEditorCheck {
         var falling = new Coords(15, 2);
         var remote = new Coords(4, 2);
         var street = new Coords(9, 2);
+        var span = new Coords(12, 2);
         var crossing = new Coords(14, 2);
+        // A live bridge in the street's chunk borrows its banks while other dry hexes stay installed.
+        board.setHex(span, new Hex(0, "bridge:2:9;bridge_elev:2;bridge_cf:40", ""));
+        board.setHex(span.translated(0), new Hex(2));
+        board.setHex(span.translated(3), new Hex(2));
         for (var at : java.util.List.of(falling, remote)) {
             board.setHex(at, new Hex(0, "pavement:1;building:2:0;bldg_elev:3;bldg_cf:40", ""));
         }
@@ -228,11 +233,12 @@ final class VulkanEditorCheck {
         var state = new GpuBoardState();
         var cache = new VulkanScene.EditCache();
         var original = GpuEditorTerrainPreviews.scene(board);
-        var before = new VulkanScene.Load(original, camera, BoardAtmosphere.DEFAULTS, state, false).build(cache);
+        var before = new VulkanScene.Load(original, camera, BoardAtmosphere.DEFAULTS, state, false).build(cache).picking();
         new VulkanScene.Load(original, camera, BoardAtmosphere.DEFAULTS, state, false).build(cache);
         int streets = cache.keptRoads();
         if (streets < 15) { throw new AssertionError("Missing original street coats " + streets); }
         board.setHex(falling, new Hex(-3, "rough:1", ""));
+        board.setHex(span.translated(3), new Hex(1));
         var lost = board.getHex(crossing);
         lost.destroyRoad(board::getHex);
         lost.removeAllTerrains();
@@ -264,9 +270,10 @@ final class VulkanEditorCheck {
         if (burned != 2) { throw new AssertionError("Expected two burned approaches, got " + burned); }
         // Both outside walls get deeper, but the two whole streets still keep their end hexes.
         if (cache.reused() == 0 || cache.keptRoads() != streets - 1
-              || cached.picking().surfaces().get(remote) != before.picking().surfaces().get(remote)
-              || cached.picking().surfaces().get(street) != before.picking().surfaces().get(street)
-              || cached.picking().floor() >= before.picking().floor()
+              || cached.picking().surfaces().get(remote) != before.surfaces().get(remote)
+              || cached.picking().surfaces().get(street) != before.surfaces().get(street)
+              || !cached.picking().bridges().get(span).facets().equals(fresh.picking().bridges().get(span).facets())
+              || cached.picking().floor() >= before.floor()
               || cached.picking().buildings().stream().noneMatch(p -> p.owner().equals(remote))
               || cached.picking().buildings().stream().anyMatch(p -> p.owner().equals(falling))
               || !Objects.equals(cached.masks(), fresh.masks()) || cached.firstRoad() == cached.afterRoad()) {

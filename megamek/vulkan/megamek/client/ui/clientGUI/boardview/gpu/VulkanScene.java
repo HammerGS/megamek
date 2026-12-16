@@ -436,7 +436,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     private boolean cacheable(GpuTerrain.Prepared terrain, List<Coords> owners) {
         if (owners.isEmpty() || terrain.lava() != null || editor != null && !terrain.roads().isEmpty()
-              || !terrain.bridgeShapes().isEmpty() || !terrain.authored().isEmpty()) { return false; }
+              || !terrain.authored().isEmpty()) { return false; }
         if (terrain.water() != null) {
             for (var surface : terrain.surfaces().values()) {
                 if (!surface.waterfalls.isEmpty()) { return false; }
@@ -444,8 +444,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
         for (Coords at : owners) {
             var tile = scene.tile(at);
+            // Keep the span and its picking shape live without evicting the rest of a dry chunk.
             if (tile.liquid().molten() || tile.backdrop().present() || tile.ultraSublevel()
                   || tile.surface() == BoardScene.Surface.FUNGUS || BoardFeatures.shaft(tile)
+                  || BoardBridge.feature(tile) != null
                   || editor != null && !TerrainEdits.natural(tile)) { return false; }
             for (var feature : tile.features()) {
                 if (BoardFungus.asset(feature.asset())) { return false; }
@@ -736,7 +738,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                             owners.add(at);
                             cached |= candidates.containsKey(at);
                             individual &= !tile.liquid().present() && tile.biome() == BoardScene.Biome.NONE
-                                  && !tile.frozen() && !tile.blackIce() && BoardBridge.feature(tile) == null;
+                                  && !tile.frozen() && !tile.blackIce();
                         }
                     }
                     // A pending predecessor can introduce a new material. Resolve it before reading packed slots.
