@@ -39,11 +39,8 @@ import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.graphics.glutils.ImmediateModeRenderer20;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
-import com.badlogic.gdx.math.ConvexHull;
-import com.badlogic.gdx.math.Interpolation;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Polygon;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
@@ -172,8 +169,6 @@ class GpuBattleView extends ApplicationAdapter {
      * {@link Entity#NONE}: solid, as this turn's moving unit, after walking in from beyond the edge.
      */
     private int walkOnPlaced = Entity.NONE;
-    /** {@link #walkOnPlaced} of the last frame, whose change starts or ends a walk-in. */
-    private int walkOnShown = Entity.NONE;
     /** The status of the frame drawn, which tells a deployment preview from a unit on the board. */
     private GpuBattleStatus.Snapshot shownStatus;
     /** Battle seconds over which such a unit fades in and out. */
@@ -201,8 +196,6 @@ class GpuBattleView extends ApplicationAdapter {
     private final Map<String, UpperBodyTurn> upperBodyTurns = new HashMap<>();
     private final Map<String, ArmFlip> armFlips = new HashMap<>();
     private final Map<String, UnitAnimator> animators = new HashMap<>();
-    /** The ground of the units other than troops, as last drawn, by the hexes they occupy; troops step around it. */
-    private final Map<Coords, List<Polygon>> occupiedGround = new HashMap<>();
     private final HexCrowds crowds = new HexCrowds();
     private final Map<String, BoardScene.LocationDamage> unitDamage = new HashMap<>();
     final GpuBoardKeys keys = new GpuBoardKeys(boardCamera);
@@ -1912,25 +1905,13 @@ class GpuBattleView extends ApplicationAdapter {
             if (hit != null) { hits.put(unit.id(), hit); }
             var recent = recentHit(unit);
             Vector2 stacked = stackOffsets.get(unit.id());
-            var travel = UnitPlacement.travel(scene, unit, playback, stacked);
+            var travel = cues.walkOn(scene, unit, UnitPlacement.travel(scene, unit, playback, stacked));
             Vector3 position = travel.position();
             float facing = travel.facing();
             UnitMotion motion = travel.motion();
             UnitMotion.Sample sample = travel.sample();
             BoardScene.Unit placement = travel.placement();
             boolean airborne = sample.airborne(unit);
-            float driveIn = (motion != null && motion.isMoving()) ? 0 : driveInRemaining(unit.id());
-            Coords beyond = driveIn > 0 ? GpuBoardSource.offBoardBehind(unit.location().coords(),
-                  Math.round(unit.location().facing()), coords -> scene.tile(coords) != null) : null;
-            if (beyond != null) {
-                // It walks in from the hex beyond the edge, legs and all.
-                Vector3 back = BoardGeometry.center(beyond, 0).sub(BoardGeometry.center(unit.location().coords(), 0));
-                position.add(back.x * driveIn, back.y * driveIn, 0);
-                float heading = MathUtils.atan2(-back.x, -back.y) * MathUtils.radiansToDegrees;
-                sample = new UnitMotion.Sample(true, megamek.common.units.EntityMovementType.MOVE_WALK, 1 - driveIn,
-                      (1 - driveIn) * back.len() / BoardGeometry.height(), 0, MathUtils.cosDeg(heading - facing),
-                      heading, 0, null);
-            }
             BoardScene.Tile tile = scene.tile(unit.location().coords());
             // Follow the hex under the unit throughout travel, including the bank side of a bridge ramp.
             BoardScene.Tile underfoot = BoardGeometry.tile(scene, position.x, position.y);
@@ -1969,11 +1950,8 @@ class GpuBattleView extends ApplicationAdapter {
             }
             boolean resting = !airborne && (motion == null || !motion.isMoving()) && tile != null;
             boolean waiting = resting && UnitAnimator.waiting(unit);
-            if (visual.meeple() && resting && !waiting && groundSurfaces.get(scene, tile).dug()) {
-                // A token has no ground contact of its own: at rest it stands on the dug ground under it, as a model does,
-                // in a strongpoint's vehicle pit (BoardGroundCut).
-                float dug = UnitLandingSupports.terrain(scene, position.x, position.y, groundSurfaces);
-                if (dug < position.z && position.z - dug < BoardGeometry.level()) { position.z = dug; }
+            if (visual.meeple() && resting && !waiting) {
+                UnitPlacement.pit(scene, tile, groundSurfaces, position);
             }
             String key = unit.id() + ":" + unit.part();
             ModelInstance instance = unitInstances.get(key);
@@ -2110,20 +2088,8 @@ class GpuBattleView extends ApplicationAdapter {
             anchor = UnitScreenScale.grow(placement, instance, anchor, growth);
             if (door != null && !walkedBay) { anchor.add(bayMotion.slide(instance.transform, door)); }
             if (waiting) {
-                // A tank that could go hull down here but has not waits in its strongpoint's hide, at ground level.
-                var box = UnitBounds.local(instance);
-                List<Vector3> hull = new ArrayList<>(4);
-                for (float x : new float[] { box.min.x, box.max.x }) {
-                    for (float y : new float[] { box.min.y, box.max.y }) {
-                        hull.add(new Vector3(x, y, box.min.z).mul(instance.transform));
-                    }
-                }
-                Vector3 hide = BoardGroundCut.hide(tile, groundSurfaces.get(scene, tile).stands(), hull);
-                if (hide != null) {
-                    instance.transform.trn(hide);
-                    position.add(hide);
-                    anchor.add(hide);
-                }
+                Vector3 hide = UnitPlacement.hide(scene, tile, groundSurfaces, instance, position);
+                if (hide != null) { anchor.add(hide); }
             }
             UnitAnimator animator = animators.get(key);
             if (authored && animator != null && unit.attachment() == null && animator.groundSupports(scene, placement, sample)) {
@@ -2174,26 +2140,7 @@ class GpuBattleView extends ApplicationAdapter {
                 placingHex = unit.location().coords();
             }
         }
-        occupiedGround.clear();
-        for (BoardScene.Unit unit : scene.units()) {
-            var instance = unitInstances.get(unit.id() + ":" + unit.part());
-            if (instance == null || UnitAnimator.troops(unit) || unit.sensorContact() || unit.airborne()
-                  || unit.attachment() != null) { continue; }
-            // The outline of its turned box seen from above, in whole world units so idle animation does not keep
-            // nudging the troops beside it.
-            var box = UnitBounds.local(instance);
-            float[] corners = new float[16];
-            for (int corner = 0; corner < 8; corner++) {
-                var point = new Vector3((corner & 1) == 0 ? box.min.x : box.max.x, (corner & 2) == 0 ? box.min.y : box.max.y,
-                      (corner & 4) == 0 ? box.min.z : box.max.z).mul(instance.transform);
-                corners[2 * corner] = Math.round(point.x);
-                corners[2 * corner + 1] = Math.round(point.y);
-            }
-            var hull = new ConvexHull().computePolygon(corners, false);
-            var ground = new Polygon(java.util.Arrays.copyOf(hull.items, hull.size - 2));
-            unit.footprint().forEach(coords -> occupiedGround.computeIfAbsent(coords, ignored -> new ArrayList<>()).add(ground));
-        }
-        crowds.pack(occupiedGround);
+        crowds.pack(scene, unitInstances);
     }
 
 
@@ -2202,44 +2149,8 @@ class GpuBattleView extends ApplicationAdapter {
 
     private void trackArrivals() {
         if (shownStatus == null) { return; }
-        trackDriveIns(shownStatus);
         cues.track(boardGeneration, shownStatus, playbackBusy());
-    }
-
-    /**
-     * Walk-on: how long an own unit takes to walk in from beyond the board edge to its entry hex once it is placed
-     * there ({@link #walkOnPlaced}); until then it stands on the edge as a hologram. Other players' walk-ons play as
-     * their movement replay, which starts beyond the edge too (GpuBoardSource#offBoardBehind).
-     */
-    static final long DRIVE_IN_MILLIS = 800;
-    /** When each own unit placed on its entry hex began to walk in. */
-    private final Map<Integer, Long> driveInStarts = new HashMap<>();
-
-    private void trackDriveIns(GpuBattleStatus.Snapshot status) {
-        if (!status.phase().isMovement()) {
-            walkOnShown = Entity.NONE;
-            driveInStarts.clear();
-            return;
-        }
-        long now = TimeUtils.millis();
-        driveInStarts.values().removeIf(start -> now - start > DRIVE_IN_MILLIS);
-        if (walkOnPlaced != Entity.NONE && walkOnPlaced != walkOnShown) {
-            driveInStarts.put(walkOnPlaced, now);
-        } else if (walkOnPlaced == Entity.NONE && walkOnShown != Entity.NONE) {
-            // Taken back (Esc) or sent: a withdrawn unit is a hologram again at once, a sent one is already in.
-            driveInStarts.remove(walkOnShown);
-        }
-        walkOnShown = walkOnPlaced;
-    }
-
-    /** How far the unit still is from its entry hex: 1 behind it, 0 there (eased), 0 when it is not driving in. */
-    private float driveInRemaining(int id) {
-        Long start = driveInStarts.get(id);
-        if (start == null) {
-            return 0;
-        }
-        float progress = MathUtils.clamp((TimeUtils.millis() - start) / (float) DRIVE_IN_MILLIS, 0, 1);
-        return 1 - Interpolation.pow2Out.apply(progress);
+        cues.trackDriveIns(shownStatus, walkOnPlaced);
     }
 
     /**

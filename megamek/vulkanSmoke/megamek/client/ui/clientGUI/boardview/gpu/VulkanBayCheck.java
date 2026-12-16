@@ -24,7 +24,7 @@ import megamek.common.units.EntityMovementMode;
 import megamek.common.units.Tank;
 import org.megamek.render.vulkan.VulkanBuffer;
 
-/** A squad goes into a tank's bay and comes back out. Its figures file through the door, its token slides whole. */
+/** A squad boards, disembarks, rides and swarms the same carrier with each choice of models. */
 record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardSource.Frame unloaded, int squad,
       Coords carrier) {
     /** The squad's pixels on screen and their middle. */
@@ -73,23 +73,31 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
         camera.look(from.cpy().lerp(to, .5f), BoardGeometry.width() / 420);
         try {
             var way = project(view, camera, to).sub(project(view, camera, from));
-            for (var mode : List.of(UnitDisplayMode.MODELS, UnitDisplayMode.ALL_MEEPLES)) {
+            for (var mode : UnitDisplayMode.values()) {
                 view.display(mode);
-                boolean figures = mode == UnitDisplayMode.MODELS;
-                verify(view, readback, way, figures,
-                      path.resolve(name + "-bay-" + (figures ? "figures" : "token") + ".png"));
+                verify(view, readback, way, mode, path.resolve(name + "-bay-" + mode.name() + ".png"));
+                riders(view, readback, path.resolve(name + "-swarm-" + mode.name() + ".png"));
             }
         } finally {
             camera.endLook(scene);
         }
     }
 
-    private void verify(VulkanBoardSession view, VulkanBuffer readback, Vector2 way, boolean figures, Path path)
+    private void verify(VulkanBoardSession view, VulkanBuffer readback, Vector2 way, UnitDisplayMode mode, Path path)
           throws IOException {
         var timeline = new VulkanPlayback();
         double half = UnitAttachmentMotion.BAY_DURATION / (2 * timeline.history.speed().rate);
         var rest = shown(view, present(view, readback, timeline, parked.withTimeline(List.of()), 0));
-        if (rest == null || figures != view.units().modelsDrawn() > 0) { throw new AssertionError("No squad to load"); }
+        var suit = (GpuUnitInstance) view.units().posed(squad);
+        var rigs = suit.visual().rigs();
+        if (rest == null || rigs.size() != 4 || rigs.stream().anyMatch(rig -> !rig.trooper()
+              || rig.meeple() != (mode == UnitDisplayMode.ALL_MEEPLES))) {
+            throw new AssertionError("Expected four battle armor figures in " + mode);
+        }
+        var tank = (GpuUnitInstance) view.units().posed(1);
+        if (tank.visual().meeple() != (mode == UnitDisplayMode.ALL_MEEPLES)) {
+            throw new AssertionError("Wrong carrier model in " + mode);
+        }
 
         var start = shown(view, present(view, readback, timeline, loaded, 0));
         if (start == null || Math.abs(walked(rest, start, way)) > .05f) {
@@ -109,7 +117,34 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
         verifyHalfway(rest, leaving, way);
         verifySettled(view, readback, timeline, unloaded);
         System.out.printf("Verified a squad's %s through a bay door, %.0f%% in and %.0f%% out halfway%n",
-              figures ? "figures" : "token", 100 * walked(rest, entering, way), 100 * walked(rest, leaving, way));
+              mode, 100 * walked(rest, entering, way), 100 * walked(rest, leaving, way));
+    }
+
+    /** Reverse publication order to require final carrier transforms before placing either grip. */
+    private void riders(VulkanBoardSession view, VulkanBuffer readback, Path output) throws IOException {
+        var scene = parked.scene();
+        var tank = scene.units().stream().filter(u -> u.id() != squad).findFirst().orElseThrow();
+        var rider = unit(scene).at(tank.location());
+        Vector2 previous = null;
+        for (boolean hostile : List.of(false, true)) {
+            var bound = rider.withAttachment(new BoardScene.Attachment(tank.id(), hostile));
+            var publication = parked.withTimeline(List.of()).withScene(scene.withUnits(List.of(bound, tank)));
+            var pixels = present(view, readback, new VulkanPlayback(), publication, 0);
+            var drawn = shown(view, pixels);
+            if (drawn == null || previous != null && drawn.middle().epsilonEquals(previous, 1)) {
+                throw new AssertionError("Missing or identical friendly and hostile grips");
+            }
+            previous = drawn.middle();
+            int w = view.target().width(), h = view.target().height(), id = scene.tiles().size() + 1;
+            boolean hit = false;
+            for (int p = 0; p < w * h && !hit; p++) {
+                if (pixels.getInt(4 * (w * h + p)) == id) {
+                    hit = bound.equals(view.board().pickUnit(p % w, p / w, w, h));
+                }
+            }
+            if (!hit) { throw new AssertionError("No pickable rider pixels"); }
+            if (hostile) { save(pixels, output); }
+        }
     }
 
     private static void verifyHalfway(Shown rest, Shown now, Vector2 way) {

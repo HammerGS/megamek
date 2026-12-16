@@ -9,6 +9,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.badlogic.gdx.graphics.g3d.ModelInstance;
+import com.badlogic.gdx.math.ConvexHull;
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Polygon;
@@ -49,12 +51,34 @@ final class HexCrowds {
         return spots.get(unit + ":" + member);
     }
 
-    /**
-     * Once per frame, after every formation registered: pack the hexes whose troops share them with other units.
-     *
-     * @param occupied the ground of the units other than troops, by the hexes they occupy, which the crowd keeps clear
-     */
-    void pack(Map<Coords, List<Polygon>> occupied) {
+    /** Once all poses are known, make room around vehicles standing in the registered hexes. */
+    void pack(BoardScene scene, Map<String, ModelInstance> instances) {
+        if (registered.isEmpty()) {
+            spots.clear();
+            packedInputs.clear();
+            return;
+        }
+        var occupied = new HashMap<Coords, List<Polygon>>();
+        for (var unit : scene.units()) {
+            if (UnitAnimator.troops(unit) || unit.sensorContact() || unit.airborne() || unit.attachment() != null
+                  || unit.footprint().stream().noneMatch(registered::containsKey)) { continue; }
+            var instance = instances.get(unit.id() + ":" + unit.part());
+            if (instance == null) { continue; }
+            // Whole world units keep small idle motions from nudging a neighbouring formation.
+            var box = UnitBounds.local(instance);
+            float[] corners = new float[16];
+            var point = new Vector3();
+            for (int corner = 0; corner < 8; corner++) {
+                point.set((corner & 1) == 0 ? box.min.x : box.max.x, (corner & 2) == 0 ? box.min.y : box.max.y,
+                      (corner & 4) == 0 ? box.min.z : box.max.z).mul(instance.transform);
+                corners[2 * corner] = Math.round(point.x);
+                corners[2 * corner + 1] = Math.round(point.y);
+            }
+            var hull = new ConvexHull().computePolygon(corners, false);
+            if (hull.size < 8) { continue; }
+            var ground = new Polygon(Arrays.copyOf(hull.items, hull.size - 2));
+            unit.footprint().forEach(coords -> occupied.computeIfAbsent(coords, ignored -> new ArrayList<>()).add(ground));
+        }
         Map<String, Vector2> previous = new HashMap<>(spots);
         spots.clear();
         packedInputs.keySet().retainAll(registered.keySet());

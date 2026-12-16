@@ -14,15 +14,16 @@ final class VulkanRig {
     final GpuUnitInstance instance;
     /** The unit's facing in the last pose, which troops are not turned to ({@link GpuUnitModel#placedFacing}). */
     float facing;
-    private final UnitAnimator animator;
+    final UnitAnimator animator;
     private final UpperBodyTurn turn = new UpperBodyTurn();
     private final ArmFlip flip = new ArmFlip();
     private boolean focused;
     private final Supplier<BoardScene> scene;
 
-    VulkanRig(GpuUnitModel visual, BoardScene.Unit unit, BoardSurface.Cache surfaces, Supplier<BoardScene> scene) {
+    VulkanRig(GpuUnitModel visual, BoardScene.Unit unit, BoardSurface.Cache surfaces, Supplier<BoardScene> scene,
+          HexCrowds crowds) {
         this.scene = scene;
-        animator = new UnitAnimator(surfaces, scene);
+        animator = new UnitAnimator(surfaces, scene, crowds);
         instance = new GpuUnitInstance(visual);
         UnitDamageDisplay.show(instance, unit.model().damage());
         var appearance = unit.model().state().appearance();
@@ -62,7 +63,7 @@ final class VulkanRig {
         var anchor = visual.place(instance, camera.camera, travel.position(), travel.facing() - turn.targetDegrees(), placement);
         UnitScreenScale.grow(placement, instance, anchor, growth);
         var board = scene.get();
-        animator.groundSupports(board, placement, sample);
+        if (unit.attachment() == null) { animator.groundSupports(board, placement, sample); }
         focused = board.selectedId() == unit.id();
         for (var attack : attacks) {
             var event = attack.event;

@@ -300,7 +300,8 @@ final class InfantryMotion {
     private void settle(BoardScene.Unit unit, UnitMotion.Sample motion, HexCrowds crowds, float scale, float[] room,
           float seconds, boolean instant) {
         var travel = motion.boarding();
-        boolean still = !motion.moving()
+        // A rider's boots are on the carrier. It must not displace a resting squad or keep a spot in that hex.
+        boolean still = unit.attachment() == null && !motion.moving()
               && (travel == null || travel.stage() == UnitMotion.Stage.UNLOAD && travel.progress() >= 1);
         Vector3 center = BoardGeometry.center(unit.location().coords(), 0);
         walking = false;

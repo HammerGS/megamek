@@ -102,21 +102,23 @@ final class VulkanUnitParts {
     }
 
     private final GpuUnitModels library;
-    private final BoardSurface.Cache surfaces = new BoardSurface.Cache();
+    private final BoardSurface.Cache surfaces;
+    private final HexCrowds crowds;
     private final Map<Key, Assembly> units = new HashMap<>();
     private final Matrix4 world = new Matrix4();
     private final Map<Surface, Range> ranges = new LinkedHashMap<>();
     private final Supplier<BoardScene> current;
 
-    VulkanUnitParts(GpuUnitModels library, Supplier<BoardScene> current) {
+    VulkanUnitParts(GpuUnitModels library, Supplier<BoardScene> current, BoardSurface.Cache surfaces, HexCrowds crowds) {
         this.library = library;
         this.current = current;
+        this.surfaces = surfaces;
+        this.crowds = crowds;
     }
 
     static boolean supported(BoardScene.Unit unit) {
         var model = unit.model();
-        return VulkanUnits.drawable(unit) && !unit.sensorContact() && model != null && model.asset() != null
-              && model.state() != null;
+        return VulkanUnits.drawable(unit) && !unit.sensorContact() && model != null && model.state() != null;
     }
 
     private static UnitModelState.Camo camo(BoardScene.Unit unit) {
@@ -184,7 +186,7 @@ final class VulkanUnitParts {
 
     /** A fresh CPU pose resets removed parts on repair. All joints, including hidden ones, already have slots. */
     private Assembly dress(BoardScene.Unit unit, GpuUnitModel visual, int first, BoardScene.Pixels pattern) {
-        var rig = visual == null || visual.rigs().isEmpty() ? null : new VulkanRig(visual, unit, surfaces, current);
+        var rig = visual == null || visual.rigs().isEmpty() ? null : new VulkanRig(visual, unit, surfaces, current, crowds);
         var joints = new ArrayList<Joint>();
         if (rig != null) {
             var damage = new IdentityHashMap<NodePart, Integer>();
@@ -209,8 +211,10 @@ final class VulkanUnitParts {
     boolean fits(BoardScene.Unit unit) {
         var camo = camo(unit);
         var assembly = units.get(new Key(unit.id(), unit.part()));
-        return assembly != null && (camo == null || camo.image() == null || camo.image().equals(assembly.pattern))
-              && library.assembled(unit.model(), unit.id(), unit.part());
+        if (assembly == null || !library.assembled(unit.model(), unit.id(), unit.part())) { return false; }
+        var visual = library.loaded(unit.model(), unit.id(), unit.part());
+        return visual == null || visual.rigs().isEmpty() || assembly.rig() != null && assembly.rig().instance.visual() == visual
+              && (camo == null || camo.image() == null || camo.image().equals(assembly.pattern));
     }
 
     Assembly pose(BoardCamera camera, BoardScene.Unit unit, UnitPlacement travel, UnitPlayback playback, Vector3 door,
@@ -218,7 +222,7 @@ final class VulkanUnitParts {
         if (!supported(unit)) { return null; }
         var key = new Key(unit.id(), unit.part());
         var assembly = units.get(key);
-        if (assembly.rig() == null) { return null; }
+        if (assembly.rig() == null || library.loaded(unit.model(), unit.id(), unit.part()) == null) { return null; }
         if (!assembly.matches(unit)) {
             assembly = dress(unit, assembly.rig().instance.visual(), assembly.first, assembly.pattern);
             units.put(key, assembly);

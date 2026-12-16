@@ -11,10 +11,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import com.badlogic.gdx.math.Interpolation;
+import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.TimeUtils;
 import megamek.common.board.Coords;
 import megamek.common.game.Game;
+import megamek.common.units.Entity;
+import megamek.common.units.EntityMovementType;
 import megamek.logging.MMLogger;
 
 /** The battle's walk-on edges and arrival notices, timed against the movement actually playing on this board. */
@@ -29,6 +33,9 @@ final class GpuBattleCues {
     private final List<GpuArrivalCues.Arrival> notices = new ArrayList<>();
     private final Map<Integer, Long> offBoardSince = new HashMap<>();
     private final Map<Integer, Long> arrivalStarts = new HashMap<>();
+    private static final long DRIVE_IN_MILLIS = 800;
+    private final Map<Integer, Long> driveInStarts = new HashMap<>();
+    private int walkOnShown = Entity.NONE;
     private final Set<Integer> knownUnits = new HashSet<>();
 
     /** The first position and facing of this movement phase, and whether the unit is done now. */
@@ -46,6 +53,44 @@ final class GpuBattleCues {
     long materializeStart(int id) { return arrivalStarts.getOrDefault(id, 0L); }
     List<GpuArrivalCues.Arrival> notices() { return notices; }
 
+    /** The local player's walk-on starts when the plan places the unit. Other arrivals use movement playback. */
+    void trackDriveIns(GpuBattleStatus.Snapshot status, int placed) {
+        if (!status.phase().isMovement()) {
+            walkOnShown = Entity.NONE;
+            driveInStarts.clear();
+            return;
+        }
+        long now = TimeUtils.millis();
+        driveInStarts.values().removeIf(start -> now - start > DRIVE_IN_MILLIS);
+        if (placed != Entity.NONE && placed != walkOnShown) {
+            driveInStarts.put(placed, now);
+        } else if (placed == Entity.NONE && walkOnShown != Entity.NONE) {
+            driveInStarts.remove(walkOnShown);
+        }
+        walkOnShown = placed;
+    }
+
+    boolean arriving() { return !driveInStarts.isEmpty() || !arrivalStarts.isEmpty(); }
+
+    /** A walk-on starts in the neighbouring hex beyond the edge, with the same gait as a replayed walk. */
+    UnitPlacement walkOn(BoardScene scene, BoardScene.Unit unit, UnitPlacement travel) {
+        Long start = driveInStarts.get(unit.id());
+        if (start == null || travel.motion() != null && travel.motion().isMoving()) { return travel; }
+        float progress = MathUtils.clamp((TimeUtils.millis() - start) / (float) DRIVE_IN_MILLIS, 0, 1);
+        float remaining = 1 - Interpolation.pow2Out.apply(progress);
+        if (remaining <= 0) { return travel; }
+        var at = unit.location();
+        var beyond = GpuBoardSource.offBoardBehind(at.coords(), Math.round(at.facing()), coords -> scene.tile(coords) != null);
+        if (beyond == null) { return travel; }
+        var back = BoardGeometry.center(beyond, 0).sub(BoardGeometry.center(at.coords(), 0));
+        travel.position().add(back.x * remaining, back.y * remaining, 0);
+        float heading = MathUtils.atan2(-back.x, -back.y) * MathUtils.radiansToDegrees;
+        var sample = new UnitMotion.Sample(true, EntityMovementType.MOVE_WALK, 1 - remaining,
+              (1 - remaining) * back.len() / BoardGeometry.height(), 0, MathUtils.cosDeg(heading - travel.facing()),
+              heading, 0, null);
+        return new UnitPlacement(travel.position(), travel.facing(), sample, travel.motion(), travel.placement());
+    }
+
     void track(long boardGeneration, GpuBattleStatus.Snapshot status, boolean busy) {
         boolean changed = generation != boardGeneration;
         generation = boardGeneration;
@@ -55,6 +100,8 @@ final class GpuBattleCues {
             knownUnits.clear();
         }
         if (changed || !status.phase().isMovement()) {
+            walkOnShown = Entity.NONE;
+            driveInStarts.clear();
             movementUnits.clear();
             unmarkedMoves.clear();
             moveIdleSince.clear();

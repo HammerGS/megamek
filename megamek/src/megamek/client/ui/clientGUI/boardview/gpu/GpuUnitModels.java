@@ -69,7 +69,8 @@ final class GpuUnitModels implements Disposable {
     /** Each unit's assembly, and each drawn part's of a large unit drawn in parts (an armed building hex by hex). */
     private final Map<AssemblyKey, Assembly> assemblies = new HashMap<>();
 
-    private record AssemblyKey(int unit, int part) { }
+    // A CPU renderer retains the articulated batch while showing artwork. Keep its other display choice too.
+    private record AssemblyKey(int unit, int part, boolean meeple) { }
     private final Set<Path> failed = new HashSet<>();
     private final Map<String, Texture> modelTextures = new HashMap<>();
     // Asset previews use authored models. The board supplies its window's selection before each frame.
@@ -108,7 +109,8 @@ final class GpuUnitModels implements Disposable {
 
     /** Whether the unit stands as its meeple until its assembly is ready. */
     boolean pending(int unitId, int part) {
-        return waiting.containsKey(new AssemblyKey(unitId, part));
+        return waiting.containsKey(new AssemblyKey(unitId, part, false))
+              || cpuOnly && waiting.containsKey(new AssemblyKey(unitId, part, true));
     }
 
     /** A modular asset as the pool decodes it: plain data, no GL and no libGDX scene object. */
@@ -372,7 +374,7 @@ final class GpuUnitModels implements Disposable {
     }
 
     private Assembly matchingAssembly(BoardScene.UnitModel selection, int unitId, int part) {
-        var assembly = assemblies.get(new AssemblyKey(unitId, part));
+        var assembly = assemblies.get(new AssemblyKey(unitId, part, cpuOnly && displayMode.meeple(selection)));
         return selection != null && !tactical && selection.state() != null
               && assembly != null && assembly.matches(selection, displayMode.meeple(selection)) ? assembly : null;
     }
@@ -388,7 +390,7 @@ final class GpuUnitModels implements Disposable {
             return null;
         }
         boolean meeple = displayMode.meeple(selection);
-        var key = new AssemblyKey(unitId, part);
+        var key = new AssemblyKey(unitId, part, cpuOnly && meeple);
         Assembly cached = assemblies.get(key);
         if (selection.state() != null && cached != null && cached.matches(selection, meeple)) {
             return cached.model();
