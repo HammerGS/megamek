@@ -167,7 +167,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
           VulkanTrees trees, BitSet transmitting, BitSet fading, VulkanLod.Group[] groups,
           Map<Coords, BoundingBox> roofs, VulkanElevators elevators, VulkanCutaways cutaways,
           BoardAtmosphere.Settings atmosphere, VulkanMaterials.Cover cover, GroundCoverPlan planting,
-          VulkanReeds.Plan reeds, BoardSkyVisibility.Field sky,
+          VulkanReeds.Plan reeds, BoardSkyVisibility.Field sky, VulkanLocalLights.Visibility lights,
           List<GpuGeysers.Emitter> geysers, List<GpuFungus.Emitter> spores) {
         boolean retained() { return batch.geometry() != null; }
         boolean hasCrust() { return magma != null && magma.crust(); }
@@ -2141,7 +2141,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         appendPaint(textures);
         int paintDraws = draws.size() - firstTranslucent;
         appendGroups(panes, textures);
-        lights.pack(scene, textures, terrain.items);
+        var visibility = lights.pack(scene, textures, terrain.items);
         water.habitat(scene, textures, groundCover);
         int jobsCount = draws.size() + trees.casterCount();
         int[] jobs = new int[jobsCount * InstancePass.JOB_WORDS];
@@ -2198,6 +2198,6 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
               waterBox, currents, water.spray(), flags, trees, transmitting, fading,
               groups.toArray(VulkanLod.Group[]::new),
               Collections.unmodifiableMap(roofs), elevators, cutaways, atmosphere, groundCover, planting, reeds, sky,
-              scenery.geysers(), scenery.spores());
+              visibility, scenery.geysers(), scenery.spores());
     }
 }

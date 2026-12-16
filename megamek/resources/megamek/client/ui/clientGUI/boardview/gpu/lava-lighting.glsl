@@ -102,6 +102,11 @@ vec3 lavaLighting(vec3 position, vec3 normal, vec3 view, vec3 f0, int facets, ve
 #ifdef VK_BOARD
         int record = lightWord(at++);
         int index = record & 0xffffff;
+        if (u_lightFrame != 0) {
+            int bit = index - lightData[u_lightFrame].x;
+            int hidden = lightWord(4 * (u_lightFrame + 1) + (bit >> 5));
+            if ((hidden & (1 << (bit & 31))) != 0) continue;
+        }
         vec4 point = intBitsToFloat(lightData[index]);
         vec4 pigment = intBitsToFloat(lightData[int(u_lightGrid.w) - int(uint(record) >> 24)]);
         vec4 far = vec4(0.0, 0.0, 0.0, -1.0);

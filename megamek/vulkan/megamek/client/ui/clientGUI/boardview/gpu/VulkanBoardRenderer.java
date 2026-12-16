@@ -102,6 +102,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final int firstRoad, afterRoad;
     private boolean eid;
     private final GpuLavaMotion melt;
+    private final VulkanLocalLights.Visibility lights;
     private final int meshDraws, firstMagma, firstIce, opaqueDraws, waterDraws, paintDraws, totalDraws;
     private final BoundingBox waterBox;
     private final VulkanWaterReflection mirror;
@@ -244,6 +245,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         meshDraws = revision.meshDraws();
         magma = passes.liquids.magma;
         melt = revision.melt();
+        lights = revision.lights();
         shimmer = passes.liquids.shimmer;
         heatBounds = shimmer == null ? null : revision.magma().heat().bounds;
         ice = passes.liquids.ice;
@@ -753,6 +755,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
               coverParameters, phase, grassPixels, tacticalShadow ? BoardAtmosphere.TACTICAL.daylight() : sourceLight.daylight(),
               normalMaps, parallax, specularAA, softShadows);
         materials.gridShade(BoardGeometry.gridShade());
+        if (lights != null) { materials.localLights(lights.hidden(units.scene().fieldOfView())); }
         if (melt != null && melt.lights.size > 0) {
             materials.thermalLights(melt.lightOffset, melt.lights.items, melt.lights.size, wavePixels > 0);
         }

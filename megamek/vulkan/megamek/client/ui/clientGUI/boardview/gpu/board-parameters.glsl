@@ -49,6 +49,7 @@ layout(std140, binding=5) uniform Board {
     float u_reflectionTop; // Highest opaque surface that can intersect a rising reflection ray.
     float u_searchlightCount;
     float u_gridShade;
+    int u_lightFrame; // Vector offset in lightData, or zero when all installed emitters are visible.
     mat4 u_reflectionView; // Extended opaque projection for off-screen water reflections.
     vec4 u_searchlights[3 * MAX_SEARCHLIGHTS];
     vec4 u_lightning; // Low end of the return stroke, exposed power.

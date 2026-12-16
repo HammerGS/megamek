@@ -3,6 +3,8 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import com.badlogic.gdx.utils.ByteArray;
 import com.badlogic.gdx.utils.FloatArray;
+import com.badlogic.gdx.utils.IntArray;
+import megamek.client.ui.clientGUI.boardview.BoardFieldOfView;
 
 /**
  * Finite lights fixed to the installed board. A cell holds indices into one packed source list.
@@ -16,6 +18,7 @@ final class VulkanLocalLights {
     private final FloatArray points = new FloatArray();
     private final FloatArray palette = new FloatArray();
     private final ByteArray colours = new ByteArray();
+    private final IntArray owners = new IntArray();
 
     void add(GpuLavaLighting.Source source, boolean night) {
         var p = source.position();
@@ -23,9 +26,11 @@ final class VulkanLocalLights {
         // Negative size marks a night lamp. Its second vector stores the endpoint and normalized tube
         // radius used by lava-lighting.glsl. A negative radius distinguishes a point from a segment.
         points.add(p.x, p.y, p.z, night ? -size : size);
+        owners.add(source.tile());
         if (night) {
             var end = source.end() == null ? p : source.end();
             points.add(end.x, end.y, end.z, source.end() == null ? -1 : source.radius() / size);
+            owners.add(-1); // The shader addresses lights by vector. A lamp's second vector is never a source.
         }
         var c = source.color();
         colours.add(swatch(c.x, c.y, c.z, source.power()));
@@ -57,8 +62,8 @@ final class VulkanLocalLights {
     }
 
     /** One prefix sum over the board, then write the immutable lists straight into the surface buffer. */
-    void pack(BoardScene scene, VulkanTextures textures, float[] terrain) {
-        if (points.size == 0) { return; }
+    Visibility pack(BoardScene scene, VulkanTextures textures, float[] terrain) {
+        if (points.size == 0) { return null; }
         float lightsPerTile = (float) colours.size / (scene.width() * scene.height());
         float scale = Math.max(1, Math.min(4, (float) Math.sqrt(12 * lightsPerTile))) / BoardGeometry.width();
         int width, height, entries;
@@ -97,6 +102,40 @@ final class VulkanLocalLights {
         terrain[21] = height;
         terrain[22] = scale;
         terrain[23] = index / 4;
+        return new Visibility(scene, sources / STRIDE, owners.toArray());
+    }
+
+    /** Keep the spatial index immutable. The client's line-of-sight changes only a bit per installed vector. */
+    static final class Visibility {
+        private final int width, height, first;
+        private final int[] owners;
+        private BoardFieldOfView field;
+        private int[] mask;
+
+        private Visibility(BoardScene scene, int first, int[] owners) {
+            width = scene.width();
+            height = scene.height();
+            this.first = first;
+            this.owners = owners;
+        }
+
+        int[] hidden(BoardFieldOfView next) {
+            if (field == next) { return mask; }
+            field = next;
+            mask = null;
+            // An inactive field contains only NONE, which never blocks a light.
+            if (next.width() == width && next.height() == height) {
+                for (int i = 0; i < owners.length; i++) {
+                    if (owners[i] < 0 || next.hexes().get(owners[i]).hasLineOfSight()) { continue; }
+                    if (mask == null) {
+                        mask = new int[4 + 4 * ((owners.length + 127) / 128)];
+                        mask[0] = first;
+                    }
+                    mask[4 + (i >> 5)] |= 1 << (i & 31);
+                }
+            }
+            return mask;
+        }
     }
 
     private int bins(int[] starts, int width, int height, float scale, float[] output, int data, int sources) {

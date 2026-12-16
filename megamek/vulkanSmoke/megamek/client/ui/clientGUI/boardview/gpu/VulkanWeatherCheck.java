@@ -35,7 +35,8 @@ final class VulkanWeatherCheck {
         var beforeReload = new int[1][];
         var dry = field(-1, false);
         var burning = field(-1, true);
-        var fields = List.of(dry, burning, dry).iterator();
+        var lights = VulkanLightingCheck.field();
+        var fields = List.of(dry, burning, dry, lights).iterator();
         var columns = List.of(dry, burning).iterator();
         var reference = new int[2][];
         var classicReference = new int[2][];
@@ -55,6 +56,10 @@ final class VulkanWeatherCheck {
         }, false, false, null, view -> {
             try (var readback = new VulkanBuffer(view.gpu(), view.target().readbackBytes(),
                   VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
+                if (view.board().scene() == lights) {
+                    VulkanLightingCheck.verify(view, readback);
+                    return columns.hasNext();
+                }
                 if (!view.board().scene().tile(CENTER).liquid().present()) {
                     checkPlumes(view, readback, camera, view.board().picking().classic() ? classicReference : reference);
                     return fields.hasNext() || columns.hasNext();

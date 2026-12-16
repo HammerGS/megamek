@@ -544,6 +544,7 @@ public final class VulkanMaterials implements AutoCloseable {
         if (parameters.length != OVERLAY_FLOATS) { throw new IllegalArgumentException("Expected six overlay vectors"); }
         var image = atlas.image();
         current = slot(cmd, image);
+        current.overlay = parameters;
         // The header changes with the simulation. The optional directory is immutable until more pages are added.
         if (current.directory != directory) {
             int start = OVERLAY_FLOATS + relief.length;
@@ -556,6 +557,8 @@ public final class VulkanMaterials implements AutoCloseable {
             }
             params.mapped().asIntBuffer().position(start).put(directory);
             current.directory = directory;
+            current.hidden = null;
+            current.board.mapped().putInt((REFLECTION_OFFSET + 3) * Integer.BYTES, 0);
         }
         if (current.image != image) { current.write(image); }
         current.params.mapped().asFloatBuffer().put(parameters);
@@ -580,6 +583,7 @@ public final class VulkanMaterials implements AutoCloseable {
         if (current == base) {
             current = slot(cmd, null);
             if (current.image != null) {
+                current.overlay = EMPTY_OVERLAY;
                 current.params.mapped().asFloatBuffer().put(EMPTY_OVERLAY);
                 current.write(null);
             }
@@ -606,6 +610,30 @@ public final class VulkanMaterials implements AutoCloseable {
 
     public void gridShade(float shade) {
         current.board.mapped().putFloat((REFLECTION_OFFSET + 2) * Float.BYTES, shade);
+    }
+
+    /** Place the light mask after the immutable surface table and optional damage directory in this retired slot. */
+    public void localLights(int[] hidden) {
+        if (current.hidden == hidden) { return; }
+        int start = 0;
+        if (hidden != null) {
+            int entries = current.directory == null ? 0 : current.directory.length;
+            start = Math.max(4, (relief.length + entries + 3) & ~3);
+            int words = OVERLAY_FLOATS + start + hidden.length;
+            var params = VulkanBuffer.fit(gpu, current.params, words * Integer.BYTES,
+                  VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, (OVERLAY_FLOATS + relief.length) * Integer.BYTES);
+            if (params != current.params) {
+                current.params = params;
+                params.mapped().asFloatBuffer().put(current.overlay).put(relief);
+                if (current.directory != null) {
+                    params.mapped().asIntBuffer().position(OVERLAY_FLOATS + relief.length).put(current.directory);
+                }
+                current.write(current.image);
+            }
+            params.mapped().asIntBuffer().position(OVERLAY_FLOATS + start).put(hidden);
+        }
+        current.board.mapped().putInt((REFLECTION_OFFSET + 3) * Integer.BYTES, start / 4);
+        current.hidden = hidden;
     }
 
     /** Three vectors per active lamp in the same retired frame slot as the other board lighting. */
@@ -705,6 +733,8 @@ public final class VulkanMaterials implements AutoCloseable {
 
     private final class Bindings implements AutoCloseable {
         private int[] directory;
+        private float[] overlay = EMPTY_OVERLAY;
+        private int[] hidden;
         private VulkanBuffer board;
         private VulkanShadow near = shadow;
         private VulkanBuffer params = new VulkanBuffer(gpu, (OVERLAY_FLOATS + relief.length) * Float.BYTES,
@@ -919,7 +949,8 @@ public final class VulkanMaterials implements AutoCloseable {
         target.put(0).put(-1); // Reflection reach and transport blend when the board has no running liquid.
         target.put(0).put(0); // Displacement and water effects disabled on dry boards.
         target.position(OCCLUSION_OFFSET).put(UNOBSTRUCTED).put(0).position(REFLECTION_OFFSET + 4).put(CLEAR_SKY);
-        target.put(REFLECTION_OFFSET + 1, 0).position(LIGHTNING_OFFSET).put(0).put(0).put(0).put(0);
+        target.put(REFLECTION_OFFSET + 1, 0).put(REFLECTION_OFFSET + 3, 0);
+        target.position(LIGHTNING_OFFSET).put(0).put(0).put(0).put(0);
         if (cover != null) { target.put(cover.parameters); }
         if (target.hasRemaining()) { throw new IllegalArgumentException("Incomplete material parameters"); }
     }
