@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.lwjgl.glfw.GLFW.*;
+import static org.lwjgl.system.Configuration.GLFW_LIBRARY_NAME;
 
 import java.io.File;
 import java.io.IOException;
@@ -10,7 +11,6 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import javax.imageio.ImageIO;
 
-import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.util.ScreenFit;
 import megamek.common.Configuration;
@@ -18,6 +18,7 @@ import megamek.logging.MMLogger;
 import org.lwjgl.glfw.GLFWImage;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.system.Platform;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanPipelineCache;
 import org.megamek.render.vulkan.VulkanWindow;
@@ -30,8 +31,8 @@ public final class VulkanClient implements GpuHost.DesktopRenderer {
     private VulkanPipelineCache cache;
 
     public VulkanClient() {
-        // A direct connection can skip the lobby. Select the same Cocoa main-thread dispatch before GLFW loads.
-        Lwjgl3ApplicationConfiguration.useGlfwAsync();
+        // Both the lobby and a direct connection need Cocoa dispatch on the main thread before GLFW loads.
+        if (Platform.get() == Platform.MACOSX) { GLFW_LIBRARY_NAME.set("glfw_async"); }
     }
 
     @Override public void render(GpuHost.Root root) {
