@@ -8,8 +8,10 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import javax.swing.JPanel;
 
+import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
@@ -80,6 +82,7 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
                 view.display(mode);
                 verify(view, readback, way, mode, path.resolve(name + "-bay-" + mode.name() + ".png"));
                 var tank = scene.units().stream().filter(unit -> unit.id() != squad).findFirst().orElseThrow();
+                if (mode == UnitDisplayMode.ALL_MEEPLES) { splashes(view, camera, scene, tank); }
                 if (mode != UnitDisplayMode.MEK_MEEPLES) {
                     VulkanLossCheck.verify(view, readback, scene, tank,
                           path.resolve(name + "-death-" + mode.name() + ".png"));
@@ -93,6 +96,36 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
         } finally {
             camera.endLook(scene);
         }
+    }
+
+    private void splashes(VulkanBoardSession view, BoardCamera camera, BoardScene scene, BoardScene.Unit tank) {
+        var passenger = unit(scene).withAttachment(new BoardScene.Attachment(tank.id(), false));
+        var release = new UnitAttachmentMotion(
+              new BoardScene.AttachmentChange(0, passenger, null, tank, BoardScene.Release.WATER));
+        var pose = new ModelInstance(view.units().posed(squad));
+        int level = scene.tile(passenger.location().coords()).elevation();
+        var water = BoardScene.Tile.Ground.plain(level, 1, BoardScene.Surface.SAND);
+        var wet = scene.withTiles(scene.tiles().stream().map(tile -> new BoardScene.Tile(tile.coords(), water,
+              List.of(), BoardScene.Cover.NONE, true, false, List.of(), null, null, BoardFireSmoke.NONE, false, null))
+              .toList());
+        var splashes = new VulkanSplashes(Map.of());
+        float height = BoardGeometry.height();
+        pose.transform.trn(0, 0, height);
+        splashes.begin(camera.camera, BoardAtmosphere.DEFAULTS, true);
+        splashes.suits(wet, release, pose);
+        if (splashes.count() != 0) { throw new AssertionError("The suits splashed above water"); }
+        pose.transform.trn(0, 0, -2 * height);
+        splashes.suits(wet, release, pose);
+        release.seconds = .4f;
+        splashes.begin(camera.camera, BoardAtmosphere.DEFAULTS, true);
+        splashes.suits(wet, release, pose);
+        if (splashes.count() != 4 || splashes.spray.size() == 0) {
+            throw new AssertionError("Expected a spray and ring at each of four immersed suits");
+        }
+        release.seconds = 4;
+        splashes.begin(camera.camera, BoardAtmosphere.DEFAULTS, true);
+        splashes.suits(wet, release, pose);
+        if (splashes.count() != 0) { throw new AssertionError("Immersed suits retriggered their bursts"); }
     }
 
     private void individualLoss(VulkanBoardSession view, VulkanBuffer readback) {

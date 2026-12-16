@@ -5,6 +5,7 @@ import java.util.Map;
 
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
@@ -59,10 +60,32 @@ final class VulkanSplashes {
         p.add(forwardX * reach, forwardY * reach, 0);
         float heightMetres = articulated ? body / metre : GpuWaterfall.METRES_PER_LEVEL * unit.height();
         float size = Math.clamp(.42f + .057f * heightMetres + .13f * hit.drop(), .54f, 1.58f);
+        impact(scene, unit.id(), unit.id() * 31 + (int) hit.sequence(), p, forwardX, forwardY,
+              hit.age() * rate, size, SECONDS);
+    }
+
+    /** Exterior releases enter one suit at a time. Per-member timestamps belong to the attachment playback. */
+    void suits(BoardScene scene, UnitAttachmentMotion release, ModelInstance pose) {
+        if (rate <= 0) { return; }
+        for (var entry : release.waterEntries(scene, pose).entrySet()) {
+            if (count == MAX) { break; }
+            var splash = entry.getValue();
+            float age = (release.seconds - splash.start()) * rate;
+            if (age >= UnitAttachmentMotion.SPLASH_SECONDS) { continue; }
+            int id = release.event.before().id();
+            int seed = id * 31 + entry.getKey().hashCode();
+            float angle = BoardRelief.hash(seed, 11) * MathUtils.PI2;
+            impact(scene, id, seed, splash.origin(), MathUtils.cos(angle), MathUtils.sin(angle), age, .32f,
+                  UnitAttachmentMotion.SPLASH_SECONDS);
+        }
+    }
+
+    private void impact(BoardScene scene, int id, int seed, Vector3 p, float forwardX, float forwardY,
+          float age, float size, float lifetime) {
         var pool = BoardGeometry.tile(scene, p.x, p.y);
         if (pool == null || !pool.liquid().present() || pool.frozen() || pool.liquid().molten()) { return; }
 
-        float age = hit.age() * rate;
+        float metre = BoardRelief.metres(1);
         float z = BoardGeometry.waterZ(pool);
         var flow = currents.getOrDefault(pool.coords(), BoardFlow.Current.STILL);
         float dx = -flow.u() * BoardGeometry.width() * age;
@@ -71,7 +94,7 @@ final class VulkanSplashes {
         if (!camera.frustum.sphereInFrustum(p, extent)) { return; }
         // The pressure front outruns the entrained air. Drag both with the surface current.
         int at = count * 12;
-        ids[count++] = unit.id();
+        ids[count++] = id;
         rings[at] = p.x;
         rings[at + 1] = p.y;
         rings[at + 2] = z;
@@ -82,11 +105,10 @@ final class VulkanSplashes {
         rings[at + 7] = age;
         rings[at + 8] = dx;
         rings[at + 9] = dy;
-        rings[at + 10] = Math.min(1, age * 14) * (1 - BoardRelief.smooth(age / SECONDS));
+        rings[at + 10] = Math.min(1, age * 14) * (1 - BoardRelief.smooth(age / lifetime));
         rings[at + 11] = size;
         if (age > 3.1f) { return; }
-        crown(unit.id() * 31 + (int) hit.sequence(), GpuWaterShader.palette(pool.liquid()),
-              p, z, age, size, forwardX, forwardY);
+        crown(seed, GpuWaterShader.palette(pool.liquid()), p, z, age, size, forwardX, forwardY);
     }
 
     private void crown(int key, int palette, Vector3 p, float z, float age, float size, float forwardX, float forwardY) {

@@ -2,6 +2,7 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
@@ -9,14 +10,17 @@ import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 
-/** One exterior or bay transition on UnitPlayback's clock; matrices are GL-owned release poses, never game state. */
+/** One exterior or bay transition on UnitPlayback's clock. The poses belong to playback, never game state. */
 final class UnitAttachmentMotion {
     static final float DURATION = 1.65f;
+    static final float SPLASH_SECONDS = 1.1f;
     /** Long enough for a squad to file through the door one after another. */
     static final float BAY_DURATION = 2.4f;
     final BoardScene.AttachmentChange event;
     record Flight(Matrix4 origin, Vector3 outward, float lift, float clearance) { }
+    record WaterEntry(Vector3 origin, float start) { }
     final Map<String, Flight> flights = new HashMap<>();
+    private final Map<String, WaterEntry> entries = new LinkedHashMap<>();
     float seconds;
     boolean settled;
 
@@ -34,6 +38,27 @@ final class UnitAttachmentMotion {
     boolean embarking() { return event.release() == BoardScene.Release.EMBARK; }
 
     boolean thrown() { return !boarding() && !bay() && event.release() != BoardScene.Release.CLIMB_DOWN; }
+
+    /** Each suit starts one burst when its own posed feet first reach open water. */
+    Map<String, WaterEntry> waterEntries(BoardScene scene, ModelInstance instance) {
+        if (boarding() || bay()) { return Map.of(); }
+        entries.values().removeIf(entry -> entry.start > seconds);
+        if (instance == null) { return entries; }
+        for (var member : instance.nodes) {
+            if (entries.containsKey(member.id)) { continue; }
+            var bounds = UnitBounds.subtree(member).mul(instance.transform);
+            if (!bounds.isValid()) { continue; }
+            var center = bounds.getCenter(new Vector3());
+            var tile = BoardGeometry.tile(scene, center.x, center.y);
+            if (tile == null || tile.waterDepth() <= 0 || tile.frozen() || tile.liquid().molten()) { continue; }
+            float level = BoardGeometry.waterZ(tile);
+            if (bounds.min.z <= level) {
+                center.z = level + .25f;
+                entries.put(member.id, new WaterEntry(center, seconds));
+            }
+        }
+        return entries;
+    }
 
     /**
      * The door a unit goes into or comes out of its carrier by: the middle of the rear of the carrier's {@code hull}

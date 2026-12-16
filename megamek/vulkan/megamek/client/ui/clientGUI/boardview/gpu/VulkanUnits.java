@@ -277,6 +277,11 @@ final class VulkanUnits implements AutoCloseable {
                     pilots.update(model, instance, unit);
                 }
             }
+            var release = playback.attachment();
+            if (splashes != null && release != null && !release.bay() && !release.boarding()) {
+                var unit = release.event.before();
+                splashes.suits(scene, release, combat.get(unit.id() + ":" + unit.part()));
+            }
         }
         jets.endFrame();
     }

@@ -23,8 +23,6 @@ final class GpuWaterImpacts implements Disposable {
     private final Map<Integer, Contact> contacts = new HashMap<>();
     private final UnitPicking surfaces = new UnitPicking();
     private int ripples;
-    private UnitAttachmentMotion attachment;
-    private final Map<String, Burst> suitEntries = new HashMap<>();
 
     int particleCount() { return spray.size(); }
     int rippleCount() { return ripples; }
@@ -94,27 +92,12 @@ final class GpuWaterImpacts implements Disposable {
     }
 
     private void suitSplashes(Camera camera, BoardScene scene, Map<String, ModelInstance> instances, UnitAttachmentMotion release) {
-        if (attachment != release) { suitEntries.clear(); attachment = release; }
         if (release == null || release.boarding() || release.bay()) { return; }
         var unit = release.event.before();
         var instance = instances.get(unit.id() + ":" + unit.part());
-        if (instance != null) {
-            for (var member : instance.nodes) {
-                var bounds = UnitBounds.subtree(member).mul(instance.transform);
-                if (!bounds.isValid()) { continue; }
-                var center = bounds.getCenter(new Vector3());
-                var tile = BoardGeometry.tile(scene, center.x, center.y);
-                if (tile == null || tile.waterDepth() <= 0 || tile.frozen() || tile.liquid().molten()) { continue; }
-                float level = tile.elevation() * BoardGeometry.level();
-                if (bounds.min.z <= level && !suitEntries.containsKey(member.id)) {
-                    center.z = level + .25f;
-                    suitEntries.put(member.id, new Burst(center, release.seconds));
-                }
-            }
-        }
-        for (var entry : suitEntries.entrySet()) {
+        for (var entry : release.waterEntries(scene, instance).entrySet()) {
             var burst = entry.getValue();
-            float age = release.seconds - burst.start(), fade = Math.max(0, 1 - age / LIFETIME);
+            float age = release.seconds - burst.start(), fade = Math.max(0, 1 - age / UnitAttachmentMotion.SPLASH_SECONDS);
             if (fade <= 0) { continue; }
             float radius = 2 + age * 12;
             point.set(burst.origin());
@@ -139,7 +122,7 @@ final class GpuWaterImpacts implements Disposable {
         }
     }
 
-    void clear() { contacts.clear(); surfaces.clear(); suitEntries.clear(); attachment = null; }
+    void clear() { contacts.clear(); surfaces.clear(); }
 
     @Override
     public void dispose() { clear(); spray.dispose(); }
