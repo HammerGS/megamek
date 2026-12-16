@@ -58,6 +58,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final Vector3 sunInView = new Vector3();
     private boolean antiAliasing;
     private boolean normalMaps = true;
+    private boolean waterEffects = true;
     private boolean parallax = true;
     private final VulkanWeather weather;
     private final boolean hasSpaceTiles;
@@ -367,6 +368,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     void normalMaps(boolean enabled) { normalMaps = enabled; }
 
+    void setWaterEffects(boolean enabled) { waterEffects = enabled; }
+
     boolean normalMaps() { return normalMaps; }
 
     void parallax(boolean enabled) { parallax = enabled; }
@@ -657,7 +660,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             light[14] = weather.surfaceWind.travel.x;
             light[15] = weather.surfaceWind.travel.y;
         }
-        units.waves(prevailing, surfaceBreeze, atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY, liquidSeconds);
+        float gravity = atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY;
+        units.waves(prevailing, surfaceBreeze, gravity, liquidSeconds, waterEffects);
         boolean rebuild = units.prepare(cmd, board, eid, flags != null || board.tactical() && cutaways.present());
         if (rebuild || !board.tactical() || units.occupants().isEmpty()) {
             geometryMoved |= cutaways.apply(cmd, batch, picking, board.tactical() ? units.occupants() : List.of());
@@ -739,17 +743,19 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         }
         units.searchlights.write(materials);
         weather.storm.illuminate(materials);
-        if (!eid && !tacticalShadow && atmosphere.gravity() > 0) {
+        if (waterEffects && !eid && !tacticalShadow && atmosphere.gravity() > 0) {
             units.stir(cmd, surfaceBreeze, liquidSeconds);
         }
+        // Hold the water simulations at rest without freezing the magma, weather or authored Classic frames.
+        float waterTime = waterEffects || picking.classic() ? flowTime : 0;
         if (waterDraws > 0 || picking.classic()) {
-            materials.water(weather.surfaceWind.trail().offsets, flowTime, reflection, wavePixels);
+            materials.water(weather.surfaceWind.trail().offsets, waterTime, reflection, wavePixels, waterEffects);
         }
         if (waterDraws > 0 && !snapshot.isEmpty()) {
-            ocean.update(cmd, materials.ocean(), liquidSeconds, atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY,
+            ocean.update(cmd, materials.ocean(), liquidSeconds, waterEffects ? gravity : 0,
                   light[12], light[13], tacticalShadow ? 0 : atmosphere.effects().wind());
             float surfWind = ocean.strength() > GpuOcean.CALM_BREEZE ? ocean.strength() : 0;
-            materials.transport(cmd, flowTime, ocean.windX(), ocean.windY(), surfWind);
+            materials.transport(cmd, waterTime, ocean.windX(), ocean.windY(), surfWind);
             materials.waterWind(ocean.windX(), ocean.windY(), ocean.strength(), ocean.storm(),
                   ocean.gustX(), ocean.gustY());
         }
@@ -889,7 +895,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     /** Water has already written its visible depth. Mist can drift beyond the refraction rectangle. */
     int drawSpray(VkCommandBuffer cmd, VulkanTarget target, float seconds) {
-        if (spray == null || eid || board.tactical() || atmosphere.gravity() <= 0
+        if (spray == null || !waterEffects || eid || board.tactical() || atmosphere.gravity() <= 0
               || !board.camera.frustum.boundsInFrustum(sprayBounds)) { return 0; }
         System.arraycopy(camera.camera, 0, sprayParams, 0, sprayParams.length);
         // Camera-facing strips derive their axes from the projection. Use the spare eye slot for gravity.

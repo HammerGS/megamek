@@ -626,11 +626,12 @@ public final class VulkanMaterials implements AutoCloseable {
     }
 
     /** Mist path, gravity-adjusted liquid clock and the world-space reach of water reflections. */
-    public void water(float[] offsets, float fallTime, float reflectionRange, float wavePixels) {
+    public void water(float[] offsets, float fallTime, float reflectionRange, float wavePixels, boolean effects) {
         current.board.mapped().asFloatBuffer().position(SPRAY_OFFSET).put(offsets, 0, SPRAY_FLOATS);
         current.board.mapped().putFloat((SURFACE_OFFSET + 4) * Float.BYTES, fallTime);
         current.board.mapped().putFloat((SURFACE_OFFSET + 6) * Float.BYTES, reflectionRange);
-        displacement(wavePixels);
+        displacement(effects ? wavePixels : 0);
+        current.board.mapped().putFloat((WAVE_OFFSET + 1) * Float.BYTES, effects ? 1 : 0);
     }
 
     /** Projected size at clip W = 1. Shared vertices fade together as a liquid recedes. */
@@ -904,7 +905,7 @@ public final class VulkanMaterials implements AutoCloseable {
         target.put(EMPTY_CROP).put(CLEAR_SKY).position(SURFACE_OFFSET);
         target.put(1).put(1).put(relief.length / 4).put(1).put(0).put(transmission == null ? 0 : 1);
         target.put(0).put(-1); // Reflection reach and transport blend when the board has no running liquid.
-        target.put(0).put(0); // Displacement disabled on dry boards, then padding.
+        target.put(0).put(0); // Displacement and water effects disabled on dry boards.
         target.position(OCCLUSION_OFFSET).put(UNOBSTRUCTED).put(0).position(REFLECTION_OFFSET + 4).put(CLEAR_SKY);
         target.put(REFLECTION_OFFSET + 1, 0).position(LIGHTNING_OFFSET).put(0).put(0).put(0).put(0);
         if (cover != null) { target.put(cover.parameters); }

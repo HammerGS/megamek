@@ -131,6 +131,7 @@ vec2 waterOutward(vec2 slope, vec2 dx, vec2 dy) {
 void main() {
     bool fall = surface.x > 0.0;
     bool cut = surface.x < 0.0;
+    bool effects = u_waterEffects > 0.0;
     vec3 V = towardEye(world);
     vec3 L = normalize(-u_light[2].xyz);
     vec3 N = normalize(direction);
@@ -188,9 +189,9 @@ void main() {
         }
     }
     bool pool = !cut && spill < 1.0;
-    vec2 current = waterSurfaceCurrent(field);
+    vec2 current = effects ? waterSurfaceCurrent(field) : vec2(0.0);
     vec4 carried = vec4(0.0);
-    if (pool && u_transportMix >= 0.0 && (dot(current, current) > .002 * .002 || (!fall && field.r < .90))) {
+    if (effects && pool && u_transportMix >= 0.0 && (dot(current, current) > .002 * .002 || (!fall && field.r < .90))) {
         carried = liquidHistory(uv);
         carried.ba = waterSigned(carried.ba);
         current += currentShape.zw * length(current);
@@ -215,10 +216,10 @@ void main() {
     float wall = steepBank * running;
     float descent = running * smoothstep(.025, .28, tilt);
     vec4 wake = vec4(0.0);
-    if (pool && u_wakeEnabled > 0.0 && wakeMap.x > 0.0) { wake = waterContact(world.xy); }
+    if (effects && pool && u_wakeEnabled > 0.0 && wakeMap.x > 0.0) { wake = waterContact(world.xy); }
     float quench = fall ? 0.0 : clamp(4.0 * (tint.w - paletteIndex), 0.0, 1.0);
-    float agitation = pool ? max(fall ? tint.w : tint.z, .48 * wake.g) : 0.0;
-    float detail = rainRippleDetail(dx, dy);
+    float agitation = pool && effects ? max(fall ? tint.w : tint.z, .48 * wake.g) : 0.0;
+    float detail = effects ? rainRippleDetail(dx, dy) : 0.0;
     vec4 broad = textureLod(u_surfaceNoise, rainNoiseAt(p * .008 + .29), 0.0);
     // A coherent crosswind bends short crests over tens of metres. Keep the bending fixed in world
     // space as the wind turns, and filter the actual footprint before any divergent branches.
@@ -268,7 +269,7 @@ void main() {
         color = mix(bed, scatter, alpha);
     } else {
         if (dot(N, face) < 0.0) N = -N;
-        float edge = 1.0;
+        float edge = pool ? max(max(wetBank, wall), smoothstep(0.0, .02, shore)) : 1.0;
         float foam = 0.0;
         float rough = .16;
         float froth = 1.0;
@@ -279,9 +280,8 @@ void main() {
         float rainCrest = 0.0;
         vec3 baseNormal = N;
         vec3 sheetLight = light;
-        if (pool) {
+        if (pool && effects) {
             if (fall) N = vec3(0.0, 0.0, 1.0);
-            edge = max(max(wetBank, wall), smoothstep(0.0, .02, shore));
             if (wall > 0.0 && !fall) {
                 // A receding crest reveals the shallow strip of wall behind the surface.
                 // The thin draining film changes opacity independently of wave height.
@@ -551,7 +551,7 @@ void main() {
         if (fall) {
             N = normalize(mix(N, fallNormal(baseNormal, stream.ripple), spill));
             edge = stream.cover * mix(edge, 1.0, spill);
-            foam = mix(foam, stream.white, spill);
+            foam = mix(foam, stream.white * mix(.35, 1.0, u_waterEffects), spill);
             froth = mix(froth, stream.light, spill);
             rough = mix(rough, mix(.16, .45, stream.air), spill);
             light = mix(light, sheetLight, spill);
@@ -563,7 +563,7 @@ void main() {
         vec3 reflected = reflect(-V, N);
         vec3 ground = groundBounce(sunlight, L);
         vec3 reflection = environmentRadiance(reflected, rough, ground, sky);
-        if (u_cloudEnabled > .5 && reflected.z > .02) {
+        if (effects && u_cloudEnabled > .5 && reflected.z > .02) {
             float coverage = reflectedClouds(world, reflected, rough, wxWorld, wyWorld);
             // Isotropic scattering from sky, ground and the unoccluded source. Match the analytic
             // environment's upper-hemisphere fraction without shading the cloud by its own shadow.

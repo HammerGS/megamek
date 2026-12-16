@@ -236,7 +236,22 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
         if (max - min < 1 || centerY(frame(0), hull, tiles) != initial) {
             throw new AssertionError("Missing or unstable hull motion " + min + " to " + max);
         }
-        System.out.printf("Verified %.2f px floating motion, bed support, separate clocks, picks and replay%n", max - min);
+        view.board().setWaterEffects(false);
+        try {
+            var flat = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), readback, 1, 2);
+            var rest = ByteBuffer.allocate(3 * BYTES).put(0, flat, 0, 3 * BYTES);
+            int pose = units.poseRevision(), runs = units.uploadedRuns();
+            var replay = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), readback, 1, 4);
+            if (pose != units.poseRevision() || runs != units.uploadedRuns()
+                  || !rest.equals(replay.slice(0, 3 * BYTES))) {
+                throw new AssertionError("Disabled water effects still moved the hull or changed the surface");
+            }
+        } finally {
+            view.board().setWaterEffects(true);
+        }
+        if (centerY(frame(0), hull, tiles) != initial) { throw new AssertionError("Swell failed to resume"); }
+        System.out.printf("Verified %.2f px floating motion, bed support, separate clocks, picks and effects toggle%n",
+              max - min);
     }
 
     private double centerY(ByteBuffer pixels, BoardScene.Unit unit, int tiles) {
@@ -267,6 +282,10 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
         camera.camera.zoom = 1.7f * BoardGeometry.width() / WIDTH;
         camera.center(BoardGeometry.center(START, 0));
         view.board().atmosphere(wind(0));
+        // The preceding toggle restarts at full wind. Let that sea settle before testing the calm mirror.
+        present(scene.withUnits(List.of()), new UnitPlayback());
+        frame(0);
+        frame(GpuOcean.TRANSITION_SECONDS);
         reflection(scene, unit, START, 1, 330, "near");
         // The token starts above the frame. Its shadow falls above the measured rows.
         camera.center(BoardGeometry.center(START, 0).add(0, -BoardRelief.metres(52), 0));

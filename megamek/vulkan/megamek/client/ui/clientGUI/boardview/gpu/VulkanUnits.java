@@ -599,9 +599,9 @@ final class VulkanUnits implements AutoCloseable {
         }
     }
 
-    void waves(Vector3 wind, Vector3 breeze, float gravity, float time) {
+    void waves(Vector3 wind, Vector3 breeze, float gravity, float time, boolean enabled) {
         losses.gravity(gravity);
-        wavesChanged = wake != null && swell.update(wind, breeze, gravity, time);
+        wavesChanged = wake != null && swell.update(wind, breeze, enabled ? gravity : 0, enabled ? time : 0);
     }
 
     /** Final physical poses must be available before deciding which buildings cast a shadow. */
