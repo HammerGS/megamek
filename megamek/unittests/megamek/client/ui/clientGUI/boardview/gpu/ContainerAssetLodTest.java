@@ -21,21 +21,26 @@ class ContainerAssetLodTest {
           "light-quay-crane-mirrored", "quay-crane", "reach-stacker", "straddle-carrier", "yard-truck");
 
     @Test
-    void everyContainerAssetHasThreeProgressivelyCheaperLevelsWithStablePlacementAndPaint() {
+    void authoredContainerLevelsGetCheaperAndKeepPlacementAndPaint() {
         File root = new File(megamek.common.Configuration.dataDir(), "models");
         var layouts = new JsonReader().parse(new FileHandle(new File(root, "board/scenery/layouts.json")));
         for (String name : MODELS) {
             boolean composition = layouts.has("yard/" + name);
             var file = new File(root, "board/scenery/seaport/yard/" + name + ".glb");
-            assertEquals(3, RigidGlb.levels(file), name);
+            // Yard meshes have three consecutive levels. Props retain their hand-tuned distance switches.
+            var switches = switch (name) {
+                case "container", "container-stack-2" -> List.of(0, 0, 2, 3);
+                case "container-stack-3", "yard-truck" -> List.of(0, 0, 2, 2);
+                default -> List.of(0, 1, 2, 2);
+            };
+            assertEquals(switches.getLast() + 1, RigidGlb.levels(file), name);
             var levels = RigidGlb.loadLods(file, root.toPath());
-            assertNotSame(levels.get(0), levels.get(1), name);
-            assertNotSame(levels.get(1), levels.get(2), name);
-            assertSame(levels.get(2), levels.get(3), "The final level is the supported fallback: " + name);
+            assertEquals(switches, levels.stream().map(levels::indexOf).toList(), name);
             var first = (RigidGlb.Data) levels.getFirst();
             var placement = bounds(first);
             int previous = Integer.MAX_VALUE;
-            for (int level = 0; level < 3; level++) {
+            for (int level = 0; level < levels.size(); level++) {
+                if (switches.get(level) != level) { continue; }
                 var data = (RigidGlb.Data) levels.get(level);
                 int triangles = triangles(data);
                 assertTrue(triangles > 0 && triangles < previous, name + " LOD" + level);
@@ -62,7 +67,21 @@ class ContainerAssetLodTest {
                 }
             }
             var far = (RigidGlb.Data) levels.get(2);
-            if (!composition) {
+            if (switches.get(1) == 0) {
+                // Small props keep the intact medium steel shell until the last switch to one box per slot.
+                int count = switch (name) {
+                    case "container-stack-2" -> 2;
+                    case "container-stack-3" -> 3;
+                    default -> 1;
+                };
+                if (count < 3) {
+                    int medium = containerTriangles(far);
+                    assertTrue(medium > 0 && medium <= 182 * count, "Medium shell budget: " + name);
+                }
+                if (!name.equals("yard-truck")) {
+                    assertEquals(12 * count, triangles(levels.getLast()), "Final box budget: " + name);
+                }
+            } else if (!composition) {
                 assertTrue(containerTriangles(levels.get(1)) * 4 <= containerTriangles(first),
                       "Prop LOD1 must remove at least 75% of container triangles, excluding machinery: " + name);
             }
