@@ -55,8 +55,8 @@ tasks.register('bakeVulkanShaders', JavaExec) {
     classpath = sourceSets.vulkanCompiler.runtimeClasspath
     mainClass = 'megamek.client.ui.clientGUI.boardview.gpu.VulkanShaders'
     outputs.dir(shaders)
-    def output = shaders.get().dir('megamek/client/ui/clientGUI/boardview/gpu/spv')
-    args output.asFile
+    outputs.cacheIf { true }
+    args project.relativePath(shaders.get().dir('megamek/client/ui/clientGUI/boardview/gpu/spv'))
 }
 
 tasks.named('processVulkanResources') {
