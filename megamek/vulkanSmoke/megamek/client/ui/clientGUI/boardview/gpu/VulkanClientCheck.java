@@ -13,6 +13,7 @@ import static org.lwjgl.glfw.GLFW.GLFW_TRUE;
 import static org.lwjgl.glfw.GLFW.glfwGetPlatform;
 import static org.lwjgl.glfw.GLFW.glfwGetWindowAttrib;
 import static org.lwjgl.glfw.GLFW.glfwIconifyWindow;
+import static org.lwjgl.glfw.GLFW.glfwSetCursorPosCallback;
 import static org.lwjgl.vulkan.VK11.VK_ACCESS_TRANSFER_WRITE_BIT;
 import static org.lwjgl.vulkan.VK11.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 import static org.lwjgl.vulkan.VK11.VK_PIPELINE_STAGE_TRANSFER_BIT;
@@ -24,6 +25,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.FutureTask;
@@ -31,7 +33,9 @@ import java.util.concurrent.TimeUnit;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 
+import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
+import com.badlogic.gdx.InputAdapter;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.ui.Button;
@@ -47,6 +51,7 @@ import megamek.common.enums.GamePhase;
 import megamek.common.game.GameTurn;
 import megamek.common.net.packets.Packet;
 import megamek.common.units.Entity;
+import org.lwjgl.glfw.Callbacks;
 import org.megamek.render.vulkan.VulkanBuffer;
 import org.megamek.render.vulkan.VulkanCommands;
 import org.megamek.render.vulkan.VulkanWindow;
@@ -127,6 +132,7 @@ final class VulkanClientCheck {
 
     private int play(GpuBoardWindow game, String device, boolean offsets) throws IOException {
         try (var window = VulkanWindow.standalone("MegaMek", VulkanMapPreview.WIDTH, VulkanMapPreview.HEIGHT, false)) {
+            desktopInput(window);
             var loop = new VulkanBoardLoop(window, show ? 0 : -1, System.nanoTime());
             loop.lighting(VulkanBoardPreview::lighting);
             loop.onPresented(this::presented);
@@ -138,6 +144,38 @@ final class VulkanClientCheck {
                 }
             } finally {
                 if (show) { GpuHost.endStandaloneWindow(); }
+            }
+        }
+    }
+
+    /** Exercise the lobby's actual pointer callback from another thread, as with glfw_async on macOS. */
+    private static void desktopInput(VulkanWindow window) {
+        long handle = window.handle();
+        Thread owner = Thread.currentThread();
+        List<Integer> moves = new ArrayList<>();
+        try (var services = new VulkanHudServices(window, null, null)) {
+            Gdx.input.setInputProcessor(new InputAdapter() {
+                @Override
+                public boolean mouseMoved(int x, int y) {
+                    if (Thread.currentThread() != owner) { throw new AssertionError("Off-thread Scene2D input"); }
+                    moves.add(x);
+                    return true;
+                }
+            });
+            VulkanDesktop.input(handle, services);
+            try (var move = glfwSetCursorPosCallback(handle, null)) {
+                CompletableFuture.runAsync(() -> {
+                    move.invoke(handle, 11, 20);
+                    move.invoke(handle, 42, 20);
+                }).join();
+                if (!moves.isEmpty() || Gdx.input.getX() != 0) { throw new AssertionError("Input changed mid-frame"); }
+                services.begin(0);
+                var size = services.metrics();
+                if (!moves.equals(List.of(size.pixelX(11), size.pixelX(42)))) {
+                    throw new AssertionError("Lost or reordered desktop input " + moves);
+                }
+            } finally {
+                Callbacks.glfwFreeCallbacks(handle);
             }
         }
     }

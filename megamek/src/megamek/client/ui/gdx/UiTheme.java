@@ -286,12 +286,8 @@ public final class UiTheme implements Disposable {
     private static final List<Fallback> FALLBACK_FONTS = List.of(
           new Fallback("Noto Symbols 2/NotoSansSymbols2-Regular.ttf", 1),
           new Fallback("Bitter/Bitter-Bold.ttf", .8f));
-    /**
-     * Characters no shipped face has, drawn as a lookalike that one has, instead of a blank: the midline ellipsis
-     * U+22EF as the ellipsis U+2026, and the white diamond with a centred dot U+27D0 as the white diamond containing a
-     * black small diamond U+25C8. Texts the views show from MegaMek use both.
-     */
-    private static final Map<Character, Character> LOOKALIKES = Map.of('⋯', '…', '⟐', '◈');
+    /** Substitutes for the midline ellipsis, dotted diamond and macOS Control symbol absent from the shipped faces. */
+    private static final Map<Character, Character> LOOKALIKES = Map.of('⋯', '…', '⟐', '◈', '⌃', '^');
     // Texels between two hud glyphs on their pages (one channel, no mips, drawn texel for texel): bilinear samples at a
     // glyph's edge never reach its neighbour's ink.
     private static final int GLYPH_PADDING = 2;
@@ -2725,11 +2721,16 @@ public final class UiTheme implements Disposable {
         /** The layout's glyphs, each quad moved from its layout box onto its display bitmap (HudGlyph#dx, #dy). */
         @Override
         public void addText(com.badlogic.gdx.graphics.g2d.GlyphLayout layout, float x, float y) {
+            BitmapFont.BitmapFontData data = getFont().getData();
+            // A precomputed run bypasses glyph lookup. Keep its advances intact if a slot is empty.
+            for (int r = 0; r < layout.runs.size; r++) {
+                layout.runs.get(r).glyphs.replaceAll(null, true, data.missingGlyph);
+            }
             int[] at = new int[getFont().getRegions().size];
             int pages = pages();
             for (int page = 0; page < Math.min(at.length, pages); page++) { at[page] = getVertexCount(page); }
             super.addText(layout, x, y);
-            float scaleX = getFont().getData().scaleX, scaleY = getFont().getData().scaleY;
+            float scaleX = data.scaleX, scaleY = data.scaleY;
             for (int r = 0; r < layout.runs.size; r++) {
                 com.badlogic.gdx.graphics.g2d.GlyphLayout.GlyphRun run = layout.runs.get(r);
                 for (int g = 0; g < run.glyphs.size; g++) {
@@ -2885,7 +2886,10 @@ public final class UiTheme implements Disposable {
         @Override
         protected BitmapFont.Glyph createGlyph(char c, FreeTypeBitmapFontData data, FreeTypeFontParameter parameter,
               FreeType.Stroker stroker, float baseLine, PixmapPacker packer) {
-            if (parameter instanceof HudParameter hud) { return hudGlyph(c, data, hud, stroker, baseLine, packer); }
+            if (parameter instanceof HudParameter hud) {
+                // FreeTypeFontGenerator registers the zero slot as missingGlyph on every raster, including DPI changes.
+                return hudGlyph(c == 0 ? '?' : c, data, hud, stroker, baseLine, packer);
+            }
             BitmapFont.Glyph glyph = createUnpaddedGlyph(c, data, parameter, stroker, baseLine, packer);
             if (glyph == null || !parameter.genMipMaps) {
                 return glyph;

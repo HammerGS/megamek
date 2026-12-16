@@ -63,12 +63,11 @@ class GpuHudSkinSmokeTest {
           "row-weapon-selected", "field", "field-focused", "select", "waiting", "chip", "chip-warn", "chip-bad",
           "pill", "pill-on", "letter-primary", "badge", "disc", "disc-foe", "hatch", "rule");
     /**
-     * "AS7-D" and the other non-ASCII characters of hud-v3's and the GPU HUD's texts. Roboto has most of them; the
-     * arrows U+2190-U+2193, the marks U+25C2 and U+2715 and the stars U+2605 and U+2606 come from GpuBoardSkin's
-     * fallback faces.
+     * HUD text including arrows, stars and Mac shortcut modifiers. The shipped fallback faces supply several of
+     * these characters. The Control symbol uses UiTheme's lookalike.
      */
     private static final String HUD_CHARACTERS = "AS7-D\u2192\u2190\u2191\u2193\u00B7\u2014\u2013\u2212\u00D7"
-          + "\u25C2\u2715\u2265\u2039\u203A\u2026\u00B0\u201C\u201D\u2019\u2605\u2606";
+          + "\u25C2\u2715\u2265\u2039\u203A\u2026\u00B0\u201C\u201D\u2019\u2605\u2606\u2303\u2318\u2325\u21E7";
     /** Marks thin enough to fade at some sub-pixel positions when drawn small: hyphen, middle dot, one, t. */
     private static final String THIN_MARKS = "-\u00B71t";
     /** The fallback arrows, whose shafts are about as thin as the hyphen. */
@@ -107,6 +106,39 @@ class GpuHudSkinSmokeTest {
     @Test
     void robotoInstancesStylesSwatchAndTextureOwnership() {
         onGl(GpuHudSkinSmokeTest::check);
+    }
+
+    @Test
+    void tooltipFontKeepsMacShortcutsAndReplacesUnknownCharactersAcrossScales() {
+        UiTestStage.run(ui -> {
+            BitmapFont font = ui.theme.skin.getFont(UiTheme.TYPE + "small");
+            checkTooltipGlyphs(font);
+            ui.theme.wantScale(2);
+            assertTrue(ui.theme.settle());
+            checkTooltipGlyphs(font);
+        });
+    }
+
+    private static void checkTooltipGlyphs(BitmapFont font) {
+        GlyphLayout layout = font.getCache().setText("⌃+Enter \uE000", 0, 0);
+        var glyphs = layout.runs.first().glyphs;
+        assertEquals('⌃', glyphs.first().id);
+        assertSame(font.getData().missingGlyph, glyphs.peek());
+        assertEquals('?', glyphs.peek().id);
+        assertEquals(new GlyphLayout(font, "^+Enter ?").width, layout.width, 1e-4f);
+    }
+
+    @Test
+    void hudCacheHandlesANullGlyphInAnAlreadyMeasuredRun() {
+        UiTestStage.run(ui -> {
+            BitmapFont font = ui.theme.skin.getFont(UiTheme.TYPE + "small");
+            GlyphLayout layout = new GlyphLayout(font, "A?B");
+            var glyphs = layout.runs.first().glyphs;
+            glyphs.set(1, null);
+            font.getCache().setText(layout, 0, 0);
+            assertSame(font.getData().missingGlyph, glyphs.get(1));
+            assertTrue(font.getCache().getVertexCount(glyphs.get(1).page) > 0);
+        });
     }
 
     /**

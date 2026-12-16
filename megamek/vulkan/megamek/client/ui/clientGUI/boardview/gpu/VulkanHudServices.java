@@ -29,6 +29,7 @@ import org.megamek.render.vulkan.VulkanWindow;
 final class VulkanHudServices implements AutoCloseable, Clipboard {
     private final VulkanWindow window;
     private final VulkanTarget target;
+    private final Thread owner = Thread.currentThread();
     private final ConcurrentLinkedQueue<Runnable> tasks = new ConcurrentLinkedQueue<>();
     // The libGDX timer unregisters itself on its own thread while the window disposes the same listeners.
     private final CopyOnWriteArrayList<LifecycleListener> lifecycle = new CopyOnWriteArrayList<>();
@@ -75,6 +76,12 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
         delta = elapsed;
         metrics = size();
         for (Runnable task; (task = tasks.poll()) != null;) { task.run(); }
+    }
+
+    /** On macOS glfw_async can call back on AppKit while the GPU thread is laying out the same Scene2D stage. */
+    void input(Runnable event) {
+        if (Thread.currentThread() == owner) { event.run(); }
+        else { tasks.add(event); }
     }
 
     void pointer(int px, int py) { x = px; y = py; }

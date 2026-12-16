@@ -14,6 +14,7 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.scenes.scene2d.Actor;
 import com.badlogic.gdx.scenes.scene2d.ui.Table;
+import com.badlogic.gdx.scenes.scene2d.ui.TextTooltip;
 import megamek.client.lobby.LobbyGameMaster;
 import megamek.client.lobby.LobbyGameMaster.Ballot;
 import megamek.client.lobby.LobbyGameMaster.Choice;
@@ -29,6 +30,32 @@ class LobbyGameMasterSeatSmokeTest {
 
     private static final LobbyGameMaster OPEN = new LobbyGameMaster(Seat.OPEN, "", "", List.of(), false);
     private static final LobbyGameMaster MINE = new LobbyGameMaster(Seat.MINE, "Local", "", List.of(), false);
+
+    @Test
+    void hoveringATakenSeatDrawsTheHoldersNameWithFallbackGlyphs() {
+        UiTestStage.run(ui -> {
+            var held = new LobbyGameMaster(Seat.HELD, "Alex⌃\uE000", "", List.of(), false);
+            var button = place(ui, new Moves(), held).button();
+            for (var listener : button.getListeners()) {
+                if (listener instanceof TextTooltip tip) {
+                    tip.setInstant(true);
+                    Vector2 point = button.localToScreenCoordinates(
+                          new Vector2(button.getWidth() / 2, button.getHeight() / 2));
+                    ui.stage.mouseMoved(Math.round(point.x), Math.round(point.y));
+                    ui.draw();
+                    assertTrue(tip.getContainer().hasParent(), "hover shows the Game Master tooltip");
+                    var label = tip.getActor();
+                    assertTrue(label.getText().toString().contains(held.holder()));
+                    var data = label.getStyle().font.getData();
+                    var glyphs = label.getGlyphLayout().runs.first().glyphs;
+                    assertTrue(glyphs.contains(data.getGlyph('⌃'), true));
+                    assertTrue(glyphs.contains(data.missingGlyph, true));
+                    return;
+                }
+            }
+            throw new AssertionError("Game Master tooltip missing");
+        });
+    }
 
     @Test
     void anEmptySeatAsksForTheRoleFromItsCard() {

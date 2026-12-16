@@ -36,7 +36,6 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
     private final VulkanPipelineCache cache;
     private VulkanLobbyPreview preview;
     private boolean visible;
-    private final double[] x = new double[1], y = new double[1];
     private float red, green, blue;
     private File shot;
 
@@ -150,7 +149,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
                   Closeable retire = chain::await;
                   Closeable callbacks = () -> Callbacks.glfwFreeCallbacks(window.handle())) {
                 GpuHost.desktop = desktop;
-                desktop.input(window.handle(), services);
+                input(window.handle(), services);
                 chain.vsync(GpuBoardWindow.DEFAULT_VSYNC);
                 root.create();
                 desktop.loop(root, window, gpu, target, sprites, services, null);
@@ -244,35 +243,43 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
         }
     }
 
-    private void input(long window, VulkanHudServices services) {
-        glfwSetCursorPosCallback(window, (handle, sx, sy) -> {
+    static void input(long window, VulkanHudServices services) {
+        glfwSetCursorPosCallback(window, (handle, sx, sy) -> services.input(() -> {
             pointer(services, sx, sy);
             var listener = Gdx.input.getInputProcessor();
             if (listener == null) { return; }
             if (Gdx.input.isTouched()) { listener.touchDragged(Gdx.input.getX(), Gdx.input.getY(), 0); }
             else { listener.mouseMoved(Gdx.input.getX(), Gdx.input.getY()); }
-        });
+        }));
+        double[] x = new double[1], y = new double[1];
         glfwSetMouseButtonCallback(window, (handle, button, action, mods) -> {
+            // Preserve the position at the event even when more clicks arrive before the next frame.
             glfwGetCursorPos(handle, x, y);
-            pointer(services, x[0], y[0]);
-            services.button(button, action == GLFW_PRESS);
-            var listener = Gdx.input.getInputProcessor();
-            if (listener == null) { return; }
-            if (action == GLFW_PRESS) { listener.touchDown(Gdx.input.getX(), Gdx.input.getY(), 0, button); }
-            else { listener.touchUp(Gdx.input.getX(), Gdx.input.getY(), 0, button); }
+            double sx = x[0], sy = y[0];
+            services.input(() -> {
+                pointer(services, sx, sy);
+                services.button(button, action == GLFW_PRESS);
+                var listener = Gdx.input.getInputProcessor();
+                if (listener == null) { return; }
+                if (action == GLFW_PRESS) { listener.touchDown(Gdx.input.getX(), Gdx.input.getY(), 0, button); }
+                else { listener.touchUp(Gdx.input.getX(), Gdx.input.getY(), 0, button); }
+            });
         });
-        glfwSetScrollCallback(window, (handle, horizontal, vertical) -> {
+        glfwSetScrollCallback(window, (handle, horizontal, vertical) -> services.input(() -> {
             var listener = Gdx.input.getInputProcessor();
             if (listener != null) { listener.scrolled((float) -horizontal, (float) -vertical); }
-        });
-        glfwSetKeyCallback(window, (handle, key, scan, action, mods) -> services.key(null, key, action, 0, false));
-        glfwSetCharCallback(window, (handle, codepoint) -> {
+        }));
+        glfwSetKeyCallback(window, (handle, key, scan, action, mods) ->
+              services.input(() -> services.key(null, key, action, 0, false)));
+        glfwSetCharCallback(window, (handle, codepoint) -> services.input(() -> {
             var listener = Gdx.input.getInputProcessor();
             if (listener != null) {
                 for (char c : Character.toChars(codepoint)) { listener.keyTyped(c); }
             }
+        }));
+        glfwSetWindowFocusCallback(window, (handle, focused) -> {
+            if (!focused) { services.input(services::reset); }
         });
-        glfwSetWindowFocusCallback(window, (handle, focused) -> { if (!focused) { services.reset(); } });
     }
 
     private static void pointer(VulkanHudServices services, double x, double y) {

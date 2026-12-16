@@ -4,6 +4,11 @@ The 3D battle view ([GPU battle view](gpu-board.md)) draws a native HUD over the
 libGDX Scene2D. The Swing client underneath keeps the game, every rule, the selection and the command availability.
 The HUD shows immutable snapshots of them and calls MegaMek's existing commands; it decides no rule.
 
+The lobby and battle HUD share Scene2D widgets and text layout across renderers. On Vulkan, `VulkanHudBatch`
+passes their quads to `VulkanSprites`. Board labels, measurements and the map card use a separate text path
+through `VulkanUi` and `GlyphAtlas`. The Vulkan desktop queues input from macOS AppKit for the GPU thread so
+pointer callbacks and frame rendering can safely use the same widget tree.
+
 | Code | Where |
 | --- | --- |
 | Battle HUD (package-private) | `megamek/src/megamek/client/ui/clientGUI/boardview/gpu`: `GpuHud`, `GpuHudState`, the components and services below |
@@ -874,7 +879,7 @@ Rules (checkstyle enforces the first):
 grep -nE "extends BaseDrawable|new ScrollPane\(|M00\]|fontScale|private static (String text|Color (alpha|rgba|css|tint))|new ChangeListener|new TextTooltip\(" <files>
 ```
 
-Fonts: the `hud-*` faces are named instances of the shipped Roboto variable font, laid out at 4x and drawn at a
+The `hud-*` and `type-*` faces are named instances of the shipped Roboto variable font, laid out at 4x and drawn at a
 quarter from glyphs rasterised at their size on the screen (one-channel pages without mips). A new display scale
 rasterises them again once it has held for 0.3 s, a few glyphs a frame, the old glyphs drawing meanwhile.
 Characters Roboto lacks come from Noto Sans Symbols 2, then Bitter Bold (the arrows U+2190-U+2193, at 0.8 of
@@ -1159,8 +1164,9 @@ checkout. `test` excludes `@Tag("on-demand")`, runs `checkstyleMain` first and s
   window no longer pushes it in GPU mode.
 - **Saved games.** A save written by this build stores the kept initiative dice (`InitiativeRoll`'s `<keptDice>`
   element). Older saves load (tested); an older MegaMek build is expected to reject the new element (not tried).
-- **Glyphs.** No shipped face has ↰ ↱, several planetary-condition symbols (⌁ ⌒ ⎚ ⎯ █ ░ ☽ ⚐ ⟡ ⇶) or emoji;
-  they draw as the missing glyph or blank. ⟐ and ⋯ draw as their lookalikes ◈ and … (`UiTheme`).
+- **Glyphs.** In the Scene2D HUD, `UiTheme` draws ⟐, ⋯ and the macOS Control symbol ⌃ using ◈, … and `^`
+  when the shipped faces lack them. Other unsupported UTF-16 code units draw as `?`. The conditions card
+  omits unavailable indicators.
 
 ### 12.3 Tests
 
