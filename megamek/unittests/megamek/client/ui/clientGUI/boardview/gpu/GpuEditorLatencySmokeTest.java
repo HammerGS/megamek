@@ -67,7 +67,7 @@ class GpuEditorLatencySmokeTest {
                 final Map<String, Integer> stages = new LinkedHashMap<>();
                 int index, settle;
                 long started, published, visible, revision, startFrame;
-                GpuTerrain.EditorObject before, shown;
+                BoardEditorGeometry.ObjectShape before, shown;
                 List<Matrix4> beforeTransforms, shownTransforms;
                 double slowestFrame;
                 private GpuTerrain terrain() throws ReflectiveOperationException {

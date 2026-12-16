@@ -445,7 +445,7 @@ class GpuEditorPickHandleSmokeTest {
         return (Vector3) method.invoke(record);
     }
 
-    private static GpuTerrain.EditorObject installed(GpuBattleView view, GpuTerrain terrain, Coords coords, String id) {
+    private static BoardEditorGeometry.ObjectShape installed(GpuBattleView view, GpuTerrain terrain, Coords coords, String id) {
         long deadline = System.nanoTime() + 60_000_000_000L;
         while (true) {
             var found = terrain.editorObjects(coords).stream().filter(object -> object.id().equals(id)).findFirst();

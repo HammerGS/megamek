@@ -126,7 +126,7 @@ final class BoardPlantColony {
             if (!body.inside() || BoardRoad.distance(ways, x, y) < BoardRoad.SHOULDER + 2
                   || occupied.stream().anyMatch(body::overlaps)) { continue; }
             occupied.add(body);
-            GpuTerrain.placeProp(pose, feature, x, y, base, bounds.getDepth(), bounds.min.z, scale, false);
+            BoardPropPlacement.placeProp(pose, feature, x, y, base, bounds.getDepth(), bounds.min.z, scale, false);
             return true;
         }
         return false;

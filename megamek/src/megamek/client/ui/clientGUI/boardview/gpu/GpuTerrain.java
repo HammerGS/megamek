@@ -1752,20 +1752,13 @@ final class GpuTerrain implements Disposable {
         trees = new GpuTreeInstances(this::standModel, false);
     }
 
-    static List<GpuLavaLighting.Source> placedLights(List<RigidGlb.NightLight> lights, Matrix4 transform, int tile) {
-        float scale = GpuAuthoredBuilding.lightScale(transform);
-        return lights.stream().map(light -> new GpuLavaLighting.Source(tile,
-              new Vector3(light.position()).mul(transform), light.power(), light.color(), light.size() * scale,
-              light.end() == null ? null : new Vector3(light.end()).mul(transform), 0)).toList();
-    }
-
     static final class Prop implements Cloneable {
         private List<RigidGlb.NightLight> nightLights = List.of();
         private List<GpuLavaLighting.Source> drawnLights = List.of();
 
         private void updateLights(int boardHeight) {
             if (nightLights.isEmpty()) { return; }
-            drawnLights = placedLights(nightLights, instance().transform, coords().getX() * boardHeight + coords().getY());
+            drawnLights = BoardPropPlacement.placedLights(nightLights, instance().transform, coords().getX() * boardHeight + coords().getY());
         }
 
         private boolean infrastructure;
@@ -4179,7 +4172,7 @@ final class GpuTerrain implements Disposable {
             }
         }
         List<BoardScene.Tile> planted = rebuilt.stream()
-              .filter(tile -> tile.features().stream().anyMatch(GpuTerrain::naturalPlant)).toList();
+              .filter(tile -> tile.features().stream().anyMatch(BoardPlanting::naturalPlant)).toList();
         return new Prepared(surfaces, null, null, support, Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), bridges,
               Map.of(), reused, paint, false, GpuAuthoredBuilding.prepare(scene, rebuilt),
               plantSupports(scene, planted, lod, surfaces, reused, settings, check, planting, true), true);
@@ -4857,7 +4850,7 @@ final class GpuTerrain implements Disposable {
                 needed.put(tile.coords(), tile);
             }
             for (var feature : BoardMultiHexBuilding.withTrees(scene, tile, tile.features())) {
-                if (!naturalPlant(feature) && (feature.kind() != BoardScene.FeatureKind.SCATTER || tile.liquid().present()
+                if (!BoardPlanting.naturalPlant(feature) && (feature.kind() != BoardScene.FeatureKind.SCATTER || tile.liquid().present()
                       || surfaces.get(tile.coords()) == null || surfaces.get(tile.coords()).ramps != 0)) { continue; }
                 // A game's tree placed before stands on its saved pose at every detail: its support is not read again.
                 if (planting != null && feature.kind() == BoardScene.FeatureKind.TREE
@@ -4882,11 +4875,6 @@ final class GpuTerrain implements Disposable {
                   : new BoardSurface(scene, tile));
         }));
         return result;
-    }
-
-    static boolean naturalPlant(BoardScene.Feature feature) {
-        return feature.kind() == BoardScene.FeatureKind.TREE && !feature.authoredPlacement()
-              || feature.kind() == BoardScene.FeatureKind.SCATTER && BoardFungus.asset(feature.asset());
     }
 
     /**
@@ -5545,46 +5533,6 @@ final class GpuTerrain implements Disposable {
         }
     }
 
-    /** Fit measured models to their rules height. The remaining props are already in board units. */
-    static float sourceHeight(BoardScene.Feature feature, BoundingBox bounds) {
-        boolean fit = feature.kind() == BoardScene.FeatureKind.TREE || BoardFungus.asset(feature.asset())
-              || feature.kind() == BoardScene.FeatureKind.METAL || feature.kind() == BoardScene.FeatureKind.BUILDING
-              || feature.asset().startsWith("buildings/") || BoardFeatures.mobileGear(feature.asset());
-        return fit ? bounds.getDepth() : 1;
-    }
-
-    /** A quarter turn lays the limb's local +X end on the ground. Avoid BoundingBox.mul's shared scratch vector. */
-    static void placeLimb(Matrix4 transform, BoardScene.Feature feature, float x, float y, float base, BoundingBox bounds) {
-        float scale = feature.scale() * BoardGeometry.tuning().unitScale() * BoardGeometry.hexScale();
-        transform.setToTranslation(x, y, base).rotate(Vector3.Z, feature.rotation())
-              .rotate(Vector3.Y, 90).scale(scale, scale, scale);
-        var center = bounds.getCenter(new Vector3()).mul(transform);
-        transform.val[Matrix4.M03] += x - center.x;
-        transform.val[Matrix4.M13] += y - center.y;
-        transform.val[Matrix4.M23] += bounds.max.x * scale + .12f * BoardGeometry.hexScale();
-    }
-
-    /** World placement on a sampled support. Kit storeys keep their authored height and trees fit their near mesh. */
-    static void placeProp(Matrix4 transform, BoardScene.Feature feature, float px, float py, float base,
-          float sourceHeight, float minZ, float coralScale, boolean assembled) {
-        boolean coral = feature.asset().startsWith("mars/");
-        boolean metal = feature.kind() == BoardScene.FeatureKind.METAL;
-        float verticalScale = coral ? coralScale
-              : BoardIndustrial.supports(feature) ? feature.modelScale() * BoardGeometry.level() / BoardGeometry.MODEL_LEVEL_HEIGHT
-              : assembled ? BoardGeometry.level() / GpuBuilding.LEVEL_HEIGHT
-              : feature.height() * BoardGeometry.level() / sourceHeight;
-        // Authored colonies and understory retain their proportions when fitted to the foliage height.
-        float horizontalScale = feature.kind() == BoardScene.FeatureKind.TREE
-              ? BoardTreeCoverage.scale(feature, sourceHeight) * BoardGeometry.hexScale()
-              : BoardFungus.asset(feature.asset()) || coral || feature.asset().startsWith("vegetation/foliage-")
-                    ? verticalScale : feature.modelScale() * BoardGeometry.hexScale();
-        transform.setToTranslation(px, py, base + feature.elevation() * BoardGeometry.level()
-                    - (metal ? minZ * verticalScale + .02f * BoardGeometry.level() : 0))
-              .rotate(Vector3.Z, feature.rotation())
-              .scale(horizontalScale * (float) feature.stretch().x(), horizontalScale * (float) feature.stretch().y(),
-                    verticalScale * (float) feature.stretch().z());
-    }
-
     /** The surface, fallback ground height and bridge deck supporting a hex's placements and paint. */
     private record GroundView(List<BoardSurface.Face> faces, float fallback, BoardBridge.Shape deck) {
         float height(float x, float y) { return BoardSurface.sampleHeight(faces, x, y, fallback); }
@@ -5668,7 +5616,7 @@ final class GpuTerrain implements Disposable {
         BoardPlantColony colony = null;
         for (BoardScene.Feature feature : features) {
             if (build.chunk.objectsOnlyUpdate && (feature.asset().equals("bridge") || BoardRail.route(feature))) { continue; }
-            boolean vegetation = naturalPlant(feature) || feature.kind() == BoardScene.FeatureKind.SCATTER;
+            boolean vegetation = BoardPlanting.naturalPlant(feature) || feature.kind() == BoardScene.FeatureKind.SCATTER;
             if (planting != null && vegetation && !planting.allows(tile.coords(), feature)) { continue; }
             if (build.preview != null && !routeFeature(tile, feature)) { continue; }
             if (feature.decoration() != null && feature.decoration().kind().equals("decal")) { continue; }
@@ -5682,7 +5630,7 @@ final class GpuTerrain implements Disposable {
             // Most object updates need only installed support. Resolve construction geometry only for a
             // feature that actually emits scatter/route triangles or settles a wide mineral root.
             if (surface == null && (feature.kind() == BoardScene.FeatureKind.SCATTER || BoardRail.route(feature)
-                  || feature.asset().startsWith("mars/") && !naturalPlant(feature))) {
+                  || feature.asset().startsWith("mars/") && !BoardPlanting.naturalPlant(feature))) {
                 surface = planting != null && vegetation ? build.plantSupport(tile)
                       : surfaces.computeIfAbsent(tile.coords(), at -> new BoardSurface(scene, tile, lod));
             }
@@ -5827,7 +5775,7 @@ final class GpuTerrain implements Disposable {
             boolean packedColony = feature.kind() == BoardScene.FeatureKind.TREE && !feature.authoredPlacement()
                   && feature.decoration() == null && BoardFeatures.rigid(feature.asset());
             if (packedColony && colony == null) { colony = new BoardPlantColony(scene, tile, build::plantSupport); }
-            boolean naturalPlant = naturalPlant(feature);
+            boolean naturalPlant = BoardPlanting.naturalPlant(feature);
             boolean plantedModel = naturalPlant || feature.kind() == BoardScene.FeatureKind.TREE || foliageModel(model);
             if (planting != null && plantedModel && !planting.allows(tile.coords(), feature)) { continue; }
             var poses = planting != null && plantedModel ? planting.poses(tile.coords()) : null;
@@ -5881,7 +5829,7 @@ final class GpuTerrain implements Disposable {
                 if (!Float.isFinite(receiver)) { continue; }
                 placeDecoration(instance, tile.coords(), feature, receiver);
             } else if (limb) {
-                placeLimb(instance.transform, feature, px, py, base, bounds);
+                BoardPropPlacement.placeLimb(instance.transform, feature, px, py, base, bounds);
             } else if (feature.authoredPlacement()) {
                 // As import's receiver: on a bridge hex everything but trees stands on the deck; under a fallen span, as
                 // its rubble, on the floor its pieces fell to. An earthwork stands on its hex's ground as it was before it
@@ -5893,7 +5841,7 @@ final class GpuTerrain implements Disposable {
                       feature.kind() != BoardScene.FeatureKind.TREE && onDeck ? BoardBridge.deckZ(tile) : Float.NEGATIVE_INFINITY);
                 placeAuthored(instance, px, py, base, BoardGroundCut.fitted(scene, tile, feature));
             } else {
-                placeProp(instance.transform, feature, px, py, base, sourceHeight(feature, bounds), bounds.min.z, 0,
+                BoardPropPlacement.placeProp(instance.transform, feature, px, py, base, BoardPropPlacement.sourceHeight(feature, bounds), bounds.min.z, 0,
                       building != null || feature.buildingRubble() || wallLayout != null || multiHexLayout != null);
             }
             if (savedPose == null && poses != null) {
@@ -8443,17 +8391,6 @@ final class GpuTerrain implements Disposable {
         return hit == null ? null : hit.coords();
     }
 
-    record DecorationHit(Coords coords, String id, float distance, float anchorZ) { }
-
-    /**
-     * A drawn object: its broad-phase world bounds and oriented outline, its anchor's level and world point, its placement (drags included),
-     * whether this zoom shows it ({@link #drawn}), and whether it is a decal's paint.
-     */
-    record EditorObject(String id, BoundingBox bounds, OrientedBoundingBox outline, float anchorLevel, Vector3 anchor,
-          megamek.common.board.BoardDecoration.Placement placement, boolean shown, boolean decal) { }
-
-    record EditorPlacement(Coords coords, BoardScene.Feature feature) { }
-
     /** A copy of a placement's instance; a placed object's colours (its userData) travel with it. */
     private static ModelInstance copy(ModelInstance source) {
         ModelInstance result = new ModelInstance(source);
@@ -8490,12 +8427,12 @@ final class GpuTerrain implements Disposable {
         if (!ready(scene)) { return; }
         installedSettings.run(() -> {
             // Chunks usually share the tiles they were last shown with: one comparison serves them all.
-            Map<List<BoardScene.Tile>, Map<String, EditorPlacement>> changes = new IdentityHashMap<>();
+            Map<List<BoardScene.Tile>, Map<String, BoardEditorGeometry.Placement>> changes = new IdentityHashMap<>();
             boolean movedProps = editorPropsInstalled;
             editorPropsInstalled = false;
             for (Chunk chunk : chunks) {
                 if (chunk.editorTiles == scene.tiles()) { continue; }
-                var placements = changes.computeIfAbsent(chunk.editorTiles, shown -> changedPlacements(shown, scene.tiles()));
+                var placements = changes.computeIfAbsent(chunk.editorTiles, shown -> BoardEditorGeometry.changedPlacements(shown, scene.tiles()));
                 chunk.editorTiles = scene.tiles();
                 boolean changed = false, trees = false;
                 List<Prop> candidates = new ArrayList<>();
@@ -8575,7 +8512,7 @@ final class GpuTerrain implements Disposable {
     }
 
     /** Borrow the shell immediately; hide stale interiors until the worker installs the final cuts after release. */
-    private boolean previewAuthored(Chunk chunk, Prop prop, EditorPlacement placement) {
+    private boolean previewAuthored(Chunk chunk, Prop prop, BoardEditorGeometry.Placement placement) {
         if (placement == null) { return false; }
         var next = placement.feature();
         var original = prop.decorationFeature;
@@ -9442,41 +9379,13 @@ final class GpuTerrain implements Disposable {
         });
     }
 
-    /**
-     * The placements of the objects on the tiles that differ, by identity, between the tiles a chunk last showed and
-     * the next ones: the new placement, or null for an object that left them. The map source keeps unchanged tile
-     * objects, so an edit reads only the tiles it changed. Without earlier tiles every tile counts as changed.
-     */
-    static Map<String, EditorPlacement> changedPlacements(List<BoardScene.Tile> shown, List<BoardScene.Tile> next) {
-        boolean all = shown == null || shown.size() != next.size();
-        Map<String, EditorPlacement> result = new HashMap<>();
-        for (int index = 0; index < next.size(); index++) {
-            var tile = next.get(index);
-            if (all || shown.get(index) != tile) {
-                if (!all) {
-                    for (var feature : shown.get(index).features()) {
-                        if (feature.decoration() != null) { result.putIfAbsent(feature.decoration().id(), null); }
-                    }
-                }
-                for (var feature : tile.features()) {
-                    if (feature.decoration() != null) {
-                        Coords owner = feature.kind() == BoardScene.FeatureKind.BUILDING && GpuAuthoredBuilding.supports(feature)
-                              ? tile.cover().reference().anchor() : tile.coords();
-                        result.put(feature.decoration().id(), new EditorPlacement(owner, feature));
-                    }
-                }
-            }
-        }
-        return result;
-    }
-
     /** Derived from installed geometry. These are display data, never document state. */
-    List<EditorObject> editorObjects(Coords coords) {
+    List<BoardEditorGeometry.ObjectShape> editorObjects(Coords coords) {
         TileMesh tile = editorTile(coords);
         if (tile == null) { return List.of(); }
         return installedSettings.call(() -> {
-            List<EditorObject> result = new ArrayList<>(editorProps(coords).stream().filter(prop -> prop.decorationId != null && prop.decorationOwner == null)
-                  .map(prop -> new EditorObject(prop.decorationId, new BoundingBox(prop.bounds()),
+            List<BoardEditorGeometry.ObjectShape> result = new ArrayList<>(editorProps(coords).stream().filter(prop -> prop.decorationId != null && prop.decorationOwner == null)
+                  .map(prop -> new BoardEditorGeometry.ObjectShape(prop.decorationId, new BoundingBox(prop.bounds()),
                         new OrientedBoundingBox(prop.editorBounds, prop.instance().transform), prop.anchorZ() / BoardGeometry.level(),
                         new Vector3(prop.instance().transform.val[Matrix4.M03], prop.instance().transform.val[Matrix4.M13], prop.anchorZ()),
                         (prop.previewFeature == null ? prop.decorationFeature : prop.previewFeature).decoration().placement(),
@@ -9502,7 +9411,7 @@ final class GpuTerrain implements Disposable {
                 float z = shown.elevation();
                 Vector3 anchor = new Vector3(BoardGeometry.centerX(coords) + (float) object.x() * BoardGeometry.width(),
                       BoardGeometry.centerY(coords) + (float) object.y() * BoardGeometry.height(), z * BoardGeometry.level());
-                result.add(new EditorObject(id, box, outline, z, anchor, object.placement(), shares.stream().anyMatch(share -> drawn(share, false)), false));
+                result.add(new BoardEditorGeometry.ObjectShape(id, box, outline, z, anchor, object.placement(), shares.stream().anyMatch(share -> drawn(share, false)), false));
             });
             result.addAll(editorDecals(coords, tile));
             return result;
@@ -9514,8 +9423,8 @@ final class GpuTerrain implements Disposable {
      * its support), anchored on that support under their anchor. A terrain's own paint (an elevator's plate) is no
      * object, as {@link #decorationHit} has it. The caller holds the installed settings.
      */
-    private List<EditorObject> editorDecals(Coords coords, TileMesh tile) {
-        List<EditorObject> result = new ArrayList<>();
+    private List<BoardEditorGeometry.ObjectShape> editorDecals(Coords coords, TileMesh tile) {
+        List<BoardEditorGeometry.ObjectShape> result = new ArrayList<>();
         if (coverScene == null) { return result; }
         for (PaintedDecal own : tile.paint) {
             var object = own.stamp().object();
@@ -9549,7 +9458,7 @@ final class GpuTerrain implements Disposable {
             }
             if (box.min.x > box.max.x) { continue; }
             if (!Float.isFinite(z)) { z = box.min.z; }
-            result.add(new EditorObject(object.id(), box, new OrientedBoundingBox(local, toLocal.inv()), z / BoardGeometry.level(), new Vector3(x, y, z), object.placement(),
+            result.add(new BoardEditorGeometry.ObjectShape(object.id(), box, new OrientedBoundingBox(local, toLocal.inv()), z / BoardGeometry.level(), new Vector3(x, y, z), object.placement(),
                   true, true));
         }
         return result;
@@ -9631,25 +9540,23 @@ final class GpuTerrain implements Disposable {
         });
     }
 
-    record EditorSectionHit(String object, String component) { }
-
     /** Side-view picking borrows the same installed model, bridge and ground triangles as board picking. */
-    EditorSectionHit editorSectionHit(Coords coords, Ray ray) {
+    BoardEditorGeometry.SectionHit editorSectionHit(Coords coords, Ray ray) {
         return installedSettings.call(() -> editorSectionHitInstalled(coords, ray));
     }
 
     String editorSectionPick(Coords coords, Ray ray) {
-        EditorSectionHit hit = editorSectionHit(coords, ray);
+        BoardEditorGeometry.SectionHit hit = editorSectionHit(coords, ray);
         return hit == null || hit.object().isEmpty() ? null : hit.object();
     }
 
-    private EditorSectionHit editorSectionHitInstalled(Coords coords, Ray ray) {
+    private BoardEditorGeometry.SectionHit editorSectionHitInstalled(Coords coords, Ray ray) {
         TileMesh tile = editorTile(coords);
         if (tile == null) { return null; }
-        Vector3 point = new Vector3(); float nearest = Float.POSITIVE_INFINITY; EditorSectionHit result = null;
+        Vector3 point = new Vector3(); float nearest = Float.POSITIVE_INFINITY; BoardEditorGeometry.SectionHit result = null;
         if (tile.bridgeShape != null) {
             nearest = tile.bridgeShape.hit(ray);
-            if (Float.isFinite(nearest)) { result = new EditorSectionHit("", "bridge"); }
+            if (Float.isFinite(nearest)) { result = new BoardEditorGeometry.SectionHit("", "bridge"); }
         }
         for (Prop prop : editorProps(coords)) {
             if (prop.floors) { continue; }
@@ -9657,12 +9564,12 @@ final class GpuTerrain implements Disposable {
             if ((prop.decorationId != null || !component.isEmpty())
                   && hitProp(prop, ray, point) && ray.origin.dst2(point) < nearest) {
                 nearest = ray.origin.dst2(point);
-                result = new EditorSectionHit(prop.decorationId == null ? "" : prop.decorationId, component);
+                result = new BoardEditorGeometry.SectionHit(prop.decorationId == null ? "" : prop.decorationId, component);
             }
         }
         if (coverScene != null) {
             var ground = BoardGeometry.hit(coverScene, ray, List.of(coverScene.tile(coords)), floor, this::tacticalSurface);
-            if (ground != null && ground.distance() < nearest) { result = new EditorSectionHit("", "ground"); }
+            if (ground != null && ground.distance() < nearest) { result = new BoardEditorGeometry.SectionHit("", "ground"); }
         }
         return result;
     }
@@ -9673,15 +9580,12 @@ final class GpuTerrain implements Disposable {
               : "bridge".equals(prop.receiver) ? "bridge" : prop.tree() ? "vegetation" : prop.structure ? "fuelTank" : "";
     }
 
-    /** A Select click's hit and the Layers component of what is drawn there. */
-    record EditorPick(BoardGeometry.Hit hit, String component) { }
-
     /**
      * What a Select click takes: the nearest thing drawn under the pointer, trees and industrial cover included, and the
      * Layers component it belongs to. A liquid's surface is Water; what belongs to no component is the Ground of its
      * hex ({@link #decorationHit} picks the placed objects themselves).
      */
-    EditorPick editorPick(BoardScene scene, Ray ray) {
+    BoardEditorGeometry.Pick editorPick(BoardScene scene, Ray ray) {
         if (!ready(scene)) { return null; }
         return installedSettings.call(() -> {
             Prop[] struck = new Prop[1];
@@ -9689,7 +9593,7 @@ final class GpuTerrain implements Disposable {
             if (hit == null) { return null; }
             String component = struck[0] != null ? component(struck[0]) : hit.receiver().equals("bridge") ? "bridge"
                   : hit.face() == null ? "water" : "ground";
-            return new EditorPick(hit, component.isEmpty() ? "ground" : component);
+            return new BoardEditorGeometry.Pick(hit, component.isEmpty() ? "ground" : component);
         });
     }
 
@@ -9697,12 +9601,12 @@ final class GpuTerrain implements Disposable {
      * Native editor selection uses the same installed instances and triangle picker as both board cameras. Water is
      * see-through: an object or a decal beneath its surface stays pickable, down to its bed.
      */
-    DecorationHit decorationHit(BoardScene scene, Ray ray) {
+    BoardEditorGeometry.DecorationHit decorationHit(BoardScene scene, Ray ray) {
         if (!ready(scene)) { return null; }
         return installedSettings.call(() -> {
             BoardGeometry.Hit solid = hitInstalled(presentation(scene), ray, true, false, false, Float.POSITIVE_INFINITY, true);
             float nearest = solid == null ? Float.POSITIVE_INFINITY : solid.distance() + .001f;
-            DecorationHit result = null;
+            BoardEditorGeometry.DecorationHit result = null;
             Vector3 point = new Vector3();
             for (Chunk chunk : chunks) {
                 if (!Intersector.intersectRayBoundsFast(ray, chunk.bounds)) { continue; }
@@ -9714,7 +9618,7 @@ final class GpuTerrain implements Disposable {
                         // Authored meshes already contain their base height; their instance translates only in XY.
                         float anchorZ = prop.decorationOwner == null ? prop.instance().transform.val[Matrix4.M23]
                               : (prop.previewFeature == null ? prop.decorationFeature : prop.previewFeature).elevation() * BoardGeometry.level();
-                        result = new DecorationHit(prop.decorationOwner == null ? prop.coords() : prop.owner(), prop.decorationId, nearest, anchorZ);
+                        result = new BoardEditorGeometry.DecorationHit(prop.decorationOwner == null ? prop.coords() : prop.owner(), prop.decorationId, nearest, anchorZ);
                     }
                 }
                 for (TileMesh tile : chunk.tileMeshes.values()) {
@@ -9726,7 +9630,7 @@ final class GpuTerrain implements Disposable {
                                   new Vector3(face.b()).add(0, 0, paint.lift()), new Vector3(face.c()).add(0, 0, paint.lift()), point)
                                   && ray.origin.dst2(point) <= nearest) {
                                 nearest = ray.origin.dst2(point);
-                                result = new DecorationHit(paint.stamp().owner(), paint.stamp().object().id(), nearest, point.z);
+                                result = new BoardEditorGeometry.DecorationHit(paint.stamp().owner(), paint.stamp().object().id(), nearest, point.z);
                             }
                         }
                     }

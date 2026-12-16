@@ -155,7 +155,7 @@ final class KitDoors {
         float x = BoardGeometry.centerX(tile.coords()) + feature.x() * scale;
         float y = BoardGeometry.centerY(tile.coords()) + feature.y() * scale;
         Matrix4 world = new Matrix4();
-        GpuTerrain.placeProp(world, feature, x, y, own.height(x, y), 0, 0, 0, true);
+        BoardPropPlacement.placeProp(world, feature, x, y, own.height(x, y), 0, 0, 0, true);
         // Ignore curb-height changes. Keep just the terrain that could rise into the building.
         float base = world.val[Matrix4.M23] + .05f * BoardGeometry.level();
         List<BoardSurface.Face> high = new ArrayList<>();

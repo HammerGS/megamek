@@ -57,7 +57,7 @@ final class VulkanAirlessCheck {
             var sky = board.atmosphere();
             boolean airless = sky.pressure().isVacuum();
             if (airless ? shown.tiles().stream().anyMatch(t -> !t.barren()
-                  || t.features().stream().anyMatch(GpuTerrain::naturalPlant)) : shown.tiles() != scene.tiles()) {
+                  || t.features().stream().anyMatch(BoardPlanting::naturalPlant)) : shown.tiles() != scene.tiles()) {
                 throw new AssertionError("Lost or stale vegetation for " + sky);
             }
             var target = view.target();

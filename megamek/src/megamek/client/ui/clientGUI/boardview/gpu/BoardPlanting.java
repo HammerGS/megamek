@@ -86,6 +86,11 @@ final class BoardPlanting {
               key -> new HashSet<>(features(scene, scene.tile(key)))).contains(feature);
     }
 
+    static boolean naturalPlant(BoardScene.Feature feature) {
+        return feature.kind() == BoardScene.FeatureKind.TREE && !feature.authoredPlacement()
+              || feature.kind() == BoardScene.FeatureKind.SCATTER && BoardFungus.asset(feature.asset());
+    }
+
     /** Window-thread filter for captured trees and scatter. Generated garden trees require a dome receiver. */
     List<BoardScene.Feature> retainedFeatures(BoardScene.Tile tile) {
         var at = tile.coords();
@@ -94,7 +99,7 @@ final class BoardPlanting {
             return tile.features();
         }
         var visible = tile.features().stream().filter(feature ->
-              (!GpuTerrain.naturalPlant(feature) && feature.kind() != BoardScene.FeatureKind.SCATTER)
+              (!naturalPlant(feature) && feature.kind() != BoardScene.FeatureKind.SCATTER)
                     || allows(at, feature)).toList();
         return visible.size() == tile.features().size() ? tile.features() : visible;
     }

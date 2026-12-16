@@ -304,7 +304,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     /** A press on the board until its button is released: Layers and Edit wait for its end. */
     private boolean boardGesture;
     /** One render-thread snapshot of installed placement geometry, shared by the section and its labels. */
-    private List<GpuTerrain.EditorObject> installedObjects = List.of();
+    private List<BoardEditorGeometry.ObjectShape> installedObjects = List.of();
     /** The terrain {@link #installedObjects} were read from, and whether it was building last frame. */
     private GpuTerrain installedFrom;
     private boolean terrainBuilding;
@@ -867,7 +867,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     void boardHover(String object) { boardHover = object; }
 
     /** Whether two installed-object lists resolve the same objects at the same anchor levels. */
-    private static boolean sameAnchors(List<GpuTerrain.EditorObject> a, List<GpuTerrain.EditorObject> b) {
+    private static boolean sameAnchors(List<BoardEditorGeometry.ObjectShape> a, List<BoardEditorGeometry.ObjectShape> b) {
         if (a.size() != b.size()) { return false; }
         for (int i = 0; i < a.size(); i++) {
             if (!a.get(i).id().equals(b.get(i).id()) || a.get(i).anchorLevel() != b.get(i).anchorLevel()) { return false; }

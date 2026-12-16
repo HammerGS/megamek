@@ -1700,7 +1700,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
 
     private void nightLights(Coords at, Matrix4 transform, List<RigidGlb.NightLight> lamps) {
         if (lamps.isEmpty()) { return; }
-        for (var lamp : GpuTerrain.placedLights(lamps, transform, id(scene, at) - 1)) {
+        for (var lamp : BoardPropPlacement.placedLights(lamps, transform, id(scene, at) - 1)) {
             lights.add(lamp, true);
         }
     }

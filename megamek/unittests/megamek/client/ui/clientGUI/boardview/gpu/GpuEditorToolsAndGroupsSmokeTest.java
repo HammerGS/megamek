@@ -461,7 +461,7 @@ class GpuEditorToolsAndGroupsSmokeTest {
             float hex = BoardGeometry.width() * Gdx.graphics.getBackBufferHeight() / Gdx.graphics.getHeight() / 10;
             view.boardCamera.zoom(hex / view.boardCamera.camera.zoom);
             view.boardCamera.center(BoardGeometry.center(lot, 0)); settle(view, source);
-            assertTrue(terrain.editorObjects(lot).stream().noneMatch(GpuTerrain.EditorObject::shown), "A 10 px hex hides the cars");
+            assertTrue(terrain.editorObjects(lot).stream().noneMatch(BoardEditorGeometry.ObjectShape::shown), "A 10 px hex hides the cars");
             Vector2 left = anchor(view, lot, -.25), right = anchor(view, lot, .25);
             // Around the cars and the hex centre between them, clear of the neighbours' centres (7.5 px away and more).
             int x0 = Math.round(left.x) - 3, y0 = Math.round(Math.min(left.y, right.y)) - 3;

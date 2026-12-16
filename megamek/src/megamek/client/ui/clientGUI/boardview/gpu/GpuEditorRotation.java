@@ -22,7 +22,7 @@ record GpuEditorRotation(Vector3 pivot, Vector3 base, Vector3 tip, float radius,
     private static final float HANDLE_LENGTH = 28, HANDLE_RADIUS = 7;
 
     static GpuEditorRotation of(BoardEditorSession.Snapshot state, BoardScene scene, Camera camera, float layoutScale,
-          Function<Coords, List<GpuTerrain.EditorObject>> objects) {
+          Function<Coords, List<BoardEditorGeometry.ObjectShape>> objects) {
         if (state == null || state.tool() != megamek.client.ui.boardeditor.BoardEditorSession.Tool.SELECT
               || state.selection().isEmpty() || state.selection().size() > 1 && state.group().isEmpty()) { return null; }
         var box = new com.badlogic.gdx.math.collision.BoundingBox().inf();

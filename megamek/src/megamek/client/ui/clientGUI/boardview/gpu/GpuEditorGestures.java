@@ -44,7 +44,7 @@ final class GpuEditorGestures {
         }
     }
 
-    static float support(BoardScene scene, Coords at, GpuTerrain.EditorObject drawn) {
+    static float support(BoardScene scene, Coords at, BoardEditorGeometry.ObjectShape drawn) {
         var placement = drawn.placement();
         return placement.mode().equals("absolute") ? BoardTacticalGeometry.floatingZ(scene, at)
               : drawn.anchor().z - (float) (placement.offset() * BoardGeometry.level());

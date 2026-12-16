@@ -367,11 +367,11 @@ final class VulkanProps {
         float y = BoardGeometry.centerY(at) + feature.y() * BoardGeometry.hexScale();
         float base = surface.height(x, y);
         if (feature.kind() == BoardScene.FeatureKind.LIMB) {
-            GpuTerrain.placeLimb(world, feature, x, y, base, bounds);
+            BoardPropPlacement.placeLimb(world, feature, x, y, base, bounds);
         } else {
-            float height = GpuTerrain.sourceHeight(feature, bounds);
+            float height = BoardPropPlacement.sourceHeight(feature, bounds);
             if (!(height > 0)) { return; }
-            GpuTerrain.placeProp(world, feature, x, y, base, height, bounds.min.z, 0, false);
+            BoardPropPlacement.placeProp(world, feature, x, y, base, height, bounds.min.z, 0, false);
         }
         sink.beginStructure(feature);
         emit(at, key.path(), levels, world, false);
@@ -939,12 +939,12 @@ final class VulkanProps {
     private void place(Coords owner, BoardScene.Feature feature, BoardSurface surface, float height, boolean assembled) {
         float x = BoardGeometry.centerX(owner) + feature.x() * BoardGeometry.hexScale();
         float y = BoardGeometry.centerY(owner) + feature.y() * BoardGeometry.hexScale();
-        if (GpuTerrain.naturalPlant(feature)) {
+        if (BoardPlanting.naturalPlant(feature)) {
             var spot = surface.relief.treeSpot(feature, x, y, BoardRelief.metres(BoardRelief.TREE_ROOM));
             x = spot[0];
             y = spot[1];
         }
-        GpuTerrain.placeProp(world, feature, x, y, surface.height(x, y), height, 0, 0, assembled);
+        BoardPropPlacement.placeProp(world, feature, x, y, surface.height(x, y), height, 0, 0, assembled);
     }
 
     private final class Building {

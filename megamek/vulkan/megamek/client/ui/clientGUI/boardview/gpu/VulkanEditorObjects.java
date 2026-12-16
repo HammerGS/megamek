@@ -21,7 +21,7 @@ import megamek.common.board.Coords;
 
 /** Editor-only links from the installed pick triangles to the document objects that own them. */
 final class VulkanEditorObjects {
-    record Item(Coords owner, BoardDecoration object, GpuTerrain.EditorObject geometry, VulkanLod.Group detail) {
+    record Item(Coords owner, BoardDecoration object, BoardEditorGeometry.ObjectShape geometry, VulkanLod.Group detail) {
         Selection selection() { return new Selection(owner, object.id()); }
         boolean shown() { return geometry.shown() && (detail == null || !detail.hidden); }
 
@@ -39,7 +39,7 @@ final class VulkanEditorObjects {
     private final Map<String, Item> items = new LinkedHashMap<>();
     private final Map<VulkanBuildingPick, Item> owners = new IdentityHashMap<>();
     private final List<Paint> paint = new ArrayList<>();
-    private final Map<Coords, List<GpuTerrain.EditorObject>> byHex = new HashMap<>();
+    private final Map<Coords, List<BoardEditorGeometry.ObjectShape>> byHex = new HashMap<>();
 
     private BoardScene shown;
     private Motion motion;
@@ -61,7 +61,7 @@ final class VulkanEditorObjects {
         var previous = shown(installed);
         shown = next;
         if (items.isEmpty() || previous.tiles() == next.tiles()) { return; }
-        var changes = GpuTerrain.changedPlacements(previous.tiles(), next.tiles());
+        var changes = BoardEditorGeometry.changedPlacements(previous.tiles(), next.tiles());
         picking.settings().run(() -> changes.forEach((id, placement) -> {
             if (!items.containsKey(id) || !instances.contains(id)) { return; }
             if (motion == null) { motion = new Motion(picking); }
@@ -99,7 +99,7 @@ final class VulkanEditorObjects {
             }
         }
 
-        void move(String id, GpuTerrain.EditorPlacement placement) {
+        void move(String id, BoardEditorGeometry.Placement placement) {
             var affected = pieces.get(id);
             if (affected == null) { return; }
             var base = owners.get(picking.buildings().get(affected.getFirst().index()));
@@ -126,7 +126,7 @@ final class VulkanEditorObjects {
             instances.move(id, delta, VulkanScene.id(picking.scene(), owner));
             var bounds = new BoundingBox().inf();
             var anchor = pose.getTranslation(new Vector3());
-            var item = reset ? base : new Item(owner, object, new GpuTerrain.EditorObject(id, bounds,
+            var item = reset ? base : new Item(owner, object, new BoardEditorGeometry.ObjectShape(id, bounds,
                   new OrientedBoundingBox(initial.getBounds(), pose), anchor.z / BoardGeometry.level(), anchor,
                   object.placement(), true, false), base.detail());
             for (var piece : affected) {
@@ -150,7 +150,7 @@ final class VulkanEditorObjects {
 
     Item get(String id) { return items.get(id); }
 
-    List<GpuTerrain.EditorObject> at(Coords at) { return byHex.getOrDefault(at, List.of()); }
+    List<BoardEditorGeometry.ObjectShape> at(Coords at) { return byHex.getOrDefault(at, List.of()); }
 
     private void add(Item item) {
         items.put(item.object().id(), item);
@@ -197,28 +197,28 @@ final class VulkanEditorObjects {
             var p = new Vector3();
             for (var point : points) { local.ext(p.set(point).mul(toLocal)); }
             var outline = new OrientedBoundingBox(local, toLocal.inv());
-            return new Item(stamp.owner(), object, new GpuTerrain.EditorObject(object.id(), world, outline,
+            return new Item(stamp.owner(), object, new BoardEditorGeometry.ObjectShape(object.id(), world, outline,
                   anchor.z / BoardGeometry.level(), anchor, object.placement(), true, true), null);
         }
     }
 
     /** Intersect only what the side camera shows. Empty corners of an object's box remain clickable. */
-    GpuTerrain.EditorSectionHit sectionHit(VulkanScene.Picking picking, Coords at, Ray ray, String isolate) {
+    BoardEditorGeometry.SectionHit sectionHit(VulkanScene.Picking picking, Coords at, Ray ray, String isolate) {
         var scene = picking.scene();
         if (scene.tile(at) == null) { return null; }
-        GpuTerrain.EditorSectionHit result = null;
+        BoardEditorGeometry.SectionHit result = null;
         float nearest = Float.POSITIVE_INFINITY;
         if (isolate.isEmpty()) {
             var ground = BoardGeometry.hit(scene, ray, List.of(scene.tile(at)), picking.floor(), picking.surfaces()::get);
             if (ground != null) {
                 nearest = ground.distance();
-                result = new GpuTerrain.EditorSectionHit("", "ground");
+                result = new BoardEditorGeometry.SectionHit("", "ground");
             }
             var span = picking.bridges().get(at);
             float distance = span == null ? Float.POSITIVE_INFINITY : span.hit(ray);
             if (distance < nearest) {
                 nearest = distance;
-                result = new GpuTerrain.EditorSectionHit("", "bridge");
+                result = new BoardEditorGeometry.SectionHit("", "bridge");
             }
         }
         var inverse = new Matrix4();
@@ -245,7 +245,7 @@ final class VulkanEditorObjects {
                 if (distance >= nearest) { continue; }
                 nearest = distance;
                 String component = "industrial".equals(part.receiver()) ? "industry" : part.receiver();
-                result = new GpuTerrain.EditorSectionHit(id, component);
+                result = new BoardEditorGeometry.SectionHit(id, component);
             }
         }
         for (var decal : paint) {
@@ -255,7 +255,7 @@ final class VulkanEditorObjects {
             float t = VulkanBuildingPick.Faces.distance(ray, null, decal.points);
             if (Float.isFinite(t) && t * t <= nearest) {
                 nearest = t * t;
-                result = new GpuTerrain.EditorSectionHit(id, "");
+                result = new BoardEditorGeometry.SectionHit(id, "");
             }
         }
         return result;
@@ -316,7 +316,7 @@ final class VulkanEditorObjects {
 
             Item item() {
                 var anchor = transform.getTranslation(new Vector3());
-                return new Item(owner, object, new GpuTerrain.EditorObject(object.id(), world,
+                return new Item(owner, object, new BoardEditorGeometry.ObjectShape(object.id(), world,
                       new OrientedBoundingBox(local, transform), anchor.z / BoardGeometry.level(), anchor,
                       object.placement(), true, false), parts.isEmpty() ? null : parts.getFirst().detail());
             }

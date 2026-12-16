@@ -247,7 +247,7 @@ class GpuBattleView extends ApplicationAdapter {
     /** Height of the walkable surface under the latest pointer in the hovered hex, owned by the render thread like hovered. */
     private float hoverZ = Float.NaN;
     /** Installed object snapshots shared by the outline passes and input until the next board render. */
-    private final Map<Coords, List<GpuTerrain.EditorObject>> frameObjects = new HashMap<>();
+    private final Map<Coords, List<BoardEditorGeometry.ObjectShape>> frameObjects = new HashMap<>();
     private SystemCursor cursor = SystemCursor.Arrow;
     private long frames;
     private float hoverClock;
@@ -2287,7 +2287,7 @@ class GpuBattleView extends ApplicationAdapter {
      * The installed objects of a hex whose selection outlines, hover boxes or tethers this frame draws: each hex is
      * listed once per frame for both outline passes and the tethers.
      */
-    private List<GpuTerrain.EditorObject> frameObjects(Coords coords) {
+    private List<BoardEditorGeometry.ObjectShape> frameObjects(Coords coords) {
         return frameObjects.computeIfAbsent(coords, terrain::editorObjects);
     }
 
@@ -2695,7 +2695,7 @@ class GpuBattleView extends ApplicationAdapter {
          */
         private boolean marquee;
         private int gestureButton;
-        private GpuTerrain.DecorationHit editorGrab;
+        private BoardEditorGeometry.DecorationHit editorGrab;
         private boolean editorAuthoredGrab;
         /** A press on the selection's rotation handle: its drag turns the selection, one undo step. */
         private GpuEditorRotation rotationGrab;
@@ -2806,7 +2806,7 @@ class GpuBattleView extends ApplicationAdapter {
          * otherwise the nearest object hit, or null for the ground. A decal's paint is picked exactly, without its
          * outline, so an object standing on a selected decal stays pickable.
          */
-        private GpuTerrain.DecorationHit objectPress(com.badlogic.gdx.math.collision.Ray ray,
+        private BoardEditorGeometry.DecorationHit objectPress(com.badlogic.gdx.math.collision.Ray ray,
               megamek.client.ui.boardeditor.BoardEditorSession.Snapshot state) {
             var selection = state.selection();
             if (!selection.isEmpty() && selection.getFirst().object().isEmpty()) {
@@ -2827,7 +2827,7 @@ class GpuBattleView extends ApplicationAdapter {
                         // Test in object space: the oriented-box shortcut assumes unit axes and mis-picks scaled props.
                         var local = new com.badlogic.gdx.math.collision.Ray(ray.origin, ray.direction).mul(new Matrix4(box.getTransform()).inv());
                         if (com.badlogic.gdx.math.Intersector.intersectRayBoundsFast(local, box.getBounds())) {
-                            return new GpuTerrain.DecorationHit(item.coords(), object.id(), 0, object.anchorLevel() * BoardGeometry.level());
+                            return new BoardEditorGeometry.DecorationHit(item.coords(), object.id(), 0, object.anchorLevel() * BoardGeometry.level());
                         }
                     }
                 }

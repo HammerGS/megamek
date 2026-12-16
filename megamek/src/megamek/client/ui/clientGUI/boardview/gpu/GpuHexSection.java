@@ -76,9 +76,9 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
     private final List<Pill> pills = new ArrayList<>();
     private BoardEditorSession.Snapshot snapshot, laidOut;
     private long generation;
-    private List<GpuTerrain.EditorObject> objects = List.of();
+    private List<BoardEditorGeometry.ObjectShape> objects = List.of();
     interface SideView {
-        GpuTerrain.EditorSectionHit hit(Coords at, com.badlogic.gdx.math.collision.Ray ray, String isolate);
+        BoardEditorGeometry.SectionHit hit(Coords at, com.badlogic.gdx.math.collision.Ray ray, String isolate);
         com.badlogic.gdx.math.collision.BoundingBox roof(Coords at);
         void draw(Batch batch, OrthographicCamera camera, Coords at, String isolate, boolean changed,
               float left, float bottom, float width, float height);
@@ -87,7 +87,7 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
 
     record Installed(BoardScene scene, TerrainSettings settings,
           java.util.Map<Coords, BoardTacticalGeometry.Surface> surfaces,
-          Function<Coords, List<GpuTerrain.EditorObject>> objects, SideView view) { }
+          Function<Coords, List<BoardEditorGeometry.ObjectShape>> objects, SideView view) { }
     private Installed installed;
     List<BoardConcrete.Cut> cuts() {
         return installed == null ? List.of() : BoardConcrete.of(installed.scene()).cuts();
@@ -98,7 +98,7 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
         stale = true;
     }
 
-    List<GpuTerrain.EditorObject> placed(Coords at) {
+    List<BoardEditorGeometry.ObjectShape> placed(Coords at) {
         return installed == null || at == null ? List.of() : installed.objects().apply(at);
     }
     private FrameBuffer buffer, sceneBuffer;
@@ -186,7 +186,7 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
         });
     }
 
-    void update(BoardEditorSession.Snapshot state, long boardGeneration, List<GpuTerrain.EditorObject> installedObjects,
+    void update(BoardEditorSession.Snapshot state, long boardGeneration, List<BoardEditorGeometry.ObjectShape> installedObjects,
           boolean placed) {
         if (boardGeneration != generation || snapshot != null && !Objects.equals(snapshot.selected(), state.selected())) { drag = null; }
         snapshot = state; generation = boardGeneration; objects = installedObjects; stale |= placed;
