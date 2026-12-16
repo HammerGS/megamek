@@ -137,7 +137,7 @@ final class VulkanProps {
                 tunnels(scene, tile, assets, null);
             }
         }
-        if (section.objects != null) { deferred.add(section.objects); }
+        defer(section.objects);
     }
 
     private void modular(BoardScene scene, BoardScene.Tile tile, BoardScene.Feature feature, KitDoors.Layout doors,
@@ -166,6 +166,7 @@ final class VulkanProps {
     private List<ModelData> marker;
     private final Map<BoardWall.Layout, List<ModelData>> walls = new HashMap<>();
     private final List<List<Pending>> deferred = new ArrayList<>();
+    private List<Pending> chunkObjects;
     private Map<String, Float> vents;
     private final List<GpuGeysers.Emitter> geysers = new ArrayList<>();
     private Map<Coords, BoundingBox> colonies;
@@ -324,6 +325,7 @@ final class VulkanProps {
             sink.endObjects();
         }
         deferred.clear();
+        chunkObjects = null;
         objects.clear();
     }
 
@@ -534,6 +536,7 @@ final class VulkanProps {
     }
 
     void preview(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners) {
+        beginChunk();
         collect(scene, prepared, owners, null, null, null);
     }
 
@@ -580,6 +583,18 @@ final class VulkanProps {
             var model = portals.computeIfAbsent(key, k -> portal(k, assets));
             sink.add(owner, model, tunnel.transform(), false, 0);
         }
+    }
+
+    /** Decoration LOD and culling use the whole chunk, regardless of how many hexes were retained. */
+    void beginChunk() { chunkObjects = null; }
+
+    private void defer(List<Pending> objects) {
+        if (objects == null) { return; }
+        if (chunkObjects == null) {
+            chunkObjects = new ArrayList<>();
+            deferred.add(chunkObjects);
+        }
+        chunkObjects.addAll(objects);
     }
 
     /** Retain only sections that can be fully replayed. Missing vegetation must retry placement next time. */
@@ -645,7 +660,7 @@ final class VulkanProps {
                         }
                         continue;
                     }
-                    if (pending == null) { pending = new ArrayList<>(); deferred.add(pending); }
+                    if (pending == null) { pending = new ArrayList<>(); }
                     pending.add(new Pending(owner, feature));
                     continue;
                 }
@@ -726,6 +741,7 @@ final class VulkanProps {
             }
             sink.feature(tile, null);
         }
+        defer(pending);
         if (section != null) { section.objects = pending; }
         return complete;
     }

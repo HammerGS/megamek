@@ -19,6 +19,7 @@ import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.common.Hex;
 import megamek.common.board.Board;
+import megamek.common.board.BoardDecoration;
 import megamek.common.board.Coords;
 import org.megamek.render.InstancePass;
 import org.megamek.render.vulkan.VulkanBuffer;
@@ -221,6 +222,11 @@ final class VulkanEditorCheck {
         board.setHex(span.translated(3), new Hex(2));
         for (var at : java.util.List.of(falling, remote)) {
             board.setHex(at, new Hex(0, "pavement:1;building:2:0;bldg_elev:3;bldg_cf:40", ""));
+        }
+        // Two hexes in one chunk must share their decoration bounds and detail group even on a partial replay.
+        for (int x : new int[] { 2, 6 }) {
+            board.getHex(x, 2).setDecorations(java.util.List.of(new BoardDecoration("car" + x, "prop",
+                  "scenery/vehicles/car", null, 0, 0, 30, false, 1, BoardDecoration.Placement.ground(), 0, false)));
         }
         for (int x : new int[] { 5, street.getX(), crossing.getX() }) {
             for (int y = 0; y < board.getHeight(); y++) {

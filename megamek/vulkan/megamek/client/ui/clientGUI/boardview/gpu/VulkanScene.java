@@ -651,6 +651,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
             }
             if (snapshot != null) { builder.endSection(previousGeometry); }
             packing.advance();
+            props.beginChunk();
             for (var slice : job.slices()) {
                 if (slice.kept != null) {
                     builder.reeds.append(slice.kept.reeds());
