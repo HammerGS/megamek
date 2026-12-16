@@ -1,20 +1,23 @@
 # Native battle HUD
 
-The 3D battle view ([GPU battle view](gpu-board.md)) draws a native HUD over the board: the hud-v3 design, built in
-libGDX Scene2D. The Swing client underneath keeps the game, every rule, the selection and the command availability.
-The HUD shows immutable snapshots of them and calls MegaMek's existing commands; it decides no rule.
+The [GPU battle view](gpu-board.md) draws the hud-v3 design over the board. The Swing client owns the game,
+rules, selection and command availability. The HUD displays immutable snapshots and calls the client's commands.
 
-The lobby and battle HUD share Scene2D widgets across renderers. On Vulkan, `VulkanHudBatch` passes their
-quads to `VulkanSprites`. Board labels, measurements, map cards and the loading screen use `VulkanUi` and
-`GlyphAtlas` directly. The map card and loading screen compose widgets from `org.megamek.render.ui`.
-Loading can run before any Scene2D host starts. A pending game dialog can still appear above the loading screen.
+On Vulkan, board and editor labels, measurements, map cards, the loading screen, print progress and tooltip
+text use `VulkanUi` and `GlyphAtlas`. Loading can start before the interactive HUD. During a game a pending
+dialog can still appear above the loading screen.
+
+The lobby and battle HUD still share Scene2D controls across renderers. `VulkanHudBatch` sends their quads to
+`VulkanSprites`. The stage places and animates tooltip frames. `VulkanTooltips` draws the text above the sprites.
 The Vulkan desktop queues input from macOS AppKit for the GPU thread so pointer callbacks and frame rendering
 can safely use the same widget tree.
 
 | Code | Where |
 | --- | --- |
 | Battle HUD (package-private) | `megamek/src/megamek/client/ui/clientGUI/boardview/gpu`: `GpuHud`, `GpuHudState`, the components and services below |
-| UI toolkit (public) | `megamek/src/megamek/client/ui/gdx`: `UiTheme`, `UiKit`, `UiButton`, `UiPopover`, `UiMenuList`, `UiList`, `UiTree`, `UiFlow`, `DisplayScale` |
+| Engine widgets | `render-engine/src/main/java/org/megamek/render/ui` |
+| Shared typography and colors | `megamek/src/megamek/client/ui/design` includes `HudFonts` and `HudPalette` |
+| Scene2D controls | `megamek/src/megamek/client/ui/gdx` includes `UiTheme`, `UiKit`, `UiTip`, `UiButton`, `UiPopover`, `UiMenuList`, `UiList`, `UiTree`, `UiFlow`, `DisplayScale` |
 | Paperdoll data | mm-data `data/images/paperdolls` (JSON), sources in mm-data `tools/paperdolls` |
 | Tests | `megamek/unittests/megamek/client/ui/clientGUI/boardview/gpu` and `megamek/unittests/megamek/client/ui/gdx` |
 
@@ -849,7 +852,38 @@ classes).
 
 ## 8. The UI toolkit
 
-`megamek.client.ui.gdx` holds the hud-v3 design system and its generic widgets, for any native view.
+### Engine widgets
+
+Compose a `Panel` from `Label`, `TextBlock`, `Frame`, `ProgressBar`, `Button` and nested panels.
+Coordinates are framebuffer pixels measured from the top left. A `VulkanUi.Layer` implements the drawing
+interface. The window owns the glyph atlas. Rebuild retained text and clear queued quads when the atlas resets.
+Use `HudFonts.atlas()` for the shared character substitutions and `HudFonts.at(style, scale)` for display pixels.
+
+`VulkanPrintPanel` and `VulkanLoadingPanel` share the progress meter. The print card takes clicks in its entire
+rectangle. `Panel.buttonAt` searches from front to back. `Button.Pointer` activates a button when the same
+control receives both press and release. A focus change or a new print job cancels the pending click.
+
+### Migration status
+
+Neither engine module imports libGDX. The desktop no longer depends on `gdx-freetype` or its native libraries.
+Keep the static Roboto weights from `mm-data` with the client. Java2D supplies outlines and `GlyphAtlas`
+builds coverage masks. Both text paths use the same font fallback order.
+
+Removing the remaining desktop dependency requires moving the lobby, battle and editor controls, including
+scrolling, focus, keyboard navigation, text entry, clipboard, menus and dialogs. Their last callers still need
+the Scene2D stage, bitmap font pages and Vulkan adapters for services, textures and sprite batches.
+The board also uses libGDX math, model and mesh types. Image loading, the OpenGL fallback and desktop
+runtime packaging still depend on libGDX.
+
+`:megamek:vulkanBoard -PcheckUi=true` checks loading, cards, editor text, print cancellation and the Game Master
+tooltip. At two scales it compares tooltip output for the macOS Control symbol and a missing character with the
+expected replacements. It also checks the board's picking buffers. A Windows run does not exercise macOS AppKit.
+
+### Scene2D controls
+
+`megamek.client.ui.gdx` holds the controls shared with OpenGL. Use `ui.tip(actor).setText(help)` for tooltips.
+`UiTip.text()` returns the control's own help and `UiTip.shown()` includes any truncated caption on hover.
+Only a hovered control creates its text widget. OpenGL uses a wrapping label.
 
 | Class | Provides |
 | --- | --- |
@@ -866,9 +900,9 @@ classes).
 | `DisplayScale` | the one scale rule (1.7) |
 
 Rules (checkstyle enforces the first):
-- Toolkit code imports only `java` (no AWT), libGDX without its backends, `Messages`, `MMLogger` and its own package
-  (`config/checkstyle/import-control.xml`). Only the test harness `UiTestStage` may open a desktop window. The guard
-  does not see fully qualified names.
+- `config/checkstyle/import-control.xml` lists the permitted toolkit imports, including design tokens, font selections
+  and window metrics. Keep AWT out of the Scene2D package. Only the test harness `UiTestStage` may open a desktop
+  window. The guard does not see fully qualified names.
 - Toolkit classes are `public final` (except `UiButton`), use no battle vocabulary, hold no static GL object, and take
   every user text from the caller. Tokens are read-only: derive colours with `UiTheme.alpha` or `tint`.
 - Battle-only widgets stay in `GpuHudKit`: unit sprites (masks tinted #E4EBE7 for friends, coral for enemies), unit
@@ -1167,9 +1201,9 @@ checkout. `test` excludes `@Tag("on-demand")`, runs `checkstyleMain` first and s
   window no longer pushes it in GPU mode.
 - **Saved games.** A save written by this build stores the kept initiative dice (`InitiativeRoll`'s `<keptDice>`
   element). Older saves load (tested); an older MegaMek build is expected to reject the new element (not tried).
-- **Glyphs.** In the Scene2D HUD, `UiTheme` draws ⟐, ⋯ and the macOS Control symbol ⌃ using ◈, … and `^`
-  when the shipped faces lack them. Other unsupported UTF-16 code units draw as `?`. The conditions card
-  omits unavailable indicators.
+- **Glyphs.** Both text paths use the substitutions in `HudFonts`. If all shipped faces lack ⟐, ⋯ or the
+  macOS Control symbol ⌃, the HUD displays ◈, … or `^` respectively. Other unsupported single UTF-16 code
+  units draw as `?`. The conditions card omits unavailable indicators.
 
 ### 12.3 Tests
 
