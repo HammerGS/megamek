@@ -1439,6 +1439,11 @@ public class Board implements Serializable {
             }
         }
         hex.normalizeImportedRoad();
+        // Legacy ruins (for example Urban Ruins) keep the former building alongside the actual
+        // rubble. Retain its height and connections for the artwork, before indexing live buildings.
+        if (hex.containsAllTerrainsOf(Terrains.BUILDING, Terrains.RUBBLE)) {
+            hex.ruinStructure();
+        }
         return hex;
     }
 

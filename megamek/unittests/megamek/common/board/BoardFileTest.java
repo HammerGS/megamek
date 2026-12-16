@@ -21,6 +21,42 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class BoardFileTest {
+    @Test
+    void legacyRuinsKeepTheFootprintWithoutAStandingBuilding() throws Exception {
+        String text = """
+              size 1 3
+              hex 0101 0 "rubble:2;building:3:8;bldg_cf:45;bldg_elev:3;bldg_basement_type:1;pavement:1" ""
+              hex 0102 0 "building:3:1;bldg_cf:45;bldg_elev:2" ""
+              hex 0103 0 "rubble:1" ""
+              end
+              """;
+        var board = new Board();
+        board.load(text, null);
+        for (var loaded : List.of(board, BoardFile.readNative(encode(board)))) {
+            var at = new Coords(0, 0);
+            var hex = loaded.getHex(at);
+            assertNull(loaded.getBuildingAt(at));
+            assertFalse(hex.containsAnyTerrainOf(Terrains.BUILDING, Terrains.BLDG_ELEV, Terrains.BLDG_CF));
+            assertEquals(2, hex.terrainLevel(Terrains.RUBBLE), "Keep the authored rubble weight");
+            assertTrue(hex.containsTerrain(Terrains.PAVEMENT));
+            assertEquals(3, hex.getRuin(Terrains.BUILDING).getLevel());
+            assertEquals(8, hex.getRuin(Terrains.BUILDING).getExits());
+            assertEquals(3, hex.getRuin(Terrains.BLDG_ELEV).getLevel());
+            assertEquals(45, hex.getRuin(Terrains.BLDG_CF).getLevel());
+            assertNotNull(loaded.getBuildingAt(new Coords(0, 1)));
+            assertFalse(loaded.getHex(0, 2).hasRuins());
+        }
+    }
+
+    @Test
+    void nativeBuildingsWithSeparateRubbleRemainExplicit() throws Exception {
+        var board = Board.createEmptyBoard(1, 1);
+        board.setHex(0, 0, new Hex(0, "building:2:0;bldg_cf:25;bldg_elev:3;rubble:1", ""));
+        var hex = BoardFile.readNative(encode(board)).getHex(0, 0);
+        assertTrue(hex.containsAllTerrainsOf(Terrains.BUILDING, Terrains.RUBBLE));
+        assertFalse(hex.hasRuins());
+    }
+
     @Test void destroyedRoadConnectionsSurviveBoardClipboardAndSaveSnapshots() throws Exception {
         Board board = Board.createEmptyBoard(1, 3);
         for (int y = 0; y < 3; y++) { board.setHex(0, y, new Hex(0, "road:1", "")); }
