@@ -9,6 +9,7 @@ layout(location=6) in vec3 lightPosition;
 layout(location=11) in vec4 currentShape;
 layout(location=12) in float restHeight;
 layout(location=14) in float windLee;
+layout(location=15) flat in vec3 rowBearing;
 layout(location=0) out vec4 outColor;
 layout(location=1) out uint outID;
 layout(constant_id=0) const bool blendStreams = false;
@@ -19,6 +20,14 @@ layout(set=0,binding=8) uniform sampler2DArray u_ocean;
 #define specularAntialiasingFlag
 #define WATER_PASS
 MODEL_LIGHTING
+
+// Stretch the same foam as the breaking crests into windrows. Use explicit
+// gradients so a narrow ribbon filters away when viewed from a distance.
+float windrow(vec2 axis, vec2 at, vec2 dx, vec2 dy) {
+    mat2 project = mat2(axis.x, -axis.y, axis.y, axis.x);
+    vec2 scale = vec2(.19, 1.72);
+    return riverSample(scale * (project * at), scale * (project * dx), scale * (project * dy)).b;
+}
 
 // Only water uses these bindings for contacts. The first 32 bytes describe a field
 // that can persist long after the last hull has cleared the surface.
@@ -522,6 +531,23 @@ void main() {
             // Break up the transported foam with the same moving capillaries that distort the reflection.
             float strands = .52 * river.rapid.b + .45 * small.b + .20 * small.a
                   + dot(river.capillary, vec2(.57, .37));
+            // Only exposed water accumulates windrows. Leave the rapids and falls
+            // to transport their own foam, even when the wind blows upstream.
+            float rows = smoothstep(WINDROW_START, .95, localWind) * fetchEnergy.y * waterCoast;
+            if (rows > 0.0) {
+                vec2 at = p - .032 * u_waterDrift - .6 * offset + .49 * bend + .021 * small.rg;
+                vec2 rowDx = dx + .49 * bendDx, rowDy = dy + .49 * bendDy;
+                float ribbon = windrow(rowBearing.xy, at, rowDx, rowDy);
+                if (rowBearing.z > 0.0) {
+                    const float c = cos(WINDROW_STEP), s = sin(WINDROW_STEP);
+                    const mat2 turn = mat2(c, s, -s, c);
+                    float next = windrow(turn * rowBearing.xy, at, rowDx, rowDy);
+                    vec2 weight = vec2(1.0 - rowBearing.z, rowBearing.z);
+                    ribbon = dot(vec2(ribbon, next), normalize(weight));
+                }
+                float fleck = ribbon + .48 * strands + .22 * (gust - .5) + .07 * caps;
+                whitecap = max(whitecap, .51 * rows * smoothstep(.24, .51, fleck));
+            }
             // A reflected crest leaves short, torn streaks even where the bulk current runs parallel
             // to a quay. Break them into the existing foam, just behind the rising contact line.
             surf = max(surf, wallSplash * smoothstep(.15, .53, strands + foamLoad + .17 * river.rapid.g));

@@ -7,6 +7,9 @@ layout(binding=9) uniform sampler2D u_waterExposure;
 #define u_waterWind u_seaWind.xyz
 #define u_levelHeight u_boardScale.y
 #define u_metre u_boardScale.z
+const float WINDROW_START = .36;
+const float WINDROW_SECTORS = 32.0;
+const float WINDROW_STEP = 6.2831853 / WINDROW_SECTORS;
 #else
 uniform sampler2D u_waterExposure; // GpuWaterExposure: open water from the west, east, south and north
 uniform vec4 u_waterExposureMap;

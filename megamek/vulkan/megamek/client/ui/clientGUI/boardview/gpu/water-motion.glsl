@@ -5,6 +5,15 @@ layout(binding=8) uniform sampler2DArray u_ocean;
 layout(location=11) out vec4 currentShape; // surface slope, then fractional eddy velocity
 layout(location=12) out float restHeight;
 layout(location=14) out float windLee;
+layout(location=15) flat out vec3 rowBearing;
+
+// Interpolate between fixed world bearings. Rotating one texture with the
+// wind would sweep the foam sideways faster the farther it is from the origin.
+vec3 foamBearing() {
+    float bearing = atan(u_waterWind.y, u_waterWind.x) / WINDROW_STEP;
+    float angle = mod(floor(bearing), WINDROW_SECTORS) * WINDROW_STEP;
+    return vec3(cos(angle), sin(angle), smoothstep(0.0, 1.0, fract(bearing)));
+}
 
 // Sample the skyline upwind of the undisturbed surface, never the displaced crest.
 // The eased ocean bearing turns continuously, including through a compass wrap.
@@ -47,17 +56,19 @@ float currentLift(vec2 uv, vec2 scale, float weight) {
 // Use the projected size at the shared vertex, independent of the chunk and its mesh LOD.
 float waveLift(vec4 p, vec4 patchData, vec4 contact, vec2 landing) {
     restHeight = p.z;
+    rowBearing = u_waterWind.z > WINDROW_START ? foamBearing() : vec3(0.0);
     currentShape = vec4(0.0);
     pressure = vec3(0.0);
     float pixels = u_wavePixels / max(abs((u_view * p).w), 1.0);
     float visible = smoothstep(40.0, 90.0, pixels);
     float breeze = smoothstep(CALM_BREEZE, .22, u_waterWind.z);
-    windLee = breeze > 0.0 && u_wavePixels > 0.0 && patchData.x >= 0.0 ? breeze * windShadow(p.xyz) : 0.0;
     // A board cut follows its pool at the top. Its foot and the waterfall sheets stay anchored.
     bool pool = patchData.x == 0.0;
+    bool anchored = patchData.x > 0.0 || (patchData.x < 0.0 && contact.g > .0001);
+    windLee = breeze > 0.0 && u_wavePixels > 0.0 && !anchored ? breeze * windShadow(p.xyz) : 0.0;
     bool plunge = pool && contact.x < 3.0;
-    if (visible <= 0.0 || (breeze <= 0.0 && u_transportMix < 0.0 && !plunge && u_wakeEnabled <= 0.0)
-          || patchData.x > 0.0 || (patchData.x < 0.0 && contact.g > .0001)) return 0.0;
+    if (anchored || visible <= 0.0
+          || (breeze <= 0.0 && u_transportMix < 0.0 && !plunge && u_wakeEnabled <= 0.0)) return 0.0;
     vec2 fieldPixel = 1.0 / vec2(textureSize(u_field, 0).xy);
     vec2 uv = (p.xy * patchData.y - patchData.zw) * fieldPixel;
     vec4 field = textureLod(u_field, vec3(uv, 0.0), 0.0);
