@@ -1632,9 +1632,10 @@ void main() {
 #ifdef SOIL_PASS
         float dry = 1.0;
         if (bankProfile.y < 0.0) {
-            // The local water line sits one hexScale below its game level. Grade depth in levels.
+            // Keep the fractional level of a sloping stream, as in terrain-sculpt.frag. The local water
+            // line sits one hexScale below its game level, even between the two banks.
             float above = bankProfile.x * u_metre;
-            level = floor((world.z - above + u_boardScale.x / BOARD_HEX.x) / u_levelHeight + .5);
+            level = (world.z - above + u_boardScale.x / BOARD_HEX.x) / u_levelHeight;
             dry = 1.0 - smoothstep(0.0, .25, -above / u_levelHeight);
         }
         float snow = (flags & 4) != 0 ? smoothstep(.45, .7, dot(base.rgb, vec3(.2126, .7152, .0722))) : 0.0;
