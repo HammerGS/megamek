@@ -340,6 +340,22 @@ class GpuTerrainEffectsSmokeTest {
             }
             var camera = sideCamera(centre, .7f);
             save(draw(target, effects, depth, surfaces, fire, camera, null, null), "rising-fire-side");
+            // Track the emissive pixels separately. Moving only the smoke must not satisfy this check.
+            var close = sideCamera(centre, .35f);
+            float level = BoardGeometry.level() / close.zoom;
+            double root = 0, previous = Double.NEGATIVE_INFINITY;
+            for (float strength : new float[] { -1, -.5f, 0, .5f, 1 }) {
+                effects.plumes.motion.clear();
+                effects.update(fire, surfaces, BoardFireSmokeTest.wind(Math.abs(strength), strength < 0 ? 270 : 90), 0);
+                var image = draw(target, effects, depth, surfaces, fire, close, null, null);
+                double base = flameCenter(image, close, centre, .1f);
+                double tips = flameCenter(image, close, centre, 1.25f);
+                if (strength == -1) { root = base; }
+                assertTrue(Math.abs(base - root) < level * .5, "Wind must leave the fuel on the ground");
+                assertTrue(tips > previous + level * .2, "Increasing wind must carry the flames farther downwind");
+                previous = tips;
+                save(image, "fire-wind-" + strength);
+            }
             for (int direction : new int[] { 90, 270 }) {
                 effects.dispose();
                 var weather = BoardFireSmokeTest.wind(.8f, direction);
@@ -352,6 +368,22 @@ class GpuTerrainEffectsSmokeTest {
                 save(image, "rising-smoke-wind-" + direction);
             }
         } finally { effects.dispose(); depth.dispose(); target.close(); }
+    }
+
+    private static double flameCenter(BufferedImage image, BoardProjectionCamera camera, Vector3 centre, float levels) {
+        var screen = camera.project(centre.cpy().add(0, 0, levels * BoardGeometry.level()), 0, 0, SIZE, SIZE);
+        int row = SIZE - 1 - Math.round(screen.y);
+        long sum = 0, weight = 0;
+        for (int y = row - 3; y <= row + 3; y++) {
+            for (int x = 0; x < SIZE; x++) {
+                int rgb = image.getRGB(x, y);
+                int hot = Math.max(0, ((rgb >> 16) & 255) - (rgb & 255) - 50);
+                sum += hot * x;
+                weight += hot;
+            }
+        }
+        assertTrue(weight > 0, "Missing flames at height " + levels);
+        return sum / (double) weight;
     }
 
     private static BoardProjectionCamera sideCamera(Vector3 centre, float zoom) {

@@ -604,6 +604,11 @@ final class GpuBoardTuning {
               BoardAtmosphere.MAX_FOG_OPACITY * 100), skin, "small")).colspan(3).left().height(18).row();
         section(skin, "Weather effects");
         effects = controls(skin, EFFECT_KNOBS, this::applyAtmosphere, 5);
+        if (vulkan) {
+            effects.get(4).slider().addListener(new TextTooltip(
+                  "Higher values make strikes brighter and more frequent. Set to 0 to stop lightning flashes.",
+                  skin, "menu"));
+        }
         effects.get(5).slider().addListener(new TextTooltip(
               "Clouds and fog keep drifting even when wind strength is zero.", skin, "menu"));
         section(skin, "Light and fog effects");

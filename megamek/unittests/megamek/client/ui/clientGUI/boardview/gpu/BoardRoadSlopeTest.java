@@ -273,6 +273,33 @@ class BoardRoadSlopeTest {
     }
 
     @Test
+    void waterfallJunctionKeepsBothShouldersOfTheDescendingTrack() throws Exception {
+        var scene = BoardScenes.installedScene("unofficial/Lanceman/16x17 Waterfall.board");
+        var junction = scene.tile(new Coords(2, 5));
+        var ramp = scene.neighbor(junction, 3);
+        // The straight track in 0307 climbs to 0306's level at its north edge. Both sides fall to level zero.
+        float[] bounds = BoardRoadGrade.of(scene, ramp, true).bounds();
+        float verge = BoardRoadBank.VERGE * BoardGeometry.hexScale();
+        for (var lod : List.of(TerrainLod.FULL, TerrainLod.MEDIUM, TerrainLod.COARSE, TerrainLod.DISTANT)) {
+            var faces = new ArrayList<BoardSurface.Face>();
+            for (var tile : List.of(junction, ramp)) {
+                var surface = new BoardSurface(scene, tile, lod);
+                faces.addAll(surface.finishedWalls());
+                faces.addAll(surface.groundFaces());
+            }
+            for (int side : new int[] { -1, 1 }) {
+                float edge = side < 0 ? bounds[0] : bounds[2];
+                for (int step = 0; step <= 2; step++) {
+                    float y = bounds[3] + step * verge;
+                    float x = edge + side * verge / 2;
+                    assertEquals(BoardGeometry.groundZ(junction), BoardSurface.sampleHeight(faces, x, y, Float.NaN),
+                          .02f * BoardGeometry.level(), lod + " notch beside the track at " + x + ", " + y);
+                }
+            }
+        }
+    }
+
+    @Test
     void minesRoadBanksDoNotUndercutTheirSupportingRims() throws Exception {
         var scene = BoardScenes.installedScene("Deserts/16x17 Mines 1.board");
         for (var lod : TerrainLod.values()) {

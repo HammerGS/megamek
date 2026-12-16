@@ -143,8 +143,7 @@ final class BoardRoadBank {
         for (var grade : grades) {
             // Natural ground does not ease down to a road under water: it would lie below the water beside it, dry.
             if (grade.bridgeRamp() || grade.poured() || grade.tile().liquid().present()) { continue; }
-            // A road above shallow drops only fills them up as an embankment (BoardRoadGrade#FILL); beside a deeper
-            // drop its fill stays at its own level, so the cliff below keeps its face.
+            // Above shallow drops the whole bank can fill down to the foot. A deeper drop only supports the verge.
             float floor = grade.low();
             for (int d = 0; d < 6; d++) {
                 var next = scene.neighbor(grade.tile(), d);
@@ -258,8 +257,7 @@ final class BoardRoadBank {
             // further off than the nearest leaves the ground there to that one: joined grades never step it.
             limits[i] = SLOPE * (Math.max(0, d - VERGE * scale) + d - nearest);
             // Above the road the bank cuts the ground down, over the range the road spans; beside it up to its headroom.
-            float verge = 1 - smooth((d - VERGE * scale) / (VERGE * scale));
-            float release = smooth((z - grade.high() - verge * BoardRoadGrade.CLEARANCE * level) / (RELEASE * level));
+            float release = smooth((z - grade.high() - verge(d) * BoardRoadGrade.CLEARANCE * level) / (RELEASE * level));
             if (release < 1) {
                 // Behind a containment wall the slope keeps up to the wall's height over the road; none stands beside
                 // a loose road's track (BoardRoadGrade#track).
@@ -271,9 +269,11 @@ final class BoardRoadBank {
         float result = cut;
         for (int i = 0; i < count; i++) {
             if (Float.isNaN(limits[i])) { continue; }
-            // Below it the bank fills the ground up, down to a shallow drop's foot below the road beside it: a deeper
-            // cliff keeps its face below a rounded rim, even beside the high end of a ramp.
-            float release = smooth((beds[i] - cut - banks.get(i).fill()) / (RELEASE * level));
+            // Joined grades need the same support at the verge, even when only one borders a deep drop.
+            // Beyond it a shallow bank fills to its foot, while a cliff keeps its natural face.
+            float fill = banks.get(i).fill();
+            if (fill == 0) { fill = verge(distances[i]) * BoardRoadGrade.FILL * level; }
+            float release = smooth((beds[i] - cut - fill) / (RELEASE * level));
             if (release < 1) { result = Math.max(result, lerp(beds[i] - settle(beds[i] - cut, limits[i]), cut, release)); }
         }
         float ground = lerp(z, cut, cutWeight) + (result - cut) * fillWeight;
@@ -296,6 +296,12 @@ final class BoardRoadBank {
         // Grade a one-level hillside without pulling a cliff or the cut at the board's edge up to the floor.
         influence *= 1 - smooth(Math.abs(height - ground) / level - 1);
         return lerp(ground, height, influence);
+    }
+
+    /** Cuts and fills keep the verge level, then ease back to the bank over a second verge width. */
+    private float verge(float distance) {
+        float width = VERGE * scale;
+        return 1 - smooth((distance - width) / width);
     }
 
     /** A height difference to a road kept within a bank's limit, rounded where the bank leaves the ground. */

@@ -18,7 +18,7 @@ import com.badlogic.gdx.utils.Disposable;
 /** Persistent board fire/smoke: one half-resolution pass, sorted batches and three projected-size LODs. */
 final class GpuTerrainEffects implements Disposable {
     private static final int BATCH_SIZE = 256;
-    private static final int STRIDE = 12;
+    private static final int STRIDE = 13;
     final BoardPlumes plumes = new BoardPlumes();
     private final float[] vertices = new float[BATCH_SIZE * 8 * STRIDE];
     /** A volume's proxy corners for the layer (#box). */
@@ -75,6 +75,7 @@ final class GpuTerrainEffects implements Disposable {
             shader.setUniformMatrix("u_inverseProjView", camera.invProjectionView);
             shader.setUniformf("u_size", layer.width(), layer.height());
             shader.setUniformf("u_wind", motion.wind);
+            shader.setUniformf("u_drift", motion.drift);
             shader.setUniformf("u_offset", motion.offset);
             shader.setUniformf("u_light", light.r, light.g, light.b);
             shader.setUniformf("u_sun", sun.set(lightDirection).scl(-1));
@@ -103,13 +104,14 @@ final class GpuTerrainEffects implements Disposable {
 
     /** The eight world corners of a volume's proxy, as terrain-effects.vert places them, into {@link #box}. */
     private float[] box(Volume volume) {
-        Vector3 wind = plumes.motion.wind;
+        var wind = plumes.motion.wind;
+        var drift = plumes.motion.drift;
         for (int i = 0; i < 8; i++) {
             float z = (i & 4) == 0 ? 0 : 1, height = z * volume.height, spread = volume.radius * (1 + SPREAD * z);
-            float radiusX = spread + Math.abs(wind.x) * volume.height * .1875f;
-            float radiusY = spread + Math.abs(wind.y) * volume.height * .1875f;
-            box[i * 3] = volume.origin.x + ((i & 1) == 0 ? -radiusX : radiusX) + wind.x * height;
-            box[i * 3 + 1] = volume.origin.y + ((i & 2) == 0 ? -radiusY : radiusY) + wind.y * height;
+            float radiusX = spread + Math.abs(wind.x - drift.x) * volume.height * .25f;
+            float radiusY = spread + Math.abs(wind.y - drift.y) * volume.height * .25f;
+            box[i * 3] = volume.origin.x + ((i & 1) == 0 ? -radiusX : radiusX) + drift.x * height;
+            box[i * 3 + 1] = volume.origin.y + ((i & 2) == 0 ? -radiusY : radiusY) + drift.y * height;
             box[i * 3 + 2] = volume.origin.z + height;
         }
         return box;
@@ -132,6 +134,7 @@ final class GpuTerrainEffects implements Disposable {
                 vertices[offset++] = volume.effect.density();
                 vertices[offset++] = volume.effect.palette();
                 vertices[offset++] = volume.lod;
+                vertices[offset++] = volume.pixels;
             }
         }
         mesh.setVertices(vertices, 0, offset);
@@ -148,7 +151,7 @@ final class GpuTerrainEffects implements Disposable {
             mesh = new Mesh(false, BATCH_SIZE * 8, BATCH_SIZE * 36, VertexAttribute.Position(),
                   new VertexAttribute(VertexAttributes.Usage.Generic, 4, "a_origin"),
                   new VertexAttribute(VertexAttributes.Usage.Generic, 4, "a_shape"),
-                  new VertexAttribute(VertexAttributes.Usage.Generic, 1, "a_lod"));
+                  new VertexAttribute(VertexAttributes.Usage.Generic, 2, "a_detail"));
             short[] indices = new short[BATCH_SIZE * 36];
             int[] cube = { 0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7,
                   0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5, 2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7 };

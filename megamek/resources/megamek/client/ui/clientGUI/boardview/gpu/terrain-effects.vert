@@ -8,13 +8,14 @@ layout(location=0) flat out vec4 volume[7];
 in vec3 a_position;
 in vec4 a_origin; // world base and horizontal radius
 in vec4 a_shape; // height, flame, density, palette
-in float a_lod;
+in vec2 a_detail; // LOD and projected core diameter in pixels
 uniform mat4 u_projView;
-uniform vec3 u_wind;
+uniform vec2 u_wind;
+uniform vec2 u_drift;
 uniform float u_spread;
 out vec4 v_origin;
 out vec4 v_shape;
-out float v_lod;
+out vec2 v_detail;
 #endif
 void main() {
 #ifdef VK_BOARD
@@ -25,19 +26,20 @@ void main() {
     a_position.xy = a_position.xy * 2.0 - 1.0;
     vec4 a_origin = instanceData[0], a_shape = instanceData[1];
     vec2 u_wind = instanceData[2].xy;
+    vec2 u_drift = instanceData[4].zw;
     float u_spread = instanceData[2].z;
     volume = instanceData;
 #else
     v_origin = a_origin;
     v_shape = a_shape;
-    v_lod = a_lod;
+    v_detail = a_detail;
 #endif
-    // A widening frustum bounds the smoke. The margin contains its curved wind trajectory:
-    // max(z - z * (0.25 + 0.75 * z)) = 0.1875 for normalized height z in [0, 1].
+    // The straight proxy follows the top. The plume deviates by (wind - drift) * z * (1 - z)
+    // times its height, greatest halfway up, including during a reversal.
     vec2 radius = vec2(a_origin.w * (1.0 + u_spread * a_position.z))
-          + abs(u_wind.xy) * a_shape.x * 0.1875;
+          + abs(u_wind - u_drift) * a_shape.x * 0.25;
     vec3 p = vec3(a_position.xy * radius, a_position.z * a_shape.x);
-    p.xy += u_wind.xy * p.z;
+    p.xy += u_drift * p.z;
     gl_Position = u_projView * vec4(a_origin.xyz + p, 1.0);
 #ifdef VK_BOARD
     gl_Position.y = -gl_Position.y;

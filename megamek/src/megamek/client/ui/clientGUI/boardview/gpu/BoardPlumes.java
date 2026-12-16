@@ -9,6 +9,7 @@ import java.util.Map;
 
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.math.MathUtils;
+import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import megamek.common.board.Coords;
 
@@ -30,14 +31,16 @@ final class BoardPlumes {
     static final class Volume {
         final Vector3 origin = new Vector3();
         BoardFireSmoke effect;
-        float radius, height, depth;
+        float radius, height, depth, pixels;
         int lod = 2;
     }
 
     /** Integrated periodic advection avoids discontinuities when the scenario wind changes. */
     static final class Motion {
         final Vector3 offset = new Vector3();
-        final Vector3 wind = new Vector3();
+        // The flame turns with the gust. Older, cooler smoke bends farther and takes longer to turn.
+        final Vector2 wind = new Vector2();
+        final Vector2 drift = new Vector2();
         private final Vector3 gust = new Vector3();
         private boolean initialized;
 
@@ -47,17 +50,21 @@ final class BoardPlumes {
             float dt = Float.isFinite(seconds) ? MathUtils.clamp(seconds, 0, .1f) : 0;
             if (initialized && dt == 0) { return; }
             BoardWind.sample(weather, windSeconds, gust);
-            float blend = initialized ? 1 - (float) Math.exp(-dt * 3) : 1;
-            wind.x = MathUtils.lerp(wind.x, gust.x * gust.z, blend);
-            wind.y = MathUtils.lerp(wind.y, gust.y * gust.z, blend);
+            float hot = initialized ? 1 - (float) Math.exp(-dt * 6) : 1;
+            float cool = initialized ? 1 - (float) Math.exp(-dt * 1.6f) : 1;
+            float x = gust.x * gust.z, y = gust.y * gust.z;
+            wind.x = MathUtils.lerp(wind.x, x, hot);
+            wind.y = MathUtils.lerp(wind.y, y, hot);
+            drift.x = MathUtils.lerp(drift.x, 1.7f * x, cool);
+            drift.y = MathUtils.lerp(drift.y, 1.7f * y, cool);
             initialized = true;
-            offset.set(wrap(offset.x + wind.x * dt * .7f), wrap(offset.y + wind.y * dt * .7f),
-                  wrap(offset.z + dt * .55f));
+            offset.set(wrap(offset.x + wind.x * dt * .8f), wrap(offset.y + wind.y * dt * .8f),
+                  wrap(offset.z + dt * .75f));
         }
 
         private static float wrap(float value) { return value - (float) Math.floor(value / 256) * 256; }
 
-        void clear() { offset.setZero(); wind.setZero(); initialized = false; }
+        void clear() { offset.setZero(); wind.setZero(); drift.setZero(); initialized = false; }
     }
 
     void clear() {
@@ -115,15 +122,16 @@ final class BoardPlumes {
     void collect(Camera camera) {
         visible.clear();
         java.util.Arrays.fill(lodCounts, 0);
-        float windStrength = motion.wind.len();
+        var drift = motion.drift;
+        float reach = .5f + drift.len() * .5f + drift.dst(motion.wind) * .25f;
         for (Volume volume : sources.values()) {
-            center.set(volume.origin).add(motion.wind.x * volume.height * .5f,
-                  motion.wind.y * volume.height * .5f, volume.height * .5f);
-            float radius = volume.radius * (1 + SPREAD) + volume.height * (.5f + windStrength * .5f);
+            center.set(volume.origin).add(drift.x * volume.height * .5f,
+                  drift.y * volume.height * .5f, volume.height * .5f);
+            float radius = volume.radius * (1 + SPREAD) + volume.height * reach;
             if (!camera.frustum.sphereInFrustum(center, radius)) { continue; }
             // Select LOD from the core diameter, excluding the soft joining margin.
-            float pixels = BoardGeometry.width() * .86f * BoardCamera.pixelsPerUnit(camera, center);
-            volume.lod = lod(pixels, volume.lod);
+            volume.pixels = BoardGeometry.width() * .86f * BoardCamera.pixelsPerUnit(camera, center);
+            volume.lod = lod(volume.pixels, volume.lod);
             volume.depth = center.dot(camera.direction);
             visible.add(volume);
             lodCounts[volume.lod]++;

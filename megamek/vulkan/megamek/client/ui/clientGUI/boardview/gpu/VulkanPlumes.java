@@ -36,6 +36,7 @@ final class VulkanPlumes {
             instances = new float[Math.max(count * STRIDE, instances.length * 2)];
         }
         var wind = field.motion.wind;
+        var drift = field.motion.drift;
         var offset = field.motion.offset;
         float level = BoardGeometry.level();
         for (int i = 0; i < count; i++) {
@@ -46,8 +47,8 @@ final class VulkanPlumes {
             put(at, origin.x, origin.y, origin.z, volume.radius);
             put(at + 4, volume.height, effect.flame(), effect.density(), effect.palette());
             put(at + 8, wind.x, wind.y, BoardPlumes.SPREAD, volume.lod);
-            put(at + 12, offset.x, offset.y, offset.z, 0);
-            put(at + 16, BoardPlumes.FLAME_LEVELS * level, BoardPlumes.SMOKE_LEVELS * level, 0, 0);
+            put(at + 12, offset.x, offset.y, offset.z, volume.pixels);
+            put(at + 16, BoardPlumes.FLAME_LEVELS * level, BoardPlumes.SMOKE_LEVELS * level, drift.x, drift.y);
             put(at + 20, light.r, light.g, light.b, 0);
             put(at + 24, sun.x, sun.y, sun.z, 0);
         }

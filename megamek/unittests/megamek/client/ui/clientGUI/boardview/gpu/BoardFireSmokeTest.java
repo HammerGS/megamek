@@ -153,6 +153,23 @@ class BoardFireSmokeTest {
     }
 
     @Test
+    void flamesTurnBeforeTheUpperSmokeAndBothSettleWhenTheWindDrops() {
+        var motion = new BoardPlumes.Motion();
+        motion.advance(wind(1, 90), 0);
+        assertTrue(motion.drift.x > motion.wind.x, "Cooler smoke travels farther downwind");
+        var aloft = motion.drift.cpy();
+        motion.advance(wind(1, 270), 0);
+        assertEquals(aloft, motion.drift, "Pausing holds the old column through a wind change");
+        motion.advance(wind(1, 270), .1f);
+        motion.advance(wind(1, 270), .1f);
+        assertTrue(motion.wind.x < 0 && motion.drift.x > 0, "The change reaches the flames first");
+        for (int i = 0; i < 30; i++) { motion.advance(wind(1, 270), .1f); }
+        assertTrue(motion.drift.x < motion.wind.x && motion.wind.x < 0);
+        for (int i = 0; i < 40; i++) { motion.advance(BoardAtmosphere.Effects.NONE, .1f); }
+        assertTrue(motion.wind.isZero(.01f) && motion.drift.isZero(.01f));
+    }
+
+    @Test
     void persistentSmokeFollowsTheBoardGustButFreezesWithPlayback() {
         var smoke = new BoardPlumes.Motion();
         var weather = wind(.6f, 90);
