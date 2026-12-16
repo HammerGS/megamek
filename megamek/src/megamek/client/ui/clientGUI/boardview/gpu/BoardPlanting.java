@@ -125,7 +125,7 @@ final class BoardPlanting {
 
     /**
      * Whether a model of a hex already has its pose: it stands there again whatever the detail, so its support is not
-     * read again (GpuTerrain#plantSupports).
+     * read again (PreparedTerrain#plantSupports).
      */
     boolean posed(Coords at, BoardScene.Feature feature) {
         var placed = poses.get(at);

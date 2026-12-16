@@ -107,7 +107,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
         return hash.digest(image.pixels());
     }
 
-    void collect(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners) {
+    void collect(BoardScene scene, PreparedTerrain prepared, List<Coords> owners) {
         field = molten ? prepared.lava() : prepared.water();
         if (field == null) { return; }
         if (!molten) { GpuWaterShader.prepareDetail(); }
@@ -130,7 +130,7 @@ final class VulkanWater implements GpuWaterfall.SpraySink {
     }
 
     /** Only still or flowing surface sheets are cacheable. Chunks with waterfalls or lava use collect directly. */
-    Section capture(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners) {
+    Section capture(BoardScene scene, PreparedTerrain prepared, List<Coords> owners) {
         int first = patches.size(), fieldCount = fields.size(), falling = curtains.size(), firstFan = fans.size();
         collect(scene, prepared, owners);
         if (fields.size() == fieldCount) { return null; }

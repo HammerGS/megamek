@@ -155,10 +155,10 @@ final class VulkanRoads {
         return scene;
     }
 
-    record Run(Coords owner, BoardSurface surface, List<GpuTerrain.RoadPatch> patches, Section kept) { }
+    record Run(Coords owner, BoardSurface surface, List<TerrainRoutes.RoadPatch> patches, Section kept) { }
 
     /** Let the workers encode coverage while the caller packs the ground and buildings of this chunk. */
-    List<Run> queueMasks(GpuTerrain.Prepared prepared, List<Coords> owners, ForkJoinPool workers) {
+    List<Run> queueMasks(PreparedTerrain prepared, List<Coords> owners, ForkJoinPool workers) {
         if (previous.isEmpty() && (slots == null || slots.isEmpty())
               && (prepared == null || prepared.roads().isEmpty())) { return List.of(); }
         var sorted = new ArrayList<Run>();
@@ -217,7 +217,7 @@ final class VulkanRoads {
         return new Section(List.copyOf(coats.subList(first, coats.size())), masks, rim);
     }
 
-    private void save(Coords owner, String material, GpuTerrain.RoadPatch patch, Cell cell) {
+    private void save(Coords owner, String material, TerrainRoutes.RoadPatch patch, Cell cell) {
         if (mesh.size() == 0) { return; }
         int stride = mesh.stride();
         var points = mesh.vertices.items;

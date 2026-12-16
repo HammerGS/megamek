@@ -77,7 +77,7 @@ class GpuTerrainLoadBenchmarkTest {
     }
 
     /**
-     * Times the region's Classic chunks as the terrain workers prepare them (GpuTerrain#prepareColumns), then digests
+     * Times the region's Classic chunks as the terrain workers prepare them (PreparedTerrain#prepareColumns), then digests
      * their columns hex by hex in the region's order, as the step-4 baseline digested GpuTilesetTerrain#column: an
      * equal checksum is the same column geometry.
      */
@@ -85,12 +85,12 @@ class GpuTerrainLoadBenchmarkTest {
           float floor, int[] region, int workers) throws Exception {
         ForkJoinPool pool = TerrainSettings.workers(workers);
         try {
-            List<CompletableFuture<GpuTerrain.Prepared>> results = new ArrayList<>();
+            List<CompletableFuture<PreparedTerrain>> results = new ArrayList<>();
             long start = System.nanoTime();
             for (int x = region[0]; x < Math.min(scene.width(), region[0] + region[2]); x += TerrainLod.CHUNK_SIZE) {
                 for (int y = region[1]; y < Math.min(scene.height(), region[1] + region[3]); y += TerrainLod.CHUNK_SIZE) {
                     int chunkX = x, chunkY = y;
-                    results.add(CompletableFuture.supplyAsync(() -> settings.call(() -> GpuTerrain.prepareColumns(scene,
+                    results.add(CompletableFuture.supplyAsync(() -> settings.call(() -> PreparedTerrain.prepareColumns(scene,
                           chunkX, chunkY, floor, currents, Set.of(), Map.of(), Map.of(), () -> { },
                           new TerrainLoadProgress())), pool));
                 }
@@ -149,7 +149,7 @@ class GpuTerrainLoadBenchmarkTest {
             }
             // The renderer keeps at most four chunks in flight and consumes them in order; the same bound and a
             // checksum of each finished chunk keep this measurement comparable and its memory flat.
-            List<CompletableFuture<GpuTerrain.Prepared>> results = new ArrayList<>();
+            List<CompletableFuture<PreparedTerrain>> results = new ArrayList<>();
             Sink out = new Sink();
             long triangles = 0;
             TreeMap<Long, Coords> largest = new TreeMap<>();
@@ -159,14 +159,14 @@ class GpuTerrainLoadBenchmarkTest {
             for (int next = 0, done = 0; done < chunks.size(); ) {
                 if (next < chunks.size() && next - done < 4) {
                     int[] chunk = chunks.get(next++);
-                    var result = CompletableFuture.supplyAsync(() -> settings.call(() -> GpuTerrain.prepare(scene,
+                    var result = CompletableFuture.supplyAsync(() -> settings.call(() -> PreparedTerrain.prepare(scene,
                           chunk[0], chunk[1], floor, lod, currents, settings, paint, () -> { },
                           new TerrainLoadProgress(), masks)), pool);
                     result.thenRun(() -> lastPrepared.accumulateAndGet(System.nanoTime(), Math::max));
                     results.add(result);
                     continue;
                 }
-                GpuTerrain.Prepared prepared = results.set(done++, null).join();
+                PreparedTerrain prepared = results.set(done++, null).join();
                 triangles += digest(out, prepared);
                 for (var sculpt : prepared.sculpts().entrySet()) {
                     long count = sculpt.getValue().blended().values().stream().mapToLong(List::size).sum();
@@ -226,7 +226,7 @@ class GpuTerrainLoadBenchmarkTest {
     }
 
     /** Everything a chunk hands to the mesh builders, in a fixed order; returns its blended triangle count. */
-    private static long digest(Sink out, GpuTerrain.Prepared prepared) {
+    private static long digest(Sink out, PreparedTerrain prepared) {
         long blended = 0;
         List<Coords> ordered = new ArrayList<>(prepared.surfaces().keySet());
         ordered.sort(Comparator.comparingInt(Coords::getX).thenComparingInt(Coords::getY));

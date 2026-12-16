@@ -61,7 +61,7 @@ final class KitFrame {
                   BoardScene.FeatureKind.BUILDING);
             var at = tile(new Coords(5, 2), List.of(feature));
             var kit = GpuBuilding.kit(feature.asset(), feature.footprintScale());
-            // GpuTerrain holds the last authored mesh when a building has fewer levels than the prop rule.
+            // Reuse the last authored mesh when a building has fewer levels than the prop rule.
             int level = Math.min(lod, kit.lods().size() - 1);
             builder.add(ConnectedKit.model(kit, level, 4, new int[6], 0, GpuBuilding.seed(at, feature), "heavy"),
                   Vector3.Zero);

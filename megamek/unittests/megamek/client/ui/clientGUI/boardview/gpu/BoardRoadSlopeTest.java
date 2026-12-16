@@ -463,7 +463,7 @@ class BoardRoadSlopeTest {
             var surface = new BoardSurface(scene, scene.tile(at), lod);
             var nativeSurface = new BoardSurface(natural, natural.tile(at), lod);
             var walls = surface.walls(scene, BoardGeometry.floor(scene));
-            var rendered = GpuTerrain.prepareWalls(scene, surface, BoardGeometry.floor(scene), Map.of());
+            var rendered = PreparedTerrain.prepareWalls(scene, surface, BoardGeometry.floor(scene), Map.of());
             assertEquals(walls.stream().filter(face -> face.landEdge() == edge).toList(), rendered.entrySet().stream()
                   .filter(entry -> entry.getKey().edge() == edge).flatMap(entry -> entry.getValue().stream()).toList(),
                   "Rendering must reuse the completed cliff, without rebuilding overlapping walls per road segment");

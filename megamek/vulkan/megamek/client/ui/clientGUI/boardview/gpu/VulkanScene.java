@@ -464,7 +464,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
     }
 
-    private boolean cacheable(GpuTerrain.Prepared terrain, List<Coords> owners) {
+    private boolean cacheable(PreparedTerrain terrain, List<Coords> owners) {
         if (owners.isEmpty() || terrain.lava() != null || editor != null && !terrain.roads().isEmpty()
               || !terrain.authored().isEmpty()) { return false; }
         if (terrain.water() != null) {
@@ -502,7 +502,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         }
     }
 
-    private record Packing(List<Slice> slices, ForkJoinTask<GpuTerrain.Prepared> work) { }
+    private record Packing(List<Slice> slices, ForkJoinTask<PreparedTerrain> work) { }
 
     private List<Slice> slices(List<Coords> owners, boolean individual, Map<Coords, Section> candidates) {
         if (!individual || owners.size() < 2) {
@@ -797,9 +797,9 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
                         continue;
                     }
                     var next = workers.submit(() -> settings.call(() -> load.classic
-                          ? GpuTerrain.prepareColumns(scene, column, row, floor, currents, java.util.Set.of(),
+                          ? PreparedTerrain.prepareColumns(scene, column, row, floor, currents, java.util.Set.of(),
                                 Map.of(), paint, load::check, section)
-                          : GpuTerrain.preparePersistent(scene, column, row, endX, endY, floor, load.lod, currents, settings,
+                          : PreparedTerrain.preparePersistent(scene, column, row, endX, endY, floor, load.lod, currents, settings,
                                 paint, load::check, section, masks, load.roots, kept, roads::roadbed)));
                     if (previous != null) { emit.accept(previous, workers); }
                     previous = new Packing(slices, next);
@@ -1367,7 +1367,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
     public void feature(BoardScene.Tile tile, BoardScene.Feature feature) {
         currentFeature = feature;
         if (editor != null) {
-            editor.route = feature != null && GpuTerrain.routeFeature(tile, feature);
+            editor.route = feature != null && TerrainRoutes.routeFeature(tile, feature);
             editor.authored = feature != null && GpuAuthoredBuilding.supports(feature) ? feature.decoration().id() : null;
         }
     }
@@ -1611,7 +1611,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         structure.inf();
     }
 
-    /** As in GpuTerrain.roofBounds, keep the tallest prop or all the props on a bridge. */
+    /** Keep the tallest prop or all the props on a bridge. */
     private void roof(Coords at, BoundingBox placed) {
         var current = roofs.get(at);
         if (current == null) { roofs.put(at, new BoundingBox(placed)); }

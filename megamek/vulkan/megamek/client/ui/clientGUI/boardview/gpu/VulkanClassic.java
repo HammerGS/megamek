@@ -154,7 +154,7 @@ final class VulkanClassic {
         return image.rgba(v * image.width() + u);
     }
 
-    void emit(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners, VulkanScene sink) {
+    void emit(BoardScene scene, PreparedTerrain prepared, List<Coords> owners, VulkanScene sink) {
         for (var at : owners) {
             var tile = scene.tile(at);
             var column = prepared.topography().get(at);

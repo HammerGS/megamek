@@ -35,10 +35,10 @@ class BoardBridgeMaterialsTest {
             return BoardScenes.tile(c, approach, 9 << axis, 0, BoardScene.Surface.GRASS);
         });
         var banks = at.allAdjacent();
-        var side = GpuTerrain.RouteSide.of(scene, banks, TerrainLod.FULL, TerrainSettings.capture(), false);
+        var side = TerrainRoutes.RouteSide.of(scene, banks, TerrainLod.FULL, TerrainSettings.capture(), false);
         var center = BoardGeometry.center(at, 0);
         for (var bank : banks) {
-            var asphalt = GpuTerrain.coats(side, bank).stream()
+            var asphalt = TerrainRoutes.coats(side, bank).stream()
                   .filter(p -> p.source().coords().equals(bank) && p.patch().texture().equals("roads/asphalt")
                         && p.patch().fade().wheels()).findFirst().orElseThrow();
             var gate = new Vector3(center).sub(BoardGeometry.center(bank, 0)).scl(.5f / BoardGeometry.hexScale());

@@ -540,7 +540,7 @@ final class VulkanProps {
         return retained;
     }
 
-    void preview(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners) {
+    void preview(BoardScene scene, PreparedTerrain prepared, List<Coords> owners) {
         beginChunk();
         collect(scene, prepared, owners, null, null, null);
     }
@@ -603,7 +603,7 @@ final class VulkanProps {
     }
 
     /** Retain only sections that can be fully replayed. Missing vegetation must retry placement next time. */
-    boolean collect(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners, Planting planting,
+    boolean collect(BoardScene scene, PreparedTerrain prepared, List<Coords> owners, Planting planting,
           GpuAssets assets, Section section) {
         boolean routes = planting == null;
         boolean complete = true;
@@ -639,7 +639,7 @@ final class VulkanProps {
             }
             BoardPlantColony colony = null;
             for (var feature : routes ? BoardFeatures.fittedControls(scene, tile) : planting.features(tile)) {
-                if (routes && !GpuTerrain.routeFeature(tile, feature)) { continue; }
+                if (routes && !TerrainRoutes.routeFeature(tile, feature)) { continue; }
                 if (feature.decoration() != null && feature.decoration().kind().equals("decal")) { continue; }
                 if (surface.columns() && !BoardFeatures.columnFeature(tile, feature, this::foliage)) { continue; }
                 sink.feature(tile, feature);

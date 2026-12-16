@@ -131,7 +131,7 @@ final class GpuEditorPreview implements Disposable {
     /** The installed pending infrastructure; it stays until a comparison for a later preview replaces it. */
     private GpuTerrain.EditorRoutes routes;
     /** The route comparison under way on a worker ({@link GpuTerrain#compareRoutes}); stale once a later preview is built. */
-    private CompletableFuture<List<GpuTerrain.RouteChange>> comparing;
+    private CompletableFuture<List<TerrainRoutes.RouteChange>> comparing;
     private boolean stale;
     private FrameBuffer ghostLayer;
     private final SpriteBatch composite;
@@ -491,7 +491,7 @@ final class GpuEditorPreview implements Disposable {
      * scenery, not a route piece, and new or going.
      */
     static boolean objectGhost(BoardScene.Tile tile, BoardScene.Feature feature, boolean erase) {
-        return (feature.decoration() != null || feature.authoredPlacement()) && !GpuTerrain.routeFeature(tile, feature)
+        return (feature.decoration() != null || feature.authoredPlacement()) && !TerrainRoutes.routeFeature(tile, feature)
               && (erase || !tile.features().contains(feature));
     }
 

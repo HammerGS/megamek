@@ -115,7 +115,7 @@ final class VulkanGround {
         return (wall ? WALL : GROUND)[family];
     }
 
-    static void emit(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners, Sink sink,
+    static void emit(BoardScene scene, PreparedTerrain prepared, List<Coords> owners, Sink sink,
           VulkanProps.Planting planting, VulkanElevators elevators) {
         var waters = new IdentityHashMap<BoardSurface, GpuWaterCover>();
         for (Coords owner : owners) {
@@ -126,7 +126,7 @@ final class VulkanGround {
                 sink.plane(tile, surface);
             } else if (BoardFeatures.shaft(tile)) {
                 // The solid hex is retained for picking. Draw only the platform and the lift beneath it.
-                elevators.emit(tile, GpuTerrain.elevator(scene, prepared, tile), sink);
+                elevators.emit(tile, prepared.elevator(scene, tile), sink);
             } else {
                 var plan = prepared.sculpts().get(owner);
                 if (plan == null) {
@@ -180,7 +180,7 @@ final class VulkanGround {
         }
     }
 
-    private static void formed(BoardScene scene, GpuTerrain.Prepared prepared, Map<BoardSurface, GpuWaterCover> waters,
+    private static void formed(BoardScene scene, PreparedTerrain prepared, Map<BoardSurface, GpuWaterCover> waters,
           Sink sink, BoardSurface surface, BoardSurface.Face face) {
         var water = GpuWaterCover.clippingWater(surface, face, scene, prepared.surfaces());
         if (water == null) {
@@ -234,7 +234,7 @@ final class VulkanGround {
         sink.triangle(owner, CONCRETE_WALL, face.a(), face.b(), face.c(), null, null, null, null);
     }
 
-    private static void plain(BoardScene scene, GpuTerrain.Prepared prepared, Sink sink, BoardSurface surface) {
+    private static void plain(BoardScene scene, PreparedTerrain prepared, Sink sink, BoardSurface surface) {
         var tile = surface.tile;
         Coords owner = tile.coords();
         boolean volcanic = tile.liquid().volcanic();

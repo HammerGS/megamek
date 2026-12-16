@@ -36,7 +36,7 @@ class BoardPlantingTest {
         var changed = state.update(BoardScenes.replace(board, crater), settings);
         assertTrue(state.planting().retainsField(new Coords(6, 6)));
         // The retained neighbour needs no mesh, but the coral still needs its original ground.
-        var prepared = GpuTerrain.preparePersistent(changed, 3, 3, 7, 7, BoardGeometry.floor(changed),
+        var prepared = PreparedTerrain.preparePersistent(changed, 3, 3, 7, 7, BoardGeometry.floor(changed),
               TerrainLod.MEDIUM, Map.of(), settings, Map.of(), () -> { }, new TerrainLoadProgress(),
               new GpuRoads.Masks(), state.planting(), Set.of(AT.translated(0)), ignored -> changed);
         var expected = AT.allAdjacent();

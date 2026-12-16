@@ -170,7 +170,7 @@ final class VulkanEditorGhosts implements AutoCloseable {
             if (brush.routes().isEmpty()) { return Set.of(); }
             var tiles = new ArrayList<>(scene.tiles());
             brush.routes().forEach((at, tile) -> tiles.set(scene.index(at), tile));
-            var change = GpuTerrain.compare(scene, scene.withTiles(tiles), List.copyOf(brush.routes().keySet()),
+            var change = TerrainRoutes.compare(scene, scene.withTiles(tiles), List.copyOf(brush.routes().keySet()),
                   TerrainLod.FULL, board.settings(), false);
             emitted.clear();
             erase = false;
@@ -182,7 +182,7 @@ final class VulkanEditorGhosts implements AutoCloseable {
 
         private Color colour(Coords at) { return erase || brush.stubs().contains(at) ? ERASE : PAINT; }
 
-        private void routes(GpuTerrain.RouteSide side, List<Coords> cells) {
+        private void routes(TerrainRoutes.RouteSide side, List<Coords> cells) {
             if (cells.isEmpty()) { return; }
             var prepared = side.prepared();
             var props = new VulkanProps(this, null);
@@ -198,7 +198,7 @@ final class VulkanEditorGhosts implements AutoCloseable {
                     }
                     emitted.add(at);
                 }
-                for (var coat : GpuTerrain.coats(side, at)) {
+                for (var coat : TerrainRoutes.coats(side, at)) {
                     for (var face : coat.triangles()) {
                         triangle(target, face.a(), face.b(), face.c(), colour(at), .55f);
                         if (bounds != null) { bounds.ext(face.a()).ext(face.b()).ext(face.c()); }

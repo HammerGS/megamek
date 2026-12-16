@@ -26,7 +26,7 @@ final class VulkanIce {
 
     private final List<Patch> patches = new ArrayList<>();
 
-    List<Patch> collect(GpuTerrain.Prepared prepared, List<Coords> owners) {
+    List<Patch> collect(PreparedTerrain prepared, List<Coords> owners) {
         int first = patches.size();
         for (var at : owners) {
             var surface = prepared.surfaces().get(at);

@@ -43,7 +43,7 @@ final class VulkanReeds implements AutoCloseable {
 
         boolean empty() { return chunks.isEmpty(); }
 
-        Section capture(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners) {
+        Section capture(BoardScene scene, PreparedTerrain prepared, List<Coords> owners) {
             int start = roots.size;
             collect(scene, prepared, owners);
             if (start == roots.size) { return null; }
@@ -58,7 +58,7 @@ final class VulkanReeds implements AutoCloseable {
         }
 
         /** Pack the sparsest roots first. Each finer draw extends the same prefix with one more seed interval. */
-        void collect(BoardScene scene, GpuTerrain.Prepared prepared, List<Coords> owners) {
+        void collect(BoardScene scene, PreparedTerrain prepared, List<Coords> owners) {
             if (prepared.plants().isEmpty()) { return; }
             int first = roots.size / INSTANCE_WORDS;
             var bounds = new BoundingBox().inf();

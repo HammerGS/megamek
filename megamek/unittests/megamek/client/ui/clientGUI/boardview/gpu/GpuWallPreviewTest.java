@@ -82,7 +82,7 @@ class GpuWallPreviewTest {
 
     /** The tiles whose route pieces the committed builders make differently, as the editor preview replaces them. */
     private static Set<Coords> changed(BoardScene before, BoardScene after, Set<Coords> candidates) {
-        return Set.copyOf(GpuTerrain.changedRoutes(before, after, List.copyOf(candidates), TerrainLod.FULL,
+        return Set.copyOf(TerrainRoutes.changedRoutes(before, after, List.copyOf(candidates), TerrainLod.FULL,
               TerrainSettings.capture(), false));
     }
 
