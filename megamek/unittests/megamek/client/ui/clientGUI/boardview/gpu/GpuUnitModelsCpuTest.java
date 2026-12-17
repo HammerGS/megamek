@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Set;
 
 import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Quaternion;
 import com.badlogic.gdx.math.Vector3;
 import megamek.common.Configuration;
 import megamek.common.ResolvedAttack;
@@ -196,6 +197,30 @@ class GpuUnitModelsCpuTest {
             assertArrayEquals(original, rest.globalTransform.val);
             drawn.calculateTransforms();
             assertArrayEquals(bent, moving.globalTransform.val);
+
+            // Halfway onto a carrier, each rider blends from its own arm position.
+            var unit = new BoardScene.Unit(1, -1, "Platoon", UnitPlaybackFixture.unit(1, 0).location(),
+                  null, false, null, 1, false, selection, 0);
+            var carrier = UnitPlaybackFixture.unit(2, 1);
+            var boarding = new UnitAttachmentMotion(new BoardScene.AttachmentChange(0, unit,
+                  unit.withAttachment(new BoardScene.Attachment(carrier.id(), false)), carrier,
+                  BoardScene.Release.BOARD));
+            boarding.seconds = boarding.duration() * .5f;
+            var animator = new UnitAnimator();
+            animator.apply(model, pose, unit, UnitMotion.Sample.STILL, 0, 0, true, 0);
+            String arm = first.joints().get("leftForearm");
+            var raised = pose.joint(first, arm);
+            var lowered = pose.joint(second, arm);
+            var neutral = model.restPose().joint(first, arm);
+            raised.rotation.set(neutral.rotation).mul(new Quaternion(Vector3.X, 35));
+            raised.translation.set(neutral.translation).add(0, 0, 2);
+            lowered.rotation.set(neutral.rotation).mul(new Quaternion(Vector3.X, -35));
+            lowered.translation.set(neutral.translation).add(0, 0, -2);
+            animator.attachmentPose(false, 0, boarding);
+            assertEquals(1, Math.abs(raised.rotation.dot(neutral.rotation)), .0001f);
+            assertTrue(Math.abs(lowered.rotation.dot(neutral.rotation)) < .99f);
+            assertEquals(neutral.translation.z + 1, raised.translation.z, .0001f);
+            assertEquals(neutral.translation.z - 1, lowered.translation.z, .0001f);
 
             assertTrue(moving.visible());
             pose.joint(first, shin).forParts(part -> part.enabled(false));

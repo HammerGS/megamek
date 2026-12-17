@@ -476,26 +476,33 @@ final class UnitAnimator {
         float travel = transition == null ? 0 : MathUtils.sin(transition.progress() * MathUtils.PI);
         float landing = transition == null || transition.boarding() || transition.event.release() == BoardScene.Release.WATER ? 0
               : MathUtils.sin(MathUtils.clamp((transition.progress() - .65f) / .35f, 0, 1) * MathUtils.PI) * .7f;
+        var startTurn = new Quaternion();
+        var startPosition = new Vector3();
         for (Body body : bodies) {
             if (!body.rig.trooper()) { continue; }
-            Map<Joint, Quaternion> ground = new HashMap<>();
-            Map<Joint, Vector3> positions = new HashMap<>();
-            body.joints.values().forEach(joint -> ground.put(joint, joint.node.rotation.cpy()));
-            body.joints.values().forEach(joint -> positions.put(joint, joint.node.translation.cpy()));
             float phase = clock * 7 + Math.floorMod(body.rig.container().hashCode(), 37);
             float strike = hostile ? Math.max(0, MathUtils.sin(phase)) : 0;
-            body.reset();
-            body.rotate("leftArm", Vector3.X, 125);
-            body.rotate("leftForearm", Vector3.X, -35);
-            body.rotate("rightArm", Vector3.X, 110 - strike * 60);
-            body.rotate("rightForearm", Vector3.X, -25 + strike * 65);
-            body.rotate("leftLeg", Vector3.X, 45);
-            body.rotate("rightLeg", Vector3.X, 30);
-            body.rotate("leftShin", Vector3.X, -90);
-            body.rotate("rightShin", Vector3.X, -75);
-            body.rotate("torso", Vector3.X, 8 + strike * 7);
-            body.joints.values().forEach(joint -> joint.node.rotation.set(ground.get(joint).slerp(joint.node.rotation, grip)));
-            body.joints.values().forEach(joint -> joint.node.translation.set(positions.get(joint).lerp(joint.node.translation, grip)));
+            body.hover = 0;
+            // Each grip is a local rotation. Blend before advancing to the next joint.
+            for (var role : body.joints.entrySet()) {
+                var joint = role.getValue();
+                startTurn.set(joint.node.rotation);
+                startPosition.set(joint.node.translation);
+                joint.reset();
+                switch (role.getKey()) {
+                    case "leftArm" -> joint.rotate(Vector3.X, 125);
+                    case "leftForearm" -> joint.rotate(Vector3.X, -35);
+                    case "rightArm" -> joint.rotate(Vector3.X, 110 - strike * 60);
+                    case "rightForearm" -> joint.rotate(Vector3.X, -25 + strike * 65);
+                    case "leftLeg" -> joint.rotate(Vector3.X, 45);
+                    case "rightLeg" -> joint.rotate(Vector3.X, 30);
+                    case "leftShin" -> joint.rotate(Vector3.X, -90);
+                    case "rightShin" -> joint.rotate(Vector3.X, -75);
+                    case "torso" -> joint.rotate(Vector3.X, 8 + strike * 7);
+                }
+                joint.node.rotation.set(startTurn.slerp(joint.node.rotation, grip));
+                joint.node.translation.set(startPosition.lerp(joint.node.translation, grip));
+            }
             float climb = transition != null && !transition.thrown() ? travel * MathUtils.sin(phase * 1.4f) : 0;
             body.rotate("leftArm", Vector3.X, 20 * climb);
             body.rotate("rightArm", Vector3.X, -20 * climb);
