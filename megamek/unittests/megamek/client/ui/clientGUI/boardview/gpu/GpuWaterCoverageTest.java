@@ -70,6 +70,36 @@ class GpuWaterCoverageTest {
     }
 
     @ParameterizedTest
+    @ValueSource(booleans = { false, true })
+    void aSubmergedFaceKeepsOnlyTheCutsWhereTheWaterSlopeChanges(boolean bent) {
+        var tile = BoardScenes.tile(new Coords(0, 0), BoardScene.Surface.GRASS, 0, 1, 0);
+        var scene = new BoardScene(0, 1, 1, List.of(tile), List.of(), List.of(), -1, "", List.of());
+        var water = new BoardSurface(scene, tile);
+        water.waterFaces.clear();
+        var middle = new Vector3(4, 0, bent ? 6 : 2);
+        var tip = new Vector3(4, 8, 2);
+        water.waterFaces.add(new BoardSurface.Face(new Vector3(0, 0, 1), middle, tip, BoardSurface.Finish.TOP));
+        water.waterFaces.add(new BoardSurface.Face(middle, new Vector3(8, 0, 3), tip, BoardSurface.Finish.TOP));
+
+        var face = new BoardSurface.Face(new Vector3(2, 1, 0), new Vector3(6, 1, 0),
+              new Vector3(2, 3, 0), BoardSurface.Finish.BED);
+        var cover = GpuWaterCover.coveringWaters(scene, water, Map.of(tile.coords(), water));
+        var pieces = new ArrayList<List<TerrainVertex>>();
+        GpuWaterCover.coveredPolygons(water, face, cover, Integer.MAX_VALUE,
+              p -> new TerrainVertex(p, Vector3.Z, 2, 3, new Color(1, 0, 0, .35f)), pieces::add);
+
+        assertEquals(bent ? 2 : 1, pieces.size());
+        // One eighth of the way from the midpoint to the tip, both pieces must encode the ridge's height.
+        var seam = pieces.stream().flatMap(List::stream).filter(v -> v.position.epsilonEquals(4, 1, 0, .001f)).toList();
+        assertEquals(bent ? 2 : 0, seam.size());
+        var expected = TerrainShore.waterColor(1, 5.5f, 0);
+        for (var vertex : seam) {
+            assertEquals(expected.g, vertex.color.g, .00001f);
+            assertEquals(expected.b, vertex.color.b, .00001f);
+        }
+    }
+
+    @ParameterizedTest
     @MethodSource("riverBankCases")
     void exposedRiverBanksKeepTheWaterlineWithoutChangingTheirGeometry(BoardScene.Surface family, boolean frozen) {
         var geometry = BoardGeometry.tuning();
