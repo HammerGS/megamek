@@ -535,6 +535,13 @@ vec3 groundLayer(vec2 p, mat2 grad, out vec4 pigment, out vec2 xy, int desertSlo
 }
 
 #ifdef SOIL_PASS
+const float GRAVEL_UP = .68;
+bool gravelOnly = false;
+
+bool gravelBed() {
+    return hasShore && u_gravelSlot >= 0.0 && bankProfile.y < 0.0 && bankProfile.y >= -1.5;
+}
+
 // Ground, its settled floor and the raised fungal crust share the same world projection.
 // Use explicit gradients even when only a narrow slope contains both materials.
 float lowerCoverShare = 0.0;
@@ -886,6 +893,16 @@ vec4 projectedGround(vec3 n, vec3 face, vec3 wx, vec3 wy, out vec4 color, out ve
         }
     }
     if (topOnly || texCoord.x >= 0.0) { groundFields = groundPatches(world / u_metre, phaseOffset); }
+    // A single non-volcanic bed can be fully covered by the gravel below. Keep the fields for beach
+    // and biome overlays. Even snow's .12 m height offset cannot expose soil below -.16 - .12 m.
+    gravelOnly = gravelBed() && bankProfile.y <= -1.0 && bankProfile.x <= -.28 && n.z >= GRAVEL_UP
+          && surface.w >= 0.0 && texCoord.y >= 0.0 && int(round(tint.a)) != int(VOLCANO_FAMILY);
+    if (gravelOnly) {
+        color = vec4(0.0);
+        orm = vec3(0.0);
+        normal = n;
+        return vec4(0.0);
+    }
     // A stone below level zero still exposes its own grain above the basin floor.
     if (hasFloors && texCoord.y >= 0.0) {
         lowerCoverShare = sunkenShare(world / u_metre, n.z);
@@ -1386,7 +1403,7 @@ void main() {
     int apron = -1;
     float up = slopeNormal.z;
     bool weathered = bankProfile.y < 0.0 ? bankProfile.x > -1.0 : bankProfile.y == 0.0 || up > .75;
-    if (natural && up >= .25 && texCoord.y >= 0.0) {
+    if (natural && !gravelOnly && up >= .25 && texCoord.y >= 0.0) {
         int id = mixed ? families[dominantPair(coverShares).x] : families.x;
         bool mineral = mineralCap(id);
         bool exposed = bankProfile.y >= 0.0 || bankProfile.x > -.45;
@@ -1412,7 +1429,7 @@ void main() {
             }
         }
     }
-    if (natural && (weathered || turf.a > 0.0 || earth > 0.0 || sandstone > 0.0 || apron >= 0)) {
+    if (natural && !gravelOnly && (weathered || turf.a > 0.0 || earth > 0.0 || sandstone > 0.0 || apron >= 0)) {
         vec3 p = world / u_metre;
         vec3 fields = groundFields;
         bankFields = fields.xy;
@@ -1436,8 +1453,7 @@ void main() {
     // material there would expose white snow under the water. Rock faces have a separate tag.
     bool snowyBank = (flags & 4) != 0;
     float bedUp = snowyBank ? 1.0 : slopeNormal.z;
-    if (hasShore && u_gravelSlot >= 0.0 && bankProfile.y < 0.0 && bankProfile.y >= -1.5
-          && bankProfile.x < max(.34, waterLine) && bedUp > .32 && basalt < 1.0) {
+    if (gravelBed() && bankProfile.x < max(.34, waterLine) && bedUp > .32 && basalt < 1.0) {
         // The main slot names a triangle's palette. Its actual contribution can fall to zero along a bank.
         float arid = 0.0;
         if (u_aridGravel.x >= 0.0) {
@@ -1466,7 +1482,7 @@ void main() {
             float shallow = bank.x + .5 * dry * (bank.y - bank.x) + grass * (bank.x * bank.x * bank.x - bank.x);
             sediment = mix(sediment, shallow, clamp(2.0 * (bankProfile.y + 1.0), 0.0, 1.0));
         }
-        float wash = sediment * smoothstep(.32, .68, bedUp) * (1.0 - basalt);
+        float wash = sediment * smoothstep(.32, GRAVEL_UP, bedUp) * (1.0 - basalt);
         float weight = materialWeights(vec4(1.0 - wash, wash, 0.0, 0.0), vec4(base.a, stones.a, 0.0, 0.0)).y;
         if (snowyBank) { weight = mix(wash, weight, .22); }
         base = mix(base, stones, weight);
