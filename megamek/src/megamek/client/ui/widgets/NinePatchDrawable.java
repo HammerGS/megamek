@@ -84,13 +84,21 @@ public final class NinePatchDrawable extends Drawable implements TransformDrawab
             quad(0, x, y, width, height, packed);
             return;
         }
-        float[] left = { x, x + corner, x + width - corner };
-        float[] bottom = { y, y + corner, y + height - corner };
-        float[] across = { corner, width - corner - corner, corner };
-        float[] up = { corner, height - corner - corner, corner };
-        for (int cell = 0; cell < 9; cell++) {
-            quad(cell, left[cell % 3], bottom[cell / 3], across[cell % 3], up[cell / 3], packed);
-        }
+        float middleX = x + corner;
+        float rightX = x + width - corner;
+        float across = width - corner - corner;
+        float middleY = y + corner;
+        float topY = y + height - corner;
+        float up = height - corner - corner;
+        quad(0, x, y, corner, corner, packed);
+        quad(1, middleX, y, across, corner, packed);
+        quad(2, rightX, y, corner, corner, packed);
+        quad(3, x, middleY, corner, up, packed);
+        quad(4, middleX, middleY, across, up, packed);
+        quad(5, rightX, middleY, corner, up, packed);
+        quad(6, x, topY, corner, corner, packed);
+        quad(7, middleX, topY, across, corner, packed);
+        quad(8, rightX, topY, corner, corner, packed);
     }
 
     private void quad(int cell, float x, float y, float width, float height, float packed) {
