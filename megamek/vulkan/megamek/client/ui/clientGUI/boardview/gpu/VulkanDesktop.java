@@ -13,6 +13,7 @@ import java.nio.ByteOrder;
 import java.util.concurrent.locks.LockSupport;
 
 import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Texture;
 import org.lwjgl.glfw.Callbacks;
 import org.megamek.render.vulkan.*;
 
@@ -80,22 +81,23 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
     }
 
     @Override
-    public void hologram(int art, int width, int height, float time, float reveal, float[] tint) {
+    public void hologram(Texture art, int width, int height, float time, float reveal, float[] tint) {
         overlay.clear().putFloat(width).putFloat(height).putFloat(time).putFloat(reveal);
         overlay.putFloat(tint[0]).putFloat(tint[1]).putFloat(tint[2]).putFloat(0);
         command(art);
     }
 
     @Override
-    public void ambience(int mask, int width, int height, float time, float strength, float lightU, float lightV, float cell) {
+    public void ambience(Texture mask, int width, int height, float time, float strength, float lightU, float lightV,
+          float cell) {
         overlay.clear().putFloat(width).putFloat(height).putFloat(time).putFloat(strength);
         overlay.putFloat(lightU).putFloat(lightV).putFloat(0).putFloat(cell);
         command(mask);
     }
 
-    private void command(int texture) {
+    private void command(Texture page) {
         if (command == null) { command = effect("command-menu.frag", 1, overlay.capacity(), true); }
-        source[0] = texture;
+        source[0] = VulkanHudTextures.id(page);
         command.queue(overlay.flip(), source);
     }
 
@@ -107,11 +109,12 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
     }
 
     @Override
-    public void battle(int art, int mask, int blasts, float time, float strength, int count, float[] ends, float[] colours) {
+    public void battle(Texture art, Texture mask, Texture blasts, float time, float strength, int count, float[] ends,
+          float[] colours) {
         if (battle == null) { battle = effect("battle-menu.frag", pages.length, parameters.capacity(), false); }
-        pages[0] = art;
-        pages[1] = mask;
-        pages[2] = blasts;
+        pages[0] = VulkanHudTextures.id(art);
+        pages[1] = VulkanHudTextures.id(mask);
+        pages[2] = VulkanHudTextures.id(blasts);
         // Four pairs of normalized 16-bit values per beam keep the whole block under Vulkan's 128-byte guarantee.
         parameters.clear().putFloat(time).putFloat(strength).putInt(count).putInt(0);
         for (int i = 0; i < count * 4; i += 4) {
@@ -144,7 +147,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
             var desktop = new VulkanDesktop(sprites, chain, cache, target);
             // Retire submissions before disposing the listener. Cleanup failures stay suppressed on
             // the original submit, allocation or presentation failure, including after device loss.
-            try (desktop; var services = new VulkanHudServices(window, target, desktop.textures.api());
+            try (desktop; var services = new VulkanHudServices(window, target, desktop.textures);
                   Closeable scene = root::releaseDesktop;
                   Closeable retire = chain::await;
                   Closeable callbacks = () -> Callbacks.glfwFreeCallbacks(window.handle())) {

@@ -553,8 +553,7 @@ final class StartBattleEffects implements Disposable {
     /** The desktop composites the art and both overlays together, before drawing any menu widgets. */
     boolean drawBackdrop(Texture backdrop, float time, float strength) {
         if (desktop == null || mask == null || strength <= 0) { return false; }
-        desktop.battle(GdxTexture.gdx(backdrop).getTextureObjectHandle(), GdxTexture.gdx(mask).getTextureObjectHandle(),
-              GdxTexture.gdx(blasts).getTextureObjectHandle(), time, strength, beams.size(), beamEnds, beamColours);
+        desktop.battle(backdrop, mask, blasts, time, strength, beams.size(), beamEnds, beamColours);
         return true;
     }
 

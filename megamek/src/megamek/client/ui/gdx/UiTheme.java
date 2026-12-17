@@ -2501,7 +2501,7 @@ public final class UiTheme implements Disposable {
 
         private final AtlasLayout layout;
         private final List<Page> pages = new ArrayList<>();
-        private final List<Texture> textures = new ArrayList<>();
+        private final List<UiPixels.Page> textures = new ArrayList<>();
         private final List<Texture> view = java.util.Collections.unmodifiableList(textures);
         private boolean dirty;
 
@@ -2527,20 +2527,13 @@ public final class UiTheme implements Disposable {
             for (int i = 0; i < pages.size(); i++) {
                 var page = pages.get(i);
                 if (!page.dirty) { continue; }
-                Texture texture;
                 if (i == textures.size()) {
-                    texture = UiPixels.coverage(SIZE, SIZE, page.coverage, world);
+                    var texture = UiPixels.coverage(SIZE, SIZE, page.coverage, world);
                     textures.add(texture);
                     texture.setFilter(world ? Texture.Filter.MIPMAP : Texture.Filter.LINEAR);
-                } else if (world) {
-                    // The mip chain follows the whole page.
-                    texture = textures.get(i);
-                    UiPixels.reload(texture);
                 } else {
-                    texture = textures.get(i);
-                    UiPixels.rows(texture, page.coverage, page.top, page.bottom - page.top);
+                    textures.get(i).changed(page.top, page.bottom - page.top);
                 }
-                if (world) { UiPixels.boardText(texture); }
                 page.dirty = false;
                 page.top = SIZE;
                 page.bottom = 0;

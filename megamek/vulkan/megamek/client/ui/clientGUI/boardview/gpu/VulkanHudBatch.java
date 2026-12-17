@@ -7,7 +7,6 @@ import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.math.Affine2;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector2;
-import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Color;
@@ -139,7 +138,7 @@ final class VulkanHudBatch implements Batch, UiTip.Renderer {
     }
 
     private void use(Texture texture) {
-        use(GdxTexture.gdx(texture).getTextureObjectHandle());
+        use(VulkanHudTextures.id(texture));
     }
 
     private void use(int id) {

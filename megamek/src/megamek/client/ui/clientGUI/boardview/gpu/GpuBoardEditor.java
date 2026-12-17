@@ -15,15 +15,11 @@ import java.util.Map;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.assets.AssetManager;
-import com.badlogic.gdx.assets.loaders.TextureLoader;
-import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.math.MathUtils;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.clientGUI.GUIPreferences;
-import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiCardGrid;
 import megamek.client.ui.gdx.UiChoiceGrid;
@@ -56,7 +52,6 @@ import megamek.client.ui.widgets.Stack;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
-import megamek.client.ui.widgets.TextureRegion;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.client.ui.widgets.Touchable;
 import megamek.common.Configuration;
@@ -210,7 +205,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     private final ScrollPane inspectorScroll, layersScroll, libraryScroll, tilesScroll;
     private final UiKit.SearchField librarySearch, themeFind;
     private TextField searchField;
-    private final AssetManager thumbnails = new AssetManager();
+    private final GpuEditorPictures thumbnails = new GpuEditorPictures(this::noPreview);
     GpuEditorPreviews renderer;
     boolean pendingEdit;
     private final GpuEditorModelPreviews models = new GpuEditorModelPreviews();
@@ -224,13 +219,6 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     private final List<Loading> loading = new ArrayList<>();
     /** The cards drawn now, by their image: the ids their pictures are kept under once drawn (GpuEditorThumbnail). */
     private final Map<Image, String> drawing = new HashMap<>();
-    /** A picture file shows as a drawn sample does. */
-    private static final TextureLoader.TextureParameter SMOOTH = new TextureLoader.TextureParameter();
-    static {
-        // Opaque PNGs and custom thumbnails use the same format as live cards on both backends.
-        SMOOTH.format = Pixmap.Format.RGBA8888;
-        SMOOTH.minFilter = SMOOTH.magFilter = com.badlogic.gdx.graphics.Texture.TextureFilter.Linear;
-    }
     private final List<UiButton> tools = new ArrayList<>();
     private final UiButton undo, redo;
     /**
@@ -328,11 +316,6 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         this.source = source; this.ui = ui; this.stage = stage; this.terrain = terrain; this.frame = frame;
         themeCards = ui.choiceGrid(148, 6);
         choices = new UiPopover(ui); stage.addActor(choices);
-        thumbnails.setErrorListener((asset, failure) -> {
-            LOGGER.warn(failure, "No editor preview from {}", asset.fileName);
-            previews.stream().filter(preview -> preview.file().equals(asset.fileName))
-                  .forEach(preview -> preview.image().setUserObject(UiKit.text("BoardEditor.noPreview")));
-        });
         toolbar = ui.panel(); toolbar.setName("editor-toolbar"); toolbar.pad(4);
         for (BoardEditorSession.Tool tool : BoardEditorSession.Tool.values()) {
             ToolStyle style = TOOLS.get(tool);
@@ -793,7 +776,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             if (userSplit < 0) { fitSplit(); }
         }
         if (previews.removeIf(preview -> preview.image().getStage() == null)) {
-            for (String file : thumbnails.getAssetNames()) {
+            for (String file : thumbnails.arrived()) {
                 if (previews.stream().noneMatch(preview -> preview.file().equals(file))) { thumbnails.unload(file); }
             }
         }
@@ -822,10 +805,8 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         showPreparing();
         GpuHost.windowViewport(stage);
         for (Preview preview : previews) {
-            if (!"Ready".equals(preview.image().getUserObject())
-                  && thumbnails.isLoaded(preview.file(), com.badlogic.gdx.graphics.Texture.class)) {
-                preview.image().setDrawable(new TextureRegionDrawable(new TextureRegion(
-                      new GdxTexture(thumbnails.get(preview.file(), com.badlogic.gdx.graphics.Texture.class)))));
+            if (!"Ready".equals(preview.image().getUserObject()) && thumbnails.get(preview.file()) != null) {
+                preview.image().setDrawable(new TextureRegionDrawable(thumbnails.get(preview.file())));
                 preview.image().setUserObject("Ready");
             }
         }
@@ -1270,10 +1251,16 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         thumbnail(new java.io.File(Configuration.dataDir(), relative), image);
     }
 
+    private void noPreview(String file, Exception failure) {
+        LOGGER.warn(failure, "No editor preview from {}", file);
+        previews.stream().filter(preview -> preview.file().equals(file))
+              .forEach(preview -> preview.image().setUserObject(UiKit.text("BoardEditor.noPreview")));
+    }
+
     private void thumbnail(java.io.File source, Image image) {
         String file = source.getAbsolutePath();
         if (source.isFile()) {
-            if (!thumbnails.contains(file)) { thumbnails.load(file, com.badlogic.gdx.graphics.Texture.class, SMOOTH); }
+            if (!thumbnails.contains(file)) { thumbnails.load(file); }
             previews.add(new Preview(image, file));
         } else { image.setUserObject(UiKit.text("BoardEditor.noPreview")); }
     }

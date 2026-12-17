@@ -15,7 +15,7 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.TextureData;
 import com.badlogic.gdx.graphics.glutils.GLOnlyTextureData;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuTextureCompression.Kind;
-import megamek.client.ui.gdx.UiPixels;
+import megamek.client.ui.gdx.GdxTexture;
 
 /** Core-GL image uploads: scene RGB uses sRGB storage, numerical maps and all alpha channels keep their values. */
 final class GpuColorTexture {
@@ -23,7 +23,7 @@ final class GpuColorTexture {
 
     static boolean isColor(Texture texture) {
         return texture.getTextureData() instanceof ImageData data && data.color
-              || texture.getTextureData() instanceof UiPixels page && page.isSrgb()
+              || GdxTexture.isScene(texture)
               || texture.getTextureData() instanceof LinearData
               || texture.getTextureData() instanceof GpuTextureCompression.Data data && data.color;
     }

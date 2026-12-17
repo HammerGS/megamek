@@ -869,7 +869,10 @@ final class GpuUnitBases implements Disposable {
      */
     private final class Shapes {
         private final List<Group> groups = new ArrayList<>();
-        private final Map<String, PartBuilder> parts = new LinkedHashMap<>();
+        /** Parts are told apart by the page they draw from, whichever renderer made it. */
+        private record PartKey(String id, boolean depth, Texture texture) { }
+
+        private final Map<PartKey, PartBuilder> parts = new LinkedHashMap<>();
         private final Texture white = skin.get("white", Texture.class);
         private final UiFont font = skin.getFont("default-font");
         private final Vector2 shift = new Vector2();
@@ -897,8 +900,8 @@ final class GpuUnitBases implements Disposable {
         }
 
         private PartBuilder part(String id, boolean depth, Texture texture) {
-            String key = id + ":" + depth + ":" + GdxTexture.gdx(texture).getTextureObjectHandle();
-            return parts.computeIfAbsent(key, ignored -> new PartBuilder(id + "-" + parts.size(), depth, texture));
+            return parts.computeIfAbsent(new PartKey(id, depth, texture),
+                  ignored -> new PartBuilder(id + "-" + parts.size(), depth, texture));
         }
 
         private short point(PartBuilder part, float x, float y, Color color, float u, float v) {

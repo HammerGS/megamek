@@ -23,7 +23,6 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.gdx.GdxBatch;
-import megamek.client.ui.gdx.GdxTexture;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Texture;
 
@@ -526,7 +525,7 @@ final class StartCommandEffects implements Disposable {
     void drawHologram(Batch batch, Texture backdrop, double progress, float time) {
         float reveal = (float) Math.max(0, Math.min(1, progress));
         if (GpuHost.desktop != null) {
-            GpuHost.desktop.hologram(GdxTexture.gdx(backdrop).getTextureObjectHandle(), bw, bh, time, reveal, edge);
+            GpuHost.desktop.hologram(backdrop, bw, bh, time, reveal, edge);
             return;
         }
         SpriteBatch sprites = ((GdxBatch) batch).sprites();
@@ -910,7 +909,7 @@ final class StartCommandEffects implements Disposable {
         }
         float cell = 16 * scale;
         if (GpuHost.desktop != null) {
-            GpuHost.desktop.ambience(GdxTexture.gdx(mask).getTextureObjectHandle(), bw, bh, time, strength, hasLight ? lightU : -1,
+            GpuHost.desktop.ambience(mask, bw, bh, time, strength, hasLight ? lightU : -1,
                   lightV, cell);
             return;
         }

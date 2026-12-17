@@ -18,6 +18,7 @@ import com.badlogic.gdx.LifecycleListener;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Files;
 import com.badlogic.gdx.graphics.GL20;
 import megamek.client.ui.gdx.UiCursorCapture;
+import megamek.client.ui.gdx.UiPixels;
 import megamek.client.ui.widgets.Cursor;
 import megamek.client.ui.widgets.Host;
 import megamek.client.ui.widgets.Keys;
@@ -47,7 +48,7 @@ final class VulkanHudServices implements AutoCloseable, Host {
     int foregroundFps;
     boolean exiting;
 
-    VulkanHudServices(VulkanWindow window, VulkanTarget target, GL20 textures) {
+    VulkanHudServices(VulkanWindow window, VulkanTarget target, UiPixels.Maker pages) {
         this.window = window;
         this.target = target;
         metrics = size();
@@ -58,7 +59,8 @@ final class VulkanHudServices implements AutoCloseable, Host {
         var input = service(Input.class);
         // The shader loader uses the shared file service for local and packaged resources.
         Gdx.files = new Lwjgl3Files();
-        Gdx.gl = Gdx.gl20 = textures;
+        Gdx.gl = Gdx.gl20 = service(GL20.class);
+        UiPixels.maker(pages);
         Gdx.graphics = graphics;
         Gdx.input = input;
         Gdx.app = application;
@@ -273,9 +275,7 @@ final class VulkanHudServices implements AutoCloseable, Host {
                 case "getGL20": return Gdx.gl20;
                 case "getGL30", "getGL31", "getGL32": return null;
                 case "isGL30Available", "isGL31Available", "isGL32Available": return false;
-                // PixmapPacker uses glGenerateMipmap for this capability. Vulkan generates those levels.
-                case "supportsExtension":
-                    return "GL_ARB_framebuffer_object".equals(args[0]) || "GL_EXT_texture_filter_anisotropic".equals(args[0]);
+                case "supportsExtension": return false; // No OpenGL is on offer.
                 case "setOnscreenKeyboardVisible": return null; // Desktop GLFW uses the hardware keyboard.
                 case "pressedWindow":
                     int button = buttons.nextSetBit(0);
@@ -287,6 +287,12 @@ final class VulkanHudServices implements AutoCloseable, Host {
                 case "isButtonPressed": return buttons.get((int) args[0]);
                 case "isKeyPressed": return keyPressed((int) args[0]);
                 case "getCurrentEventTime": return System.nanoTime();
+                case "glViewport":
+                    // The Vulkan pass already covers the entire HUD framebuffer.
+                    if ((int) args[0] != 0 || (int) args[1] != 0) {
+                        throw new UnsupportedOperationException("HUD viewport offset");
+                    }
+                    return null;
                 default: throw new UnsupportedOperationException("The HUD needs " + method);
             }
         }));
@@ -333,6 +339,7 @@ final class VulkanHudServices implements AutoCloseable, Host {
     @Override
     public void close() {
         GpuHost.window = null;
+        UiPixels.maker(null);
         GpuHost.standaloneApplication(null);
         try {
             for (var listener : lifecycle) { listener.dispose(); }

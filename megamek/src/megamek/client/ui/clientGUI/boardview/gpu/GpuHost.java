@@ -43,6 +43,7 @@ import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Host;
 import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TransformDrawable;
 import megamek.logging.MMLogger;
 import org.lwjgl.glfw.GLFW;
@@ -150,9 +151,11 @@ public final class GpuHost {
         void clear(float r, float g, float b);
         void capture(java.io.File destination);
         void stars(float[] data, float[] view, float[] projection, float near, float far, float build, float fade);
-        void hologram(int art, int width, int height, float time, float reveal, float[] tint);
-        void ambience(int mask, int width, int height, float time, float strength, float lightU, float lightV, float cell);
-        void battle(int art, int mask, int blasts, float time, float strength, int count, float[] ends, float[] colours);
+        void hologram(Texture art, int width, int height, float time, float reveal, float[] tint);
+        void ambience(Texture mask, int width, int height, float time, float strength, float lightU, float lightV,
+              float cell);
+        void battle(Texture art, Texture mask, Texture blasts, float time, float strength, int count, float[] ends,
+              float[] colours);
         LobbyBoardPreview.Inset preview(BoardCamera camera, BoardSource.Frame frame, BoardSource.UiPreferences preferences);
     }
 
