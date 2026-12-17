@@ -131,10 +131,15 @@ final class BoardCamera {
 
     /** Viewport pixels, y up. Anchors behind the near plane have no visible label or marker. */
     static Vector2 project(Camera camera, Vector3 anchor) {
-        var point = new Vector3(anchor);
-        if (point.sub(camera.position).dot(camera.direction) < camera.near) { return null; }
+        var point = new Vector3();
+        return project(camera, anchor, point) ? new Vector2(point.x, point.y) : null;
+    }
+
+    /** Writes the anchor's viewport point to {@code point}; false, with nothing to read there, behind the camera. */
+    static boolean project(Camera camera, Vector3 anchor, Vector3 point) {
+        if (point.set(anchor).sub(camera.position).dot(camera.direction) < camera.near) { return false; }
         camera.project(point.set(anchor), 0, 0, camera.viewportWidth, camera.viewportHeight);
-        return new Vector2(point.x, point.y);
+        return true;
     }
 
     /** Projected size at the orbit pivot in scene pixels, including framebuffer/display scaling. */
