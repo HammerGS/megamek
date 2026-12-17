@@ -151,7 +151,6 @@ final class GpuBoardTuning {
     private final CheckBox transitions;
     private final CheckBox grass;
     private final List<Control> grassHeight;
-    private final CheckBox waterEffects;
     private final Label terrainProgress;
     private int terrainPercent = -1;
     private final CheckBox cliffsIntoWater;
@@ -267,7 +266,8 @@ final class GpuBoardTuning {
         rows.top().defaults().pad(0, 3, 0, 3);
         quality = choice(skin, "Quality", "tuning-quality", BoardSwitches.Preset.values(), this::applyPreset);
         descriptions.put(quality, "High enables more detailed lighting and materials. Medium reduces "
-              + "terrain detail and grass density. Low also hides grass blades and reduces field plants. "
+              + "terrain detail and grass density. Low also disables water effects, hides grass blades and "
+              + "reduces field plants. "
               + "Select Custom to restore your last set of adjustments.");
         displayMode = choice(skin, "Display mode", "tuning-display-mode", new String[] { "Windowed", "Fullscreen" },
               this::applyDisplayMode);
@@ -732,10 +732,6 @@ final class GpuBoardTuning {
         grassHeight = controls(skin, List.of(new Knob("Grass height", 50, 200, 10, "%.0f%%")), this::applyGrassHeight, 0);
         descriptions.put(grassHeight.getFirst().slider(), "How tall grass blades stand, as a share of their "
               + "normal height. Fields' crops keep their height.");
-        waterEffects = checkbox(skin, "Water effects", "tuning-water-effects");
-        descriptions.put(waterEffects, "Animate water: waves, currents, foam, ripples, glitter and the "
-              + "light patterns on riverbeds, with cloud reflections. Uncheck for calm water with simpler sunlight "
-              + "reflection; sky reflection remains.");
         reloadAssets = new TextButton("Reload assets", skin, "menu-control");
         reloadAssets.setName("tuning-reload-assets");
         reloadAssets.setDisabled(source == null);
@@ -1001,7 +997,6 @@ final class GpuBoardTuning {
         unitDisplayMode.setSelected(UnitDisplayMode.DEFAULT);
         setValues(grassHeight, new float[] { 100 });
         applyGrassHeight();
-        waterEffects.setChecked(true);
         boolean fixedSunKept = fixedSun.isChecked();
         BoardGeometry.Tuning defaults = BoardGeometry.DEFAULTS;
         float[] values = { defaults.hexScale(), defaults.unitScale(), defaults.unitHeightScale(),
@@ -1327,6 +1322,7 @@ final class GpuBoardTuning {
         if (vulkan) {
             boolean secondLayer = switches().on(BoardSwitch.GROUND_SECOND_LAYER);
             switchBoxes.get(BoardSwitch.GROUND_WEAR_THROUGH).setDisabled(!secondLayer);
+            switchBoxes.get(BoardSwitch.WATER_REFLECTIONS).setDisabled(!switches().on(BoardSwitch.WATER_EFFECTS));
         } else {
             switchBoxes.get(BoardSwitch.TESSELLATION).setDisabled(!GpuTessellation.available());
             reliefPrepass.setDisabled(switches().on(BoardSwitch.AMBIENT_OCCLUSION));
@@ -1385,10 +1381,6 @@ final class GpuBoardTuning {
     /** The height of grass blades, as a multiple of their normal height. */
     float grassHeight() {
         return value(grassHeight, 0) / 100;
-    }
-
-    boolean waterEffects() {
-        return waterEffects.isChecked();
     }
 
     boolean fixedSun() {

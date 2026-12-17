@@ -960,7 +960,6 @@ class GpuBattleView extends ApplicationAdapter {
         terrain.setScatterHidden(boardCamera.tactical());
         terrain.setGrass(tuning.grass());
         terrain.setGrassHeight(tuning.grassHeight());
-        terrain.setWaterEffects(tuning.waterEffects());
         // Sprite meshes bake their atlas UVs. New artwork is appended, so only the moved slots need new meshes.
         // The warm-up's meeple joins them (warmMeeple).
         Set<BoardScene.Pixels> moved = unitTextures.updateRegions(Stream.of(scene.units().stream()

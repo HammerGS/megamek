@@ -264,7 +264,8 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
         if (max - min < 1 || centerY(frame(0), hull, tiles) != initial) {
             throw new AssertionError("Missing or unstable hull motion " + min + " to " + max);
         }
-        view.board().setWaterEffects(false);
+        var saved = view.board().switches();
+        view.board().switches(saved.with(BoardSwitch.WATER_EFFECTS, false));
         try {
             var flat = VulkanBoardPreview.render(view.board(), view.target(), view.commands(), readback, 1, 2);
             var rest = ByteBuffer.allocate(3 * BYTES).put(0, flat, 0, 3 * BYTES);
@@ -275,7 +276,7 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
                 throw new AssertionError("Disabled water effects still moved the hull or changed the surface");
             }
         } finally {
-            view.board().setWaterEffects(true);
+            view.board().switches(saved);
         }
         if (centerY(frame(0), hull, tiles) != initial) { throw new AssertionError("Swell failed to resume"); }
         System.out.printf("Verified %.2f px floating motion, bed support, separate clocks, picks and effects toggle%n",
@@ -314,7 +315,8 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
         present(scene.withUnits(List.of()), new UnitPlayback());
         frame(0);
         frame(GpuOcean.TRANSITION_SECONDS);
-        reflection(scene, unit, START, 1, 330, "near");
+        // Stay below the unit's contact shading even with reflections disabled.
+        reflection(scene, unit, START, 1, 380, "near");
         // The token starts above the frame. Its shadow falls above the measured rows.
         camera.center(BoardGeometry.center(START, 0).add(0, -BoardRelief.metres(52), 0));
         reflection(scene, unit, START, 2, 270, "beyond");
@@ -333,9 +335,17 @@ record VulkanWakeCheck(VulkanBoardSession view, VulkanBuffer readback, Path path
         present(empty, idle);
         frame(0);
         var clear = capture(.5f, "unobstructed-" + name);
+        var saved = view.board().switches();
+        view.board().switches(saved.with(BoardSwitch.WATER_REFLECTIONS, false));
+        var unreflected = capture(.5f, "no-reflections-" + name);
         var raised = unit.at(new BoardScene.Waypoint(origin, levels, unit.location().facing()));
         present(scene.withUnits(List.of(raised)), idle);
         frame(0);
+        int start = row * WIDTH * Integer.BYTES;
+        if (!unreflected.slice(start, BYTES - start).equals(frame(.5f).slice(start, BYTES - start))) {
+            throw new AssertionError("Disabled reflections still show the " + name + " unit");
+        }
+        view.board().switches(saved);
         var mirrored = capture(.5f, "reflection-" + name);
         if (name.equals("beyond") && !clear.slice(BYTES, 2 * BYTES).equals(mirrored.slice(BYTES, 2 * BYTES))) {
             throw new AssertionError("The elevated piece must be outside the image");

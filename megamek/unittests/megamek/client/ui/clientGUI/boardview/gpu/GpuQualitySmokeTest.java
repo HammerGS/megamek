@@ -56,6 +56,7 @@ class GpuQualitySmokeTest {
 
     private static void checkDisplay(GpuBoardTuning tuning, boolean vulkan) {
         Table rows = tuning.displayRows();
+        assertNull(tuning.terrainRows().findActor("tuning-water-effects"));
         assertNull(rows.findActor("tuning-detailed-finishes"));
         assertNull(rows.findActor("tuning-ground-tone-patches"));
         assertNull(rows.findActor("tuning-ground-two-scale-patches"));
@@ -99,6 +100,14 @@ class GpuQualitySmokeTest {
         TuningChoice<String> depth = rows.findActor("tuning-relief-prepass");
         if (vulkan) {
             assertNull(depth);
+            CheckBox water = rows.findActor("tuning-water-effects");
+            CheckBox reflections = rows.findActor("tuning-water-reflections");
+            water.setChecked(false);
+            assertTrue(reflections.isDisabled());
+            assertTrue(reflections.isChecked());
+            water.setChecked(true);
+            assertFalse(reflections.isDisabled());
+            assertTrue(reflections.isChecked());
             CheckBox second = rows.findActor("tuning-ground-second-layer");
             CheckBox wear = rows.findActor("tuning-ground-wear-through");
             second.setChecked(false);

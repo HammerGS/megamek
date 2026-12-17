@@ -513,7 +513,6 @@ final class VulkanBoardLoop {
                 tuning.syncCamera();
                 tuning.terrainProgress(changing ? update.percent() : -1);
                 board.setGrass(tuning.grass(), tuning.grassHeight());
-                board.setWaterEffects(tuning.waterEffects());
                 board.tuneWeather(tuning.atmosphereOptions());
                 view.resolution(tuning.renderResolution());
                 board.antiAliasing(tuning.antiAliasing());

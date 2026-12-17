@@ -22,6 +22,7 @@ record BoardDisplaySettings(BoardSwitches switches, float resolution, boolean an
         terrain.setShadowScene(Math.max(pixelsWide, pixelsHigh) * resolution, switches.on(BoardSwitch.HIGH_SHADOWS));
         terrain.setNormalMaps(normalMaps);
         terrain.setTessellation(switches.on(BoardSwitch.TESSELLATION));
+        terrain.setWaterEffects(switches.on(BoardSwitch.WATER_EFFECTS));
         occlusion.configure(terrain.environment(), switches.on(BoardSwitch.AMBIENT_OCCLUSION));
         atmosphere.setAntiAliasing(antiAliasing);
         atmosphere.setDepthCues(depthCues && !tactical ? GpuDepthCues.STRENGTH : 0);

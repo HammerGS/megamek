@@ -59,7 +59,6 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
     private final Vector3 sunInView = new Vector3();
     private boolean antiAliasing;
     private boolean normalMaps = true;
-    private boolean waterEffects = true;
     private boolean parallax = true;
     private final VulkanWeather weather;
     private final boolean hasSpaceTiles;
@@ -389,8 +388,6 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     void normalMaps(boolean enabled) { normalMaps = enabled; }
 
-    void setWaterEffects(boolean enabled) { waterEffects = enabled; }
-
     boolean normalMaps() { return normalMaps; }
 
     void parallax(boolean enabled) { parallax = enabled; }
@@ -692,6 +689,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         float gravity = atmosphere.gravity() * BoardAtmosphere.STANDARD_GRAVITY;
         float flowTime = magmaSeconds(liquidSeconds);
         boolean waveMotion = !eid && !board.tactical() && gravity > 0;
+        boolean waterEffects = switches.on(BoardSwitch.WATER_EFFECTS);
         // Scenery collection reads this frame's ejecta. Advance them with the same pulse as the molten surface.
         if (melt != null && waveMotion) { melt.update(flowTime); }
         units.waves(prevailing, surfaceBreeze, gravity, liquidSeconds, waterEffects);
@@ -755,7 +753,8 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         regions.reset();
         boolean visibleWater = false, visibleIce = false;
         // The tactical visibility mask is applied after water. Never mirror an unmasked neighbour through it.
-        float reflection = fieldOfView == null && !tacticalShadow ? BoardRelief.metres(250) : 0;
+        float reflection = waterEffects && switches.on(BoardSwitch.WATER_REFLECTIONS)
+              && fieldOfView == null && !tacticalShadow ? BoardRelief.metres(250) : 0;
         if (!eid && (waterDraws > 0 || firstIce < opaqueDraws)) {
             // A parallel ray cannot project farther than its world length. Flight can cross the whole view.
             int radius = board.camera.perspective && reflection > 0 ? Math.max(target.width(), target.height())
@@ -764,7 +763,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
                   Math.max(VulkanWater.REFRACTION_PIXELS, radius));
             visibleIce = regions.include(iceBoxes, camera, board.camera, target.width(), target.height(), 1);
         }
-        var clouds = eid || tacticalShadow ? null : weather.prepareClouds(cmd, visibleWater);
+        var clouds = eid || tacticalShadow ? null : weather.prepareClouds(cmd, visibleWater && waterEffects);
         float[] projection = weather.clouds.projection.val;
         boolean specularAA = switches.on(BoardSwitch.SPECULAR_ANTI_ALIASING);
         boolean softShadows = switches.on(BoardSwitch.CONTACT_SHADOWS);
@@ -939,7 +938,7 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
 
     /** Water has already written its visible depth. Mist can drift beyond the refraction rectangle. */
     int drawSpray(VkCommandBuffer cmd, VulkanTarget target, float seconds) {
-        if (spray == null || !waterEffects || eid || board.tactical() || atmosphere.gravity() <= 0
+        if (spray == null || !switches.on(BoardSwitch.WATER_EFFECTS) || eid || board.tactical() || atmosphere.gravity() <= 0
               || !board.camera.frustum.boundsInFrustum(sprayBounds)) { return 0; }
         System.arraycopy(camera.camera, 0, sprayParams, 0, sprayParams.length);
         // Camera-facing strips derive their axes from the projection. Use the spare eye slot for gravity.
