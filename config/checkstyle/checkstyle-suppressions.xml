@@ -4,5 +4,6 @@
         "https://checkstyle.org/dtds/suppressions_1_2.dtd">
 
 <suppressions>
-
+    <!-- WidgetsOwnTypes checks only the sources of megamek.client.ui.widgets. -->
+    <suppress id="WidgetsOwnTypes" files="^(?!.*[\\/]src[\\/]megamek[\\/]client[\\/]ui[\\/]widgets[\\/]).*$" />
 </suppressions>
