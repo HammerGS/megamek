@@ -12,8 +12,6 @@ import javax.swing.SwingUtilities;
 import com.badlogic.gdx.Application;
 import com.badlogic.gdx.ApplicationListener;
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.InputAdapter;
-import com.badlogic.gdx.InputProcessor;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
@@ -171,7 +169,7 @@ public final class GpuHost {
         return new Stage(own != null ? own : desktop.batch(), host()) {
             @Override
             public boolean scrolled(float amountX, float amountY) {
-                if (focusScroll) { UiKit.focusScrollAt(this, Gdx.input.getX(), Gdx.input.getY()); }
+                if (focusScroll) { UiKit.focusScrollAt(this, host().pointerX(), host().pointerY()); }
                 return super.scrolled(amountX, amountY);
             }
 
@@ -375,11 +373,6 @@ public final class GpuHost {
     /** GPU thread: the shown scene's listener, or null between scenes; {@code Gdx.app}'s listener is the host's. */
     static ApplicationListener sceneListener() {
         return listener;
-    }
-
-    /** GPU thread: the scene's own input processor when {@code processor} is the host's guard in front of it. */
-    static InputProcessor unguarded(InputProcessor processor) {
-        return processor == Root.GUARD ? Root.sceneInput : processor;
     }
 
     /** Whether a window ever opened in this run. */
@@ -832,9 +825,6 @@ public final class GpuHost {
 
     /** The window's listener: hands each frame to the scene and switches scenes between frames. */
     static final class Root implements ApplicationListener {
-        /** The scene's own input, which {@link #GUARD} passes events to. */
-        private static InputProcessor sceneInput;
-        private static final InputProcessor GUARD = new Guard();
         private Scene fallback;
         private boolean handoff;
 
@@ -920,7 +910,6 @@ public final class GpuHost {
                 GpuShaderWarmup.frame();
                 marker.render(current);
             }
-            guardInput();
         }
 
         private void start(Scene scene) {
@@ -929,8 +918,7 @@ public final class GpuHost {
                 GpuShaderWarmup.showing(scene.board());
                 resetGl();
             }
-            Gdx.input.setInputProcessor(null);
-            sceneInput = null;
+            host().input(null);
             Gdx.graphics.setForegroundFPS(GpuBoardWindow.DEFAULT_VSYNC ? 0 : 60);
             if (desktop != null) {
                 GLFW.glfwSetWindowTitle(windowHandle, scene.title());
@@ -984,17 +972,7 @@ public final class GpuHost {
                     finally { ending.dispose(); }
                 }
             } finally {
-                Gdx.input.setInputProcessor(null);
-                sceneInput = null;
-            }
-        }
-
-        /** Keeps the scene's input behind the guard, whichever processor the scene set last. */
-        private void guardInput() {
-            InputProcessor input = Gdx.input.getInputProcessor();
-            if (input != GUARD) {
-                sceneInput = input;
-                Gdx.input.setInputProcessor(GUARD);
+                host().input(null);
             }
         }
 
@@ -1041,68 +1019,6 @@ public final class GpuHost {
                 marker = null;
             }
         }
-
-        /** Passes input to the scene, whichever processor it set last. */
-        private static final class Guard extends InputAdapter {
-            private InputProcessor target() {
-                return sceneInput;
-            }
-
-            @Override
-            public boolean keyDown(int keycode) {
-                InputProcessor target = target();
-                return target != null && target.keyDown(keycode);
-            }
-
-            @Override
-            public boolean keyUp(int keycode) {
-                InputProcessor target = target();
-                return target != null && target.keyUp(keycode);
-            }
-
-            @Override
-            public boolean keyTyped(char character) {
-                InputProcessor target = target();
-                return target != null && target.keyTyped(character);
-            }
-
-            @Override
-            public boolean touchDown(int screenX, int screenY, int pointer, int button) {
-                InputProcessor target = target();
-                return target != null && target.touchDown(screenX, screenY, pointer, button);
-
-            }
-
-            @Override
-            public boolean touchUp(int screenX, int screenY, int pointer, int button) {
-                InputProcessor target = target();
-                return target != null && target.touchUp(screenX, screenY, pointer, button);
-            }
-
-            @Override
-            public boolean touchCancelled(int screenX, int screenY, int pointer, int button) {
-                InputProcessor target = target();
-                return target != null && target.touchCancelled(screenX, screenY, pointer, button);
-            }
-
-            @Override
-            public boolean touchDragged(int screenX, int screenY, int pointer) {
-                InputProcessor target = target();
-                return target != null && target.touchDragged(screenX, screenY, pointer);
-            }
-
-            @Override
-            public boolean mouseMoved(int screenX, int screenY) {
-                InputProcessor target = target();
-                return target != null && target.mouseMoved(screenX, screenY);
-            }
-
-            @Override
-            public boolean scrolled(float amountX, float amountY) {
-                InputProcessor target = target();
-                return target != null && target.scrolled(amountX, amountY);
-            }
-        }
     }
 
     /**
@@ -1113,7 +1029,6 @@ public final class GpuHost {
     private static final class LinkMarker implements Disposable {
         /** Stage units, and the editor's marker's timing: quick work never flashes it. */
         private static final float SIZE = 24, MARGIN = 12, SHOW = .3f, HIDE = .25f, OPACITY = .6f;
-        private final GpuDisplayScale displayScale = new GpuDisplayScale();
         private final IntBuffer viewport = BufferUtils.newIntBuffer(16);
         private final ByteBuffer depthMask = BufferUtils.newByteBuffer(16);
         private static final int[] CAPABILITIES = { GL20.GL_DEPTH_TEST, GL20.GL_SCISSOR_TEST, GL20.GL_STENCIL_TEST,
@@ -1171,7 +1086,7 @@ public final class GpuHost {
                 gl.glBindFramebuffer(GL20.GL_FRAMEBUFFER, 0);
                 gl.glViewport(0, 0, Gdx.graphics.getBackBufferWidth(), Gdx.graphics.getBackBufferHeight());
                 float width = Gdx.graphics.getWidth(), height = Gdx.graphics.getHeight();
-                float size = SIZE * DisplayScale.read(1, displayScale.contentScale()), margin = MARGIN * size / SIZE;
+                float size = SIZE * DisplayScale.read(host(), 1), margin = MARGIN * size / SIZE;
                 batch.setProjection(view.setToOrtho(width, height));
                 batch.begin();
                 batch.setColor(UiTheme.MUTED.r, UiTheme.MUTED.g, UiTheme.MUTED.b, OPACITY);

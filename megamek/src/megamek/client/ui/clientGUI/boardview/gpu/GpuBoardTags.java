@@ -4,7 +4,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.gdx.UiKit;
@@ -115,11 +114,12 @@ final class GpuBoardTags implements GpuHud.Component {
 
     /** The shown plate under the pointer that carries a route roll, or null. */
     private Plate hovered(int shown) {
-        if (Gdx.input == null || root.getStage() == null) {
+        var stage = root.getStage();
+        if (stage == null) {
             return null;
         }
-        var pointer = root.stageToLocalCoordinates(root.getStage().screenToStageCoordinates(
-              new megamek.client.ui.widgets.Vector2(Gdx.input.getX(), Gdx.input.getY())));
+        var pointer = root.stageToLocalCoordinates(stage.screenToStageCoordinates(
+              new megamek.client.ui.widgets.Vector2(stage.host().pointerX(), stage.host().pointerY())));
         for (int index = shown - 1; index >= 0; index--) {
             Plate plate = plates.get(index);
             Table table = plate.table;

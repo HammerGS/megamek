@@ -469,7 +469,7 @@ final class LobbyBoardPreview extends Table implements Disposable {
     }
 
     private void render(float delta) {
-        float scale = Gdx.graphics.getBackBufferWidth() / getStage().getWidth();
+        float scale = getStage().host().pixelWidth() / getStage().getWidth();
         int width = Math.max(1, Math.round(image.getWidth() * scale));
         int height = Math.max(1, Math.round(image.getHeight() * scale));
         if (GpuHost.desktop != null) {

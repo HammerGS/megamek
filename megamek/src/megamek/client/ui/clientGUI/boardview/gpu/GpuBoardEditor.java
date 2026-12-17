@@ -711,7 +711,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
      */
     void update(long generation) {
         this.generation = generation;
-        if (boardGesture && !com.badlogic.gdx.Gdx.input.isButtonPressed(Buttons.LEFT)) { boardGesture = false; }
+        if (boardGesture && !GpuHost.host().buttonPressed(Buttons.LEFT)) { boardGesture = false; }
         var next = source.editorState();
         if (next == null) { return; }
         boolean changed = next != snapshot;
@@ -827,7 +827,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         skippedDraws = skipped;
         boolean edit = terrain.get() == null ? pendingEdit : terrain.get().editPending();
         int cards = samples.pending() + models.pending() + junctions.pending();
-        float delta = com.badlogic.gdx.Gdx.graphics.getDeltaTime();
+        float delta = GpuHost.host().delta();
         if (shaders || edit || cards > 0) {
             preparingFor += delta;
             preparedFor = 0;

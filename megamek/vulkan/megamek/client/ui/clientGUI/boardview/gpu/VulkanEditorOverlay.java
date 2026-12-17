@@ -3,9 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.List;
 
-import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Affine;
@@ -84,9 +82,9 @@ final class VulkanEditorOverlay {
         height = h;
         var scene = picking.scene();
         var objects = picking.objects();
-        int x = Gdx.input.getX(), y = Gdx.input.getY();
+        int x = GpuHost.host().pointerX(), y = GpuHost.host().pointerY();
         batch.setTransform(pixels.idt());
-        trace.render(view, source.trace(), Gdx.graphics.getDeltaTime(), batch);
+        trace.render(view, source.trace(), GpuHost.host().delta(), batch);
         batch.setProjection(pixels.setToOrtho(w, h));
         batch.setTransform(pixels.idt());
         batch.begin();

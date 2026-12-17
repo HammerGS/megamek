@@ -914,14 +914,17 @@ an offscreen target wraps or unwraps it with `GdxTexture`. On Vulkan every OpenG
 reads its picture files itself (`GpuEditorPictures`), off the GPU thread.
 
 `megamek.client.ui.widgets` no longer uses any libGDX type, and Checkstyle (`WidgetsOwnTypes`) keeps its sources
-that way. Coordinate conversions take MegaMek's `Vector2`. A stage is handed its input by plain method calls;
-`GdxInput` wraps it where libGDX still routes a window's events, which is every window today, the Vulkan one
-through its `Gdx.input` proxy. The toolkit (`megamek.client.ui.gdx`) still holds the OpenGL fallback's
-implementations (`GdxBatch`, `GdxTexture`, `GdxHost`, `GdxInput`, `UiBackdropBlur`) and uses libGDX for
-`MathUtils`, a few vectors and the cursor capture. The positions a board view reports to the HUD
-(`GpuHud.HudView`) are still libGDX vectors, as are the board's math, model and mesh types. Board gestures still
-read the pointer and a few keys from `Gdx.input`. Image loading, the OpenGL fallback and desktop runtime packaging
-still depend on libGDX.
+that way. Coordinate conversions take MegaMek's `Vector2`. A stage reaches its window through `Host`: held keys
+and buttons, the pointer, the clipboard, the cursor shape, the window's size, pixel size and content scale, the
+frame time, and who receives the window's input. Screens install a stage or an `InputMultiplexer` with
+`host.input(...)`. The Vulkan window calls that receiver straight from its GLFW callbacks; on the OpenGL fallback
+`GdxHost` wraps it for libGDX's event queue. `UiCursorCapture` hides and moves the cursor through its host's
+`Desktop` side. The toolkit (`megamek.client.ui.gdx`) still holds the OpenGL fallback's implementations
+(`GdxBatch`, `GdxTexture`, `GdxHost`, `UiBackdropBlur`, the shader of `UiSignalFeed`). The positions a board view
+reports to the HUD (`GpuHud.HudView`) are still libGDX vectors, as are the board's math, model and mesh types. The
+board's own gestures and the application shell (scene listeners, tasks posted to the GPU thread, frame-rate caps,
+the window mode) still go through libGDX, which the Vulkan window serves with proxies. Image loading, the OpenGL
+fallback and desktop runtime packaging still depend on libGDX.
 
 `:megamek:vulkanBoard -PcheckUi=true` checks loading, cards, editor text, print cancellation and the Game Master
 tooltip. At two scales it compares tooltip output for the macOS Control symbol and a missing character with the
@@ -988,8 +991,8 @@ the size), merged into the same font. Icons are Material Symbols Rounded glyphs 
    nothing).
 3. `Stage stage = new Stage(batch, host);` with the window's `Batch` and `Host` (in the GPU package
    `GpuHost.stage(...)` supplies both). In `resize`:
-   `float scale = DisplayScale.read(preference, contentScale);` with the window's own UI scale captured on the EDT
-   and the window's content scale (desktop: `GpuDisplayScale.contentScale()`), then
+   `float scale = DisplayScale.read(stage.host(), preference);` with the window's own UI scale captured on the
+   EDT, then
    `stage.resize(width, height, 1 / scale);`.
 4. Panels: `Table panel = ui.panel();` then `panel.add(ui.header(title, count, ui.closeButton(this::close)))`,
    a list in `ui.scrollList(list)` with rows from `ui.button("hud-row", null, text, null)`, `ui.menuRow(...)` or

@@ -1349,7 +1349,7 @@ final class GpuBoardTuning {
      */
     void saveUiScale() {
         float value = value(uiScale, 0) / 100;
-        if (value != uiScaleSaved && !Gdx.input.isTouched()) {
+        if (value != uiScaleSaved && !GpuHost.host().touched()) {
             uiScaleSaved = value;
             SwingUtilities.invokeLater(() -> GUIPreferences.getInstance().setBoardUiScale(value));
         }

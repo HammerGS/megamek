@@ -388,7 +388,7 @@ final class GpuMapHud implements GpuBoardHud {
         showFilePrompt();
         kit.update(Set.of());
         GpuHost.windowViewport(stage);
-        stage.act(Math.min(Gdx.graphics.getDeltaTime(), .1f));
+        stage.act(Math.min(stage.host().delta(), .1f));
         stage.draw();
     }
 

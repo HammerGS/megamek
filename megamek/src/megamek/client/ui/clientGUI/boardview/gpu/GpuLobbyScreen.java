@@ -48,7 +48,6 @@ import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.DesignTokens.Mode;
 import megamek.client.ui.design.DesignTokens.Presentation;
 import megamek.client.ui.gdx.DisplayScale;
-import megamek.client.ui.gdx.GdxInput;
 import megamek.client.ui.gdx.UiCollapsible;
 import megamek.client.ui.gdx.UiDialog;
 import megamek.client.ui.gdx.UiKit;
@@ -116,7 +115,6 @@ final class GpuLobbyScreen extends ApplicationAdapter {
     private GpuHudKit hud;
     private UiKit kit;
     private Stage stage;
-    private GdxInput input;
     private float scale = 1;
     private int bw;
     private int bh;
@@ -231,7 +229,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
             focusLost();
             stage.getTooltips().hide();
         }
-        Gdx.input.setInputProcessor(blocked ? null : input);
+        stage.host().input(blocked ? null : stage);
     }
 
     /** End held preview gestures before a native dialog or another window takes their releases. */
@@ -253,7 +251,6 @@ final class GpuLobbyScreen extends ApplicationAdapter {
         kit = hud.ui;
         kit.presentation(Presentation.GAME);
         stage = GpuHost.stage(true);
-        input = new GdxInput(stage);
         kit.cutTips(stage);
         build();
         map(window.lastMap(), true);
@@ -1274,7 +1271,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
     /** Applies a changed GUI scale setting at once, as a resize would. */
     void rescale() {
         if (stage != null) {
-            resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+            resize(stage.host().width(), stage.host().height());
         }
     }
 
@@ -1283,11 +1280,11 @@ final class GpuLobbyScreen extends ApplicationAdapter {
         if (width == 0 || height == 0) {
             return;
         }
-        scale = DisplayScale.read(preferences.getGUIScale(), new GpuDisplayScale().contentScale());
+        scale = DisplayScale.read(stage.host(), preferences.getGUIScale());
         boardSkin.uiTheme().wantScale(scale);
         stage.resize(width, height, 1 / scale);
-        bw = Gdx.graphics.getBackBufferWidth();
-        bh = Gdx.graphics.getBackBufferHeight();
+        bw = stage.host().pixelWidth();
+        bh = stage.host().pixelHeight();
         applyFold();
     }
 
@@ -1303,7 +1300,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
             rail.setChecked(true);
             centre.show(BATTLEFIELD, Messages.getString("Lobby.battlefield"), battlefield.body());
         }
-        stage.act(Math.min(0.1f, Gdx.graphics.getDeltaTime()));
+        stage.act(Math.min(0.1f, stage.host().delta()));
         // While units are being added, the roster marks who receives them, however the picker last changed
         players.recipient(REQUISITION.equals(centre.showing()) ? requisition.recipient() : -1);
         // Once the bots have joined: a second before the shot

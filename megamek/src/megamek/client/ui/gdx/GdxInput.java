@@ -1,30 +1,27 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.gdx;
 
-import com.badlogic.gdx.InputProcessor;
-import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.InputProcessor;
 
-/** A stage as a libGDX input processor, for the windows whose events libGDX still routes. */
-public final class GdxInput implements InputProcessor {
-    private final Stage stage;
+/** A window's input receiver as a libGDX input processor, for the windows whose events libGDX routes. */
+final class GdxInput implements com.badlogic.gdx.InputProcessor {
+    final InputProcessor receiver;
 
-    public GdxInput(Stage stage) {
-        this.stage = stage;
+    GdxInput(InputProcessor receiver) {
+        this.receiver = receiver;
     }
 
-    public Stage stage() { return stage; }
-
-    @Override public boolean keyDown(int key) { return stage.keyDown(key); }
-    @Override public boolean keyUp(int key) { return stage.keyUp(key); }
-    @Override public boolean keyTyped(char character) { return stage.keyTyped(character); }
-    @Override public boolean touchDown(int x, int y, int pointer, int button) { return stage.touchDown(x, y, pointer, button); }
-    @Override public boolean touchUp(int x, int y, int pointer, int button) { return stage.touchUp(x, y, pointer, button); }
-    @Override public boolean touchDragged(int x, int y, int pointer) { return stage.touchDragged(x, y, pointer); }
-    @Override public boolean mouseMoved(int x, int y) { return stage.mouseMoved(x, y); }
-    @Override public boolean scrolled(float amountX, float amountY) { return stage.scrolled(amountX, amountY); }
+    @Override public boolean keyDown(int key) { return receiver.keyDown(key); }
+    @Override public boolean keyUp(int key) { return receiver.keyUp(key); }
+    @Override public boolean keyTyped(char character) { return receiver.keyTyped(character); }
+    @Override public boolean touchDown(int x, int y, int pointer, int button) { return receiver.touchDown(x, y, pointer, button); }
+    @Override public boolean touchUp(int x, int y, int pointer, int button) { return receiver.touchUp(x, y, pointer, button); }
+    @Override public boolean touchDragged(int x, int y, int pointer) { return receiver.touchDragged(x, y, pointer); }
+    @Override public boolean mouseMoved(int x, int y) { return receiver.mouseMoved(x, y); }
+    @Override public boolean scrolled(float amountX, float amountY) { return receiver.scrolled(amountX, amountY); }
 
     @Override
     public boolean touchCancelled(int x, int y, int pointer, int button) {
-        return stage.touchCancelled(x, y, pointer, button);
+        return receiver.touchCancelled(x, y, pointer, button);
     }
 }

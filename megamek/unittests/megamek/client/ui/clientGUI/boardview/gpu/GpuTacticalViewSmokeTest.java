@@ -28,7 +28,6 @@ import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.InputProcessor;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
@@ -51,6 +50,7 @@ import megamek.client.ui.panels.phaseDisplay.MovementDisplay;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.util.PlayerColour;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.InputProcessor;
 import megamek.client.ui.widgets.Slider;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.Vector2;
@@ -305,7 +305,7 @@ class GpuTacticalViewSmokeTest {
             @Override public void create() {
                 GpuBattleView view = null;
                 try {
-                    float preference = .1f / DisplayScale.read(.1f, new GpuDisplayScale().contentScale());
+                    float preference = .1f / DisplayScale.read(GpuHost.host(), .1f);
                     SwingUtilities.invokeAndWait(() -> GUIPreferences.getInstance()
                           .setBoardUiScale(preference));
                     view = new GpuBattleView(fixture.source);

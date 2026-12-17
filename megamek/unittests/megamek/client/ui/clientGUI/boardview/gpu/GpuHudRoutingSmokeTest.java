@@ -554,7 +554,7 @@ class GpuHudRoutingSmokeTest {
                         try {
                             System.out.println("GL renderer " + Gdx.gl.glGetString(GL20.GL_RENDERER));
                             // One HUD unit per window pixel, as in the prototype's 1920 x 1080 captures.
-                            float preference = .1f / DisplayScale.read(.1f, new GpuDisplayScale().contentScale());
+                            float preference = .1f / DisplayScale.read(GpuHost.host(), .1f);
                             GpuTestSupport.onSwing(() -> {
                                 preferences.setBoardUiScale(preference);
                                 fixture.source.refresh();
@@ -631,7 +631,7 @@ class GpuHudRoutingSmokeTest {
                         GpuBattleView view = null;
                         try {
                             // One HUD unit per window pixel, as in the prototype's 1920 x 1080 captures.
-                            float preference = .1f / DisplayScale.read(.1f, new GpuDisplayScale().contentScale());
+                            float preference = .1f / DisplayScale.read(GpuHost.host(), .1f);
                             GpuTestSupport.onSwing(() -> {
                                 preferences.setBoardUiScale(preference);
                                 fixture.source.setVisibleArea(new Rectangle(0, 0, 16, 17));
@@ -1351,7 +1351,7 @@ class GpuHudRoutingSmokeTest {
             when(source.scenarioAtmosphere()).thenAnswer(invocation -> fixture.source.scenarioAtmosphere());
             // One HUD unit per window pixel, as in the prototype's 1920 x 1080 captures.
             source.uiPreferences = GpuHudFixtures.preferences(.1f
-                  / DisplayScale.read(.1f, new GpuDisplayScale().contentScale()));
+                  / DisplayScale.read(GpuHost.host(), .1f));
             // The view reads the preferences through the accessor; tests change them through the field.
             when(source.uiPreferences()).thenAnswer(invocation -> source.uiPreferences);
             when(source.takeFrame()).thenAnswer(invocation -> frame.get());

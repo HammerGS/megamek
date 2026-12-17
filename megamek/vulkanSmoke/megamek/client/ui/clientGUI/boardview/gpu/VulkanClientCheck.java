@@ -40,7 +40,6 @@ import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
-import com.badlogic.gdx.InputAdapter;
 import com.badlogic.gdx.math.Matrix4;
 import megamek.client.Client;
 import megamek.client.ui.clientGUI.MegaMekGUI;
@@ -49,6 +48,7 @@ import megamek.client.ui.panels.phaseDisplay.PhysicalDisplay;
 import megamek.client.ui.util.MegaMekController;
 import megamek.client.ui.widgets.Button;
 import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.InputProcessor;
 import megamek.client.ui.widgets.Slider;
 import megamek.client.ui.widgets.Vector2;
 import megamek.common.Player;
@@ -162,7 +162,7 @@ final class VulkanClientCheck {
         List<Integer> moves = new ArrayList<>();
         StringBuilder events = new StringBuilder();
         try (var services = new VulkanHudServices(window, null, null)) {
-            Gdx.input.setInputProcessor(new InputAdapter() {
+            services.input(new InputProcessor() {
                 @Override
                 public boolean mouseMoved(int x, int y) {
                     if (Thread.currentThread() != owner) { throw new AssertionError("Off-thread HUD input"); }
@@ -172,7 +172,7 @@ final class VulkanClientCheck {
 
                 @Override
                 public boolean touchDragged(int x, int y, int pointer) {
-                    if (x >= -1 || !Gdx.input.isTouched()) { throw new AssertionError("Lost off-window drag"); }
+                    if (x >= -1 || !services.touched()) { throw new AssertionError("Lost off-window drag"); }
                     events.append('D');
                     return true;
                 }

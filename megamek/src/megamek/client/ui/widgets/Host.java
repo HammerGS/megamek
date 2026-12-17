@@ -1,7 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
-/** The window behind a stage: its held keys, clipboard and pointer shape. Each renderer supplies its own. */
+/** The window behind a stage: its keys, pointer, clipboard, size and frame clock. Each renderer supplies its own. */
 public interface Host {
     /** Whether a {@link Keys} key is down, whichever view received its press. */
     boolean keyPressed(int key);
@@ -17,6 +17,33 @@ public interface Host {
     int width();
 
     int height();
+
+    /** The window's size in the pixels it draws, which a dense display has more of than {@link #width()}. */
+    int pixelWidth();
+
+    int pixelHeight();
+
+    /** The monitor's content scale: how much larger than 96 dpi the system wants things drawn. */
+    float contentScale();
+
+    /** Seconds the last frame took. */
+    float delta();
+
+    /** The pointer in the pixels of the window's pointer events, y down. */
+    int pointerX();
+
+    int pointerY();
+
+    /** Whether a {@link Buttons} button is down. */
+    boolean buttonPressed(int button);
+
+    /** Whether any pointer button is down. */
+    boolean touched();
+
+    /** Who the window's keys and pointer go to from now on; null for no one. */
+    void input(InputProcessor receiver);
+
+    InputProcessor input();
 
     /** Command on macOS arrives as {@link Keys#SYM}. */
     default boolean ctrl() {

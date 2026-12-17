@@ -30,7 +30,6 @@ import megamek.client.ui.design.DesignTokens.Palette;
 import megamek.client.ui.design.DesignTokens.Presentation;
 import megamek.client.ui.design.HudFonts.Face;
 import megamek.client.ui.gdx.DisplayScale;
-import megamek.client.ui.gdx.GdxInput;
 import megamek.client.ui.gdx.UiAngleDial;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiCardGrid;
@@ -153,7 +152,6 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
     private DesignTokens tokens = DesignTokens.shipped();
     /** The palette when the gallery opened, put back when it closes. */
     private final Palette previousPalette = DesignTokens.palette();
-    private final GpuDisplayScale displayScale = new GpuDisplayScale();
     private final Table[] pages = new Table[TABS.length];
     private volatile boolean closeRequested;
     /** What runs on the EDT once the gallery has ended. */
@@ -261,7 +259,7 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
         kit.presentation(Presentation.GAME);
         stage = GpuHost.stage(false);
         kit.cutTips(stage);
-        Gdx.input.setInputProcessor(new GdxInput(stage));
+        stage.host().input(stage);
         sprite = loadSprite();
 
         Table root = new Table();
@@ -364,7 +362,7 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
 
     @Override
     public void resize(int width, int height) {
-        float scale = DisplayScale.read(preference, displayScale.contentScale());
+        float scale = DisplayScale.read(stage.host(), preference);
         boardSkin.uiTheme().wantScale(scale);
         stage.resize(width, height, 1 / scale);
         confirmation.resize(stage.getWidth(), stage.getHeight());
@@ -377,7 +375,7 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
         if (boardSkin.uiTheme().settle()) { UiKit.relayout(stage.getRoot()); }
         var surface = color(tokens.color("surface.base", Mode.DARK));
         GpuHost.clear(surface.r, surface.g, surface.b);
-        stage.act(Gdx.graphics.getDeltaTime());
+        stage.act(stage.host().delta());
         hud.update(sprite == null ? Set.of() : Set.of(sprite));
         stage.draw();
     }

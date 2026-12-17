@@ -33,6 +33,16 @@ class StageTest {
         @Override public void cursor(Cursor shape) { }
         @Override public int width() { return 0; }
         @Override public int height() { return 0; }
+        @Override public int pixelWidth() { return 0; }
+        @Override public int pixelHeight() { return 0; }
+        @Override public float contentScale() { return 1; }
+        @Override public float delta() { return 0; }
+        @Override public int pointerX() { return 0; }
+        @Override public int pointerY() { return 0; }
+        @Override public boolean buttonPressed(int button) { return false; }
+        @Override public boolean touched() { return false; }
+        @Override public void input(InputProcessor receiver) { }
+        @Override public InputProcessor input() { return null; }
     }
 
     /** Pointer positions are given in stage units. */

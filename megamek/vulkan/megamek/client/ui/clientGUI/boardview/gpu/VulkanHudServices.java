@@ -13,7 +13,6 @@ import com.badlogic.gdx.Application;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Graphics;
 import com.badlogic.gdx.Input;
-import com.badlogic.gdx.InputProcessor;
 import com.badlogic.gdx.LifecycleListener;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Files;
 import com.badlogic.gdx.graphics.GL20;
@@ -21,13 +20,14 @@ import megamek.client.ui.gdx.UiCursorCapture;
 import megamek.client.ui.gdx.UiPixels;
 import megamek.client.ui.widgets.Cursor;
 import megamek.client.ui.widgets.Host;
+import megamek.client.ui.widgets.InputProcessor;
 import megamek.client.ui.widgets.Keys;
 import org.megamek.render.WindowMetrics;
 import org.megamek.render.vulkan.VulkanTarget;
 import org.megamek.render.vulkan.VulkanWindow;
 
 /** Desktop services used by the HUD in the standalone Vulkan window. */
-final class VulkanHudServices implements AutoCloseable, Host {
+final class VulkanHudServices implements AutoCloseable, Host, UiCursorCapture.Desktop {
     private final VulkanWindow window;
     private final VulkanTarget target;
     private final Thread owner = Thread.currentThread();
@@ -55,7 +55,7 @@ final class VulkanHudServices implements AutoCloseable, Host {
         // These desktop services are process-wide. Never replace another window's live backend.
         if (Gdx.app != null || Gdx.gl != null) { throw new IllegalStateException("Another UI host is active"); }
         var application = service(Application.class);
-        var graphics = service(UiCursorCapture.GlfwGraphics.class);
+        var graphics = service(Graphics.class);
         var input = service(Input.class);
         // The shader loader uses the shared file service for local and packaged resources.
         Gdx.files = new Lwjgl3Files();
@@ -256,8 +256,6 @@ final class VulkanHudServices implements AutoCloseable, Host {
                     if (GpuHost.desktop != null) { exiting = true; }
                     else { glfwSetWindowShouldClose(window.handle(), true); }
                     return null;
-                case "setInputProcessor": processor = (InputProcessor) args[0]; return null;
-                case "getInputProcessor": return processor;
                 case "setForegroundFPS": foregroundFps = (int) args[0]; return null;
                 case "setWindowedMode":
                     if (window == null) { return false; }
@@ -277,10 +275,6 @@ final class VulkanHudServices implements AutoCloseable, Host {
                 case "isGL30Available", "isGL31Available", "isGL32Available": return false;
                 case "supportsExtension": return false; // No OpenGL is on offer.
                 case "setOnscreenKeyboardVisible": return null; // Desktop GLFW uses the hardware keyboard.
-                case "pressedWindow":
-                    int button = buttons.nextSetBit(0);
-                    return button >= 0 && glfwGetMouseButton(window.handle(), button) == GLFW_PRESS
-                          ? window.handle() : 0L;
                 case "getX": return x;
                 case "getY": return y;
                 case "isTouched": return !buttons.isEmpty();
@@ -323,6 +317,54 @@ final class VulkanHudServices implements AutoCloseable, Host {
 
     @Override
     public int height() { return metrics.pixelHeight(); }
+
+    @Override
+    public int pixelWidth() { return metrics.pixelWidth(); }
+
+    @Override
+    public int pixelHeight() { return metrics.pixelHeight(); }
+
+    @Override
+    public float contentScale() { return metrics.contentScale(); }
+
+    @Override
+    public long cursorWindow() {
+        int button = buttons.nextSetBit(0);
+        return window != null && button >= 0 && glfwGetMouseButton(window.handle(), button) == GLFW_PRESS
+              ? window.handle() : 0;
+    }
+
+    @Override
+    public long frame() { return frame; }
+
+    @Override
+    public boolean queuesInput() { return false; }
+
+    @Override
+    public void warp(int x, int y) {
+        glfwSetCursorPos(window.handle(), x / metrics.ratioX(), y / metrics.ratioY());
+    }
+
+    @Override
+    public void input(InputProcessor receiver) { processor = receiver; }
+
+    @Override
+    public InputProcessor input() { return processor; }
+
+    @Override
+    public float delta() { return delta; }
+
+    @Override
+    public int pointerX() { return x; }
+
+    @Override
+    public int pointerY() { return y; }
+
+    @Override
+    public boolean buttonPressed(int button) { return buttons.get(button); }
+
+    @Override
+    public boolean touched() { return !buttons.isEmpty(); }
 
     @Override
     public String clipboard() { return glfwGetClipboardString(window.handle()); }

@@ -40,7 +40,6 @@ import megamek.client.ui.design.DesignTokens.Mode;
 import megamek.client.ui.design.DesignTokens.Presentation;
 import megamek.client.ui.design.swing.TokenFonts;
 import megamek.client.ui.gdx.DisplayScale;
-import megamek.client.ui.gdx.GdxInput;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiChoice;
 import megamek.client.ui.gdx.UiKit;
@@ -175,7 +174,6 @@ final class GpuStartScreen extends ApplicationAdapter {
     private GpuHudKit hud;
     UiKit kit;
     Stage stage;
-    private GdxInput input;
     private boolean inputBlocked;
     private Batch batch;
     private Texture white;
@@ -260,7 +258,7 @@ final class GpuStartScreen extends ApplicationAdapter {
         if (blocked) {
             stage.cancelTouchFocus();
         }
-        Gdx.input.setInputProcessor(blocked ? null : input);
+        stage.host().input(blocked ? null : stage);
     }
 
     @Override
@@ -271,9 +269,8 @@ final class GpuStartScreen extends ApplicationAdapter {
         kit = hud.ui;
         kit.presentation(Presentation.GAME);
         stage = GpuHost.stage(false);
-        input = new GdxInput(stage);
         kit.cutTips(stage);
-        Gdx.input.setInputProcessor(inputBlocked ? null : input);
+        stage.host().input(inputBlocked ? null : stage);
         batch = stage.getBatch();
         white = boardSkin.skin.get("white", Texture.class);
         File artFile = content.art();
@@ -1201,11 +1198,11 @@ final class GpuStartScreen extends ApplicationAdapter {
         if (width == 0 || height == 0) {
             return;
         }
-        scale = DisplayScale.read(preferences.getGUIScale(), new GpuDisplayScale().contentScale());
+        scale = DisplayScale.read(stage.host(), preferences.getGUIScale());
         boardSkin.uiTheme().wantScale(scale);
         stage.resize(width, height, 1 / scale);
-        bw = Gdx.graphics.getBackBufferWidth();
-        bh = Gdx.graphics.getBackBufferHeight();
+        bw = stage.host().pixelWidth();
+        bh = stage.host().pixelHeight();
         w = bw / scale;
         h = bh / scale;
         pixels.setToOrtho(bw, bh);
@@ -1222,7 +1219,7 @@ final class GpuStartScreen extends ApplicationAdapter {
 
     /** GPU thread: after the GUI scale changes. */
     void rescale() {
-        resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
+        resize(stage.host().width(), stage.host().height());
     }
 
     private void layoutTiles() {
@@ -1463,7 +1460,7 @@ final class GpuStartScreen extends ApplicationAdapter {
         // The HUD's glyphs follow a display scale that has held (UiTheme#settle): the stage lays its text out again.
         if (boardSkin.uiTheme().settle()) { UiKit.relayout(stage.getRoot()); }
         double t = introTime();
-        float dt = Math.min(0.1f, Gdx.graphics.getDeltaTime());
+        float dt = Math.min(0.1f, stage.host().delta());
         GpuHost.clear(base.getRed() / 255f, base.getGreen() / 255f, base.getBlue() / 255f);
         if (motion) {
             stepParticles(dt);

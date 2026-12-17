@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
@@ -800,7 +799,7 @@ final class GpuHud implements GpuBoardHud {
         }
         kit.update(sprites);
         GpuHost.windowViewport(stage);
-        stage.act(Math.min(Gdx.graphics.getDeltaTime(), .1f));
+        stage.act(Math.min(stage.host().delta(), .1f));
         stage.draw();
     }
 

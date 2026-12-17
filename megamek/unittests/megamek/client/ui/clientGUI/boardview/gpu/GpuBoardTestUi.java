@@ -13,18 +13,17 @@ import java.util.stream.Stream;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
-import com.badlogic.gdx.InputMultiplexer;
-import com.badlogic.gdx.InputProcessor;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
-import megamek.client.ui.gdx.GdxInput;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.CheckBox;
 import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.InputMultiplexer;
+import megamek.client.ui.widgets.InputProcessor;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
@@ -132,10 +131,9 @@ final class GpuBoardTestUi {
      * ({@code GpuBattleView.FullscreenKey}) among the input processors.
      */
     static Stage stage() {
-        for (InputProcessor processor : ((InputMultiplexer) GpuHost.unguarded(Gdx.input.getInputProcessor()))
-              .getProcessors()) {
-            if (processor instanceof GdxInput input) {
-                return input.stage();
+        for (InputProcessor processor : ((InputMultiplexer) GpuHost.host().input()).getProcessors()) {
+            if (processor instanceof Stage stage) {
+                return stage;
             }
         }
         throw new IllegalStateException("The window's input has no stage");

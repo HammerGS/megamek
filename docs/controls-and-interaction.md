@@ -70,8 +70,8 @@ own layout. `GpuReportLog` captures already-filtered game reports, while
 Keep report filtering with the client and native scrolling/link presentation here.
 
 `GpuForcesPanel` lists the own and allied units; `GpuForceOverview` shows a card for every presented unit.
-`GpuBoardSkin` applies the configured client skin. `GpuDisplayScale` handles
-physical framebuffer/DPI sizing, so font/layout fixes should not be implemented
+`GpuBoardSkin` applies the configured client skin. `DisplayScale` handles
+physical framebuffer/DPI sizing from the window's `Host`, so font/layout fixes should not be implemented
 as changes to board geometry.
 
 ## Tactical markings and preferences

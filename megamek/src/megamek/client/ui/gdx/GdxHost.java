@@ -2,13 +2,18 @@
 package megamek.client.ui.gdx;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
 import com.badlogic.gdx.graphics.Cursor.SystemCursor;
 import megamek.client.ui.widgets.Cursor;
 import megamek.client.ui.widgets.Host;
+import megamek.client.ui.widgets.InputProcessor;
+import org.lwjgl.glfw.GLFW;
 
 /** The OpenGL fallback's window, reached through the libGDX application in front. */
-public final class GdxHost implements Host {
+public final class GdxHost implements Host, UiCursorCapture.Desktop {
     public static final Host INSTANCE = new GdxHost();
+
+    private final float[] scaleX = new float[1], scaleY = new float[1];
 
     private GdxHost() {
     }
@@ -36,6 +41,78 @@ public final class GdxHost implements Host {
     @Override
     public int height() {
         return Gdx.graphics == null ? 0 : Gdx.graphics.getHeight();
+    }
+
+    @Override
+    public int pixelWidth() {
+        return Gdx.graphics == null ? 0 : Gdx.graphics.getBackBufferWidth();
+    }
+
+    @Override
+    public int pixelHeight() {
+        return Gdx.graphics == null ? 0 : Gdx.graphics.getBackBufferHeight();
+    }
+
+    @Override
+    public float contentScale() {
+        if (!(Gdx.graphics instanceof Lwjgl3Graphics graphics)) { return 1; }
+        GLFW.glfwGetWindowContentScale(graphics.getWindow().getWindowHandle(), scaleX, scaleY);
+        return Math.max(scaleX[0], scaleY[0]);
+    }
+
+    @Override
+    public long cursorWindow() {
+        return Gdx.graphics instanceof Lwjgl3Graphics graphics ? graphics.getWindow().getWindowHandle() : 0;
+    }
+
+    @Override
+    public long frame() {
+        return Gdx.graphics.getFrameId();
+    }
+
+    @Override
+    public boolean queuesInput() {
+        return true;
+    }
+
+    @Override
+    public void warp(int x, int y) {
+        Gdx.input.setCursorPosition(x, y);
+    }
+
+    @Override
+    public float delta() {
+        return Gdx.graphics == null ? 0 : Gdx.graphics.getDeltaTime();
+    }
+
+    @Override
+    public int pointerX() {
+        return Gdx.input == null ? 0 : Gdx.input.getX();
+    }
+
+    @Override
+    public int pointerY() {
+        return Gdx.input == null ? 0 : Gdx.input.getY();
+    }
+
+    @Override
+    public boolean buttonPressed(int button) {
+        return Gdx.input != null && Gdx.input.isButtonPressed(button);
+    }
+
+    @Override
+    public boolean touched() {
+        return Gdx.input != null && Gdx.input.isTouched();
+    }
+
+    @Override
+    public void input(InputProcessor receiver) {
+        Gdx.input.setInputProcessor(receiver == null ? null : new GdxInput(receiver));
+    }
+
+    @Override
+    public InputProcessor input() {
+        return Gdx.input.getInputProcessor() instanceof GdxInput installed ? installed.receiver : null;
     }
 
     @Override

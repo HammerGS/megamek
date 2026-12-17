@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
@@ -16,7 +15,7 @@ final class GpuEditorGestures {
     private float fraction;
 
     static boolean sampling(int modifiers) {
-        return modifiers == 0 && Gdx.input.isKeyPressed(Keys.B);
+        return modifiers == 0 && GpuHost.host().keyPressed(Keys.B);
     }
 
     static void sample(BoardSource source, Coords at, long generation) {

@@ -61,7 +61,7 @@ class GpuUnitScreenScaleSmokeTest {
                     GpuBattleView view = null;
                     try {
                         // One logical HUD unit per window pixel, as in the 1920x1080 prototype captures.
-                        float preference = .1f / DisplayScale.read(.1f, new GpuDisplayScale().contentScale());
+                        float preference = .1f / DisplayScale.read(GpuHost.host(), .1f);
                         SwingUtilities.invokeAndWait(() -> preferences.setBoardUiScale(preference));
                         view = new GpuBattleView(fixture.source);
                         view.create();

@@ -1294,7 +1294,7 @@ class GpuLiveBoardSpaceSmokeTest {
             this.real = real;
             // One HUD unit per window pixel, as in the prototype's 1920 x 1080 captures; envelopes and the minimap on.
             source.uiPreferences = GpuHudFixtures.preferences(.1f
-                  / DisplayScale.read(.1f, new GpuDisplayScale().contentScale()));
+                  / DisplayScale.read(GpuHost.host(), .1f));
             // The view reads the preferences through the accessor; tests change them through the field.
             when(source.uiPreferences()).thenAnswer(invocation -> source.uiPreferences);
             when(source.takeFrame()).thenAnswer(invocation -> frame.get());

@@ -20,9 +20,6 @@ import javax.swing.SwingUtilities;
 import com.badlogic.gdx.Application;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.InputAdapter;
-import com.badlogic.gdx.InputMultiplexer;
-import com.badlogic.gdx.InputProcessor;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Window;
 import com.badlogic.gdx.graphics.Cursor.SystemCursor;
@@ -56,7 +53,6 @@ import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardClicks.Pick;
 import megamek.client.ui.gdx.DisplayScale;
 import megamek.client.ui.gdx.GdxBatch;
-import megamek.client.ui.gdx.GdxInput;
 import megamek.client.ui.gdx.UiCursorCapture;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
@@ -64,6 +60,8 @@ import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Affine;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.InputMultiplexer;
+import megamek.client.ui.widgets.InputProcessor;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Stage;
 import megamek.common.Configuration;
@@ -105,7 +103,6 @@ class GpuBattleView extends ApplicationAdapter {
     private GpuBoardSkin loadingTheme;
     private GpuLoadingPanel loadingPanel;
     private volatile String loadingMessage = Messages.getString("ClientGUI.waitingOnTheServer");
-    private final GpuDisplayScale displayScale = new GpuDisplayScale();
     final BoardCamera boardCamera = new BoardCamera();
     private final UnitPlayback playback = new UnitPlayback(this::completeMovement);
     /** The round's playback history (A.10): it feeds and reviews the playback; the HUD steers it. */
@@ -349,7 +346,7 @@ class GpuBattleView extends ApplicationAdapter {
 
     private void installInput(InputProcessor input) {
         installedInput = input;
-        Gdx.input.setInputProcessor(inputBlocked ? null : input);
+        GpuHost.host().input(inputBlocked ? null : input);
     }
 
     /** Whether the pointer is over the HUD; the hidden cursor of a held drag is over nothing. */
@@ -374,13 +371,13 @@ class GpuBattleView extends ApplicationAdapter {
         if (blocked) {
             pause();
         }
-        Gdx.input.setInputProcessor(blocked ? null : installedInput);
+        GpuHost.host().input(blocked ? null : installedInput);
     }
 
     private void createView() {
         if (source == null) {
             createLoadingStage();
-            installInput(new InputMultiplexer(fullscreenKey, new GdxInput(loadingStage)));
+            installInput(new InputMultiplexer(fullscreenKey, loadingStage));
             return;
         }
         createBoard();
@@ -439,7 +436,7 @@ class GpuBattleView extends ApplicationAdapter {
         // The native loading window shows before the first map, and its UI scale preference, arrives.
         float preference = source == null ? 1 : source.uiPreferences().scale();
         loadingStage.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(),
-              1 / DisplayScale.read(preference, displayScale.contentScale()));
+              1 / DisplayScale.read(GpuHost.host(), preference));
         GpuHost.windowViewport(loadingStage);
         loadingStage.act(Math.min(Gdx.graphics.getDeltaTime(), .1f));
         loadingStage.draw();
@@ -481,7 +478,7 @@ class GpuBattleView extends ApplicationAdapter {
                 dialogs.materialPalette(reload);
             }
         });
-        installInput(new InputMultiplexer(new GdxInput(ui.stage()), boardInput) {
+        installInput(new InputMultiplexer(ui.stage(), boardInput) {
             // The HUD's Stage takes the presses on its widgets; every key goes through BoardInput, which asks the
             // HUD first (C.4), so no key reaches the Stage twice.
             @Override
@@ -599,7 +596,7 @@ class GpuBattleView extends ApplicationAdapter {
         }
         // The 3D board's own UI scale (the Tuning panel's); Swing's GUI scale never reaches the native window.
         float preference = source.uiPreferences().scale();
-        float scale = DisplayScale.read(preference, displayScale.contentScale());
+        float scale = DisplayScale.read(GpuHost.host(), preference);
         theme.uiTheme().wantScale(scale);
         int pixelWidth = Gdx.graphics.getBackBufferWidth();
         int pixelHeight = Gdx.graphics.getBackBufferHeight();
@@ -2671,7 +2668,7 @@ class GpuBattleView extends ApplicationAdapter {
         return point;
     }
 
-    private final class BoardInput extends InputAdapter {
+    private final class BoardInput implements InputProcessor {
         private long gestureBoardGeneration;
         private int dragX;
         private int dragY;
@@ -3084,7 +3081,7 @@ class GpuBattleView extends ApplicationAdapter {
             }
             // Only an orbit captures the pointer. A pan keeps the board under the visible pointer.
             if (!dragged && orbiting) {
-                cursorCapture.capture(x, y, 1, 1);
+                cursorCapture.capture(x, y, 1, 1, GpuHost.host());
                 cursorCapture.beginOrbitAt(startX, startY);
             }
             float fraction = 1;
@@ -3502,7 +3499,7 @@ class GpuBattleView extends ApplicationAdapter {
      * The fullscreen switch ({@link #isFullscreenSwitch}), ahead of the HUD and the game's key bindings: its press, the
      * character the window types for an Enter and for each repeat, and its release reach neither.
      */
-    final class FullscreenKey extends InputAdapter {
+    final class FullscreenKey implements InputProcessor {
         private int held = -1;
 
         @Override
