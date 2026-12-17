@@ -1,6 +1,9 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.gdx;
 
+import java.util.concurrent.Executor;
+
+import com.badlogic.gdx.Application;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
 import com.badlogic.gdx.graphics.Cursor.SystemCursor;
@@ -113,6 +116,13 @@ public final class GdxHost implements Host, UiCursorCapture.Desktop {
     @Override
     public InputProcessor input() {
         return Gdx.input.getInputProcessor() instanceof GdxInput installed ? installed.receiver : null;
+    }
+
+    /** The application in front now: another that opens later has its own queue. */
+    @Override
+    public Executor tasks() {
+        Application application = Gdx.app;
+        return work -> application.postRunnable(work);
     }
 
     @Override

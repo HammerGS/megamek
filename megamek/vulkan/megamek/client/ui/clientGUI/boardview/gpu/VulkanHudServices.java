@@ -8,6 +8,7 @@ import java.util.BitSet;
 import java.util.EnumMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executor;
 
 import com.badlogic.gdx.Application;
 import com.badlogic.gdx.Gdx;
@@ -65,7 +66,7 @@ final class VulkanHudServices implements AutoCloseable, Host, UiCursorCapture.De
         Gdx.input = input;
         Gdx.app = application;
         GpuHost.window = this;
-        GpuHost.standaloneApplication(application);
+        GpuHost.standaloneTasks(tasks());
     }
 
     /** Offscreen checks use the same stage and sprite pass with no GLFW window. */
@@ -244,7 +245,6 @@ final class VulkanHudServices implements AutoCloseable, Host, UiCursorCapture.De
                 case "getFiles": return Gdx.files;
                 case "getInput": return Gdx.input;
                 case "getApplicationListener": return null;
-                case "postRunnable": tasks.add((Runnable) args[0]); return null;
                 case "addLifecycleListener": lifecycle.add((LifecycleListener) args[0]); return null;
                 case "removeLifecycleListener": lifecycle.remove(args[0]); return null;
                 case "getLogLevel": return Application.LOG_ERROR;
@@ -352,6 +352,9 @@ final class VulkanHudServices implements AutoCloseable, Host, UiCursorCapture.De
     public InputProcessor input() { return processor; }
 
     @Override
+    public Executor tasks() { return tasks::add; }
+
+    @Override
     public float delta() { return delta; }
 
     @Override
@@ -376,7 +379,7 @@ final class VulkanHudServices implements AutoCloseable, Host, UiCursorCapture.De
     public void close() {
         GpuHost.window = null;
         UiPixels.maker(null);
-        GpuHost.standaloneApplication(null);
+        GpuHost.standaloneTasks(null);
         try {
             for (var listener : lifecycle) { listener.dispose(); }
         } finally {

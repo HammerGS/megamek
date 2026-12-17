@@ -1,7 +1,12 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
-/** The window behind a stage: its keys, pointer, clipboard, size and frame clock. Each renderer supplies its own. */
+import java.util.concurrent.Executor;
+
+/**
+ * The window behind a stage: its keys, pointer, clipboard, size, frame clock and task queue. Each renderer supplies
+ * its own.
+ */
 public interface Host {
     /** Whether a {@link Keys} key is down, whichever view received its press. */
     boolean keyPressed(int key);
@@ -44,6 +49,12 @@ public interface Host {
     void input(InputProcessor receiver);
 
     InputProcessor input();
+
+    /**
+     * The queue of the window's own thread, for any thread: work handed to it runs there before a later frame, in
+     * order. Hold it to hand a result back from another thread; a window that has closed drops what it is handed.
+     */
+    Executor tasks();
 
     /** Command on macOS arrives as {@link Keys#SYM}. */
     default boolean ctrl() {

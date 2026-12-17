@@ -480,8 +480,8 @@ final class GpuBoardTuning {
                 conditions.setChecked(false);
                 if (source == null || conditionsEditor == null) { return; }
                 conditions.setDisabled(true);
-                var application = Gdx.app;
-                source.editPlanetaryConditions(conditionsEditor, settings -> application.postRunnable(() -> {
+                var window = GpuHost.host().tasks();
+                source.editPlanetaryConditions(conditionsEditor, settings -> window.execute(() -> {
                     if (source.isClosed()) { return; }
                     conditions.setDisabled(false);
                     if (settings != null) { applyConditions(settings); }
@@ -1093,12 +1093,12 @@ final class GpuBoardTuning {
         if (chooseEnvironment.isDisabled()) { return; }
         chooseEnvironment.setDisabled(true);
         int request = ++environmentRequest;
-        var application = Gdx.app;
+        var window = GpuHost.host().tasks();
         environmentStatus.setText("Preparing " + file.getFileName());
         CompletableFuture.supplyAsync(() -> {
             try { return GpuLightingEnvironment.load(file); }
             catch (java.io.IOException failure) { throw new java.io.UncheckedIOException(failure); }
-        }).whenComplete((image, failure) -> application.postRunnable(() -> {
+        }).whenComplete((image, failure) -> window.execute(() -> {
             if (request != environmentRequest || source != null && source.isClosed()) { return; }
             chooseEnvironment.setDisabled(false);
             if (failure == null) { setEnvironmentImage(image); }
@@ -1136,7 +1136,7 @@ final class GpuBoardTuning {
 
     /** Build the form on the EDT and resolve the owning window's card on its render thread. */
     void conditionsEditor(Supplier<LobbyNativeDialogs> dialogs) {
-        var application = Gdx.app;
+        var window = GpuHost.host().tasks();
         conditionsEditor((initial, confirmed, closed) -> {
             PlanetaryConditionsForm form = new PlanetaryConditionsForm(initial);
             LobbyConditionsView.Host host = new LobbyConditionsView.Host() {
@@ -1151,12 +1151,12 @@ final class GpuBoardTuning {
                         try {
                             work.run();
                         } finally {
-                            application.postRunnable(then);
+                            window.execute(then);
                         }
                     });
                 }
             };
-            application.postRunnable(() -> {
+            window.execute(() -> {
                 LobbyNativeDialogs cards = dialogs.get();
                 if (cards == null) {
                     closed.run();

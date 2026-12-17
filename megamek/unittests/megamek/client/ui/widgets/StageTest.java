@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.Executor;
 
 import com.badlogic.gdx.math.Matrix4;
 import org.junit.jupiter.api.Test;
@@ -43,6 +44,7 @@ class StageTest {
         @Override public boolean touched() { return false; }
         @Override public void input(InputProcessor receiver) { }
         @Override public InputProcessor input() { return null; }
+        @Override public Executor tasks() { return Runnable::run; }
     }
 
     /** Pointer positions are given in stage units. */

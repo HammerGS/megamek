@@ -6,6 +6,7 @@ import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
+import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.SwingUtilities;
 
@@ -116,7 +117,10 @@ public final class GpuHost {
     private static Thread thread;
     private static volatile boolean keepOpen;
     private static volatile Runnable idle;
-    private static volatile Application application;
+    /** The open window's task queue; null while it is closed. */
+    private static volatile Executor tasks;
+    /** The OpenGL fallback's application while its window is open, whose context the scenes share; null otherwise. */
+    private static volatile Application openGl;
     /** Owns native resources across desktop and board scenes for the lifetime of this GPU thread. */
     interface DesktopRenderer extends AutoCloseable {
         void render(Root root);
@@ -233,7 +237,7 @@ public final class GpuHost {
      */
     static GpuBoardSkin skin() {
         synchronized (LOCK) {
-            if (Thread.currentThread() != thread || desktop == null && !(application instanceof Lwjgl3Application)) {
+            if (Thread.currentThread() != thread || desktop == null && openGl == null) {
                 return null;
             }
         }
@@ -256,7 +260,7 @@ public final class GpuHost {
      */
     static GpuAssets assets() {
         synchronized (LOCK) {
-            if (Thread.currentThread() != thread || !(application instanceof Lwjgl3Application)) { return null; }
+            if (Thread.currentThread() != thread || openGl == null) { return null; }
         }
         if (assets == null) { assets = new GpuAssets(); }
         return assets;
@@ -345,11 +349,8 @@ public final class GpuHost {
                 SwingUtilities.invokeLater(GpuHost::idled);
             }
         }
-        Application app = application;
-        if (app != null) {
-            // Wakes the loop when it renders on demand
-            app.postRunnable(() -> { });
-        }
+        // Wakes the loop when it renders on demand
+        post(() -> { });
     }
 
     /** Any thread: whether {@code scene} is the one asked for, shown or about to be. */
@@ -386,20 +387,20 @@ public final class GpuHost {
         LauncherReadySignal.nativeWindowOpened();
     }
 
-    /** Publish the standalone window's event queue only while it owns this host's GPU thread. */
-    static void standaloneApplication(Application app) {
+    /** Publish the standalone window's task queue only while it owns this host's GPU thread. */
+    static void standaloneTasks(Executor queue) {
         synchronized (LOCK) {
-            if (Thread.currentThread() == thread && current != null && !(application instanceof Lwjgl3Application)) {
-                application = app;
+            if (Thread.currentThread() == thread && current != null && openGl == null) {
+                tasks = queue;
             }
         }
     }
 
     /** Any thread: runs {@code work} on the GPU thread before the next frame, or drops it while closed. */
     public static void post(Runnable work) {
-        Application app = application;
-        if (app != null) {
-            app.postRunnable(work);
+        Executor queue = tasks;
+        if (queue != null) {
+            queue.execute(work);
         }
     }
 
@@ -424,7 +425,7 @@ public final class GpuHost {
             request.set(true);
             return;
         }
-        if (!(application instanceof Lwjgl3Application)) { return; }
+        if (openGl == null) { return; }
         post(() -> {
             if (Gdx.graphics instanceof Lwjgl3Graphics graphics) {
                 Lwjgl3Window window = graphics.getWindow();
@@ -511,7 +512,7 @@ public final class GpuHost {
                         continue;
                     } finally {
                         desktop = null;
-                        application = null;
+                        tasks = null;
                     }
                 } else {
                     if (desktopRenderer != null) { desktopRenderer.close(); }
@@ -564,7 +565,7 @@ public final class GpuHost {
             else { LOGGER.warn(failure, "Standalone window failed, retrying with the regular listener"); }
             failed = true;
         } finally {
-            application = null;
+            tasks = null;
         }
         return finishStandalone(scene, failed);
     }
@@ -657,8 +658,9 @@ public final class GpuHost {
 
     /** The LWJGL3 loop has already disposed its window and terminated GLFW before another backend starts. */
     private static void releaseWindow() {
-        Application ended = application;
-        application = null;
+        Application ended = openGl;
+        openGl = null;
+        tasks = null;
         if (ended != null) {
             forget(ended);
             if (Gdx.app == ended) {
@@ -842,7 +844,8 @@ public final class GpuHost {
         public void create() {
             // Before any screen or worker builds a material: attribute types take their bits in one fixed order.
             GpuAttributeTypes.registerAll();
-            application = Gdx.app;
+            tasks = host().tasks();
+            if (desktop == null) { openGl = Gdx.app; }
             // Its one program links as the window opens, never beside a board's frames.
             if (desktop == null) { marker = new LinkMarker(); }
             tooltipDelay();

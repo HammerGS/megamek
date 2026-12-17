@@ -20,12 +20,12 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Random;
 import java.util.Set;
+import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.Application;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Pixmap;
@@ -766,11 +766,11 @@ final class GpuStartScreen extends ApplicationAdapter {
      */
     <T> void background(String name, Supplier<T> work, Consumer<T> done) {
         int asked = generation;
-        // Gdx.app moves to the next native window once this one closes; results stay with this one
-        Application app = Gdx.app;
+        // Another native window opens once this one closes; results stay with this one
+        Executor window = GpuHost.host().tasks();
         Thread thread = new Thread(() -> {
             T result = work.get();
-            app.postRunnable(() -> {
+            window.execute(() -> {
                 if (!disposed && asked == generation) {
                     done.accept(result);
                 }

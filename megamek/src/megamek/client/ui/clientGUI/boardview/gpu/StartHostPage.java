@@ -3,10 +3,9 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Executor;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.Application;
-import com.badlogic.gdx.Gdx;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuStartScreen.Page;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuStartWindow.HostRequest;
@@ -160,10 +159,10 @@ final class StartHostPage {
 
     /** Finds an address off the GPU thread, then shows it, or that it wasn't found, in {@code label}. */
     private void lookUp(Supplier<String> address, Label label) {
-        Application app = Gdx.app;
+        Executor window = GpuHost.host().tasks();
         Thread thread = new Thread(() -> {
             String found = address.get();
-            app.postRunnable(() -> {
+            window.execute(() -> {
                 if (!screen.disposed) {
                     label.setText(found == null ? Messages.getString("StartScreen.noAddress") : found);
                 }

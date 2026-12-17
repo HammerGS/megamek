@@ -17,7 +17,6 @@ import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.ApplicationListener;
-import com.badlogic.gdx.Gdx;
 import megamek.MegaMek;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.GUIPreferences;
@@ -348,7 +347,7 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
 
     /** Applies a change after this event, as the rebuilt pages replace the actors under the pointer. */
     private void rebuildPages(Runnable change) {
-        Gdx.app.postRunnable(() -> {
+        GpuHost.host().tasks().execute(() -> {
             change.run();
             float scrollY = scroll.getScrollY();
             Arrays.fill(pages, null);
