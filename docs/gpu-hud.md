@@ -898,7 +898,11 @@ HUD colours are MegaMek's `Color`, which packs into a vertex exactly as a libGDX
 board's meshes, materials and marks keep libGDX colours. `GpuColor.gdx` and `GpuColor.hud` convert where the two
 meet, such as a HUD palette colour used for a board mark.
 
-The widgets' remaining libGDX dependencies include textures and regions, the matrices a batch takes,
+A HUD `TextureRegion` is MegaMek's too and samples the texels a libGDX region of the same rectangle does
+(`TextureRegionTest`). It still names a libGDX `Texture`. The unit sprite atlas (`GpuTextures`) hands the board
+`region(key)` and a HUD batch `sprite(key)`, both cut from one slot.
+
+The widgets' remaining libGDX dependencies include textures, the matrices a batch takes,
 the `InputProcessor` a stage is installed as, and math types. Board gestures still read the pointer and
 a few keys from `Gdx.input`, which the Vulkan window serves through a proxy. The board also uses libGDX math,
 model and mesh types. Image loading, the OpenGL fallback and desktop runtime packaging still depend on libGDX.

@@ -9,7 +9,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.utils.Disposable;
 import org.junit.jupiter.api.Test;
 
@@ -33,7 +33,7 @@ class SkinTest {
     @Test
     void tintAndInsetsAreLocalToTheVariantAndBatchStateIsRestored() {
         Skin skin = new Skin();
-        TextureRegion region = new TextureRegion();
+        TextureRegion region = new TextureRegion(mock(Texture.class));
         skin.add("icon", region);
         Drawable base = skin.getDrawable("icon");
         base.setMinWidth(12);

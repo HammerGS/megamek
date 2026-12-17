@@ -5,19 +5,20 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.glutils.HdpiUtils;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.TextureRegion;
 
 /** The OpenGL renderer's batch: libGDX sprites drawn to the bound framebuffer. */
 public final class GdxBatch implements Batch, Disposable {
     private final SpriteBatch sprites;
     private final Color tint = new Color();
     private final com.badlogic.gdx.graphics.Color passed = new com.badlogic.gdx.graphics.Color();
+    private final com.badlogic.gdx.graphics.g2d.TextureRegion turned = new com.badlogic.gdx.graphics.g2d.TextureRegion();
 
     public GdxBatch() {
         this(new SpriteBatch());
@@ -117,13 +118,19 @@ public final class GdxBatch implements Batch, Disposable {
 
     @Override
     public void draw(TextureRegion region, float x, float y, float width, float height) {
-        sprites.draw(region, x, y, width, height);
+        sprites.draw(region.getTexture(), x, y, width, height, region.getU(), region.getV2(), region.getU2(),
+              region.getV());
     }
 
     @Override
     public void draw(TextureRegion region, float x, float y, float originX, float originY, float width, float height,
           float scaleX, float scaleY, float rotation) {
-        sprites.draw(region, x, y, originX, originY, width, height, scaleX, scaleY, rotation);
+        turned.setTexture(region.getTexture());
+        turned.setU(region.getU());
+        turned.setV(region.getV());
+        turned.setU2(region.getU2());
+        turned.setV2(region.getV2());
+        sprites.draw(turned, x, y, originX, originY, width, height, scaleX, scaleY, rotation);
     }
 
     @Override public void dispose() { sprites.dispose(); }

@@ -4,12 +4,12 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.List;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Color;
+import megamek.client.ui.widgets.TextureRegion;
 import megamek.common.board.Coords;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanShapes;

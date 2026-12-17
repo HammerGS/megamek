@@ -59,7 +59,7 @@ final class GpuEditorBadges implements Disposable {
                 if (coords.equals(hovered)) { size = Math.max(size, 48 * layoutScale); }
                 else if (size < 26 * layoutScale) { continue; }
                 float scale = size / (BASE_WIDTH * RESOLUTION);
-                var region = textures.region(entry.getValue());
+                var region = textures.sprite(entry.getValue());
                 float width = region.getRegionWidth() * scale, height = region.getRegionHeight() * scale;
                 batch.draw(region, screen.x - width / 2, screen.y, width, height);
             }

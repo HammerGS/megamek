@@ -578,7 +578,7 @@ final class GpuMarkers implements Disposable {
               List<Rectangle> occupied) {
             if (!camera.frustum.pointInFrustum(anchor)) { return; }
             Vector3 point = camera.project(anchor, 0, 0, camera.viewportWidth, camera.viewportHeight);
-            var region = textures.region(text);
+            var region = textures.sprite(text);
             float scale = Math.min(tag ? layoutScale / 2 : layoutScale, camera.viewportWidth / region.getRegionWidth());
             float width = region.getRegionWidth() * scale;
             float height = region.getRegionHeight() * scale;

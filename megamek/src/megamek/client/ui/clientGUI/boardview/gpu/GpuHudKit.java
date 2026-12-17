@@ -14,7 +14,6 @@ import java.util.function.Function;
 import java.util.function.IntFunction;
 import java.util.stream.Stream;
 
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.utils.Disposable;
 import megamek.MegaMek;
 import megamek.client.ui.Messages;
@@ -38,6 +37,7 @@ import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Skin;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextureRegion;
 import megamek.client.ui.widgets.Value;
 import megamek.client.ui.widgets.Widget;
 import megamek.common.Facing;
@@ -363,7 +363,7 @@ final class GpuHudKit implements Disposable {
         if (!whiteCopies.containsKey(pixels)) {
             throw new IllegalStateException("A sprite is drawn whose image its owner did not pass to update()");
         }
-        return masks.region(pixels);
+        return masks.sprite(pixels);
     }
 
     @Override

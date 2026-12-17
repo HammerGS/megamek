@@ -836,7 +836,7 @@ final class GpuUnitSheetTabs implements Disposable {
         Table portrait = new Table();
         portrait.setBackground(new UiTheme.EdgeBox(white, null, UiTheme.RAIL, 1, 1, 1, 1));
         if (seat.portrait() != null) {
-            portrait.add(new Image(portraits.region(seat.portrait()))).size(54);
+            portrait.add(new Image(portraits.sprite(seat.portrait()))).size(54);
         }
         card.add(portrait).size(56).top().padRight(14);
         Table text = new Table();

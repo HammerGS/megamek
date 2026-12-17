@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import megamek.client.ui.widgets.Color;
 import org.junit.jupiter.api.Test;
 
@@ -16,7 +15,7 @@ class UiVoiceTraceTest {
     private static final float FRAME = 1 / 60f;
 
     private static UiSignalFeed feed(UiSignalFeed.Signal signal, boolean motion) {
-        return new UiSignalFeed(new TextureRegion(), new TextureRegion(), 100, 140, CYAN, ORANGE, signal,
+        return new UiSignalFeed(null, null, 100, 140, CYAN, ORANGE, signal,
               motion);
     }
 
@@ -28,7 +27,7 @@ class UiVoiceTraceTest {
 
     @Test
     void theVoiceRisesWhileSpeakingAndSinksAfter() {
-        UiVoiceTrace trace = new UiVoiceTrace(new TextureRegion(), 100, 16, CYAN, true);
+        UiVoiceTrace trace = new UiVoiceTrace(null, 100, 16, CYAN, true);
         float loudest = 0;
 
         trace.speaking(true);
@@ -45,7 +44,7 @@ class UiVoiceTraceTest {
 
     @Test
     void withoutMotionTheTraceStaysFlat() {
-        UiVoiceTrace trace = new UiVoiceTrace(new TextureRegion(), 100, 16, CYAN, false);
+        UiVoiceTrace trace = new UiVoiceTrace(null, 100, 16, CYAN, false);
 
         trace.speaking(true);
         run(trace, 1);

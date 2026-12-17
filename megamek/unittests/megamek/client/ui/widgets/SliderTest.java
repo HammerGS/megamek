@@ -4,20 +4,21 @@ package megamek.client.ui.widgets;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.badlogic.gdx.graphics.Texture;
 import megamek.client.ui.widgets.ChangeListener.ChangeEvent;
 import org.junit.jupiter.api.Test;
 
 class SliderTest {
     private Slider slider() {
-        Drawable track = new TextureRegionDrawable(new TextureRegion());
+        Drawable track = new TextureRegionDrawable(new TextureRegion(mock(Texture.class)));
         track.setLeftWidth(3);
         track.setRightWidth(5);
-        Drawable thumb = new TextureRegionDrawable(new TextureRegion());
+        Drawable thumb = new TextureRegionDrawable(new TextureRegion(mock(Texture.class)));
         thumb.setMinWidth(13);
         thumb.setMinHeight(15);
         Slider slider = new Slider(-1.5f, 9.5f, 1, new Slider.SliderStyle(track, thumb));

@@ -32,12 +32,16 @@ final class GpuTextures<K> implements Disposable {
         final BoardScene.Pixels pixels;
         final Page page;
         final TextureRegion region;
+        /** The same rectangle as the HUD's batch takes it. */
+        final megamek.client.ui.widgets.TextureRegion sprite;
         int users;
 
         Entry(BoardScene.Pixels pixels, Page page, TextureRegion region) {
             this.pixels = pixels;
             this.page = page;
             this.region = region;
+            sprite = new megamek.client.ui.widgets.TextureRegion(region.getTexture(), region.getRegionX(),
+                  region.getRegionY(), region.getRegionWidth(), region.getRegionHeight());
         }
     }
 
@@ -400,8 +404,14 @@ final class GpuTextures<K> implements Disposable {
         }
     }
 
+    /** A key's slot for the board's meshes. */
     TextureRegion region(K key) {
         return entries.get(key).region;
+    }
+
+    /** A key's slot for a HUD batch. */
+    megamek.client.ui.widgets.TextureRegion sprite(K key) {
+        return entries.get(key).sprite;
     }
 
     /** Whether the atlas holds every one of these keys. */

@@ -6,8 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
+import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.Rectangle;
 import org.junit.jupiter.api.Test;
 
@@ -21,7 +22,7 @@ class ScrollPaneTest {
     private ScrollPane pane() {
         var skin = new Skin();
         var style = new ScrollPane.ScrollPaneStyle();
-        style.vScrollKnob = new TextureRegionDrawable(new TextureRegion());
+        style.vScrollKnob = new TextureRegionDrawable(new TextureRegion(mock(Texture.class)));
         style.vScrollKnob.setMinWidth(8);
         style.vScrollKnob.setMinHeight(12);
         style.hScrollKnob = style.vScrollKnob;

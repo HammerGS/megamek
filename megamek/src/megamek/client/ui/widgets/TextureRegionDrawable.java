@@ -2,7 +2,6 @@
 package megamek.client.ui.widgets;
 
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.TextureRegion;
 
 /** An atlas entry with its own layout and tint. All variants share the texture. */
 public class TextureRegionDrawable extends Drawable implements TransformDrawable {
