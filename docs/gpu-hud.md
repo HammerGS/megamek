@@ -926,15 +926,32 @@ from its GLFW callbacks; on the OpenGL fallback `GdxHost` wraps it for libGDX's 
 hides and moves the cursor through its host's `Desktop` side. `DisplayScale.read(host, preference)` gives a
 window's UI scale.
 
+`Host` is the window's shell too. `tasks()` is the queue of the window's own thread: a view takes it while it
+shows (`GpuHost.host().tasks()`) and hands results back through it from a worker or the Swing thread, so they
+stay with that window after another opens. `frameCap` and `framesPerSecond` pace and measure its frames, `resize`
+asks for a client size, and `exit` closes it after the frame in progress.
+
+A scene of the window (`GpuHost.Scene`) draws through a `GpuHost.Screen`: `create`, `resize`, `render`, `pause`
+and `dispose`, which the start screen, the lobby and the UI library implement directly. `GpuHost.Root` switches
+screens between frames for either renderer. The Vulkan desktop calls it from its own loop, and on the OpenGL
+fallback `GpuHost.OpenGlWindow` hands it libGDX's application callbacks. The OpenGL board view (`GpuBattleView`)
+is a `Screen` and still a libGDX listener, which its smoke tests run in an application of their own.
+`GpuHost.capture` saves a probe's screenshot and runs what follows once the file is written: OpenGL reads the
+frame back at once, the Vulkan desktop as it presents it.
+
 A board view reports its units' rectangles, heads and positions to the HUD (`GpuHud.HudView`) in MegaMek's
 `Vector2` and `Rectangle`; `GpuHudProjection` and `GpuNameplates.project` convert what the board camera returns.
-HUD views use Java's own math and clocks. What they still take from libGDX belongs to the board or the shell: the
-camera, 3D vectors, rays and bounds where a view projects or picks board points; board colours and the texture
-regions handed to board batches; pixel buffers for image loading; and the application shell (scene listeners,
-tasks posted to the GPU thread, frame-rate caps, the window mode), which the Vulkan window serves with proxies.
-`VulkanHudBatch` turns rotated sprites with libGDX's `Affine2` so both renderers use one sine table. The board's
-own math, model and mesh types, the OpenGL fallback and desktop runtime packaging still depend on libGDX, so its
-Gradle and native dependencies stay.
+HUD views use Java's own math and clocks. What they still take from libGDX belongs to the board: the camera, 3D
+vectors, rays and bounds where a view projects or picks board points; board colours and the texture regions
+handed to board batches; and pixel buffers for image loading. `VulkanHudBatch` turns rotated sprites with
+libGDX's `Affine2` so both renderers use one sine table.
+
+`VulkanHudServices` still installs stand-ins for libGDX's application, graphics and input, because board code
+and libGDX's own classes read them (a camera's window size, the frame time, files). They no longer post tasks,
+cap or count frames, size the window or close it: a call to one of those fails loudly, as any OpenGL call does
+there. `GpuHost` keeps libGDX for the OpenGL fallback's window alone (`OpenGlWindow`, the link marker, the state
+reset, the frame read-back). The board's own math, model and mesh types, the OpenGL fallback and desktop runtime
+packaging still depend on libGDX, so its Gradle and native dependencies stay.
 
 `:megamek:vulkanBoard -PcheckUi=true` checks loading, cards, editor text, print cancellation and the Game Master
 tooltip. At two scales it compares tooltip output for the macOS Control symbol and a missing character with the
