@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.ArrayList;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Keys;
@@ -13,6 +12,7 @@ import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Slider;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.Vector2;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 

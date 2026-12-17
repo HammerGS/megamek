@@ -19,7 +19,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
@@ -27,6 +26,7 @@ import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.loaders.MekFileParser;
 import megamek.common.rolls.TargetRoll;

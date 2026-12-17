@@ -20,7 +20,6 @@ import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.graphics.glutils.HdpiUtils;
 import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Group;
@@ -28,6 +27,7 @@ import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Layout;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Vector2;
 
 /**
  * The toolkit's test harness, and the helpers every native view's smoke test shares. {@link #run} opens a hidden

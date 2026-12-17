@@ -22,6 +22,7 @@ import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardDecoration;
@@ -130,13 +131,13 @@ class GpuStandaloneEditorSmokeTest {
                             var root = GpuBoardTestUi.stage().getRoot();
                             var inspector = root.findActor("editor-inspector");
                             var settings = root.findActor("editor-settings-button");
-                            var corner = settings.localToStageCoordinates(new com.badlogic.gdx.math.Vector2());
+                            var corner = settings.localToStageCoordinates(new Vector2());
                             assertTrue(inspector.getTop() < corner.y, "Inspector must not cover camera/settings controls");
                             assertFalse(GpuBoardTestUi.texts(inspector).stream().anyMatch(t -> t.contains("Validate") || t.contains("New board")));
                             GpuBoardTestUi.click("tuning-button"); step++; nextFrame = frames() + 4;
                         } else if (step == 4) {
                             var stage = GpuBoardTestUi.stage(); var frame = stage.getRoot().findActor("tuning-frame");
-                            var point = frame.localToStageCoordinates(new com.badlogic.gdx.math.Vector2(frame.getWidth() / 2, frame.getHeight() / 2));
+                            var point = frame.localToStageCoordinates(new Vector2(frame.getWidth() / 2, frame.getHeight() / 2));
                             assertTrue(stage.hit(point.x, point.y, true).isDescendantOf(frame), "Tuning must receive input above inspector");
                             GpuBoardTestUi.capture(new File(output, "standalone-editor-tuning.png"));
                             GpuBoardTestUi.click("editor-settings-button"); step++; nextFrame = frames() + 4;
@@ -156,7 +157,7 @@ class GpuStandaloneEditorSmokeTest {
                         } else if (step == 6) {
                             var contents = (ScrollPane) GpuBoardTestUi.stage().getRoot().findActor("editor-layers-scroll");
                             var selected = GpuBoardTestUi.stage().getRoot().findActor("editor-content-tree");
-                            var point = selected.localToStageCoordinates(new com.badlogic.gdx.math.Vector2(selected.getWidth() / 2, selected.getHeight() / 2));
+                            var point = selected.localToStageCoordinates(new Vector2(selected.getWidth() / 2, selected.getHeight() / 2));
                             GpuBoardTestUi.capture(new File(output, "standalone-editor-tree.png"));
                             var hit = GpuBoardTestUi.stage().hit(point.x, point.y, true);
                             assertTrue(hit.isDescendantOf(selected),
@@ -223,7 +224,7 @@ class GpuStandaloneEditorSmokeTest {
                             // Settings at 1280x800: the Map, Whole board and Size sections fit the window and scroll.
                             var stage = GpuBoardTestUi.stage(); var root = stage.getRoot();
                             var scroll = (ScrollPane) root.findActor("editor-settings-scroll");
-                            var corner = scroll.localToStageCoordinates(new com.badlogic.gdx.math.Vector2());
+                            var corner = scroll.localToStageCoordinates(new Vector2());
                             assertTrue(corner.y >= 0 && corner.y + scroll.getHeight() <= stage.getHeight(), "Settings fit the window");
                             assertTrue(scroll.getMaxY() > 0, "The sections scroll");
                             for (String section : List.of("editor-settings-map", "editor-settings-whole-board", "editor-settings-size")) {
@@ -256,7 +257,7 @@ class GpuStandaloneEditorSmokeTest {
                             GpuBoardTestUi.capture(new File(output, "standalone-editor-settings-map.png"));
                             var scroll = settingsScroll();
                             var whole = GpuBoardTestUi.stage().getRoot().findActor("editor-settings-whole-board");
-                            var position = whole.localToAscendantCoordinates(scroll.getActor(), new com.badlogic.gdx.math.Vector2());
+                            var position = whole.localToAscendantCoordinates(scroll.getActor(), new Vector2());
                             scroll.setScrollY(scroll.getActor().getHeight() - position.y - whole.getHeight()); scroll.updateVisualScroll();
                             step++; nextFrame = frames() + 3;
                         } else if (step == 17) {
@@ -333,7 +334,7 @@ class GpuStandaloneEditorSmokeTest {
         var utilities = root.findActor("map-utilities");
         var library = root.findActor("editor-library");
         var inspector = root.findActor("editor-inspector");
-        var corner = utilities.localToStageCoordinates(new com.badlogic.gdx.math.Vector2());
+        var corner = utilities.localToStageCoordinates(new Vector2());
         float margin = toolbar.getX();
         // The HUD rounds table children to pixels; direct stage actors retain fractional viewport positions.
         assertEquals(margin, stage.getHeight() - toolbar.getTop(), .5f);

@@ -15,7 +15,6 @@ import java.util.function.IntFunction;
 import java.util.function.IntPredicate;
 import java.util.stream.IntStream;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.MapMenu;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.UnitStatus;
@@ -32,6 +31,7 @@ import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Slider;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
 import megamek.common.units.Entity;
 

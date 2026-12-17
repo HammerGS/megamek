@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogAnswer;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogField;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogKind;
@@ -39,6 +38,7 @@ import megamek.client.ui.widgets.TextField;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 import megamek.logging.MMLogger;
 
 /**

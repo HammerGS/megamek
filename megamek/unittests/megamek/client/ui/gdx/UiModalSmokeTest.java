@@ -7,11 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Vector2;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 

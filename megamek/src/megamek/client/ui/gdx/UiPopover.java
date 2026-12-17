@@ -2,7 +2,6 @@
 package megamek.client.ui.gdx;
 
 import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Cell;
@@ -15,6 +14,7 @@ import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.Value;
+import megamek.client.ui.widgets.Vector2;
 
 /**
  * A popover (.panel.pop with its .hd): the opaque frame, at least 240 units wide, with an optional header of an

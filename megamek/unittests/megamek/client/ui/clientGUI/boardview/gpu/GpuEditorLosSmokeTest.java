@@ -116,7 +116,7 @@ class GpuEditorLosSmokeTest {
         Vector2 point = GpuNameplates.project(view.boardCamera.camera, BoardGeometry.center(coords, 0));
         assertNotNull(point);
         int x = Math.round(point.x), y = Gdx.graphics.getHeight() - Math.round(point.y);
-        Vector2 stage = GpuBoardTestUi.stage().screenToStageCoordinates(new Vector2(x, y));
+        var stage = GpuBoardTestUi.stage().screenToStageCoordinates(new megamek.client.ui.widgets.Vector2(x, y));
         assertNull(GpuBoardTestUi.stage().hit(stage.x, stage.y, true), "The endpoint must be clear of editor panels");
         var input = Gdx.input.getInputProcessor();
         GpuBoardTestUi.withModifiers(alt ? InputEvent.ALT_DOWN_MASK : 0,

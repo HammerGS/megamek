@@ -24,6 +24,7 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardDecoration;
@@ -250,8 +251,8 @@ class GpuEditorBrushSmokeTest {
         // Beside an open side view the panel wraps into its corner; it stays no taller than the side view next to it.
         assertTrue(brush.getHeight() <= root.findActor("editor-side-view").getHeight(), "Brush controls must not stretch into a tall panel");
         assertEquals(1, precision.getParent().getChildren().size(), "Precision mode occupies the first row alone");
-        var top = precision.localToAscendantCoordinates((Group) brush, new com.badlogic.gdx.math.Vector2());
-        var rotation = root.findActor("editor-brush-object:rotation").localToAscendantCoordinates((Group) brush, new com.badlogic.gdx.math.Vector2());
+        var top = precision.localToAscendantCoordinates((Group) brush, new Vector2());
+        var rotation = root.findActor("editor-brush-object:rotation").localToAscendantCoordinates((Group) brush, new Vector2());
         assertTrue(top.y > rotation.y);
         GpuBoardTestUi.assertHorizontalBounds((Group) brush, brush);
     }

@@ -22,7 +22,6 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.MMConstants;
 import megamek.client.Client;
 import megamek.client.bot.AIType;
@@ -42,6 +41,7 @@ import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.Player;
 import megamek.common.alphaStrike.ASUnitType;
 import megamek.common.enums.GamePhase;

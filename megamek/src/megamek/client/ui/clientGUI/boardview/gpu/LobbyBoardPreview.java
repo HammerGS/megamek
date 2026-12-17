@@ -12,7 +12,6 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Disposable;
 import jakarta.annotation.Nullable;
@@ -45,6 +44,7 @@ import megamek.client.ui.widgets.TextureRegion;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.Value;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
 import megamek.logging.MMLogger;
 
@@ -230,7 +230,7 @@ final class LobbyBoardPreview extends Table implements Disposable {
             }
             float fraction = 1;
             if (orbiting) {
-                Vector2 at = cursor.trusted(x, y);
+                var at = cursor.trusted(x, y);
                 x = at.x;
                 y = at.y;
                 if (!dragged) { fraction = BoardCameraControls.orbitFraction(x - lastX, y - lastY, 1); }

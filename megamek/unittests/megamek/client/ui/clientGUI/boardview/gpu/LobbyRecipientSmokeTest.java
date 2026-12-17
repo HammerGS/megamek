@@ -13,7 +13,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.lobby.LobbyBattlefield;
 import megamek.client.lobby.LobbyForces;
 import megamek.client.lobby.LobbyGameMaster;
@@ -39,6 +38,7 @@ import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.force.Force;
 import megamek.common.loaders.MekSummary;
 import megamek.common.units.UnitType;

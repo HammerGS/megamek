@@ -9,7 +9,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.StringJoiner;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.GUIPreferences;
@@ -34,6 +33,7 @@ import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextButton;
 import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 
 /**
  * Top-right utilities, the Tactical View chip and the Tactical View's north mark (C.1 G4). One dark plate holds the

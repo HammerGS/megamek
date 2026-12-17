@@ -5,9 +5,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.concurrent.atomic.AtomicInteger;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Vector2;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 

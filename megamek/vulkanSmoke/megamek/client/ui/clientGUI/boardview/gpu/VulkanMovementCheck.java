@@ -7,11 +7,11 @@ import static org.lwjgl.glfw.GLFW.GLFW_RELEASE;
 import java.io.IOException;
 import java.util.List;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.panels.phaseDisplay.MovementDisplay;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.Player;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;

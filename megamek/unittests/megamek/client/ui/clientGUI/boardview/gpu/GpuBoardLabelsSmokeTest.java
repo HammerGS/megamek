@@ -170,8 +170,8 @@ class GpuBoardLabelsSmokeTest {
         void click(GpuHudTestStage hud, String name) {
             Actor actor = panel.findActor(name);
             assertNotNull(actor, name);
-            Vector2 point = hud.stage.stageToScreenCoordinates(
-                  actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2, actor.getHeight() / 2)));
+            var point = hud.stage.stageToScreenCoordinates(
+                  actor.localToStageCoordinates(new megamek.client.ui.widgets.Vector2(actor.getWidth() / 2, actor.getHeight() / 2)));
             hud.stage.touchDown((int) point.x, (int) point.y, 0, Buttons.LEFT);
             hud.stage.touchUp((int) point.x, (int) point.y, 0, Buttons.LEFT);
         }

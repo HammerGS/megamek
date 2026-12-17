@@ -16,7 +16,6 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-import com.badlogic.gdx.math.Vector2;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.LobbyForces;
 import megamek.client.lobby.LobbyRequisition;
@@ -84,6 +83,7 @@ import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.client.ui.widgets.Value;
+import megamek.client.ui.widgets.Vector2;
 import megamek.client.ui.widgets.WidgetGroup;
 import megamek.common.TechConstants;
 import megamek.common.loaders.MekSummary;

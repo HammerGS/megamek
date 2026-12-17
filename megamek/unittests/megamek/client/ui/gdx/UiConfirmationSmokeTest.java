@@ -10,12 +10,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Vector2;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 

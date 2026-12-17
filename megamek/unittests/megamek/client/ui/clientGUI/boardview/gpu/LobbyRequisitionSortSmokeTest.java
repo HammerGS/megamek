@@ -11,7 +11,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.lobby.LobbyForces;
 import megamek.client.lobby.RequisitionFactions;
 import megamek.client.lobby.RequisitionRecord;
@@ -28,6 +27,7 @@ import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.loaders.MekSummary;
 import megamek.common.units.UnitType;
 import org.junit.jupiter.api.Tag;

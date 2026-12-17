@@ -13,7 +13,6 @@ import java.util.function.BooleanSupplier;
 import java.util.prefs.AbstractPreferences;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ChangeListener.ChangeEvent;
@@ -22,6 +21,7 @@ import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.Vector2;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;

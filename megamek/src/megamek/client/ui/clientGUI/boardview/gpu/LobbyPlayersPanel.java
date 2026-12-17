@@ -6,7 +6,6 @@ import static megamek.client.ui.widgets.Actions.eachFrame;
 import java.util.HashMap;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector2;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.ChatFold;
 import megamek.client.lobby.ChatHistory;
@@ -47,6 +46,7 @@ import megamek.client.ui.widgets.Scaling;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.Player;
 import megamek.common.board.Board;
 

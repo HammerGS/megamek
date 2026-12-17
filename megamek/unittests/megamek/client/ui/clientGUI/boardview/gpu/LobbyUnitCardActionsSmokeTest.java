@@ -13,7 +13,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.lobby.LobbyForces;
 import megamek.client.lobby.LobbyMenuEntry;
 import megamek.client.lobby.LobbyUnit;
@@ -28,6 +27,7 @@ import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Layout;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.force.Force;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;

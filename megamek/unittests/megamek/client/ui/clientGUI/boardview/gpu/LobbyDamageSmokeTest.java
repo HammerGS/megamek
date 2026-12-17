@@ -11,7 +11,6 @@ import java.io.File;
 import java.nio.file.Path;
 import java.util.List;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.lobby.UnitDamageForm;
 import megamek.client.ui.Messages;
 import megamek.client.ui.gdx.UiButton;
@@ -24,6 +23,7 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.equipment.WeaponMounted;
 import megamek.common.game.Game;
 import megamek.common.loaders.MekFileParser;

@@ -55,6 +55,7 @@ import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.Configuration;
 import megamek.common.board.BoardBillboard;
 import megamek.common.board.BoardDecalArt;
@@ -1010,7 +1011,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
                   .setName("editor-category-item-" + id);
         }
         choices.header(null, null).content(list).openedFrom(categoryFace);
-        var corner = categoryFace.localToStageCoordinates(new com.badlogic.gdx.math.Vector2());
+        var corner = categoryFace.localToStageCoordinates(new Vector2());
         choices.showAt(corner.x, corner.y - 2);
     }
 
@@ -3294,7 +3295,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         }
         choices.header(UiKit.text("BoardEditor.issueCount", shownIssues.size()), UiKit.text("BoardEditor.issuesSaveHint"))
               .content(issueMenu);
-        var corner = issues.localToStageCoordinates(new com.badlogic.gdx.math.Vector2());
+        var corner = issues.localToStageCoordinates(new Vector2());
         choices.showAt(corner.x + issues.getWidth(), corner.y - 4);
     }
 

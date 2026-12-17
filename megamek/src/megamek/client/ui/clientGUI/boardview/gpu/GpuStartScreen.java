@@ -29,7 +29,6 @@ import com.badlogic.gdx.Application;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.math.Vector2;
 import megamek.MMConstants;
 import megamek.Version;
 import megamek.client.ui.Messages;
@@ -74,6 +73,7 @@ import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegion;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.preference.PreferenceManager;
 import megamek.logging.MMLogger;
 

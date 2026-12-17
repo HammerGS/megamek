@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.lobby.ChatLine;
 import megamek.client.lobby.LobbyBattlefield;
 import megamek.client.lobby.LobbyForces;
@@ -30,6 +29,7 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.loaders.MekSummary;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;

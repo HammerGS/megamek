@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.bot.AIType;
 import megamek.client.bot.princess.CardinalEdge;
 import megamek.client.lobby.BotSetupForm;
@@ -41,6 +40,7 @@ import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stack;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Value;
+import megamek.client.ui.widgets.Vector2;
 
 /**
  * The lobby's bot setup in a {@link UiDialog}, which leads with good defaults and tucks the tuning away. On top, what

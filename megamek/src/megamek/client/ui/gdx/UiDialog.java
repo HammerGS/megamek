@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.widgets.Actions;
 import megamek.client.ui.widgets.Actor;
@@ -25,6 +24,7 @@ import megamek.client.ui.widgets.TemporalAction;
 import megamek.client.ui.widgets.TextField;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.Value;
+import megamek.client.ui.widgets.Vector2;
 
 /**
  * The Token v0 dialog (tokens.md "Dialogs"): a card over a {@code surface.scrim} layer ({@link UiModal}) that blocks

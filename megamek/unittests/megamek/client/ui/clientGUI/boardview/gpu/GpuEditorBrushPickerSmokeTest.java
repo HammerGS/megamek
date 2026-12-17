@@ -137,7 +137,7 @@ class GpuEditorBrushPickerSmokeTest {
               BoardGeometry.center(at, source.takeFrame().scene().tile(at).elevation()));
         assertNotNull(point);
         point.y = Gdx.graphics.getHeight() - point.y;
-        Vector2 stage = GpuBoardTestUi.stage().screenToStageCoordinates(new Vector2(point));
+        var stage = GpuBoardTestUi.stage().screenToStageCoordinates(new megamek.client.ui.widgets.Vector2(point.x, point.y));
         assertNull(GpuBoardTestUi.stage().hit(stage.x, stage.y, true), "The click must be clear of editor panels");
         return point;
     }

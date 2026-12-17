@@ -17,7 +17,6 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
-import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Tool;
@@ -31,6 +30,7 @@ import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardDecoration;
@@ -627,7 +627,7 @@ class GpuEditorToolsAndGroupsSmokeTest {
     }
 
     private static void click(GpuBattleView view, Coords coords, int button) {
-        Vector2 point = GpuNameplates.project(view.boardCamera.camera, BoardGeometry.center(coords, 0));
+        var point = GpuNameplates.project(view.boardCamera.camera, BoardGeometry.center(coords, 0));
         assertNotNull(point);
         int x = Math.round(point.x), y = Gdx.graphics.getHeight() - Math.round(point.y);
         Vector2 stage = GpuBoardTestUi.stage().screenToStageCoordinates(new Vector2(x, y));

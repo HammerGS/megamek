@@ -20,6 +20,7 @@ import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardDecoration;
@@ -83,8 +84,8 @@ class GpuEditorSalvageRotationSmokeTest {
                                 Group inspector = root.findActor("editor-inspector");
                                 TextField x = inspector.findActor("editor-X"), y = inspector.findActor("editor-Y"), z = inspector.findActor("editor-Z");
                                 assertNotNull(x); assertNotNull(y); assertNotNull(z);
-                                assertEquals(x.localToStageCoordinates(new com.badlogic.gdx.math.Vector2()).y,
-                                      z.localToStageCoordinates(new com.badlogic.gdx.math.Vector2()).y, .1, "Axes occupy one input row");
+                                assertEquals(x.localToStageCoordinates(new Vector2()).y,
+                                      z.localToStageCoordinates(new Vector2()).y, .1, "Axes occupy one input row");
                                 GpuBoardTestUi.assertHorizontalBounds(inspector, inspector);
                                 command(Action.OBJECT_VALUE, "rotationX", "65");
                                 command(Action.OBJECT_VALUE, "rotationY", "30");

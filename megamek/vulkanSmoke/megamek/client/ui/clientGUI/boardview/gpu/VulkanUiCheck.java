@@ -17,7 +17,6 @@ import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
@@ -29,6 +28,7 @@ import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.boardview.spriteHandler.BotRouteSpriteHandler;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.ManeuverType;
 import megamek.common.ToHitData;
 import megamek.common.board.Coords;
@@ -378,7 +378,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
     }
 
     /** Sample the center of a stroke or the undisturbed board between two dashes. */
-    private void rulerPixel(ByteBuffer pixels, Vector2 p, int rgba) {
+    private void rulerPixel(ByteBuffer pixels, com.badlogic.gdx.math.Vector2 p, int rgba) {
         int at = 4 * ((int) (view.target().height() - p.y) * view.target().width() + (int) p.x);
         if (rgba == 0) {
             if (pixels.getInt(at) != clean.getInt(at)) { throw new AssertionError("Solid blocked line"); }

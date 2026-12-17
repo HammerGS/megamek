@@ -72,6 +72,7 @@ import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.Configuration;
 import megamek.common.Hex;
 import megamek.common.Report;
@@ -378,7 +379,7 @@ class GpuBoardWindowSmokeTest {
                 Vector3 point = battle.screenPosition(coords);
                 Point screen = new Point(Math.round(point.x), Math.round(point.y));
                 var stage = GpuBoardTestUi.stage();
-                var stagePoint = stage.screenToStageCoordinates(new com.badlogic.gdx.math.Vector2(screen.x, screen.y));
+                var stagePoint = stage.screenToStageCoordinates(new Vector2(screen.x, screen.y));
                 assertNull(stage.hit(stagePoint.x, stagePoint.y, true), "Paint gesture must reach the board at " + coords);
                 if (last == null) {
                     original.getInputProcessor().touchDown(screen.x, screen.y, 0, Buttons.LEFT);

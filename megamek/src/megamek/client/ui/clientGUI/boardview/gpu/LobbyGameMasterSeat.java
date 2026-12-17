@@ -4,7 +4,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.lobby.LobbyGameMaster;
 import megamek.client.lobby.LobbyGameMaster.Ballot;
 import megamek.client.lobby.LobbyGameMaster.Choice;
@@ -22,6 +21,7 @@ import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Vector2;
 
 /**
  * The Game Master's seat at the head of the lobby table, in the top bar: a framed special button with the violet shield

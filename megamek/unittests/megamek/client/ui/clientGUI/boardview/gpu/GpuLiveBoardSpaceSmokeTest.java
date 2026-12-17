@@ -37,7 +37,6 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import megamek.client.event.BoardViewEvent;
@@ -54,6 +53,7 @@ import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.ManeuverType;
 import megamek.common.Player;
 import megamek.common.ResolvedAttack;
@@ -318,7 +318,7 @@ class GpuLiveBoardSpaceSmokeTest {
     private static void verifyGhostDrag(Live live, Coords at) throws Exception {
         Vector3 ghost = live.overlay.ghostInstance().transform.getTranslation(new Vector3());
         var input = Gdx.input.getInputProcessor();
-        Vector2 press = screen(live, ghost);
+        var press = screen(live, ghost);
         assertFalse(live.hud.hit((int) press.x, (int) press.y), "The ghost is clear of the HUD");
         input.touchDown((int) press.x, (int) press.y, 0, Buttons.LEFT);
         for (int side = 0; side < 6; side++) {
@@ -326,7 +326,7 @@ class GpuLiveBoardSpaceSmokeTest {
             Vector3 toward = BoardGeometry.center(next, 0).sub(BoardGeometry.center(at, 0));
             // Past the dead zone, and beyond the Move chip and turn arrows that stand around the ghost.
             float reach = .5f;
-            Vector2 aim = screen(live, new Vector3(ghost).mulAdd(toward, reach));
+            var aim = screen(live, new Vector3(ghost).mulAdd(toward, reach));
             while (live.hud.hit((int) aim.x, (int) aim.y)) {
                 reach += .25f;
                 aim = screen(live, new Vector3(ghost).mulAdd(toward, reach));
@@ -338,8 +338,8 @@ class GpuLiveBoardSpaceSmokeTest {
     }
 
     /** The window point (y down) of a world point. */
-    private static Vector2 screen(Live live, Vector3 world) {
-        Vector2 point = BoardCamera.project(live.camera().camera, world);
+    private static com.badlogic.gdx.math.Vector2 screen(Live live, Vector3 world) {
+        var point = BoardCamera.project(live.camera().camera, world);
         return point.set(point.x, Gdx.graphics.getHeight() - point.y);
     }
 
@@ -661,7 +661,7 @@ class GpuLiveBoardSpaceSmokeTest {
             Vector2 centre = live.stage(base.transform.getTranslation(new Vector3()));
             float side = live.stage(new Vector3(-GpuUnitBases.RING, 0, 0).mul(base.transform))
                   .dst(live.stage(new Vector3(GpuUnitBases.RING, 0, 0).mul(base.transform)));
-            Vector2 head = view.unitHeads().get(id);
+            var head = view.unitHeads().get(id);
             assertEquals(centre.x, head.x, .5f, id + ": the head straight above the base");
             assertEquals(centre.y + side / 2, head.y, .5f, id + ": at the base ring's north point");
             assertEquals(side, view.unitRects().get(id).width, .5f, id + ": its rectangle is the ring's square");
@@ -710,10 +710,10 @@ class GpuLiveBoardSpaceSmokeTest {
         live.frame.set(arrived.withTimeline(List.of()));
         Vector3 start = BoardGeometry.center(path.getFirst().coords(), 0);
         Vector3 end = BoardGeometry.center(path.getLast().coords(), 0);
-        Vector2 shown = null;
+        com.badlogic.gdx.math.Vector2 shown = null;
         for (int frame = 0; frame < 300 && shown == null; frame++) {
             live.draw(1, 1 / 30f);
-            Vector2 position = live.hudView().unitPositions().get(ARCHER);
+            var position = live.hudView().unitPositions().get(ARCHER);
             if (position.dst(start.x, start.y) > 1.5f * BoardGeometry.HEIGHT
                   && position.dst(end.x, end.y) > 1.5f * BoardGeometry.HEIGHT) {
                 shown = position;
@@ -771,7 +771,7 @@ class GpuLiveBoardSpaceSmokeTest {
             }
         }
         Vector2 middle = live.stage(live.model(id).transform.getTranslation(new Vector3()));
-        Vector2 head = view.unitHeads().get(id);
+        var head = view.unitHeads().get(id);
         assertNotNull(head, id + " has a head");
         assertEquals(middle.x, head.x, 1, id + ": the head straight above the model");
         assertEquals(top, head.y, 2, id + ": the head at the model's top");
@@ -790,7 +790,7 @@ class GpuLiveBoardSpaceSmokeTest {
         Actor plate = live.actor(name);
         assertTrue(GpuBoardTestUi.shown(plate), name + " is shown");
         Vector2 corner = plate.localToStageCoordinates(new Vector2());
-        Vector2 head = view.unitHeads().get(id);
+        var head = view.unitHeads().get(id);
         assertEquals(head.x, corner.x + plate.getWidth() / 2, 1, name + ": centred on the head");
         Actor marks = live.hud.stage.getRoot().findActor("marks-" + id);
         float bottom = head.y;
@@ -950,11 +950,11 @@ class GpuLiveBoardSpaceSmokeTest {
         try {
             int leaders = 0;
             for (Map.Entry<TargetKey, com.badlogic.gdx.math.Rectangle> card : placed.entrySet()) {
-                Vector2 head = view.head(card.getKey());
+                var head = view.head(card.getKey());
                 if (card.getValue().contains(head)) {
                     continue;
                 }
-                int rgba = live.pixel(window, head);
+                int rgba = live.pixel(window, new Vector2(head.x, head.y));
                 assertTrue(shows(rgba, Color.valueOf("EC6F64"), 12),
                       card.getKey() + ": the leader's diamond at the head, was " + Integer.toHexString(rgba));
                 leaders++;
@@ -1550,7 +1550,7 @@ class GpuLiveBoardSpaceSmokeTest {
 
         /** The unit's shown TN badge, bottom-centred 4 units over its nameplate, or null. */
         Actor badgeOn(int unit, GpuHud.HudView view) throws Exception {
-            Vector2 head = view.unitHeads().get(unit);
+            var head = view.unitHeads().get(unit);
             GpuNameplates plates = (GpuNameplates) GpuTestSupport.field(GpuTestSupport.field(hud, "boardLabels"), "nameplates");
             return badge(hud.stage.getRoot(), new Vector2(head.x, plates.top(unit, head.y)));
         }

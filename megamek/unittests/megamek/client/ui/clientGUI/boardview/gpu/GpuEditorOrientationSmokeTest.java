@@ -14,7 +14,6 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
@@ -25,6 +24,7 @@ import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
@@ -89,7 +89,7 @@ class GpuEditorOrientationSmokeTest {
                     Vector3 point = BoardGeometry.center(selected, 0).lerp(BoardGeometry.center(selected.translated(side), 0), radius / 2);
                     if (side == 0) { point.x += BoardGeometry.width() * .12f; } // Keep clear of the north arrow.
                     point.z = BoardTacticalGeometry.floatingZ(source.takeFrame().scene(), selected);
-                    Vector2 screen = GpuNameplates.project(boardCamera.camera, point);
+                    var screen = GpuNameplates.project(boardCamera.camera, point);
                     float scale = (float) Gdx.graphics.getBackBufferWidth() / Gdx.graphics.getWidth();
                     Pixmap pixels = Pixmap.createFromFrameBuffer(Math.round(screen.x * scale) - 1,
                           Math.round(screen.y * scale) - 1, 3, 3);
@@ -149,12 +149,12 @@ class GpuEditorOrientationSmokeTest {
                     Vector2 text = n.localToStageCoordinates(new Vector2(n.getWidth() / 2, n.getHeight() / 2));
                     Vector3 center = BoardGeometry.center(selected, 0);
                     center.z = BoardTacticalGeometry.floatingZ(source.takeFrame().scene(), selected);
-                    Vector2 origin = GpuNameplates.project(boardCamera.camera, center);
-                    Vector2 expected = GpuNameplates.project(boardCamera.camera, center.cpy().add(0, BoardGeometry.height() / 2, 0));
+                    var origin = GpuNameplates.project(boardCamera.camera, center);
+                    var expected = GpuNameplates.project(boardCamera.camera, center.cpy().add(0, BoardGeometry.height() / 2, 0));
                     float scale = GpuBoardTestUi.stage().getWidth() / boardCamera.camera.viewportWidth;
                     expected.scl(scale); origin.scl(scale);
-                    assertEquals(0, tip.dst(expected), .01f, "The arrow is centered on the north edge");
-                    assertTrue(text.cpy().sub(tip).nor().dot(expected.sub(origin).nor()) > .999,
+                    assertEquals(0, tip.dst(expected.x, expected.y), .01f, "The arrow is centered on the north edge");
+                    assertTrue(new com.badlogic.gdx.math.Vector2(text.x - tip.x, text.y - tip.y).nor().dot(expected.sub(origin).nor()) > .999,
                           "N lies outside the north edge, including orbit and perspective");
                     assertNull(GpuBoardTestUi.stage().hit(tip.x, tip.y, true), "The compass cannot intercept map clicks");
                     return tip;

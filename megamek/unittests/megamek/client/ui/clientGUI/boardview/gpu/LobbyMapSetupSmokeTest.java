@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.lobby.MapSetupForm;
 import megamek.client.lobby.MapSetupForm.Entry;
 import megamek.client.lobby.RandomMapForm;
@@ -41,6 +40,7 @@ import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.BoardDimensions;
 import megamek.common.loaders.MapSettings;
 import megamek.common.loaders.MapSetup;

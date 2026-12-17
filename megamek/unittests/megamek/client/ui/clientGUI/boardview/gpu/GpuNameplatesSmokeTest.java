@@ -693,7 +693,7 @@ class GpuNameplatesSmokeTest {
                       "A tag's chip: the weight class letter and the gunnery and piloting skills");
                 // The prototype's plates take no pointer events: a press on one reaches the board.
                 Rectangle tag = GpuHudTestStage.bounds(root.findActor("nameplate-" + KING_CRAB));
-                Vector2 press = hud.stage.stageToScreenCoordinates(new Vector2(tag.x + tag.width / 2,
+                var press = hud.stage.stageToScreenCoordinates(new megamek.client.ui.widgets.Vector2(tag.x + tag.width / 2,
                       tag.y + tag.height / 2));
                 assertFalse(hud.hit(Math.round(press.x), Math.round(press.y)), "A press on a plate reaches the board");
                 ScreenUtils.clear(.42f, .5f, .3f, 1, true);

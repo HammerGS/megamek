@@ -1,0 +1,101 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.widgets;
+
+/** A point or an offset its holder may change in place, as the coordinate conversions of actors and stages do. */
+public final class Vector2 {
+    public float x;
+    public float y;
+
+    public Vector2() {
+    }
+
+    public Vector2(float x, float y) {
+        this.x = x;
+        this.y = y;
+    }
+
+    public Vector2(Vector2 other) {
+        this(other.x, other.y);
+    }
+
+    public Vector2 set(float x, float y) {
+        this.x = x;
+        this.y = y;
+        return this;
+    }
+
+    public Vector2 set(Vector2 other) {
+        return set(other.x, other.y);
+    }
+
+    public Vector2 cpy() {
+        return new Vector2(this);
+    }
+
+    public Vector2 add(float x, float y) {
+        this.x += x;
+        this.y += y;
+        return this;
+    }
+
+    public Vector2 add(Vector2 other) {
+        return add(other.x, other.y);
+    }
+
+    public Vector2 sub(float x, float y) {
+        this.x -= x;
+        this.y -= y;
+        return this;
+    }
+
+    public Vector2 sub(Vector2 other) {
+        return sub(other.x, other.y);
+    }
+
+    public Vector2 scl(float x, float y) {
+        this.x *= x;
+        this.y *= y;
+        return this;
+    }
+
+    public Vector2 scl(float both) {
+        return scl(both, both);
+    }
+
+    /** Turns the offset counterclockwise about the origin. */
+    public Vector2 rotateDeg(float degrees) {
+        float radians = degrees * ((float) Math.PI / 180);
+        float cos = (float) Math.cos(radians);
+        float sin = (float) Math.sin(radians);
+        return set(x * cos - y * sin, x * sin + y * cos);
+    }
+
+    public float len() {
+        return (float) Math.sqrt(x * x + y * y);
+    }
+
+    public float dst(float x, float y) {
+        float dx = x - this.x;
+        float dy = y - this.y;
+        return (float) Math.sqrt(dx * dx + dy * dy);
+    }
+
+    public float dst(Vector2 other) {
+        return dst(other.x, other.y);
+    }
+
+    @Override
+    public boolean equals(Object other) {
+        return other instanceof Vector2 point && x == point.x && y == point.y;
+    }
+
+    @Override
+    public int hashCode() {
+        return 31 * Float.hashCode(x) + Float.hashCode(y);
+    }
+
+    @Override
+    public String toString() {
+        return "(" + x + "," + y + ")";
+    }
+}

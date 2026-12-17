@@ -8,10 +8,10 @@ import java.io.UncheckedIOException;
 import java.util.concurrent.FutureTask;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import org.megamek.render.vulkan.VulkanWindow;

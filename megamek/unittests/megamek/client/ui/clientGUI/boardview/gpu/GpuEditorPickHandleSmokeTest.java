@@ -188,7 +188,7 @@ class GpuEditorPickHandleSmokeTest {
         var stage = GpuBoardTestUi.stage();
         Group inspector = stage.getRoot().findActor("editor-inspector");
         assertFalse(GpuBoardTestUi.shown(inspector), "Without a selection the whole inspector is hidden");
-        Vector2 point = inspector.localToStageCoordinates(new Vector2(inspector.getWidth() / 2, inspector.getHeight() / 2));
+        var point = inspector.localToStageCoordinates(new megamek.client.ui.widgets.Vector2(inspector.getWidth() / 2, inspector.getHeight() / 2));
         var hit = stage.hit(point.x, point.y, true);
         assertTrue(hit == null || !hit.isDescendantOf(inspector), "The hidden inspector does not intercept board clicks");
     }

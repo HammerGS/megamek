@@ -464,9 +464,9 @@ class GpuRoutePulseSmokeTest {
                 }
                 Pixmap resting = live.board();
                 try {
-                    Vector2 at = live.stage(head);
+                    var at = live.stage(head);
                     // The centre can match an already-saturated path; the surrounding glow must still change.
-                    assertTrue(peak(travelling, resting, at, 12) > 60,
+                    assertTrue(peak(travelling, resting, new Vector2(at.x, at.y), 12) > 60,
                           "The coloured head's glow must remain visible over the resting path");
                 } finally {
                     travelling.dispose();

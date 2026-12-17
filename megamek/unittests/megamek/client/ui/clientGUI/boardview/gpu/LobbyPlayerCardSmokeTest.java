@@ -10,7 +10,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.lobby.LobbyBattlefield;
 import megamek.client.lobby.LobbyForces;
 import megamek.client.lobby.LobbyGameMaster;
@@ -24,6 +23,7 @@ import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Board;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;

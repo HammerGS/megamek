@@ -6,7 +6,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
@@ -21,6 +20,7 @@ import megamek.client.ui.widgets.Layout;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextButton;
+import megamek.client.ui.widgets.Vector2;
 
 /**
  * A hud-v3 button (.b and its variants; {@link UiKit#button} builds them). It shows the pressed state its view sets and

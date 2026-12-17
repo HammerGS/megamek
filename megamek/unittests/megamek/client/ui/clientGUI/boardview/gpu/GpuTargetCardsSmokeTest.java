@@ -30,7 +30,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.Messages;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiMenuList;
@@ -46,6 +45,7 @@ import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.rolls.TargetRoll;
@@ -479,10 +479,10 @@ class GpuTargetCardsSmokeTest {
                               100, "")));
             Map<Integer, Rectangle> units = Map.of(ATLAS, new Rectangle(900, 200, 60, 110), TIMBER_WOLF,
                   new Rectangle(1100, 520, 60, 110));
-            Map<Integer, Vector2> heads = new HashMap<>();
-            units.forEach((id, rect) -> heads.put(id, new Vector2(rect.x + rect.width / 2, rect.y + rect.height)));
+            Map<Integer, com.badlogic.gdx.math.Vector2> heads = new HashMap<>();
+            units.forEach((id, rect) -> heads.put(id, new com.badlogic.gdx.math.Vector2(rect.x + rect.width / 2, rect.y + rect.height)));
             GpuHud.HudView view = new GpuHud.HudView(false, false, units, heads, Map.of(), null, Entity.NONE,
-                  Map.of(building, new Vector2(500, 500)));
+                  Map.of(building, new com.badlogic.gdx.math.Vector2(500, 500)));
             layer.update(hud, firing(fire), view, List.of());
             hud.draw();
             Rectangle card = layer.cards.placed().get(building);
@@ -511,10 +511,10 @@ class GpuTargetCardsSmokeTest {
             Layer layer = new Layer(hud, mock(GpuBoardSource.class), null);
             Map<Integer, Rectangle> units = new HashMap<>(Map.of(ATLAS, new Rectangle(900, 200, 60, 110), TIMBER_WOLF,
                   new Rectangle(1100, 520, 60, 110)));
-            Map<Integer, Vector2> heads = new HashMap<>();
-            units.forEach((id, rect) -> heads.put(id, new Vector2(rect.x + rect.width / 2, rect.y + rect.height)));
+            Map<Integer, com.badlogic.gdx.math.Vector2> heads = new HashMap<>();
+            units.forEach((id, rect) -> heads.put(id, new com.badlogic.gdx.math.Vector2(rect.x + rect.width / 2, rect.y + rect.height)));
             // The BattleMaster's head only: its card sits 26 above the area below the head.
-            heads.put(BATTLEMASTER, new Vector2(500, 500));
+            heads.put(BATTLEMASTER, new com.badlogic.gdx.math.Vector2(500, 500));
             GpuHud.HudView view = new GpuHud.HudView(false, false, units, heads, Map.of(), null, Entity.NONE);
             layer.update(hud, firing(shot05()), view, List.of());
             hud.draw();
@@ -653,8 +653,8 @@ class GpuTargetCardsSmokeTest {
 
     /** Synthetic view facts: each unit's rectangle, its head at the top centre. */
     private static GpuHud.HudView view(Map<Integer, Rectangle> units) {
-        Map<Integer, Vector2> heads = new HashMap<>();
-        units.forEach((id, rect) -> heads.put(id, new Vector2(rect.x + rect.width / 2, rect.y + rect.height)));
+        Map<Integer, com.badlogic.gdx.math.Vector2> heads = new HashMap<>();
+        units.forEach((id, rect) -> heads.put(id, new com.badlogic.gdx.math.Vector2(rect.x + rect.width / 2, rect.y + rect.height)));
         return new GpuHud.HudView(false, false, units, heads, Map.of(), null, Entity.NONE);
     }
 
@@ -852,7 +852,7 @@ class GpuTargetCardsSmokeTest {
         Vector2 press = hud.stage.stageToScreenCoordinates(from.cpy());
         hud.stage.touchDown(Math.round(press.x), Math.round(press.y), 0, Buttons.LEFT);
         for (int step = 1; step <= 7; step++) {
-            Vector2 point = hud.stage.stageToScreenCoordinates(from.cpy().lerp(to, step / 7f));
+            Vector2 point = hud.stage.stageToScreenCoordinates(between(from, to, step / 7f));
             hud.stage.touchDragged(Math.round(point.x), Math.round(point.y), 0);
         }
         return to;
@@ -892,5 +892,10 @@ class GpuTargetCardsSmokeTest {
     private static Vector2 screen(GpuHudTestStage hud, Actor actor) {
         return hud.stage.stageToScreenCoordinates(
               actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2, actor.getHeight() / 2)));
+    }
+
+    /** The point {@code part} of the way from one to another. */
+    private static Vector2 between(Vector2 from, Vector2 to, float part) {
+        return new Vector2(from.x * (1 - part) + to.x * part, from.y * (1 - part) + to.y * part);
     }
 }

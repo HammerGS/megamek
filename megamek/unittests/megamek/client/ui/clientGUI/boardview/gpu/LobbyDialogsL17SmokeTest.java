@@ -15,7 +15,6 @@ import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.Client;
 import megamek.client.generator.enums.SkillGeneratorMethod;
 import megamek.client.lobby.AssetForm;
@@ -38,6 +37,7 @@ import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.Player;
 import megamek.common.alphaStrike.ASUnitType;
 import megamek.common.battlefieldSupport.BattlefieldSupportAsset;

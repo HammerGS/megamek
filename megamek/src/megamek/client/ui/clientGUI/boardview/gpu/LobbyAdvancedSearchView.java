@@ -46,6 +46,7 @@ import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Vector2;
 
 /**
  * The Requisition view's advanced search (gap analysis L11): the unit selector's Total Warfare, Alpha Strike and
@@ -201,8 +202,8 @@ final class LobbyAdvancedSearchView {
 
     /** Scrolls the page so {@code actor}, on it, shows; a probe does so before it clicks. */
     void reveal(Actor actor) {
-        com.badlogic.gdx.math.Vector2 at = actor.localToAscendantCoordinates(page,
-              new com.badlogic.gdx.math.Vector2(0, 0));
+        Vector2 at = actor.localToAscendantCoordinates(page,
+              new Vector2(0, 0));
         scroll.layout();
         scroll.scrollTo(at.x, at.y, actor.getWidth(), actor.getHeight());
         scroll.updateVisualScroll();

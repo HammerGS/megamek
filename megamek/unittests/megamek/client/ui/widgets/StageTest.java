@@ -17,7 +17,6 @@ import java.util.List;
 import java.util.Set;
 
 import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Vector2;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
@@ -94,7 +93,9 @@ class StageTest {
         first.setTouchable(Touchable.disabled);
         assertSame(last, stage.hit(point.x, point.y, true));
         assertSame(first, stage.hit(point.x, point.y, false));
-        assertTrue(first.stageToLocalCoordinates(point).epsilonEquals(4, 8, .001f));
+        Vector2 local = first.stageToLocalCoordinates(point);
+        assertEquals(4, local.x, .001f);
+        assertEquals(8, local.y, .001f);
     }
 
     @Test

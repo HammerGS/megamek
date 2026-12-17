@@ -603,8 +603,8 @@ class GpuLivePlaybackSmokeTest {
 
         /** A left click at the middle of {@code actor}, then a frame. */
         void click(Actor actor) {
-            Vector2 point = live.hud.stage.stageToScreenCoordinates(actor.localToStageCoordinates(
-                  new Vector2(actor.getWidth() / 2, actor.getHeight() / 2)));
+            var point = live.hud.stage.stageToScreenCoordinates(actor.localToStageCoordinates(
+                  new megamek.client.ui.widgets.Vector2(actor.getWidth() / 2, actor.getHeight() / 2)));
             live.hud.stage.touchDown(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
             live.hud.stage.touchUp(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
             frames(1);

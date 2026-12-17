@@ -24,6 +24,7 @@ import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.TextField;
 import megamek.client.ui.widgets.TextureRegionDrawable;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
@@ -82,11 +83,11 @@ class GpuEditorVisualSmokeTest {
                             var scroll = (ScrollPane) root.findActor("editor-theme-scroll");
                             assertEquals(0, scroll.getMaxY(), .1f, "All terrain themes must fit without scrolling");
                             var stage = GpuBoardTestUi.stage();
-                            var start = scroll.localToStageCoordinates(new com.badlogic.gdx.math.Vector2());
+                            var start = scroll.localToStageCoordinates(new Vector2());
                             for (Image image : images) {
-                                var point = image.localToStageCoordinates(new com.badlogic.gdx.math.Vector2(image.getWidth() / 2, image.getHeight() / 2));
+                                var point = image.localToStageCoordinates(new Vector2(image.getWidth() / 2, image.getHeight() / 2));
                                 Actor card = root.findActor(image.getName().replace("-preview", ""));
-                                var corner = card.localToStageCoordinates(new com.badlogic.gdx.math.Vector2());
+                                var corner = card.localToStageCoordinates(new Vector2());
                                 assertTrue(corner.x >= start.x - .5f && corner.y >= start.y - .5f, "No theme card is clipped");
                                 assertTrue(corner.x + card.getWidth() <= start.x + scroll.getWidth() + .5f
                                       && corner.y + card.getHeight() <= start.y + scroll.getHeight() + .5f, "Every full card fits inside the gallery");

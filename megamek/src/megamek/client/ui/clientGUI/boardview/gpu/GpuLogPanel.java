@@ -13,7 +13,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuPlaybackHistory.Step;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuReportLog.Entry;
 import megamek.client.ui.gdx.UiButton;
@@ -32,6 +31,7 @@ import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.enums.GamePhase;
 import megamek.common.rolls.TargetRoll;
 import megamek.common.units.Entity;

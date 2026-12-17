@@ -118,8 +118,8 @@ final class GpuBoardTags implements GpuHud.Component {
         if (Gdx.input == null || root.getStage() == null) {
             return null;
         }
-        Vector2 pointer = root.stageToLocalCoordinates(root.getStage().screenToStageCoordinates(
-              new Vector2(Gdx.input.getX(), Gdx.input.getY())));
+        var pointer = root.stageToLocalCoordinates(root.getStage().screenToStageCoordinates(
+              new megamek.client.ui.widgets.Vector2(Gdx.input.getX(), Gdx.input.getY())));
         for (int index = shown - 1; index >= 0; index--) {
             Plate plate = plates.get(index);
             Table table = plate.table;

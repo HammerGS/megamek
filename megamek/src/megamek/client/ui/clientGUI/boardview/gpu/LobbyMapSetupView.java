@@ -15,7 +15,6 @@ import java.util.TreeSet;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.math.Vector2;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.LobbyCommands;
 import megamek.client.lobby.MapSetupForm;
@@ -60,6 +59,7 @@ import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.Value;
+import megamek.client.ui.widgets.Vector2;
 import megamek.client.ui.widgets.WidgetGroup;
 import megamek.common.board.BoardDimensions;
 import megamek.common.board.BoardEditorBlueprint;

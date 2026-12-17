@@ -13,7 +13,6 @@ import java.util.List;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.Client;
 import megamek.client.lobby.NetworkInformationForm;
 import megamek.client.lobby.NetworkInformationForm.Kind;
@@ -24,6 +23,7 @@ import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.Player;
 import megamek.common.game.Game;
 import megamek.common.units.Entity;

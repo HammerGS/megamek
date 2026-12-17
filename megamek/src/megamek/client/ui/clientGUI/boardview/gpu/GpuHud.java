@@ -274,7 +274,7 @@ final class GpuHud implements GpuBoardHud {
             public boolean touchDown(int screenX, int screenY, int pointer, int button) {
                 // A press anywhere else ends a text field's or a grip's keyboard focus (rebuild plan A.17 Q1).
                 Actor focus = getKeyboardFocus();
-                Vector2 point = screenToStageCoordinates(new Vector2(screenX, screenY));
+                var point = screenToStageCoordinates(new megamek.client.ui.widgets.Vector2(screenX, screenY));
                 Actor target = hit(point.x, point.y, true);
                 if (focus != null && (target == null || !target.isDescendantOf(focus))) {
                     setKeyboardFocus(null);
@@ -810,14 +810,14 @@ final class GpuHud implements GpuBoardHud {
         if (inputs != null && inputs.dialog() != null) {
             return true;
         }
-        Vector2 point = stage.screenToStageCoordinates(new Vector2(x, y));
+        var point = stage.screenToStageCoordinates(new megamek.client.ui.widgets.Vector2(x, y));
         return stage.hit(point.x, point.y, true) != null;
     }
 
     /** True over the minimap's canvas, which a drag moves the camera on (the prototype's grab pointer). */
     @Override
     public boolean dragsCamera(int x, int y) {
-        Vector2 point = stage.screenToStageCoordinates(new Vector2(x, y));
+        var point = stage.screenToStageCoordinates(new megamek.client.ui.widgets.Vector2(x, y));
         Actor target = stage.hit(point.x, point.y, true);
         return target != null && "minimap-canvas".equals(target.getName());
     }
@@ -1261,7 +1261,7 @@ final class GpuHud implements GpuBoardHud {
         }
         int clickModifiers = GpuBoardClicks.clickModifiers(inputs.frame(), modifiers);
         if (button == Buttons.RIGHT) {
-            Vector2 point = stage.screenToStageCoordinates(new Vector2(x, y));
+            var point = stage.screenToStageCoordinates(new megamek.client.ui.widgets.Vector2(x, y));
             contextMenu.open(coords, unitId, point.x, point.y, pointedZ);
         } else if (button == Buttons.LEFT && GpuBoardSource.isMeasurement(clickModifiers)) {
             source.measure(coords, clickModifiers, pointedZ);
@@ -1269,7 +1269,7 @@ final class GpuHud implements GpuBoardHud {
             int clicked = clickedUnit(coords, unitId);
             GpuBots.Waypoint flag = clicked == Entity.NONE ? waypointFlag(coords) : null;
             if (flag != null) {
-                Vector2 point = stage.screenToStageCoordinates(new Vector2(x, y));
+                var point = stage.screenToStageCoordinates(new megamek.client.ui.widgets.Vector2(x, y));
                 GpuBots.BotRow bot = inputs.frame().panels().bots().bots().stream()
                       .filter(row -> row.id() == flag.botId()).findFirst().orElseThrow();
                 waypoint.open(flag, bot.phaseLines(), point.x, point.y);

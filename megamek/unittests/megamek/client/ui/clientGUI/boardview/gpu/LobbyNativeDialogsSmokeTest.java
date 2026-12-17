@@ -22,7 +22,6 @@ import java.util.Vector;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.Client;
 import megamek.client.bot.AIType;
 import megamek.client.bot.princess.BehaviorSettings;
@@ -70,6 +69,7 @@ import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Slider;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.Hex;
 import megamek.common.OffBoardDirection;
 import megamek.common.Player;

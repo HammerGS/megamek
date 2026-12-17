@@ -89,8 +89,8 @@ class GpuMapPreviewSmokeTest {
                     var stage = GpuBoardTestUi.stage();
                     Actor utilities = stage.getRoot().findActor("map-utilities");
                     Actor hexCard = stage.getRoot().findActor("map-hex");
-                    var top = utilities.localToStageCoordinates(new com.badlogic.gdx.math.Vector2());
-                    var bottom = hexCard.localToStageCoordinates(new com.badlogic.gdx.math.Vector2());
+                    var top = utilities.localToStageCoordinates(new megamek.client.ui.widgets.Vector2());
+                    var bottom = hexCard.localToStageCoordinates(new megamek.client.ui.widgets.Vector2());
                     assertEquals(GpuBoardHud.GAP, stage.getWidth() - top.x - utilities.getWidth(), .5f);
                     assertEquals(GpuBoardHud.GAP, stage.getHeight() - top.y - utilities.getHeight(), .5f);
                     assertEquals(GpuBoardHud.GAP, stage.getWidth() - bottom.x - hexCard.getWidth(), .5f);
@@ -111,7 +111,7 @@ class GpuMapPreviewSmokeTest {
                     assertTrue(panel.getHeight() <= 140, "Extra information stays behind Details: " + panel.getHeight());
                     assertNotNull(source.get().takeFrame().scene().tactical().ruler());
                     Actor hex = GpuBoardTestUi.stage().getRoot().findActor("map-hex");
-                    var position = hex.localToStageCoordinates(new com.badlogic.gdx.math.Vector2());
+                    var position = hex.localToStageCoordinates(new megamek.client.ui.widgets.Vector2());
                     assertTrue(position.x > GpuBoardTestUi.stage().getWidth() / 2);
                     assertTrue(position.y < 40);
                     GpuBoardTestUi.capture(new File(output, "map-preview-ruler.png"));
@@ -123,7 +123,7 @@ class GpuMapPreviewSmokeTest {
                     GpuBoardTestUi.stage().keyDown(Keys.ESCAPE);
                     // A drag on the same UIKit caption previews on the client thread without replacing the control.
                     Actor caption = GpuBoardTestUi.stage().getRoot().findActor("los-start-height-caption");
-                    var drag = caption.localToStageCoordinates(new com.badlogic.gdx.math.Vector2(10, 8));
+                    var drag = caption.localToStageCoordinates(new megamek.client.ui.widgets.Vector2(10, 8));
                     GpuBoardTestUi.stage().stageToScreenCoordinates(drag);
                     var input = Gdx.input.getInputProcessor();
                     input.touchDown((int) drag.x, (int) drag.y, 0, Buttons.LEFT);

@@ -41,7 +41,6 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Files;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuCriticalTable.Strike;
@@ -63,6 +62,7 @@ import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Layout;
 import megamek.client.ui.widgets.NinePatchDrawable;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.ResolvedAttack;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.Game;
@@ -1196,7 +1196,7 @@ class GpuUnitPanelTest {
         Vector2 centre = new Vector2();
         points.forEach(centre::add);
         centre.scl(1f / points.size());
-        return points.stream().min(java.util.Comparator.comparingDouble(point -> point.dst2(centre))).orElseThrow();
+        return points.stream().min(java.util.Comparator.comparingDouble(point -> point.dst(centre))).orElseThrow();
     }
 
     /** A weapon row's grip, its first cell. */

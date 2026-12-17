@@ -208,9 +208,11 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
     private Coords shown() { return snapshot == null ? null : snapshot.selected(); }
 
     /** A pill's centre in widget coordinates, or null when no pill shows {@code key}. */
-    Vector2 pill(String key) {
+    megamek.client.ui.widgets.Vector2 pill(String key) {
         for (Pill pill : pills) {
-            if (pill.has(key)) { return new Vector2(getWidth() - PILLS + pill.width / 2, pill.y + PILL_H / 2); }
+            if (pill.has(key)) {
+                return new megamek.client.ui.widgets.Vector2(getWidth() - PILLS + pill.width / 2, pill.y + PILL_H / 2);
+            }
         }
         return null;
     }

@@ -11,7 +11,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.lobby.GameMasterUnitTools;
 import megamek.client.lobby.UnitDamageForm;
 import megamek.client.ui.gdx.UiTestStage;
@@ -19,6 +18,7 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.Player;
 import megamek.common.equipment.WeaponMounted;
 import megamek.common.game.Game;

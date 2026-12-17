@@ -4,7 +4,6 @@ package megamek.client.ui.widgets;
 import java.util.IdentityHashMap;
 import java.util.Map;
 
-import com.badlogic.gdx.math.Vector2;
 
 /** One active drag per roster. The closest registered ancestor under the pointer owns the drop. */
 public final class DragAndDrop<T> {

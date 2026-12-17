@@ -40,6 +40,7 @@ import megamek.client.ui.widgets.TextButton;
 import megamek.client.ui.widgets.TextField;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 import megamek.client.ui.widgets.Widget;
 
 /**
@@ -444,7 +445,7 @@ public final class UiKit {
 
     /** Resolve wheel focus at dispatch time: replacing a hovered widget need not produce an exit event. */
     public static void focusScrollAt(Stage stage, int screenX, int screenY) {
-        var point = stage.screenToStageCoordinates(new com.badlogic.gdx.math.Vector2(screenX, screenY));
+        var point = stage.screenToStageCoordinates(new Vector2(screenX, screenY));
         stage.setScrollFocus(stage.hit(point.x, point.y, true));
     }
 

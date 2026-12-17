@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-import com.badlogic.gdx.math.Vector2;
 
 /** Ordered children. The last child is drawn last and tested first for input. */
 public class Group extends Actor {
