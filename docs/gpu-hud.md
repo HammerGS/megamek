@@ -884,9 +884,11 @@ Key and mouse button codes are MegaMek's (`Keys`, `Buttons`). The OpenGL fallbac
 same values, which `KeysTest` checks, and the Vulkan window maps GLFW keys onto them. A stage reaches its window
 through `Host`: held keys, the clipboard and the pointer shape (`Cursor`). `VulkanHudServices` implements it for
 the Vulkan window and `GdxHost` for the OpenGL fallback. `GpuHost.host()` hands a new stage the window in front.
+A stage owns its size, scale and projection (`Stage.resize(width, height, unitsPerPixel)`) and always covers its
+window. OpenGL code that drew offscreen restores the window's viewport with `GpuHost.windowViewport(stage)`.
 
-The widgets' remaining libGDX dependencies include `Batch`, colours, textures and regions, the viewport, scissor
-clipping, the `InputProcessor` a stage is installed as, and math types. Board gestures still read the pointer and
+The widgets' remaining libGDX dependencies include `Batch`, colours, textures and regions, scissor clipping,
+the `InputProcessor` a stage is installed as, and math types. Board gestures still read the pointer and
 a few keys from `Gdx.input`, which the Vulkan window serves through a proxy. The board also uses libGDX math,
 model and mesh types. Image loading, the OpenGL fallback and desktop runtime packaging still depend on libGDX.
 
@@ -953,11 +955,10 @@ the size), merged into the same font. Icons are Material Symbols Rounded glyphs 
 2. In `create()`, on the window's GL thread: `UiTheme theme = new UiTheme(Configuration.fontsDir());` (fonts, glyph
    pages, icon sheet, every `hud-*` style; one theme per window) and `UiKit ui = new UiKit(theme.skin);` (it owns
    nothing).
-3. `Stage stage = new Stage(new ScreenViewport(), host);` with the window's `Host` (in the GPU package
-   `GpuHost.host()`). In `resize`: `float scale = DisplayScale.read(preference,
-   contentScale);` with the window's own UI scale captured on the EDT and the window's content scale (desktop:
-   `GpuDisplayScale.contentScale()`), then `((ScreenViewport) stage.getViewport()).setUnitsPerPixel(1 / scale);
-   stage.getViewport().update(width, height, true);`.
+3. `Stage stage = new Stage(host);` with the window's `Host` (in the GPU package `GpuHost.host()`). In `resize`:
+   `float scale = DisplayScale.read(preference, contentScale);` with the window's own UI scale captured on the EDT
+   and the window's content scale (desktop: `GpuDisplayScale.contentScale()`), then
+   `stage.resize(width, height, 1 / scale);`.
 4. Panels: `Table panel = ui.panel();` then `panel.add(ui.header(title, count, ui.closeButton(this::close)))`,
    a list in `ui.scrollList(list)` with rows from `ui.button("hud-row", null, text, null)`, `ui.menuRow(...)` or
    `ui.empty(list, text)`, and `ui.footer(panel)`. Centred dialogs: `ui.dialog(title, close)`.

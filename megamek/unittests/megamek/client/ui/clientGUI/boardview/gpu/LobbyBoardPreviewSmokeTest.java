@@ -19,7 +19,6 @@ import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.ScreenUtils;
-import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.gdx.GdxHost;
 import megamek.client.ui.gdx.UiKit;
@@ -63,8 +62,8 @@ class LobbyBoardPreviewSmokeTest {
             theme.worldFont("default-font", "Noto Sans/NotoSans-Regular.ttf", 15, 0);
             theme.worldFont(GpuBoardSkin.OUTLINE_FONT, "Noto Sans/NotoSans-Regular.ttf", 15,
                   15f * GpuBoardSkin.OUTLINE / GpuBoardSkin.FONT_RESOLUTION);
-            Stage stage = new Stage(new ScreenViewport(), GdxHost.INSTANCE);
-            stage.getViewport().update(960, 720, true);
+            Stage stage = new Stage(GdxHost.INSTANCE);
+            stage.resize(960, 720, 1);
             LobbyBoardPreview preview = new LobbyBoardPreview(new UiKit(theme.skin), () -> { });
             stage.addActor(preview);
             preview.setBounds(0, 0, 960, 720);

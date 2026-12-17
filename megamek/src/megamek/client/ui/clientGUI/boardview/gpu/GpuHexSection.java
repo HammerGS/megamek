@@ -646,7 +646,7 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
             profile = reveal ? List.of() : cut(false, width, height);
             solid = reveal ? List.of() : cut(true, width, height);
         } finally {
-            getStage().getViewport().apply();
+            GpuHost.windowViewport(getStage());
             if (scissor) { Gdx.gl.glEnable(GL20.GL_SCISSOR_TEST); }
             batch.begin();
         }

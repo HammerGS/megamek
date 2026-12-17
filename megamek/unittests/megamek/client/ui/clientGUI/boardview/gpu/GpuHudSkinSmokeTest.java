@@ -33,7 +33,6 @@ import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.ScreenUtils;
-import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.HudFonts;
 import megamek.client.ui.gdx.GdxHost;
@@ -180,7 +179,7 @@ class GpuHudSkinSmokeTest {
                     assertEquals(Pixmap.Format.Alpha, page.getTextureData().getFormat(),
                           "hud glyph pages hold coverage");
                 }
-                Stage stage = new Stage(new ScreenViewport(), GdxHost.INSTANCE);
+                Stage stage = new Stage(GdxHost.INSTANCE);
                 try {
                     stage.addActor(glyphSwatch(skin));
                     capture(stage, 1, "hud-glyph-swatch.png");
@@ -387,7 +386,7 @@ class GpuHudSkinSmokeTest {
             theme.refreshTokens();
         }
         Set<Texture> textures = new LinkedHashSet<>();
-        Stage stage = new Stage(new ScreenViewport(), GdxHost.INSTANCE);
+        Stage stage = new Stage(GdxHost.INSTANCE);
         try {
             Skin skin = theme.skin;
             for (UiTheme.HudFont font : UiTheme.HUD_FONTS) {
@@ -729,8 +728,7 @@ class GpuHudSkinSmokeTest {
     private static void capture(Stage stage, float scale, String name) {
         // The viewport takes logical sizes, as in GpuHud; the units per pixel follow the back-buffer density.
         float density = Gdx.graphics.getBackBufferWidth() / (float) Gdx.graphics.getWidth();
-        ((ScreenViewport) stage.getViewport()).setUnitsPerPixel(density / scale);
-        stage.getViewport().update(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), true);
+        stage.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), density / scale);
         // A mid-tone olive, roughly the grass behind the prototype's panels.
         ScreenUtils.clear(0.42f, 0.5f, 0.3f, 1);
         stage.act(0);

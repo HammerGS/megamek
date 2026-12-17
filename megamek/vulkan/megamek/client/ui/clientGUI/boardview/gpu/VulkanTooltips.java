@@ -45,7 +45,7 @@ final class VulkanTooltips implements AutoCloseable {
         }
 
         private void measure() {
-            float factor = stage.getViewport().getScreenWidth() / stage.getWidth();
+            float factor = stage.screenWidth() / stage.getWidth();
             if (block != null && measured == generation && factor == scale && tip.shown().equals(shown)) { return; }
             if (atlas == null) { atlas = tip.style().fonts().atlas(); }
             shown = tip.shown();

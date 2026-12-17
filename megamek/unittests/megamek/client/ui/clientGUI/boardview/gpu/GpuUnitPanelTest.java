@@ -1166,8 +1166,7 @@ class GpuUnitPanelTest {
 
     /** Moves the pointer off the sheet, to the window's bottom right corner. */
     private void away() {
-        hud.stage.mouseMoved(hud.stage.getViewport().getScreenWidth() - 1,
-              hud.stage.getViewport().getScreenHeight() - 1);
+        hud.stage.mouseMoved(hud.stage.screenWidth() - 1, hud.stage.screenHeight() - 1);
         hud.stage.act(0);
     }
 

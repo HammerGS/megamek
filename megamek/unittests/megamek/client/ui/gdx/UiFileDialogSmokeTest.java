@@ -124,19 +124,20 @@ class UiFileDialogSmokeTest {
                 assertEquals("unchanged", Files.readString(existing));
 
                 // The picker uses stage units, so window sizes and UI scaling share the same layout path.
-                ui.stage.getViewport().setWorldSize(720, 480);
+                float units = ui.stage.unitsPerPixel();
+                ui.stage.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), 720f / Gdx.graphics.getWidth());
                 ui.draw();
                 Actor card = ui.stage.getRoot().findActor("file-dialog-card");
                 assertTrue(card.getWidth() <= 688 && card.getHeight() <= 448);
                 assertTrue(field(ui.stage, "file-name").getWidth() > 100);
                 assertTrue(button(ui.stage, "file-accept").getStage() == ui.stage);
                 ui.capture("file-picker-small").dispose();
-                ui.stage.getViewport().update(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), true);
+                ui.stage.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), units);
                 boolean fullscreen = Gdx.graphics.setFullscreenMode(Gdx.graphics.getDisplayMode());
                 try {
                     assertTrue(fullscreen, "This smoke test requires a desktop that can enter fullscreen");
                     if (fullscreen) {
-                        ui.stage.getViewport().update(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), true);
+                        ui.stage.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), units);
                         ui.draw(); ui.capture("file-picker-fullscreen").dispose();
                         assertTrue(picker.isOpen());
                         assertSame(UiModal.active(ui.stage), ui.stage.hit(2, 2, true));

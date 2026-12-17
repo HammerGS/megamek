@@ -43,7 +43,6 @@ import com.badlogic.gdx.math.Matrix3;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.BufferUtils;
-import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.gdx.GdxHost;
 import megamek.client.ui.gdx.UiKit;
@@ -362,10 +361,10 @@ class GpuLightingConsistencySmokeTest {
     private static void checkHexSectionGain(BoardEditorSession.Snapshot snapshot) throws ReflectiveOperationException {
         var terrain = new GpuTerrain();
         var theme = new GpuBoardSkin();
-        var stage = new Stage(new ScreenViewport(), GdxHost.INSTANCE);
+        var stage = new Stage(GdxHost.INSTANCE);
         var section = new GpuHexSection(null, () -> terrain, new UiKit(theme.skin), () -> 0, object -> object.id());
         stage.addActor(section);
-        stage.getViewport().update(WIDTH, HEIGHT, true);
+        stage.resize(WIDTH, HEIGHT, 1);
         section.setSize(WIDTH, HEIGHT);
         var tile = BoardScenes.newTile(new Coords(0, 0), 2, -1, false, 0, BoardScene.Surface.GRASS,
               List.of(), List.of(), BoardLiquid.NONE);
@@ -483,7 +482,7 @@ class GpuLightingConsistencySmokeTest {
         assertFalse(terrain.busy(), "The section must notice lighting without a geometry/build trigger");
         int before = section.renders;
         section.update(snapshot, 1, List.of(), false);
-        stage.getViewport().apply();
+        GpuHost.windowViewport(stage);
         stage.draw();
         assertSame(snapshot, previewField(section, "snapshot"), "The editor snapshot retains its identity");
         assertEquals(before + 1, section.renders, "Changed light redraws the section once");
@@ -493,7 +492,7 @@ class GpuLightingConsistencySmokeTest {
     private static void assertSectionIdle(Stage stage, GpuHexSection section) {
         int before = section.renders;
         for (int repeat = 0; repeat < 2; repeat++) {
-            stage.getViewport().apply();
+            GpuHost.windowViewport(stage);
             stage.draw();
             assertEquals(before, section.renders, "Unchanged light and editor state reuse the cached image");
         }

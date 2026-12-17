@@ -20,7 +20,6 @@ import com.badlogic.gdx.ApplicationListener;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.utils.Align;
-import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.MegaMek;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.GUIPreferences;
@@ -366,8 +365,7 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
     public void resize(int width, int height) {
         float scale = DisplayScale.read(preference, displayScale.contentScale());
         boardSkin.uiTheme().wantScale(scale);
-        ((ScreenViewport) stage.getViewport()).setUnitsPerPixel(1 / scale);
-        stage.getViewport().update(width, height, true);
+        stage.resize(width, height, 1 / scale);
         confirmation.resize(stage.getWidth(), stage.getHeight());
         tokenConfirmation.resize(stage.getWidth(), stage.getHeight());
     }

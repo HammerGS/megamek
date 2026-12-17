@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -44,8 +43,7 @@ class GestureTest {
     @Test
     void liftingARowPreservesCaptureAndOnlyDropsOnTheInnerTarget() {
         var stage = StageTest.stage();
-        when(stage.getViewport().getWorldWidth()).thenReturn(400f);
-        when(stage.getViewport().getWorldHeight()).thenReturn(90f);
+        stage.resize(400, 90, 1);
         var drag = new DragAndDrop<String>();
         var events = new ArrayList<String>();
         Group panel = new Group();

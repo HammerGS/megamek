@@ -15,7 +15,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.RandomMapForm;
 import megamek.client.ui.Messages;
@@ -109,7 +108,7 @@ final class GpuMapHud implements GpuBoardHud {
         UiKit ui = kit.ui;
         files = new UiFileDialog(ui);
         state = new GpuHudState(history);
-        stage = new Stage(GpuHost.screenViewport(), batch, GpuHost.host());
+        stage = new Stage(batch, GpuHost.host());
         ui.cutTips(stage);
         north = source.isEditor() ? new GpuEditorNorth(ui) : null;
         designer = source.isEditor() ? new GpuBuildingDesigner(ui) : null;
@@ -203,8 +202,7 @@ final class GpuMapHud implements GpuBoardHud {
         // panel's UI scale, already a share of displayScale, is a share of that limit too, so each of its steps shows.
         scale = editor == null ? displayScale
               : Math.min(displayScale, Math.min(width / 1280f, height / 800f) * source.uiPreferences().scale());
-        ((ScreenViewport) stage.getViewport()).setUnitsPerPixel(1 / scale);
-        stage.getViewport().update(width, height, true);
+        stage.resize(width, height, 1 / scale);
         metrics = GpuHud.Metrics.of(stage.getWidth(), stage.getHeight());
         top.pad(metrics.gap(), 0, 0, metrics.gap());
         bottom.padBottom(metrics.gap()).padRight(metrics.gap());
@@ -389,7 +387,7 @@ final class GpuMapHud implements GpuBoardHud {
     public void draw() {
         showFilePrompt();
         kit.update(Set.of());
-        stage.getViewport().apply();
+        GpuHost.windowViewport(stage);
         stage.act(Math.min(Gdx.graphics.getDeltaTime(), .1f));
         stage.draw();
     }

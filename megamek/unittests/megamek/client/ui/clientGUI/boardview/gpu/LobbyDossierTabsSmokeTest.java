@@ -180,7 +180,7 @@ class LobbyDossierTabsSmokeTest {
             assertNotNull(picture, "the next unit's card shows MegaMek's drawing");
             int width = ((TextureRegionDrawable) picture.getDrawable()).getRegion().getTexture().getWidth();
             assertEquals(actions.cardWidth, width, "drawn at the pixels it takes");
-            assertEquals(width, picture.getWidth() * ui.stage.getViewport().getScreenWidth() / ui.stage.getWidth(), 2,
+            assertEquals(width, picture.getWidth() * ui.stage.screenWidth() / ui.stage.getWidth(), 2,
                   "and shown at them");
             int asked = actions.cardWidth;
             run(ui, .05f);

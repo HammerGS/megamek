@@ -452,7 +452,7 @@ final class LobbyBoardPreview extends Table implements Disposable {
                     GpuGlsl.offscreen(() -> render(delta));
                 } finally {
                     FrameBuffer.unbind();
-                    getStage().getViewport().apply();
+                    GpuHost.windowViewport(getStage());
                     Gdx.gl.glDepthMask(true);
                     Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);
                     Gdx.gl.glDisable(GL20.GL_CULL_FACE);
@@ -468,7 +468,7 @@ final class LobbyBoardPreview extends Table implements Disposable {
     }
 
     private void render(float delta) {
-        float scale = Gdx.graphics.getBackBufferWidth() / getStage().getViewport().getWorldWidth();
+        float scale = Gdx.graphics.getBackBufferWidth() / getStage().getWidth();
         int width = Math.max(1, Math.round(image.getWidth() * scale));
         int height = Math.max(1, Math.round(image.getHeight() * scale));
         if (GpuHost.desktop != null) {

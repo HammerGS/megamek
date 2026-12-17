@@ -12,19 +12,21 @@ import java.util.function.Predicate;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.InputAdapter;
-import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.HdpiUtils;
+import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.Disposable;
-import com.badlogic.gdx.utils.viewport.Viewport;
 import megamek.client.ui.widgets.FocusListener.FocusEvent;
 import megamek.client.ui.widgets.InputEvent.Type;
 
-/** A HUD tree, its input owners and the viewport used by both drawing and picking. */
+/**
+ * A HUD tree, its input owners and the scale shared by drawing and picking. A stage covers its whole window:
+ * screen positions count pixels from the top left, stage units from the bottom left.
+ */
 public class Stage extends InputAdapter implements Disposable {
     private record Capture(EventListener listener, Actor owner, Actor target, int pointer, int button) {
     }
@@ -43,9 +45,12 @@ public class Stage extends InputAdapter implements Disposable {
     private final Group root = new Group();
     private final Tooltips tooltips = new Tooltips(this);
     private final Batch batch;
-    private final Viewport viewport;
     private final Host host;
     private final boolean ownsBatch;
+    private final Matrix4 projection = new Matrix4();
+    private int screenWidth;
+    private int screenHeight;
+    private float unitsPerPixel = 1;
     private final List<Capture> captures = new ArrayList<>();
     private final Pointer mouse = new Pointer();
     private final Map<Integer, Pointer> pointers = new HashMap<>();
@@ -53,33 +58,42 @@ public class Stage extends InputAdapter implements Disposable {
     private Actor keyboardFocus;
     private Actor scrollFocus;
 
-    public Stage(Viewport viewport, Host host) {
-        this(viewport, new SpriteBatch(), host, true);
+    public Stage(Host host) {
+        this(new SpriteBatch(), host, true);
     }
 
-    public Stage(Viewport viewport, Batch batch, Host host) {
-        this(viewport, batch, host, false);
+    public Stage(Batch batch, Host host) {
+        this(batch, host, false);
     }
 
-    private Stage(Viewport viewport, Batch batch, Host host, boolean ownsBatch) {
-        this.viewport = viewport;
+    private Stage(Batch batch, Host host, boolean ownsBatch) {
         this.batch = batch;
         this.host = host;
         this.ownsBatch = ownsBatch;
         root.setStage(this);
         root.setTouchable(Touchable.childrenOnly);
         root.setTransform(false);
-        if (Gdx.graphics != null) {
-            viewport.update(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), true);
-        }
+        resize(host.width(), host.height(), 1);
+    }
+
+    /** The window's size in the pixels of its pointer events, and the stage units one of them spans. */
+    public void resize(int width, int height, float unitsPerPixel) {
+        screenWidth = width;
+        screenHeight = height;
+        this.unitsPerPixel = unitsPerPixel;
+        float w = getWidth();
+        float h = getHeight();
+        // A centred orthographic view moved to the lower left corner: the corner stays on a whole pixel.
+        projection.setToOrtho(-w / 2, w / 2, -h / 2, h / 2, 0, 100).translate(-(w / 2), -(h / 2), 0);
     }
 
     public Batch getBatch() { return batch; }
     public Host host() { return host; }
-    public Viewport getViewport() { return viewport; }
-    public Camera getCamera() { return viewport.getCamera(); }
-    public float getWidth() { return viewport.getWorldWidth(); }
-    public float getHeight() { return viewport.getWorldHeight(); }
+    public int screenWidth() { return screenWidth; }
+    public int screenHeight() { return screenHeight; }
+    public float unitsPerPixel() { return unitsPerPixel; }
+    public float getWidth() { return screenWidth * unitsPerPixel; }
+    public float getHeight() { return screenHeight * unitsPerPixel; }
     public Group getRoot() { return root; }
     public Tooltips getTooltips() { return tooltips; }
     public List<Actor> getActors() { return root.getChildren(); }
@@ -91,17 +105,11 @@ public class Stage extends InputAdapter implements Disposable {
     public boolean removeCaptureListener(EventListener listener) { return root.removeCaptureListener(listener); }
 
     public Vector2 stageToScreenCoordinates(Vector2 point) {
-        viewport.project(point);
-        point.y = Gdx.graphics.getHeight() - point.y;
-        return point;
+        return point.set(point.x / unitsPerPixel, screenHeight - point.y / unitsPerPixel);
     }
 
     public Vector2 screenToStageCoordinates(Vector2 point) {
-        return viewport.unproject(point);
-    }
-
-    public void act() {
-        act(Math.min(Gdx.graphics.getDeltaTime(), 1f / 30));
+        return point.set(point.x * unitsPerPixel, (screenHeight - point.y) * unitsPerPixel);
     }
 
     public void act(float delta) {
@@ -115,11 +123,10 @@ public class Stage extends InputAdapter implements Disposable {
     }
 
     public void draw() {
-        getCamera().update();
         if (!root.isVisible()) {
             return;
         }
-        batch.setProjectionMatrix(getCamera().combined);
+        batch.setProjectionMatrix(projection);
         batch.begin();
         try {
             root.draw(batch, 1);
@@ -363,8 +370,8 @@ public class Stage extends InputAdapter implements Disposable {
             return false;
         }
         var matrix = batch.getTransformMatrix();
-        var a = viewport.project(new Vector3(x, y, 0).mul(matrix));
-        var b = viewport.project(new Vector3(x + width, y + height, 0).mul(matrix));
+        var a = screen(new Vector3(x, y, 0).mul(matrix));
+        var b = screen(new Vector3(x + width, y + height, 0).mul(matrix));
         var bounds = new Rectangle(Math.round(Math.min(a.x, b.x)), Math.round(Math.min(a.y, b.y)),
               Math.round(Math.abs(b.x - a.x)), Math.round(Math.abs(b.y - a.y)));
         if (!clips.isEmpty()) {
@@ -396,6 +403,14 @@ public class Stage extends InputAdapter implements Disposable {
         } else {
             applyClip(clips.peek());
         }
+    }
+
+    /** Stage units to window pixels counted from the bottom left, as a scissor rectangle uses them. */
+    private Vector3 screen(Vector3 point) {
+        point.prj(projection);
+        point.x = screenWidth * (point.x + 1) / 2;
+        point.y = screenHeight * (point.y + 1) / 2;
+        return point;
     }
 
     private void applyClip(Rectangle clip) {

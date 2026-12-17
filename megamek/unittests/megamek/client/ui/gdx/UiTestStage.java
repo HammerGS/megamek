@@ -18,10 +18,10 @@ import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
+import com.badlogic.gdx.graphics.glutils.HdpiUtils;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.ScreenUtils;
-import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
@@ -58,15 +58,14 @@ public final class UiTestStage {
 
     public final UiTheme theme = new UiTheme(FONTS);
     public final UiKit kit = new UiKit(theme.skin);
-    public final Stage stage = new Stage(new ScreenViewport(), GdxHost.INSTANCE);
+    public final Stage stage = new Stage(GdxHost.INSTANCE);
     /** The window's area: a group of the stage's size, in which {@link #place} lays out actors from the top left. */
     public final Group window = new Group();
 
     private UiTestStage() {
         // Units per logical pixel = back-buffer pixels per logical pixel, so one unit is one back-buffer pixel.
         float density = Gdx.graphics.getBackBufferWidth() / (float) Gdx.graphics.getWidth();
-        ((ScreenViewport) stage.getViewport()).setUnitsPerPixel(density);
-        stage.getViewport().update(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), true);
+        stage.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), density);
         window.setTransform(false);
         window.setSize(stage.getWidth(), stage.getHeight());
         stage.addActor(window);
@@ -164,7 +163,7 @@ public final class UiTestStage {
     /** Clears to a mid-tone olive, roughly the grass behind the prototype's panels, and draws one frame. */
     public void draw() {
         ScreenUtils.clear(.42f, .5f, .3f, 1, true);
-        stage.getViewport().apply(true);
+        HdpiUtils.glViewport(0, 0, stage.screenWidth(), stage.screenHeight());
         stage.act(0);
         stage.draw();
     }

@@ -35,7 +35,6 @@ import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.Align;
-import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.MMConstants;
 import megamek.Version;
 import megamek.client.ui.Messages;
@@ -1201,8 +1200,7 @@ final class GpuStartScreen extends ApplicationAdapter {
         }
         scale = DisplayScale.read(preferences.getGUIScale(), new GpuDisplayScale().contentScale());
         boardSkin.uiTheme().wantScale(scale);
-        ((ScreenViewport) stage.getViewport()).setUnitsPerPixel(1 / scale);
-        stage.getViewport().update(width, height, true);
+        stage.resize(width, height, 1 / scale);
         bw = Gdx.graphics.getBackBufferWidth();
         bh = Gdx.graphics.getBackBufferHeight();
         w = bw / scale;

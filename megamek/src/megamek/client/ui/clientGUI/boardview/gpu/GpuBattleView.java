@@ -48,7 +48,6 @@ import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.Pool;
 import com.badlogic.gdx.utils.ScreenUtils;
 import com.badlogic.gdx.utils.TimeUtils;
-import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.client.ui.Messages;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
@@ -415,7 +414,7 @@ class GpuBattleView extends ApplicationAdapter {
         pace(true);
         if (theme == null && loadingTheme == null) { loadingTheme = GpuBoardSkin.forScene(); }
         var skin = theme != null ? theme.skin : loadingTheme.skin;
-        loadingStage = new Stage(new ScreenViewport(), new SpriteBatch(1000, sprites()), GpuHost.host());
+        loadingStage = new Stage(new SpriteBatch(1000, sprites()), GpuHost.host());
         loadingPanel = new GpuLoadingPanel(skin, loadingMessage);
         loadingPanel.setFillParent(true);
         loadingStage.addActor(loadingPanel);
@@ -433,9 +432,9 @@ class GpuBattleView extends ApplicationAdapter {
         if (Gdx.graphics.getWidth() <= 0 || Gdx.graphics.getHeight() <= 0) { return; }
         // The native loading window shows before the first map, and its UI scale preference, arrives.
         float preference = source == null ? 1 : source.uiPreferences().scale();
-        var viewport = (ScreenViewport) loadingStage.getViewport();
-        viewport.setUnitsPerPixel(1 / DisplayScale.read(preference, displayScale.contentScale()));
-        viewport.update(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), true);
+        loadingStage.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(),
+              1 / DisplayScale.read(preference, displayScale.contentScale()));
+        GpuHost.windowViewport(loadingStage);
         loadingStage.act(Math.min(Gdx.graphics.getDeltaTime(), .1f));
         loadingStage.draw();
     }

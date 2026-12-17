@@ -211,8 +211,8 @@ class GpuHudLayoutSmokeTest {
         if (file != null && file.isFile()) {
             Texture shot = new Texture(new FileHandle(file));
             try {
-                hud.stage.getViewport().apply();
-                hud.stage.getBatch().setProjectionMatrix(hud.stage.getCamera().combined);
+                GpuHost.windowViewport(hud.stage);
+                hud.stage.getBatch().getProjectionMatrix().setToOrtho2D(0, 0, hud.stage.getWidth(), hud.stage.getHeight());
                 hud.stage.getBatch().begin();
                 hud.stage.getBatch().draw(shot, 0, 0, width, height);
                 hud.stage.getBatch().end();

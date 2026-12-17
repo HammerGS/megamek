@@ -319,6 +319,12 @@ final class VulkanHudServices implements AutoCloseable, Host {
     }
 
     @Override
+    public int width() { return metrics.pixelWidth(); }
+
+    @Override
+    public int height() { return metrics.pixelHeight(); }
+
+    @Override
     public String clipboard() { return glfwGetClipboardString(window.handle()); }
 
     @Override

@@ -90,11 +90,10 @@ final class VulkanGameCheck {
 
     private void checkResolution(VulkanBoardSession session, float saved) {
         var hud = session.input().battle();
-        var viewport = hud.stage().getViewport();
         var target = session.target();
         int w = session.window().width(), h = session.window().height();
-        if (target.width() != w || target.height() != h || viewport.getScreenWidth() != w
-              || viewport.getScreenHeight() != h) {
+        if (target.width() != w || target.height() != h || hud.stage().screenWidth() != w
+              || hud.stage().screenHeight() != h) {
             throw new AssertionError("Lost native HUD at " + step + " for " + w + "x" + h);
         }
         int percent = switch (step) {

@@ -6,9 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -17,7 +15,6 @@ import java.util.Set;
 
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.utils.viewport.Viewport;
 import org.junit.jupiter.api.Test;
 
 class StageTest {
@@ -30,12 +27,18 @@ class StageTest {
         @Override public String clipboard() { return clipboard; }
         @Override public void clipboard(String text) { clipboard = text; }
         @Override public void cursor(Cursor shape) { }
+        @Override public int width() { return 0; }
+        @Override public int height() { return 0; }
     }
 
+    /** Pointer positions are given in stage units. */
     static Stage stage() {
-        Viewport viewport = mock(Viewport.class);
-        when(viewport.unproject(any(Vector2.class))).thenAnswer(call -> call.getArgument(0));
-        return new Stage(viewport, mock(Batch.class), new Window());
+        return new Stage(mock(Batch.class), new Window()) {
+            @Override
+            public Vector2 screenToStageCoordinates(Vector2 point) {
+                return point;
+            }
+        };
     }
 
     @Test

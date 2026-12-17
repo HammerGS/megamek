@@ -13,7 +13,6 @@ import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.ScreenUtils;
-import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.client.ui.gdx.GdxHost;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Actor;
@@ -38,7 +37,7 @@ final class GpuHudTestStage {
 
     final GpuBoardSkin theme = new GpuBoardSkin();
     final GpuHudKit kit = new GpuHudKit(theme.skin);
-    final Stage stage = new Stage(new ScreenViewport(), GdxHost.INSTANCE);
+    final Stage stage = new Stage(GdxHost.INSTANCE);
     /** The emulated window; its size is set by {@link #size}. */
     final Group window = new Group();
     /** The unit images the test's snapshots reference; each frame hands them to the kit, as GpuHud will. */
@@ -47,8 +46,7 @@ final class GpuHudTestStage {
     private GpuHudTestStage() {
         // Units per logical pixel = back-buffer pixels per logical pixel, so one unit is one back-buffer pixel.
         float density = Gdx.graphics.getBackBufferWidth() / (float) Gdx.graphics.getWidth();
-        ((ScreenViewport) stage.getViewport()).setUnitsPerPixel(density);
-        stage.getViewport().update(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), true);
+        stage.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), density);
         window.setTransform(false);
         stage.addActor(window);
         size(1920, 1080);
@@ -99,7 +97,7 @@ final class GpuHudTestStage {
 
     /** Draws one frame of the stage over whatever the back buffer holds, e.g. a board-space harness. */
     void drawStage() {
-        stage.getViewport().apply(true);
+        GpuHost.windowViewport(stage);
         stage.act(0);
         kit.update(sprites);
         stage.draw();

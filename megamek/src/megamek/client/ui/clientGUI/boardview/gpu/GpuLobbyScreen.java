@@ -21,7 +21,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.BotSetupForm;
 import megamek.client.lobby.C3NetworkBoard;
@@ -1286,8 +1285,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
         }
         scale = DisplayScale.read(preferences.getGUIScale(), new GpuDisplayScale().contentScale());
         boardSkin.uiTheme().wantScale(scale);
-        ((ScreenViewport) stage.getViewport()).setUnitsPerPixel(1 / scale);
-        stage.getViewport().update(width, height, true);
+        stage.resize(width, height, 1 / scale);
         bw = Gdx.graphics.getBackBufferWidth();
         bh = Gdx.graphics.getBackBufferHeight();
         applyFold();

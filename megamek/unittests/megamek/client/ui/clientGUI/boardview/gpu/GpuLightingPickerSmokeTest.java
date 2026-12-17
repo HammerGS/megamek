@@ -26,7 +26,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.ScreenUtils;
-import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.client.ui.gdx.GdxHost;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiFileDialog;
@@ -76,8 +75,8 @@ class GpuLightingPickerSmokeTest {
                     try {
                         skin = new GpuBoardSkin();
                         kit = new GpuHudKit(skin.skin);
-                        stage = new Stage(new ScreenViewport(), GdxHost.INSTANCE);
-                        stage.getViewport().update(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), true);
+                        stage = new Stage(GdxHost.INSTANCE);
+                        stage.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), 1);
                         tuning = new GpuBoardTuning(skin.skin);
                         var state = new GpuHudState(new GpuPlaybackHistory(new UnitPlayback()));
                         state.dialog = GpuHudState.Dialog.TUNING;
@@ -95,7 +94,7 @@ class GpuLightingPickerSmokeTest {
                         if (failure.get() != null) { Gdx.app.exit(); return; }
                         assertTrue(System.nanoTime() < deadline, "picker/load callback timed out at step " + step);
                         panel.update(inputs);
-                        stage.act();
+                        stage.act(Math.min(Gdx.graphics.getDeltaTime(), 1f / 30));
                         ScreenUtils.clear(.1f, .1f, .1f, 1);
                         stage.draw();
                         TextButton model = tuning.atmosphereRows().findActor("tuning-environment-image");

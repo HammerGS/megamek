@@ -28,11 +28,11 @@ import com.badlogic.gdx.graphics.TextureArray;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.GLFrameBuffer;
+import com.badlogic.gdx.graphics.glutils.HdpiUtils;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.utils.BufferUtils;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.GdxRuntimeException;
-import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.MegaMek;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.gdx.DisplayScale;
@@ -157,17 +157,15 @@ public final class GpuHost {
         LobbyBoardPreview.Inset preview(BoardCamera camera, BoardSource.Frame frame, BoardSource.UiPreferences preferences);
     }
 
-    /** The stage uses a zero near plane. Reuse the board's Java projection for both drawing and pointer picks. */
-    static ScreenViewport screenViewport() {
-        var camera = new BoardProjectionCamera();
-        camera.near = 0;
-        return new ScreenViewport(camera);
+    /** OpenGL only: after an offscreen pass, the stage draws to the whole of its window again. */
+    static void windowViewport(Stage stage) {
+        HdpiUtils.glViewport(0, 0, stage.screenWidth(), stage.screenHeight());
     }
 
     /** Keep each scene's widget tree and the lobby's scroll focus identical across hosts. */
     static Stage stage(boolean focusScroll) {
         boolean ownsBatch = desktop == null;
-        return new Stage(screenViewport(), ownsBatch ? new SpriteBatch() : desktop.batch(), host()) {
+        return new Stage(ownsBatch ? new SpriteBatch() : desktop.batch(), host()) {
             @Override
             public boolean scrolled(float amountX, float amountY) {
                 if (focusScroll) { UiKit.focusScrollAt(this, Gdx.input.getX(), Gdx.input.getY()); }

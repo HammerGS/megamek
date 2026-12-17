@@ -4,15 +4,13 @@ package megamek.client.ui.widgets;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 
 class TooltipsTest {
     private Stage stage() {
         Stage stage = StageTest.stage();
-        when(stage.getViewport().getWorldWidth()).thenReturn(400f);
-        when(stage.getViewport().getWorldHeight()).thenReturn(250f);
+        stage.resize(400, 250, 1);
         return stage;
     }
 

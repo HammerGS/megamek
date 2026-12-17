@@ -22,7 +22,6 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.ScreenUtils;
-import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.client.ui.Messages;
 import megamek.client.ui.gdx.GdxHost;
 import megamek.client.ui.widgets.Actor;
@@ -213,10 +212,8 @@ class GpuLoadingSmokeTest {
 
     /** A short screen keeps the header and every task line on it; the honeycomb shrinks into the space between. */
     private static void checkShortWindow(Stage loading, File output) {
-        var viewport = (ScreenViewport) loading.getViewport();
-        float unitsPerPixel = viewport.getUnitsPerPixel();
-        viewport.setUnitsPerPixel(400f / Gdx.graphics.getHeight());
-        viewport.update(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), true);
+        float unitsPerPixel = loading.unitsPerPixel();
+        loading.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), 400f / Gdx.graphics.getHeight());
         ScreenUtils.clear(.045f, .065f, .075f, 1);
         loading.draw();
         GpuLoadingGrid grid = loading.getRoot().findActor("board-loading-grid");
@@ -228,8 +225,7 @@ class GpuLoadingSmokeTest {
               "The legend must stay below the honeycomb");
         assertTrue(details.getY() >= 0 && overall.getTop() <= loading.getHeight(), "Every line must stay on screen");
         GpuReviewFrame.save(new File(output, "loading-honeycomb-short.png"));
-        viewport.setUnitsPerPixel(unitsPerPixel);
-        viewport.update(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), true);
+        loading.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), unitsPerPixel);
     }
 
     /** UI fixtures rendered through the actual loading layout; no large terrain build is simulated. */
@@ -267,9 +263,9 @@ class GpuLoadingSmokeTest {
 
     /** Check horizontal progress and bounds for dense, wide, tall and single-row/column maps in the real batch. */
     private static void checkGridBounds(GpuLoadingGrid grid) {
-        Stage stage = new Stage(new ScreenViewport(), GdxHost.INSTANCE);
+        Stage stage = new Stage(GdxHost.INSTANCE);
         try {
-            stage.getViewport().update(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), true);
+            stage.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), 1);
             stage.addActor(grid);
             grid.setBounds(100, 100, 700, 200);
             for (int[] size : List.of(new int[] { 20, 20 }, new int[] { 25, 25 }, new int[] { 40, 10 },

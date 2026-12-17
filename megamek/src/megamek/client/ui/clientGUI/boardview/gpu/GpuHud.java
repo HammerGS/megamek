@@ -15,7 +15,6 @@ import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.TimeUtils;
-import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.boardview.NameplateMode;
 import megamek.client.ui.design.DesignTokens;
@@ -270,7 +269,7 @@ final class GpuHud implements GpuBoardHud {
         state = new GpuHudState(history);
         clicks = new GpuBoardClicks(source, state);
         kit = new GpuHudKit(skin);
-        stage = new Stage(GpuHost.screenViewport(), batch, GpuHost.host()) {
+        stage = new Stage(batch, GpuHost.host()) {
             @Override
             public boolean touchDown(int screenX, int screenY, int pointer, int button) {
                 // A press anywhere else ends a text field's or a grip's keyboard focus (rebuild plan A.17 Q1).
@@ -471,8 +470,7 @@ final class GpuHud implements GpuBoardHud {
     public void resize(int width, int height, float displayScale) {
         scale = displayScale;
         tagView = -1;
-        ((ScreenViewport) stage.getViewport()).setUnitsPerPixel(1 / displayScale);
-        stage.getViewport().update(width, height, true);
+        stage.resize(width, height, 1 / displayScale);
         metrics = Metrics.of(stage.getWidth(), stage.getHeight());
         layout();
     }
@@ -801,7 +799,7 @@ final class GpuHud implements GpuBoardHud {
             sprites.remove(null);
         }
         kit.update(sprites);
-        stage.getViewport().apply();
+        GpuHost.windowViewport(stage);
         stage.act(Math.min(Gdx.graphics.getDeltaTime(), .1f));
         stage.draw();
     }

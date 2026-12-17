@@ -29,6 +29,16 @@ public final class GdxHost implements Host {
     }
 
     @Override
+    public int width() {
+        return Gdx.graphics == null ? 0 : Gdx.graphics.getWidth();
+    }
+
+    @Override
+    public int height() {
+        return Gdx.graphics == null ? 0 : Gdx.graphics.getHeight();
+    }
+
+    @Override
     public void cursor(Cursor shape) {
         if (Gdx.graphics != null) {
             Gdx.graphics.setSystemCursor(switch (shape) {

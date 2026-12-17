@@ -819,7 +819,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             });
         }
         showPreparing();
-        stage.getViewport().apply();
+        GpuHost.windowViewport(stage);
         for (Preview preview : previews) {
             if (!"Ready".equals(preview.image().getUserObject()) && thumbnails.isLoaded(preview.file(), Texture.class)) {
                 preview.image().setDrawable(new TextureRegionDrawable(new TextureRegion(thumbnails.get(preview.file(), Texture.class))));

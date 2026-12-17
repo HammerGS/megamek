@@ -13,6 +13,11 @@ public interface Host {
 
     void cursor(Cursor shape);
 
+    /** The window's size in the pixels of its pointer events. A new stage covers it. */
+    int width();
+
+    int height();
+
     /** Command on macOS arrives as {@link Keys#SYM}. */
     default boolean ctrl() {
         return keyPressed(Keys.CONTROL_LEFT) || keyPressed(Keys.CONTROL_RIGHT) || keyPressed(Keys.SYM);
