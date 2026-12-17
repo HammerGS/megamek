@@ -2,17 +2,23 @@
 package megamek.client.ui.widgets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
 
 import java.util.List;
 
+import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.Graphics;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
+import com.badlogic.gdx.math.Matrix4;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 class GlyphQuadsTest {
     @Test
@@ -91,5 +97,45 @@ class GlyphQuadsTest {
         line.draw(batch);
         verify(batch, times(2)).draw(second, line.vertices(1), 0, 20);
         verifyNoMoreInteractions(batch);
+    }
+
+    @Test
+    void aScreenFaceDrawsEachLetterFromTheMaskNearestItsPenOnOneBaseline() {
+        Texture page = mock(Texture.class);
+        // The mask's left texture edge names the part of a pixel its outline was moved by.
+        var face = new UiFont(12, 20, -4, 5, .25f) {
+            @Override public List<Texture> textures() { return List.of(page); }
+            @Override protected float rasterScale() { return 1.5f; }
+            @Override protected Glyph load(int point) { return new Glyph(point, 11, 0, 8, mask(0)); }
+            @Override protected Ink shift(Glyph glyph, float pixels) { return mask(pixels); }
+
+            private Ink mask(float moved) { return new Ink(0, 0, 0, 8, 16, moved, 1, 1, 0); }
+        };
+        Graphics previous = Gdx.graphics;
+        Gdx.graphics = mock(Graphics.class);
+        try {
+            when(Gdx.graphics.getBackBufferWidth()).thenReturn(600);
+            when(Gdx.graphics.getBackBufferHeight()).thenReturn(300);
+            Batch batch = mock(Batch.class);
+            when(batch.getProjectionMatrix()).thenReturn(new Matrix4().setToOrtho2D(0, 0, 400, 200));
+            when(batch.getTransformMatrix()).thenReturn(new Matrix4());
+            var quads = new GlyphQuads(face);
+            quads.add(face.layout("HHHH"), 10, 40, Color.WHITE);
+            quads.draw(batch);
+            var drawn = ArgumentCaptor.forClass(float[].class);
+            verify(batch).draw(eq(page), drawn.capture(), eq(0), eq(80));
+            float[] placed = drawn.getValue();
+            // Pens at 15, 19.125, 23.25 and 27.375 screen pixels, 1.5 to a stage unit.
+            int[] pixels = { 15, 19, 23, 27 };
+            float[] moved = { 0, .25f, .25f, .5f };
+            for (int i = 0; i < 4; i++) {
+                assertEquals(pixels[i], placed[i * 20] * 1.5f, 1e-3f, "letter " + i + " starts on a whole pixel");
+                assertEquals(moved[i], placed[i * 20 + 3], "letter " + i + " uses the mask nearest its pen");
+                assertEquals(56, placed[i * 20 + 1] * 1.5f, 1e-3f, "every letter stands on the same pixel row");
+            }
+            assertEquals(12.75f, quads.vertices(0)[20], "the measured line keeps its fractional pen");
+        } finally {
+            Gdx.graphics = previous;
+        }
     }
 }

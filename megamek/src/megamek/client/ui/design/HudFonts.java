@@ -5,6 +5,7 @@ import java.awt.Font;
 import java.awt.FontFormatException;
 import java.awt.Shape;
 import java.awt.font.TextAttribute;
+import java.awt.geom.AffineTransform;
 import java.io.File;
 import java.io.IOException;
 import java.util.HashMap;
@@ -125,14 +126,16 @@ public final class HudFonts {
     /** Bitmap labels use four measurement pixels per stage unit to preserve fractional advances. */
     public final class Raster {
         private final Font layout;
-        private final int pixels, border, tracking;
+        private final float pixels;
+        private final int border, tracking;
         public final int descent, lineHeight, capHeight;
         public final float scale;
 
+        /** The display outline keeps the layout's proportions at any scale, so ink and advances stay in step. */
         public Raster(String path, float size, float spacing, float outline, float displayScale) {
             layout = face(path).deriveFont((float) Math.max(1, Math.round(4 * size)));
-            pixels = Math.max(1, Math.round(displayScale * size));
-            scale = 4f * pixels / layout.getSize();
+            scale = displayScale;
+            pixels = layout.getSize() * scale / 4;
             tracking = Math.round(spacing * size * 4);
             border = Math.round(4 * outline);
             var metrics = layout.getLineMetrics("Hx", GlyphAtlas.CONTEXT);
@@ -146,6 +149,14 @@ public final class HudFonts {
         }
 
         public Glyph glyph(int codePoint) {
+            return glyph(codePoint, 0);
+        }
+
+        /**
+         * The display outline starts {@code shift} of a screen pixel right of the pen. Text between whole
+         * pixels draws from the nearest of these masks instead of moving each letter to a pixel of its own.
+         */
+        public Glyph glyph(int codePoint, float shift) {
             GlyphAtlas.Face face = new GlyphAtlas.Face(layout, 1);
             if (!layout.canDisplay(codePoint)) {
                 char[] text = Character.toChars(codePoint);
@@ -155,12 +166,15 @@ public final class HudFonts {
             }
             var vector = GlyphAtlas.symbol(face.at(layout.getSize2D()), codePoint);
             int advance = Math.round(vector.getGlyphMetrics(0).getAdvanceX()) + tracking;
-            var outline = vector.getOutline();
+            Shape outline = vector.getOutline();
             var box = outline.getBounds();
             if (box.isEmpty()) { return new Glyph(advance, 0, 0, advance, 0, null); }
             box.grow(border, border);
             if (pixels != layout.getSize()) {
                 outline = GlyphAtlas.symbol(face.at(pixels), codePoint).getOutline();
+            }
+            if (shift != 0) {
+                outline = AffineTransform.getTranslateInstance(shift, 0).createTransformedShape(outline);
             }
             return new Glyph(advance, box.x, box.y, box.width, box.height, mask(outline, border));
         }

@@ -95,8 +95,6 @@ class GpuHudSkinSmokeTest {
      * when filtered perfectly.
      */
     private static final float THIN_VISIBLE = .35f;
-    /** The same for a face drawn below its size (the model line): its raster is drawn minified, which leaves gaps. */
-    private static final float MODEL_LINE_VISIBLE = .25f;
 
     /**
      * One cell of the glyph grid: a character in a hud font at a size in units, shifted by a sub-pixel offset; thin
@@ -222,7 +220,7 @@ class GpuHudSkinSmokeTest {
      * its size, and each character's brightest pixel must reach VISIBLE of the text color. In the second, each hud
      * font draws THIN_MARKS and ARROWS at its size, offset by 0 to 7 eighths of a pixel along both axes, and hud-small
      * draws them again on the kit's model line. At every offset a thin mark's brightest pixel, and an arrow's brightest
-     * pixel in its shaft, must reach THIN_VISIBLE, or MODEL_LINE_VISIBLE on the model line.
+     * pixel in its shaft, must reach THIN_VISIBLE.
      */
     private static void drawsAtEveryOffset(Skin skin) {
         List<List<Cell>> characters = new ArrayList<>();
@@ -253,8 +251,7 @@ class GpuHudSkinSmokeTest {
             } else {
                 faintest = Math.min(faintest, peak);
             }
-            boolean scaledDown = cell.size() < hudFont(cell.font()).size();
-            float least = !cell.thin() ? VISIBLE : scaledDown ? MODEL_LINE_VISIBLE : THIN_VISIBLE;
+            float least = cell.thin() ? THIN_VISIBLE : VISIBLE;
             if (peak < least) {
                 failures.add(String.format(Locale.ROOT, "%s at %.1f U+%04X, offset %.3f, peaks at %.2f",
                       cell.font(), cell.size(), (int) cell.glyph(), cell.offset(), peak));
@@ -296,10 +293,10 @@ class GpuHudSkinSmokeTest {
             for (int row = 0; row < rows.size(); row++) {
                 for (int column = 0; column < rows.get(row).size(); column++) {
                     Cell cell = rows.get(row).get(column);
-                    UiFont font = skin.getFont(cell.font());
-                    float scale = font.scale() * cell.size() / hudFont(cell.font()).size();
+                    // The kit draws another size of a hud font from a raster of that size (UiKit#size).
+                    UiFont font = UiTheme.sizedFor(skin.getFont(cell.font()), cell.size());
                     var quads = new GlyphQuads(font);
-                    quads.add(font.layout(String.valueOf(cell.glyph()), scale), column * CELL + 6 + cell.offset(),
+                    quads.add(font.layout(String.valueOf(cell.glyph())), column * CELL + 6 + cell.offset(),
                           (row + 1) * CELL - 7 + cell.offset(), Color.WHITE);
                     quads.draw(batch);
                     boolean arrow = cell.thin() && ARROWS.indexOf(cell.glyph()) >= 0;

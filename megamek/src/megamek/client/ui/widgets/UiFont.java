@@ -19,8 +19,31 @@ public abstract class UiFont {
     }
 
     /** Left and right are relative to the pen. Whitespace advances it without painting any ink. */
-    public record Glyph(int codePoint, float advance, float left, float right, Ink ink) {
+    public static final class Glyph {
+        private final int codePoint;
+        private final float advance;
+        private final float left;
+        private final float right;
+        private final Ink ink;
+        private Ink[] shifted;
+
+        public Glyph(int codePoint, float advance, float left, float right, Ink ink) {
+            this.codePoint = codePoint;
+            this.advance = advance;
+            this.left = left;
+            this.right = right;
+            this.ink = ink;
+        }
+
+        public int codePoint() { return codePoint; }
+        public float advance() { return advance; }
+        public float left() { return left; }
+        public float right() { return right; }
+        public Ink ink() { return ink; }
     }
+
+    /** Placements between two screen pixels that a face rastered for the screen keeps a mask for. */
+    static final int PHASES = 4;
 
     private final Map<Integer, Glyph> glyphs = new HashMap<>();
     final float cap;
@@ -51,6 +74,25 @@ public abstract class UiFont {
 
     /** Screen texels per stage unit. World labels retain their projected size. */
     protected float rasterScale() { return 0; }
+
+    /** Ink whose outline starts the given part of a screen pixel right of the pen. Only screen masks differ. */
+    protected Ink shift(Glyph glyph, float pixels) { return glyph.ink(); }
+
+    /** Even spacing needs each letter near its measured place, closer than the whole pixels a single mask allows. */
+    final Ink ink(Glyph glyph, int phase) {
+        if (phase == 0 || glyph.ink == null) {
+            return glyph.ink;
+        }
+        if (glyph.shifted == null) {
+            glyph.shifted = new Ink[PHASES - 1];
+        }
+        Ink ink = glyph.shifted[phase - 1];
+        if (ink == null) {
+            ink = shift(glyph, phase / (float) PHASES);
+            glyph.shifted[phase - 1] = ink;
+        }
+        return ink;
+    }
 
     /** Missing characters share one known glyph. A layout can never contain an empty glyph slot. */
     public final Glyph glyph(int codePoint) {

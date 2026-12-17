@@ -2406,26 +2406,35 @@ public final class UiTheme implements Disposable {
         protected Glyph load(int codePoint) {
             var letter = raster.glyph(codePoint);
             if (letter == null) { return null; }
-            int right = letter.left() + letter.width();
+            return new Glyph(codePoint, letter.advance(), letter.left(), letter.left() + letter.width(), ink(letter));
+        }
+
+        @Override
+        protected Ink shift(Glyph glyph, float pixels) {
+            return hud ? ink(raster.glyph(glyph.codePoint(), pixels)) : glyph.ink();
+        }
+
+        private Ink ink(HudFonts.Glyph letter) {
             var mask = letter.mask();
-            if (mask == null) {
-                return new Glyph(codePoint, letter.advance(), letter.left(), right, null);
-            }
+            if (mask == null) { return null; }
             if (hud) { strengthen(mask.coverage()); }
             var slot = packer.pack(mask);
             int pad = packer == worldGlyphs ? WORLD_GLYPH_PAD : 0;
             float left = letter.left() - pad;
             float bottom = -letter.top() - letter.height() - pad;
+            float width = letter.width() + 2 * pad;
+            float height = letter.height() + 2 * pad;
             if (hud) {
-                // Keep the display outline at its own bearing on the quarter-unit layout grid.
+                // The display mask keeps its own pixel rectangle, expressed on the quarter-unit layout grid.
                 float ratio = 4f / raster.scale;
                 left = mask.x() * ratio;
                 bottom = -(mask.y() + mask.height()) * ratio;
+                width = mask.width() * ratio;
+                height = mask.height() * ratio;
             }
-            var ink = new Ink(slot.page(), left, bottom, letter.width() + 2 * pad, letter.height() + 2 * pad,
+            return new Ink(slot.page(), left, bottom, width, height,
                   (slot.x() - pad) / (float) GlyphPages.SIZE, (slot.y() + mask.height() + pad) / (float) GlyphPages.SIZE,
                   (slot.x() + mask.width() + pad) / (float) GlyphPages.SIZE, (slot.y() - pad) / (float) GlyphPages.SIZE);
-            return new Glyph(codePoint, letter.advance(), letter.left(), right, ink);
         }
 
         /** Keep very thin marks visible at the smallest display sizes. */
@@ -2494,6 +2503,8 @@ public final class UiTheme implements Disposable {
         private static final class Page {
             final ByteBuffer coverage = ByteBuffer.allocateDirect(SIZE * SIZE);
             boolean dirty;
+            int top = SIZE;
+            int bottom;
         }
 
         private final AtlasLayout layout;
@@ -2514,6 +2525,8 @@ public final class UiTheme implements Disposable {
                 page.coverage.put((at.y() + y) * SIZE + at.x(), ink.coverage(), y * ink.width(), ink.width());
             }
             page.dirty = dirty = true;
+            page.top = Math.min(page.top, at.y());
+            page.bottom = Math.max(page.bottom, at.y() + ink.height());
             return at;
         }
 
@@ -2528,12 +2541,18 @@ public final class UiTheme implements Disposable {
                     textures.add(texture);
                     var filter = world ? Texture.TextureFilter.MipMapLinearLinear : Texture.TextureFilter.Linear;
                     texture.setFilter(filter, Texture.TextureFilter.Linear);
-                } else {
+                } else if (world) {
+                    // The mip chain follows the whole page.
                     texture = textures.get(i);
                     texture.load(texture.getTextureData());
+                } else {
+                    texture = textures.get(i);
+                    UiPixels.rows(texture, page.coverage, page.top, page.bottom - page.top);
                 }
                 if (world) { bindGlyphPage(texture); }
                 page.dirty = false;
+                page.top = SIZE;
+                page.bottom = 0;
             }
             dirty = false;
             return view;

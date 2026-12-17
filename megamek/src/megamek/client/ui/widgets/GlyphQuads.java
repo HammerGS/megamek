@@ -9,46 +9,68 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Matrix4;
+import megamek.client.ui.widgets.UiFont.Glyph;
 import megamek.client.ui.widgets.UiFont.Ink;
 
 /**
  * Glyphs grouped by atlas page. World labels put these same textured quads in their static meshes.
- * The HUD snaps the submitted copy to screen pixels, leaving the measured geometry untouched.
+ * The HUD submits a copy placed on screen pixels, leaving the measured geometry untouched.
  */
 public final class GlyphQuads {
     private static final int QUAD = 20;
+    private static final int PEN = 3;
 
     private static final class Page {
         float[] vertices = new float[16 * QUAD];
         int size;
+        float[] placed = new float[0];
+        int placedSize;
 
         void append(Ink ink, float origin, float pen, float baseline, float scale, float color) {
             if (size + QUAD > vertices.length) {
                 vertices = Arrays.copyOf(vertices, vertices.length * 2);
             }
+            size = quad(vertices, size, ink, origin, pen, baseline, scale, color);
+        }
+
+        void place(Ink ink, float pen, float baseline, float scale, float color) {
+            if (placedSize + QUAD > placed.length) {
+                placed = Arrays.copyOf(placed, Math.max(vertices.length, placed.length * 2));
+            }
+            placedSize = quad(placed, placedSize, ink, pen, 0, baseline, scale, color);
+        }
+
+        /** The pen stays relative to the line's origin, so moving a label cannot change its letter spacing. */
+        private static int quad(float[] out, int at, Ink ink, float origin, float pen, float baseline, float scale,
+              float color) {
             float x = origin + (pen + ink.left() * scale);
             float y = baseline + ink.bottom() * scale;
             float right = x + ink.width() * scale;
             float top = y + ink.height() * scale;
-            vertex(x, y, color, ink.u(), ink.v());
-            vertex(x, top, color, ink.u(), ink.v2());
-            vertex(right, top, color, ink.u2(), ink.v2());
-            vertex(right, y, color, ink.u2(), ink.v());
+            at = vertex(out, at, x, y, color, ink.u(), ink.v());
+            at = vertex(out, at, x, top, color, ink.u(), ink.v2());
+            at = vertex(out, at, right, top, color, ink.u2(), ink.v2());
+            return vertex(out, at, right, y, color, ink.u2(), ink.v());
         }
 
-        private void vertex(float x, float y, float color, float u, float v) {
-            vertices[size++] = x;
-            vertices[size++] = y;
-            vertices[size++] = color;
-            vertices[size++] = u;
-            vertices[size++] = v;
+        private static int vertex(float[] out, int at, float x, float y, float color, float u, float v) {
+            out[at++] = x;
+            out[at++] = y;
+            out[at++] = color;
+            out[at++] = u;
+            out[at++] = v;
+            return at;
         }
     }
 
     private final UiFont font;
     private final List<Page> pages = new ArrayList<>();
     private final Matrix4 combined = new Matrix4();
-    private float[] snapped = new float[0];
+    // Each inked glyph's pen, baseline and colour as measured. The screen decides which of its masks to draw.
+    private Glyph[] glyphs = new Glyph[16];
+    private float[] pens = new float[16 * PEN];
+    private int count;
+    private float units;
 
     public GlyphQuads(UiFont font) {
         this.font = font;
@@ -62,26 +84,44 @@ public final class GlyphQuads {
         for (var page : pages) {
             page.size = 0;
         }
+        count = 0;
+    }
+
+    private Page page(int index) {
+        while (pages.size() <= index) {
+            pages.add(new Page());
+        }
+        return pages.get(index);
     }
 
     /** Position the top of the capitals at y, in stage coordinates. */
     public void add(TextLayout layout, float x, float y, Color color) {
         float packed = color.toFloatBits();
         float scale = layout.scale();
+        // Masks match the screen only at the face's own size. A mix of sizes draws as measured.
+        units = count == 0 || units == scale ? scale : Float.NaN;
         // A retained line can outlive the atlas it was measured against. Metrics are stable across a scale swap.
         boolean remap = layout.revision != font.revision();
         for (var line : layout.lines()) {
-            // Accumulate in local coordinates so moving a label cannot change its letter spacing.
             float pen = line.x() - line.glyphs().getFirst().left() * scale;
             float baseline = y + line.y() - font.cap * scale;
             for (int i = 0; i < line.glyphs().size(); i++) {
-                var glyph = line.glyphs().get(i);
-                Ink ink = (remap ? font.glyph(glyph.codePoint()) : glyph).ink();
+                Glyph glyph = line.glyphs().get(i);
+                if (remap) {
+                    glyph = font.glyph(glyph.codePoint());
+                }
+                Ink ink = glyph.ink();
                 if (ink != null) {
-                    while (pages.size() <= ink.page()) {
-                        pages.add(new Page());
+                    page(ink.page()).append(ink, x, pen, baseline, scale, packed);
+                    if (count == glyphs.length) {
+                        glyphs = Arrays.copyOf(glyphs, count * 2);
+                        pens = Arrays.copyOf(pens, count * 2 * PEN);
                     }
-                    pages.get(ink.page()).append(ink, x, pen, baseline, scale, packed);
+                    glyphs[count] = glyph;
+                    pens[count * PEN] = x + pen;
+                    pens[count * PEN + 1] = baseline;
+                    pens[count * PEN + 2] = packed;
+                    count++;
                 }
                 pen += line.step(i) * scale;
             }
@@ -89,48 +129,47 @@ public final class GlyphQuads {
     }
 
     public void draw(Batch batch) {
-        float raster = font.rasterScale();
-        if (raster > 0) {
+        boolean placed = font.rasterScale() > 0 && units == font.scale();
+        if (placed) {
             combined.set(batch.getProjectionMatrix()).mul(batch.getTransformMatrix());
-            // Screen-aligned snapping would distort a rotated or mirrored label.
-            if (combined.val[Matrix4.M00] <= 0 || combined.val[Matrix4.M11] <= 0
-                  || combined.val[Matrix4.M01] != 0 || combined.val[Matrix4.M10] != 0) {
-                raster = 0;
-            }
+            // Screen-aligned placement would distort a rotated or mirrored label.
+            placed = combined.val[Matrix4.M00] > 0 && combined.val[Matrix4.M11] > 0
+                  && combined.val[Matrix4.M01] == 0 && combined.val[Matrix4.M10] == 0;
         }
+        if (placed) {
+            place();
+        }
+        // A mask made while placing has to reach its page before the page is drawn.
         var textures = font.textures();
         for (int i = 0; i < pages.size(); i++) {
             Page page = pages.get(i);
-            if (page.size > 0) {
-                var texture = textures.get(i);
-                float[] data = raster == 0 ? page.vertices : snap(page, raster, texture.getWidth(), texture.getHeight());
-                batch.draw(texture, data, 0, page.size);
+            int size = placed ? page.placedSize : page.size;
+            if (size > 0) {
+                batch.draw(textures.get(i), placed ? page.placed : page.vertices, 0, size);
             }
         }
     }
 
-    private float[] snap(Page page, float raster, int textureWidth, int textureHeight) {
+    /**
+     * Whole pixels for the baseline of a line, and for each letter the mask drawn nearest to its measured pen.
+     * Rounding every letter to a pixel of its own would open and close the gaps between equal pairs.
+     */
+    private void place() {
         float halfWidth = Gdx.graphics.getBackBufferWidth() / 2f;
         float halfHeight = Gdx.graphics.getBackBufferHeight() / 2f;
         float ax = combined.val[Matrix4.M00] * halfWidth;
         float ay = combined.val[Matrix4.M11] * halfHeight;
         float bx = (combined.val[Matrix4.M03] + 1) * halfWidth;
         float by = (combined.val[Matrix4.M13] + 1) * halfHeight;
-        float[] from = page.vertices;
-        if (snapped.length < page.size) {
-            snapped = new float[from.length];
+        for (var page : pages) {
+            page.placedSize = 0;
         }
-        System.arraycopy(from, 0, snapped, 0, page.size);
-        for (int i = 0; i < page.size; i += QUAD) {
-            float width = Math.round((from[i + 13] - from[i + 3]) * textureWidth) / raster;
-            float height = Math.round((from[i + 4] - from[i + 9]) * textureHeight) / raster;
-            float x = (Math.round(from[i] * ax + bx) - bx) / ax;
-            float y = (Math.round(from[i + 1] * ay + by) - by) / ay;
-            snapped[i] = snapped[i + 5] = x;
-            snapped[i + 1] = snapped[i + 16] = y;
-            snapped[i + 10] = snapped[i + 15] = x + width;
-            snapped[i + 6] = snapped[i + 11] = y + height;
+        for (int i = 0; i < count; i++) {
+            int steps = Math.round((pens[i * PEN] * ax + bx) * UiFont.PHASES);
+            int pixel = Math.floorDiv(steps, UiFont.PHASES);
+            Ink ink = font.ink(glyphs[i], steps - pixel * UiFont.PHASES);
+            float baseline = (Math.round(pens[i * PEN + 1] * ay + by) - by) / ay;
+            page(ink.page()).place(ink, (pixel - bx) / ax, baseline, units, pens[i * PEN + 2]);
         }
-        return snapped;
     }
 }

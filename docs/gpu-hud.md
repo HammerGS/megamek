@@ -934,6 +934,10 @@ The `hud-*` and `type-*` styles use the shipped Roboto cuts via `HudFonts`. The 
 outlines and the Material Symbols icons with `GlyphAtlas`. HUD labels are laid out at 4x and drawn at a
 quarter from glyphs rasterised at their size on the screen (one-channel pages without mips). A new display scale
 rasterises them again once it has held for 0.3 s, a few glyphs a frame, the old glyphs drawing meanwhile.
+The outlines are not hinted, so a letter is not moved to a whole pixel of its own: `GlyphQuads` draws it from the
+mask whose outline starts nearest its measured pen, in quarters of a pixel, and a line shares one pixel row for
+its baseline. Equal letter pairs then keep equal gaps at every display scale. A face makes a moved mask the first
+time a letter is drawn there (`UiFont.shift`), and the page uploads only the rows that changed.
 Characters Roboto lacks come from Noto Sans Symbols 2, then Bitter Bold (the arrows U+2190-U+2193, at 0.8 of
 the size), merged into the same font. Icons are Material Symbols Rounded glyphs baked once into one mipmapped sheet.
 

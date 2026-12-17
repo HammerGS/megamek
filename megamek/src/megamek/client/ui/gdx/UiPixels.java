@@ -63,6 +63,14 @@ public final class UiPixels implements TextureData {
         if (mipmaps) { Gdx.gl.glGenerateMipmap(target); }
     }
 
+    /** Replace whole rows of a page that is already on the GPU. A mask added while drawing changes only a few. */
+    static void rows(Texture page, ByteBuffer coverage, int top, int count) {
+        page.bind();
+        Gdx.gl.glPixelStorei(GL20.GL_UNPACK_ALIGNMENT, 1);
+        Gdx.gl.glTexSubImage2D(GL20.GL_TEXTURE_2D, 0, 0, top, page.getWidth(), count, GL30.GL_RED,
+              GL20.GL_UNSIGNED_BYTE, coverage.duplicate().position(top * page.getWidth()));
+    }
+
     @Override public TextureDataType getType() { return TextureDataType.Custom; }
     @Override public boolean isPrepared() { return true; }
     @Override public void prepare() { }

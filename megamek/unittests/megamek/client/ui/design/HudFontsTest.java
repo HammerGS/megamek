@@ -65,4 +65,27 @@ class HudFontsTest {
             assertEquals(raster.glyph('^').advance(), raster.glyph('⌃').advance());
         }
     }
+
+    @Test
+    void aMovedMaskShiftsItsInkAndKeepsTheLetterBox() {
+        var fonts = new HudFonts(Configuration.fontsDir());
+        var raster = fonts.new Raster(HudFonts.Face.CONDENSED_MEDIUM.path, 12.5f, .08f, 0, 1.5f);
+        var letter = raster.glyph('I');
+        var moved = raster.glyph('I', .5f);
+        assertEquals(List.of(letter.advance(), letter.left(), letter.width()),
+              List.of(moved.advance(), moved.left(), moved.width()));
+        assertEquals(.5, centre(moved.mask()) - centre(letter.mask()), .05);
+    }
+
+    /** Horizontal centre of the ink, in screen pixels from the pen. */
+    private static double centre(HudFonts.Mask mask) {
+        double sum = 0;
+        double weighted = 0;
+        for (int i = 0; i < mask.coverage().length; i++) {
+            int ink = mask.coverage()[i] & 255;
+            sum += ink;
+            weighted += ink * (mask.x() + i % mask.width() + .5);
+        }
+        return weighted / sum;
+    }
 }
