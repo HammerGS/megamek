@@ -42,7 +42,7 @@ public final class TextLayout {
         while (more) {
             paragraph.clear();
             while (start < end && text.charAt(start) != '\n') {
-                int point = text.codePointAt(start);
+                int point = start + 1 < end ? text.codePointAt(start) : text.charAt(start);
                 start += Character.charCount(point);
                 if (point != '\r') {
                     paragraph.add(font.glyph(point));

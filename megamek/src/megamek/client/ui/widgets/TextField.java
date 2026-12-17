@@ -66,7 +66,8 @@ public class TextField extends Widget implements Disableable {
     private float blink;
     private float scroll;
     private int first;
-    private int last;
+    private TextLayout line;
+    private TextLayout hint;
     private float origin;
     private TextEdit undo;
     private TextEdit redo;
@@ -98,6 +99,7 @@ public class TextField extends Widget implements Disableable {
             public void keyboardFocusChanged(FocusEvent event, Actor actor, boolean focused) {
                 input.reset();
                 blink = 0;
+                invalidate();
             }
         });
     }
@@ -112,7 +114,10 @@ public class TextField extends Widget implements Disableable {
     public void setFocusTraversal(boolean enabled) { traversal = enabled; }
     public void setProgrammaticChangeEvents(boolean enabled) { notifyOnSet = enabled; }
     public void setMaxLength(int limit) { maxLength = limit; }
-    public void setMessageText(String value) { message = value; }
+    public void setMessageText(String value) {
+        message = value;
+        invalidate();
+    }
     public void setTextFieldFilter(BiPredicate<TextField, Character> filter) { this.filter = filter; }
     public void setTextFieldListener(BiConsumer<TextField, Character> listener) { this.listener = listener; }
 
@@ -138,6 +143,7 @@ public class TextField extends Widget implements Disableable {
     @Override
     public void setDisabled(boolean value) {
         disabled = value;
+        invalidate();
         if (value && hasKeyboardFocus()) {
             getStage().setKeyboardFocus(null);
         }
@@ -301,25 +307,37 @@ public class TextField extends Widget implements Disableable {
         if (measure) {
             measureText();
         }
-        layoutText(innerWidth());
+        float width = innerWidth();
+        layoutText(width);
+        hint = null;
+        if (display.isEmpty() && message != null) {
+            var font = style.messageFont == null ? style.font : style.messageFont;
+            hint = font.layout(message, 0, message.length(), font.scale(), width, alignment, false, true);
+        }
     }
 
     void layoutText(float width) {
         int cursor = edit.cursor();
         int length = display.length();
         // Keep the neighboring character visible when the caret reaches an edge.
-        float before = positions[Math.max(0, cursor - 1)];
-        float after = positions[Math.min(length, cursor + 1)];
+        var boundaries = edit.boundaries();
+        float before = positions[cursor == 0 ? 0 : boundaries.preceding(cursor)];
+        float after = positions[cursor == length ? length : boundaries.following(cursor)];
         scroll = Math.min(Math.max(scroll, after - width), before);
         scroll = Math.max(0, Math.min(scroll, positions[length] - width));
         first = 0;
         while (first < length && positions[first] < scroll) {
-            first++;
+            first = boundaries.following(first);
         }
-        last = first;
-        while (last < length && positions[last + 1] <= scroll + width) {
-            last++;
+        int last = first;
+        while (last < length) {
+            int next = boundaries.following(last);
+            if (positions[next] > scroll + width) {
+                break;
+            }
+            last = next;
         }
+        line = first < last ? style.font.layout(display, first, last) : null;
         origin = -scroll;
         if (!Align.isLeft(alignment)) {
             float extra = width - (positions[last] - positions[first] + bearing);
@@ -369,15 +387,14 @@ public class TextField extends Widget implements Disableable {
         if (bg != null) {
             bg.draw(batch, getX(), getY(), getWidth(), getHeight());
         }
-        boolean hint = display.isEmpty() && !hasKeyboardFocus() && message != null;
-        UiFont font = hint && style.messageFont != null ? style.messageFont : style.font;
-        Color color = hint && style.messageFontColor != null ? style.messageFontColor : ink();
+        boolean showHint = hint != null && !hasKeyboardFocus();
+        Color color = showHint && style.messageFontColor != null ? style.messageFontColor : ink();
         textColor.set(color.r, color.g, color.b, color.a * tint.a);
         float x = getX() + (bg == null ? 0 : bg.getLeftWidth());
         float y = textY(bg);
-        if (hint) {
-            var label = font.layout(message, 0, message.length(), font.scale(), innerWidth(), alignment, false, true);
-            font.draw(batch, label, x, y, textColor);
+        if (showHint) {
+            var font = style.messageFont == null ? style.font : style.messageFont;
+            font.draw(batch, hint, x, y, textColor);
         } else {
             showCaret = hasKeyboardFocus() && !disabled && blink < .32f && style.cursor != null;
             drawText(batch, x, y);
@@ -393,8 +410,7 @@ public class TextField extends Widget implements Disableable {
                 style.selection.draw(batch, x + bearing + left, bottom, right - left, textHeight());
             }
         }
-        if (first < last) {
-            var line = style.font.layout(display, first, last, style.font.scale(), 0, Align.left, false, false);
+        if (line != null) {
             style.font.draw(batch, line, x + origin + positions[first], y, textColor);
         }
         drawCaret(batch, x + origin + bearing + positions[edit.cursor()], bottom, textHeight());

@@ -6,11 +6,10 @@ import java.util.List;
 
 import com.badlogic.gdx.Input.Keys;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.utils.Align;
 
 /** Wrapped text editor. Each line refers to a range of the original text, excluding its newline. */
 public class TextArea extends TextField {
-    private record Line(int start, int end, float bearing) {
+    private record Line(int start, int end, float bearing, TextLayout text) {
     }
 
     private final List<Line> lines = new ArrayList<>();
@@ -80,11 +79,11 @@ public class TextArea extends TextField {
                 }
                 end = next;
             }
-            lines.add(new Line(start, end, offset));
+            lines.add(new Line(start, end, offset, font.layout(display, start, end)));
             start = end < display.length() && display.charAt(end) == '\n' ? end + 1 : end;
         }
         if (display.isEmpty() || display.endsWith("\n")) {
-            lines.add(new Line(display.length(), display.length(), 0));
+            lines.add(new Line(display.length(), display.length(), 0, font.layout("")));
         }
     }
 
@@ -174,10 +173,8 @@ public class TextArea extends TextField {
         float top = y + style.font.getDescent() / 2;
         for (int i = first; i < end; i++) {
             Line line = lines.get(i);
-            if (line.start < display.length()) {
-                var text = style.font.layout(display, line.start, line.end, style.font.scale(),
-                      0, Align.left, false, false);
-                style.font.draw(batch, text, x, top - (i - first) * height, textColor);
+            if (line.start < line.end) {
+                style.font.draw(batch, line.text, x, top - (i - first) * height, textColor);
             }
         }
         drawCaret(batch, x + xAt(lines.get(row), edit.cursor()), y - (row - first + 1) * height, height);

@@ -45,6 +45,15 @@ class TextLayoutTest {
     }
 
     @Test
+    void aRangeDoesNotConsumeTextBeyondItsEnd() {
+        var face = font(1);
+        String text = "A🚀B";
+        var run = face.layout(text, 1, 2).lines().getFirst();
+        assertSame(face.glyph('?'), run.glyphs().getFirst());
+        assertEquals(0x1F680, face.layout(text, 1, 3).lines().getFirst().glyphs().getFirst().codePoint());
+    }
+
+    @Test
     void softBreaksDropSpacesWhileBlankLinesReserveTheirFullHeight() {
         var font = font(1);
         String text = "one two\r\n\nx";

@@ -89,6 +89,10 @@ public abstract class UiFont {
         return layout(text, 0, text.length(), scale, 0, 0, false, false);
     }
 
+    public final TextLayout layout(String text, int start, int end) {
+        return layout(text, start, end, scale, 0, 0, false, false);
+    }
+
     /** UTF-16 caret positions. A surrogate pair occupies one advance in the original string. */
     public final float[] positions(String text) {
         float[] result = new float[text.length() + 1];

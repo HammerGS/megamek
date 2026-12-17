@@ -6,6 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -19,6 +22,8 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.Input.Keys;
 import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.utils.Clipboard;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,6 +53,29 @@ class TextFieldTest {
         var field = new TextField(value, style);
         stage.addActor(field);
         return field;
+    }
+
+    @Test
+    void aNarrowFieldShowsEitherTheWholeGraphemeOrNoneOfIt() {
+        var page = mock(Texture.class);
+        var font = new UiFont(12, 20, -4, 5, 1) {
+            @Override public List<Texture> textures() { return List.of(page); }
+
+            @Override
+            protected Glyph load(int point) {
+                return new Glyph(point, 10, 0, 10, new Ink(0, 0, -2, 10, 10, 0, 1, 1, 0));
+            }
+        };
+        for (String text : List.of("🚀", "a\u0301")) {
+            var batch = mock(Batch.class);
+            var field = new TextField(text, new TextField.TextFieldStyle(font, Color.WHITE, null, null, null));
+            field.setWidth(10 * text.codePointCount(0, text.length()) - 1);
+            field.draw(batch, 1);
+            verify(batch, never()).draw(eq(page), any(float[].class), eq(0), anyInt());
+            field.setWidth(field.getWidth() + 1);
+            field.draw(batch, 1);
+            verify(batch).draw(eq(page), any(float[].class), eq(0), eq(20 * text.codePointCount(0, text.length())));
+        }
     }
 
     @Test
