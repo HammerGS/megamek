@@ -2,7 +2,12 @@
 package megamek.client.ui.widgets;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+
+import com.badlogic.gdx.graphics.Color;
+import com.badlogic.gdx.graphics.Texture;
+import com.badlogic.gdx.graphics.g2d.Batch;
 
 /**
  * An atlas face with fixed layout metrics. Advances and bearings use the face's measurement units.
@@ -23,6 +28,7 @@ public abstract class UiFont {
     final float descent;
     final float space;
     private final float scale;
+    private GlyphQuads immediate;
 
     protected UiFont(float cap, float line, float descent, float space, float scale) {
         this.cap = cap;
@@ -38,6 +44,12 @@ public abstract class UiFont {
     public final float getDescent() { return descent * scale; }
 
     protected abstract Glyph load(int codePoint);
+
+    /** Upload new ink before exposing the pages to the renderer. The atlas owns the textures. */
+    public abstract List<Texture> textures();
+
+    /** Screen texels per stage unit. World labels retain their projected size. */
+    protected float rasterScale() { return 0; }
 
     /** Missing characters share one known glyph. A layout can never contain an empty glyph slot. */
     public final Glyph glyph(int codePoint) {
@@ -66,7 +78,37 @@ public abstract class UiFont {
     }
 
     public final TextLayout layout(String text) {
+        return layout(text, scale);
+    }
+
+    public final TextLayout layout(String text, float scale) {
         return layout(text, 0, text.length(), scale, 0, 0, false, false);
+    }
+
+    /** UTF-16 caret positions. A surrogate pair occupies one advance in the original string. */
+    public final float[] positions(String text) {
+        float[] result = new float[text.length() + 1];
+        for (int i = 0; i < text.length();) {
+            int cp = text.codePointAt(i);
+            Glyph glyph = glyph(cp);
+            int next = i + Character.charCount(cp);
+            if (next > i + 1) {
+                result[i + 1] = result[i];
+            }
+            result[next] = result[i] + (next == text.length() ? glyph.right() : glyph.advance()) * scale;
+            i = next;
+        }
+        return result;
+    }
+
+    /** Draw immediately. Labels retain their measured lines, so every label can share the face's vertex buffer. */
+    public final void draw(Batch batch, TextLayout layout, float x, float y, Color color) {
+        if (immediate == null) {
+            immediate = new GlyphQuads(this);
+        }
+        immediate.clear();
+        immediate.add(layout, x, y, color);
+        immediate.draw(batch);
     }
 
     public final TextLayout layout(String text, int start, int end, float scale, float width, int align,

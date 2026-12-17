@@ -1,10 +1,14 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.util.List;
+
+import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.utils.Align;
 import org.junit.jupiter.api.Test;
 
@@ -12,6 +16,8 @@ class TextLayoutTest {
     /** One unit of left bearing, two units of tracking. Only ASCII and one supplementary glyph are available. */
     static UiFont font(float scale) {
         return new UiFont(12, 20, -4, 5, scale) {
+            @Override public List<Texture> textures() { return List.of(); }
+
             @Override
             protected Glyph load(int point) {
                 if (point == ' ') {
@@ -34,6 +40,7 @@ class TextLayoutTest {
         assertSame(font.glyph('?'), line.glyphs().get(2));
         assertSame(font.glyph('?'), line.glyphs().getLast());
         assertEquals(38, line.width());
+        assertArrayEquals(new float[] { 0, 10, 10, 20, 30, 39 }, font.positions("A🚀⌃\uE000"));
         assertThrows(UnsupportedOperationException.class, () -> line.glyphs().set(0, null));
     }
 
