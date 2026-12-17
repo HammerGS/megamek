@@ -329,7 +329,7 @@ final class ConnectedKit {
 
     /** The box of {@code node}'s triangles as {@code view} places them ({@link #triangles(RigidGlb.Data, ModelNode, Matrix4)}). */
     static BoundingBox bounds(Map<String, List<RigidGlb.MeshPart>> meshParts, ModelNode node, Matrix4 view) {
-        Matrix4 placement = new Matrix4(view).mul(new Matrix4(node.translation, node.rotation, node.scale));
+        Matrix4 placement = nodeFrame(node, view);
         var result = new BoundingBox().inf();
         var point = new Vector3();
         for (var nodePart : node.parts) {
@@ -346,8 +346,7 @@ final class ConnectedKit {
 
     /** A placed piece's triangles in assembly space (model units): the clearance geometry of every building kit. */
     static List<Vector3> triangles(Kit kit, int lod, Placement piece) {
-        var data = kit.lods().get(lod);
-        return triangles(data, node(data, piece.node()), piece.matrix());
+        return triangles(kit.lods().get(lod), kit.node(lod, piece.node()), piece.matrix());
     }
 
     static List<Vector3> triangles(RigidGlb.Data data, ModelNode node, Matrix4 view) {
@@ -355,23 +354,34 @@ final class ConnectedKit {
     }
 
     static List<Vector3> triangles(RigidGlb.Data data, ModelNode node, Matrix4 view, Predicate<String> include) {
-        Matrix4 placement = new Matrix4(view).mul(new Matrix4(node.translation, node.rotation, node.scale));
-        // Clearance visits each source part once in file order, even when the node repeats or reorders IDs.
+        Matrix4 placement = nodeFrame(node, view);
+        var corners = clearanceCorners(data, node, include);
+        for (var point : corners) { point.mul(placement); }
+        return corners;
+    }
+
+    static Matrix4 nodeFrame(ModelNode node, Matrix4 view) {
+        return new Matrix4(view).mul(new Matrix4(node.translation, node.rotation, node.scale));
+    }
+
+    /** Before the node transform. Visit each part once in file order even if the node repeats or reorders IDs. */
+    static List<Vector3> clearanceCorners(RigidGlb.Data data, ModelNode node, Predicate<String> include) {
         var index = data.meshParts();
         var parts = new ArrayList<RigidGlb.MeshPart>(node.parts.length);
         for (var part : node.parts) {
             if (include.test(part.materialId)) { parts.addAll(index.getOrDefault(part.meshPartId, List.of())); }
         }
         parts.sort(Comparator.comparingInt(RigidGlb.MeshPart::order));
-        List<Vector3> result = new ArrayList<>();
+        var result = new ArrayList<Vector3>();
         int previous = -1;
         for (var part : parts) {
             if (part.order() == previous) { continue; }
             previous = part.order();
+            result.ensureCapacity(result.size() + part.indices().length);
             var vertices = part.vertices();
             for (short vertex : part.indices()) {
                 int at = Short.toUnsignedInt(vertex) * RigidGlb.STRIDE;
-                result.add(new Vector3(vertices[at], vertices[at + 1], vertices[at + 2]).mul(placement));
+                result.add(new Vector3(vertices[at], vertices[at + 1], vertices[at + 2]));
             }
         }
         return result;
@@ -876,7 +886,7 @@ final class ConnectedKit {
     }
 
     private static void append(RigidGlb.Data result, ModelMesh mesh, ModelNode node, Matrix4 frame, String prefix) {
-        Matrix4 placement = new Matrix4(frame).mul(new Matrix4(node.translation, node.rotation, node.scale));
+        Matrix4 placement = nodeFrame(node, frame);
         Matrix3 normals = new Matrix3().set(placement).inv().transpose();
         var point = new Vector3();
         var included = new HashSet<String>();
