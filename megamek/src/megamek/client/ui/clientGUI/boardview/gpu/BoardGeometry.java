@@ -315,6 +315,37 @@ final class BoardGeometry {
         Hit(Coords coords, float distance) { this(coords, distance, false); }
     }
 
+    /** Nearest forward intersection, measured along the ray in the mesh's own frame. */
+    static float meshDistance(Ray ray, List<Vector3> triangles) {
+        float nearest = Float.POSITIVE_INFINITY;
+        for (int i = 0; i < triangles.size(); i += 3) {
+            float t = triangleDistance(ray, triangles.get(i), triangles.get(i + 1), triangles.get(i + 2));
+            if (t < nearest) { nearest = t; }
+        }
+        return nearest;
+    }
+
+    /**
+     * Two-sided Möller–Trumbore. A ray in the plane of a wall must pass through to the roof or floor.
+     * Keep all scratch local because editor placement and live picking can overlap.
+     */
+    static float triangleDistance(Ray ray, Vector3 a, Vector3 b, Vector3 c) {
+        float bx = b.x - a.x, by = b.y - a.y, bz = b.z - a.z;
+        float cx = c.x - a.x, cy = c.y - a.y, cz = c.z - a.z;
+        var d = ray.direction;
+        float px = d.y * cz - d.z * cy, py = d.z * cx - d.x * cz, pz = d.x * cy - d.y * cx;
+        float det = bx * px + by * py + bz * pz;
+        if (Math.abs(det) < 1e-6f) { return Float.POSITIVE_INFINITY; }
+        float x = ray.origin.x - a.x, y = ray.origin.y - a.y, z = ray.origin.z - a.z;
+        float u = (x * px + y * py + z * pz) / det;
+        if (u < 0 || u > 1) { return Float.POSITIVE_INFINITY; }
+        float qx = y * bz - z * by, qy = z * bx - x * bz, qz = x * by - y * bx;
+        float v = (d.x * qx + d.y * qy + d.z * qz) / det;
+        if (v < 0 || u + v > 1) { return Float.POSITIVE_INFINITY; }
+        float t = (cx * qx + cy * qy + cz * qz) / det;
+        return t >= 0 ? t : Float.POSITIVE_INFINITY;
+    }
+
     static Coords pick(BoardScene scene, Ray ray) {
         Hit hit = hit(scene, ray);
         return hit == null ? null : hit.coords();

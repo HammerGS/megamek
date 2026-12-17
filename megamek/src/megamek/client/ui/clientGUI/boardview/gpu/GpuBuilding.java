@@ -387,11 +387,11 @@ final class GpuBuilding implements Disposable {
             var shape = !deck ? geometry.triangles(piece.node()) : decks.computeIfAbsent(piece.node(),
                   node -> GpuTerrain.triangles(List.of(models.getFirst().getNode(node)),
                         part -> part.material.id.contains(GeneratedMesh.ROOF_DECK)));
-            if (!shape.isEmpty() && Intersector.intersectRayTriangles(local, shape, point)) {
-                point.mul(piece.matrix());
-                float distance = point.dst2(ray.origin);
-                if (distance < nearest) { nearest = distance; result.set(point); }
-            }
+            float t = BoardGeometry.meshDistance(local, shape);
+            if (!Float.isFinite(t)) { continue; }
+            local.getEndPoint(point, t).mul(piece.matrix());
+            float distance = point.dst2(ray.origin);
+            if (distance < nearest) { nearest = distance; result.set(point); }
         }
         return Float.isFinite(nearest);
     }

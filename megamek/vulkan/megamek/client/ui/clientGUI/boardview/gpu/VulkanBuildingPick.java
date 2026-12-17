@@ -116,7 +116,7 @@ record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, Boun
     private float distance(Ray local, Query query) {
         // Placement and live picking can overlap. Avoid Intersector's shared triangle scratch vectors.
         boolean support = query == Query.FLOOR || query == Query.PLACEMENT;
-        float t = support && roof != null ? Faces.distance(local, null, roof) : shell.distance(local);
+        float t = support && roof != null ? BoardGeometry.meshDistance(local, roof) : shell.distance(local);
         if (floors != null) { t = Math.min(t, floors.distance(local)); }
         return t;
     }
@@ -152,38 +152,14 @@ record VulkanBuildingPick(Coords owner, Matrix4 transform, String receiver, Boun
             return target.set(xyz[at], xyz[at + 1], xyz[at + 2]);
         }
 
-        /** Two-sided Möller–Trumbore. A vertical ray coplanar with a thin slab edge must pass through it.
-         * Intersector's coplanar fallback can otherwise return the ray origin far above the building. */
-        float distance(Ray ray) { return distance(ray, this, null); }
-
-        static float distance(Ray ray, Faces mesh, List<Vector3> roof) {
-            int count = roof == null ? mesh.indices.length : roof.size();
+        float distance(Ray ray) {
             var a = new Vector3();
-            var ab = new Vector3();
-            var ac = new Vector3();
-            var p = new Vector3();
+            var b = new Vector3();
+            var c = new Vector3();
             float nearest = Float.POSITIVE_INFINITY;
-            for (int i = 0; i < count; i += 3) {
-                if (roof == null) {
-                    mesh.vertex(i, a);
-                    mesh.vertex(i + 1, ab).sub(a);
-                    mesh.vertex(i + 2, ac).sub(a);
-                } else {
-                    a.set(roof.get(i));
-                    ab.set(roof.get(i + 1)).sub(a);
-                    ac.set(roof.get(i + 2)).sub(a);
-                }
-                p.set(ray.direction).crs(ac);
-                float det = ab.dot(p);
-                if (Math.abs(det) < 1e-6f) { continue; }
-                a.scl(-1).add(ray.origin);
-                float u = a.dot(p) / det;
-                if (u < 0 || u > 1) { continue; }
-                p.set(a).crs(ab);
-                float v = ray.direction.dot(p) / det;
-                if (v < 0 || u + v > 1) { continue; }
-                float t = ac.dot(p) / det;
-                if (t >= 0 && t < nearest) { nearest = t; }
+            for (int i = 0; i < indices.length; i += 3) {
+                float t = BoardGeometry.triangleDistance(ray, vertex(i, a), vertex(i + 1, b), vertex(i + 2, c));
+                if (t < nearest) { nearest = t; }
             }
             return nearest;
         }

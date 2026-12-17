@@ -252,7 +252,7 @@ final class VulkanEditorObjects {
             String id = decal.stamp.object().id();
             if (!decal.stamp.owner().equals(at) || !isolate.isEmpty() && !id.equals(isolate)
                   || !Intersector.intersectRayBoundsFast(ray, decal.world)) { continue; }
-            float t = VulkanBuildingPick.Faces.distance(ray, null, decal.points);
+            float t = BoardGeometry.meshDistance(ray, decal.points);
             if (Float.isFinite(t) && t * t <= nearest) {
                 nearest = t * t;
                 result = new BoardEditorGeometry.SectionHit(id, "");
@@ -266,7 +266,7 @@ final class VulkanEditorObjects {
         float distance = support == null ? Float.POSITIVE_INFINITY : (float) Math.sqrt(support.distance());
         for (var decal : paint) {
             if (!Intersector.intersectRayBoundsFast(ray, decal.world)) { continue; }
-            float depth = VulkanBuildingPick.Faces.distance(ray, null, decal.points);
+            float depth = BoardGeometry.meshDistance(ray, decal.points);
             // Different clips triangulate the same supporting plane differently. Resolve roundoff in painter order.
             if (Float.isFinite(depth) && depth <= distance + 4 * Math.ulp(depth)) {
                 distance = Math.min(distance, depth);
