@@ -40,7 +40,7 @@ public interface Host {
     /** The most frames the window draws in a second from now on; 0 leaves the pace to vertical sync. */
     void frameCap(int framesPerSecond);
 
-    /** Asks for a client area of this size, in the pixels of {@link #width()}. */
+    /** Asks the window system for a client area of this size, in its screen coordinates. */
     void resize(int width, int height);
 
     /** Closes the window once the frame in progress ends. */

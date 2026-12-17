@@ -142,11 +142,13 @@ public final class GdxHost implements Host, UiCursorCapture.Desktop {
         return Gdx.input.getInputProcessor() instanceof GdxInput installed ? installed.receiver : null;
     }
 
-    /** The application in front now: another that opens later has its own queue. */
+    /** The application in front now: another that opens later has its own queue. Without one, work is dropped. */
     @Override
     public Executor tasks() {
         Application application = Gdx.app;
-        return work -> application.postRunnable(work);
+        return work -> {
+            if (application != null) { application.postRunnable(work); }
+        };
     }
 
     @Override
