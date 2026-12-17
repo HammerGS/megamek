@@ -4,11 +4,11 @@ package megamek.client.ui.gdx;
 import java.util.List;
 import java.util.function.IntFunction;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.WidgetGroup;
-import com.badlogic.gdx.scenes.scene2d.utils.Layout;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Layout;
+import megamek.client.ui.widgets.WidgetGroup;
 
 /**
  * A row of status chips ({@link UiKit#chip(String, UiKit.Tone, boolean)}) that keeps each chip whole: the chips that do not

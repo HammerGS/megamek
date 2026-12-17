@@ -5,9 +5,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.lobby.AssetForm;
 import megamek.client.lobby.ForceNameRequest;
 import megamek.client.lobby.TrainOrderForm;
@@ -19,6 +16,9 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTextField;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
 import megamek.common.enums.SkillLevel;
 import megamek.common.units.Entity;
 

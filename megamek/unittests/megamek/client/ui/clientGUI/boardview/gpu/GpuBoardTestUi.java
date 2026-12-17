@@ -19,16 +19,17 @@ import com.badlogic.gdx.files.FileHandle;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.CheckBox;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.CheckBox;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextButton;
+import megamek.client.ui.widgets.TextField;
 
 /** Shared native UI input and artwork assertions; all calls run on the GL thread. */
 final class GpuBoardTestUi {
@@ -189,7 +190,7 @@ final class GpuBoardTestUi {
     static void category(String id) {
         Group root = stage().getRoot();
         if (!shown(root.findActor("editor-category-" + id)) && root.findActor("editor-category") == null) {
-            ((com.badlogic.gdx.scenes.scene2d.ui.TextField) root.findActor("editor-search")).setText("");
+            ((TextField) root.findActor("editor-search")).setText("");
         }
         if (!shown(root.findActor("editor-category-" + id)) && root.findActor("editor-category") == null) {
             click("editor-back");
@@ -209,8 +210,8 @@ final class GpuBoardTestUi {
         assertTrue(actor != null, "Missing " + name);
         for (Actor parent = actor.getParent(); parent != null; parent = parent.getParent()) {
             if (parent instanceof ScrollPane scroll) {
-                Vector2 position = actor.localToAscendantCoordinates(scroll.getWidget(), new Vector2());
-                scroll.setScrollY(scroll.getWidget().getHeight() - position.y - actor.getHeight());
+                Vector2 position = actor.localToAscendantCoordinates(scroll.getActor(), new Vector2());
+                scroll.setScrollY(scroll.getActor().getHeight() - position.y - actor.getHeight());
                 scroll.updateVisualScroll();
                 return;
             }
@@ -287,7 +288,7 @@ final class GpuBoardTestUi {
         for (Actor parent = actor.getParent(); parent != null; parent = parent.getParent()) {
             if (parent instanceof ScrollPane scroll) {
                 float x = scroll.getScrollX(), y = scroll.getScrollY();
-                Vector2 position = actor.localToAscendantCoordinates(scroll.getWidget(), new Vector2());
+                Vector2 position = actor.localToAscendantCoordinates(scroll.getActor(), new Vector2());
                 scroll.scrollTo(position.x, position.y, actor.getWidth(), actor.getHeight(), false, true);
                 scroll.updateVisualScroll();
                 moved |= x != scroll.getScrollX() || y != scroll.getScrollY();

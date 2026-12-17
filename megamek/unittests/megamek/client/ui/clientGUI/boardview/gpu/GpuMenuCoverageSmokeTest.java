@@ -27,9 +27,6 @@ import javax.swing.JComponent;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener.ChangeEvent;
 import megamek.client.Client;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.ClientGUI;
@@ -40,6 +37,11 @@ import megamek.client.ui.clientGUI.unitDisplay.UnitDisplayState;
 import megamek.client.ui.panels.phaseDisplay.DeploymentDisplay;
 import megamek.client.ui.panels.phaseDisplay.ReportDisplay;
 import megamek.client.ui.util.MegaMekController;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.ChangeListener.ChangeEvent;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Table;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.GameTurn;
 import org.junit.jupiter.api.Tag;
@@ -272,7 +274,7 @@ class GpuMenuCoverageSmokeTest {
             if (actor.getName() != null) {
                 names.add(actor.getName());
             }
-            if (actor instanceof com.badlogic.gdx.scenes.scene2d.Group group) {
+            if (actor instanceof Group group) {
                 group.getChildren().forEach(child -> names.addAll(names(child)));
             }
         }
@@ -335,13 +337,13 @@ class GpuMenuCoverageSmokeTest {
         if (actor == null || !actor.isVisible()) {
             return;
         }
-        if (actor instanceof com.badlogic.gdx.scenes.scene2d.ui.Button) {
+        if (actor instanceof Button) {
             if (actor.getName() != null && !GpuGameMenu.BACK.equals(actor.getName())) {
                 controls.add(actor);
             }
             return;
         }
-        if (actor instanceof com.badlogic.gdx.scenes.scene2d.Group group) {
+        if (actor instanceof Group group) {
             for (Actor child : group.getChildren()) {
                 collect(child, controls);
             }

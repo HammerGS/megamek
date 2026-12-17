@@ -37,9 +37,8 @@ import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
 import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.scenes.scene2d.ui.CheckBox;
-import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
+import megamek.client.ui.widgets.CheckBox;
+import megamek.client.ui.widgets.Slider;
 import megamek.common.board.Coords;
 import megamek.common.equipment.IArmorState;
 import megamek.common.loaders.MekFileParser;
@@ -194,9 +193,9 @@ class GpuDamageTuningSmokeTest {
     private static void verify(GpuBattleView view, GpuBoardFixture fixture) throws Exception {
         CheckBox override = GpuBoardTestUi.tuning(view, "tuning-override-damage");
         Slider slider = GpuBoardTestUi.tuning(view, "Display damage");
-        SelectBox<UnitDamageDisplay.Location> location = GpuBoardTestUi.tuning(view, "tuning-damage-location");
+        TuningChoice<UnitDamageDisplay.Location> location = GpuBoardTestUi.tuning(view, "tuning-damage-location");
         // Meks show as meeples by default; per-location damage is the location model's.
-        SelectBox<UnitDisplayMode> display = GpuBoardTestUi.tuning(view, "tuning-unit-display");
+        TuningChoice<UnitDisplayMode> display = GpuBoardTestUi.tuning(view, "tuning-unit-display");
         display.setSelected(UnitDisplayMode.MODELS);
         // The models stream in (GpuUnitModels#pump): the damage checks read them once they are in.
         GpuBoardTestUi.awaitModels(view);

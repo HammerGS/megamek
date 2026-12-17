@@ -13,11 +13,11 @@ import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.ui.Widget;
 import com.badlogic.gdx.utils.Align;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Widget;
 
 /**
  * Game text in the {@link UiRichDocument} HTML subset, wrapped to the widget's width: mixed bold and italic runs,

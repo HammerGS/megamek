@@ -32,19 +32,19 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import com.badlogic.gdx.utils.Clipboard;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextField;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
@@ -221,7 +221,7 @@ class GpuLogPanelSmokeTest {
             assertEquals(List.of("ROUND 03 \u00B7 BATTLE REPORT"), texts(panel.find("log-header")));
             assertEquals(List.of("15", "HITS", "14", "MISSES", "2", "HEAT ALERTS"), texts(panel.find("log-totals")));
             Table alerts = (Table) panel.<Table>find("log-totals").getChildren().get(2);
-            assertEquals(UiTheme.AMBER, alerts.getChildren().first().getColor(), "Heat alerts are amber above 0");
+            assertEquals(UiTheme.AMBER, alerts.getChildren().getFirst().getColor(), "Heat alerts are amber above 0");
             assertEquals(List.of("WEAPON ATTACKS", "29 events"), panel.list().subList(0, 2));
             assertEquals(List.of("02", "Atlas \u2192 King Crab", "LRM 20", "LT", " \u00B7 ", "HIT", " \u00B7 12 damage",
                   roll(4, 5), "5 \u2192 RL", "5 \u2192 LA", "2 \u2192 RA", "12/20 missiles", "Standard ammo",
@@ -314,7 +314,7 @@ class GpuLogPanelSmokeTest {
             panel.show(hud, status, round.log());
             assertNotNull(panel.find("log-keyword"), "The keyword row shows with the search");
             assertEquals("laser", texts(panel.find("log-keyword")).getFirst());
-            Label matched = (Label) ((Table) panel.card(0).getChildren().get(1)).getChildren().first();
+            Label matched = (Label) ((Table) panel.card(0).getChildren().get(1)).getChildren().getFirst();
             assertEquals(UiTheme.AMBER, matched.getStyle().fontColor, "The found card is marked");
             assertFalse(panel.log.key(Set.of(KeyCommandBind.TOGGLE_CHAT)), "Other keys are not the log's");
         });
@@ -400,7 +400,7 @@ class GpuLogPanelSmokeTest {
 
     /** Whether the card at {@code index} is marked as a keyword's find: its who line in amber. */
     private static boolean matched(Panel panel, int index) {
-        Label who = (Label) ((Table) panel.card(index).getChildren().get(1)).getChildren().first();
+        Label who = (Label) ((Table) panel.card(index).getChildren().get(1)).getChildren().getFirst();
         return who.getStyle().fontColor.equals(UiTheme.AMBER);
     }
 

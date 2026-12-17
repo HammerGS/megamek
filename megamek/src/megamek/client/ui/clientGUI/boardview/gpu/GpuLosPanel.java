@@ -10,13 +10,6 @@ import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
@@ -25,6 +18,13 @@ import megamek.client.ui.gdx.UiNumber;
 import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
 
 /** One native ruler card for every native camera and map preview, tethered to the measurement's midpoint. */
 final class GpuLosPanel implements GpuHud.Component {

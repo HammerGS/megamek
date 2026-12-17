@@ -5,9 +5,9 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Label;
 
 /**
  * A response on a comm channel: a framed row with its hotkey in a box at the left and its content beside it, glowing in

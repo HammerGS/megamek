@@ -9,18 +9,17 @@ import java.util.function.Supplier;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.ui.WidgetGroup;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.scenes.scene2d.utils.Cullable;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.scenes.scene2d.utils.Layout;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Layout;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.TextButton;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.WidgetGroup;
 
 /**
  * A list of any length whose rows all have one height, made for a {@link ScrollPane}: only the rows in view exist, a
@@ -31,7 +30,7 @@ import com.badlogic.gdx.scenes.scene2d.utils.Layout;
  *
  * @param <T> the items
  */
-public final class UiVirtualList<T> extends WidgetGroup implements Cullable {
+public final class UiVirtualList<T> extends WidgetGroup {
 
     /** The rows from {@code first} to {@code last}, both included; empty when {@code last} is below {@code first}. */
     public record Range(int first, int last) {

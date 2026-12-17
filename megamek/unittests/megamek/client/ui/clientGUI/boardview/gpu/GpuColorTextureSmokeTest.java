@@ -179,7 +179,7 @@ class GpuColorTextureSmokeTest {
                         int[] second = overlayPixel();
                         for (int channel = 0; channel < 3; channel++) { assertEquals(225, second[channel], 1); }
                         assertEquals(121, second[3], 1);
-                        // Scene2D and legacy tactical colors retain their encoded-space presentation afterward.
+                        // HUD and legacy tactical colors retain their encoded-space presentation afterward.
                         encoded.begin(camera); encoded.render(instance); encoded.end();
                         int[] hud = overlayPixel();
                         for (int channel = 0; channel < 3; channel++) { assertEquals(240, hud[channel], 1); }

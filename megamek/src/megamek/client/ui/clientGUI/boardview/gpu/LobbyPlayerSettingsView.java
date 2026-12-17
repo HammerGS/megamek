@@ -9,10 +9,6 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.generator.enums.SkillGeneratorMethod;
@@ -32,6 +28,10 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiTextField;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.common.containers.MunitionTree;
 import megamek.common.enums.SkillLevel;
 

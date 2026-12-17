@@ -1277,10 +1277,10 @@ public final class BoardEditorSession {
         openChosen(chooser.getSelectedFile().toPath()); return true;
     }
 
-    /** User-facing Open, shared by the Swing and Scene2D document dialogs. */
+    /** User-facing Open, shared by the Swing and HUD document dialogs. */
     public void openChosen(Path file) throws IOException { open(file); remember(file); }
 
-    /** User-facing Save, shared by the Swing and Scene2D document dialogs. */
+    /** User-facing Save, shared by the Swing and HUD document dialogs. */
     public void saveChosen(Path file) throws IOException { save(file); remember(file); }
 
     /**

@@ -33,12 +33,6 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener.ChangeEvent;
-import com.badlogic.gdx.utils.Pools;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.bot.AIType;
 import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
@@ -66,6 +60,12 @@ import megamek.client.ui.gdx.UiTabs;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.ChangeListener.ChangeEvent;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.BotStatus;
@@ -169,7 +169,7 @@ class GpuBotSheetSmokeTest {
             assertTrue(visible(sheet.root, "bot-sheet-sending"));
 
             tabs.select(1);
-            tabs.fire(Pools.obtain(ChangeEvent.class));
+            tabs.fire(new ChangeEvent());
             sheet.show(hud, snapshot(row(behavior(), held, false)));
             assertNotNull(sheet.root.findActor("bot-priority-21"));
             assertNotNull(sheet.root.findActor("bot-hex-remove-4-7"));
@@ -250,7 +250,7 @@ class GpuBotSheetSmokeTest {
             UiTabs tabs = sheet.root.findActor("bot-sheet-tabs");
             assertTrue(tabs.option(2).isVisible(), "guns: the Artillery tab shows");
             tabs.select(2);
-            tabs.fire(Pools.obtain(ChangeEvent.class));
+            tabs.fire(new ChangeEvent());
             sheet.show(hud, snapshot(gunner(BotStatus.Artillery.NONE)));
             assertTrue(((UiFilterChip) sheet.root.findActor("bot-artillery-auto")).isChecked());
             assertTrue(((UiButton) sheet.root.findActor("bot-mission-fire")).isDisabled(), "no hexes yet");
@@ -308,11 +308,11 @@ class GpuBotSheetSmokeTest {
             assertNotNull(sheet.root.findActor("bot-mission-fire"), "a changed mission can fire again");
             assertEquals(List.of(new Coords(7, 9)), sheet.state.plannedFire.hexes());
             tabs.select(0);
-            tabs.fire(Pools.obtain(ChangeEvent.class));
+            tabs.fire(new ChangeEvent());
             sheet.show(hud, snapshot(gunner(firing)));
             assertNull(sheet.state.plannedFire, "only the Artillery page marks it");
             tabs.select(2);
-            tabs.fire(Pools.obtain(ChangeEvent.class));
+            tabs.fire(new ChangeEvent());
             sheet.show(hud, snapshot(gunner(firing)));
             assertNotNull(sheet.state.plannedFire);
 
@@ -472,11 +472,11 @@ class GpuBotSheetSmokeTest {
                 hud.update(guns, GpuHud.HudView.EMPTY, null, preferences);
                 UiTabs tabs = hud.stage.getRoot().findActor("bot-sheet-tabs");
                 tabs.select(0);
-                tabs.fire(Pools.obtain(ChangeEvent.class));
+                tabs.fire(new ChangeEvent());
                 hud.updateState(guns, false, null);
                 assertNull(hud.state.plannedFire, "a tab change clears the reticle before layout");
                 tabs.select(2);
-                tabs.fire(Pools.obtain(ChangeEvent.class));
+                tabs.fire(new ChangeEvent());
                 hud.updateState(guns, false, null);
                 assertNotNull(hud.state.plannedFire);
                 hud.state.toggleBot(BOT);
@@ -859,7 +859,7 @@ class GpuBotSheetSmokeTest {
         List<String> texts = new ArrayList<>();
         if (actor instanceof Label label) {
             texts.add(label.getText().toString());
-        } else if (actor instanceof com.badlogic.gdx.scenes.scene2d.Group group) {
+        } else if (actor instanceof Group group) {
             for (Actor child : group.getChildren()) {
                 texts.addAll(labels(child));
             }
@@ -1001,8 +1001,8 @@ class GpuBotSheetSmokeTest {
 
     /** The text the actor's tooltip shows as the pointer enters it, or "" without one; then the pointer leaves. */
     private static String hover(Actor actor) {
-        com.badlogic.gdx.scenes.scene2d.InputEvent event = new com.badlogic.gdx.scenes.scene2d.InputEvent();
-        event.setType(com.badlogic.gdx.scenes.scene2d.InputEvent.Type.enter);
+        megamek.client.ui.widgets.InputEvent event = new megamek.client.ui.widgets.InputEvent();
+        event.setType(megamek.client.ui.widgets.InputEvent.Type.enter);
         event.setStage(actor.getStage());
         event.setPointer(-1);
         actor.fire(event);
@@ -1030,9 +1030,7 @@ class GpuBotSheetSmokeTest {
 
     private static void click(Actor actor) {
         assertNotNull(actor);
-        ChangeEvent event = Pools.obtain(ChangeEvent.class);
-        actor.fire(event);
-        Pools.free(event);
+        actor.fire(new ChangeEvent());
     }
 
 

@@ -23,9 +23,10 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.TextField;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardFile;
@@ -134,7 +135,7 @@ class GpuMapPreviewSmokeTest {
                     input.touchUp((int) drag.x + 40, (int) drag.y, 0, com.badlogic.gdx.Input.Buttons.LEFT);
                     settle(view, source.get());
                     assertEquals(caption, GpuBoardTestUi.stage().getRoot().findActor("los-start-height-caption"));
-                    var field = (com.badlogic.gdx.scenes.scene2d.ui.TextField)
+                    var field = (TextField)
                           GpuBoardTestUi.stage().getRoot().findActor("los-end-height-field");
                     GpuBoardTestUi.stage().setKeyboardFocus(field); field.setText("7");
                     GpuBoardTestUi.stage().keyDown(com.badlogic.gdx.Input.Keys.ENTER);

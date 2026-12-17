@@ -15,6 +15,11 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.boardeditor.BoardEditorSession;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextField;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardDecoration;
@@ -111,9 +116,9 @@ class GpuStandaloneEditorSmokeTest {
                             }
                             GpuBoardTestUi.capture(new File(output, "standalone-editor-object.png"));
                             GpuBoardTestUi.capture(new File(output, "standalone-editor-layout-1920.png"));
-                            var stretch = (com.badlogic.gdx.scenes.scene2d.ui.TextField) GpuBoardTestUi.stage().getRoot().findActor("editor-H");
+                            var stretch = (TextField) GpuBoardTestUi.stage().getRoot().findActor("editor-H");
                             GpuBoardTestUi.stage().setKeyboardFocus(stretch); stretch.setText("2"); GpuBoardTestUi.stage().setKeyboardFocus(null);
-                            var field = (com.badlogic.gdx.scenes.scene2d.ui.TextField) GpuBoardTestUi.stage().getRoot().findActor("editor-Scale");
+                            var field = (TextField) GpuBoardTestUi.stage().getRoot().findActor("editor-Scale");
                             GpuBoardTestUi.stage().setKeyboardFocus(field); field.setText("1.25"); GpuBoardTestUi.stage().setKeyboardFocus(null);
                             step++; nextFrame = frames() + 6;
                         } else if (step == 3) {
@@ -147,7 +152,7 @@ class GpuStandaloneEditorSmokeTest {
                             }
                             step++; nextFrame = frames() + 8;
                         } else if (step == 6) {
-                            var contents = (com.badlogic.gdx.scenes.scene2d.ui.ScrollPane) GpuBoardTestUi.stage().getRoot().findActor("editor-layers-scroll");
+                            var contents = (ScrollPane) GpuBoardTestUi.stage().getRoot().findActor("editor-layers-scroll");
                             var selected = GpuBoardTestUi.stage().getRoot().findActor("editor-content-tree");
                             var point = selected.localToStageCoordinates(new com.badlogic.gdx.math.Vector2(selected.getWidth() / 2, selected.getHeight() / 2));
                             GpuBoardTestUi.capture(new File(output, "standalone-editor-tree.png"));
@@ -173,7 +178,7 @@ class GpuStandaloneEditorSmokeTest {
                             var root = GpuBoardTestUi.stage().getRoot();
                             assertNull(root.findActor("editor-section-panel"), "Collapsing removes the section");
                             assertTrue(root.findActor("editor-side-view").getHeight() < 44, "A collapsed side view is one line");
-                            assertTrue(((com.badlogic.gdx.scenes.scene2d.ui.Label) root.findActor("editor-side-view-summary")).getText()
+                            assertTrue(((Label) root.findActor("editor-side-view-summary")).getText()
                                   .toString().startsWith(at.getBoardNum() + " · Ground L0"));
                             assertCorners(source.editorState().tool());
                             GpuBoardTestUi.click("editor-side-view-toggle"); step++; nextFrame = frames() + 4;
@@ -192,18 +197,18 @@ class GpuStandaloneEditorSmokeTest {
                             assertWorkspaceSpacing();
                             assertCorners(BoardEditorSession.Tool.PAINT);
                             var root = GpuBoardTestUi.stage().getRoot();
-                            var contents = (com.badlogic.gdx.scenes.scene2d.ui.Table) root.findActor("editor-contents");
-                            var layers = (com.badlogic.gdx.scenes.scene2d.ui.ScrollPane) root.findActor("editor-layers-scroll");
-                            var inspectorScroll = (com.badlogic.gdx.scenes.scene2d.ui.ScrollPane) root.findActor("editor-inspector-scroll");
+                            var contents = (Table) root.findActor("editor-contents");
+                            var layers = (ScrollPane) root.findActor("editor-layers-scroll");
+                            var inspectorScroll = (ScrollPane) root.findActor("editor-inspector-scroll");
                             assertTrue(contents.isDescendantOf(layers.getActor()), "Layers scroll on their own");
                             assertTrue(root.findActor("editor-Scale").isDescendantOf(inspectorScroll.getActor()), "Edit scrolls on its own");
                             assertTrue(layers.getY() > inspectorScroll.getTop(), "Layers above Edit, the divider between them");
                             assertTrue(layers.getHeight() >= 59 && inspectorScroll.getHeight() >= 59);
-                            var documentStatus = (com.badlogic.gdx.scenes.scene2d.ui.Table) root.findActor("editor-document-status");
+                            var documentStatus = (Table) root.findActor("editor-document-status");
                             assertNull(documentStatus.getBackground(), "The document name has no shaded panel");
                             // The hex by its board number, as everywhere else in the editor.
                             assertEquals(source.editorState().title() + " (0303)",
-                                  ((com.badlogic.gdx.scenes.scene2d.ui.Label) root.findActor("editor-document-name")).getText().toString());
+                                  ((Label) root.findActor("editor-document-name")).getText().toString());
                             var section = root.findActor("editor-section-panel");
                             assertTrue(section.isDescendantOf(root.findActor("editor-side-view")), "The section is in the side view");
                             double offset = source.editorState().objects().stream().filter(d -> d.id().equals("tree")).findFirst().orElseThrow().placement().offset();
@@ -215,7 +220,7 @@ class GpuStandaloneEditorSmokeTest {
                         } else if (step == 14) {
                             // Settings at 1280x800: the Map, Whole board and Size sections fit the window and scroll.
                             var stage = GpuBoardTestUi.stage(); var root = stage.getRoot();
-                            var scroll = (com.badlogic.gdx.scenes.scene2d.ui.ScrollPane) root.findActor("editor-settings-scroll");
+                            var scroll = (ScrollPane) root.findActor("editor-settings-scroll");
                             var corner = scroll.localToStageCoordinates(new com.badlogic.gdx.math.Vector2());
                             assertTrue(corner.y >= 0 && corner.y + scroll.getHeight() <= stage.getHeight(), "Settings fit the window");
                             assertTrue(scroll.getMaxY() > 0, "The sections scroll");
@@ -226,9 +231,9 @@ class GpuStandaloneEditorSmokeTest {
                             assertTextsResolved();
                             assertFalse(source.editorState().arena());
                             GpuBoardTestUi.click("editor-settings-arena");
-                            var tag = (com.badlogic.gdx.scenes.scene2d.ui.TextField) root.findActor("editor-add-tag");
+                            var tag = (TextField) root.findActor("editor-add-tag");
                             stage.setKeyboardFocus(tag); tag.setText("Hills"); stage.setKeyboardFocus(null);
-                            var surface = (com.badlogic.gdx.scenes.scene2d.ui.TextField) root.findActor("editor-settings-flood-surface-field");
+                            var surface = (TextField) root.findActor("editor-settings-flood-surface-field");
                             stage.setKeyboardFocus(surface); surface.setText("1"); stage.setKeyboardFocus(null);
                             GpuBoardTestUi.click("editor-settings-flood"); step++; nextFrame = frames() + 8;
                         } else if (step == 15) {
@@ -280,7 +285,7 @@ class GpuStandaloneEditorSmokeTest {
                             // Settings → Size: Resize by one hex north and one west (an odd west change), with its result line.
                             var stage = GpuBoardTestUi.stage(); var root = stage.getRoot();
                             for (String edge : List.of("north", "west")) {
-                                var field = (com.badlogic.gdx.scenes.scene2d.ui.TextField) root.findActor("editor-settings-resize-" + edge + "-field");
+                                var field = (TextField) root.findActor("editor-settings-resize-" + edge + "-field");
                                 stage.setKeyboardFocus(field); field.setText("1"); stage.setKeyboardFocus(null);
                             }
                             settingsScroll().setScrollY(settingsScroll().getMaxY()); settingsScroll().updateVisualScroll();
@@ -316,7 +321,7 @@ class GpuStandaloneEditorSmokeTest {
               .filter(text -> text.matches("(?s).*![A-Z][A-Za-z0-9]*\\.[A-Za-z0-9_.]+!.*")).toList(), "Texts without a message");
     }
 
-    private static com.badlogic.gdx.scenes.scene2d.ui.ScrollPane settingsScroll() {
+    private static ScrollPane settingsScroll() {
         return GpuBoardTestUi.stage().getRoot().findActor("editor-settings-scroll");
     }
 
@@ -328,7 +333,7 @@ class GpuStandaloneEditorSmokeTest {
         var inspector = root.findActor("editor-inspector");
         var corner = utilities.localToStageCoordinates(new com.badlogic.gdx.math.Vector2());
         float margin = toolbar.getX();
-        // Scene2D rounds its table children to pixels; direct stage actors retain fractional viewport positions.
+        // The HUD rounds table children to pixels; direct stage actors retain fractional viewport positions.
         assertEquals(margin, stage.getHeight() - toolbar.getTop(), .5f);
         assertEquals(margin, stage.getWidth() - corner.x - utilities.getWidth(), .5f);
         assertEquals(margin, stage.getHeight() - corner.y - utilities.getHeight(), .5f);
@@ -356,7 +361,7 @@ class GpuStandaloneEditorSmokeTest {
             assertEquals(library.getRight() + margin, brush.getX(), .5f, "The Brush panel sits beside Assets");
             assertEquals(margin, brush.getY(), .5f);
             assertTrue(brush.getRight() + margin <= side.getX() + .5f, "The corner panels do not overlap");
-            GpuBoardTestUi.assertHorizontalBounds((com.badlogic.gdx.scenes.scene2d.Group) brush, brush);
+            GpuBoardTestUi.assertHorizontalBounds((Group) brush, brush);
         }
     }
 

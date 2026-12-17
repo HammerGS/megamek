@@ -5,8 +5,6 @@ import java.util.Arrays;
 import java.util.List;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.utils.Align;
 import megamek.client.lobby.AlphaStrikeStatsForm;
 import megamek.client.lobby.SbfStatsForm;
@@ -16,6 +14,8 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiDialog;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiSelect;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
 import megamek.common.alphaStrike.AlphaStrikeElement;
 import megamek.common.strategicBattleSystems.SBFFormation;
 import megamek.common.strategicBattleSystems.SBFUnit;

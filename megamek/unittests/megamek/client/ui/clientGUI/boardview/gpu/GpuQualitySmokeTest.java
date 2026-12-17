@@ -15,11 +15,10 @@ import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.scenes.scene2d.ui.CheckBox;
-import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.ui.clientGUI.GUIPreferences;
+import megamek.client.ui.widgets.CheckBox;
+import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.Table;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -60,7 +59,7 @@ class GpuQualitySmokeTest {
         assertNull(rows.findActor("tuning-detailed-finishes"));
         assertNull(rows.findActor("tuning-ground-tone-patches"));
         assertNull(rows.findActor("tuning-ground-two-scale-patches"));
-        SelectBox<BoardSwitches.Preset> quality = rows.findActor("tuning-quality");
+        TuningChoice<BoardSwitches.Preset> quality = rows.findActor("tuning-quality");
         BoardSwitches high = BoardSwitches.of(BoardSwitches.Preset.HIGH);
         for (BoardSwitch s : BoardSwitch.values()) {
             if (!s.toggle() || s == BoardSwitch.RELIEF_PREPASS) { continue; }
@@ -97,7 +96,7 @@ class GpuQualitySmokeTest {
         }
         assertEquals(original, tuning.impactShake());
 
-        SelectBox<String> depth = rows.findActor("tuning-relief-prepass");
+        TuningChoice<String> depth = rows.findActor("tuning-relief-prepass");
         if (vulkan) {
             assertNull(depth);
             CheckBox second = rows.findActor("tuning-ground-second-layer");
@@ -142,7 +141,7 @@ class GpuQualitySmokeTest {
                         view.boardCamera.setIsometric(true);
                         view.boardCamera.center(BoardGeometry.center(new Coords(5, 5), 0));
                         view.boardCamera.zoom(.3f);
-                        SelectBox<BoardSwitches.Preset> quality = GpuBoardTestUi.tuning(view, "tuning-quality");
+                        TuningChoice<BoardSwitches.Preset> quality = GpuBoardTestUi.tuning(view, "tuning-quality");
                         Slider resolution = GpuBoardTestUi.tuning(view, "tuning-render-resolution");
                         CheckBox occlusion = GpuBoardTestUi.tuning(view, "tuning-ambient-occlusion");
                         CheckBox grass = GpuBoardTestUi.tuning(view, "tuning-grass");

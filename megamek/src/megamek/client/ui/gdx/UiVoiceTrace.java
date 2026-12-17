@@ -7,7 +7,7 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.scenes.scene2d.ui.Widget;
+import megamek.client.ui.widgets.Widget;
 
 /**
  * A speaker's voice on a comm channel: a row of bars mirrored about a center line that dance in syllables, words and

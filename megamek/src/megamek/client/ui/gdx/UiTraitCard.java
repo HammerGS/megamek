@@ -6,16 +6,16 @@ import java.util.List;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Stack;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.Widget;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Stack;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Widget;
 
 /**
  * A card picked from a set, such as a bot's personality (docs/design-system/tokens.md, Trait cards): its name, a line

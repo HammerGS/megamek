@@ -20,15 +20,6 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.ui.Value;
 import com.badlogic.gdx.utils.Align;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.clientGUI.GameCommandsMenu;
@@ -44,6 +35,15 @@ import megamek.client.ui.panels.phaseDisplay.PhysicalDisplay.PhysicalCommand;
 import megamek.client.ui.panels.phaseDisplay.ReportDisplay.ReportCommand;
 import megamek.client.ui.panels.phaseDisplay.commands.MoveCommand;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextButton;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Value;
 import megamek.common.ManeuverType;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
@@ -821,8 +821,8 @@ final class GpuCommandDock implements GpuHud.Component {
         legendWalk = legend(text("GpuBoard.hud.dock.walk"), UiTheme.MINT);
         legendRun = legend(text("GpuBoard.hud.dock.run"), UiTheme.AMBER);
         legendRunCell = legend.getCell((Actor) legendRun);
-        legendRunStrokeCell = legend.getCells().get(legend.getCells().indexOf(legendRunCell, true) - 1);
-        legendRunStroke = legendRunStrokeCell.getActor();
+        legendRunStroke = legend.getCells().get(legend.getCells().indexOf(legendRunCell) - 1).getActor();
+        legendRunStrokeCell = legend.getCell(legendRunStroke);
         legend.add(legendText).growX().minWidth(0);
         steps = button("hud-mini", null, text("GpuBoard.hud.dock.steps"), null, "dock-steps");
         trailingIcon(steps, "chevron-down", 13, 5);
@@ -1353,8 +1353,8 @@ final class GpuCommandDock implements GpuHud.Component {
         }
         // The first button of a row starts at its edge.
         for (Table row : List.of(row1, row2)) {
-            if (row.getCells().notEmpty()) {
-                row.getCells().first().padLeft(0);
+            if (!row.getCells().isEmpty()) {
+                row.getCells().getFirst().padLeft(0);
             }
         }
         row1Cell.setActor(row1.getCells().isEmpty() ? null : row1).padBottom(row1.getCells().isEmpty() ? 0 : GAP);
@@ -1378,8 +1378,8 @@ final class GpuCommandDock implements GpuHud.Component {
                 // "Walk".
                 tiles.add(tile.button()).growX().minWidth(0).height(GpuSetupTile.HEIGHT);
             }
-            if (tiles.getCells().notEmpty()) {
-                tiles.getCells().first().padLeft(0);
+            if (!tiles.getCells().isEmpty()) {
+                tiles.getCells().getFirst().padLeft(0);
             }
             travelRow.add(tiles).growX().minWidth(0).padTop(travelRow.getCells().isEmpty() ? 0 : GAP).row();
         }
@@ -1872,10 +1872,10 @@ final class GpuCommandDock implements GpuHud.Component {
             flightActions.add(flightActionButton(slot)).growX().uniformX().minWidth(0).height(FLIGHT_ACTION)
                   .padLeft(GAP);
         }
-        if (flightActions.getCells().notEmpty()) {
-            flightActions.getCells().first().padLeft(0);
+        if (!flightActions.getCells().isEmpty()) {
+            flightActions.getCells().getFirst().padLeft(0);
         }
-        boolean any = flightActions.getCells().notEmpty();
+        boolean any = !flightActions.getCells().isEmpty();
         flightActionsCell.setActor(any ? flightActions : null).padBottom(any ? GAP : 0);
     }
 
@@ -3812,7 +3812,7 @@ final class GpuCommandDock implements GpuHud.Component {
         }
         if (text != null && !text.isEmpty()) {
             tip.setText(text);
-            if (!button.getListeners().contains(tip, true)) {
+            if (!button.getListeners().contains(tip)) {
                 button.addListener(tip);
             }
         } else if (button.removeListener(tip)) {
@@ -4115,7 +4115,7 @@ final class GpuCommandDock implements GpuHud.Component {
         boolean wasShown = mainLine.getText().length() > 0;
         mainLine.setText(text);
         if (wasShown != !text.isEmpty()) {
-            mainLineCell.height(text.isEmpty() ? Value.zero : Value.prefHeight).padTop(text.isEmpty() ? 0 : 1);
+            mainLineCell.height(text.isEmpty() ? Value.ZERO : Value.PREF_HEIGHT).padTop(text.isEmpty() ? 0 : 1);
             main.invalidateHierarchy();
         }
     }

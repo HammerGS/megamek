@@ -10,17 +10,6 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.actions.Actions;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.Value;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
@@ -44,6 +33,17 @@ import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Actions;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Value;
 import megamek.common.loaders.MekSummary;
 import megamek.common.loaders.MekSummaryCache;
 import megamek.common.units.Entity;
@@ -337,7 +337,6 @@ final class LobbyRandomArmyView {
         list.top().left();
         countWidth = kit.typeLabel(String.valueOf(browser.size()), "small", "text.muted").getPrefWidth();
         listScroll = kit.scrollList(list, true, false);
-        listScroll.setScrollingDisabled(true, false);
         listScroll.setName("army-table-list");
         tablesPanel.add(listScroll).height(size("dialog.sm")).padTop(space("xs")).row();
         found = kit.typeLabel("", "small", "text.muted");
@@ -498,13 +497,12 @@ final class LobbyRandomArmyView {
             if (forcePane == null) {
                 forcePane = forcePane(factions.force());
                 forceScroll = kit.scrollList(forcePane.actor(), true, false);
-                forceScroll.setScrollingDisabled(true, false);
                 forceScroll.setName("army-force-scroll");
             }
             dealCell.setActor(forceScroll).height(tablesPanel.getPrefHeight());
             return;
         }
-        dealCell.setActor(deal).minHeight(Value.minHeight).prefHeight(Value.prefHeight).maxHeight(Value.zero);
+        dealCell.setActor(deal).minHeight(Value.MIN_HEIGHT).prefHeight(Value.PREF_HEIGHT).maxHeight(Value.ZERO);
     }
 
     private LobbyForceGeneratorPane forcePane(ForceGeneratorForm force) {
@@ -626,7 +624,6 @@ final class LobbyRandomArmyView {
         panel.setName("army-generator");
         panel.top().left();
         ScrollPane scroll = kit.scrollList(pane, true, false);
-        scroll.setScrollingDisabled(true, false);
         scroll.setName("army-generator-scroll");
         panel.add(scroll).grow().minHeight(0);
         leftPane.setActor(panel);
@@ -697,8 +694,8 @@ final class LobbyRandomArmyView {
 
     /** Back to the random army, its pane showing the filter now chosen. */
     private void closeFilter() {
-        bodyCell.setActor(main).minWidth(Value.minWidth).prefWidth(Value.prefWidth).maxWidth(Value.zero)
-              .minHeight(Value.minHeight).prefHeight(Value.prefHeight).maxHeight(Value.zero);
+        bodyCell.setActor(main).minWidth(Value.MIN_WIDTH).prefWidth(Value.PREF_WIDTH).maxWidth(Value.ZERO)
+              .minHeight(Value.MIN_HEIGHT).prefHeight(Value.PREF_HEIGHT).maxHeight(Value.ZERO);
         showPane();
         showChosen();
     }

@@ -25,7 +25,6 @@ import com.badlogic.gdx.Graphics;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
@@ -94,7 +93,7 @@ class GpuUnitDeathSmokeTest {
                             boardCamera.setReturnAfterPlayback(false);
                             boardCamera.center(BoardGeometry.center(new Coords(5, 5), 0));
                             boardCamera.zoom(.3f);
-                            GpuBoardTestUi.<SelectBox<UnitDisplayMode>>tuning(this, "tuning-unit-display")
+                            GpuBoardTestUi.<TuningChoice<UnitDisplayMode>>tuning(this, "tuning-unit-display")
                                   .setSelected(models ? UnitDisplayMode.MODELS : UnitDisplayMode.ALL_MEEPLES);
                             ((GpuPlaybackHistory) field(this, "history")).speed(UnitMotion.Speed.NORMAL);
                             stage = 1;

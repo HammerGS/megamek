@@ -11,12 +11,14 @@ import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Touchable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -125,9 +127,9 @@ class StartGraphicsCardChoiceSmokeTest {
 
     private static String texts(Actor actor) {
         StringBuilder texts = new StringBuilder();
-        if (actor instanceof com.badlogic.gdx.scenes.scene2d.ui.Label label) {
+        if (actor instanceof Label label) {
             texts.append(label.getText()).append('\n');
-        } else if (actor instanceof com.badlogic.gdx.scenes.scene2d.Group group) {
+        } else if (actor instanceof Group group) {
             for (Actor child : group.getChildren()) {
                 texts.append(texts(child));
             }

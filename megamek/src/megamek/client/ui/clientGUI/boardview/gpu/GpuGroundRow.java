@@ -7,13 +7,13 @@ import static megamek.client.ui.gdx.UiKit.text;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextButton;
 
 /**
  * The ground dock's actions row (mock 8, panel 5), under the gaits: Evade with what it costs, the searchlight on or

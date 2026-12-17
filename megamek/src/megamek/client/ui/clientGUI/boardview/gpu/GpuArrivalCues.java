@@ -9,17 +9,17 @@ import java.util.List;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
 import megamek.common.board.Coords;
 
 /**

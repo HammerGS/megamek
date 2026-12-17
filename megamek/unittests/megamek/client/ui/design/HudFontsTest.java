@@ -1,15 +1,36 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.design;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.List;
+import javax.imageio.ImageIO;
 
 import megamek.common.Configuration;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 class HudFontsTest {
+    @Test
+    void imageIconsUseOnlyAlphaInTopDownOrder(@TempDir Path directory) throws IOException {
+        var image = new BufferedImage(2, 2, BufferedImage.TYPE_INT_ARGB);
+        image.setRGB(0, 0, 0x000000FF);
+        image.setRGB(1, 0, 0x40123456);
+        image.setRGB(0, 1, 0x80FFFFFF);
+        image.setRGB(1, 1, 0xFF000000);
+        var file = directory.resolve("icon.png").toFile();
+        ImageIO.write(image, "png", file);
+        var mask = HudFonts.Mask.fromImage(file);
+        assertEquals(2, mask.width());
+        assertEquals(2, mask.height());
+        assertArrayEquals(new byte[] { 0, 64, (byte) 128, (byte) 255 }, mask.coverage());
+    }
+
     @Test
     void nativeAndBitmapShortcutsShareTheShippedReplacements() {
         var fonts = new HudFonts(Configuration.fontsDir());

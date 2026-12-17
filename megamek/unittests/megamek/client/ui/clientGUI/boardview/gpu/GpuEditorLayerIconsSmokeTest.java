@@ -15,12 +15,15 @@ import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.TextField;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardDecoration;
@@ -130,7 +133,7 @@ class GpuEditorLayerIconsSmokeTest {
                                     source.editorCommand(new Command(Action.COMPONENT, "scenario"), source.takeFrame().boardGeneration());
                                     zone = true; nextFrame = frames() + 8; return;
                                 }
-                                var ids = (com.badlogic.gdx.scenes.scene2d.ui.TextField) root.findActor("editor-zone-ids");
+                                var ids = (TextField) root.findActor("editor-zone-ids");
                                 assertNotNull(ids, "The Zone IDs field");
                                 assertEquals("1, 3", ids.getText());
                                 assertTrue(details.stream().anyMatch(t -> t.equals("Zone IDs")), details.toString());
@@ -139,7 +142,7 @@ class GpuEditorLayerIconsSmokeTest {
                                 GpuBoardTestUi.capture(new File(output, "editor-layer-icons-" + shown.name() + "-scrolled.png"));
                             } else {
                                 GpuBoardTestUi.capture(new File(output, "editor-layer-icons-" + shown.name() + ".png"));
-                                var layers = (com.badlogic.gdx.scenes.scene2d.ui.ScrollPane) root.findActor("editor-layers-scroll");
+                                var layers = (ScrollPane) root.findActor("editor-layers-scroll");
                                 if (layers.getMaxY() > 0) {
                                     // The rest of a long Layers list, the group's members.
                                     layers.setScrollY(layers.getMaxY()); layers.updateVisualScroll();
@@ -156,7 +159,7 @@ class GpuEditorLayerIconsSmokeTest {
         if (failure.get() != null) { throw new AssertionError("Layer icons failed", failure.get()); }
     }
 
-    private static String tooltip(com.badlogic.gdx.scenes.scene2d.Actor actor) {
+    private static String tooltip(Actor actor) {
         for (var listener : actor.getListeners()) {
             if (listener instanceof UiTip tip) { return tip.text(); }
         }

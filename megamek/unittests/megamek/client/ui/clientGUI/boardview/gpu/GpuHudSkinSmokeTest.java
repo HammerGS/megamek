@@ -32,23 +32,22 @@ import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Skin;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Align;
-import com.badlogic.gdx.utils.ObjectMap;
 import com.badlogic.gdx.utils.ScreenUtils;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.HudFonts;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Skin;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextButton;
+import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.TextureRegionDrawable;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.megamek.render.GlyphAtlas;
@@ -154,13 +153,13 @@ class GpuHudSkinSmokeTest {
             GpuBoardSkin theme = new GpuBoardSkin();
             try {
                 Skin skin = theme.skin;
-                for (ObjectMap.Entry<String, BitmapFont> font : skin.getAll(BitmapFont.class)) {
-                    BitmapFont.BitmapFontData data = font.value.getData();
+                for (var font : skin.getAll(BitmapFont.class).entrySet()) {
+                    BitmapFont.BitmapFontData data = font.getValue().getData();
                     // Laid out first, as a Label does, so incremental glyphs are created and uploaded.
-                    new GlyphLayout(font.value, HUD_CHARACTERS);
+                    new GlyphLayout(font.getValue(), HUD_CHARACTERS);
                     for (char character : HUD_CHARACTERS.toCharArray()) {
                         BitmapFont.Glyph glyph = data.getGlyph(character);
-                        String name = font.key + " U+" + Integer.toHexString(character).toUpperCase(Locale.ROOT);
+                        String name = font.getKey() + " U+" + Integer.toHexString(character).toUpperCase(Locale.ROOT);
                         assertTrue(glyph != null && glyph != data.missingGlyph, name + " has its own glyph");
                         assertTrue(glyph.width > 0 && glyph.height > 0, name + " has a non-empty region");
                         assertTrue(glyph.xadvance > 0, name + " advances the pen");

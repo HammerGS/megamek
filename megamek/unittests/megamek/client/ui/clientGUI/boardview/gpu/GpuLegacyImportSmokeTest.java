@@ -31,6 +31,11 @@ import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import megamek.client.ui.boardeditor.BoardEditorSession;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.TextButton;
+import megamek.client.ui.widgets.TextField;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardDecoration;
@@ -584,13 +589,13 @@ class GpuLegacyImportSmokeTest {
             assertNotNull(root.findActor("editor-subcategory-animals"));
             assertNull(BoardEditorBlueprint.get().asset("scenery/saxarba/SMV_Fluff/FluffSystem-07-Garden-02-Table-1-03"),
                   "No baked picnic-table composite");
-            var search = (com.badlogic.gdx.scenes.scene2d.ui.TextField) root.findActor("editor-search");
+            var search = (TextField) root.findActor("editor-search");
             search.setText("picnic");
-            search.fire(new com.badlogic.gdx.scenes.scene2d.utils.ChangeListener.ChangeEvent());
+            search.fire(new ChangeListener.ChangeEvent());
             settle(view, source);
             assertNotNull(root.findActor("editor-library-scenery/parks/picnic-table"), "One picnic table entry");
             search.setText("cluster");
-            search.fire(new com.badlogic.gdx.scenes.scene2d.utils.ChangeListener.ChangeEvent());
+            search.fire(new ChangeListener.ChangeEvent());
             settle(view, source);
             assertNotNull(root.findActor("editor-library-stamp/tree-cluster-1"), "Tree clusters are stamps");
             for (int frame = 0; frame < 60; frame++) { view.render(); }
@@ -602,9 +607,9 @@ class GpuLegacyImportSmokeTest {
             search.setText("bridge");
             settle(view, source);
             assertNull(root.findActor("editor-library-bridge/default"), "The single Bridge preset is gone");
-            List<com.badlogic.gdx.scenes.scene2d.ui.Image> samples = new ArrayList<>();
+            List<Image> samples = new ArrayList<>();
             for (String key : List.of("bridge/built", "bridge/natural", "bridge/truss")) {
-                com.badlogic.gdx.scenes.scene2d.ui.TextButton card = root.findActor("editor-library-" + key);
+                TextButton card = root.findActor("editor-library-" + key);
                 assertNotNull(card, key + " card");
                 assertEquals(switch (key) {
                     case "bridge/built" -> "Bridge";
@@ -748,7 +753,7 @@ class GpuLegacyImportSmokeTest {
     record Installed(Coords coords, BoundingBox bounds, boolean tree, String id, boolean structure, String asset) { }
 
     /** The RGBA pixels of the frame just rendered inside the actor's bounds. */
-    private static int[] pixels(com.badlogic.gdx.scenes.scene2d.Actor actor) {
+    private static int[] pixels(Actor actor) {
         var stage = actor.getStage();
         Vector2 low = stage.stageToScreenCoordinates(actor.localToStageCoordinates(new Vector2()));
         Vector2 high = stage.stageToScreenCoordinates(actor.localToStageCoordinates(new Vector2(actor.getWidth(), actor.getHeight())));

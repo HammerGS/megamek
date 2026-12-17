@@ -17,7 +17,7 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.GL30;
 import org.megamek.render.vulkan.VulkanSprites;
 
-/** The Scene2D skin's texture and clipping calls. No GL context or GL objects are created. */
+/** The HUD skin's texture and clipping calls. No GL context or GL objects are created. */
 final class VulkanHudTextures implements InvocationHandler {
     private static final int SWIZZLE_R = 0x8E42, SWIZZLE_B = 0x8E44, SWIZZLE_A = 0x8E45;
 

@@ -11,15 +11,15 @@ import java.util.Map;
 import java.util.function.BiConsumer;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import com.badlogic.gdx.utils.Align;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextButton;
 import megamek.common.equipment.MiscMounted;
 
 /**

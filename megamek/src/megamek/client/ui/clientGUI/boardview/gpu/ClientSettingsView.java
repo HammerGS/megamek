@@ -21,14 +21,6 @@ import javax.swing.ToolTipManager;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.actions.Actions;
-import com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.VerticalGroup;
 import com.badlogic.gdx.utils.Align;
 import jakarta.annotation.Nullable;
 import megamek.client.bot.princess.BehaviorSettings;
@@ -53,6 +45,15 @@ import megamek.client.ui.settings.SettingsForm;
 import megamek.client.ui.settings.SettingsForm.Page;
 import megamek.client.ui.settings.SettingsForm.Row;
 import megamek.client.ui.util.PlayerColour;
+import megamek.client.ui.widgets.Actions;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.VerticalGroup;
 import megamek.common.preference.ClientPreferences;
 import megamek.common.preference.PreferenceManager;
 import megamek.logging.MMLogger;
@@ -749,8 +750,8 @@ final class ClientSettingsView {
                   null);
             UiButton go = kit.button("button-primary" + UiTheme.COMPACT, null,
                   Messages.getString("ClientSettings.prompt.go"), null);
-            cancel.setTouchable(com.badlogic.gdx.scenes.scene2d.Touchable.disabled);
-            go.setTouchable(com.badlogic.gdx.scenes.scene2d.Touchable.disabled);
+            cancel.setTouchable(Touchable.disabled);
+            go.setTouchable(Touchable.disabled);
             buttons.add(cancel);
             buttons.add(go).padLeft(space("sm"));
             prompt.add(buttons).padTop(space("md")).row();
@@ -1333,7 +1334,7 @@ final class ClientSettingsView {
                 for (Table cap : key.getValue()) {
                     cap.setBackground(kit.skin.getDrawable(UiTheme.TOKEN_CHIP + tone));
                     cap.pad(0);
-                    Label label = (Label) cap.getChildren().first();
+                    Label label = (Label) cap.getChildren().getFirst();
                     Label.LabelStyle style = label.getStyle();
                     style.fontColor = UiTheme.tokenColor("neutral".equals(tone) ? "text.muted" : "text.primary");
                     label.setStyle(style);

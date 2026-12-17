@@ -20,8 +20,8 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
 import megamek.client.ui.gdx.UiCursorCapture;
+import megamek.client.ui.widgets.Slider;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 

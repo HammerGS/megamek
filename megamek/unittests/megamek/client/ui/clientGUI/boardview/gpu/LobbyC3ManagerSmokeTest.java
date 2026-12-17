@@ -11,13 +11,13 @@ import java.util.function.Consumer;
 
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.lobby.C3NetworkBoard;
 import megamek.client.lobby.C3NetworkBoard.Network;
 import megamek.client.lobby.C3NetworkBoard.Picture;
 import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Table;
 import megamek.common.Player;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.game.Game;

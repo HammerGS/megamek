@@ -15,11 +15,6 @@ import java.util.TreeSet;
 
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.Layout;
 import megamek.client.lobby.LobbyForces;
 import megamek.client.lobby.LobbyMenuEntry;
 import megamek.client.lobby.LobbyUnit;
@@ -27,6 +22,11 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiChipRow;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Layout;
+import megamek.client.ui.widgets.Table;
 import megamek.common.force.Force;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -70,12 +70,12 @@ class LobbyUnitCardActionsSmokeTest {
 
             Table first = (Table) panel.findActor("lobby-unit-configure-1").getParent();
             assertEquals(List.of("lobby-unit-view-1", "lobby-unit-configure-1", "lobby-unit-delete-1"),
-                  Arrays.stream(first.getChildren().toArray()).limit(3).map(Actor::getName).toList(),
+                  first.getChildren().stream().limit(3).map(Actor::getName).toList(),
                   "the first row holds the main actions");
-            assertEquals(4, first.getChildren().size, "and ends with the ⋮");
+            assertEquals(4, first.getChildren().size(), "and ends with the ⋮");
             Table second = panel.findActor("lobby-unit-secondary-1");
             assertEquals(List.of("lobby-unit-damage-1", "lobby-unit-camo-1", "lobby-unit-randomize-1", "lobby-unit-c3-1"),
-                  Arrays.stream(second.getChildren().toArray()).map(Actor::getName).toList(),
+                  second.getChildren().stream().map(Actor::getName).toList(),
                   "the second row the secondary ones");
             assertEquals(first.localToStageCoordinates(new Vector2()).x,
                   second.localToStageCoordinates(new Vector2()).x, 0.5f, "both rows start at the same edge");
@@ -213,7 +213,7 @@ class LobbyUnitCardActionsSmokeTest {
     private static Actor unitMore(Table panel) {
         Actor configure = panel.findActor("lobby-unit-configure-1");
         Group tools = configure.getParent();
-        return tools.getChildren().peek();
+        return tools.getChildren().getLast();
     }
 
     /** The menu row that shows {@code text}, or null. */

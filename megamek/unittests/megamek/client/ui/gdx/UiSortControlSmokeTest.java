@@ -15,12 +15,12 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.TableSort;
 import megamek.client.ui.TableSort.Direction;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.Table;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -172,7 +172,7 @@ class UiSortControlSmokeTest {
 
     private static void place(UiTestStage ui, Table actor) {
         ui.stage.addActor(actor);
-        actor.setBounds(100, 300 - ui.stage.getRoot().getChildren().size * 40f, actor.getPrefWidth(),
+        actor.setBounds(100, 300 - ui.stage.getRoot().getChildren().size() * 40f, actor.getPrefWidth(),
               actor.getPrefHeight());
         actor.validate();
         ui.draw();

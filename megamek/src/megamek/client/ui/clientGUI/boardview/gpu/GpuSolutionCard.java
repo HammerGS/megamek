@@ -9,11 +9,6 @@ import java.util.List;
 import java.util.Locale;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.Modifier;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.Solution;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFireOrders.Target;
@@ -21,6 +16,11 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiFlow;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
 import megamek.common.rolls.TargetRoll;
 
 /**
@@ -69,7 +69,7 @@ final class GpuSolutionCard implements GpuHud.Component {
         header.setName("solution-header");
         // #solution .phd: padding 9 0 4, the smaller title (.t.sm: 13.5 units)
         header.pad(9, 0, 4, 0);
-        title = (Label) header.getChildren().first();
+        title = (Label) header.getChildren().getFirst();
         title.setName("solution-title");
         UiKit.size(title, "hud-title", 13.5f);
         // A long target name ends in the ellipsis, not the roll after it (P1 H1): the title's cell holds both parts,
@@ -78,7 +78,7 @@ final class GpuSolutionCard implements GpuHud.Component {
         roll.setName("solution-roll");
         UiKit.size(roll, "hud-title", 13.5f);
         Table line = new Table();
-        header.getCell(title).setActor(line);
+        header.<Actor>getCell(title).setActor(line);
         line.add(title).minWidth(0);
         line.add(roll);
         root.add(header).growX().row();

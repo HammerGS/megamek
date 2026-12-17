@@ -5,11 +5,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.utils.Align;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.HelpDocument;
@@ -23,6 +18,11 @@ import megamek.client.ui.gdx.UiDialog;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiReveal;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
 
 /**
  * A help document or battle report a chapter at a time: the chapters down a rail at the left, the chapter that shows
@@ -61,7 +61,7 @@ final class LobbyDocumentView {
         this.grid = grid;
         this.chapters = document.chapters();
         // The rail and the page scroll on their own, so the rail stays while a long chapter scrolls
-        dialog.scroll().setScrollingDisabled(true, true);
+        dialog.scroll().setAxis(ScrollPane.Axis.NONE);
         Table body = dialog.body();
         body.top().left();
         float height = size("dialog.md");

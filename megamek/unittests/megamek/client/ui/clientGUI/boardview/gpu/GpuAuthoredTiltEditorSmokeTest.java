@@ -12,13 +12,13 @@ import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import megamek.client.ui.Messages;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.gdx.UiNumber;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.TextField;
 import megamek.common.board.Board;
 import megamek.common.board.BuildingInteriors;
 import megamek.common.board.Coords;

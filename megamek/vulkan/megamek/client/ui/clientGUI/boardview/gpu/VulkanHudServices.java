@@ -24,7 +24,7 @@ import org.megamek.render.WindowMetrics;
 import org.megamek.render.vulkan.VulkanTarget;
 import org.megamek.render.vulkan.VulkanWindow;
 
-/** Desktop services used by the existing Scene2D widgets in the standalone Vulkan window. */
+/** Desktop services used by the HUD in the standalone Vulkan window. */
 final class VulkanHudServices implements AutoCloseable, Clipboard {
     private final VulkanWindow window;
     private final VulkanTarget target;
@@ -50,12 +50,12 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
         this.window = window;
         this.target = target;
         metrics = size();
-        // Scene2D resolves these process-wide. Never replace another window's live backend.
+        // These desktop services are process-wide. Never replace another window's live backend.
         if (Gdx.app != null || Gdx.gl != null) { throw new IllegalStateException("Another UI host is active"); }
         var application = service(Application.class);
         var graphics = service(UiCursorCapture.GlfwGraphics.class);
         var input = service(Input.class);
-        // Scene2D Cell.defaults() and Timer use this object's identity to recognize a new host.
+        // The shader loader uses the shared file service for local and packaged resources.
         Gdx.files = new Lwjgl3Files();
         Gdx.gl = Gdx.gl20 = textures;
         Gdx.graphics = graphics;
@@ -77,7 +77,7 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
         for (Runnable task; (task = tasks.poll()) != null;) { task.run(); }
     }
 
-    /** On macOS glfw_async can call back on AppKit while the GPU thread is laying out the same Scene2D stage. */
+    /** On macOS glfw_async can call back on AppKit while the GPU thread is laying out the same HUD stage. */
     void input(Runnable event) {
         if (Thread.currentThread() == owner) { event.run(); }
         else { tasks.add(event); }
@@ -291,7 +291,7 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
                 case "isButtonPressed": return buttons.get((int) args[0]);
                 case "isKeyPressed": return (int) args[0] == Input.Keys.ANY_KEY ? !keys.isEmpty() : keys.get((int) args[0]);
                 case "getCurrentEventTime": return System.nanoTime();
-                default: throw new UnsupportedOperationException("Scene2D needs " + method);
+                default: throw new UnsupportedOperationException("The HUD needs " + method);
             }
         }));
     }

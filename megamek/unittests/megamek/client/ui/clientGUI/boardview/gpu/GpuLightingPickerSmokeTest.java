@@ -26,17 +26,17 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import com.badlogic.gdx.utils.ScreenUtils;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiFileDialog;
 import megamek.client.ui.gdx.UiModal;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.TextButton;
+import megamek.client.ui.widgets.TextField;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -109,7 +109,7 @@ class GpuLightingPickerSmokeTest {
                             step++;
                         } else if (step == 2 && listed) {
                             opened.incrementAndGet();
-                            assertSame(UiModal.active(stage), stage.getActors().peek(),
+                            assertSame(UiModal.active(stage), stage.getActors().getLast(),
                                   "the picker opens above the panel");
                             click(stage, "file-cancel");
                             assertNull(UiModal.active(stage), "Cancel closes the picker");

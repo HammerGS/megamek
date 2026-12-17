@@ -12,9 +12,6 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogAnswer;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogKind;
@@ -25,6 +22,9 @@ import megamek.client.ui.dialogs.phaseDisplay.InfantryActionDeclarationDialog;
 import megamek.client.ui.dialogs.phaseDisplay.NovaNetworkDialog;
 import megamek.client.ui.dialogs.phaseDisplay.TriggerAPPodDialog;
 import megamek.client.ui.enums.DialogResult;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Touchable;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.units.AbstractBuildingEntity;
 import megamek.common.units.Entity;
@@ -127,7 +127,7 @@ class GpuPreEndDialogsSmokeTest {
                   GpuHud.Metrics.of(harness.width(), harness.height()), List.of()));
             harness.draw();
         }
-        Actor dialog = ((Group) modal.actor()).getChildren().first();
+        Actor dialog = ((Group) modal.actor()).getChildren().getFirst();
         harness.assertLayout(dialog);
         harness.capture(name).dispose();
         return request;

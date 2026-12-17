@@ -1,8 +1,9 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static com.badlogic.gdx.scenes.scene2d.actions.Actions.forever;
-import static com.badlogic.gdx.scenes.scene2d.actions.Actions.run;
+import static megamek.client.ui.widgets.Actions.eachFrame;
+import static megamek.client.ui.widgets.Actions.run;
+
 
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
@@ -14,14 +15,6 @@ import java.util.function.Consumer;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.CamoCatalog;
@@ -34,6 +27,15 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiSliderInput;
 import megamek.client.ui.gdx.UiTree;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextureRegionDrawable;
+import megamek.client.ui.widgets.Touchable;
 import megamek.common.battlefieldSupport.OverlayStyle;
 import megamek.common.battlefieldSupport.StripeDirection;
 import megamek.common.icons.Camouflage;
@@ -113,7 +115,7 @@ final class LobbyCamoView {
         selectedName = kit.typeLabel("", "body", "text.primary");
         selectedName.setEllipsis(true);
         selectedName.setName("camo-selected");
-        rotation = new Slider(CamoChoice.MIN_ROTATION, CamoChoice.MAX_ROTATION, CamoChoice.ROTATION_STEP, false,
+        rotation = new Slider(CamoChoice.MIN_ROTATION, CamoChoice.MAX_ROTATION, CamoChoice.ROTATION_STEP,
               kit.tokenSliderStyle());
         rotation.setName("camo-rotation");
         rotation.setValue(choice.rotation());
@@ -124,7 +126,7 @@ final class LobbyCamoView {
             refreshValues();
             previewDue = true;
         });
-        scale = new Slider(CamoChoice.MIN_SCALE, CamoChoice.MAX_SCALE, 1, false, kit.tokenSliderStyle());
+        scale = new Slider(CamoChoice.MIN_SCALE, CamoChoice.MAX_SCALE, 1, kit.tokenSliderStyle());
         scale.setName("camo-scale");
         scale.setValue(choice.scale());
         scale.addListener(new UiSliderInput(scale));
@@ -171,7 +173,7 @@ final class LobbyCamoView {
         refreshValues();
         // An actor of its own: the layer's actions are its fade, which showing it clears
         Actor pump = new Actor();
-        pump.addAction(forever(run(this::drain)));
+        pump.addAction(eachFrame(this::drain));
         dialog.layer().addActor(pump);
     }
 
@@ -202,7 +204,7 @@ final class LobbyCamoView {
             cell.setName("camo-overlay-colour-" + index);
             cell.add(kit.solid(new Color(colour.getRGB() << 8 | 0xFF))).grow().pad(space("xxs"));
             int chosen = index;
-            cell.setTouchable(com.badlogic.gdx.scenes.scene2d.Touchable.enabled);
+            cell.setTouchable(Touchable.enabled);
             cell.addListener(new ClickListener() {
                 @Override
                 public void clicked(InputEvent event, float x, float y) {

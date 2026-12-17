@@ -22,20 +22,6 @@ import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.SplitPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Stack;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.utils.FocusListener;
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
@@ -52,6 +38,25 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.gdx.UiTree;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Actions;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.FocusListener;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Layout;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.SplitPane;
+import megamek.client.ui.widgets.Stack;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.TextureRegionDrawable;
+import megamek.client.ui.widgets.Touchable;
 import megamek.common.Configuration;
 import megamek.common.board.BoardBillboard;
 import megamek.common.board.BoardDecalArt;
@@ -167,10 +172,10 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     private final Table sideView;
     private final Label sideSummary;
     private final UiButton sideToggle;
-    private final com.badlogic.gdx.scenes.scene2d.ui.Cell<Table> sideBody;
+    private final Cell<Table> sideBody;
     /** The section's Reveal toggle, in the header while the side view is open. */
     private final UiButton sectionReveal;
-    private final com.badlogic.gdx.scenes.scene2d.ui.Cell<UiButton> sideRevealCell;
+    private final Cell<UiButton> sideRevealCell;
     /** The direction the open header names ("looking N"); it follows the camera's yaw. */
     private String sideLooking = "";
     /**
@@ -404,7 +409,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         layersScroll = ui.scrollList(layers); layersScroll.setName("editor-layers-scroll");
         detail.setName("editor-details");
         inspectorScroll = ui.scrollList(detail); inspectorScroll.setName("editor-inspector-scroll");
-        split = new SplitPane(layersScroll, inspectorScroll, true, ui.skin, "hud-split"); split.setName("editor-split");
+        split = new SplitPane(layersScroll, inspectorScroll, ui.skin, "hud-split"); split.setName("editor-split");
         split.addListener(new InputListener() {
             @Override public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
                 // The divider lies between Edit's top and Layers' bottom; follow only a drag that starts there.
@@ -427,14 +432,13 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         stage.addActor(inspector);
         stage.addActor(documentStatus);
         issues = ui.icon("warn", ISSUE_ICON, ISSUE_RED); issues.setName("editor-issues"); issues.setVisible(false);
-        issues.addListener(new com.badlogic.gdx.scenes.scene2d.utils.ClickListener() {
+        issues.addListener(new ClickListener() {
             @Override public void clicked(InputEvent event, float x, float y) { showIssues(); }
         });
         issuesTip = ui.tip(issues);
         stage.addActor(issues);
         preparing = ui.icon("progress", ISSUE_ICON, UiTheme.MUTED); preparing.setName("editor-preparing"); preparing.setVisible(false);
-        preparing.addAction(com.badlogic.gdx.scenes.scene2d.actions.Actions.forever(
-              com.badlogic.gdx.scenes.scene2d.actions.Actions.rotateBy(-360, 1)));
+        preparing.addAction(Actions.spin(-360));
         preparingTip = ui.tip(preparing);
         stage.addActor(preparing);
         section = new GpuHexSection(source, terrain, ui, azimuth, this::objectLabel);
@@ -464,7 +468,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         designLayer.setBackground(ui.skin.newDrawable("white", UiTheme.alpha(UiTheme.PANEL, .85f)));
         designLayer.setTouchable(Touchable.enabled); designLayer.setVisible(false);
         designDialog = ui.dialog(UiKit.text("BoardEditor.designTitle"), this::closeDesigns);
-        designHeading = (Label) ((Table) designDialog.getCells().first().getActor()).getCells().first().getActor();
+        designHeading = (Label) ((Table) designDialog.getCells().getFirst().getActor()).getCells().getFirst().getActor();
         designDialog.setBackground(ui.skin.getDrawable("panel-pop"));
         designSearch = ui.search(UiKit.text("BoardEditor.findDesign"));
         onChange(designSearch.field, () -> { designQuery = designSearch.field.getText().toLowerCase(Locale.ROOT); designPage = 0; showDesigns(); });
@@ -624,7 +628,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
                         row.add(control).width(inner - 4); used = inner;
                         continue;
                     }
-                    float preferred = control instanceof com.badlogic.gdx.scenes.scene2d.utils.Layout layout
+                    float preferred = control instanceof Layout layout
                           ? layout.getPrefWidth() : control.getWidth();
                     float cellWidth = Math.min(preferred, inner - 4);
                     if (used > 0 && used + 8 + cellWidth > inner - 4) {
@@ -655,7 +659,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
 
     /** The divider where the user left it, or Layers at their natural height up to their share of the column. */
     private void fitSplit() {
-        float available = split.getHeight() - split.getStyle().handle.getMinHeight();
+        float available = split.getHeight() - split.getStyle().handle().getMinHeight();
         if (available <= 2 * SPLIT_MIN) { return; }
         float least = SPLIT_MIN / available;
         split.setMinSplitAmount(least); split.setMaxSplitAmount(1 - least);
@@ -1213,7 +1217,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         Table corner = new Table(); corner.setTouchable(Touchable.disabled); corner.align(align);
         var cell = corner.add(badge).pad(4);
         if (size > 0) { cell.size(size); }
-        ((Stack) card.getCells().first().getActor()).add(corner);
+        ((Stack) card.getCells().getFirst().getActor()).add(corner);
     }
 
     /** An entry's preview: a preset's sample, a design's, an object's model or decal, or a stamp's thumbnail. */
@@ -2658,9 +2662,9 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             // As many swatches a row as the inspector's content holds, between its side pads of 12.
             int perRow = (int) ((INSPECTOR_WIDTH - 24) / (SWATCH + 2 * SWATCH_PAD));
             for (var preset : slot.presets()) {
-                if (swatches.getCells().size % perRow == 0 && swatches.getCells().size > 0) { swatches.row(); }
+                if (swatches.getCells().size() % perRow == 0 && swatches.getCells().size() > 0) { swatches.row(); }
                 Actor swatch = swatch(preset, preset.colour().equals(current), choose);
-                swatch.setName("editor-colour-" + index + "-" + swatches.getCells().size);
+                swatch.setName("editor-colour-" + index + "-" + swatches.getCells().size());
                 swatches.add(swatch).left();
             }
             detail.add(swatches).left().row();
@@ -2829,7 +2833,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         frame.add(new Image(ui.skin.newDrawable("white", com.badlogic.gdx.graphics.Color.valueOf(preset.colour()))))
               .size(SWATCH).pad(SWATCH_PAD);
         frame.setTouchable(Touchable.enabled);
-        frame.addListener(new com.badlogic.gdx.scenes.scene2d.utils.ClickListener() {
+        frame.addListener(new ClickListener() {
             @Override public void clicked(InputEvent event, float x, float y) { stage.setKeyboardFocus(null); choose.accept(preset.colour()); }
         });
         ui.tip(frame).setText(preset.label() + " · " + preset.colour());
@@ -3125,7 +3129,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         var automatic = next.tags().stream().filter(megamek.utilities.BoardsTagger::isAutoTag).toList();
         if (manual.isEmpty()) { mapSettings.add(settingsHint(UiKit.text("BoardEditor.none"))).row(); }
         else {
-            com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup chips = new com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup();
+            HorizontalGroup chips = new HorizontalGroup();
             chips.wrap().rowLeft().space(4).wrapSpace(4); chips.setName("editor-settings-tags");
             for (String tag : manual) {
                 Table chip = new Table(); chip.setBackground(ui.skin.getDrawable("chip")); chip.pad(1, 8, 1, 2);

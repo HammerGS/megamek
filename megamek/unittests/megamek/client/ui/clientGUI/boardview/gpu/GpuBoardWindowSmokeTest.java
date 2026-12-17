@@ -71,6 +71,7 @@ import megamek.client.ui.panels.WaitingForServerPanel;
 import megamek.client.ui.panels.phaseDisplay.lobby.LobbyBoardPreviews;
 import megamek.client.ui.panels.phaseDisplay.lobby.LobbyServices;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Label;
 import megamek.common.Configuration;
 import megamek.common.Hex;
 import megamek.common.Report;
@@ -93,7 +94,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.lwjgl.glfw.GLFW;
 
-/** Exercises the real Swing/native window handoff and the shared menu through Scene2D input. */
+/** Exercises the real Swing/native window handoff and the shared menu through HUD input. */
 @Tag("on-demand")
 class GpuBoardWindowSmokeTest {
 
@@ -843,7 +844,7 @@ class GpuBoardWindowSmokeTest {
                 await(() -> Gdx.app != null && Gdx.app != previous);
                 await(() -> onGl(() -> {
                     var label = GpuBoardTestUi.stage().getRoot().findActor("board-loading-message");
-                    return label instanceof com.badlogic.gdx.scenes.scene2d.ui.Label message
+                    return label instanceof Label message
                           && message.getText().toString().contains("Starting Scenario");
                 }));
                 assertFalse(GpuTestSupport.onSwing(() -> ui.frame().isVisible()));
@@ -853,7 +854,7 @@ class GpuBoardWindowSmokeTest {
                     return null;
                 });
                 await(() -> onGl(() -> {
-                    com.badlogic.gdx.scenes.scene2d.ui.Label message = GpuBoardTestUi.stage().getRoot()
+                    Label message = GpuBoardTestUi.stage().getRoot()
                           .findActor("board-loading-message");
                     return message.getText().toString().equals(Messages.getString("ClientGUI.waitingOnTheServer"));
                 }));

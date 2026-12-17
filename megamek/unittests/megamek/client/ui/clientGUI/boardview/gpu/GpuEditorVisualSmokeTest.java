@@ -14,13 +14,15 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
@@ -76,7 +78,7 @@ class GpuEditorVisualSmokeTest {
                             // The tilesets' eight themes and the special Dirt and Rock.
                             assertEquals(10, images.size());
                             assertEquals(10, images.stream().map(Image::getDrawable).distinct().count());
-                            var scroll = (com.badlogic.gdx.scenes.scene2d.ui.ScrollPane) root.findActor("editor-theme-scroll");
+                            var scroll = (ScrollPane) root.findActor("editor-theme-scroll");
                             assertEquals(0, scroll.getMaxY(), .1f, "All terrain themes must fit without scrolling");
                             var stage = GpuBoardTestUi.stage();
                             var start = scroll.localToStageCoordinates(new com.badlogic.gdx.math.Vector2());
@@ -88,7 +90,7 @@ class GpuEditorVisualSmokeTest {
                                 assertTrue(corner.x + card.getWidth() <= start.x + scroll.getWidth() + .5f
                                       && corner.y + card.getHeight() <= start.y + scroll.getHeight() + .5f, "Every full card fits inside the gallery");
                                 for (var listener : card.getListeners()) {
-                                    assertFalse(listener instanceof com.badlogic.gdx.scenes.scene2d.ui.Tooltip<?>,
+                                    assertFalse(listener instanceof megamek.client.ui.gdx.UiTip,
                                           "Visual choices must not repeat their labels in tooltips");
                                 }
                                 assertNotNull(stage.hit(point.x, point.y, true));
@@ -152,7 +154,7 @@ class GpuEditorVisualSmokeTest {
         return true;
     }
     private static int pixels(Actor card) {
-        var drawable = (com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable) images(card).getFirst().getDrawable();
+        var drawable = (TextureRegionDrawable) images(card).getFirst().getDrawable();
         var texture = drawable.getRegion().getTexture();
         var bytes = com.badlogic.gdx.utils.BufferUtils.newByteBuffer(texture.getWidth() * texture.getHeight() * 4);
         texture.bind();

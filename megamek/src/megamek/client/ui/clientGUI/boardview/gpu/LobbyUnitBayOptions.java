@@ -9,9 +9,6 @@ import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.lobby.OptionEntry;
 import megamek.client.lobby.PartialRepairsForm;
 import megamek.client.lobby.UnitAbilitiesForm;
@@ -23,6 +20,9 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTextField;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
 
 /**
  * The unit bay's option pages, the native take on the Swing pilot options, quirks and partial repairs panels: each

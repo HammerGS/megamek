@@ -10,9 +10,6 @@ import java.util.ArrayList;
 import java.util.List;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.MMConstants;
 import megamek.SuiteConstants;
 import megamek.client.ui.Messages;
@@ -21,6 +18,9 @@ import megamek.client.ui.clientGUI.boardview.gpu.GpuStartWindow.HostRequest;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuStartWindow.LoadRequest;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
 import megamek.common.preference.ClientPreferences;
 import megamek.common.preference.PreferenceManager;
 

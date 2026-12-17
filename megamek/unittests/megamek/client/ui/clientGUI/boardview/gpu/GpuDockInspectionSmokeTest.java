@@ -20,17 +20,17 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.TextField;
 import megamek.common.enums.GamePhase;
 import megamek.common.units.Entity;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
-/** Real Scene2D layout and pointer checks for the chat under the utility bar and both inspectors. */
+/** Real HUD layout and pointer checks for the chat under the utility bar and both inspectors. */
 @Tag("on-demand")
 class GpuDockInspectionSmokeTest {
     @Test

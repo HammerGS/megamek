@@ -12,18 +12,18 @@ import java.util.stream.Collectors;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.Interpolation;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.actions.Actions;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.VerticalGroup;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import megamek.client.ui.clientGUI.boardview.overlay.ToastLevel;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actions;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.VerticalGroup;
 
 /**
  * Toast stack above the dock (C.1 G15, r1 3.23, plan A.15 O5): the client's toasts (GpuToasts) in MegaMek's stack of
@@ -78,7 +78,6 @@ final class GpuToastStack implements GpuHud.Component {
         this.token = token;
         root.setName("toast-stack");
         root.space(GAP);
-        root.columnCenter();
         root.setTouchable(token ? Touchable.childrenOnly : Touchable.disabled);
         Texture white = kit.ui.skin.get("white", Texture.class);
         for (ToastLevel level : ToastLevel.values()) {

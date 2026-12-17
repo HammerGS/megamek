@@ -1,9 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.gdx;
 
-import java.awt.image.BufferedImage;
 import java.io.File;
-import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -13,7 +11,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.UnaryOperator;
-import javax.imageio.ImageIO;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
@@ -26,17 +23,6 @@ import com.badlogic.gdx.graphics.g2d.NinePatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Skin;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.utils.BaseDrawable;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.scenes.scene2d.utils.NinePatchDrawable;
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.GdxRuntimeException;
@@ -45,10 +31,21 @@ import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.DesignTokens.Mode;
 import megamek.client.ui.design.HudFonts;
 import megamek.client.ui.design.HudFonts.Face;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.NinePatchDrawable;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Skin;
+import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.SplitPane;
+import megamek.client.ui.widgets.TextButton;
+import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.TextureRegionDrawable;
 
 /**
  * Theme for every native view: its color tokens, the Roboto type scale, the icon sheet
- * and a skin styles and drawables, whose textures and fonts the theme owns. A window creates one on its GL
+ * and the skin's styles and drawables. The theme owns its textures and fonts. A window creates one on its GL
  * thread and disposes it there, after its stage; the tokens are shared and read-only.
  */
 public final class UiTheme implements Disposable {
@@ -576,14 +573,14 @@ public final class UiTheme implements Disposable {
         skin.add("rule", rule, Drawable.class);
         // A vertical split pane's divider ("hud-split"): the rule across a 9-unit grab band, with a short grip.
         Drawable grip = skin.newDrawable("white", QUIET);
-        Drawable divider = new BaseDrawable() {
+        Drawable divider = new Drawable() {
             @Override public void draw(Batch batch, float x, float y, float width, float height) {
                 rule.draw(batch, x, y + (height - 1) / 2, width, 1);
                 grip.draw(batch, x + (width - 28) / 2, y + (height - 3) / 2, 28, 3);
             }
         };
         divider.setMinHeight(9);
-        skin.add("hud-split", new com.badlogic.gdx.scenes.scene2d.ui.SplitPane.SplitPaneStyle(divider));
+        skin.add("hud-split", new SplitPane.SplitPaneStyle(divider));
     }
 
     /**
@@ -613,7 +610,7 @@ public final class UiTheme implements Disposable {
         public Drawable focusInner;
         /** The details' color (null: hud-v3's muted one); disabled details take the disabled font color. */
         public Color detailFontColor;
-        /** The face and label of a checked button while disabled (null: the disabled ones, as in Scene2D). */
+        /** The face and label of a checked button while disabled (null: the default disabled ones). */
         public Drawable checkedDisabled;
         public Color checkedDisabledFontColor;
         /** Whether the face is cream (surface.inverse) at rest, as the primary's is, or only while checked. */
@@ -1602,7 +1599,7 @@ public final class UiTheme implements Disposable {
      * Token v0 styles for hud-v3's own lists, trees, grids and splits (docs/design-system/tokens.md, Lists and trees,
      * Scrollbars and Split panes). Rows have no box: a hover wash, and a selected wash with a marker in the selection color at the
      * leading edge. The scroll bar's hover and drag looks are the {@code scroll-rail}, {@code scroll-thumb-over} and
-     * {@code scroll-thumb-down} drawables, and the divider's is {@code token-split-active}; {@code UiKit} swaps them in.
+     * {@code scroll-thumb-down} drawables. The divider style contains the resting and active lines.
      */
     private void tokenLists() {
         DesignTokens tokens = DesignTokens.shipped();
@@ -1623,7 +1620,7 @@ public final class UiTheme implements Disposable {
         Drawable marker = skin.newDrawable("white", selectedEdge);
         NinePatchDrawable selectedWash = box("list-row-selected", token(tokens.color("selected.background", mode)),
               null, 0, radius, null, 0, 0, 0);
-        Drawable selected = new BaseDrawable() {
+        Drawable selected = new Drawable() {
             @Override
             public void draw(Batch batch, float x, float y, float width, float rowHeight) {
                 selectedWash.draw(batch, x, y, width, rowHeight);
@@ -1697,9 +1694,8 @@ public final class UiTheme implements Disposable {
         float active = tokens.size().get("selection.width");
         Drawable rest = skin.newDrawable("white", subtle);
         Drawable accent = skin.newDrawable("white", token(tokens.color("accent.primary", mode)));
-        skin.add(TOKEN_SPLIT, new com.badlogic.gdx.scenes.scene2d.ui.SplitPane.SplitPaneStyle(
-              splitLine(rest, border, band)));
-        skin.add("token-split-active", splitLine(accent, active, band), Drawable.class);
+        skin.add(TOKEN_SPLIT, new SplitPane.SplitPaneStyle(
+              splitLine(rest, border, band), splitLine(accent, active, band)));
     }
 
     /** The token look of hud-v3's panel ({@code panel}): a paper roll edge, the corner ticks and lg padding. */
@@ -1883,7 +1879,7 @@ public final class UiTheme implements Disposable {
      */
     private Drawable scrollThumb(String name, Color color, float width, float length, float inset) {
         NinePatchDrawable pill = box(name + "-pill", color, null, 0, width / 2, null, 0, 0, 0);
-        Drawable thumb = new BaseDrawable() {
+        Drawable thumb = new Drawable() {
             @Override
             public void draw(Batch batch, float x, float y, float drawnWidth, float height) {
                 pill.draw(batch, x, y, Math.max(0, drawnWidth - inset), height);
@@ -1900,7 +1896,7 @@ public final class UiTheme implements Disposable {
      * fills only the bar, so the gap stays clear between the content and the bar.
      */
     private static Drawable scrollStrip(Drawable look, float bar, float gap) {
-        Drawable strip = new BaseDrawable() {
+        Drawable strip = new Drawable() {
             @Override
             public void draw(Batch batch, float x, float y, float width, float height) {
                 if (look != null) {
@@ -1914,7 +1910,7 @@ public final class UiTheme implements Disposable {
 
     /** A divider line {@code thickness} thick across the middle of a grab band {@code band} high (or wide). */
     private static Drawable splitLine(Drawable line, float thickness, float band) {
-        Drawable divider = new BaseDrawable() {
+        Drawable divider = new Drawable() {
             @Override
             public void draw(Batch batch, float x, float y, float width, float height) {
                 if (width >= height) {
@@ -2125,14 +2121,7 @@ public final class UiTheme implements Disposable {
         if (skin.has("icon-" + name, Drawable.class)) {
             throw new IllegalStateException("The skin already has the icon-" + name);
         }
-        BufferedImage image;
-        try {
-            image = ImageIO.read(file);
-            if (image == null) { throw new IOException("Unsupported image format"); }
-        } catch (IOException failure) {
-            throw new GdxRuntimeException("Cannot load icon " + file, failure);
-        }
-        Texture texture = add("icon-" + name + "-texture", iconCell(image), Texture.class);
+        Texture texture = add("icon-" + name + "-texture", iconCell(HudFonts.Mask.fromImage(file)), Texture.class);
         texture.setFilter(Texture.TextureFilter.MipMapLinearLinear, Texture.TextureFilter.Linear);
         int margin = (ICON_CELL - ICON_SIZE) / 2;
         add("icon-" + name, new TextureRegionDrawable(new TextureRegion(texture, margin, margin, ICON_SIZE,
@@ -2143,9 +2132,9 @@ public final class UiTheme implements Disposable {
      * A symbol image as a sheet cell: white, its coverage the image's alpha box-filtered so that the image's longer
      * side spans the live area.
      */
-    private static Texture iconCell(BufferedImage image) {
-        int width = image.getWidth();
-        int height = image.getHeight();
+    private static Texture iconCell(HudFonts.Mask image) {
+        int width = image.width();
+        int height = image.height();
         // Image texels per cell texel, and the cell's corner in image texels.
         float step = Math.max(width, height) / (float) ICON_LIVE;
         float left = (width - ICON_CELL * step) / 2;
@@ -2161,7 +2150,7 @@ public final class UiTheme implements Disposable {
                     float rowShare = Math.min(top0 + step, row + 1) - Math.max(top0, row);
                     for (int column = Math.max(0, (int) left0); column < Math.min(width, left0 + step); column++) {
                         float share = rowShare * (Math.min(left0 + step, column + 1) - Math.max(left0, column));
-                        alpha += share * (image.getRGB(column, row) >>> 24);
+                        alpha += share * (image.coverage()[row * width + column] & 0xFF);
                     }
                 }
                 // Transparent white around the symbol, as in the font sheet, so the mipmaps average coverage only.
@@ -2275,7 +2264,7 @@ public final class UiTheme implements Disposable {
         return add(name, bitmap(style, packer), BitmapFont.class);
     }
 
-    /** Scene2D labels keep quarter-unit layout. Only the HUD raster changes when the window moves between displays. */
+    /** HUD labels keep quarter-unit layout. Only the HUD raster changes when the window moves between displays. */
     private BitmapFont bitmap(HudRaster style, GlyphPages packer) {
         boolean hud = packer == hudGlyphs;
         HudFontData data = new HudFontData(this, style, packer, hud ? pixelScale : 4, hud);
@@ -2418,7 +2407,7 @@ public final class UiTheme implements Disposable {
         }
     }
 
-    /** Adapts the engine's coverage masks to the remaining Scene2D labels. Metrics stay at four pixels per unit. */
+    /** Adapts the engine's coverage masks to HUD labels. Metrics stay at four pixels per unit. */
     private static final class HudFontData extends BitmapFont.BitmapFontData {
         private final java.util.BitSet drawn = new java.util.BitSet();
         final UiTheme owner;
@@ -2784,7 +2773,7 @@ public final class UiTheme implements Disposable {
     }
 
     /** A frame: flat fill, optional 2-unit rails top and bottom, corner strokes or an outline, pixel-snapped. */
-    public static final class HudFrame extends BaseDrawable {
+    public static final class HudFrame extends Drawable {
         private static final float STROKE = 2;
         private final Texture white;
         private final Color fill;
@@ -2867,7 +2856,7 @@ public final class UiTheme implements Disposable {
      * A pixel-snapped line along the bottom edge, or a box outline when {@code box}; solid when {@code dash} is 0,
      * otherwise dashes of {@code dash} units with {@code gap} units between them (CSS dashed and dotted borders).
      */
-    public static final class Dashes extends BaseDrawable {
+    public static final class Dashes extends Drawable {
         private final Texture white;
         private final Color color;
         private final float thickness;
@@ -2926,7 +2915,7 @@ public final class UiTheme implements Disposable {
      * bottom, left; 0 for none), solid or {@link #dashed}; the top and bottom edges span the box and the side edges
      * run between them. Views draw their tags, badges and cards with it.
      */
-    public static final class EdgeBox extends BaseDrawable {
+    public static final class EdgeBox extends Drawable {
         private final Texture white;
         private final Color fill;
         private final Color edge;

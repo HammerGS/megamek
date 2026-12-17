@@ -30,12 +30,6 @@ import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.bot.AIType;
 import megamek.client.bot.princess.CardinalEdge;
@@ -44,6 +38,12 @@ import megamek.client.ui.clientGUI.boardview.NameplateMode;
 import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.UnitStatus;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.BotStatus;
@@ -1003,7 +1003,7 @@ class GpuNameplatesSmokeTest {
         Table nameRow = (Table) tag.getChild(0);
         for (Actor child : nameRow.getChildren()) {
             if (child instanceof Image) {
-                return nameRow.getCell(child) == nameRow.getCells().first();
+                return nameRow.getCell(child) == nameRow.getCells().getFirst();
             }
         }
         return false;

@@ -34,15 +34,6 @@ import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.scenes.scene2d.utils.Layout;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
@@ -51,6 +42,15 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.util.PlayerColour;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Layout;
+import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextButton;
 import megamek.common.ManeuverType;
 import megamek.common.OffBoardDirection;
 import megamek.common.ResolvedAttack;
@@ -172,7 +172,7 @@ class GpuCommandDockSmokeTest {
             show(hud, kick, physicalShot(false));
             clickAndShow(hud, kick, physicalShot(false), "dock-option-kickLeft");
             // A clicked button looks pressed for a moment after the release; the chosen option's look comes after.
-            Thread.sleep((long) (ClickListener.visualPressedDuration * 1000) + 50);
+            Thread.sleep((long) (ClickListener.PRESSED_SECONDS * 1000) + 50);
             show(hud, kick, physicalShot(false));
             compare(hud, kick, "g6-physical", "09-physical-attacks.jpg");
             layouts.add(physicalShot(false));
@@ -2463,7 +2463,7 @@ class GpuCommandDockSmokeTest {
         List<String> texts = new ArrayList<>();
         if (actor instanceof Label label && label.getText().length() > 0) {
             texts.add(label.getText().toString());
-        } else if (actor instanceof Table table && table.getCells().notEmpty()) {
+        } else if (actor instanceof Table table && !table.getCells().isEmpty()) {
             table.getCells().forEach(cell -> texts.addAll(texts(cell.getActor())));
         } else if (actor instanceof Group group) {
             group.getChildren().forEach(child -> texts.addAll(texts(child)));

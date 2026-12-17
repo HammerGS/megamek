@@ -5,8 +5,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.bot.princess.BehaviorSettings;
 import megamek.client.lobby.EditBotsForm;
 import megamek.client.lobby.EditBotsForm.Row;
@@ -17,6 +15,8 @@ import megamek.client.ui.gdx.UiDialog;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiSegmented;
 import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
 
 /**
  * The game's bots and dropped-out players as a card over the battle, the native counterpart of the Swing Edit Bots

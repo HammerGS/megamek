@@ -15,8 +15,6 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import megamek.client.Client;
 import megamek.client.lobby.NetworkInformationForm;
 import megamek.client.lobby.NetworkInformationForm.Kind;
@@ -24,6 +22,8 @@ import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Label;
 import megamek.common.Player;
 import megamek.common.game.Game;
 import megamek.common.units.Entity;

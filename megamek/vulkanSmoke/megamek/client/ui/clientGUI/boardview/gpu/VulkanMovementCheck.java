@@ -9,9 +9,9 @@ import java.util.List;
 
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Group;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.panels.phaseDisplay.MovementDisplay;
+import megamek.client.ui.widgets.Group;
 import megamek.common.Player;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
@@ -111,10 +111,10 @@ final class VulkanMovementCheck {
             case RISK -> {
                 if (plan.rolls().isEmpty()) { break; }
                 Group rolls = session.input().battle().stage().getRoot().findActor("route-rolls");
-                if (rolls.getChildren().isEmpty() || !rolls.getChildren().first().isVisible()) {
+                if (rolls.getChildren().isEmpty() || !rolls.getChildren().getFirst().isVisible()) {
                     throw new AssertionError("Plotted piloting roll has no board label");
                 }
-                var plate = rolls.getChildren().first();
+                var plate = rolls.getChildren().getFirst();
                 var point = plate.localToScreenCoordinates(new Vector2(plate.getWidth() / 2, plate.getHeight() / 2));
                 var metrics = session.window().metrics();
                 session.input().move(point.x / metrics.ratioX(), point.y / metrics.ratioY());
@@ -129,7 +129,7 @@ final class VulkanMovementCheck {
             case RESET -> {
                 if (!plan.route().isEmpty()) { break; }
                 Group rolls = session.input().battle().stage().getRoot().findActor("route-rolls");
-                if (rolls.getChildren().first().isVisible()
+                if (rolls.getChildren().getFirst().isVisible()
                       || session.input().battle().stage().getRoot().findActor("route-rolls-card").isVisible()) {
                     throw new AssertionError("Clearing the path left its risk label or tooltip");
                 }
@@ -260,7 +260,7 @@ final class VulkanMovementCheck {
 
     private static boolean damageLabelVisible(VulkanBoardSession session) {
         Group labels = session.input().battle().stage().getRoot().findActor("board-tags");
-        return labels.getChildren().notEmpty() && labels.getChildren().first().isVisible();
+        return !labels.getChildren().isEmpty() && labels.getChildren().getFirst().isVisible();
     }
 
     private void verifySent() {

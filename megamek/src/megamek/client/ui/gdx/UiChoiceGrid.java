@@ -1,10 +1,11 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.gdx;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.WidgetGroup;
-import com.badlogic.gdx.scenes.scene2d.utils.Layout;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Layout;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.WidgetGroup;
+
 
 /**
  * Compact, equal-size choice cards. The host supplies the usable viewport through {@link #fit}; the grid chooses
@@ -41,7 +42,7 @@ public final class UiChoiceGrid extends WidgetGroup {
     }
 
     private int columns() {
-        int count = getChildren().size;
+        int count = getChildren().size();
         if (count == 0) { return 1; }
         int across = Math.max(1, (int) ((availableWidth + gap) / (cardWidth + gap)));
         int down = Math.max(1, (int) Math.min(count, (availableHeight + gap) / (cardHeight() + gap)));
@@ -51,7 +52,7 @@ public final class UiChoiceGrid extends WidgetGroup {
     }
 
     private float scale() {
-        int count = getChildren().size;
+        int count = getChildren().size();
         if (count == 0) { return 1; }
         // A plain Actor has no preferred size independent of its last layout; keep such cards at their base size.
         for (Actor actor : getChildren()) { if (!(actor instanceof Layout)) { return 1; } }
@@ -66,7 +67,7 @@ public final class UiChoiceGrid extends WidgetGroup {
     }
 
     @Override public float getPrefHeight() {
-        int rows = (getChildren().size + columns() - 1) / columns();
+        int rows = (getChildren().size() + columns() - 1) / columns();
         return rows == 0 ? 0 : rows * cardHeight() * scale() + (rows - 1) * gap;
     }
 
@@ -78,7 +79,7 @@ public final class UiChoiceGrid extends WidgetGroup {
         float scale = scale();
         float width = Math.min(cardWidth, availableWidth) * scale, height = cardHeight() * scale;
         float left = Math.max(0, (getWidth() - getPrefWidth()) / 2);
-        for (int i = 0; i < getChildren().size; i++) {
+        for (int i = 0; i < getChildren().size(); i++) {
             Actor actor = getChildren().get(i);
             actor.setBounds(left + i % columns * (width + gap), getHeight() - height - i / columns * (height + gap), width, height);
             if (actor instanceof Layout layout) { layout.validate(); }

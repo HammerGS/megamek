@@ -18,19 +18,6 @@ import java.util.regex.Pattern;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.Value;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.bot.princess.CombatPosture;
 import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
@@ -44,6 +31,19 @@ import megamek.client.ui.gdx.UiKit.Tone;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Value;
 import megamek.common.enums.GamePhase;
 import megamek.common.force.Force;
 import megamek.common.interfaces.IStartingPositions;
@@ -225,7 +225,7 @@ final class GpuForcesPanel implements GpuHud.Component {
         // The count of units still to act doubles as the To move filter, for any force size; the order stays fixed.
         pendingToggle.setName("forces-pending-toggle");
         pendingToggle.pad(2, 5, 2, 6);
-        pendingToggle.add(openDisc).minWidth(Value.prefWidth).padRight(5);
+        pendingToggle.add(openDisc).minWidth(Value.PREF_WIDTH).padRight(5);
         pendingToggle.add(summary);
         // A narrow panel shows the count only: the word fits whole or not at all.
         pendingToggle.add(GpuHudKit.wholeOrNothing(summaryVerb)).minWidth(0).padLeft(4);
@@ -457,7 +457,7 @@ final class GpuForcesPanel implements GpuHud.Component {
             }
         });
         // While the same groups list the same units, only the rows' and headers' contents change: re-adding them would
-        // cancel a press on one (Scene2D unfocuses removed actors), and status updates arrive during the enemy's turn.
+        // cancel a press on one (the stage unfocuses removed actors), and status updates arrive during the enemy's turn.
         // A force not split into formations is one unassigned group: it lists its units without a header, as the
         // panel's header already counts them.
         boolean bare = groups.size() == 1 && groups.containsKey(text("GpuBoard.hud.forces.unassigned"));

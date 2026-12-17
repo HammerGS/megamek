@@ -51,7 +51,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         check.hover(output);
         var beforePulse = Gdx.app;
         check.pulse();
-        if (Gdx.app != beforePulse) { throw new AssertionError("Route pulse started a Scene2D host"); }
+        if (Gdx.app != beforePulse) { throw new AssertionError("Route pulse started a HUD host"); }
         view.ui().update(view.board(), false, false, card, 1, RulerModel.Snapshot.NONE);
         var first = check.draw();
         VulkanBoardPreview.save(first, output);
@@ -142,7 +142,7 @@ record VulkanUiCheck(VulkanBoardSession view, VulkanBuffer readback, ByteBuffer 
         nextJob.advance();
         view.ui().loading(progress, null, 1);
         var first = ByteBuffer.allocate(bytes).order(clean.order()).put(0, draw(), 0, bytes);
-        if (Gdx.app != application) { throw new AssertionError("Loading the board started a Scene2D host"); }
+        if (Gdx.app != application) { throw new AssertionError("Loading the board started a HUD host"); }
         progress.finish();
         var state = progress.snapshot();
         var status = state.details().getFirst();

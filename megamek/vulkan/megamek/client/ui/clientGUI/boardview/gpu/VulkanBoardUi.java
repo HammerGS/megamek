@@ -521,7 +521,7 @@ final class VulkanBoardUi implements AutoCloseable {
 
     @Override
     public void close() {
-        // Release the shared Scene2D host even if a dialog fails to dispose.
+        // Release the shared HUD host even if a dialog fails to dispose.
         try (var text = batch; var hover = outline; var ranges = bands; var ecm = fields; var previews = ghosts;
               var overlay = sprites; var hud = renderer; var gridLayer = grid; var walls = dashes; reload) {
             if (battle != null) { battle.close(); }

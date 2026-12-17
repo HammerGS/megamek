@@ -27,14 +27,6 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener.ChangeEvent;
-import com.badlogic.gdx.utils.Pools;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.Client;
 import megamek.client.bot.AIType;
@@ -49,6 +41,13 @@ import megamek.client.ui.gdx.UiChoice;
 import megamek.client.ui.gdx.UiMenuList;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.ChangeListener.ChangeEvent;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.BotStatus;
@@ -537,9 +536,7 @@ class GpuHelpMenuPlayersSmokeTest {
 
     /** Chooses an item as a click or the menu list's Enter does. */
     private static void choose(UiButton item) {
-        ChangeEvent event = Pools.obtain(ChangeEvent.class);
-        item.fire(event);
-        Pools.free(event);
+        item.fire(new ChangeEvent());
     }
 
     /** The dialog's menu item with this text. */

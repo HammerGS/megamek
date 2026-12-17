@@ -20,13 +20,16 @@ import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Tool;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiTree;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.TextField;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardDecoration;
@@ -91,7 +94,7 @@ class GpuEditorToolsAndGroupsSmokeTest {
             var texts = GpuBoardTestUi.texts(menu);
             assertTrue(texts.indexOf("SELECT") < texts.indexOf("SCULPT") && texts.indexOf("SCULPT") < texts.indexOf("PAINT")
                   && texts.indexOf("PAINT") < texts.indexOf("ERASE"), "The menu lists the tools in toolbar order: " + texts);
-            assertTrue(((com.badlogic.gdx.scenes.scene2d.ui.Button) stage.getRoot().findActor("editor-context-group")).isDisabled(),
+            assertTrue(((Button) stage.getRoot().findActor("editor-context-group")).isDisabled(),
                   "Nothing to group without a selection");
             GpuBoardTestUi.capture(new File(OUTPUT, "editor-tool-keys-menu.png"));
             input.keyDown(Input.Keys.ESCAPE); settle(view, source);
@@ -318,7 +321,7 @@ class GpuEditorToolsAndGroupsSmokeTest {
                 assertEquals(List.of("car-13"), objects(source));
                 assertTrue(layers.shown().containsAll(members), "Every sibling stays listed: " + layers.shown());
                 assertTrue(pressed("editor-content-car-13") && !pressed("editor-group-lot"));
-                var scroll = (com.badlogic.gdx.scenes.scene2d.ui.ScrollPane) stage.getRoot().findActor("editor-layers-scroll");
+                var scroll = (ScrollPane) stage.getRoot().findActor("editor-layers-scroll");
                 assertTrue(scroll.getMaxY() > 0, "The thirteen members do not fit the Layers region");
                 assertInView(stage, "editor-content-car-13");
                 opaqueCapture(new File(OUTPUT, "b9-layers-member.png"));
@@ -366,7 +369,7 @@ class GpuEditorToolsAndGroupsSmokeTest {
     }
 
     /** The row's centre hits the row: it lies inside the Layers region's view, not scrolled away. */
-    private static void assertInView(com.badlogic.gdx.scenes.scene2d.Stage stage, String name) {
+    private static void assertInView(Stage stage, String name) {
         Actor row = stage.getRoot().findActor(name);
         Vector2 centre = row.localToStageCoordinates(new Vector2(row.getWidth() / 2, row.getHeight() / 2));
         Actor hit = stage.hit(centre.x, centre.y, true);

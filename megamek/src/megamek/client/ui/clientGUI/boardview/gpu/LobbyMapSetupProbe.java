@@ -5,12 +5,12 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Stage;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.MapSetupForm;
 import megamek.client.lobby.RandomMapForm;
 import megamek.client.ui.gdx.UiDialog;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Stage;
 import megamek.logging.MMLogger;
 
 /**

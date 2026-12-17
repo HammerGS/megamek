@@ -43,13 +43,13 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.InputAdapter;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
 import megamek.client.Client;
 import megamek.client.ui.clientGUI.MegaMekGUI;
 import megamek.client.ui.clientGUI.VulkanTestClientGUI;
 import megamek.client.ui.panels.phaseDisplay.PhysicalDisplay;
 import megamek.client.ui.util.MegaMekController;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Slider;
 import megamek.common.Player;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
@@ -164,7 +164,7 @@ final class VulkanClientCheck {
             Gdx.input.setInputProcessor(new InputAdapter() {
                 @Override
                 public boolean mouseMoved(int x, int y) {
-                    if (Thread.currentThread() != owner) { throw new AssertionError("Off-thread Scene2D input"); }
+                    if (Thread.currentThread() != owner) { throw new AssertionError("Off-thread HUD input"); }
                     moves.add(x);
                     return true;
                 }

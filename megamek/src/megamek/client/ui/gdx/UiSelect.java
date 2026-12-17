@@ -6,18 +6,17 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.utils.Pools;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
 
 /**
  * A token select (docs/design-system/tokens.md, Select): a face showing the current item or a muted placeholder and a
@@ -241,12 +240,7 @@ public final class UiSelect extends Table {
         }
         selected = index;
         refresh();
-        ChangeListener.ChangeEvent event = Pools.obtain(ChangeListener.ChangeEvent.class);
-        try {
-            fire(event);
-        } finally {
-            Pools.free(event);
-        }
+        fire(new ChangeListener.ChangeEvent());
     }
 
     private void refresh() {

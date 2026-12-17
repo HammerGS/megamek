@@ -15,12 +15,6 @@ import java.util.function.Consumer;
 
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.EventListener;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import megamek.client.lobby.LobbyForces;
 import megamek.client.lobby.LobbyUnit;
 import megamek.client.lobby.RequisitionDossier;
@@ -33,6 +27,13 @@ import megamek.client.ui.gdx.UiDialog;
 import megamek.client.ui.gdx.UiFilterChip;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.EventListener;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextField;
 import megamek.common.force.Force;
 import megamek.common.loaders.MekSummary;
 import org.junit.jupiter.api.Tag;
@@ -572,8 +573,7 @@ class LobbyTogglesSmokeTest {
                     float x = card.getWidth() * step / 20;
                     float y = card.getHeight() * height;
                     Actor hit = card.hit(x, y, true);
-                    if (hit != null && hit.isDescendantOf(card) && hit instanceof com.badlogic.gdx.scenes.scene2d.ui
-                          .Button) {
+                    if (hit != null && hit.isDescendantOf(card) && hit instanceof Button) {
                         continue;
                     }
                     int before = menus[0];

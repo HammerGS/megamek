@@ -5,10 +5,10 @@ import java.util.Collection;
 import java.util.List;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiMessageDialog;
+import megamek.client.ui.widgets.Stage;
 
 /**
  * What the board view asks of the HUD drawn over the board: the battle HUD ({@link GpuHud}) over a game, the map tools

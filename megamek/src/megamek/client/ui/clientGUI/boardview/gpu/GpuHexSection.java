@@ -21,12 +21,6 @@ import com.badlogic.gdx.graphics.g3d.attributes.DirectionalLightsAttribute;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Widget;
-import com.badlogic.gdx.scenes.scene2d.utils.ScissorStack;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.ScreenUtils;
@@ -37,6 +31,11 @@ import megamek.client.ui.boardeditor.BoardEditorSession.Level;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiNumber;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Widget;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.BoardEditorBlueprint;
 import megamek.common.board.Coords;
@@ -614,8 +613,8 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
         render = false;
         int width = Math.max(1, (int) getWidth()), height = Math.max(1, (int) getHeight());
         batch.end();
-        // Scene2D owns clipping here. Querying GL synchronously waits for the entire board render on some drivers.
-        boolean scissor = ScissorStack.peekScissors() != null;
+        // The HUD stage owns clipping here. Querying GL synchronously waits for the entire board render on some drivers.
+        boolean scissor = getStage() != null && getStage().isClipped();
         Gdx.gl.glDisable(GL20.GL_SCISSOR_TEST);
         try {
             if (buffer == null || buffer.getWidth() != width || buffer.getHeight() != height) {

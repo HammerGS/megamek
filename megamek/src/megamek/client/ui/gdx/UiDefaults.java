@@ -4,7 +4,7 @@ package megamek.client.ui.gdx;
 import com.badlogic.gdx.graphics.Color;
 import megamek.client.ui.design.HudPalette;
 
-/** Scene2D colours available without a graphics context. */
+/** HUD colours available without a graphics context. */
 public final class UiDefaults {
     public static final Color TEXT = color(HudPalette.TEXT);
     public static final Color MUTED = color(HudPalette.MUTED);

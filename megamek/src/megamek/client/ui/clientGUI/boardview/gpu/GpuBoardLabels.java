@@ -22,16 +22,16 @@ import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiPixels;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTheme.EdgeBox;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
 import megamek.common.board.Coords;
 import megamek.common.units.Entity;
 
@@ -504,7 +504,7 @@ final class GpuBoardLabels implements GpuHud.Component {
             return;
         }
         Map<Integer, Pop> newer = new HashMap<>();
-        for (int i = pops.getChildren().size - 1; i >= 0; i--) {
+        for (int i = pops.getChildren().size() - 1; i >= 0; i--) {
             Pop pop = (Pop) pops.getChildren().get(i);
             Pop next = newer.put(pop.unit, pop);
             pop.lift = next == null ? 0
@@ -950,7 +950,7 @@ final class GpuBoardLabels implements GpuHud.Component {
         }
 
         private boolean newest() {
-            return pops.getChildren().peek() == this;
+            return pops.getChildren().getLast() == this;
         }
 
         @Override

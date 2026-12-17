@@ -25,8 +25,6 @@ import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import megamek.client.Client;
 import megamek.client.lobby.BuildingEditForm;
 import megamek.client.lobby.ClientCommandForm;
@@ -39,6 +37,8 @@ import megamek.client.ui.dialogs.GameMasterEditMemory;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.ScrollPane;
 import megamek.common.Hex;
 import megamek.common.Player;
 import megamek.common.SpecialHexDisplay;

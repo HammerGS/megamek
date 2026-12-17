@@ -14,13 +14,13 @@ import java.util.Set;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuPaperdoll.Cell;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuPaperdoll.View;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
 import megamek.common.equipment.IArmorState;
 import megamek.common.loaders.MekFileParser;
 import megamek.common.units.Aero;

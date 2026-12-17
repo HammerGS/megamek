@@ -2,14 +2,14 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import com.badlogic.gdx.graphics.Camera;
-import com.badlogic.gdx.scenes.scene2d.Stage;
 import megamek.client.ui.gdx.UiKit;
+import megamek.client.ui.widgets.Stage;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.VulkanSprites;
 import org.megamek.render.vulkan.VulkanTarget;
 import org.megamek.render.vulkan.VulkanWindow;
 
-/** Window resources for the interactive HUD. The loading screen can run before any Scene2D resources exist. */
+/** Window resources for the interactive HUD. The loading screen can run before any HUD resources exist. */
 final class VulkanHudRenderer implements AutoCloseable {
     final VulkanHudBatch batch;
     final VulkanHudServices services;

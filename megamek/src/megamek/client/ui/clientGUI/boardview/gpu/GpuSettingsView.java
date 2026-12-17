@@ -9,19 +9,6 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 import com.badlogic.gdx.Input.Keys;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.utils.Align;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
@@ -43,6 +30,20 @@ import megamek.client.ui.settings.SettingsForm.Kind;
 import megamek.client.ui.settings.SettingsForm.Page;
 import megamek.client.ui.settings.SettingsForm.Row;
 import megamek.client.ui.settings.SettingsForm.Section;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
 
 /**
  * The settings screen the game options and the Client Settings share, built for the stage rather than after a Swing
@@ -277,7 +278,6 @@ final class GpuSettingsView {
             nav.add(railFlow).padTop(space("sm")).row();
         } else {
             ScrollPane railScroll = kit.scrollList(railColumn, true);
-            railScroll.setScrollingDisabled(true, false);
             nav.add(railScroll).expandY().fill().padTop(space("sm")).row();
         }
         flavor.navExtras(nav);
@@ -285,7 +285,6 @@ final class GpuSettingsView {
         page.top().left().defaults().left().growX();
         page.setName(prefix + "-page");
         pageScroll = kit.scrollList(page, true);
-        pageScroll.setScrollingDisabled(true, false);
         pageScroll.setFadeScrollBars(false);
         Table column = new Table();
         column.top().left().defaults().left().growX();
@@ -557,7 +556,7 @@ final class GpuSettingsView {
                 line.add(field).width(fieldWidth).left();
             }
             case SLIDER -> {
-                Slider slider = new Slider(row.min(), row.max(), row.step(), false, kit.tokenSliderStyle());
+                Slider slider = new Slider(row.min(), row.max(), row.step(), kit.tokenSliderStyle());
                 new UiSliderInput(slider);
                 slider.setValue(number(form.text(row.name()), row.min()));
                 UiKit.onChange(slider, () -> {
@@ -660,7 +659,7 @@ final class GpuSettingsView {
             line.row();
             key.problemCell = line.add((Label) null).colspan(line.getColumns()).left().growX();
         }
-        line.setTouchable(com.badlogic.gdx.scenes.scene2d.Touchable.enabled);
+        line.setTouchable(Touchable.enabled);
         pointable(line, row);
         controls.put(row.name(), new Control(row, input, field, reading, picker, changed, key, order, null, lines));
         return line;
@@ -841,7 +840,7 @@ final class GpuSettingsView {
             kit.tip(arrow, true).setText(Messages.getString(tip));
             UiKit.onChange(arrow, () -> {
                 if (!disabled && !syncing && !flavor.busy()) {
-                    list.move(list.getChildren().indexOf(item, true), delta);
+                    list.move(list.getChildren().indexOf(item), delta);
                 }
             });
             return arrow;

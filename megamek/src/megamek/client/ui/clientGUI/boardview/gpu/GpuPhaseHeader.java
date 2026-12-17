@@ -9,17 +9,17 @@ import java.util.Objects;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.Widget;
 import megamek.client.ui.Messages;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Widget;
 import megamek.common.enums.GamePhase;
 
 /**
@@ -137,8 +137,8 @@ final class GpuPhaseHeader implements GpuHud.Component {
               ? status.turns().get(status.turnIndex()) : null;
         who.setText(UiTheme.upper(who(status, current, inputs)));
         // An empty line keeps its room but shows no plate.
-        nameLine.setVisible(name.getText().notEmpty());
-        whoLine.setVisible(who.getText().notEmpty());
+        nameLine.setVisible(!name.getText().isEmpty());
+        whoLine.setVisible(!who.getText().isEmpty());
         // Under double blind the server reports no turn order, and the header shows none.
         order.show(status.turnOrderHidden() ? List.of() : status.turns(), status.turnIndex(), phase != shownPhase);
         shownPhase = phase;

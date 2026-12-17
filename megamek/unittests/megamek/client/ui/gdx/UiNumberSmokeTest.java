@@ -7,11 +7,11 @@ import java.util.ArrayList;
 
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.TextField;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -188,6 +188,7 @@ class UiNumberSmokeTest {
                 assertTrue(UiTestStage.bounds(popup).contains(UiTestStage.bounds(readout)), "The value is inside the open slider popup");
                 assertTrue(readout.getWidth() >= readout.getPrefWidth(), "The number must not be clipped");
                 assertTrue(popup.getHeight() > 60 && popup.getY() > 300, "Popover must be visibly placed above the caption");
+                float popupWidth = popup.getWidth();
                 // Outside click closes the slider; the next caption gesture scrubs immediately.
                 ui.stage.touchDown(20, 20, 0, Input.Buttons.LEFT); ui.stage.touchUp(20, 20, 0, Input.Buttons.LEFT);
                 ui.stage.touchDown((int) at.x, (int) at.y, 0, Input.Buttons.LEFT);
@@ -195,6 +196,7 @@ class UiNumberSmokeTest {
                 assertEquals(new Change("3", false), events.getLast());
                 assertEquals("3", readout.getText().toString(), "Caption scrubbing updates the popup before release");
                 ui.draw(); ui.capture("editor-numeric-caption-drag").dispose();
+                assertEquals(popupWidth, popup.getWidth(), "reopening the slider keeps its original width");
                 ui.stage.touchUp((int) at.x + 40, (int) at.y, 0, Input.Buttons.LEFT);
                 assertEquals(new Change("3", true), events.getLast());
                 assertEquals(1, events.stream().filter(Change::finished).count());

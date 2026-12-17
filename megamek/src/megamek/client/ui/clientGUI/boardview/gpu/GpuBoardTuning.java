@@ -15,28 +15,27 @@ import java.util.function.Supplier;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.ButtonGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.CheckBox;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
-import com.badlogic.gdx.scenes.scene2d.ui.Skin;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Scaling;
 import megamek.client.lobby.PlanetaryConditionsForm;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.gdx.UiSliderInput;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.ButtonGroup;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.CheckBox;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Skin;
+import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextButton;
 import megamek.common.planetaryConditions.Atmosphere;
 import megamek.common.planetaryConditions.AtmosphericTaint;
 import megamek.common.planetaryConditions.PlanetaryConditions;
 
 /**
- * The board view's presentation settings as a model of Scene2D controls: the rows of a Board and an Atmosphere page,
+ * The board view's presentation settings as a model of HUD controls: the rows of a Board and an Atmosphere page,
  * and Defaults. Each control holds its value and applies it when set; GpuTuningPanel shows the rows in the hud look
  * and never draws these widgets. Geometry is shared with picking; the other settings belong to this GPU window.
  */
@@ -112,10 +111,10 @@ final class GpuBoardTuning {
     private final CheckBox dramaticDeath;
     private final List<Control> cameraFieldOfView;
     private final CheckBox normalMaps;
-    private final SelectBox<UnitDisplayMode> unitDisplayMode;
+    private final TuningChoice<UnitDisplayMode> unitDisplayMode;
     private final CheckBox vsync;
     /** Windowed or Fullscreen; the view switches the window and shows its state here every frame. */
-    private final SelectBox<String> displayMode;
+    private final TuningChoice<String> displayMode;
     private Consumer<Boolean> displayModeChange = fullscreen -> { };
     private Consumer<Boolean> vsyncChange = enabled -> { };
     private final TextButton conditions;
@@ -129,10 +128,10 @@ final class GpuBoardTuning {
     /** The UI scale last saved: the slider's value once no button is held (see {@link #saveUiScale()}). */
     private float uiScaleSaved;
     /** The quality preset the switches' values are (Custom for any other set); picking one sets the switches. */
-    private final SelectBox<BoardSwitches.Preset> quality;
-    private final SelectBox<String> antiAliasing;
+    private final TuningChoice<BoardSwitches.Preset> quality;
+    private final TuningChoice<String> antiAliasing;
     /** Optional OpenGL overdraw optimization. */
-    private SelectBox<String> reliefPrepass;
+    private TuningChoice<String> reliefPrepass;
     private final Map<BoardSwitch, CheckBox> switchBoxes = new EnumMap<>(BoardSwitch.class);
     private final Map<BoardSwitch, Control> switchSliders = new EnumMap<>(BoardSwitch.class);
     /** The set picking Custom restores: the last Custom set shown or saved, or null before there is one. */
@@ -143,7 +142,7 @@ final class GpuBoardTuning {
     private final CheckBox vignette;
     private final CheckBox impactShake;
     /** The graphics card rows; null on computers without two cards to choose from. */
-    private SelectBox<GpuGraphicsCard> graphicsCard;
+    private TuningChoice<GpuGraphicsCard> graphicsCard;
     private Label cardInUse;
     private Label cardPending;
     private final List<Control> geometry;
@@ -157,7 +156,7 @@ final class GpuBoardTuning {
     private int terrainPercent = -1;
     private final CheckBox cliffsIntoWater;
     private final CheckBox containmentWalls;
-    private final SelectBox<BoardRelief.StepOutline> stepOutline;
+    private final TuningChoice<BoardRelief.StepOutline> stepOutline;
     private final List<Control> familySizes;
     private final CheckBox zoomScaling;
     private final List<Control> zoomScale;
@@ -180,8 +179,8 @@ final class GpuBoardTuning {
     private final CheckBox lightingSky;
     private Label environmentStatus;
     private final CheckBox moonlight;
-    private final SelectBox<Atmosphere> pressure;
-    private final SelectBox<AtmosphericTaint> atmosphericTaint;
+    private final TuningChoice<Atmosphere> pressure;
+    private final TuningChoice<AtmosphericTaint> atmosphericTaint;
     private final List<Control> temperature;
     private final List<Control> gravity;
     private final List<Control> weather;
@@ -189,7 +188,7 @@ final class GpuBoardTuning {
     private final List<Control> effects;
     private final List<Control> rendering;
     private final CheckBox overrideDamage;
-    private final SelectBox<UnitDamageDisplay.Location> damageLocation;
+    private final TuningChoice<UnitDamageDisplay.Location> damageLocation;
     private final List<Control> damage;
     private BoardAtmosphere.Settings atmosphere = BoardAtmosphere.DEFAULTS;
     private BoardAtmosphere.Settings lastScenario;
@@ -504,7 +503,7 @@ final class GpuBoardTuning {
                 }
             });
             presets.add(button).width(94).height(22).padRight(2);
-            if (presets.getChildren().size % 3 == 0) { presets.row(); }
+            if (presets.getChildren().size() % 3 == 0) { presets.row(); }
         }
         rows.add(presets).colspan(3).left().padBottom(2).row();
         section(skin, "Lighting");
@@ -859,16 +858,9 @@ final class GpuBoardTuning {
         return checkbox;
     }
 
-    private <T> SelectBox<T> choice(Skin skin, String label, String name, T[] values, Runnable apply) {
-        SelectBox<T> choice = new SelectBox<>(skin, "menu");
-        choice.setName(name);
-        choice.setItems(values);
-        choice.setMaxListCount(7);
-        choice.addListener(new ChangeListener() {
-            @Override
-            public void changed(ChangeEvent event, Actor actor) {
-                if (!syncing) { apply.run(); }
-            }
+    private <T> TuningChoice<T> choice(Skin skin, String label, String name, T[] values, Runnable apply) {
+        var choice = new TuningChoice<>(name, values, () -> {
+            if (!syncing) { apply.run(); }
         });
         rows.add(new Label(label, skin, "menu")).left().width(LABEL_WIDTH);
         rows.add(choice).colspan(2).minWidth(0).growX().height(24).row();
@@ -884,7 +876,7 @@ final class GpuBoardTuning {
             button.setUserObject(style);
             group.add(button);
             modes.add(button).width(92).height(22).padRight(2);
-            if (modes.getChildren().size % 3 == 0) { modes.row(); }
+            if (modes.getChildren().size() % 3 == 0) { modes.row(); }
         }
         rows.add(modes).colspan(3).left().padBottom(2).row();
         return group;
@@ -893,7 +885,7 @@ final class GpuBoardTuning {
     private List<Control> controls(Skin skin, List<Knob> knobs, Runnable apply, int toggleCount) {
         List<Control> result = new ArrayList<>();
         for (Knob knob : knobs) {
-            Slider slider = new Slider(knob.min(), knob.max(), knob.step(), false, skin, "menu");
+            Slider slider = new Slider(knob.min(), knob.max(), knob.step(), skin, "menu");
             slider.setName(knob.name());
             Label reading = new Label("", skin, "small");
             reading.setAlignment(Align.right);

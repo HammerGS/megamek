@@ -3,8 +3,8 @@ package megamek.client.ui.gdx;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.Drawable;
 
 /**
  * The design-system segmented control (docs/design-system/tokens.md, Segmented control): two to five short, mutually

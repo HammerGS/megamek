@@ -6,15 +6,6 @@ import java.util.List;
 import java.util.function.Consumer;
 
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.actions.Actions;
-import com.badlogic.gdx.scenes.scene2d.actions.SequenceAction;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Stack;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.WidgetGroup;
 import megamek.client.lobby.LobbyReadiness;
 import megamek.client.lobby.LobbyReadiness.Side;
 import megamek.client.lobby.LobbyReadiness.Warning;
@@ -28,6 +19,14 @@ import megamek.client.ui.gdx.UiMenuList;
 import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Actions;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Stack;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.WidgetGroup;
 
 /**
  * The lobby's top bar, over the art without a panel, as the reference's ready bar: the BRIEFING title with where the
@@ -175,7 +174,7 @@ final class LobbyTopBar extends WidgetGroup {
 
     /** For tests and the probe: the Game options button shown, with its name or only its gavel. */
     UiButton gameOptions() {
-        return (UiButton) gameOptionsSlot.getChildren().first();
+        return (UiButton) gameOptionsSlot.getChildren().getFirst();
     }
 
     /** Shows the server and map, the ready count, each side's Battle Value, the warnings and Ready's face. */
@@ -227,7 +226,7 @@ final class LobbyTopBar extends WidgetGroup {
             chip.clearActions();
             chip.setChecked(false);
             float step = PULSE_SECONDS / (2 * PULSE_FLASHES);
-            SequenceAction flashes = Actions.sequence();
+            Actions.Sequence flashes = Actions.sequence();
             for (int flash = 0; flash < PULSE_FLASHES; flash++) {
                 flashes.addAction(Actions.run(() -> chip.setChecked(true)));
                 flashes.addAction(Actions.delay(step));

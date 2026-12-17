@@ -3,13 +3,13 @@ package megamek.client.ui.gdx;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
-import com.badlogic.gdx.scenes.scene2d.Action;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
-import com.badlogic.gdx.scenes.scene2d.utils.FocusListener;
+import megamek.client.ui.widgets.Action;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.FocusListener;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.Stage;
 
 /** Click focus and arrow-key steps for a slider, including held keys and blur on an outside press. */
 public final class UiSliderInput extends InputListener {
@@ -35,7 +35,7 @@ public final class UiSliderInput extends InputListener {
     /** Runs only while focused; hidden or disabled controls must release the keyboard too. */
     private final Action focused = new Action() {
         @Override
-        public boolean act(float delta) {
+        public boolean act(Actor owner, float delta) {
             if (slider.isDisabled() || !slider.ascendantsVisible()) {
                 focusedStage.setKeyboardFocus(null);
                 return true;

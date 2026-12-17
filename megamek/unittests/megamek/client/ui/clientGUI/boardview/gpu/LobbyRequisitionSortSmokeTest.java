@@ -13,8 +13,6 @@ import java.util.function.Consumer;
 
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.lobby.LobbyForces;
 import megamek.client.lobby.RequisitionFactions;
 import megamek.client.lobby.RequisitionRecord;
@@ -28,6 +26,8 @@ import megamek.client.ui.TableSort.Direction;
 import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiSortHeader;
 import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Table;
 import megamek.common.loaders.MekSummary;
 import megamek.common.units.UnitType;
 import org.junit.jupiter.api.Tag;

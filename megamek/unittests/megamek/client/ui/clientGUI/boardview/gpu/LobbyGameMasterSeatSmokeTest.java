@@ -12,9 +12,6 @@ import java.util.List;
 
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.lobby.LobbyGameMaster;
 import megamek.client.lobby.LobbyGameMaster.Ballot;
 import megamek.client.lobby.LobbyGameMaster.Choice;
@@ -22,6 +19,9 @@ import megamek.client.lobby.LobbyGameMaster.Seat;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -170,7 +170,7 @@ class LobbyGameMasterSeatSmokeTest {
             LobbyGameMasterSeat still = new LobbyGameMasterSeat(ui.kit, new Moves(), false);
             still.show(OPEN);
             still.show(MINE);
-            assertEquals(0, still.button().getActions().size, "reduce motion keeps it still");
+            assertEquals(0, still.button().getActions().size(), "reduce motion keeps it still");
         });
     }
 
@@ -183,7 +183,7 @@ class LobbyGameMasterSeatSmokeTest {
     private static int pips(UiButton button) {
         for (Actor child : button.getChildren()) {
             if (child instanceof Table pips) {
-                return pips.getChildren().size;
+                return pips.getChildren().size();
             }
         }
         return 0;

@@ -11,20 +11,6 @@ import java.util.StringJoiner;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.EventListener;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.ClientGUI;
@@ -34,6 +20,20 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.EventListener;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextButton;
+import megamek.client.ui.widgets.Touchable;
 
 /**
  * Top-right utilities, the Tactical View chip and the Tactical View's north mark (C.1 G4). One dark plate holds the
@@ -341,7 +341,7 @@ final class GpuUtilityBar implements GpuHud.Component {
             if (menu != null) {
                 tip.hide();
                 utility.removeListener(tip);
-            } else if (!utility.getListeners().contains(tip, true)) {
+            } else if (!utility.getListeners().contains(tip)) {
                 utility.addListener(tip);
             }
         }
@@ -493,7 +493,7 @@ final class GpuUtilityBar implements GpuHud.Component {
         menuTip.setText(menuTip(inputs.preferences()));
         chip.setVisible(tacticalView);
         north.setVisible(tacticalView);
-        // Scene2D turns counterclockwise; the camera's azimuth turns the board's north that far clockwise on screen.
+        // The widget turns counterclockwise; the camera's azimuth turns the board's north that far clockwise on screen.
         north.setOrigin(Align.center);
         north.setRotation(-camera.azimuth());
     }

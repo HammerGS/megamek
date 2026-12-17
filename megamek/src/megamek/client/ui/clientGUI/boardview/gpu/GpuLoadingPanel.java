@@ -4,15 +4,15 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.List;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Skin;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.Value;
 import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.Messages;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Skin;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Value;
 
 /** The same terrain tiles, worker tasks and shader progress in a board window or an embedded preview. */
 final class GpuLoadingPanel extends Table {
@@ -32,7 +32,7 @@ final class GpuLoadingPanel extends Table {
         setName("board-loading-panel");
         setTouchable(Touchable.disabled);
         Value edge = Value.percentHeight(.06f, this);
-        pad(edge, Value.zero, edge, Value.zero);
+        pad(edge, Value.ZERO, edge, Value.ZERO);
         message = new Label(text, skin, "hud-phase");
         message.setName("board-loading-message");
         message.setWrap(true);

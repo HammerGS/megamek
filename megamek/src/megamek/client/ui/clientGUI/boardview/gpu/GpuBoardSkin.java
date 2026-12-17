@@ -23,15 +23,6 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
-import com.badlogic.gdx.scenes.scene2d.ui.CheckBox;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
-import com.badlogic.gdx.scenes.scene2d.ui.Skin;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.scenes.scene2d.utils.TiledDrawable;
 import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.DesignTokens.Palette;
@@ -40,6 +31,13 @@ import megamek.client.ui.gdx.UiPixels;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTheme.EdgeBox;
 import megamek.client.ui.gdx.UiTheme.HudFrame;
+import megamek.client.ui.widgets.CheckBox;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Skin;
+import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.TextButton;
+import megamek.client.ui.widgets.TiledDrawable;
 import megamek.common.Configuration;
 
 /**
@@ -180,10 +178,6 @@ final class GpuBoardSkin implements Disposable {
               TextButton.TextButtonStyle.class);
         theme.add("menu", new CheckBox.CheckBoxStyle(skin.getDrawable("icon-checkbox-off"),
               skin.getDrawable("icon-checkbox-on"), font, TEXT), CheckBox.CheckBoxStyle.class);
-        var items = new com.badlogic.gdx.scenes.scene2d.ui.List.ListStyle(font, TEXT, TEXT,
-              skin.getDrawable("row-selected"));
-        theme.add("menu", new SelectBox.SelectBoxStyle(font, TEXT, null,
-              skin.get("hud-list", ScrollPane.ScrollPaneStyle.class), items), SelectBox.SelectBoxStyle.class);
         theme.add("menu", new Slider.SliderStyle(skin.getDrawable("rule"), skin.getDrawable("rule")),
               Slider.SliderStyle.class);
     }

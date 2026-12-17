@@ -23,18 +23,6 @@ import com.badlogic.gdx.Input.Keys;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.ui.TooltipManager;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.BotSetupForm;
@@ -72,6 +60,18 @@ import megamek.client.ui.gdx.UiRangeInput;
 import megamek.client.ui.gdx.UiVirtualList;
 import megamek.client.ui.settings.ClientSettingsForm;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.common.alphaStrike.cardDrawer.ASCard;
 import megamek.common.icons.Camouflage;
 import megamek.common.icons.Portrait;
@@ -227,7 +227,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
         }
         if (blocked) {
             focusLost();
-            TooltipManager.getInstance().hideAll();
+            stage.getTooltips().hide();
         }
         Gdx.input.setInputProcessor(blocked ? null : stage);
     }
@@ -431,7 +431,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
 
     /**
      * Whether a key that bubbled up to the stage is the lobby's: one nothing took, or Escape from a text field that still
-     * has the keys. A field takes every key it is sent, Escape too (scene2d's TextField), so the lobby leaves the field
+     * has the keys. A field takes every key it is sent, Escape too, so the lobby leaves the field
      * or the view itself; a field whose own Escape already let the focus go, as UiNumber's, has used that Escape.
      */
     static boolean reachesLobby(InputEvent event, int keycode) {
@@ -1717,7 +1717,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
             if (skillClicksPending == 0) {
                 stage.mouseMoved(0, 0);
                 stage.setKeyboardFocus(null);
-                TooltipManager.getInstance().hideAll();
+                stage.getTooltips().hide();
             }
             LOGGER.info("The lobby probe's skills click: gunnery {} shown {}", requisition.gunneryStepper().value(),
                   requisition.gunneryStepper().getStage() != null);
@@ -1838,7 +1838,7 @@ final class GpuLobbyScreen extends ApplicationAdapter {
             case 4 -> {
                 if (probe.options().contains("as") && view != null
                       && view.control(RequisitionAdvancedSearch.Field.AS_SIZE)
-                      instanceof com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup sizes) {
+                      instanceof HorizontalGroup sizes) {
                     GpuLobbyProbeInput.click(stage, sizes.getChildren().get(3));
                 } else if (view != null && view.equipmentEditor() != null) {
                     LobbyAdvancedSearchView.EquipmentEditor editor = view.equipmentEditor();

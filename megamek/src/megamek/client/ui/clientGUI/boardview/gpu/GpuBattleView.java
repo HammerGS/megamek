@@ -45,7 +45,6 @@ import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.OrientedBoundingBox;
-import com.badlogic.gdx.scenes.scene2d.Stage;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.Pool;
@@ -64,6 +63,7 @@ import megamek.client.ui.gdx.UiCursorCapture;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Stage;
 import megamek.common.Configuration;
 import megamek.common.board.Coords;
 import megamek.common.units.Entity;
@@ -72,7 +72,7 @@ import megamek.logging.MMLogger;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.system.Platform;
 
-/** GPU board and Scene2D controls. The source remains the sole bridge to the existing client. */
+/** GPU board and HUD controls. The source remains the sole bridge to the existing client. */
 class GpuBattleView extends ApplicationAdapter {
     /** Airborne units hover: one full wave cycle lasts this long. */
     static final float HOVER_PERIOD_SECONDS = UnitAnimator.HOVER_PERIOD_SECONDS;

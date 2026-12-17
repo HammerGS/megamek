@@ -10,13 +10,13 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.LobbyForces;
 import megamek.client.lobby.LobbyRequisition;
 import megamek.client.lobby.RequisitionSkills;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.gdx.UiKit;
+import megamek.client.ui.widgets.Drawable;
 import megamek.common.Player;
 import megamek.common.event.GameListener;
 import megamek.common.event.GameListenerAdapter;

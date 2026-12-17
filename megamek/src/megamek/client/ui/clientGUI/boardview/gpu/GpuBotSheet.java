@@ -24,14 +24,6 @@ import java.util.function.Consumer;
 import java.util.stream.IntStream;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Stack;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.bot.princess.ArtilleryCommandAndControl.ArtilleryOrder;
 import megamek.client.bot.princess.ArtilleryCommandAndControl.SpecialAmmo;
@@ -63,6 +55,14 @@ import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTabs;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Stack;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
 import megamek.common.board.Coords;
 import megamek.common.game.BotStatus;
 
@@ -260,7 +260,6 @@ final class GpuBotSheet implements GpuHud.Component {
         scroll = ui.scrollList(page, true, false);
         scroll.setName("bot-sheet-scroll");
         scroll.setFadeScrollBars(false);
-        scroll.setScrollingDisabled(true, false);
         root.add(scroll).grow().minHeight(0).padTop(space("md")).row();
 
         Table foot = ui.footer(root, true);

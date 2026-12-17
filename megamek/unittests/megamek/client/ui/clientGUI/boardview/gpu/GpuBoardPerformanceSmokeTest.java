@@ -36,9 +36,6 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.profiling.GLProfiler;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import jdk.jfr.Event;
 import jdk.jfr.Name;
 import jdk.jfr.StackTrace;
@@ -46,6 +43,8 @@ import megamek.client.ui.clientGUI.BoardGraphics;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.BoardFocus;
 import megamek.client.ui.clientGUI.boardview.BoardTactical;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.Slider;
 import megamek.common.Configuration;
 import megamek.common.Hex;
 import megamek.common.board.Board;
@@ -493,7 +492,7 @@ class GpuBoardPerformanceSmokeTest {
                         // The switch takes effect in this warmup frame, which builds what the variant first draws.
                         if (configureFrame && graphics.size() > 1 && view == 0 && phase == 0) { setGraphics(shown); }
                         if (configureFrame && compareQuality && view == 0 && phase == 0) {
-                            SelectBox<BoardSwitches.Preset> quality = GpuBoardTestUi.tuning(GpuBoardTestUi.tuning(this),
+                            TuningChoice<BoardSwitches.Preset> quality = GpuBoardTestUi.tuning(GpuBoardTestUi.tuning(this),
                                   "tuning-quality");
                             quality.setSelected(variant == 0 || variant == 3 ? BoardSwitches.Preset.HIGH : comparedQuality);
                         }

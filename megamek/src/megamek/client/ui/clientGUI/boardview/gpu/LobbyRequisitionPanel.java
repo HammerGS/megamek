@@ -21,24 +21,6 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Interpolation;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Stack;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.Value;
-import com.badlogic.gdx.scenes.scene2d.ui.WidgetGroup;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.scenes.scene2d.utils.Layout;
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
@@ -85,6 +67,24 @@ import megamek.client.ui.gdx.UiTextField;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.gdx.UiVirtualList;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Layout;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Stack;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextureRegionDrawable;
+import megamek.client.ui.widgets.Value;
+import megamek.client.ui.widgets.WidgetGroup;
 import megamek.common.TechConstants;
 import megamek.common.loaders.MekSummary;
 import megamek.common.units.UnitRole;
@@ -365,7 +365,7 @@ final class LobbyRequisitionPanel {
         body.add(strip).growX().minWidth(0).pad(space("sm"), space("md"), 0, space("md")).row();
         body.add(drawerHolder).growX().minWidth(0).pad(space("sm"), space("md"), 0, space("md")).row();
         // The drawer keeps its own height and the holder clips it, so it slides rather than squashes
-        drawerHolder.fillX().top().minHeight(Value.prefHeight);
+        drawerHolder.fillX().top().minHeight(Value.PREF_HEIGHT);
         drawerHolder.setClip(true);
 
         count = kit.typeLabel("", "small", "text.secondary");
@@ -1244,7 +1244,7 @@ final class LobbyRequisitionPanel {
         kit.tip(close, true).setText(Messages.getString("Lobby.requisition.closeDossier"));
         UiKit.onChange(close, () -> openDossier(false));
         head.add(close).top().padLeft(space("xs"));
-        dossier.add(head).growX().minWidth(0).minHeight(Value.prefHeight).row();
+        dossier.add(head).growX().minWidth(0).minHeight(Value.PREF_HEIGHT).row();
 
         dossierTabs.setName("lobby-requisition-dossier-tabs");
         UiKit.onChange(dossierTabs, () -> showTab(RequisitionDossier.Tab.values()[dossierTabs.getSelectedIndex()]));
@@ -2436,7 +2436,7 @@ final class LobbyRequisitionPanel {
             dossierSide.setSize(dock.dossierWidth(), getHeight());
             if (slideIn && dock.overlay() && motion) {
                 dossierSide.setPosition(getWidth(), 0);
-                dossierSide.addAction(com.badlogic.gdx.scenes.scene2d.actions.Actions.moveTo(target, 0,
+                dossierSide.addAction(megamek.client.ui.widgets.Actions.moveTo(target, 0,
                       DesignTokens.shipped().duration("medium") / 1000f, Interpolation.pow2Out));
             } else if (!sliding) {
                 dossierSide.setPosition(target, 0);

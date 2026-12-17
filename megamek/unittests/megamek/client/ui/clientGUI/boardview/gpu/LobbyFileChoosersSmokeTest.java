@@ -20,8 +20,6 @@ import java.util.function.Consumer;
 
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
 import megamek.client.Client;
 import megamek.client.generator.enums.SkillGeneratorMethod;
 import megamek.client.lobby.GameOptionsForm;
@@ -31,6 +29,8 @@ import megamek.client.lobby.LobbyFiles;
 import megamek.client.lobby.LobbyPrompts;
 import megamek.client.lobby.PlayerSettingsForm;
 import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.ScrollPane;
 import megamek.common.Hex;
 import megamek.common.Player;
 import megamek.common.board.Board;

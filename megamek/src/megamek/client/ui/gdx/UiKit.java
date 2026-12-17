@@ -11,36 +11,37 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.actions.Actions;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Skin;
-import com.badlogic.gdx.scenes.scene2d.ui.SplitPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Stack;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.ui.Tooltip;
-import com.badlogic.gdx.scenes.scene2d.ui.Widget;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import com.badlogic.gdx.utils.Align;
-import com.badlogic.gdx.utils.Pools;
 import megamek.client.ui.Messages;
 import megamek.client.ui.TableSort;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.DesignTokens.Presentation;
+import megamek.client.ui.widgets.Actions;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.ButtonGroup;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Layout;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Skin;
+import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.SplitPane;
+import megamek.client.ui.widgets.Stack;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextButton;
+import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Widget;
 
 /**
  * The hud-v3 widgets that native views build from a UiTheme's skin (rebuild plan C.3), and the helpers they all use: a
@@ -216,7 +217,7 @@ public final class UiKit {
 
     private static boolean hasTooltip(Actor actor) {
         for (var listener : actor.getListeners()) {
-            if (listener instanceof Tooltip<?>) {
+            if (listener instanceof UiTip) {
                 return true;
             }
         }
@@ -278,10 +279,7 @@ public final class UiKit {
      */
     public ScrollPane scrollList(Actor list) {
         ScrollPane scroll = new ScrollPane(list, skin, "hud-list");
-        scroll.setScrollingDisabled(true, false);
         scroll.setScrollbarsOnTop(true);
-        scroll.setOverscroll(false, false);
-        scroll.setFlickScroll(false);
         wheelWhileHovered(scroll);
         return scroll;
     }
@@ -335,7 +333,7 @@ public final class UiKit {
                 }
             }
         });
-        scroll.addAction(Actions.forever(Actions.run(() -> {
+        scroll.addAction(Actions.eachFrame(() -> {
             ScrollPane.ScrollPaneStyle look = rest;
             if (scroll.isScrollY() && scroll.isDragging()) {
                 look = down;
@@ -348,7 +346,7 @@ public final class UiKit {
             if (scroll.getStyle() != look) {
                 scroll.setStyle(look);
             }
-        })));
+        }));
         return scroll;
     }
 
@@ -360,43 +358,10 @@ public final class UiKit {
         return width > 0 && x >= 0 && x >= right - width && x <= right;
     }
 
-    /**
-     * Gives hud-v3's split pane the Token v0 divider (docs/design-system/tokens.md, Split panes): a subtle line in a
-     * grab band, an accent line while the pointer is on it or drags it. Returns the split pane.
-     */
-    public SplitPane tokenSplit(SplitPane split) {
-        SplitPane.SplitPaneStyle rest = skin.get(UiTheme.TOKEN_SPLIT,
-              SplitPane.SplitPaneStyle.class);
-        SplitPane.SplitPaneStyle active =
-              new SplitPane.SplitPaneStyle(skin.getDrawable("token-split-active"));
-        split.setStyle(rest);
-        boolean[] dragging = { false };
-        split.addListener(new InputListener() {
-            @Override
-            public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
-                dragging[0] = split.isCursorOverHandle();
-                return dragging[0];
-            }
-
-            @Override
-            public void touchUp(InputEvent event, float x, float y, int pointer, int button) {
-                dragging[0] = false;
-            }
-        });
-        split.addAction(Actions.forever(Actions.run(() -> {
-            SplitPane.SplitPaneStyle look =
-                  dragging[0] || split.isCursorOverHandle() ? active : rest;
-            if (split.getStyle() != look) {
-                split.setStyle(look);
-            }
-        })));
-        return split;
-    }
-
     /** A horizontal choice row with the same scroll behaviour and styling as other UIKit lists. */
     public ScrollPane scrollStrip(Actor strip) {
         ScrollPane scroll = scrollList(strip);
-        scroll.setScrollingDisabled(false, true);
+        scroll.setAxis(ScrollPane.Axis.HORIZONTAL);
         scroll.setFadeScrollBars(false);
         scroll.setScrollbarsOnTop(false);
         return scroll;
@@ -478,7 +443,7 @@ public final class UiKit {
         });
     }
 
-    /** Resolve wheel focus at dispatch time: replacing a hovered widget need not produce a Scene2D exit event. */
+    /** Resolve wheel focus at dispatch time: replacing a hovered widget need not produce an exit event. */
     public static void focusScrollAt(Stage stage, int screenX, int screenY) {
         var point = stage.screenToStageCoordinates(new com.badlogic.gdx.math.Vector2(screenX, screenY));
         stage.setScrollFocus(stage.hit(point.x, point.y, true));
@@ -512,12 +477,12 @@ public final class UiKit {
     }
 
     /** Every widget under {@code root} lays itself out again: its fonts' glyphs changed (UiTheme#settle). */
-    public static void relayout(com.badlogic.gdx.scenes.scene2d.Group root) {
+    public static void relayout(Group root) {
         for (Actor child : root.getChildren()) {
-            if (child instanceof com.badlogic.gdx.scenes.scene2d.utils.Layout layout) { layout.invalidate(); }
-            if (child instanceof com.badlogic.gdx.scenes.scene2d.Group group) { relayout(group); }
+            if (child instanceof Layout layout) { layout.invalidate(); }
+            if (child instanceof Group group) { relayout(group); }
         }
-        if (root instanceof com.badlogic.gdx.scenes.scene2d.utils.Layout layout) { layout.invalidateHierarchy(); }
+        if (root instanceof Layout layout) { layout.invalidateHierarchy(); }
     }
 
     /** A label in a Token v0 type style ({@link UiTheme#TYPE_STYLES}) in the color of {@code role}. */
@@ -1169,7 +1134,7 @@ public final class UiKit {
 
     /**
      * Gives a field in a token {@code input} style the {@code border.strong} edge under the pointer anywhere over
-     * {@code root} (the field, or a stack that draws parts over it), which scene2d's TextField lacks. Returns the field.
+     * {@code root} (the field, or a stack that draws parts over it). Returns the field.
      */
     public static <T extends TextField> T hoverEdge(T field, Actor root) {
         if (!(field.getStyle() instanceof UiTheme.TokenFieldStyle rest) || rest.over == null) {
@@ -1199,10 +1164,10 @@ public final class UiKit {
      * The token slider (docs/design-system/tokens.md, Sliders): a pill track and the accent fill up to the thumb, a thin
      * light bar in the game presentation and an accent disc in the app one.
      */
-    public com.badlogic.gdx.scenes.scene2d.ui.Slider.SliderStyle tokenSliderStyle() {
-        return new com.badlogic.gdx.scenes.scene2d.ui.Slider.SliderStyle(
+    public Slider.SliderStyle tokenSliderStyle() {
+        return new Slider.SliderStyle(
               skin.get(presentation == Presentation.GAME ? UiTheme.TOKEN_BAR : UiTheme.TOKEN,
-                    com.badlogic.gdx.scenes.scene2d.ui.Slider.SliderStyle.class));
+                    Slider.SliderStyle.class));
     }
 
     /** A token text input (docs/design-system/tokens.md, Inputs); compact is control.sm high, otherwise control.md. */
@@ -1314,11 +1279,8 @@ public final class UiKit {
     }
 
     /** Makes radio buttons exclusive: exactly one stays selected, the first checked one or else the first. */
-    public com.badlogic.gdx.scenes.scene2d.ui.ButtonGroup<UiChoice> radioGroup(UiChoice... radios) {
-        var group = new com.badlogic.gdx.scenes.scene2d.ui.ButtonGroup<UiChoice>();
-        group.setMinCheckCount(1);
-        group.setMaxCheckCount(1);
-        group.setUncheckLast(true);
+    public ButtonGroup<UiChoice> radioGroup(UiChoice... radios) {
+        var group = new ButtonGroup<UiChoice>();
         group.add(radios);
         return group;
     }
@@ -1382,11 +1344,11 @@ public final class UiKit {
     }
 
     /** Shared numeric controls use the theme's track, mint fill and narrow handle. */
-    public com.badlogic.gdx.scenes.scene2d.ui.Slider.SliderStyle sliderStyle() {
+    public Slider.SliderStyle sliderStyle() {
         var track = skin.newDrawable("white", UiTheme.TRACK); track.setMinHeight(4); track.setMinWidth(0);
         var knob = skin.newDrawable("white", UiTheme.FILL); knob.setMinWidth(4); knob.setMinHeight(14);
         var filled = skin.newDrawable("white", UiTheme.MINT); filled.setMinHeight(4); filled.setMinWidth(0);
-        var style = new com.badlogic.gdx.scenes.scene2d.ui.Slider.SliderStyle(track, knob);
+        var style = new Slider.SliderStyle(track, knob);
         style.knobBefore = filled;
         var active = skin.newDrawable("white", Color.WHITE); active.setMinWidth(4); active.setMinHeight(14);
         style.knobDown = active; style.knobOver = active;
@@ -1576,9 +1538,7 @@ public final class UiKit {
         /** Flips the box as a click does, with a ChangeEvent. */
         public void toggle() {
             ticked(!ticked);
-            ChangeListener.ChangeEvent event = Pools.obtain(ChangeListener.ChangeEvent.class);
-            fire(event);
-            Pools.free(event);
+            fire(new ChangeListener.ChangeEvent());
         }
     }
 
@@ -1709,7 +1669,7 @@ public final class UiKit {
     public final class Meter extends Table {
         private final Label caption;
         private final Label value;
-        private final Cell<Label> valueCell;
+        private final Cell<Actor> valueCell;
         private final Widget bar;
         private final boolean token;
 
@@ -1721,7 +1681,7 @@ public final class UiKit {
                 value = typeLabel("", type, "text.primary");
                 this.caption = typeLabel(caption, type, "text.secondary");
                 add(this.caption).left();
-                valueCell = add(value).right().expandX().padLeft(space("md"));
+                valueCell = this.<Actor>add(value).right().expandX().padLeft(space("md"));
                 row();
                 add(bar).colspan(2).growX().padTop(space("xs"));
                 return;
@@ -1730,7 +1690,7 @@ public final class UiKit {
             value = label("", compact ? "hud-caption" : "hud-button", compact ? size : 13, Color.WHITE);
             this.caption = label(UiTheme.upper(caption), "hud-caption", size, UiTheme.MUTED);
             Cell<Label> captionCell = add(this.caption).left();
-            valueCell = add(value).right().expandX();
+            valueCell = this.<Actor>add(value).right().expandX();
             if (compact) {
                 // .bars2's line box, lower than the labels' cap height and descent: 18.1 units with the bar
                 captionCell.height(size * NORMAL_LINE);

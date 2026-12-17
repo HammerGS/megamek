@@ -14,13 +14,6 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
@@ -41,6 +34,13 @@ import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTabs;
 import megamek.client.ui.gdx.UiTextField;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.common.board.Board;
 
 /**
@@ -179,7 +179,6 @@ final class LobbyUnitBayView {
         ScrollPane scroll = kit.scrollList(page, true, false);
         scroll.setName("bay-scroll");
         scroll.setFadeScrollBars(false);
-        scroll.setScrollingDisabled(true, false);
         body.add(scroll).grow().padTop(space("md")).row();
         body.add(footer()).padTop(space("lg")).row();
         showPage();
@@ -1016,7 +1015,7 @@ final class LobbyUnitBayView {
             chips.add(stance("bay-scan", "target", "CustomMekDialog.labScanTarget", form::scanTarget,
                   form::scanTarget, form::editable)).padRight(space("xs"));
         }
-        if (chips.getChildren().size > 0) {
+        if (chips.getChildren().size() > 0) {
             content.add(chips).row();
             any = true;
         }

@@ -1,8 +1,9 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static com.badlogic.gdx.scenes.scene2d.actions.Actions.forever;
-import static com.badlogic.gdx.scenes.scene2d.actions.Actions.run;
+import static megamek.client.ui.widgets.Actions.eachFrame;
+import static megamek.client.ui.widgets.Actions.run;
+
 
 import java.awt.image.BufferedImage;
 import java.util.List;
@@ -12,11 +13,6 @@ import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.PortraitCatalog;
@@ -26,6 +22,11 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiDialog;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTree;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.common.icons.Portrait;
 
 /**
@@ -114,7 +115,7 @@ final class LobbyPortraitView {
         refreshName();
         // An actor of its own: the layer's actions are its fade, which showing it clears
         Actor pump = new Actor();
-        pump.addAction(forever(run(this::drain)));
+        pump.addAction(eachFrame(this::drain));
         dialog.layer().addActor(pump);
     }
 

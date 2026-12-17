@@ -10,13 +10,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.lobby.RequisitionAdvancedSearch;
 import megamek.client.lobby.RequisitionAdvancedSearch.Choice;
 import megamek.client.lobby.RequisitionAdvancedSearch.Equipment;
@@ -46,6 +39,13 @@ import megamek.client.ui.gdx.UiTabs;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.gdx.UiVirtualList;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
 
 /**
  * The Requisition view's advanced search (gap analysis L11): the unit selector's Total Warfare, Alpha Strike and
@@ -184,7 +184,6 @@ final class LobbyAdvancedSearchView {
         page.top().left();
         scroll = kit.scrollList(page, true, false);
         scroll.setFadeScrollBars(false);
-        scroll.setScrollingDisabled(true, false);
         // No height of its own: the page scrolls in what the view leaves, rather than squeezing the strips above
         root.add(scroll).grow().minHeight(0).prefHeight(0).padTop(space("sm"));
         build();

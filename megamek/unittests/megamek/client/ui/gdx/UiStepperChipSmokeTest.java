@@ -1,22 +1,24 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.gdx;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
+import com.badlogic.gdx.utils.ScreenUtils;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -108,22 +110,25 @@ class UiStepperChipSmokeTest {
             place(ui, stepper);
             float upAt = stepper.up().getX();
             click(ui, stepper.shown());
+            // Compare the actual digits without the moving caret.
+            stepper.field().getStyle().cursor = null;
             type(ui, "12");
-            assertEquals(0, visible(stepper.field(), "visibleTextStart"), "the field shows the first digit");
-            assertEquals(2, visible(stepper.field(), "visibleTextEnd"), "and the last");
+            assertEquals("12", stepper.field().getText());
+            byte[] atEnd = pixels(stepper.field());
+            key(ui, Input.Keys.HOME);
+            assertEquals(0, stepper.field().getCursorPosition());
+            assertArrayEquals(atEnd, pixels(stepper.field()), "moving to the first digit does not scroll the last");
             assertEquals(upAt, stepper.up().getX(), EPSILON, "a value that fits the cell moves nothing");
+            stepper.field().setText("11");
+            ui.draw();
+            assertFalse(Arrays.equals(atEnd, pixels(stepper.field())), "the second digit is visible");
         });
     }
 
-    /** One of a text field's protected bounds of the text it draws. */
-    private static int visible(TextField field, String bound) {
-        try {
-            java.lang.reflect.Field shown = TextField.class.getDeclaredField(bound);
-            shown.setAccessible(true);
-            return shown.getInt(field);
-        } catch (ReflectiveOperationException exception) {
-            throw new AssertionError(exception);
-        }
+    private static byte[] pixels(Actor field) {
+        var area = UiTestStage.bounds(field);
+        return ScreenUtils.getFrameBufferPixels(Math.round(area.x), Math.round(area.y),
+              Math.round(area.width), Math.round(area.height), false);
     }
 
     @Test

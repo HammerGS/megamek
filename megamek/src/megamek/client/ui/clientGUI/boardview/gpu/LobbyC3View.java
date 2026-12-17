@@ -13,18 +13,6 @@ import java.util.function.IntFunction;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.Value;
-import com.badlogic.gdx.scenes.scene2d.ui.WidgetGroup;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.scenes.scene2d.utils.DragAndDrop;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
@@ -47,6 +35,18 @@ import megamek.client.ui.gdx.UiDialog;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiKit.Tone;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.DragAndDrop;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Value;
+import megamek.client.ui.widgets.WidgetGroup;
 
 /**
  * The lobby's C3 network manager, in the forces' place: the configuration templates and Plan Force over the network
@@ -81,7 +81,7 @@ final class LobbyC3View {
     private final Host host;
     private final IntFunction<Drawable> sprites;
     private final Table body = new Table();
-    private final DragAndDrop dragAndDrop = new DragAndDrop();
+    private final DragAndDrop<List<Integer>> dragAndDrop = new DragAndDrop<>();
     private final Set<Integer> selection = new LinkedHashSet<>();
     private final Map<Integer, List<Table>> chips = new HashMap<>();
     private final Map<Table, String> chipFaces = new HashMap<>();
@@ -157,7 +157,6 @@ final class LobbyC3View {
 
         diagrams.top();
         diagramScroll = kit.scrollList(diagrams, true, false);
-        diagramScroll.setScrollingDisabled(true, false);
         diagramScroll.setName("c3-diagrams");
         body.add(diagramScroll).grow().minHeight(0).padTop(space("md")).row();
 
@@ -172,9 +171,9 @@ final class LobbyC3View {
         tray.add(trayHeader).growX().row();
         trayUnits.top().left();
         ScrollPane trayScroll = kit.scrollList(trayUnits, true, false);
-        trayScroll.setScrollingDisabled(false, true);
+        trayScroll.setAxis(ScrollPane.Axis.HORIZONTAL);
         trayScroll.setName("c3-tray-scroll");
-        tray.add(trayScroll).growX().minHeight(Value.prefHeight).padTop(space("xs"));
+        tray.add(trayScroll).growX().minHeight(Value.PREF_HEIGHT).padTop(space("xs"));
         tray.setTouchable(Touchable.enabled);
         tray.addListener(new ClickListener() {
             @Override
@@ -667,13 +666,11 @@ final class LobbyC3View {
         return false;
     }
 
-    private DragAndDrop.Source dragSource(Table chip, int id, String name) {
-        return new DragAndDrop.Source(chip) {
+    private DragAndDrop.Source<List<Integer>> dragSource(Table chip, int id, String name) {
+        return new DragAndDrop.Source<>(chip) {
             @Override
-            public DragAndDrop.Payload dragStart(InputEvent event, float x, float y, int pointer) {
+            public DragAndDrop.Payload<List<Integer>> dragStart(InputEvent event, float x, float y, int pointer) {
                 List<Integer> ids = selection.contains(id) ? List.copyOf(selection) : List.of(id);
-                DragAndDrop.Payload payload = new DragAndDrop.Payload();
-                payload.setObject(ids);
                 Table flying = new Table();
                 flying.setBackground(kit.skin.getDrawable("token-row-lifted"));
                 flying.pad(space("xs"), space("sm"), space("xs"), space("sm"));
@@ -682,20 +679,19 @@ final class LobbyC3View {
                 flying.add(kit.typeLabel(ids.size() == 1 ? name : String.valueOf(ids.size()), "body.strong",
                       "text.primary"));
                 flying.pack();
-                payload.setDragActor(flying);
-                dragAndDrop.setDragActorPosition(-space("md"), flying.getHeight() / 2);
-                return payload;
+                return new DragAndDrop.Payload<>(ids, flying, -space("md"), flying.getHeight() / 2);
             }
         };
     }
 
     /** A target for dragged units; {@code face} is its background while nothing is dragged over it. */
-    private DragAndDrop.Target dropTarget(Table actor, Target target, @Nullable String face) {
-        return new DragAndDrop.Target(actor) {
+    private DragAndDrop.Target<List<Integer>> dropTarget(Table actor, Target target, @Nullable String face) {
+        return new DragAndDrop.Target<>(actor) {
             @Override
-            public boolean drag(DragAndDrop.Source source, DragAndDrop.Payload payload, float x, float y,
+            public boolean drag(DragAndDrop.Source<List<Integer>> source, DragAndDrop.Payload<List<Integer>> payload, float x, float y,
                   int pointer) {
-                if (!(payload.getObject() instanceof List<?> ids) || source.getActor() == actor) {
+                List<Integer> ids = payload.value();
+                if (source.getActor() == actor) {
                     return false;
                 }
                 if (target instanceof Target.RosterUnit unit && ids.contains(unit.id())) {
@@ -706,7 +702,7 @@ final class LobbyC3View {
             }
 
             @Override
-            public void reset(DragAndDrop.Source source, DragAndDrop.Payload payload) {
+            public void reset(DragAndDrop.Source<List<Integer>> source, DragAndDrop.Payload<List<Integer>> payload) {
                 if (chipFaces.containsKey(actor)) {
                     paintSelection();
                 } else {
@@ -715,11 +711,8 @@ final class LobbyC3View {
             }
 
             @Override
-            public void drop(DragAndDrop.Source source, DragAndDrop.Payload payload, float x, float y, int pointer) {
-                List<Integer> ids = new ArrayList<>();
-                for (Object id : (List<?>) payload.getObject()) {
-                    ids.add((Integer) id);
-                }
+            public void drop(DragAndDrop.Source<List<Integer>> source, DragAndDrop.Payload<List<Integer>> payload, float x, float y, int pointer) {
+                List<Integer> ids = payload.value();
                 selection.clear();
                 host.act(board -> board.drop(ids, target));
             }

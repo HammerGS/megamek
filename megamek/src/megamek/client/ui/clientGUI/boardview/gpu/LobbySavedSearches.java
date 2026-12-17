@@ -9,13 +9,6 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 import com.badlogic.gdx.Input;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.utils.Align;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.RequisitionAdvancedSearch;
@@ -32,6 +25,13 @@ import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.gdx.UiTextField;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
 import megamek.logging.MMLogger;
 
 /**
@@ -214,7 +214,7 @@ final class LobbySavedSearches {
     // ---- The list ----
 
     private void fill() {
-        list.clearChildren(true);
+        list.clearChildren();
         List<Saved> shown = store.list();
         count.setText(shown.isEmpty() ? "" : String.valueOf(shown.size()));
         if (shown.isEmpty()) {

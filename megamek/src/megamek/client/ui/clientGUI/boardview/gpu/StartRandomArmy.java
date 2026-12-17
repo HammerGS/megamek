@@ -4,7 +4,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.List;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.scenes.scene2d.actions.Actions;
 import megamek.client.generator.RandomUnitGenerator;
 import megamek.client.lobby.FactionChoice;
 import megamek.client.lobby.ForceGeneratorForm;
@@ -14,6 +13,7 @@ import megamek.client.ratgenerator.RATGenerator;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.gdx.UiDialog;
+import megamek.client.ui.widgets.Actions;
 import megamek.codeUtilities.MathUtility;
 import megamek.common.icons.Camouflage;
 import megamek.common.loaders.MekSummary;

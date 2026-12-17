@@ -7,7 +7,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
+import megamek.client.ui.widgets.Actor;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -31,7 +31,7 @@ class UiCardGridSmokeTest {
             };
             grid.items(cards(1000), card); ui.draw(); ui.draw();
             // 400 units show four rows of 122; one more row on each side is ready, so at most 6 rows of 2 exist.
-            assertTrue(grid.getChildren().size <= 12, "Offscreen choices do not create a thousand preview actors");
+            assertTrue(grid.getChildren().size() <= 12, "Offscreen choices do not create a thousand preview actors");
             Actor first = grid.findActor("choice-0"), second = grid.findActor("choice-1");
             assertEquals(first.getWidth(), second.getWidth(), .01f);
             assertEquals(grid.getWidth(), second.getRight(), .5f, "Two columns fill the width");
@@ -47,8 +47,8 @@ class UiCardGridSmokeTest {
             Actor first0 = grid.findActor("choice-0");
             scroll.setScrollY(scroll.getMaxY()); scroll.updateVisualScroll(); ui.draw(); ui.draw();
             assertNull(first0.getStage(), "Far rows are removed from the stage, which releases their previews");
-            assertTrue(grid.getChildren().size <= (6 + 2 * UiCardGrid.KEEP_ROWS) * 2,
-                  "A bounded window of cards stays, not every card scrolled past: " + grid.getChildren().size);
+            assertTrue(grid.getChildren().size() <= (6 + 2 * UiCardGrid.KEEP_ROWS) * 2,
+                  "A bounded window of cards stays, not every card scrolled past: " + grid.getChildren().size());
             Actor last = grid.findActor("choice-999"); assertNotNull(last); click(ui, last);
             assertEquals(999, chosen.get());
             scrolled = created.get();
@@ -56,10 +56,10 @@ class UiCardGridSmokeTest {
             assertTrue(created.get() > scrolled, "Returning far rows are created again");
             assertTrue(grid.findActor("choice-0").isVisible() && last.getStage() == null);
             grid.items(cards(3), card); scroll.setScrollY(0); scroll.updateVisualScroll(); ui.draw(); ui.draw();
-            assertEquals(3, grid.getChildren().size); assertEquals(0, scroll.getMaxY(), .01f);
+            assertEquals(3, grid.getChildren().size()); assertEquals(0, scroll.getMaxY(), .01f);
             click(ui, grid.findActor("choice-2")); assertEquals(2, chosen.get());
             grid.items(cards(0), card); ui.draw(); ui.draw();
-            assertEquals(0, grid.getChildren().size);
+            assertEquals(0, grid.getChildren().size());
         });
     }
 
@@ -87,7 +87,7 @@ class UiCardGridSmokeTest {
             scroll.setScrollY(scroll.getMaxY()); scroll.updateVisualScroll(); ui.draw(); ui.draw();
             Actor last = grid.findActor("choice-402"); assertNotNull(last); click(ui, last);
             assertEquals(402, chosen.get());
-            assertTrue(grid.getChildren().size <= 2 + (6 + 2 * UiCardGrid.KEEP_ROWS) * 2, "Far rows are removed");
+            assertTrue(grid.getChildren().size() <= 2 + (6 + 2 * UiCardGrid.KEEP_ROWS) * 2, "Far rows are removed");
         });
     }
 

@@ -9,11 +9,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -33,7 +33,7 @@ class UiScrollListSmokeTest {
                 Table row = new Table();
                 row.add(ui.kit.typeLabel("", "body", "text.primary")).expandX().right();
                 return row;
-            }, (row, item) -> ((Label) ((Table) row).getChildren().first()).setText(item));
+            }, (row, item) -> ((Label) ((Table) row).getChildren().getFirst()).setText(item));
             list.setItems(items);
             ScrollPane pane = ui.kit.scrollList(list, true, false);
             ui.window.addActor(pane);
@@ -48,7 +48,7 @@ class UiScrollListSmokeTest {
             assertEquals(300 - strip, list.getWidth(), .01f, "the rows, and so their washes, end before the strip");
             for (Actor row : list.getChildren()) {
                 if (row.isVisible()) {
-                    Label text = (Label) ((Table) row).getChildren().first();
+                    Label text = (Label) ((Table) row).getChildren().getFirst();
                     float right = text.localToActorCoordinates(list, new Vector2(text.getWidth(), 0)).x;
                     assertTrue(right <= list.getWidth(), "a row's trailing text ends left of the bar: " + right);
                 }

@@ -4,15 +4,15 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.ui.Messages;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
 
 /**
  * The suite's legal notice in libGDX, the Swing {@code LicensingDialog.buildLegalHtml} as the start screen's welcome

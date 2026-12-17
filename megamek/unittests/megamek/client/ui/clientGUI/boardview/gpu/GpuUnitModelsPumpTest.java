@@ -15,7 +15,6 @@ import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
 import megamek.common.board.Coords;
 import megamek.common.loaders.MekFileParser;
 import megamek.common.units.Entity;
@@ -52,7 +51,7 @@ class GpuUnitModelsPumpTest {
                         view = new GpuBattleView(fixture.source);
                         view.create();
                         GpuBoardTestUi.present(view);
-                        SelectBox<UnitDisplayMode> display = GpuTestSupport.field(GpuBoardTestUi.tuning(view),
+                        TuningChoice<UnitDisplayMode> display = GpuTestSupport.field(GpuBoardTestUi.tuning(view),
                               "unitDisplayMode");
                         GpuUnitModels library = GpuTestSupport.field(view, "unitModels");
                         Map<String, ModelInstance> shown = GpuTestSupport.field(view, "unitInstances");

@@ -11,12 +11,12 @@ import java.util.ArrayList;
 import java.util.Deque;
 import java.util.List;
 
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.gdx.UiDialog;
 import megamek.client.ui.gdx.UiSegmented;
 import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.Label;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 

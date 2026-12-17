@@ -21,23 +21,6 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Stack;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton.TextButtonStyle;
-import com.badlogic.gdx.scenes.scene2d.ui.Value;
-import com.badlogic.gdx.scenes.scene2d.ui.WidgetGroup;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
@@ -61,6 +44,24 @@ import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Layout;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Stack;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextButton.TextButtonStyle;
+import megamek.client.ui.widgets.TextureRegionDrawable;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Value;
+import megamek.client.ui.widgets.WidgetGroup;
 import megamek.common.board.BoardDimensions;
 import megamek.common.board.BoardEditorBlueprint;
 import megamek.common.loaders.MapSettings;
@@ -401,7 +402,6 @@ final class LobbyMapSetupView {
 
         list.top().left();
         listScroll = kit.scrollList(list, true, false);
-        listScroll.setScrollingDisabled(true, false);
         listScroll.setName("map-board-list");
         // A few boards at least: on a short window the drawer scrolls rather than squeezing the list away
         float listMinimum = 4 * size("control.md");
@@ -422,7 +422,6 @@ final class LobbyMapSetupView {
         placing.add(addToStack);
         drawer.add(placing).growX().padTop(space("sm")).row();
         drawerScroll = kit.scrollList(drawer, true, false);
-        drawerScroll.setScrollingDisabled(true, false);
         drawerScroll.setName("map-drawer-scroll");
         drawerWidth = new Value() {
             @Override
@@ -578,7 +577,7 @@ final class LobbyMapSetupView {
             }
         }
         drawerScroll.setVisible(!space);
-        drawerCell.width(space ? Value.zero : drawerWidth).padLeft(space ? 0 : space("md"));
+        drawerCell.width(space ? Value.ZERO : drawerWidth).padLeft(space ? 0 : space("md"));
         drawerScroll.invalidateHierarchy();
         spaceHint.setVisible(space);
         table.show(picture);
@@ -1381,7 +1380,7 @@ final class LobbyMapSetupView {
             columns = Math.max(1, picture.mapWidth());
             lines = Math.max(1, picture.mapHeight());
             aspect = aspect(picture);
-            if (space != picture.space() || getChildren().size != (picture.space() ? 1 : picture.slots().size())) {
+            if (space != picture.space() || getChildren().size() != (picture.space() ? 1 : picture.slots().size())) {
                 clearChildren();
             }
             space = picture.space();
@@ -1396,7 +1395,7 @@ final class LobbyMapSetupView {
                 }
             } else {
                 for (Slot slot : picture.slots()) {
-                    if (slot.index() >= getChildren().size) {
+                    if (slot.index() >= getChildren().size()) {
                         addActor(new SlotTile(slot.index()));
                     }
                     ((SlotTile) getChildren().get(slot.index())).show(slot, picture);
@@ -1440,7 +1439,7 @@ final class LobbyMapSetupView {
                 int line = index / columns;
                 child.setBounds(left + column * (tileWidth + gap), top - (line + 1) * tileHeight - line * gap,
                       tileWidth, tileHeight);
-                if (child instanceof com.badlogic.gdx.scenes.scene2d.utils.Layout layout) {
+                if (child instanceof Layout layout) {
                     layout.validate();
                 }
                 index++;

@@ -37,20 +37,20 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Skin;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.ui.Widget;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.scenes.scene2d.utils.FocusListener;
 import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.FocusListener;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Skin;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Widget;
 
 /**
  * A health bar for a number from 0 to its most, such as a location's armor (docs/design-system/tokens.md, Steppers):
@@ -89,7 +89,7 @@ public final class UiHealthBar extends Table {
         up = kit.button("button-icon" + UiTheme.COMPACT, "add", null, null);
         field = kit.input("", true);
         field.setAlignment(Align.right);
-        field.setTextFieldFilter(new TextField.TextFieldFilter.DigitsOnlyFilter());
+        field.setTextFieldFilter(TextField.DIGITS);
         field.setMaxLength(String.valueOf(this.max).length());
         Label most = kit.typeLabel("/ " + this.max, "small", "text.secondary");
         // the row ends on the most, flush with the controls of the rows round it

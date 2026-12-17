@@ -29,10 +29,6 @@ import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.GLFrameBuffer;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.TooltipManager;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.scenes.scene2d.utils.TransformDrawable;
 import com.badlogic.gdx.utils.BufferUtils;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.GdxRuntimeException;
@@ -44,6 +40,9 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.LauncherReadySignal;
 import megamek.client.ui.util.ScreenFit;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.TransformDrawable;
 import megamek.logging.MMLogger;
 import org.lwjgl.glfw.GLFW;
 import org.lwjgl.opengl.GL11;
@@ -151,7 +150,7 @@ public final class GpuHost {
         LobbyBoardPreview.Inset preview(BoardCamera camera, BoardSource.Frame frame, BoardSource.UiPreferences preferences);
     }
 
-    /** Scene2D uses a zero near plane. Reuse the board's Java projection for both drawing and pointer picks. */
+    /** The stage uses a zero near plane. Reuse the board's Java projection for both drawing and pointer picks. */
     static ScreenViewport screenViewport() {
         var camera = new BoardProjectionCamera();
         camera.near = 0;
@@ -820,7 +819,7 @@ public final class GpuHost {
 
     /** GPU thread: the window's tooltips show after the delay the player set. */
     static void tooltipDelay() {
-        TooltipManager.getInstance().initialTime = Math.max(0, GUIPreferences.getInstance().getTooltipDelay()) / 1000f;
+        megamek.client.ui.gdx.UiTip.setDelay(Math.max(0, GUIPreferences.getInstance().getTooltipDelay()) / 1000f);
     }
 
     /** The window's listener: hands each frame to the scene and switches scenes between frames. */

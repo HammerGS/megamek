@@ -1,8 +1,9 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import static com.badlogic.gdx.scenes.scene2d.actions.Actions.forever;
-import static com.badlogic.gdx.scenes.scene2d.actions.Actions.run;
+import static megamek.client.ui.widgets.Actions.eachFrame;
+import static megamek.client.ui.widgets.Actions.run;
+
 
 import java.util.HashMap;
 import java.util.Map;
@@ -10,21 +11,6 @@ import java.util.Map;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
@@ -48,6 +34,21 @@ import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.gdx.UiTextField;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
 import megamek.common.Player;
 import megamek.common.board.Board;
 
@@ -174,7 +175,7 @@ final class LobbyPlayersPanel {
         chatList.top().left();
         chatScroll = kit.scrollList(chatList, true);
         chatScroll.setName("lobby-chat-log");
-        chatScroll.addAction(forever(run(this::keepChatAtEnd)));
+        chatScroll.addAction(eachFrame(this::keepChatAtEnd));
         Label sample = kit.typeLabel("", "body", "text.secondary");
         Drawable frame = chatScroll.getStyle().background;
         chatHeight = CHAT_LINES * sample.getStyle().font.getLineHeight() * sample.getFontScaleY()
@@ -284,9 +285,9 @@ final class LobbyPlayersPanel {
         roster.scrollTo(at.x, at.y, card.getWidth(), card.getHeight(), false, true);
         card.clearActions();
         card.setBackground(kit.skin.getDrawable("token-card-selected"));
-        card.addAction(com.badlogic.gdx.scenes.scene2d.actions.Actions.sequence(
-              com.badlogic.gdx.scenes.scene2d.actions.Actions.delay(REVEAL_SECONDS),
-              com.badlogic.gdx.scenes.scene2d.actions.Actions.run(() -> card.setBackground(cardBackground(id)))));
+        card.addAction(megamek.client.ui.widgets.Actions.sequence(
+              megamek.client.ui.widgets.Actions.delay(REVEAL_SECONDS),
+              megamek.client.ui.widgets.Actions.run(() -> card.setBackground(cardBackground(id)))));
     }
 
     /** Marks player {@code id}'s card as receiving the units being added; -1 marks none. */
@@ -454,7 +455,7 @@ final class LobbyPlayersPanel {
         float gap = space("xs");
         HorizontalGroup icons = new HorizontalGroup() {
             private void fitIcons() {
-                int count = getChildren().size;
+                int count = getChildren().size();
                 float fullWidth = count * normalSize + Math.max(0, count - 1) * gap;
                 float side = getWidth() > 0 && fullWidth > getWidth() ? normalSize / 2 : normalSize;
                 boolean changed = false;

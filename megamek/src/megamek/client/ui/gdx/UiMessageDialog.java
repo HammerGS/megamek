@@ -6,13 +6,13 @@ import java.util.function.IntConsumer;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextButton;
+import megamek.client.ui.widgets.Touchable;
 
 /** A stage-owned question/report. The callback gets the button index, or -1 for Escape/close. No resources to dispose. */
 public final class UiMessageDialog {
@@ -62,23 +62,23 @@ public final class UiMessageDialog {
                 if (key != Input.Keys.TAB && key != Input.Keys.LEFT && key != Input.Keys.RIGHT) { return false; }
                 if (!buttons.hasChildren()) { return false; }
                 activation = -1;
-                int at = buttons.getChildren().indexOf(stage.getKeyboardFocus(), true);
+                int at = buttons.getChildren().indexOf(stage.getKeyboardFocus());
                 int direction = key == Input.Keys.LEFT || key == Input.Keys.TAB
                       && (Gdx.input.isKeyPressed(Input.Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Input.Keys.SHIFT_RIGHT)) ? -1 : 1;
-                stage.setKeyboardFocus(buttons.getChildren().get(Math.floorMod(at + direction, buttons.getChildren().size)));
+                stage.setKeyboardFocus(buttons.getChildren().get(Math.floorMod(at + direction, buttons.getChildren().size())));
                 return true;
             }
             @Override public boolean keyUp(InputEvent event, int key) {
                 if (key != activation) { return false; }
                 activation = -1;
-                int at = buttons.getChildren().indexOf(stage.getKeyboardFocus(), true);
+                int at = buttons.getChildren().indexOf(stage.getKeyboardFocus());
                 if (at >= 0) { finish.accept(at); }
                 return true;
             }
         });
         stage.addActor(layer[0]);
         layer[0].open(true);
-        if (buttons.hasChildren()) { stage.setKeyboardFocus(buttons.getChildren().peek()); }
+        if (buttons.hasChildren()) { stage.setKeyboardFocus(buttons.getChildren().getLast()); }
         else { layer[0].focus(); }
         return layer[0];
     }

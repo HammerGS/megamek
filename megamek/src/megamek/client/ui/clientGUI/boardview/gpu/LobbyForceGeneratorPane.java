@@ -5,12 +5,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.utils.Align;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.ForceGeneratorForm;
@@ -24,6 +18,12 @@ import megamek.client.ui.gdx.UiFilterChip;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTree;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
 import megamek.common.units.Entity;
 
 /**
@@ -139,7 +139,6 @@ final class LobbyForceGeneratorPane {
         treeControls.setName("army-force-search");
         root.add(treeControls).padTop(space("lg")).row();
         ScrollPane treeScroll = kit.scrollList(tree, true);
-        treeScroll.setScrollingDisabled(true, false);
         treeScroll.setName("army-force-tree-scroll");
         root.add(treeScroll).width(width).height(size("dialog.sm") * 0.6f).padTop(space("xs")).row();
 

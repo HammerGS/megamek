@@ -4,8 +4,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.List;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.lobby.NovaNetworkForm;
 import megamek.client.lobby.NovaNetworkForm.Unit;
 import megamek.client.ui.Messages;
@@ -13,6 +11,8 @@ import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiDialog;
 import megamek.client.ui.gdx.UiKit;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
 
 /**
  * The Nova CEWS networks as a card over the battle, read only, the native counterpart of the Swing Nova network view:

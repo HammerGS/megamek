@@ -6,11 +6,11 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Set;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Stage;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.RandomArmyForm;
 import megamek.client.lobby.VictoryConditionsForm;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Stage;
 import megamek.logging.MMLogger;
 
 /**

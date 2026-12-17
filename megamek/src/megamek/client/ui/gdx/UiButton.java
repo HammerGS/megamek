@@ -9,17 +9,18 @@ import java.util.Map;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.scenes.scene2d.utils.Layout;
 import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Layout;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextButton;
 
 /**
  * A hud-v3 button (.b and its variants; {@link UiKit#button} builds them). It shows the pressed state its view sets and
@@ -55,7 +56,12 @@ public class UiButton extends TextButton {
         clearChildren();
     }
 
-    /** Scene2D's click toggle still flips Button's own field; the look follows only {@link #pressed}. */
+    /** A command's pressed look belongs to the view. Clicking only requests the command. */
+    @Override
+    protected void activate() {
+        fire(new ChangeListener.ChangeEvent());
+    }
+
     @Override
     public boolean isChecked() {
         return pressed;
@@ -177,7 +183,7 @@ public class UiButton extends TextButton {
         }
     }
 
-    /** A token style's checked face while disabled; Scene2D's disabled face would hide that the button is on. */
+    /** A token style's checked face while disabled; the default disabled face would hide that the button is on. */
     @Override
     protected Drawable getBackgroundDrawable() {
         if (isDisabled() && isChecked() && getStyle() instanceof UiTheme.TokenButtonStyle style

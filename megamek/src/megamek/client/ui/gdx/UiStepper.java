@@ -8,21 +8,21 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Cursor;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.scenes.scene2d.utils.FocusListener;
-import com.badlogic.gdx.scenes.scene2d.utils.NinePatchDrawable;
 import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.FocusListener;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.NinePatchDrawable;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextField;
 
 /**
  * A compact whole-number stepper: an optional caption, then − the value + ({@code button-icon} compact buttons round the
@@ -120,7 +120,7 @@ public final class UiStepper extends Table {
         typed.setAlignment(Align.center);
         typed.setMaxLength(Math.max(String.valueOf(min).length(), String.valueOf(max).length()));
         typed.setTextFieldFilter((textField, character) -> Character.isDigit(character)
-              || (character == '-' && min < 0 && minusFits(textField.getText(), insertionPoint(textField),
+              || (character == '-' && min < 0 && minusFits(textField.getText(), textField.getSelectionStart(),
               textField.getSelection())));
         // Each key changes the field, not the value; Enter or leaving the field sets it
         typed.addListener(new ChangeListener() {
@@ -331,12 +331,6 @@ public final class UiStepper extends Table {
                 fire(new ChangeListener.ChangeEvent());
             }
         }
-    }
-
-    /** Where a typed key goes in {@code field}: the start of its selection, or its cursor. */
-    private static int insertionPoint(com.badlogic.gdx.scenes.scene2d.ui.TextField field) {
-        return field.getSelection().isEmpty() ? field.getCursorPosition()
-              : Math.min(field.getSelectionStart(), field.getCursorPosition());
     }
 
     /** Whether a minus typed at {@code at} in {@code text}, replacing {@code selection}, leads a lone sign. */

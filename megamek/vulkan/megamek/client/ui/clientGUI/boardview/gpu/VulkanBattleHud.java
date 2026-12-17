@@ -9,15 +9,15 @@ import java.util.Map;
 import java.util.Objects;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.scenes.scene2d.Stage;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Stage;
 import megamek.common.board.Coords;
 import org.megamek.render.ui.Button;
 import org.megamek.render.vulkan.VulkanDevice;
 import org.megamek.render.vulkan.VulkanPipelineCache;
 import org.megamek.render.vulkan.VulkanTarget;
 
-/** One instance of the client HUD, with Scene2D drawing directly into the Vulkan UI pass. */
+/** One instance of the client HUD, drawing directly into the Vulkan UI pass. */
 final class VulkanBattleHud implements AutoCloseable {
     private final VulkanTarget target;
     final BoardCamera camera;

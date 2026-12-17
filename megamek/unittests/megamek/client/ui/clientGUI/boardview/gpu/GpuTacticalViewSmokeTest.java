@@ -38,10 +38,6 @@ import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
 import megamek.client.Client;
 import megamek.client.ui.clientGUI.BoardGraphics;
 import megamek.client.ui.clientGUI.ClientGUI;
@@ -55,6 +51,9 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.panels.phaseDisplay.MovementDisplay;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.util.PlayerColour;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.Touchable;
 import megamek.common.Hex;
 import megamek.common.Player;
 import megamek.common.ResolvedAttack;
@@ -383,7 +382,7 @@ class GpuTacticalViewSmokeTest {
         GpuBoardTestUi.<Slider>tuning(view, "Time of day").setValue(13);
         // The 3D view in its 3D Models display, which the Tactical View overrides with icons.
         @SuppressWarnings("unchecked")
-        var display = (SelectBox<UnitDisplayMode>) field(GpuBoardTestUi.tuning(view), "unitDisplayMode");
+        var display = (TuningChoice<UnitDisplayMode>) field(GpuBoardTestUi.tuning(view), "unitDisplayMode");
         var shown = (Map<String, ModelInstance>) field(view, "unitInstances");
         display.setSelected(UnitDisplayMode.MODELS);
         // The models stream in (GpuUnitModels#pump): each unit's meeple stands until its model is ready.

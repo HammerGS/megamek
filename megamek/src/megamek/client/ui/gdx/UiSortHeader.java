@@ -3,16 +3,15 @@ package megamek.client.ui.gdx;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.utils.Align;
-import com.badlogic.gdx.utils.Pools;
 import megamek.client.ui.TableSort;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
 
 /**
  * A sortable column's title over a list: the overline name in text.muted, text.secondary under the pointer, and, while
@@ -61,12 +60,7 @@ public final class UiSortHeader extends Table {
         clicks = new ClickListener() {
             @Override
             public void clicked(InputEvent event, float x, float y) {
-                ChangeListener.ChangeEvent change = Pools.obtain(ChangeListener.ChangeEvent.class);
-                try {
-                    fire(change);
-                } finally {
-                    Pools.free(change);
-                }
+                fire(new ChangeListener.ChangeEvent());
             }
         };
         addListener(clicks);

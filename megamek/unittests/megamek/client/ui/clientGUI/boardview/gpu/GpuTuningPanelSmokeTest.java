@@ -34,17 +34,6 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.CheckBox;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
-import com.badlogic.gdx.utils.Pools;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.MMConstants;
 import megamek.MegaMek;
@@ -55,6 +44,16 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.CheckBox;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextButton;
 import megamek.common.board.Board;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.Game;
@@ -127,7 +126,7 @@ class GpuTuningPanelSmokeTest {
         }
 
         /**
-         * Writes {name}.png once the last click's visual press (Scene2D's 0.1 s) is over, with the panel's texts
+         * Writes {name}.png once the last click's visual press (the button's 0.1 s) is over, with the panel's texts
          * checked for missing message keys.
          */
         void capture(String name) throws InterruptedException {
@@ -293,7 +292,7 @@ class GpuTuningPanelSmokeTest {
                 hud.click("tuning-board-tab");
                 Slider slider = hud.find("Hex scale");
                 Slider.SliderStyle normal = slider.getStyle();
-                int listeners = hud.hud.stage.getRoot().getCaptureListeners().size;
+                int listeners = hud.hud.stage.getRoot().getCaptureListeners().size();
                 hud.click(slider);
                 assertSame(normal.knobOver, slider.getStyle().knob, "Keyboard focus highlights the handle");
                 Input original = Gdx.input;
@@ -336,7 +335,7 @@ class GpuTuningPanelSmokeTest {
                     assertNull(hud.hud.stage.getKeyboardFocus(), "Disabled sliders cannot take focus");
                     hud.hud.keyUp(Input.Keys.RIGHT, KeyEvent.VK_RIGHT);
                     assertSame(normal, slider.getStyle());
-                    assertEquals(listeners, hud.hud.stage.getRoot().getCaptureListeners().size);
+                    assertEquals(listeners, hud.hud.stage.getRoot().getCaptureListeners().size());
 
                     hud.<Slider>model("Hex scale").setDisabled(false);
                     hud.click(slider);
@@ -353,7 +352,7 @@ class GpuTuningPanelSmokeTest {
                     hud.click(slider);
                     slider.remove();
                     assertNull(hud.hud.stage.getKeyboardFocus());
-                    assertEquals(listeners, hud.hud.stage.getRoot().getCaptureListeners().size,
+                    assertEquals(listeners, hud.hud.stage.getRoot().getCaptureListeners().size(),
                           "Removing a slider removes its stage listener too");
                 } finally { Gdx.input = original; }
             }
@@ -424,7 +423,7 @@ class GpuTuningPanelSmokeTest {
                     Rectangle menu = GpuHudTestStage.bounds(hud.find("utility-menu"));
                     Rectangle view = GpuHudTestStage.bounds(hud.find("utility-view"));
                     // One plate holds the utilities: it ends at the right gap, the Menu last in it inside its padding.
-                    com.badlogic.gdx.scenes.scene2d.ui.Table plate = hud.find("utility-plate");
+                    Table plate = hud.find("utility-plate");
                     Rectangle plateBounds = GpuHudTestStage.bounds(plate);
                     assertEquals(size[0] - metrics.gap(), plateBounds.x + plateBounds.width, .5f,
                           "The utility plate is last at the right gap " + at);
@@ -1124,7 +1123,7 @@ class GpuTuningPanelSmokeTest {
     private static List<Actor> controls(Group page) {
         List<Actor> controls = new ArrayList<>();
         for (Actor actor : page.getChildren()) {
-            if (actor instanceof Slider || actor instanceof SelectBox<?> || actor instanceof TextButton) {
+            if (actor instanceof Slider || actor instanceof TuningChoice<?> || actor instanceof TextButton) {
                 assertNotNull(actor.getName(), "every model control is named: " + actor);
                 controls.add(actor);
             } else if (actor instanceof Group group) {
@@ -1142,7 +1141,7 @@ class GpuTuningPanelSmokeTest {
     private static Label readingOf(Hud hud, String name) {
         Slider slider = hud.find(name);
         Group row = slider.getParent();
-        return (Label) row.getChildren().get(row.getChildren().indexOf(slider, true) + 1);
+        return (Label) row.getChildren().get(row.getChildren().indexOf(slider) + 1);
     }
 
     /** The actor's right edge in stage units. */
@@ -1169,9 +1168,7 @@ class GpuTuningPanelSmokeTest {
 
     /** A ChangeEvent on the model's button, as a click on it fires. */
     private static void fire(TextButton model) {
-        ChangeListener.ChangeEvent event = Pools.obtain(ChangeListener.ChangeEvent.class);
-        model.fire(event);
-        Pools.free(event);
+        model.fire(new ChangeListener.ChangeEvent());
     }
 
     /** A left click at the actor's centre through the harness's stage. */

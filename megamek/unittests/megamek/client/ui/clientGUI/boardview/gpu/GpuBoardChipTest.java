@@ -3,7 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
+import megamek.client.ui.widgets.Actor;
 import org.junit.jupiter.api.Test;
 
 /** The board chip's column, shared by deployment's and movement's chips: the chip on the unit, inside the window. */

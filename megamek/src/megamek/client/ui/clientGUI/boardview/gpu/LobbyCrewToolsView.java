@@ -7,10 +7,6 @@ import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.RandomNamesForm;
 import megamek.client.lobby.RandomSkillsForm;
@@ -22,6 +18,10 @@ import megamek.client.ui.gdx.UiDialog;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiSliderInput;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.Table;
 
 /**
  * The lobby's crew tools in a {@link UiDialog}: the random skills (the client whose units they are for, the method,
@@ -90,7 +90,7 @@ final class LobbyCrewToolsView {
         LobbyCrewToolsView view = new LobbyCrewToolsView(kit, dialog, "names", host, close);
         view.clients(form.clientNames(), form::selected, form::select);
         view.select("faction", "RandomNameDialog.lblFaction", form.factions(), form::faction, form::faction);
-        Slider female = new Slider(0, 100, 1, false, kit.tokenSliderStyle());
+        Slider female = new Slider(0, 100, 1, kit.tokenSliderStyle());
         female.setName("names-female");
         female.setProgrammaticChangeEvents(false);
         female.addListener(new UiSliderInput(female));

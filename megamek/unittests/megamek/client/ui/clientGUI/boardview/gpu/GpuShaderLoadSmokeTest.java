@@ -26,12 +26,11 @@ import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.graphics.g3d.Renderable;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import com.badlogic.gdx.utils.Array;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.clientGUI.GUIPreferences;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.TextField;
 import megamek.common.Player;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.BoardEditorBlueprint;
@@ -159,7 +158,7 @@ class GpuShaderLoadSmokeTest {
                             step++;
                         } else if (step == 6 && seconds > 36) {
                             watch.optionalView(true);
-                            ((SelectBox<?>) GpuTestSupport.field(tuning, "antiAliasing")).setSelectedIndex(1);
+                            ((TuningChoice<?>) GpuTestSupport.field(tuning, "antiAliasing")).setSelectedIndex(1);
                             BoardCamera.renderScale = .75f;
                             step++;
                         } else if (step == 7 && seconds > 39) {
@@ -168,7 +167,7 @@ class GpuShaderLoadSmokeTest {
                         } else if (step == 8 && seconds > 43) {
                             watch.optionalView(false);
                             tuning.setWireframe(false);
-                            ((SelectBox<?>) GpuTestSupport.field(tuning, "antiAliasing")).setSelectedIndex(0);
+                            ((TuningChoice<?>) GpuTestSupport.field(tuning, "antiAliasing")).setSelectedIndex(0);
                             BoardCamera.renderScale = 1;
                             step++;
                         } else if (step == 9 && seconds > 45) {
@@ -443,7 +442,7 @@ class GpuShaderLoadSmokeTest {
                             assertTrue(output.isDirectory() || output.mkdirs());
                             GpuBoardTestUi.capture(new File(output, "editor-scorch-gallery.png"));
                             watch.check();
-                            SelectBox<BoardSwitches.Preset> quality = GpuBoardTestUi.tuning(this, "tuning-quality");
+                            TuningChoice<BoardSwitches.Preset> quality = GpuBoardTestUi.tuning(this, "tuning-quality");
                             quality.setSelected(BoardSwitches.Preset.HIGH);
                             changedLighting = true;
                             relightStarted = System.nanoTime();

@@ -17,16 +17,6 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
@@ -39,6 +29,16 @@ import megamek.client.ui.gdx.UiKit.Tone;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.panels.phaseDisplay.DeploymentDisplay.DeployCommand;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Touchable;
 import megamek.common.enums.GamePhase;
 import megamek.common.units.Entity;
 
@@ -544,7 +544,7 @@ final class GpuUnitCard implements GpuHud.Component {
                   .right().padLeft(8);
         }
         header.add(closeButton()).size(28).padLeft(2).padRight(-6);
-        int columns = header.getCells().size;
+        int columns = header.getCells().size();
         header.row();
         Label subtitle = ui.label(subtitle(unit, next.scope()), "hud-body", low ? 11 : 12, UiTheme.MUTED);
         subtitle.setEllipsis(true);
@@ -1360,8 +1360,8 @@ final class GpuUnitCard implements GpuHud.Component {
             validate();
             float previous = batch.getPackedColor();
             float alpha = getColor().a * parentAlpha;
-            com.badlogic.gdx.utils.Array<Cell> parts = getCells();
-            for (int index = 0; index < parts.size && index < cells.size(); index++) {
+            var parts = getCells();
+            for (int index = 0; index < parts.size() && index < cells.size(); index++) {
                 Actor part = parts.get(index).getActor();
                 DamageTier tier = cells.get(index).tier();
                 float x = getX() + part.getX();

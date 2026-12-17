@@ -6,12 +6,6 @@ import java.util.List;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.actions.Actions;
-import com.badlogic.gdx.scenes.scene2d.actions.SequenceAction;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.lobby.LobbyGameMaster;
 import megamek.client.lobby.LobbyGameMaster.Ballot;
 import megamek.client.lobby.LobbyGameMaster.Choice;
@@ -23,6 +17,11 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Actions;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
 
 /**
  * The Game Master's seat at the head of the lobby table, in the top bar: a framed special button with the violet shield
@@ -308,7 +307,7 @@ final class LobbyGameMasterSeat extends Table {
         boolean rest = shown.seat() == Seat.MINE;
         target.clearActions();
         float step = LobbyTopBar.PULSE_SECONDS / (2 * LobbyTopBar.PULSE_FLASHES);
-        SequenceAction flashes = Actions.sequence();
+        Actions.Sequence flashes = Actions.sequence();
         for (int flash = 0; flash < LobbyTopBar.PULSE_FLASHES; flash++) {
             flashes.addAction(Actions.run(() -> target.setChecked(!rest)));
             flashes.addAction(Actions.delay(step));

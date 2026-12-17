@@ -1,13 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.scenes.scene2d.utils.FocusListener;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.LobbyBattlefield;
 import megamek.client.lobby.LobbySnapshot;
@@ -21,6 +14,13 @@ import megamek.client.ui.gdx.UiPictureCard;
 import megamek.client.ui.gdx.UiSummaryCard;
 import megamek.client.ui.gdx.UiTextField;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.FocusListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextField;
 
 /**
  * The lobby's right column: the battlefield. The map as the minimap draws it with the deployment zones, which opens the
@@ -160,7 +160,7 @@ final class LobbyBattlefieldPanel {
     /** A field for a whole number, sent when Enter is pressed or the field loses the focus. */
     private UiTextField numberField() {
         UiTextField field = kit.input("", true);
-        field.setTextFieldFilter(new TextField.TextFieldFilter.DigitsOnlyFilter());
+        field.setTextFieldFilter(TextField.DIGITS);
         field.setMaxLength(4);
         field.setTextFieldListener((typed, key) -> {
             if (key == '\r' || key == '\n') {

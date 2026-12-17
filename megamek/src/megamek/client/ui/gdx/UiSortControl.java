@@ -5,15 +5,14 @@ import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
-import com.badlogic.gdx.utils.Pools;
 import megamek.client.ui.TableSort;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
 
 /**
  * The order of a list, set from above it: a caption ("Sort"), an inline {@link UiSelect} of the keys and a compact icon
@@ -160,12 +159,7 @@ public final class UiSortControl<K extends TableSort.Key> extends Table {
     }
 
     private void fireChange() {
-        ChangeListener.ChangeEvent event = Pools.obtain(ChangeListener.ChangeEvent.class);
-        try {
-            fire(event);
-        } finally {
-            Pools.free(event);
-        }
+        fire(new ChangeListener.ChangeEvent());
     }
 
     /** Keeps a part's own ChangeEvent from reaching the control's listeners, which hear the control's alone. */

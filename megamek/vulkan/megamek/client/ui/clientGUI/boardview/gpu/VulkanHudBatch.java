@@ -13,12 +13,12 @@ import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.Affine2;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Widget;
 import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Widget;
 import org.megamek.render.vulkan.VulkanSprites;
 
-/** Scene2D's orthographic stage, in painter's order. The window owns the sprite renderer and its textures. */
+/** The orthographic HUD stage, in painter's order. The window owns the sprite renderer and its textures. */
 final class VulkanHudBatch implements Batch, UiTip.Renderer {
     private static final int QUAD = V4 + 1;
     private final VulkanSprites sprites;

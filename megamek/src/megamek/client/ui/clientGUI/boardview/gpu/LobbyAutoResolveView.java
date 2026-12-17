@@ -4,9 +4,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.List;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.scenes.scene2d.Action;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.utils.Align;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.AutoResolveRun;
@@ -17,6 +14,10 @@ import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiDialog;
 import megamek.client.ui.gdx.UiKit;
+import megamek.client.ui.widgets.Action;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
 
 /**
  * The lobby's auto-resolve as one briefing that moves on as the battle does: the war game that works out the odds,
@@ -74,7 +75,7 @@ final class LobbyAutoResolveView {
         dialog.body().top().left().defaults().left().growX();
         dialog.card().addAction(new Action() {
             @Override
-            public boolean act(float delta) {
+            public boolean act(Actor owner, float delta) {
                 tick(delta);
                 return false;
             }

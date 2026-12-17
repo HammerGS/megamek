@@ -30,7 +30,6 @@ import com.badlogic.gdx.graphics.g3d.attributes.TextureAttribute;
 import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.graphics.g3d.model.NodePart;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
 import megamek.common.battlefieldSupport.BattlefieldSupportAsset;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.icons.Camouflage;
@@ -151,7 +150,7 @@ final class GpuCamouflageReview {
             try {
                 view.create();
                 // This fixture checks posed model paint; the default Mek meeple has no torso-turn animator.
-                GpuBoardTestUi.<SelectBox<UnitDisplayMode>>tuning(view, "tuning-unit-display")
+                GpuBoardTestUi.<TuningChoice<UnitDisplayMode>>tuning(view, "tuning-unit-display")
                       .setSelected(UnitDisplayMode.MODELS);
                 renderReady(view);
                 var instances = (Map<?, ?>) GpuTestSupport.field(view, "unitInstances");

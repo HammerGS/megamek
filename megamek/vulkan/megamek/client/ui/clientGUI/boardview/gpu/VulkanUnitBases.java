@@ -9,7 +9,7 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.scenes.scene2d.ui.Skin;
+import megamek.client.ui.widgets.Skin;
 import megamek.common.board.Coords;
 import org.megamek.render.vulkan.VulkanShapes;
 

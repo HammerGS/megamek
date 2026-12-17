@@ -7,15 +7,14 @@ import java.util.List;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
-import com.badlogic.gdx.utils.Pools;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
 
 /**
  * A row of mutually exclusive options, the base of {@link UiTabs} and {@link UiSegmented}: exactly one is selected. A
@@ -111,12 +110,7 @@ public abstract class UiOptionBar extends Table {
             return;
         }
         selected = index;
-        ChangeListener.ChangeEvent event = Pools.obtain(ChangeListener.ChangeEvent.class);
-        try {
-            fire(event);
-        } finally {
-            Pools.free(event);
-        }
+        fire(new ChangeListener.ChangeEvent());
     }
 
     /** The first enabled option from {@code index} in steps of {@code step}, or -1 past the bar's end. */

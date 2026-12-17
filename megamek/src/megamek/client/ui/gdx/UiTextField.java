@@ -3,17 +3,17 @@ package megamek.client.ui.gdx;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.ui.Skin;
-import com.badlogic.gdx.scenes.scene2d.ui.TextArea;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Skin;
+import megamek.client.ui.widgets.TextArea;
+import megamek.client.ui.widgets.TextField;
 
 /**
  * A token text input ({@link UiKit#input} builds it): the {@code input} styles of {@link UiTheme}, with the strong edge
- * under the pointer that scene2d's TextField lacks, a status edge and icon, and a read-only look. Focus wins over hover,
+ * on hover, a status edge and icon, and a read-only look. Focus wins over hover,
  * and a status edge over both hover and rest; the focus ring replaces every edge, as in Swing.
  */
 public class UiTextField extends TextField {
@@ -68,8 +68,7 @@ public class UiTextField extends TextField {
     }
 
     /**
-     * Shows the text without a fill, behind a subtle edge, and refuses edits. scene2d has no read-only field, so this
-     * disables it: its text can not be selected either.
+     * Shows the text without a fill, behind a subtle edge, and refuses edits. The disabled field also prevents selection.
      */
     public UiTextField readOnly(boolean value) {
         readOnly = value;
@@ -145,7 +144,7 @@ public class UiTextField extends TextField {
         }
     }
 
-    /** The pointer and frozen states a token input adds to scene2d's background choice. */
+    /** The pointer and frozen states a token input adds to the base field's background. */
     private static final class Look {
         private final TextField field;
         private final String variant;
@@ -186,7 +185,7 @@ public class UiTextField extends TextField {
             group.addListener(listener);
         }
 
-        /** Scene2d's choice (disabled, focused or rest), with the frozen focus and the hover edge added. */
+        /** The base background (disabled, focused or rest), with the frozen focus and the hover edge added. */
         private Drawable background(Drawable chosen) {
             if (field.isDisabled() || !(field.getStyle() instanceof UiTheme.TokenFieldStyle style)) {
                 return chosen;

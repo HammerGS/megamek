@@ -15,12 +15,6 @@ import java.util.function.Consumer;
 
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import megamek.client.lobby.LobbyForces;
 import megamek.client.lobby.LobbyRequisition;
 import megamek.client.lobby.RequisitionCatalog;
@@ -35,6 +29,13 @@ import megamek.client.ui.gdx.UiOptionBar;
 import megamek.client.ui.gdx.UiReveal;
 import megamek.client.ui.gdx.UiStepChart;
 import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.common.alphaStrike.ASUnitType;
 import megamek.common.equipment.EquipmentType;
 import megamek.common.loaders.MekFileParser;
@@ -214,7 +215,7 @@ class LobbyDossierTabsSmokeTest {
             assertNotNull(chart);
             assertTrue(chart.progress() < 1, "the chart sweeps in");
             Table tiles = page.findActor("lobby-requisition-damage-tiles");
-            assertEquals(3, tiles.getCells().size, "a tile for each of short, medium and long");
+            assertEquals(3, tiles.getCells().size(), "a tile for each of short, medium and long");
             assertTrue(text(tiles).contains("SHORT") || text(tiles).toUpperCase().contains("SHORT"));
             UiArcDiagram arcs = page.findActor("lobby-requisition-damage-arcs");
             assertEquals(6, arcs.arcs(), "an arc for each firing direction");
@@ -318,7 +319,7 @@ class LobbyDossierTabsSmokeTest {
     }
 
     private static void collect(Actor actor, StringBuilder text) {
-        if (actor instanceof com.badlogic.gdx.scenes.scene2d.ui.Label label) {
+        if (actor instanceof Label label) {
             text.append(label.getText()).append('\n');
         }
         if (actor instanceof Group group) {

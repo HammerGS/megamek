@@ -1,11 +1,11 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.gdx;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextField;
 
 /**
  * A whole-number span: two compact token inputs, the lowest and the highest, with an en dash between. Each takes
@@ -36,7 +36,7 @@ public final class UiRangeInput extends Table {
         UiTextField field = kit.input("", true);
         field.setMessageText(placeholder);
         field.setMaxLength(MAX_DIGITS);
-        field.setTextFieldFilter(new TextField.TextFieldFilter.DigitsOnlyFilter());
+        field.setTextFieldFilter(TextField.DIGITS);
         field.addListener(new ChangeListener() {
             @Override
             public void changed(ChangeEvent event, Actor actor) {

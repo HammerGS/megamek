@@ -19,8 +19,8 @@ import java.util.Set;
 import java.util.function.IntConsumer;
 import java.util.function.IntFunction;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
 import megamek.client.bot.AIType;
+import megamek.client.ui.widgets.Actor;
 import megamek.common.OffBoardDirection;
 import megamek.common.game.BotStatus;
 import megamek.common.orders.ContactRule;

@@ -12,19 +12,19 @@ import java.util.function.IntConsumer;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.Interpolation;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.Layout;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiMenuList;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Layout;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
 import megamek.logging.MMLogger;
 
 /**
@@ -432,7 +432,7 @@ final class GpuMoreDrawer {
     /** A section's {@code index}th button, a new row at each column count; {@code top} above the section's first row. */
     private void place(UiButton button, int index, float height, float top) {
         boolean first = index % columns == 0;
-        if (first && grid.getCells().notEmpty()) {
+        if (first && !grid.getCells().isEmpty()) {
             grid.row();
         }
         grid.item(button).growX().uniformX().minWidth(0).height(height).padLeft(first ? 0 : GAP)

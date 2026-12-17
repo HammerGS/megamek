@@ -17,13 +17,13 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.TextField;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardDecoration;
@@ -249,7 +249,7 @@ class GpuEditorBrushSmokeTest {
         assertTrue(brush.isVisible());
         // Beside an open side view the panel wraps into its corner; it stays no taller than the side view next to it.
         assertTrue(brush.getHeight() <= root.findActor("editor-side-view").getHeight(), "Brush controls must not stretch into a tall panel");
-        assertEquals(1, precision.getParent().getChildren().size, "Precision mode occupies the first row alone");
+        assertEquals(1, precision.getParent().getChildren().size(), "Precision mode occupies the first row alone");
         var top = precision.localToAscendantCoordinates((Group) brush, new com.badlogic.gdx.math.Vector2());
         var rotation = root.findActor("editor-brush-object:rotation").localToAscendantCoordinates((Group) brush, new com.badlogic.gdx.math.Vector2());
         assertTrue(top.y > rotation.y);

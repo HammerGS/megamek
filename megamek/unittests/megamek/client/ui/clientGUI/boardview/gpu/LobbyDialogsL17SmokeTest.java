@@ -17,10 +17,6 @@ import java.util.function.Supplier;
 
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import megamek.client.Client;
 import megamek.client.generator.enums.SkillGeneratorMethod;
 import megamek.client.lobby.AssetForm;
@@ -37,6 +33,11 @@ import megamek.client.ui.entityreadout.EntityReadout;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.TextField;
 import megamek.common.Player;
 import megamek.common.alphaStrike.ASUnitType;
 import megamek.common.battlefieldSupport.BattlefieldSupportAsset;
@@ -545,7 +546,7 @@ class LobbyDialogsL17SmokeTest {
 
             dialogs.squadron(EDT, said::add);
             ui.draw();
-            assertTrue(((com.badlogic.gdx.scenes.scene2d.ui.Button) find(ui, "prompt-ok")).isDisabled(),
+            assertTrue(((Button) find(ui, "prompt-ok")).isDisabled(),
                   "a blank designation cannot be OKed");
             click(ui, find(ui, "prompt-cancel"));
             assertFalse(dialogs.isOpen());

@@ -4,14 +4,14 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.lobby.RequisitionReadout;
 import megamek.client.ui.Messages;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.entityreadout.EntityReadout;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiReveal;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Table;
 
 /** A unit readout's rows as the kit lays them out, shared by the Requisition's dossier and the unit readout. GPU thread. */
 final class LobbyReadoutRows {

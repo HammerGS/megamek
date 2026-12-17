@@ -7,11 +7,11 @@ import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
 import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Skin;
-import com.badlogic.gdx.scenes.scene2d.ui.Widget;
 import megamek.client.ui.gdx.UiDefaults;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Skin;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Widget;
 
 /** One hex per terrain section. Borrows the loading skin's font and white texture; owns no GL resources. */
 final class GpuLoadingGrid extends Widget {

@@ -12,9 +12,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.ChangeListener;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 

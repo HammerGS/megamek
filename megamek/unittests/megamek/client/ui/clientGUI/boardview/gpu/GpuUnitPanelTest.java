@@ -44,14 +44,6 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.EventListener;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.Layout;
-import com.badlogic.gdx.scenes.scene2d.utils.NinePatchDrawable;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuCriticalTable.Strike;
@@ -60,6 +52,15 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.EventListener;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Layout;
+import megamek.client.ui.widgets.NinePatchDrawable;
+import megamek.client.ui.widgets.Table;
 import megamek.common.ResolvedAttack;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.Game;
@@ -116,7 +117,7 @@ class GpuUnitPanelTest {
         gl = Gdx.gl;
         gl20 = Gdx.gl20;
         input = Gdx.input;
-        // As GpuHudInputTest: Scene2D reads these statics and the HUD skin bakes its fonts against the mocked GL.
+        // As GpuHudInputTest: The stage reads these statics and the HUD skin bakes its fonts against the mocked GL.
         Gdx.app = mock(Application.class);
         // The stage fires the mouse's enter and exit events in act() on a desktop only.
         when(Gdx.app.getType()).thenReturn(Application.ApplicationType.Desktop);
@@ -351,7 +352,7 @@ class GpuUnitPanelTest {
     void escapeFirstSendsADraggedWeaponRowHome() throws Exception {
         show(ATLAS, SheetTab.WEAPONS, true, GamePhase.FIRING);
         hover(find("record-weapon-1"));
-        Vector2 start = centre(((Table) find("record-weapon-1")).getChildren().first());
+        Vector2 start = centre(((Table) find("record-weapon-1")).getChildren().getFirst());
         Vector2 end = centre(find("record-weapon-3"));
         hud.stage.touchDown((int) start.x, (int) start.y, 0, Input.Buttons.LEFT);
         hud.stage.touchDragged((int) end.x, (int) end.y, 0);
@@ -472,7 +473,7 @@ class GpuUnitPanelTest {
         update(ATLAS, GamePhase.FIRING);
         hover(find("record-weapon-1"));
         Table second = find("record-weapon-1");
-        drag(second.getChildren().first(), find("record-weapon-3"));
+        drag(second.getChildren().getFirst(), find("record-weapon-3"));
         UiTestStage.settle(hud.stage);
         verify(records).moveWeapon(ATLAS, weapons.get(1).eqNum(), 2);
     }
@@ -1044,7 +1045,7 @@ class GpuUnitPanelTest {
         return label.strike();
     }
 
-    private com.badlogic.gdx.scenes.scene2d.ui.Cell<Actor> cell(String location, int slot) {
+    private Cell<Actor> cell(String location, int slot) {
         GpuCriticalTable.Line line = line(location, slot);
         return ((Table) line.getParent()).getCell(line);
     }
@@ -1094,7 +1095,7 @@ class GpuUnitPanelTest {
         for (String track : labels) {
             Label label = heading(UiTheme.upper(text("GpuBoard.hud.unit.track." + track)));
             Table box = (Table) label.getParent();
-            Table marks = (Table) box.getChildren().get(box.getChildren().indexOf(label, true) + 1);
+            Table marks = (Table) box.getChildren().get(box.getChildren().indexOf(label) + 1);
             hits.add((int) java.util.stream.StreamSupport.stream(marks.getChildren().spliterator(), false)
                   .filter(dot -> dot instanceof Image image && colourOf(image).equals(UiTheme.CORAL)).count());
         }
@@ -1199,7 +1200,7 @@ class GpuUnitPanelTest {
 
     /** A weapon row's grip, its first cell. */
     private Actor grip(int row) {
-        return ((Table) find("record-weapon-" + row)).getChildren().first();
+        return ((Table) find("record-weapon-" + row)).getChildren().getFirst();
     }
 
     /** Clicks a doll inside a location. */

@@ -5,7 +5,7 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Graphics;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Stage;
+import megamek.client.ui.widgets.Stage;
 import org.lwjgl.glfw.GLFW;
 
 /**
@@ -98,7 +98,7 @@ public final class UiCursorCapture {
         startY = lastCursorY;
     }
 
-    /** A board orbit in logical window coordinates, including viewers without a Scene2D stage. */
+    /** A board orbit in logical window coordinates, including viewers without a HUD stage. */
     public void captureWindow(long handle, int button, double pressX, double pressY, long frame) {
         if (holder != null) { return; }
         holder = this;

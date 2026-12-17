@@ -6,16 +6,16 @@ import java.io.UncheckedIOException;
 import java.util.concurrent.CompletableFuture;
 
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.utils.BaseDrawable;
 import megamek.client.ui.clientGUI.BoardGraphics;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Image;
 import megamek.common.board.Coords;
 import megamek.common.units.Entity;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.megamek.render.vulkan.*;
 
 /** The lobby inspection is a second render target on the desktop device. Only the scene build runs off-thread. */
-final class VulkanLobbyPreview extends BaseDrawable implements LobbyBoardPreview.Inset {
+final class VulkanLobbyPreview extends Drawable implements LobbyBoardPreview.Inset {
     private static final int PAGE = -1;
     final BoardCamera camera;
     private final VulkanScene.Load load;

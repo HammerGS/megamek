@@ -13,9 +13,10 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import megamek.client.ui.boardeditor.BoardEditorSession;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.SplitPane;
+import megamek.client.ui.widgets.TextField;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Tag;
@@ -101,7 +102,7 @@ class GpuEditorWheelSmokeTest {
                                 assertTrue(boardCamera.camera.zoom > zoom, "Releasing Ctrl restores zoom");
                                 var pane = (ScrollPane) root.findActor("editor-inspector-scroll");
                                 // Give Layers most of the column, so the Edit region below them overflows and can scroll.
-                                var split = (com.badlogic.gdx.scenes.scene2d.ui.SplitPane) root.findActor("editor-split");
+                                var split = (SplitPane) root.findActor("editor-split");
                                 split.setSplitAmount(split.getMaxSplitAmount()); split.validate(); pane.validate();
                                 assertTrue(pane.getMaxY() > 0, "Edit overflows its region");
                                 pane.setScrollY(0); pane.updateVisualScroll();

@@ -31,15 +31,15 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.EventListener;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.boardview.gpu.BoardSource.UiPreferences.Overlays;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.EventListener;
+import megamek.client.ui.widgets.InputEvent;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.units.Entity;
@@ -82,7 +82,7 @@ class GpuTacticalOverlaysTest {
         gl = Gdx.gl;
         gl20 = Gdx.gl20;
         input = Gdx.input;
-        // As GpuHudInputTest: Scene2D and the HUD skin read these statics; nothing is drawn.
+        // As GpuHudInputTest: The stage and skin read these statics; nothing is drawn.
         Gdx.app = mock(Application.class);
         Gdx.files = mock(Files.class);
         when(Gdx.files.classpath(anyString())).thenAnswer(call -> new Lwjgl3Files().classpath(call.getArgument(0)));
@@ -226,7 +226,7 @@ class GpuTacticalOverlaysTest {
         while (top.getParent() != hud.stage.getRoot()) {
             top = top.getParent();
         }
-        return hud.stage.getRoot().getChildren().indexOf(top, true);
+        return hud.stage.getRoot().getChildren().indexOf(top);
     }
 
     /** Runs the button's click as a pointer's click would, through its ClickListener. */

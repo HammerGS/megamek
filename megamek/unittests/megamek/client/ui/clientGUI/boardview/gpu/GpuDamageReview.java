@@ -30,7 +30,6 @@ import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
 import com.badlogic.gdx.graphics.g3d.model.NodePart;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
 import megamek.common.Configuration;
 import megamek.common.Hex;
 import megamek.common.board.Coords;
@@ -151,7 +150,7 @@ final class GpuDamageReview {
             var view = new GpuBattleView(fixture.source);
             try {
                 view.create();
-                GpuBoardTestUi.<SelectBox<UnitDisplayMode>>tuning(view, "tuning-unit-display")
+                GpuBoardTestUi.<TuningChoice<UnitDisplayMode>>tuning(view, "tuning-unit-display")
                       .setSelected(UnitDisplayMode.MODELS);
                 renderReady(view);
                 var terrain = (GpuTerrain) field(view, "terrain");

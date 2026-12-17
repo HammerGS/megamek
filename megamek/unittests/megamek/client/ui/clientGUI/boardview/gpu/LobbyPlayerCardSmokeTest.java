@@ -12,8 +12,6 @@ import java.util.List;
 
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import megamek.client.lobby.LobbyBattlefield;
 import megamek.client.lobby.LobbyForces;
 import megamek.client.lobby.LobbyGameMaster;
@@ -24,6 +22,8 @@ import megamek.client.lobby.LobbySnapshot.PlayerRow;
 import megamek.client.lobby.LobbySnapshot.TeamGroup;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Table;
 import megamek.common.board.Board;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -138,7 +138,7 @@ class LobbyPlayerCardSmokeTest {
 
     /** Whether a menu row shows its check mark, its first child. */
     private static boolean marked(UiButton row) {
-        return row.getChildren().first().isVisible();
+        return row.getChildren().getFirst().isVisible();
     }
 
     private static PlayerRow row(int id, String name, int team, boolean bot, boolean local, boolean ghost) {

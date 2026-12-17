@@ -9,14 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.IntConsumer;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.actions.Actions;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import com.badlogic.gdx.utils.Align;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.BalancedArmy;
@@ -44,6 +36,14 @@ import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTextField;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actions;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextField;
 import megamek.common.loaders.MekSummary;
 import megamek.common.units.EntityWeightClass;
 import megamek.common.units.UnitType;
@@ -295,7 +295,7 @@ final class LobbyArmyGeneratorPanes {
         UiTextField field = kit.input(String.valueOf(value), true);
         field.setName(name);
         field.setMaxLength(String.valueOf(max).length());
-        field.setTextFieldFilter(new TextField.TextFieldFilter.DigitsOnlyFilter());
+        field.setTextFieldFilter(TextField.DIGITS);
         UiKit.onChange(field, () -> {
             Integer typed = UiRangeInput.parse(field.getText());
             if (typed != null) {
@@ -675,7 +675,7 @@ final class LobbyArmyGeneratorPanes {
         UiTextField year = kit.input(String.valueOf(form.year()), true);
         year.setName("army-force-year");
         year.setMaxLength(4);
-        year.setTextFieldFilter(new TextField.TextFieldFilter.DigitsOnlyFilter());
+        year.setTextFieldFilter(TextField.DIGITS);
         List<Runnable> waits = new ArrayList<>();
         Container<Label> loading = new Container<>();
         loading.left();
@@ -1002,7 +1002,7 @@ final class LobbyArmyGeneratorPanes {
         UiTextField year = kit.input(String.valueOf(factions.year()), true);
         year.setName("army-year");
         year.setMaxLength(4);
-        year.setTextFieldFilter(new TextField.TextFieldFilter.DigitsOnlyFilter());
+        year.setTextFieldFilter(TextField.DIGITS);
         UiKit.onChange(year, () -> {
             Integer typed = UiRangeInput.parse(year.getText());
             if (typed != null && typed >= FactionChoice.EARLIEST_YEAR && typed <= FactionChoice.LATEST_YEAR

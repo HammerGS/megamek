@@ -22,15 +22,16 @@ import javax.swing.SwingUtilities;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener.ChangeEvent;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.clientGUI.RecentBoardList;
 import megamek.client.ui.gdx.UiFileDialog;
 import megamek.client.ui.gdx.UiModal;
 import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.ChangeListener.ChangeEvent;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.TextButton;
+import megamek.client.ui.widgets.TextField;
 import megamek.common.board.Board;
 import megamek.common.board.BoardFile;
 import org.junit.jupiter.api.Tag;
@@ -98,7 +99,7 @@ class GpuFileDialogSmokeTest {
                     for (int index = 0; index < 5; index++) { frame(hud, source); }
                     assertNotNull(UiModal.active(hud.stage()));
                     assertTrue(hud.isModal());
-                    assertSame(UiModal.active(hud.stage()), hud.stage().getActors().peek(),
+                    assertSame(UiModal.active(hud.stage()), hud.stage().getActors().getLast(),
                           "Tuning must not raise itself over its picker on later frames");
                     GpuBoardTestUi.capture(new java.io.File(UiTestStage.OUTPUT, "file-picker-tuning.png"));
                     hud.keyDown(Input.Keys.ESCAPE, KeyEvent.VK_ESCAPE, 0);
@@ -242,7 +243,7 @@ class GpuFileDialogSmokeTest {
 
     private static Actor findText(Actor actor, String text) {
         if (actor instanceof TextButton button && button.getText().toString().equalsIgnoreCase(text)) { return actor; }
-        if (actor instanceof com.badlogic.gdx.scenes.scene2d.Group group) {
+        if (actor instanceof Group group) {
             for (Actor child : group.getChildren()) { Actor found = findText(child, text); if (found != null) { return found; } }
         }
         return null;

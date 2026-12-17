@@ -11,9 +11,9 @@ import java.util.Map;
 import java.util.function.Consumer;
 
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.LobbyRequisition;
+import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.common.icons.Camouflage;
 import megamek.common.loaders.MekSummary;
 import megamek.common.units.Entity;

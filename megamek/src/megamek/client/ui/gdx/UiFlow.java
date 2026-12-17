@@ -2,8 +2,8 @@
 package megamek.client.ui.gdx;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.scenes.scene2d.ui.HorizontalGroup;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
+import megamek.client.ui.widgets.HorizontalGroup;
+import megamek.client.ui.widgets.Label;
 
 /**
  * A paragraph of inline text runs, each in its own hud font and color, that wraps between words as a browser wraps

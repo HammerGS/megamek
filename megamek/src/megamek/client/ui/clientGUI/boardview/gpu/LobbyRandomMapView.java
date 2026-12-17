@@ -5,11 +5,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.LobbyCommands;
 import megamek.client.lobby.RandomMapForm;
@@ -31,6 +26,11 @@ import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiSliderInput;
 import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTabs;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.Table;
 
 /**
  * The lobby's random map settings in a {@link UiDialog}, as the Swing {@code RandomMapDialog}: the normal view sets
@@ -343,7 +343,7 @@ final class LobbyRandomMapView {
         String name = "random-" + param.name().toLowerCase(Locale.ROOT).replace('_', '-');
         boolean city = param.section() == Section.CITY;
         if (param.max() - param.min() <= SLIDER_RANGE) {
-            Slider slider = new Slider(param.min(), param.max(), 1, false, kit.tokenSliderStyle());
+            Slider slider = new Slider(param.min(), param.max(), 1, kit.tokenSliderStyle());
             slider.setName(name);
             slider.setValue(form.value(param));
             slider.addListener(new UiSliderInput(slider));

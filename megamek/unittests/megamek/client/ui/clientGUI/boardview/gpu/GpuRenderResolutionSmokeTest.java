@@ -19,11 +19,10 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
 import com.badlogic.gdx.utils.BufferUtils;
 import com.badlogic.gdx.utils.ScreenUtils;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Slider;
 import megamek.common.board.Coords;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -123,9 +122,9 @@ class GpuRenderResolutionSmokeTest {
                         view.boardCamera.center(BoardGeometry.center(new Coords(5, 5), 0));
                         view.boardCamera.zoom(.3f);
                         Slider resolution = GpuBoardTestUi.tuning(view, "tuning-render-resolution");
-                        SelectBox<String> antiAliasing = GpuBoardTestUi.tuning(view, "tuning-anti-aliasing");
+                        TuningChoice<String> antiAliasing = GpuBoardTestUi.tuning(view, "tuning-anti-aliasing");
                         Label size = GpuBoardTestUi.tuning(view, "tuning-render-size");
-                        SelectBox<String> displayMode = GpuBoardTestUi.tuning(view, "tuning-display-mode");
+                        TuningChoice<String> displayMode = GpuBoardTestUi.tuning(view, "tuning-display-mode");
                         assertEquals("Windowed", displayMode.getSelected(), "The display mode shows the window's");
                         int width = Gdx.graphics.getBackBufferWidth(), height = Gdx.graphics.getBackBufferHeight();
                         for (int percent : new int[] { 50, 100 }) {
@@ -198,7 +197,7 @@ class GpuRenderResolutionSmokeTest {
                         view.boardCamera.setIsometric(true);
                         view.boardCamera.fit(fixture.source.takeFrame().scene());
                         Slider resolution = GpuBoardTestUi.tuning(view, "tuning-render-resolution");
-                        SelectBox<String> antiAliasing = GpuBoardTestUi.tuning(view, "tuning-anti-aliasing");
+                        TuningChoice<String> antiAliasing = GpuBoardTestUi.tuning(view, "tuning-anti-aliasing");
                         List<String> order = Arrays.stream(System.getProperty("megamek.gpu.renderResolutionPercents",
                               "50,100").split(",")).flatMap(percent -> Stream.of(percent + " off", percent + " SMAA"))
                               .toList();

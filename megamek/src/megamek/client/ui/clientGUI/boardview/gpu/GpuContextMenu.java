@@ -16,10 +16,6 @@ import java.util.function.IntPredicate;
 import java.util.stream.IntStream;
 
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.MapMenu;
@@ -32,6 +28,10 @@ import megamek.client.ui.gdx.UiSliderInput;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.panels.phaseDisplay.FiringDisplay.FiringCommand;
 import megamek.client.ui.util.UIUtil;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.Table;
 import megamek.common.board.Coords;
 import megamek.common.units.Entity;
 
@@ -585,7 +585,7 @@ final class GpuContextMenu implements GpuHud.Component {
     void slider(Actor face, String title, String detail, int value, int max, IntConsumer choose) {
         cancel();
         int[] count = {Math.max(0, Math.min(value, max))};
-        Slider slider = new Slider(0, Math.max(1, max), 1, false, ui.tokenSliderStyle());
+        Slider slider = new Slider(0, Math.max(1, max), 1, ui.tokenSliderStyle());
         slider.setName("setup-sinks-slider");
         slider.setValue(count[0]);
         slider.setDisabled(max <= 0);

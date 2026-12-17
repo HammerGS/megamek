@@ -18,17 +18,17 @@ import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.gdx.UiKit.Tone;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -204,7 +204,7 @@ class UiGallerySmokeTest {
             click(ui.stage, box);
             assertTrue(box.isTicked(), "A click on the checkbox ticks it");
             assertEquals(1, changes.get(), "and fires one ChangeEvent");
-            click(ui.stage, box.getChildren().first());
+            click(ui.stage, box.getChildren().getFirst());
             assertFalse(box.isTicked(), "A click on the box itself clears it");
             assertEquals(2, changes.get());
             box.ticked(true);
@@ -386,9 +386,9 @@ class UiGallerySmokeTest {
             place(ui.window, dialog, 100, 100);
             ui.draw();
             Rectangle frame = UiTestStage.bounds(dialog);
-            Table header = (Table) dialog.getCells().first().getActor();
-            Label title = (Label) header.getCells().first().getActor();
-            UiButton close = (UiButton) header.getCells().peek().getActor();
+            Table header = (Table) dialog.getCells().getFirst().getActor();
+            Label title = (Label) header.getCells().getFirst().getActor();
+            UiButton close = (UiButton) header.getCells().getLast().getActor();
             Rectangle button = UiTestStage.bounds(close);
             assertEquals("CONTROLS", title.getText().toString(), "the title is upper-cased (.phd .t)");
             assertEquals(frame.x + 20, UiTestStage.bounds(title).x, .01f, "18 inside the 2-unit side border");
@@ -758,7 +758,7 @@ class UiGallerySmokeTest {
         icons.defaults().width(64).padBottom(6);
         int column = 0;
         List<String> names = new ArrayList<>();
-        kit.skin.getAll(Drawable.class).keys().forEach(name -> {
+        kit.skin.getAll(Drawable.class).keySet().forEach(name -> {
             if (name.startsWith("icon-")) {
                 names.add(name.substring("icon-".length()));
             }

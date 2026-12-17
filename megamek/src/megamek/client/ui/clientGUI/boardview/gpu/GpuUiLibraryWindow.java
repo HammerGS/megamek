@@ -19,17 +19,6 @@ import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.ApplicationListener;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
-import com.badlogic.gdx.scenes.scene2d.ui.SplitPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.MegaMek;
@@ -62,6 +51,17 @@ import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.gdx.UiSliderInput;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTree;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.SplitPane;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextButton;
+import megamek.client.ui.widgets.TextField;
 import megamek.common.Configuration;
 import megamek.logging.MMLogger;
 
@@ -506,7 +506,7 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
         page.add(stateRow(70, 6, states)).left().row();
         List<String> styles = new ArrayList<>();
         List<String> elsewhere = new ArrayList<>();
-        kit.skin.getAll(TextButton.TextButtonStyle.class).keys().forEach(style -> {
+        kit.skin.getAll(TextButton.TextButtonStyle.class).keySet().forEach(style -> {
             if (style.startsWith("hud")) {
                 (SHOWN_ELSEWHERE.contains(style) ? elsewhere : styles).add(style);
             }
@@ -657,7 +657,7 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
     }
 
     private Slider slider(Slider.SliderStyle style) {
-        Slider slider = new Slider(0, 100, 1, false, style);
+        Slider slider = new Slider(0, 100, 1, style);
         slider.setValue(40);
         slider.addListener(new UiSliderInput(slider));
         return slider;
@@ -697,7 +697,7 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
         compare(page, "UiChoiceGrid", new Container<>(choiceGrid("hud", 420)).width(420),
               new Container<>(choiceGrid("button-secondary", 400)).width(400));
         compare(page, "hud-split", new Container<>(split(false)).size(320, 120),
-              new Container<>(kit.tokenSplit(split(true))).size(320, 120));
+              new Container<>(split(true)).size(320, 120));
     }
 
     /** Three list rows in {@code rowStyle}, the second selected, reorderable in a {@link UiList} of {@code style}. */
@@ -746,7 +746,7 @@ public final class GpuUiLibraryWindow extends ApplicationAdapter {
         top.add(kit.label(text("UiLibrary.gdx.splitTop"), "hud-body", token ? 13 : 12.5f, ink));
         Table bottom = new Table();
         bottom.add(kit.label(text("UiLibrary.gdx.splitBottom"), "hud-body", token ? 13 : 12.5f, ink));
-        return new SplitPane(top, bottom, true, kit.skin, "hud-split");
+        return new SplitPane(top, bottom, kit.skin, token ? UiTheme.TOKEN_SPLIT : "hud-split");
     }
 
     private void containers(Table page) {

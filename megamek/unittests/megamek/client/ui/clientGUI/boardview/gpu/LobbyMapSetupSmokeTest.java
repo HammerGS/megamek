@@ -18,16 +18,6 @@ import java.util.function.Consumer;
 
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
 import megamek.client.lobby.MapSetupForm;
 import megamek.client.lobby.MapSetupForm.Entry;
 import megamek.client.lobby.RandomMapForm;
@@ -40,6 +30,16 @@ import megamek.client.ui.gdx.UiDialog;
 import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiTestStage;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextField;
 import megamek.common.board.BoardDimensions;
 import megamek.common.loaders.MapSettings;
 import megamek.common.loaders.MapSetup;
@@ -154,11 +154,11 @@ class LobbyMapSetupSmokeTest {
             assertNotNull(body.findActor("map-slot-2"), "a new tile shows");
             click(ui, body.findActor("map-height-up"));
             assertEquals(6, fixture.view.shown().slots().size());
-            int listeners = generate.getListeners().size;
+            int listeners = generate.getListeners().size();
             for (int refresh = 0; refresh < 20; refresh++) {
                 fixture.view.show(fixture.form.picture(), fixture.form.themes(-1));
             }
-            assertEquals(listeners, generate.getListeners().size,
+            assertEquals(listeners, generate.getListeners().size(),
                   "refreshing the setup reuses Generate's tooltip rather than stacking new ones");
 
             click(ui, body.findActor("map-load"));

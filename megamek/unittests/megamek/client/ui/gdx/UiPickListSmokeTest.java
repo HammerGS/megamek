@@ -12,9 +12,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.Table;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -42,7 +42,7 @@ class UiPickListSmokeTest {
             assertEquals(2, changes.get());
             layout(ui, picks);
 
-            Actor close = ((Table) picks.chips().get(0)).getChildren().peek();
+            Actor close = ((Table) picks.chips().get(0)).getChildren().getLast();
             click(ui, close);
             assertTrue(picks.picks().isEmpty(), "its close glyph removes it, without switching it first");
             assertEquals(3, changes.get());

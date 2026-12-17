@@ -21,9 +21,8 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
-import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
-import com.badlogic.gdx.scenes.scene2d.utils.ChangeListener;
+import megamek.client.ui.widgets.ChangeListener;
+import megamek.client.ui.widgets.TextButton;
 import megamek.common.board.Coords;
 import megamek.common.loaders.MekFileParser;
 import org.junit.jupiter.api.Tag;
@@ -60,7 +59,7 @@ class GpuMeepleSmokeTest {
                     try {
                         if (GpuBoardTestUi.loading(this)) { super.render(); return; }
                         var tuning = GpuBoardTestUi.tuning(this);
-                        SelectBox<UnitDisplayMode> choice = GpuBoardTestUi.tuning(tuning, "tuning-unit-display");
+                        TuningChoice<UnitDisplayMode> choice = GpuBoardTestUi.tuning(tuning, "tuning-unit-display");
                         // A frame may repeat while a display change loads; only the first one sees the default.
                         if (!started) {
                             started = true;

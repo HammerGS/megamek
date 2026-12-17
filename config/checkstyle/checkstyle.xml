@@ -57,6 +57,14 @@
             <property name="path" value="megamek.client.ui.gdx." />
         </module>
 
+        <!-- The HUD owns its scene graph. Guard imports and fully qualified references in screens and tests. -->
+        <module name="RegexpSinglelineJava">
+            <property name="id" value="HudWidgets" />
+            <property name="format" value="\bcom\.badlogic\.gdx\.scenes\." />
+            <property name="ignoreComments" value="true" />
+            <property name="message" value="Use megamek.client.ui.widgets for HUD controls and events." />
+        </module>
+
         <!-- Nullability annotations must be jakarta.annotation.Nullable and jakarta.annotation.Nonnull -->
         <module name="RegexpSinglelineJava">
             <property name="id" value="JakartaNullability" />

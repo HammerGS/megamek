@@ -2,30 +2,32 @@
 package megamek.client.ui.gdx;
 
 import com.badlogic.gdx.graphics.g2d.GlyphLayout;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.actions.Actions;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.Tooltip;
-import com.badlogic.gdx.scenes.scene2d.ui.Value;
-import com.badlogic.gdx.scenes.scene2d.ui.Widget;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Value;
+import megamek.client.ui.widgets.Widget;
 
 /** Help text belongs to the control. Only a hovered control needs a measured body in its window's renderer. */
-public final class UiTip extends Tooltip<Widget> {
+public final class UiTip extends InputListener {
     public interface Renderer {
         Widget tooltip(UiTip tip, Stage stage);
     }
 
+    private static float delay = 2;
+    private final Container<Widget> box = new Container<>();
+    private boolean instant;
     private final Actor owner;
     private final UiTheme.TipStyle style;
     private String text = "", shown = "";
 
     UiTip(Actor owner, UiTheme.TipStyle style) {
-        super(null);
         this.owner = owner;
         this.style = style;
-        getContainer().background(style.background());
+        box.setBackground(style.background());
         owner.addListener(this);
     }
 
@@ -47,15 +49,34 @@ public final class UiTip extends Tooltip<Widget> {
         else if (getActor() != null) { getActor().invalidateHierarchy(); }
     }
 
-    // The first mouse move or click can arrive before the stage dispatches enter during act().
+    public static void setDelay(float seconds) { delay = seconds; }
+    public void setInstant(boolean value) { instant = value; }
+    public Container<Widget> getContainer() { return box; }
+    public Widget getActor() { return box.getActor(); }
+
+    public void hide() {
+        if (owner.getStage() != null) {
+            owner.getStage().getTooltips().hide(box);
+        }
+    }
+
     @Override
     public boolean mouseMoved(InputEvent event, float x, float y) {
-        return getActor() != null && super.mouseMoved(event, x, y);
+        event.getStage().getTooltips().move(box, event);
+        return false;
     }
 
     @Override
     public boolean touchDown(InputEvent event, float x, float y, int pointer, int button) {
-        return getActor() != null && super.touchDown(event, x, y, pointer, button);
+        hide();
+        return false;
+    }
+
+    @Override
+    public void exit(InputEvent event, float x, float y, int pointer, Actor toActor) {
+        if (pointer == -1 && !owner.isAscendantOf(toActor)) {
+            hide();
+        }
     }
 
     @Override
@@ -65,21 +86,21 @@ public final class UiTip extends Tooltip<Widget> {
         if (cut == null && text.isEmpty()) { return; }
         display(cut == null ? text : text.isEmpty() ? cut : cut + "\n" + text);
         prepare(event.getStage());
-        super.enter(event, x, y, pointer, fromActor);
+        event.getStage().getTooltips().request(owner, box, event, instant ? 0 : delay);
     }
 
     void prepare(Stage stage) {
         if (getActor() != null) { return; }
         if (stage.getBatch() instanceof Renderer renderer) {
-            setActor(renderer.tooltip(this, stage));
-            getContainer().width(Value.prefWidth);
+            box.setActor(renderer.tooltip(this, stage));
+            box.width(Value.PREF_WIDTH);
         } else {
             Label label = new Label(shown, style.label());
             label.setWrap(true);
-            setActor(label);
-            getContainer().width(style.width());
+            box.setActor(label);
+            box.width(style.width());
             if (style.fit()) {
-                getContainer().width(new Value() {
+                box.width(new Value() {
                     private final GlyphLayout measure = new GlyphLayout();
 
                     @Override
@@ -90,8 +111,5 @@ public final class UiTip extends Tooltip<Widget> {
                 });
             }
         }
-        getActor().addAction(Actions.forever(Actions.run(() -> {
-            if (!owner.ascendantsVisible()) { hide(); }
-        })));
     }
 }

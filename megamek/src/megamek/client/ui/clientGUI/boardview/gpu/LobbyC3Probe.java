@@ -4,12 +4,12 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayDeque;
 import java.util.Deque;
 
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Stage;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.C3NetworkBoard.Network;
 import megamek.client.lobby.C3NetworkBoard.Picture;
 import megamek.client.lobby.C3NetworkBoard.PlanCard;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Stage;
 import megamek.logging.MMLogger;
 
 /**

@@ -18,23 +18,6 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Cursor.SystemCursor;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.InputEvent;
-import com.badlogic.gdx.scenes.scene2d.InputListener;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Button;
-import com.badlogic.gdx.scenes.scene2d.ui.Cell;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.Table;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.ui.Widget;
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
-import com.badlogic.gdx.scenes.scene2d.utils.DragAndDrop;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
-import com.badlogic.gdx.scenes.scene2d.utils.UIUtils;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
@@ -58,6 +41,23 @@ import megamek.client.ui.gdx.UiSegmented;
 import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Button;
+import megamek.client.ui.widgets.Cell;
+import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.DragAndDrop;
+import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.InputEvent;
+import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Modifiers;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Widget;
 import megamek.common.force.Force;
 
 /**
@@ -147,7 +147,7 @@ final class LobbyForcesPanel {
     private final Table list = new RowList();
     private final ScrollPane scroll;
     private final Table dropStrip;
-    private final DragAndDrop dragAndDrop = new DragAndDrop();
+    private final DragAndDrop<Drag> dragAndDrop = new DragAndDrop<>();
     /** The unit menu and the forces column's ⋮ menu; a submenu opens in its place, not beside it. */
     private final UiPopover menu;
     /** The open unit menu's entries and header, and the submenu it shows as indices into the entries. */
@@ -174,7 +174,7 @@ final class LobbyForcesPanel {
     /** The formations view's shown rows and their cards, in list order, for the gaps a drag reorders in. */
     private final List<Row> shownRows = new ArrayList<>();
     private final List<Table> rowActors = new ArrayList<>();
-    private final List<Cell<?>> rowCells = new ArrayList<>();
+    private final List<Cell<Actor>> rowCells = new ArrayList<>();
     /** The unit or formation a drag lifted out of the formations view, from the drag until its rows rest again. */
     private Lift lift;
     /** Whether the drag's pointer is over a place that takes the drop, and the pointer the panel last showed. */
@@ -556,7 +556,7 @@ final class LobbyForcesPanel {
                     continue;
                 }
                 Table formationRow = formationRow(formation);
-                rowCells.add(list.add(formationRow).growX().padTop(space(row.depth() == 0 ? "md" : "xs"))
+                rowCells.add(list.<Actor>add(formationRow).growX().padTop(space(row.depth() == 0 ? "md" : "xs"))
                       .padLeft(indent));
                 list.row();
                 shownRows.add(row);
@@ -573,7 +573,7 @@ final class LobbyForcesPanel {
                 String bar = owner == null ? "border.control" : owner.self() ? "accent.primary"
                       : owner.enemy() ? "status.danger" : "border.control";
                 Table card = card(unit, bar);
-                rowCells.add(list.add(card).growX().padTop(space(compact ? "xxs" : "xs")).padLeft(indent));
+                rowCells.add(list.<Actor>add(card).growX().padTop(space(compact ? "xxs" : "xs")).padLeft(indent));
                 list.row();
                 shownRows.add(row);
                 rowActors.add(card);
@@ -801,7 +801,7 @@ final class LobbyForcesPanel {
             card.addListener(new ClickListener() {
                 @Override
                 public void clicked(InputEvent event, float x, float y) {
-                    if (getTapCount() == 2 && !inButton(event.getTarget()) && !UIUtils.ctrl() && !UIUtils.shift()) {
+                    if (getTapCount() == 2 && !inButton(event.getTarget()) && !Modifiers.ctrl() && !Modifiers.shift()) {
                         actions.configure(unit.id());
                     }
                 }
@@ -1139,7 +1139,7 @@ final class LobbyForcesPanel {
             @Override
             public void clicked(InputEvent event, float x, float y) {
                 if (!inButton(event.getTarget()) && getTapCount() == 1) {
-                    select(!formation, id, UIUtils.ctrl(), UIUtils.shift());
+                    select(!formation, id, Modifiers.ctrl(), Modifiers.shift());
                 }
             }
         });
@@ -1215,15 +1215,14 @@ final class LobbyForcesPanel {
 
     // ---- Drag and drop ----
 
-    private DragAndDrop.Source dragSource(Table row, boolean formation, int id, String name) {
-        return new DragAndDrop.Source(row) {
+    private DragAndDrop.Source<Drag> dragSource(Table row, boolean formation, int id, String name) {
+        return new DragAndDrop.Source<>(row) {
             @Override
-            public DragAndDrop.Payload dragStart(InputEvent event, float x, float y, int pointer) {
+            public DragAndDrop.Payload<Drag> dragStart(InputEvent event, float x, float y, int pointer) {
                 Set<Integer> selection = formation ? selectedFormations : selectedUnits;
                 List<Integer> ids = selection.contains(id) ? List.copyOf(selection) : List.of(id);
                 Drag drag = formation ? new Drag(List.of(), ids) : new Drag(ids, List.of());
-                DragAndDrop.Payload payload = new DragAndDrop.Payload();
-                payload.setObject(drag);
+                DragAndDrop.Payload<Drag> payload;
                 int index = rowActors.indexOf(row);
                 if (lift != null) {
                     lift.finish();
@@ -1231,8 +1230,7 @@ final class LobbyForcesPanel {
                 if (ids.size() == 1 && index >= 0 && list.getStage() != null) {
                     // One unit or formation lifts its own card, held where the pointer took it
                     lift = new Lift(drag, row, index);
-                    payload.setDragActor(lift.ghost);
-                    dragAndDrop.setDragActorPosition(row.getWidth() - x, -y);
+                    payload = new DragAndDrop.Payload<>(drag, lift.ghost, row.getWidth() - x, -y);
                     paintSelection();
                 } else {
                     Table flying = new Table();
@@ -1243,16 +1241,15 @@ final class LobbyForcesPanel {
                     flying.add(kit.typeLabel(ids.size() == 1 ? name : String.valueOf(ids.size()), "body.strong",
                           "text.primary"));
                     flying.pack();
-                    payload.setDragActor(flying);
-                    dragAndDrop.setDragActorPosition(-space("md"), flying.getHeight() / 2);
+                    payload = new DragAndDrop.Payload<>(drag, flying, -space("md"), flying.getHeight() / 2);
                 }
                 dropStrip.setVisible(true);
                 return payload;
             }
 
             @Override
-            public void dragStop(InputEvent event, float x, float y, int pointer, DragAndDrop.Payload payload,
-                  DragAndDrop.Target target) {
+            public void dragStop(InputEvent event, float x, float y, int pointer, DragAndDrop.Payload<Drag> payload,
+                  DragAndDrop.Target<Drag> target) {
                 dropStrip.setVisible(false);
                 dragValid = false;
                 cursor(SystemCursor.Arrow);
@@ -1263,19 +1260,17 @@ final class LobbyForcesPanel {
         };
     }
 
-    private DragAndDrop.Target dropTarget(Actor actor, Target target) {
-        return new DragAndDrop.Target(actor) {
+    private DragAndDrop.Target<Drag> dropTarget(Actor actor, Target target) {
+        return new DragAndDrop.Target<>(actor) {
             @Override
-            public boolean drag(DragAndDrop.Source source, DragAndDrop.Payload payload, float x, float y,
+            public boolean drag(DragAndDrop.Source<Drag> source, DragAndDrop.Payload<Drag> payload, float x, float y,
                   int pointer) {
                 dragValid = accepts(payload, x, y);
                 return dragValid;
             }
 
-            private boolean accepts(DragAndDrop.Payload payload, float x, float y) {
-                if (!(payload.getObject() instanceof Drag drag)) {
-                    return false;
-                }
+            private boolean accepts(DragAndDrop.Payload<Drag> payload, float x, float y) {
+                Drag drag = payload.value();
                 int gap = actor == dropStrip ? -1 : gapAt(actor, x, y);
                 if (place(drag, gap) >= 0) {
                     lift.aim(gap);
@@ -1297,7 +1292,7 @@ final class LobbyForcesPanel {
             }
 
             @Override
-            public void reset(DragAndDrop.Source source, DragAndDrop.Payload payload) {
+            public void reset(DragAndDrop.Source<Drag> source, DragAndDrop.Payload<Drag> payload) {
                 dragValid = false;
                 if (lift != null && !lift.landed) {
                     lift.aim(lift.start);
@@ -1310,10 +1305,8 @@ final class LobbyForcesPanel {
             }
 
             @Override
-            public void drop(DragAndDrop.Source source, DragAndDrop.Payload payload, float x, float y, int pointer) {
-                if (!(payload.getObject() instanceof Drag drag)) {
-                    return;
-                }
+            public void drop(DragAndDrop.Source<Drag> source, DragAndDrop.Payload<Drag> payload, float x, float y, int pointer) {
+                Drag drag = payload.value();
                 int gap = actor == dropStrip ? -1 : gapAt(actor, x, y);
                 int place = place(drag, gap);
                 if (place < 0) {
@@ -1479,7 +1472,7 @@ final class LobbyForcesPanel {
         }
 
         private float top(int index) {
-            Cell<?> cell = rowCells.get(index);
+            Cell<Actor> cell = rowCells.get(index);
             return list.getHeight() - cell.getActorY() - cell.getActorHeight();
         }
 
@@ -1542,7 +1535,7 @@ final class LobbyForcesPanel {
         /** Puts every row its offset below its place in the list. */
         void reposition() {
             for (int index = 0; index < rowCells.size(); index++) {
-                Cell<?> cell = rowCells.get(index);
+                Cell<Actor> cell = rowCells.get(index);
                 Actor actor = cell.getActor();
                 if (actor != null) {
                     actor.setPosition(cell.getActorX() + (actor == row ? shiftX : 0),
@@ -1556,7 +1549,7 @@ final class LobbyForcesPanel {
             landed = true;
             returning = !moved;
             Vector2 at = list.stageToLocalCoordinates(ghost.localToStageCoordinates(new Vector2()));
-            Cell<?> cell = rowCells.get(start);
+            Cell<Actor> cell = rowCells.get(start);
             cell.setActor(row);
             ghost.remove();
             offsets[start] = cell.getActorY() - at.y;

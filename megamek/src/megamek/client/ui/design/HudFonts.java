@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import javax.imageio.ImageIO;
 
 import org.megamek.render.GlyphAtlas;
 
@@ -81,7 +82,28 @@ public final class HudFonts {
     }
 
     /** Top-down coverage and its offset from the pen at the baseline. */
-    public record Mask(int x, int y, int width, int height, byte[] coverage) { }
+    public record Mask(int x, int y, int width, int height, byte[] coverage) {
+        /** Symbols outside the icon font use the image's alpha channel as coverage. */
+        public static Mask fromImage(File file) {
+            try {
+                var image = ImageIO.read(file);
+                if (image == null) {
+                    throw new IOException("Unsupported image format");
+                }
+                int width = image.getWidth();
+                int height = image.getHeight();
+                byte[] coverage = new byte[width * height];
+                for (int row = 0; row < height; row++) {
+                    for (int column = 0; column < width; column++) {
+                        coverage[row * width + column] = (byte) (image.getRGB(column, row) >>> 24);
+                    }
+                }
+                return new Mask(0, 0, width, height, coverage);
+            } catch (IOException failure) {
+                throw new IllegalStateException("Cannot load HUD icon " + file, failure);
+            }
+        }
+    }
 
     private static Mask mask(Shape outline, int border) {
         var box = outline.getBounds();

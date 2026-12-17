@@ -11,12 +11,11 @@ import java.util.concurrent.FutureTask;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.scenes.scene2d.ui.CheckBox;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
+import megamek.client.ui.widgets.CheckBox;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Slider;
 import megamek.common.board.Board;
 import megamek.common.board.Coords;
 import megamek.common.preference.PreferenceManager;
@@ -151,7 +150,7 @@ final class VulkanGameCheck {
         display.<Slider>findActor("tuning-meadow-share").setValue(meadow);
         display.<CheckBox>findActor("tuning-high-shadows").toggle();
         display.<Slider>findActor("tuning-render-resolution").setValue(70);
-        display.<SelectBox<String>>findActor("tuning-anti-aliasing").setSelected("SMAA");
+        display.<TuningChoice<String>>findActor("tuning-anti-aliasing").setSelected("SMAA");
         display.<CheckBox>findActor("tuning-normal-maps").toggle();
         display.<CheckBox>findActor("tuning-depth-cues").toggle();
         display.<CheckBox>findActor("tuning-vignette").toggle();
@@ -237,7 +236,7 @@ final class VulkanGameCheck {
                           ? BoardSwitches.Preset.MEDIUM : BoardSwitches.Preset.HIGH;
                     expected = BoardSwitches.of(preset);
                     var display = session.input().battle().tuning.displayRows();
-                    display.<SelectBox<BoardSwitches.Preset>>findActor("tuning-quality").setSelected(preset);
+                    display.<TuningChoice<BoardSwitches.Preset>>findActor("tuning-quality").setSelected(preset);
                     VulkanUiCheck.onSwing(() -> { });
                     terrainDeadline = System.nanoTime() + 120_000_000_000L;
                     step = Step.PRESET;

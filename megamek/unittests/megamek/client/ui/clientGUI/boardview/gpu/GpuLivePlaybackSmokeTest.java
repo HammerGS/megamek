@@ -22,12 +22,11 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.ui.SelectBox;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuLiveBoardSpaceSmokeTest.Live;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Group;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
@@ -273,7 +272,7 @@ class GpuLivePlaybackSmokeTest {
         GpuLiveBoardSpaceSmokeTest.run(firing.board.source, live -> {
             Playback play = new Playback(live);
             // The gait is the 3D model's; Meks show as meeples by default.
-            GpuBoardTestUi.<SelectBox<UnitDisplayMode>>tuning(live.view, "tuning-unit-display")
+            GpuBoardTestUi.<TuningChoice<UnitDisplayMode>>tuning(live.view, "tuning-unit-display")
                   .setSelected(UnitDisplayMode.MODELS);
             live.zoom(new Coords(5, 3), hexPixels);
             // The models stream in (GpuUnitModels#pump): the walk starts once the Atlas stands as its model.

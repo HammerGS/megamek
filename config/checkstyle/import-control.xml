@@ -5,7 +5,7 @@
 
 <!--
     The native UI toolkit (megamek.client.ui.gdx, sources and tests) depends on nothing of the game or of a view: only
-    java (no AWT), libGDX, MegaMek's Messages and MMLogger, the design tokens (DesignTokens and ColorMath, plain data
+    Java (no AWT), the HUD widgets, graphics and input services, Messages and MMLogger, design tokens (DesignTokens and ColorMath, plain data
     shared with Swing), a list's order (TableSort, plain data shared with the views' models), its own package and JUnit.
     DisplayScale shares the backend-neutral WindowMetrics scale calculation with the Vulkan host.
     UiTheme consumes the measured masks and font selections supplied by HudFonts.
@@ -19,6 +19,7 @@
     <disallow pkg="com.badlogic.gdx.backends" />
     <allow pkg="com.badlogic.gdx" />
     <allow pkg="megamek.client.ui.gdx" />
+    <allow pkg="megamek.client.ui.widgets" />
     <allow class="megamek.client.ui.Messages" />
     <allow class="megamek.logging.MMLogger" />
     <allow class="megamek.client.ui.design.DesignTokens" />

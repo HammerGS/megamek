@@ -3,8 +3,8 @@ package megamek.client.ui.gdx;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.Drawable;
 
 /**
  * Design-system tabs (docs/design-system/tokens.md, Tabs): labels on the window surface that switch between the pages

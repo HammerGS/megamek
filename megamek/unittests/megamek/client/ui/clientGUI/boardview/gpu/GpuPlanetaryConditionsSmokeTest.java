@@ -12,10 +12,10 @@ import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
-import com.badlogic.gdx.scenes.scene2d.ui.CheckBox;
-import com.badlogic.gdx.scenes.scene2d.ui.Slider;
-import com.badlogic.gdx.scenes.scene2d.ui.TextButton;
 import megamek.client.lobby.PlanetaryConditionsForm;
+import megamek.client.ui.widgets.CheckBox;
+import megamek.client.ui.widgets.Slider;
+import megamek.client.ui.widgets.TextButton;
 import megamek.common.planetaryConditions.Fog;
 import megamek.common.planetaryConditions.Light;
 import megamek.common.planetaryConditions.PlanetaryConditions;
@@ -25,7 +25,7 @@ import megamek.common.planetaryConditions.WindDirection;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
-/** Real Scene2D button, the native conditions card and the preview, without changing game conditions. */
+/** Real HUD button, the native conditions card and the preview, without changing game conditions. */
 @Tag("on-demand")
 class GpuPlanetaryConditionsSmokeTest {
     /** Frames the opening card gets before it is answered: its show animation settles the buttons' places. */

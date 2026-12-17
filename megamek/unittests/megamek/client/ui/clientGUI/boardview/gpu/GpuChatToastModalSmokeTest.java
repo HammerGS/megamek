@@ -38,16 +38,6 @@ import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.scenes.scene2d.Actor;
-import com.badlogic.gdx.scenes.scene2d.Group;
-import com.badlogic.gdx.scenes.scene2d.Stage;
-import com.badlogic.gdx.scenes.scene2d.Touchable;
-import com.badlogic.gdx.scenes.scene2d.ui.Container;
-import com.badlogic.gdx.scenes.scene2d.ui.Image;
-import com.badlogic.gdx.scenes.scene2d.ui.Label;
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane;
-import com.badlogic.gdx.scenes.scene2d.ui.TextField;
-import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.ClientGUI;
@@ -68,6 +58,16 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.panels.phaseDisplay.VictoryHexPropertiesPane;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Image;
+import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.ScrollPane;
+import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.TextureRegionDrawable;
+import megamek.client.ui.widgets.Touchable;
 import megamek.common.enums.GamePhase;
 import megamek.common.equipment.ObjectiveMarker;
 import megamek.common.equipment.ObjectiveScoringScheme.SchemePreset;
@@ -265,7 +265,7 @@ class GpuChatToastModalSmokeTest {
                 lines.add(new GpuChat.ChatLine(15, system, "Princess has disconnected.", true, 0));
                 hud.show(frame(new GpuChat.Snapshot(lines)), null);
                 assertTrue(dot(button));
-                // After Scene2D's 0.1 s visual press of the earlier click, the capture shows the button at rest.
+                // After the button's 0.1 s visual press of the earlier click, the capture shows the button at rest.
                 Thread.sleep(150);
                 hud.show(frame(new GpuChat.Snapshot(lines)), null);
                 UiTestStage.capture("chat-unread", harness.width(), harness.height()).dispose();
@@ -514,7 +514,7 @@ class GpuChatToastModalSmokeTest {
                 assertTrue(rows.get(2).isDisabled(), "a third tick is refused");
                 click(hud.hud.stage, rows.get(2));
                 assertFalse(ticked(rows.get(2)));
-                // A clicked button shows pressed for 0.1 s (Scene2D's visual press); the capture shows the rows after.
+                // A clicked button shows pressed for 0.1 s; the capture shows the rows after.
                 Thread.sleep(150);
                 hud.show(frame, multi);
                 UiTestStage.assertTexts(modal);
