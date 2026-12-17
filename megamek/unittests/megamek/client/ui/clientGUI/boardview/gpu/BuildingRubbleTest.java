@@ -13,6 +13,7 @@ import java.util.Map;
 
 import com.badlogic.gdx.utils.GdxNativesLoader;
 import megamek.common.Hex;
+import megamek.common.board.Board;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.BuildingInteriors;
 import megamek.common.board.Coords;
@@ -43,11 +44,24 @@ class BuildingRubbleTest {
 
     @Test
     void urbanRuins1206RetainsItsLinkUntilCleared() {
-        var hex = new Hex(0, "bldg_elev:3;bldg_basement_type:1;rubble:2;building:2:8;bldg_cf:25;pavement:1", "");
-        hex.ruinStructure();
+        var board = new Board();
+        board.load("""
+              size 1 2
+              hex 0101 0 "bldg_elev:3;bldg_basement_type:1;rubble:2;building:2:8;bldg_cf:25;pavement:1" ""
+              hex 0102 0 "building:2:1;bldg_cf:25;bldg_elev:3" ""
+              end
+              """, null);
+        var at = new Coords(0, 0);
+        var hex = board.getHex(at);
+        var roof = ruin(hex);
+        assertEquals(8, roof.connections());
+        assertEquals(1, roof.height());
+        assertEquals(3, roof.elevation());
+        assertTrue(capture(hex).stream().anyMatch(f -> f.kind() == BoardScene.FeatureKind.BUILDING && f.ruined()));
+        board.collapseBuilding(at);
         var rubble = ruin(hex);
         assertEquals(8, rubble.connections());
-        assertEquals(3, rubble.height());
+        assertEquals(4, rubble.height());
         assertEquals(0, rubble.elevation());
         assertFalse(capture(hex).stream().anyMatch(f -> f.kind() == BoardScene.FeatureKind.BUILDING));
         hex.removeTerrain(Terrains.RUBBLE);

@@ -19,6 +19,30 @@ import org.junit.jupiter.api.Test;
 /** A structure set destroyed in the editor: its rubble plays, its ruin is remembered, clearing Destroyed restores it. */
 class BoardEditorDestroyedTest {
     @Test
+    void classicRoofDebrisStaysWithTheBuildingWhenEditingFloors() {
+        var board = new Board();
+        board.load("""
+              size 1 1
+              hex 0101 0 "rubble:3;building:1:0;bldg_cf:15;bldg_elev:2" ""
+              end
+              """, null);
+        var session = new BoardEditorSession();
+        session.open(board, null);
+        var at = new Coords(0, 0);
+        select(session, at);
+        command(session, Action.COMPONENT, "", "building");
+        assertTrue(session.snapshot().destroyed().isEmpty());
+        assertEquals(3, session.snapshot().originalFloors());
+        command(session, Action.DESTROYED, "floors", "1");
+        assertEquals(3, session.board().getHex(at).roofRubble(1).getLevel());
+        command(session, Action.UNDO, "", "");
+        assertEquals(3, session.board().getHex(at).roofRubble(2).getLevel());
+        command(session, Action.DESTROYED, "", "false");
+        assertFalse(session.board().getHex(at).hasRuins());
+        assertEquals(3, session.board().getHex(at).terrainLevel(Terrains.BLDG_ELEV));
+    }
+
+    @Test
     void standingFloorsCanBeEditedRestoredAndUndonePerHex() {
         var board = new Board();
         board.newData(1, 2, new Hex[] {

@@ -53,6 +53,25 @@ class RoofRubbleTest extends GameBoardTestCase {
     }
 
     @Test
+    void importedUltraRubbleAppliesOnlyOnTheSurvivingRoof() {
+        var board = new Board();
+        board.load("""
+              size 1 2
+              hex 0101 2 "pavement:1" ""
+              hex 0102 0 "building:3:0;bldg_cf:80;bldg_elev:2;pavement:1;rubble:6" ""
+              end
+              """, null);
+        getGame().setBoard(board);
+        var mek = new BipedMek();
+        var path = getMovePathFor(mek, 0, EntityMovementMode.BIPED, MoveStepType.CLIMB_MODE_ON, MoveStepType.FORWARDS);
+        var step = path.getLastStep();
+        assertEquals(2, step.getElevation());
+        assertEquals(3, step.getMp(), "Level step and ultra rubble");
+        assertFalse(board.getHex(TO).containsTerrain(Terrains.RUBBLE));
+        assertNull(board.getHex(TO).roofRubble(0));
+    }
+
+    @Test
     void finalCollapseLeavesOrdinaryRubbleAndNoRoof() {
         var destination = damagedBuilding();
         var board = getGame().getBoard();
