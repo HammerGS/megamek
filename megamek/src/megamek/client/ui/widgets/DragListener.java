@@ -12,6 +12,7 @@ public class DragListener extends InputListener {
     private boolean dragging;
 
     public void setTapSquareSize(float size) { threshold = size; }
+    public float getTouchDownX() { return downX; }
     public float getTouchDownY() { return downY; }
 
     @Override

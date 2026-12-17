@@ -97,7 +97,8 @@ public final class DragAndDrop<T> {
             }
             var stage = event.getStage();
             stage.cancelTouchFocusExcept(this, source.actor);
-            payload = source.dragStart(event, x, y, pointer);
+            // Keep the grab point even when the first drag event is already over another row.
+            payload = source.dragStart(event, getTouchDownX(), getTouchDownY(), pointer);
             if (payload == null) {
                 cancel();
                 return;

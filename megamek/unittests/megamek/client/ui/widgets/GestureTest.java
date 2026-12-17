@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -43,6 +44,8 @@ class GestureTest {
     @Test
     void liftingARowPreservesCaptureAndOnlyDropsOnTheInnerTarget() {
         var stage = StageTest.stage();
+        when(stage.getViewport().getWorldWidth()).thenReturn(400f);
+        when(stage.getViewport().getWorldHeight()).thenReturn(90f);
         var drag = new DragAndDrop<String>();
         var events = new ArrayList<String>();
         Group panel = new Group();
@@ -63,7 +66,7 @@ class GestureTest {
                 ghost.setSize(100, 40);
                 stage.addActor(ghost);
                 ghost.addActor(row);
-                return new Payload<>("row", ghost, 90, -10);
+                return new Payload<>("row", ghost, row.getWidth() - x, -y);
             }
 
             @Override
@@ -79,6 +82,8 @@ class GestureTest {
         assertFalse(drag.isDragging());
         stage.touchDragged(110, 25, 0);
         assertTrue(drag.isDragging());
+        assertEquals(107, row.getParent().getX());
+        assertEquals(22, row.getParent().getY());
         assertFalse(clicks.isPressed());
         stage.touchDragged(145, 25, 0);
         stage.touchUp(145, 25, 0, 0);
