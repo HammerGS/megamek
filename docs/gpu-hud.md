@@ -906,7 +906,7 @@ HUD code names a page of pixels by MegaMek's `Texture`: its size, its filter and
 the pages through the maker of the window's renderer, and a skin releases the ones it holds. A page that keeps
 its pixels (`UiPixels.Page`: glyph pages, the sprite atlas) reports changed rows with `changed(top, rows)`.
 `VulkanHudTextures` is the Vulkan window's maker: a page is a numbered page of `VulkanSprites`, a kept page lends
-its owner's pixels without a copy, and each changed page is sent whole once a frame. `GdxTexture` is the OpenGL
+its owner's pixels without a copy, and only a page's changed rows are sent, once a frame. `GdxTexture` is the OpenGL
 fallback's page, a libGDX texture. OpenGL code that binds a page or draws an offscreen target wraps or unwraps
 it with `GdxTexture`. On Vulkan every OpenGL call fails loudly. The editor reads its picture files itself (`GpuEditorPictures`), off the GPU thread.
 

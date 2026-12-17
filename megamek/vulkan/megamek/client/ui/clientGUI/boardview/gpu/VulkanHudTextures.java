@@ -22,6 +22,9 @@ final class VulkanHudTextures implements UiPixels.Maker {
         /** The caller's own pixels when it keeps them, else a copy. */
         final ByteBuffer pixels;
         Filter filter = Filter.NEAREST;
+        /** The rows to send next: all of a new page. */
+        int top;
+        int bottom;
 
         Page(int width, int height, VulkanSprites.Format format, ByteBuffer pixels, int levels, int anisotropy,
               boolean kept) {
@@ -32,6 +35,7 @@ final class VulkanHudTextures implements UiPixels.Maker {
             this.levels = levels;
             this.anisotropy = anisotropy;
             this.kept = kept;
+            bottom = height;
         }
 
         @Override public int getWidth() { return width; }
@@ -42,14 +46,16 @@ final class VulkanHudTextures implements UiPixels.Maker {
         public void setFilter(Filter value) {
             if (filter != value) {
                 filter = value;
-                pending.add(this);
+                // Another sampler or mip chain is another page of the sprite renderer.
+                changed(0, height);
             }
         }
 
         @Override
         public void changed(int top, int rows) {
-            if (!kept) { throw new IllegalStateException("The page does not keep its pixels"); }
-            // The sprite renderer takes a page whole.
+            if (!kept && rows < height) { throw new IllegalStateException("The page does not keep its pixels"); }
+            this.top = Math.min(this.top, top);
+            bottom = Math.max(bottom, top + rows);
             pending.add(this);
         }
 
@@ -87,13 +93,15 @@ final class VulkanHudTextures implements UiPixels.Maker {
         return page;
     }
 
-    /** Sends each page that was made or changed since the last frame, once. */
+    /** Sends the changed rows of each page that was made or changed since the last frame, once. */
     void upload() {
         if (pending.isEmpty()) { return; }
         for (Page page : pending) {
             sprites.upload(page.id, page.width, page.height, page.format, page.pixels,
                   page.filter == Texture.Filter.MIPMAP ? page.levels : 0, page.filter != Texture.Filter.NEAREST,
-                  false, false, page.anisotropy);
+                  false, false, page.anisotropy, page.top, page.bottom - page.top);
+            page.top = page.height;
+            page.bottom = 0;
         }
         pending.clear();
     }

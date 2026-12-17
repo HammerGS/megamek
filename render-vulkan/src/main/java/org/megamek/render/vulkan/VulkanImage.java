@@ -158,17 +158,26 @@ final class VulkanImage implements AutoCloseable {
 
     /** Replace a sampled 2D texture from staging and generate any lower mip levels. */
     void copy(MemoryStack stack, VkCommandBuffer cmd, long staging, int stagingOffset) {
-        var barrier = beginCopy(stack, cmd);
+        copy(stack, cmd, staging, stagingOffset, 0, height);
+    }
+
+    /**
+     * Replace whole rows of a sampled 2D texture from staging and generate any lower mip levels. The other rows
+     * keep what an earlier copy gave them.
+     */
+    void copy(MemoryStack stack, VkCommandBuffer cmd, long staging, int stagingOffset, int top, int rows) {
+        var barrier = beginCopy(stack, cmd, rows < height);
         var copy = VkBufferImageCopy.calloc(1, stack).bufferOffset(stagingOffset);
         copy.imageSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
-        copy.imageExtent().set(width, height, 1);
+        copy.imageOffset().set(0, top, 0);
+        copy.imageExtent().set(width, rows, 1);
         vkCmdCopyBufferToImage(cmd, staging, handle, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, copy);
         mipmaps(stack, cmd, barrier);
     }
 
     /** A rendered view can populate a sprite directly on the graphics queue. */
     void copy(MemoryStack stack, VkCommandBuffer cmd, VulkanTarget source) {
-        var barrier = beginCopy(stack, cmd);
+        var barrier = beginCopy(stack, cmd, false);
         var copy = VkImageCopy.calloc(1, stack);
         copy.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
         copy.dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
@@ -178,11 +187,13 @@ final class VulkanImage implements AutoCloseable {
         mipmaps(stack, cmd, barrier);
     }
 
-    private VkImageMemoryBarrier.Buffer beginCopy(MemoryStack stack, VkCommandBuffer cmd) {
+    /** A copy that keeps part of the image starts from the layout every earlier copy left it in. */
+    private VkImageMemoryBarrier.Buffer beginCopy(MemoryStack stack, VkCommandBuffer cmd, boolean keep) {
+        if (keep && !uploaded) { throw new IllegalStateException("No earlier image to keep"); }
         var barrier = VkImageMemoryBarrier.calloc(1, stack).sType$Default().image(handle)
               .srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED).dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-              .oldLayout(VK_IMAGE_LAYOUT_UNDEFINED).newLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL)
-              .dstAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT);
+              .oldLayout(keep ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED)
+              .newLayout(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL).dstAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT);
         barrier.subresourceRange().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT)
               .layerCount(1).levelCount(levels);
         int source = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
