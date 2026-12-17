@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.IntConsumer;
 
-import com.badlogic.gdx.utils.Align;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.BalancedArmy;
 import megamek.client.lobby.BattleValueArmy;
@@ -38,6 +37,7 @@ import megamek.client.ui.gdx.UiTextField;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actions;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.HorizontalGroup;
 import megamek.client.ui.widgets.Label;

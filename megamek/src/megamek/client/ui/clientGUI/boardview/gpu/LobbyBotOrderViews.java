@@ -11,7 +11,6 @@ import java.util.function.Function;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 
-import com.badlogic.gdx.utils.Align;
 import megamek.client.lobby.BotFacingForm;
 import megamek.client.lobby.LanceRoleForm;
 import megamek.client.ui.Messages;
@@ -22,6 +21,7 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiSegmented;
 import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiTabs;
+import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.common.orders.LanceRole;

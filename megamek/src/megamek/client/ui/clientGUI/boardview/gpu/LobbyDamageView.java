@@ -39,7 +39,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.utils.Align;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.GameMasterUnitTools;
 import megamek.client.lobby.UnitDamageForm;
@@ -57,6 +56,7 @@ import megamek.client.ui.gdx.UiLevelTiles;
 import megamek.client.ui.gdx.UiStepper;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Button;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.InputEvent;

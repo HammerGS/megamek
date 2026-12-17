@@ -10,7 +10,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.utils.Align;
 import jakarta.annotation.Nullable;
 import megamek.MMConstants;
 import megamek.client.Client;
@@ -22,6 +21,7 @@ import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiDialog;
 import megamek.client.ui.gdx.UiKit;
+import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.common.util.BugReportBundle;

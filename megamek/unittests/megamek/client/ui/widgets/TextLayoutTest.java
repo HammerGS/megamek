@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import java.util.List;
 
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.utils.Align;
 import org.junit.jupiter.api.Test;
 
 class TextLayoutTest {

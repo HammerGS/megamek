@@ -4,7 +4,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.Arrays;
 import java.util.List;
 
-import com.badlogic.gdx.utils.Align;
 import megamek.client.lobby.AlphaStrikeStatsForm;
 import megamek.client.lobby.SbfStatsForm;
 import megamek.client.ui.Messages;
@@ -13,6 +12,7 @@ import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiDialog;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiSelect;
+import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.common.alphaStrike.AlphaStrikeElement;

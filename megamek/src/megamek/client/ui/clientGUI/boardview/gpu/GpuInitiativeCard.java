@@ -9,7 +9,6 @@ import java.util.stream.Collectors;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.Messages;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
@@ -17,6 +16,7 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTheme.EdgeBox;
 import megamek.client.ui.panels.phaseDisplay.ReportDisplay.ReportCommand;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Label;

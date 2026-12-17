@@ -4,7 +4,6 @@ package megamek.client.ui.widgets;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
-import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Scaling;
 
 /** Fits artwork into a layout rectangle. Spinner and compass artwork rotate about the widget's origin. */

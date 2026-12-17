@@ -1,7 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.gdx;
 
-import com.badlogic.gdx.utils.Align;
+import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Skin;

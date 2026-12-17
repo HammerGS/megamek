@@ -4,7 +4,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.List;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.utils.Align;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.AutoResolveRun;
 import megamek.client.lobby.AutoResolveRun.Outcome;
@@ -16,6 +15,7 @@ import megamek.client.ui.gdx.UiDialog;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.widgets.Action;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 

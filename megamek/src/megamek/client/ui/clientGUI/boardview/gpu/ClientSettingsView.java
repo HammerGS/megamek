@@ -21,7 +21,6 @@ import javax.swing.ToolTipManager;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.utils.Align;
 import jakarta.annotation.Nullable;
 import megamek.client.bot.princess.BehaviorSettings;
 import megamek.client.bot.princess.BehaviorSettingsFactory;
@@ -47,6 +46,7 @@ import megamek.client.ui.settings.SettingsForm.Row;
 import megamek.client.ui.util.PlayerColour;
 import megamek.client.ui.widgets.Actions;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.HorizontalGroup;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;

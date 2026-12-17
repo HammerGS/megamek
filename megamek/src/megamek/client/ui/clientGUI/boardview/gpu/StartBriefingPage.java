@@ -18,7 +18,6 @@ import javax.swing.ImageIcon;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.utils.Align;
 import jakarta.annotation.Nullable;
 import megamek.MMConstants;
 import megamek.client.lobby.CamoCatalog;
@@ -36,6 +35,7 @@ import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.PlayerColour;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;

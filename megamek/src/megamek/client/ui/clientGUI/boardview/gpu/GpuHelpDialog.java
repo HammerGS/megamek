@@ -51,12 +51,12 @@ import static megamek.client.ui.util.KeyCommandBind.ZOOM_OUT;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;

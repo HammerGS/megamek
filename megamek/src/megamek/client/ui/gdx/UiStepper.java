@@ -3,9 +3,9 @@ package megamek.client.ui.gdx;
 
 import java.util.List;
 
-import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.ClickListener;

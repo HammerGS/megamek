@@ -4,10 +4,10 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.List;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.Messages;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Skin;
 import megamek.client.ui.widgets.Table;

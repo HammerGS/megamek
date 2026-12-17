@@ -3,9 +3,9 @@ package megamek.client.ui.gdx;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.TableSort;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.ClickListener;
 import megamek.client.ui.widgets.InputEvent;

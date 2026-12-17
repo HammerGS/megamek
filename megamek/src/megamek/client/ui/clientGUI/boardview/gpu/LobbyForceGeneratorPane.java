@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.utils.Align;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.ForceGeneratorForm;
 import megamek.client.ratgenerator.ForceComposition;
@@ -19,6 +18,7 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTree;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.HorizontalGroup;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;

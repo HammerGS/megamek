@@ -11,7 +11,6 @@ import java.util.Locale;
 import java.util.Map;
 
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.utils.Align;
 import megamek.client.bot.AIType;
 import megamek.client.bot.princess.CardinalEdge;
 import megamek.client.lobby.BotSetupForm;
@@ -35,6 +34,7 @@ import megamek.client.ui.gdx.UiSelect;
 import megamek.client.ui.gdx.UiSummaryCard;
 import megamek.client.ui.gdx.UiTextField;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.ScrollPane;

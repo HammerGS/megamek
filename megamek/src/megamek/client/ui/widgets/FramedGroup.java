@@ -2,7 +2,6 @@
 package megamek.client.ui.widgets;
 
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.utils.Align;
 
 /** The frame, content insets and clipping shared by grids and single-child panels. */
 abstract class FramedGroup<T extends FramedGroup<T>> extends WidgetGroup {

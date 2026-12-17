@@ -14,10 +14,10 @@ import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.TableSort;
 import megamek.client.ui.TableSort.Direction;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.Table;

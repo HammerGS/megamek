@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
-import com.badlogic.gdx.utils.Align;
 
 /** A single child measured inside an optional frame. Fixed sizes describe the content box. */
 public class Container<T extends Actor> extends FramedGroup<Container<T>> {

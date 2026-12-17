@@ -4,7 +4,6 @@ package megamek.client.ui.widgets;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.widgets.UiFont.Glyph;
 
 /**

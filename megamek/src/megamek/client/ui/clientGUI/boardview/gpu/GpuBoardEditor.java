@@ -709,7 +709,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
             tile.setName("editor-category-" + id);
             Image mark = new Image(ui.skin.newDrawable("white", UiTheme.MINT)); mark.setVisible(false);
             mark.setName("editor-category-mark-" + id); categoryMarks.put(id, mark);
-            overlay(tile, mark, 7, com.badlogic.gdx.utils.Align.topRight);
+            overlay(tile, mark, 7, megamek.client.ui.widgets.Align.topRight);
             boolean left = categoryMarks.size() % 2 == 1;
             tiles.add(tile).padRight(left ? 3 : 0).padLeft(left ? 0 : 3);
             if (!left) { tiles.row(); }
@@ -1190,7 +1190,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
                 // The chip on a dark plate, legible over any preview.
                 Table plate = new Table(); plate.setBackground(ui.skin.newDrawable("white", UiTheme.alpha(UiTheme.POP, .85f)));
                 plate.add(ui.chip(UiKit.text("BoardEditor.blueprint"), UiKit.Tone.NORMAL));
-                overlay(card, plate, 0, com.badlogic.gdx.utils.Align.topLeft);
+                overlay(card, plate, 0, megamek.client.ui.widgets.Align.topLeft);
             }
         }
         // The whole name, which a long one's card cuts short.
@@ -1639,7 +1639,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     private UiButton visualCard(String title, Image preview, float imageHeight, Runnable select) {
         UiButton card = ui.button("hud-plain", null, title, null); card.clearChildren(); card.pad(4);
         card.add(previewImage(preview)).grow().minWidth(0).minHeight(imageHeight).prefHeight(imageHeight).row();
-        card.getLabel().setEllipsis(true); card.getLabel().setAlignment(com.badlogic.gdx.utils.Align.center);
+        card.getLabel().setEllipsis(true); card.getLabel().setAlignment(megamek.client.ui.widgets.Align.center);
         card.add(card.getLabel()).growX().minWidth(0).height(22).padTop(2);
         onChange(card, () -> { stage.setKeyboardFocus(null); select.run(); });
         return card;
@@ -1649,7 +1649,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
         if (preview.getName() == null) { preview.setName("editor-card-preview"); }
         preview.setScaling(com.badlogic.gdx.utils.Scaling.fit); preview.setTouchable(Touchable.disabled);
         Label waiting = ui.label(UiKit.text("BoardEditor.previewLoading"), "hud-small", 11, UiTheme.MUTED);
-        waiting.setAlignment(com.badlogic.gdx.utils.Align.center); waiting.setTouchable(Touchable.disabled);
+        waiting.setAlignment(megamek.client.ui.widgets.Align.center); waiting.setTouchable(Touchable.disabled);
         // update() hides it once the preview has an image, or shows why there is none.
         if (preview.getDrawable() == null) { loading.add(new Loading(preview, waiting)); } else { waiting.setVisible(false); }
         Table backdrop = new Table(); backdrop.setBackground(ui.skin.newDrawable("white", UiTheme.POP));
@@ -3256,7 +3256,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
     private void helpRow(String keys, String description) {
         Label text = ui.label(UiKit.text(description), "hud-body", 12, UiTheme.TEXT); text.setWrap(true);
         Label badge = ui.label(keys, "hud-name", 11.5f, UiTheme.ACCENT);
-        badge.getStyle().background = ui.skin.getDrawable("chip"); badge.setAlignment(com.badlogic.gdx.utils.Align.center);
+        badge.getStyle().background = ui.skin.getDrawable("chip"); badge.setAlignment(megamek.client.ui.widgets.Align.center);
         badge.setWrap(true);
         helpBody.add(text).growX().minWidth(0).minHeight(26).padTop(2).padBottom(2).padRight(12);
         helpBody.add(badge).width(160).padTop(3).padBottom(3).padRight(10).row();

@@ -4,7 +4,6 @@ package megamek.client.ui.widgets;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.utils.Align;
 
 /** A strip of controls, or a paragraph of inline runs that wrap between children. */
 public class HorizontalGroup extends WidgetGroup {

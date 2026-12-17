@@ -348,7 +348,7 @@ final class LobbyRandomMapView {
             slider.setValue(form.value(param));
             slider.addListener(new UiSliderInput(slider));
             Label value = kit.typeLabel(String.valueOf(form.value(param)), "small", "text.primary");
-            value.setAlignment(com.badlogic.gdx.utils.Align.right);
+            value.setAlignment(megamek.client.ui.widgets.Align.right);
             UiKit.onChange(slider, () -> {
                 form.value(param, Math.round(slider.getValue()));
                 value.setText(String.valueOf(form.value(param)));
