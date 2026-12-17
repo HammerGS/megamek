@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.gdx;
 
-import com.badlogic.gdx.math.MathUtils;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Button;
@@ -76,7 +75,7 @@ public class UiResponseButton extends Button {
         super.act(delta);
         time += delta;
         float target = !isDisabled() && (focused || isOver()) ? 1 : 0;
-        glow = motion ? MathUtils.clamp(glow + Math.signum(target - glow) * delta / GLOW_SECONDS, 0, 1) : target;
+        glow = motion ? Math.clamp(glow + Math.signum(target - glow) * delta / GLOW_SECONDS, 0, 1) : target;
         if (sweep >= 0 && sweep < 1) {
             sweep = Math.min(1, sweep + delta / SWEEP_SECONDS);
         }
@@ -91,7 +90,7 @@ public class UiResponseButton extends Button {
         float w = getWidth();
         float h = getHeight();
         Color before = new Color(batch.getColor());
-        float lit = glow * (focused && motion ? .8f + .2f * MathUtils.sin(time * 3.2f) : 1);
+        float lit = glow * (focused && motion ? .8f + .2f * (float) Math.sin(time * 3.2f) : 1);
         Color c = glowColor;
         // Halo: rings of fading light outside the frame
         for (int ring = 1; ring <= 4; ring++) {

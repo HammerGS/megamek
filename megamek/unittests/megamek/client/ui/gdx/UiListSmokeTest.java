@@ -314,7 +314,7 @@ class UiListSmokeTest {
     /** Moves the held pointer from one stage point to another in {@code steps} steps. */
     private static void drag(Stage stage, Vector2 from, Vector2 to, int steps) {
         for (int step = 1; step <= steps; step++) {
-            Vector2 screen = stage.stageToScreenCoordinates(between(from, to, step / (float) steps));
+            Vector2 screen = stage.stageToScreenCoordinates(from.cpy().lerp(to, step / (float) steps));
             stage.touchDragged(Math.round(screen.x), Math.round(screen.y), 0);
         }
     }
@@ -322,10 +322,5 @@ class UiListSmokeTest {
     private static void release(Stage stage, Vector2 point) {
         Vector2 screen = stage.stageToScreenCoordinates(point.cpy());
         stage.touchUp(Math.round(screen.x), Math.round(screen.y), 0, Buttons.LEFT);
-    }
-
-    /** The point {@code part} of the way from one to another. */
-    private static Vector2 between(Vector2 from, Vector2 to, float part) {
-        return new Vector2(from.x * (1 - part) + to.x * part, from.y * (1 - part) + to.y * part);
     }
 }

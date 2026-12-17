@@ -4,8 +4,8 @@ package megamek.client.ui.gdx;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Graphics;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Vector2;
 import org.lwjgl.glfw.GLFW;
 
 /**

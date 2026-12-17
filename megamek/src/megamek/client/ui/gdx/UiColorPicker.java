@@ -4,7 +4,6 @@ package megamek.client.ui.gdx;
 import java.util.Locale;
 import java.util.function.IntConsumer;
 
-import com.badlogic.gdx.math.MathUtils;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Buttons;
@@ -224,7 +223,7 @@ public final class UiColorPicker extends Table {
         }
 
         private void point(float x, float y) {
-            pick(MathUtils.clamp(x / getWidth(), 0, 1), MathUtils.clamp(y / getHeight(), 0, 1));
+            pick(Math.clamp(x / getWidth(), 0, 1), Math.clamp(y / getHeight(), 0, 1));
             show();
             preview.accept(value());
         }

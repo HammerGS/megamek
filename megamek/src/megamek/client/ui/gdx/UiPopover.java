@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.gdx;
 
-import com.badlogic.gdx.math.MathUtils;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Cell;
@@ -290,14 +289,14 @@ public final class UiPopover extends Table {
             float x = point.x + anchor.getWidth() - getWidth();
             float y = getHeight() <= roomAbove ? point.y + anchor.getHeight() + ABOVE
                   : point.y - ABOVE - getHeight();
-            setPosition(MathUtils.clamp(x, MARGIN, Math.max(MARGIN, parentWidth() - getWidth() - MARGIN)), y);
+            setPosition(Math.max(MARGIN, Math.min(x, Math.max(MARGIN, parentWidth() - getWidth() - MARGIN))), y);
             return;
         }
         setSize(getPrefWidth(), Math.min(getPrefHeight(), Math.max(0, parentHeight() - 2 * MARGIN)));
         validate();
         float bottom = above ? edge : edge - getHeight();
         setPosition(Math.max(MARGIN, Math.min(parentWidth() - getWidth() - MARGIN, left)),
-              MathUtils.clamp(bottom, MARGIN, Math.max(MARGIN, parentHeight() - getHeight() - MARGIN)));
+              Math.max(MARGIN, Math.min(bottom, Math.max(MARGIN, parentHeight() - getHeight() - MARGIN))));
     }
 
     // Stage's root group has no layout size; overlays added directly to it use the stage viewport.

@@ -303,7 +303,7 @@ class GpuEditorSideViewSmokeTest {
         input.touchDown(Math.round(start.x), Math.round(start.y), 0, Buttons.LEFT);
         Vector2 point = start;
         for (int i = 1; i <= 4; i++) {
-            point = stage.stageToScreenCoordinates(actor.localToStageCoordinates(between(from, to, i / 4f)));
+            point = stage.stageToScreenCoordinates(actor.localToStageCoordinates(from.cpy().lerp(to, i / 4f)));
             input.touchDragged(Math.round(point.x), Math.round(point.y), 0);
         }
         input.touchUp(Math.round(point.x), Math.round(point.y), 0, Buttons.LEFT);
@@ -319,10 +319,5 @@ class GpuEditorSideViewSmokeTest {
 
     private static com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration configuration() {
         var config = GpuBoardWindow.configuration(false); config.setWindowedMode(1280, 800); return config;
-    }
-
-    /** The point {@code part} of the way from one to another. */
-    private static Vector2 between(Vector2 from, Vector2 to, float part) {
-        return new Vector2(from.x * (1 - part) + to.x * part, from.y * (1 - part) + to.y * part);
     }
 }

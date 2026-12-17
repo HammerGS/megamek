@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
 
-import com.badlogic.gdx.math.MathUtils;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.DragListener;
@@ -132,7 +131,7 @@ public final class UiList extends WidgetGroup {
             return false;
         }
         int at = order.indexOf(row);
-        int to = MathUtils.clamp(at + delta, 0, order.size() - 1);
+        int to = at + delta < 0 ? 0 : Math.min(at + delta, order.size() - 1);
         if (to == at) {
             return false;
         }
@@ -332,7 +331,7 @@ public final class UiList extends WidgetGroup {
             min = Math.max(min, getHeight() - high.y);
             max = Math.min(max, getHeight() - low.y - lifted.getHeight());
         }
-        return MathUtils.clamp(top, min, Math.max(min, max));
+        return Math.max(min, Math.min(top, Math.max(min, max)));
     }
 
     /**

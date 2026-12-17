@@ -32,7 +32,6 @@
  */
 package megamek.client.ui.gdx;
 
-import com.badlogic.gdx.math.MathUtils;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
@@ -80,7 +79,7 @@ public final class UiHealthBar extends Table {
 
     UiHealthBar(UiKit kit, int value, int max, int original) {
         this.max = Math.max(0, max);
-        this.original = MathUtils.clamp(original, 0, this.max);
+        this.original = Math.max(0, Math.min(original, this.max));
         skin = kit.skin;
         bar = new Bar();
         float control = DesignTokens.shipped().size().get("control.sm");
@@ -136,7 +135,7 @@ public final class UiHealthBar extends Table {
 
     /** Sets the value, brought within 0 and the most, without a ChangeEvent. */
     public void value(int next) {
-        value = MathUtils.clamp(next, 0, max);
+        value = Math.max(0, Math.min(next, max));
         show();
     }
 
@@ -197,7 +196,7 @@ public final class UiHealthBar extends Table {
             show();
             return;
         }
-        int clamped = MathUtils.clamp(next, 0, max);
+        int clamped = Math.max(0, Math.min(next, max));
         if (clamped == value) {
             show();
             return;
@@ -270,7 +269,7 @@ public final class UiHealthBar extends Table {
 
                 @Override
                 public void touchDragged(InputEvent event, float x, float y, int pointer) {
-                    hover = MathUtils.clamp(x, 0, getWidth());
+                    hover = Math.max(0, Math.min(x, getWidth()));
                     set(at(x), true);
                 }
 
@@ -320,7 +319,7 @@ public final class UiHealthBar extends Table {
 
         /** The value under {@code x}: the nearest whole point. */
         private int at(float x) {
-            return Math.round(MathUtils.clamp(x / Math.max(1, getWidth()), 0, 1) * max);
+            return Math.round(Math.clamp(x / Math.max(1, getWidth()), 0, 1) * max);
         }
 
         @Override

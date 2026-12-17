@@ -3,7 +3,6 @@ package megamek.client.ui.gdx;
 
 import java.util.Random;
 
-import com.badlogic.gdx.math.MathUtils;
 import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.TextureRegion;
@@ -83,7 +82,7 @@ public class UiVoiceTrace extends Widget {
         }
         syllable -= delta;
         if (syllable <= 0) {
-            syllable = MathUtils.lerp(SYLLABLE_MIN, SYLLABLE_MAX, random.nextFloat());
+            syllable = SYLLABLE_MIN + (SYLLABLE_MAX - SYLLABLE_MIN) * random.nextFloat();
             target = !speaking ? 0 : random.nextFloat() < PAUSE_CHANCE ? .05f : .35f + .65f * random.nextFloat();
             for (int i = 0; i < BARS; i++) {
                 float middle = 1 - Math.abs(i - (BARS - 1) / 2f) / (BARS / 2f);

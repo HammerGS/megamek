@@ -4,9 +4,6 @@ package megamek.client.ui.gdx;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Buttons;
@@ -23,6 +20,7 @@ import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
 import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 
 /** Caption scrubbing, a click-open slider, a double-click reset, and direct typing with the same commit boundary. */
 public final class UiNumber extends Table {
@@ -114,7 +112,7 @@ public final class UiNumber extends Table {
                 if (dragged) {
                     if (dial != null) { dial.drag(at.x, at.y); return; }
                     double next = Math.round((start + distance * step / 4) / step) * step;
-                    next = MathUtils.clamp((float) next, slider.getMinValue(), slider.getMaxValue());
+                    next = Math.max(slider.getMinValue(), Math.min((float) next, slider.getMaxValue()));
                     syncSlider(next, false); preview(next);
                 }
             }
@@ -124,8 +122,8 @@ public final class UiNumber extends Table {
                 cursor.release();
                 if (dragged) { finish(); popup.cancel(); }
                 else if (event.isTouchFocusCancel()) { popup.cancel(); }
-                else if (TimeUtils.timeSinceMillis(clicked) < DOUBLE_CLICK_MILLIS) { resetValue(); popup.cancel(); }
-                else { clicked = TimeUtils.millis(); }
+                else if (System.currentTimeMillis() - clicked < DOUBLE_CLICK_MILLIS) { resetValue(); popup.cancel(); }
+                else { clicked = System.currentTimeMillis(); }
             }
         });
         field.addListener(new FocusListener() {
@@ -151,7 +149,7 @@ public final class UiNumber extends Table {
     /** Commits the value nearest zero in the configured range once, as typing it would. */
     private void resetValue() {
         clicked = 0;
-        double next = normalized(MathUtils.clamp(0, min, max));
+        double next = normalized(Math.max(min, Math.min(0, max)));
         if (next != value) { value = next; showValue(); finish(); }
     }
     private void typed() {

@@ -201,7 +201,7 @@ class GpuUnitCardSmokeTest {
         Vector2 press = hud.stage.stageToScreenCoordinates(from.cpy());
         hud.stage.touchDown(Math.round(press.x), Math.round(press.y), 0, Buttons.LEFT);
         for (int step = 1; step <= 6; step++) {
-            Vector2 point = hud.stage.stageToScreenCoordinates(between(from, to, step / 6f));
+            Vector2 point = hud.stage.stageToScreenCoordinates(from.cpy().lerp(to, step / 6f));
             hud.stage.touchDragged(Math.round(point.x), Math.round(point.y), 0);
         }
         for (int step = 0; step < 24; step++) {
@@ -291,10 +291,5 @@ class GpuUnitCardSmokeTest {
         GpuBattleStatus.Snapshot status = captured.status();
         return GpuHudFixtures.frame(new GpuBattleStatus.Snapshot(status.round(), GamePhase.FIRING, false,
               status.localPlayerId(), Entity.NONE, List.of(), -1, status.units(), List.of(), false), captured.panels());
-    }
-
-    /** The point {@code part} of the way from one to another. */
-    private static Vector2 between(Vector2 from, Vector2 to, float part) {
-        return new Vector2(from.x * (1 - part) + to.x * part, from.y * (1 - part) + to.y * part);
     }
 }

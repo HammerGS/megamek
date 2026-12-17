@@ -852,7 +852,7 @@ class GpuTargetCardsSmokeTest {
         Vector2 press = hud.stage.stageToScreenCoordinates(from.cpy());
         hud.stage.touchDown(Math.round(press.x), Math.round(press.y), 0, Buttons.LEFT);
         for (int step = 1; step <= 7; step++) {
-            Vector2 point = hud.stage.stageToScreenCoordinates(between(from, to, step / 7f));
+            Vector2 point = hud.stage.stageToScreenCoordinates(from.cpy().lerp(to, step / 7f));
             hud.stage.touchDragged(Math.round(point.x), Math.round(point.y), 0);
         }
         return to;
@@ -892,10 +892,5 @@ class GpuTargetCardsSmokeTest {
     private static Vector2 screen(GpuHudTestStage hud, Actor actor) {
         return hud.stage.stageToScreenCoordinates(
               actor.localToStageCoordinates(new Vector2(actor.getWidth() / 2, actor.getHeight() / 2)));
-    }
-
-    /** The point {@code part} of the way from one to another. */
-    private static Vector2 between(Vector2 from, Vector2 to, float part) {
-        return new Vector2(from.x * (1 - part) + to.x * part, from.y * (1 - part) + to.y * part);
     }
 }

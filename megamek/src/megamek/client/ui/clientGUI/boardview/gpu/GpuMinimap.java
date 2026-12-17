@@ -204,7 +204,7 @@ final class GpuMinimap implements GpuHud.Component {
                         return;
                     }
                     // As the board's middle drag: the stage's y points up, the screen's down.
-                    Vector2 at = cursor.trusted(x, y);
+                    var at = cursor.trusted(x, y);
                     camera.orbit((at.x - lastX) * GpuBattleView.ORBIT_DEGREES, (lastY - at.y) * GpuBattleView.ORBIT_DEGREES);
                     lastX = at.x;
                     lastY = at.y;

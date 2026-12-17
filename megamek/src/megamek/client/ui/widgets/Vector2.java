@@ -70,6 +70,11 @@ public final class Vector2 {
         return set(x * cos - y * sin, x * sin + y * cos);
     }
 
+    /** Moves this point {@code part} of the way to another. */
+    public Vector2 lerp(Vector2 to, float part) {
+        return set(x * (1 - part) + to.x * part, y * (1 - part) + to.y * part);
+    }
+
     public float len() {
         return (float) Math.sqrt(x * x + y * y);
     }

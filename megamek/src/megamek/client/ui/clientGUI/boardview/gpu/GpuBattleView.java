@@ -3089,7 +3089,7 @@ class GpuBattleView extends ApplicationAdapter {
             }
             float fraction = 1;
             if (orbiting) {
-                Vector2 at = cursorCapture.trusted(x, y);
+                var at = cursorCapture.trusted(x, y);
                 x = (int) at.x;
                 y = (int) at.y;
                 if (!dragged) { fraction = BoardCameraControls.orbitFraction(x - dragX, y - dragY, layoutScale); }

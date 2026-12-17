@@ -12,8 +12,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 
-import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.design.ColorMath;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.DesignTokens.Mode;
@@ -41,7 +39,7 @@ import megamek.client.ui.widgets.UiFont;
  * and the skin's styles and drawables. The theme owns its textures and fonts. A window creates one on its GL
  * thread and disposes it there, after its stage; the tokens are shared and read-only.
  */
-public final class UiTheme implements Disposable {
+public final class UiTheme {
     public static final Color TEXT = UiDefaults.TEXT;
     public static final Color ACCENT = UiDefaults.ACCENT;
     public static final Color MUTED = UiDefaults.MUTED;
@@ -1968,7 +1966,7 @@ public final class UiTheme implements Disposable {
 
     /** Coverage of texel (x, y) by a rounded square inset in a size-texel box, from its signed distance. */
     private static float coverage(int x, int y, int size, float inset, float radius) {
-        return MathUtils.clamp(.5f - distance(x, y, size, inset, radius), 0, 1);
+        return Math.clamp(.5f - distance(x, y, size, inset, radius), 0, 1);
     }
 
     /** The signed distance in texels (negative inside) of texel (x, y)'s centre from a rounded square's edge. */
@@ -1995,7 +1993,7 @@ public final class UiTheme implements Disposable {
         ByteBuffer pixels = ByteBuffer.allocateDirect(size * size * 4);
         for (int y = 0; y < size; y++) {
             for (int x = 0; x < size; x++) {
-                float across = MathUtils.clamp((distance(x, y, size, soft, round) + soft) / (2 * soft), 0, 1);
+                float across = Math.clamp((distance(x, y, size, soft, round) + soft) / (2 * soft), 0, 1);
                 pixels.putInt(Color.rgba8888(0, 0, 0, alpha * (1 - across * across * (3 - 2 * across))));
             }
         }
@@ -2474,7 +2472,6 @@ public final class UiTheme implements Disposable {
         return font instanceof ThemeFont face ? face.owner.sized(font, size) : null;
     }
 
-    @Override
     public void dispose() {
         skin.dispose();
         // The shared glyph pages belong to the theme, not to the fonts packed into them.

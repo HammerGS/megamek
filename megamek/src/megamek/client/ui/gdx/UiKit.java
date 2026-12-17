@@ -7,7 +7,6 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.function.Function;
 
-import com.badlogic.gdx.math.MathUtils;
 import megamek.client.ui.Messages;
 import megamek.client.ui.TableSort;
 import megamek.client.ui.design.DesignTokens;
@@ -1726,10 +1725,10 @@ public final class UiKit {
         public Meter set(String text, float fraction, Color fill) {
             value(text);
             if (bar instanceof Bar plain) {
-                plain.fraction = MathUtils.clamp(fraction, 0, 1);
+                plain.fraction = Math.clamp(fraction, 0, 1);
                 plain.fillColor = fill;
             } else if (bar instanceof TokenBar pill) {
-                pill.fraction = MathUtils.clamp(fraction, 0, 1);
+                pill.fraction = Math.clamp(fraction, 0, 1);
                 pill.fillColor = fill;
             }
             return this;
@@ -1784,7 +1783,7 @@ public final class UiKit {
 
         /** The share done, from 0 to 1; the percentage rounds down, so 100% means done. */
         public Progress set(float done) {
-            float share = MathUtils.clamp(done, 0, 1);
+            float share = Math.clamp(done, 0, 1);
             meter.set((int) (share * 100) + "%", share, UiTheme.MINT);
             return this;
         }
