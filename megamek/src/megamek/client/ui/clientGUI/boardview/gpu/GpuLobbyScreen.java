@@ -1312,20 +1312,20 @@ final class GpuLobbyScreen extends ApplicationAdapter {
         hud.update(Set.of());
         stage.draw();
         if (nativeShot != null) {
-            if (GpuStartScreen.saveFrame(nativeShot, bw, bh)) {
-                LOGGER.info("Lobby shot saved to {}", nativeShot.getAbsoluteFile());
-            }
+            boolean done = nativeDone;
+            nativeDone = false;
+            GpuHost.capture(nativeShot, bw, bh, () -> {
+                if (done) {
+                    GpuLobbyProbe probe = window.probe();
+                    SwingUtilities.invokeLater(() -> {
+                        window.logProbePlayer();
+                        if (probe != null && probe.quit()) {
+                            SwingUtilities.invokeLater(() -> System.exit(0));
+                        }
+                    });
+                }
+            });
             nativeShot = null;
-            if (nativeDone) {
-                nativeDone = false;
-                GpuLobbyProbe probe = window.probe();
-                SwingUtilities.invokeLater(() -> {
-                    window.logProbePlayer();
-                    if (probe != null && probe.quit()) {
-                        SwingUtilities.invokeLater(() -> System.exit(0));
-                    }
-                });
-            }
         }
         takeShot();
     }
@@ -1886,20 +1886,19 @@ final class GpuLobbyScreen extends ApplicationAdapter {
             return;
         }
         GpuLobbyProbe.reportWindows();
-        if (GpuStartScreen.saveFrame(probe.shot(), bw, bh)) {
-            LOGGER.info("Lobby shot saved to {}", probe.shot().getAbsoluteFile());
-        }
-        if (probe.quit()) {
-            boolean save = probe.options().contains("saveprefs");
-            // After the window report, which waits its turn on the same thread
-            SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(() -> {
-                if (save) {
-                    PreferenceManager.getInstance().save();
-                    LOGGER.info("The lobby probe saved the client settings");
-                }
-                System.exit(0);
-            }));
-        }
+        GpuHost.capture(probe.shot(), bw, bh, () -> {
+            if (probe.quit()) {
+                boolean save = probe.options().contains("saveprefs");
+                // After the window report, which waits its turn on the same thread
+                SwingUtilities.invokeLater(() -> SwingUtilities.invokeLater(() -> {
+                    if (save) {
+                        PreferenceManager.getInstance().save();
+                        LOGGER.info("The lobby probe saved the client settings");
+                    }
+                    System.exit(0);
+                }));
+            }
+        });
     }
 
     @Override

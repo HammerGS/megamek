@@ -27,7 +27,6 @@ import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.ApplicationAdapter;
-import com.badlogic.gdx.graphics.Pixmap;
 import megamek.MMConstants;
 import megamek.Version;
 import megamek.client.ui.Messages;
@@ -466,48 +465,11 @@ final class GpuStartScreen extends ApplicationAdapter {
     /** Saves the frame just drawn as the developer switch's PNG, then quits when it asks to. */
     private void saveShot() {
         shotSaved = true;
-        if (saveFrame(probe.shot(), bw, bh)) {
-            LOGGER.info("Start screen shot saved to {}", probe.shot().getAbsoluteFile());
-        }
-        if (probe.quit()) {
-            window.quit();
-        }
-    }
-
-    /** GPU thread: saves the frame just drawn, {@code width} by {@code height} pixels, as a PNG; false when it can't. */
-    static boolean saveFrame(File shot, int width, int height) {
-        if (GpuHost.desktop != null) {
-            GpuHost.desktop.capture(shot);
-            return true;
-        }
-        Pixmap pixels = Pixmap.createFromFrameBuffer(0, 0, width, height);
-        try {
-            return savePixels(shot, width, height, pixels.getPixels(), true);
-        } finally {
-            pixels.dispose();
-        }
-    }
-
-    static boolean savePixels(File shot, int width, int height, ByteBuffer rgba, boolean flip) {
-        try {
-            BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
-            for (int y = 0; y < height; y++) {
-                int from = (flip ? height - y - 1 : y) * width * 4;
-                for (int x = 0; x < width; x++, from += 4) {
-                    image.setRGB(x, y, (rgba.get(from) & 0xFF) << 16 | (rgba.get(from + 1) & 0xFF) << 8
-                          | rgba.get(from + 2) & 0xFF);
-                }
+        GpuHost.capture(probe.shot(), bw, bh, () -> {
+            if (probe.quit()) {
+                window.quit();
             }
-            File file = shot.getAbsoluteFile();
-            if (file.getParentFile() != null) {
-                file.getParentFile().mkdirs();
-            }
-            ImageIO.write(image, "png", file);
-            return true;
-        } catch (IOException failure) {
-            LOGGER.error(failure, "Could not save the shot to {}", shot);
-            return false;
-        }
+        });
     }
 
     private static BufferedImage readImage(File file) {

@@ -2,12 +2,16 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.awt.Rectangle;
+import java.awt.image.BufferedImage;
+import java.io.File;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
+import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Application;
@@ -21,6 +25,7 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3WindowAdapter;
 import com.badlogic.gdx.graphics.Cubemap;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Mesh;
+import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture3D;
 import com.badlogic.gdx.graphics.TextureArray;
 import com.badlogic.gdx.graphics.glutils.GLFrameBuffer;
@@ -152,7 +157,8 @@ public final class GpuHost {
     interface Desktop {
         Batch batch();
         void clear(float r, float g, float b);
-        void capture(java.io.File destination);
+        /** Saves the frame being drawn once it is presented, then runs {@code then} on the GPU thread. */
+        void capture(File destination, Runnable then);
         void stars(float[] data, float[] view, float[] projection, float near, float far, float build, float fade);
         void hologram(Texture art, int width, int height, float time, float reveal, float[] tint);
         void ambience(Texture mask, int width, int height, float time, float strength, float lightU, float lightV,
@@ -192,6 +198,47 @@ public final class GpuHost {
             Gdx.gl.glClear(GL20.GL_COLOR_BUFFER_BIT | GL20.GL_STENCIL_BUFFER_BIT);
         }
     }
+
+    /**
+     * GPU thread: saves the frame just drawn, {@code width} by {@code height} pixels, as a PNG, then runs {@code then}
+     * here, saved or not. The Vulkan desktop saves it as it presents the frame, so what quits after a shot waits here.
+     */
+    static void capture(File shot, int width, int height, Runnable then) {
+        if (desktop != null) {
+            desktop.capture(shot, then);
+            return;
+        }
+        Pixmap pixels = Pixmap.createFromFrameBuffer(0, 0, width, height);
+        try {
+            savePixels(shot, width, height, pixels.getPixels(), true);
+        } finally {
+            pixels.dispose();
+        }
+        then.run();
+    }
+
+    /** Saves RGBA pixels as a PNG, {@code flip} for rows that start at the bottom. A failure is logged. */
+    static void savePixels(File shot, int width, int height, ByteBuffer rgba, boolean flip) {
+        try {
+            BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+            for (int y = 0; y < height; y++) {
+                int from = (flip ? height - y - 1 : y) * width * 4;
+                for (int x = 0; x < width; x++, from += 4) {
+                    image.setRGB(x, y, (rgba.get(from) & 0xFF) << 16 | (rgba.get(from + 1) & 0xFF) << 8
+                          | rgba.get(from + 2) & 0xFF);
+                }
+            }
+            File file = shot.getAbsoluteFile();
+            if (file.getParentFile() != null) {
+                file.getParentFile().mkdirs();
+            }
+            ImageIO.write(image, "png", file);
+            LOGGER.info("Shot saved to {}", file);
+        } catch (IOException failure) {
+            LOGGER.error(failure, "Could not save the shot to {}", shot);
+        }
+    }
+
     private static volatile long windowHandle;
     /** A request belongs to one window. Its owner can restore it even while rendering is suspended. */
     private static volatile AtomicBoolean standaloneFocus;
