@@ -4,8 +4,10 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import megamek.common.board.Coords;
+import megamek.common.weapons.handlers.AreaEffectHelper;
 
 /** Render-thread consumer of the same ordered publications and presentation history as GpuBattleView. */
 final class VulkanPlayback {
@@ -18,7 +20,11 @@ final class VulkanPlayback {
     private BoardWaterWake wake;
     private BoardSource.Frame frame, shown;
     private BoardScene.Landscape landscape;
+    /** The terrain presented, before its dressing is cleared ({@link #landscape}). */
+    private BoardScene terrain;
     private GpuGroundDamage damage;
+    /** Whether the installed board takes ground marks, and with them the clearing of blast areas. */
+    private boolean marking;
     private GpuGroundDamage.Dressing dressing = new GpuGroundDamage.Dressing(), forecast;
     private final VulkanElevators.Terrain elevators = new VulkanElevators.Terrain();
     private final VulkanFallClock falls = new VulkanFallClock();
@@ -63,14 +69,22 @@ final class VulkanPlayback {
     BoardScene scene() { return shown == null ? null : shown.scene(); }
     BoardScene.Landscape landscape() { return landscape; }
 
+    /**
+     * The terrain to prepare ahead: the one the volley under way changes, without the dressing its area rounds clear.
+     * Where the volley changes nothing else, that is the terrain shown now without it.
+     */
     BoardScene preparingTerrain() {
         var next = playback.preparingTerrain();
-        if (next == null || dressing.captured(next)) {
+        Set<Coords> incoming = damage == null || !marking || terrain == null ? Set.of()
+              : damage.incoming(next == null ? terrain : next, playback.attacks(),
+                    AreaEffectHelper.fuelAirStrength(atmosphere().pressure(), false));
+        if (next == null && !incoming.isEmpty()) { next = terrain; }
+        if (next == null || incoming.isEmpty() && dressing.captured(next)) {
             forecast = null;
             return null;
         }
         if (forecast == null) { forecast = dressing.forecast(); }
-        return forecast.apply(next, damage);
+        return forecast.apply(next, damage, incoming);
     }
 
     BoardSource.Frame frame() { return frame; }
@@ -110,6 +124,7 @@ final class VulkanPlayback {
               || previous.height() != scene.height();
         if (replaced) {
             landscape = null;
+            terrain = null;
             damage = null;
             dressing.clear();
             forecast = null;
@@ -195,10 +210,15 @@ final class VulkanPlayback {
             presented = hud.state.presented(presented);
         }
         // Conditions can change without a new capture, including while playback is paused.
-        var terrain = falls.present(elevators.present(presented.scene(), playback.transition(), landscape));
+        terrain = falls.present(elevators.present(presented.scene(), playback.transition(), landscape));
         if (forecast != null && forecast.captured(terrain)) {
-            dressing = forecast;
-            forecast = null;
+            // The blasts it was prepared ahead of go off with a new terrain. On the one shown already it waits for
+            // their first marks, which clear their areas.
+            if (!dressing.captured(terrain)) { forecast.release(damage); }
+            if (forecast.released(damage)) {
+                dressing = forecast;
+                forecast = null;
+            }
         }
         landscape = BoardScene.Landscape.of(dressing.apply(terrain, damage), atmosphere(), landscape);
         presented = presented.withScene(landscape.shown());
@@ -233,6 +253,7 @@ final class VulkanPlayback {
         }
         resetGround = false;
         damage = ground.ground;
+        marking = ground.acceptsImpacts();
         if (effectSeconds > 0) { ground.advance((float) effectSeconds); }
         if (combat == null && pendingContacts) { playback.takeCompletedAttacks(); }
         board.falls().track(falls, atmosphere().gravity());

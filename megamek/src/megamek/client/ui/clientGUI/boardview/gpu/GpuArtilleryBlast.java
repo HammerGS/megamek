@@ -326,6 +326,15 @@ final class GpuArtilleryBlast {
     }
 
     /**
+     * Whether the round's blast is known while it flies: the server placed its landing and it goes off there, as a dud
+     * and a fuel-air round with no air to burn in do not.
+     */
+    static boolean blastsWherePlaced(@Nullable ResolvedAttack.Shot profile, AreaEffectHelper.FuelAirStrength fuelAir) {
+        return explodes(profile) && !isDud(profile) && (profile.impact() != null)
+              && !(isFuelAir(profile) && (fuelAir == AreaEffectHelper.FuelAirStrength.NONE));
+    }
+
+    /**
      * Whether the shot's landing should draw a blast: an artillery round, but not one that lays mines, screens with
      * smoke or lights the field, which keep their own presentation.
      */
