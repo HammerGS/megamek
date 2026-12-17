@@ -99,7 +99,7 @@ class BoardBuildingDesignTest {
         ModelInstance first = new ModelInstance(shared), second = new ModelInstance(shared);
         first.materials.add(shared.materials.first().copy()); second.materials.add(shared.materials.first().copy());
         first.materials.add(new Material("glass", ColorAttribute.createDiffuse(original)));
-        GpuBuilding.tint(first, BoardDecoration.Colours.of("#72949b"));
+        GpuGlBuilding.tint(first, BoardDecoration.Colours.of("#72949b"));
         Color expected = GpuColor.linear(Color.valueOf("72949b"));
         assertEquals(expected, first.materials.first().get(GpuBuildingPaint.class, GpuBuildingPaint.TYPE).colour);
         assertEquals(original, first.materials.first().get(ColorAttribute.class, ColorAttribute.Diffuse).color);
@@ -108,7 +108,7 @@ class BoardBuildingDesignTest {
         assertEquals(original, second.materials.first().get(ColorAttribute.class, ColorAttribute.Diffuse).color);
         assertEquals(original, shared.materials.first().get(ColorAttribute.class, ColorAttribute.Diffuse).color);
         assertEquals(Color.WHITE, shared.materials.first().get(GpuBuildingPaint.class, GpuBuildingPaint.TYPE).colour);
-        GpuBuilding.tint(first, BoardDecoration.Colours.NONE);
+        GpuGlBuilding.tint(first, BoardDecoration.Colours.NONE);
         assertEquals(Color.WHITE, first.materials.first().get(GpuBuildingPaint.class, GpuBuildingPaint.TYPE).colour);
         shared.dispose();
     }

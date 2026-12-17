@@ -48,7 +48,7 @@ class GpuModularNightSmokeTest {
                             }
                             assertTrue(lights > 0, family + " LOD" + lod + " retains window night controls");
                             String name = family.substring(0, family.indexOf('/')) + "-lod" + lod;
-                            GpuBuilding.tint(object, megamek.common.board.BoardDecoration.Colours.of("#638ca6"));
+                            GpuGlBuilding.tint(object, megamek.common.board.BoardDecoration.Colours.of("#638ca6"));
                             for (int hour : new int[] {10, 23}) {
                                 frame.configure(new BoardAtmosphere.Settings(hour, 0, 0,
                                       BoardAtmosphere.STANDARD_GROUND_LAYER_HEIGHT, 0, 0));

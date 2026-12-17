@@ -58,7 +58,7 @@ final class GpuAuthoredBuilding {
         List<Vector3> roof() { return roof; }
         boolean hasInterior() { return source != null || interior != null; }
 
-        /** Its floors and struts, built when first asked for and kept, as a kit's are ({@link GpuBuilding.Assembly#interior}). */
+        /** Build the floors and supports once, when first shown. */
         Model interior() {
             if (source != null) { interior = source.get(); source = null; }
             return interior;

@@ -69,7 +69,7 @@ class GpuModularBuildingSmokeTest {
             }
             for (var node : data.nodes) { node.translation.add(900, -400, 257); }
         }
-        GpuBuilding kit = new GpuBuilding(ConnectedKit.load(lods), data -> {
+        GpuGlBuilding kit = new GpuGlBuilding(ConnectedKit.load(lods), data -> {
             Model model = ModelTextures.create(data, textures,
                   (path, color) -> { throw new AssertionError("Expected embedded textures"); });
             Map<String, BoundingBox> bounds = new HashMap<>();

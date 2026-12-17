@@ -39,7 +39,7 @@ final class GeneratedMesh {
     static final String BUILDING_BODY = "structures/common/cast-concrete#body";
     /**
      * A roof part keyed {@code <board material>#deck} (before any {@link #BOARD_UV}) is the roof's own surface, drawn as
-     * that board material: what units stand on ({@link GpuBuilding.Assembly#roof}). Its parapets, fittings and lights
+     * that board material: what units stand on. Its parapets, fittings and lights
      * are other parts.
      */
     static final String ROOF_DECK = "#deck";

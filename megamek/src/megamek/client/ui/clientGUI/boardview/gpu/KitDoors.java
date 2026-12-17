@@ -444,7 +444,7 @@ final class KitDoors {
             nodes.replaceAll((name, mesh) -> without(mesh, opening, frame.style().depth()));
             door(doors, frame, cut, opening, lod, parts);
         }
-        // A floor cap describes the room's outline; its slab and picking belong to the interior (GpuBuilding#instance).
+        // A floor cap describes the room's outline; its slab and picking belong to the interior.
         nodes.values().forEach(mesh -> mesh.parts.keySet().removeIf(material -> material.endsWith(GeneratedMesh.BUILDING_FLOOR)));
         if (layout.damage() != null) { layout.damage().apply(frame, layout.doors(), nodes, id, lod); }
         nodes.values().removeIf(mesh -> mesh.parts.isEmpty());

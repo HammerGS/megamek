@@ -91,7 +91,7 @@ final class GpuAssets implements Disposable {
     /** Whether each model, kit or paint file exists, asked once ({@link #isFile}). */
     private final Map<File, Boolean> files = new HashMap<>();
     // By kit: every kit file and generated footprint is read once (ConnectedKit#kit, HabitatKit#kit).
-    private final Map<ConnectedKit.Kit, GpuBuilding> buildings = new java.util.IdentityHashMap<>();
+    private final Map<ConnectedKit.Kit, GpuGlBuilding> buildings = new java.util.IdentityHashMap<>();
     /** Each share building share's levels and glass (BoardMultiHexBuilding), retired with the other generated models. */
     private record MultiHex(List<Model> levels, Model glass) { }
     private final Map<BoardMultiHexBuilding.Layout, MultiHex> multiHexes = new HashMap<>();
@@ -1625,32 +1625,32 @@ final class GpuAssets implements Disposable {
      * to one kit (TilesetScenery#customBuildingFile, a generated kit's footprint) shares its meshes. {@code reach}:
      * {@link ConnectedKit#reach}.
      */
-    GpuBuilding.Assembly building(String asset, int levels, int[] reach, long seed, boolean withInterior) {
+    GpuGlBuilding.Assembly building(String asset, int levels, int[] reach, long seed, boolean withInterior) {
         return building(asset, levels, reach, seed, withInterior ? megamek.common.board.BuildingInteriors.YES : megamek.common.board.BuildingInteriors.NO);
     }
 
-    GpuBuilding.Assembly building(String asset, int levels, int[] reach, long seed, megamek.common.board.BuildingInteriors interiors) {
+    GpuGlBuilding.Assembly building(String asset, int levels, int[] reach, long seed, megamek.common.board.BuildingInteriors interiors) {
         return building(asset, levels, reach, seed, interiors, false);
     }
 
-    GpuBuilding.Assembly building(String asset, int levels, int[] reach, long seed,
+    GpuGlBuilding.Assembly building(String asset, int levels, int[] reach, long seed,
           megamek.common.board.BuildingInteriors interiors, boolean stepped) {
         return building(asset, levels, reach, seed, interiors, stepped, 1);
     }
 
-    GpuBuilding.Assembly building(String asset, int levels, int[] reach, long seed,
+    GpuGlBuilding.Assembly building(String asset, int levels, int[] reach, long seed,
           megamek.common.board.BuildingInteriors interiors, boolean stepped, float footprintScale) {
         return building(asset, levels, reach, seed, interiors, stepped, footprintScale, null);
     }
 
     /** {@code corners}: {@link ConnectedKit#corners}, for its walls' junctions with the neighbours' (null: none). */
-    GpuBuilding.Assembly building(String asset, int levels, int[] reach, long seed,
+    GpuGlBuilding.Assembly building(String asset, int levels, int[] reach, long seed,
           megamek.common.board.BuildingInteriors interiors, boolean stepped, float footprintScale, int[] corners) {
         return building(asset, levels, reach, seed, interiors, stepped, footprintScale, corners, KitDoors.Layout.NONE, BoardScene.Ruin.NONE);
     }
 
     /** The hex's large doors and terrain-facing wall panels. */
-    GpuBuilding.Assembly building(String asset, int levels, int[] reach, long seed,
+    GpuGlBuilding.Assembly building(String asset, int levels, int[] reach, long seed,
           megamek.common.board.BuildingInteriors interiors, boolean stepped, float footprintScale, int[] corners,
           KitDoors.Layout doors, BoardScene.Ruin ruin) {
         if (!GpuBuilding.kitAsset(asset)) { return null; }
@@ -1660,7 +1660,7 @@ final class GpuAssets implements Disposable {
         if (!isFile(file)) { return null; }
         if (unloadable.containsKey(kit)) { missing(kit, unloadable.get(kit)); return null; }
         try {
-            return buildings.computeIfAbsent(GpuBuilding.kit(asset, footprintScale), key -> new GpuBuilding(key, this::createModel))
+            return buildings.computeIfAbsent(GpuBuilding.kit(asset, footprintScale), key -> new GpuGlBuilding(key, this::createModel))
                   .assemble(levels, reach, seed, interiors, stepped, corners, doors, ruin);
         } catch (RuntimeException failure) {
             missing(kit, reason(failure));
@@ -1672,7 +1672,7 @@ final class GpuAssets implements Disposable {
      * What each terrain sharing these assets draws: its installed chunks at its last commit, plus whatever its builds
      * took since ({@link #take}) and have not installed yet.
      */
-    private record Live(java.util.Set<GpuBuilding.Assembly> buildings, java.util.Set<Model> models) { }
+    private record Live(java.util.Set<GpuGlBuilding.Assembly> buildings, java.util.Set<Model> models) { }
     private final Map<Object, Live> users = new java.util.IdentityHashMap<>();
 
     /**
@@ -1680,11 +1680,11 @@ final class GpuAssets implements Disposable {
      * then retires those no user of these assets draws or is still building with. On the GL thread, at a scene commit,
      * when {@code user} has no chunk build in flight.
      */
-    void retain(Object user, java.util.Set<GpuBuilding.Assembly> buildings, java.util.Set<Model> industrial, java.util.Set<Model> routes) {
+    void retain(Object user, java.util.Set<GpuGlBuilding.Assembly> buildings, java.util.Set<Model> industrial, java.util.Set<Model> routes) {
         java.util.Set<Model> models = new java.util.HashSet<>(industrial);
         models.addAll(routes);
         users.put(user, new Live(new java.util.HashSet<>(buildings), models));
-        java.util.Set<GpuBuilding.Assembly> liveBuildings = new java.util.HashSet<>();
+        java.util.Set<GpuGlBuilding.Assembly> liveBuildings = new java.util.HashSet<>();
         java.util.Set<Model> liveModels = new java.util.HashSet<>();
         for (Live live : users.values()) { liveBuildings.addAll(live.buildings()); liveModels.addAll(live.models()); }
         this.buildings.values().forEach(building -> building.retain(liveBuildings));
@@ -1719,7 +1719,7 @@ final class GpuAssets implements Disposable {
      * Keeps what one of {@code user}'s chunk builds took until {@code user}'s own next {@link #retain}, so another
      * user's commit cannot retire it between collection and installation.
      */
-    void take(Object user, GpuBuilding.Assembly building, Model model) {
+    void take(Object user, GpuGlBuilding.Assembly building, Model model) {
         Live live = users.computeIfAbsent(user, key -> new Live(new java.util.HashSet<>(), new java.util.HashSet<>()));
         if (building != null) { live.buildings().add(building); }
         if (model != null) { live.models().add(model); }
@@ -2372,7 +2372,7 @@ final class GpuAssets implements Disposable {
         multiHexes.clear();
         authoredBuildings.values().forEach(GpuAuthoredBuilding.Slice::dispose);
         authoredBuildings.clear(); GpuAuthoredBuilding.reload();
-        buildings.values().forEach(GpuBuilding::dispose);
+        buildings.values().forEach(GpuGlBuilding::dispose);
         buildings.clear();
         models.values().forEach(Model::dispose);
         billboards.values().forEach(levels -> levels.stream().distinct().forEach(Model::dispose)); billboards.clear();

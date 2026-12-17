@@ -141,7 +141,7 @@ class GpuBuildingConnectionsSmokeTest {
         if (failure.get() != null) { throw new AssertionError("Building connection review", failure.get()); }
     }
 
-    private static void compact(GpuBuilding.Assembly assembly, boolean square) {
+    private static void compact(GpuGlBuilding.Assembly assembly, boolean square) {
         BoundingBox bounds = assembly.instance(0).calculateBoundingBox(new BoundingBox());
         float ratio = bounds.getHeight() / bounds.getWidth();
         assertTrue(square ? Math.abs(ratio - 1) < .15 : Math.abs(ratio - .866f) < .12, "Isolated footprint ratio: " + ratio);
@@ -226,7 +226,7 @@ class GpuBuildingConnectionsSmokeTest {
     }
 
     /** Past its {@code enterable} levels a far hull is closed: its west wall and its roof are hit from outside. */
-    private static void closedHull(GpuBuilding.Assembly assembly, int enterable) {
+    private static void closedHull(GpuGlBuilding.Assembly assembly, int enterable) {
         for (int lod = enterable; lod < assembly.lodCount(); lod++) {
             List<Vector3> triangles = new ArrayList<>();
             for (var node : assembly.instance(lod).nodes) { triangles.addAll(GpuTerrain.triangles(node)); }
@@ -235,7 +235,7 @@ class GpuBuildingConnectionsSmokeTest {
         }
     }
 
-    private static void insideWalls(GpuBuilding.Assembly assembly, int enterable) {
+    private static void insideWalls(GpuGlBuilding.Assembly assembly, int enterable) {
         // Shoot from inside towards the closed west wall, respecting the renderer's front-face culling.
         Ray ray = new Ray(new Vector3(0, 1, 9), new Vector3(-1, 0, 0));
         for (int lod = 0; lod < enterable; lod++) {
@@ -251,7 +251,7 @@ class GpuBuildingConnectionsSmokeTest {
         }
     }
 
-    private static void thickness(GpuBuilding.Assembly assembly, float roofThickness, int enterable) {
+    private static void thickness(GpuGlBuilding.Assembly assembly, float roofThickness, int enterable) {
         for (int lod = 0; lod < enterable; lod++) {
             List<Vector3> triangles = new ArrayList<>();
             for (var node : assembly.instance(lod).nodes) { triangles.addAll(GpuTerrain.triangles(node)); }
@@ -277,10 +277,10 @@ class GpuBuildingConnectionsSmokeTest {
         return result;
     }
 
-    private static GpuBuilding.Assembly building(GpuTerrain terrain, Coords at) throws Exception {
+    private static GpuGlBuilding.Assembly building(GpuTerrain terrain, Coords at) throws Exception {
         for (Object chunk : (List<?>) GpuTestSupport.field(terrain, "chunks")) {
             for (Object prop : (List<?>) GpuTestSupport.field(chunk, "props")) {
-                if (at.equals(GpuTestSupport.field(prop, "coords")) && GpuTestSupport.field(prop, "building") instanceof GpuBuilding.Assembly assembly) { return assembly; }
+                if (at.equals(GpuTestSupport.field(prop, "coords")) && GpuTestSupport.field(prop, "building") instanceof GpuGlBuilding.Assembly assembly) { return assembly; }
             }
         }
         return null;

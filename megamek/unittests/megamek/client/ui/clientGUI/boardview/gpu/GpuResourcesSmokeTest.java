@@ -179,7 +179,7 @@ class GpuResourcesSmokeTest {
                   rect[2], rect[3], height, rect[0], rect[3], height, 0, 0, 1);
         }
         Model shell = builder.end();
-        Model interior = GpuBuildingInterior.build(shell, 3);
+        Model interior = GpuGlBuildingInterior.build(shell, 3);
         try {
             BoundingBox floors = new ModelInstance(interior, "floors").calculateBoundingBox(new BoundingBox());
             assertEquals(height * 2 / 3, floors.max.z, .0001f, "Floors share the shell's local height");

@@ -113,7 +113,7 @@ class GpuBuildingProfileSmokeTest {
         if (failure.get() != null) { throw new AssertionError("Building profiles", failure.get()); }
     }
 
-    private static void floors(GpuBuilding.Assembly building, int height, boolean stepped) {
+    private static void floors(GpuGlBuilding.Assembly building, int height, boolean stepped) {
         assertNotNull(building); assertNotNull(building.interior());
         assertEquals(stepped, building.recipe().stepped());
         var triangles = GpuTerrain.triangles(building.interior().getNode("floors"));
@@ -126,11 +126,11 @@ class GpuBuildingProfileSmokeTest {
         }
     }
 
-    private static GpuBuilding.Assembly assembly(GpuTerrain terrain, Coords at) throws Exception {
+    private static GpuGlBuilding.Assembly assembly(GpuTerrain terrain, Coords at) throws Exception {
         for (Object chunk : (List<?>) field(terrain, terrain.getClass(), "chunks")) {
             for (Object prop : (List<?>) field(chunk, chunk.getClass(), "props")) {
                 if (at.equals(field(prop, prop.getClass(), "coords"))
-                      && field(prop, prop.getClass(), "building") instanceof GpuBuilding.Assembly building) { return building; }
+                      && field(prop, prop.getClass(), "building") instanceof GpuGlBuilding.Assembly building) { return building; }
             }
         }
         return null;

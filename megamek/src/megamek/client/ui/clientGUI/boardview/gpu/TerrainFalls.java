@@ -214,7 +214,7 @@ final class TerrainFalls {
         // (#supplyFalls), before its first piece moves, and it stands in its chunk meanwhile; else they are made now.
         Array<Renderable> pieces = fallsPreparing.contains(at) ? null : destruction.preparedPieces(at, mesh);
         // By identity: an assembly's own hash reads its every placement, and a city's take met each thousands of times.
-        Set<GpuBuilding.Assembly> buildings = assemblies();
+        Set<GpuGlBuilding.Assembly> buildings = assemblies();
         BoundingBox bounds = new BoundingBox().inf();
         if (pieces != null && !pieces.isEmpty()) {
             fallPieces(mesh, at, true, null, buildings, bounds);
@@ -252,11 +252,11 @@ final class TerrainFalls {
      * down; else the same pieces as it would fall in now, for their list to be written ahead (#prepareLists).
      * {@code pieces} null: the take of pieces prepared before, which only does what the take does besides.
      */
-    /** A set of kit assemblies by identity (GpuBuilding.Assembly's own hash reads its every placement). */
-    static Set<GpuBuilding.Assembly> assemblies() { return java.util.Collections.newSetFromMap(new IdentityHashMap<>()); }
+    /** A set of kit assemblies by identity (GpuGlBuilding.Assembly's own hash reads its every placement). */
+    static Set<GpuGlBuilding.Assembly> assemblies() { return java.util.Collections.newSetFromMap(new IdentityHashMap<>()); }
 
     private void fallPieces(TileMesh mesh, Coords at, boolean taking, Array<Renderable> pieces,
-          Set<GpuBuilding.Assembly> buildings, BoundingBox bounds) {
+          Set<GpuGlBuilding.Assembly> buildings, BoundingBox bounds) {
         Map<Material, Material> copies = fallCopies;
         for (Prop prop : mesh.props) {
             if (!structure(prop)) { continue; }

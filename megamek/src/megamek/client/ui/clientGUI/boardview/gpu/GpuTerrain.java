@@ -1753,7 +1753,7 @@ final class GpuTerrain implements Disposable {
         final float treeDiameter;
         private ModelInstance instance;
         private final boolean hardSurface;
-        final GpuBuilding.Assembly building;
+        final GpuGlBuilding.Assembly building;
         /** A building's, fuel tank's or industrial structure's shell or floor, or a placed object other than a plant. */
         private final boolean structure;
         /** Height-only industrial cover has no occupiable storeys: the Tactical View never hides it. */
@@ -1828,7 +1828,7 @@ final class GpuTerrain implements Disposable {
          * the prop is (translucent, fading, picked) is read from the near level, whichever draws.
          */
         Prop(Coords coords, ModelInstance instance, List<Model> levels, BoundingBox bounds, String treeAsset,
-              float treeDiameter, boolean hardSurface, GpuBuilding.Assembly building, boolean structure, boolean floors,
+              float treeDiameter, boolean hardSurface, GpuGlBuilding.Assembly building, boolean structure, boolean floors,
               boolean industrial) {
             this.coords = coords;
             this.building = building;
@@ -1972,7 +1972,7 @@ final class GpuTerrain implements Disposable {
                     if (attribute != null) { material.set(attribute.copy()); }
                 }
             }
-            GpuBuilding.tint(result, source == previewInstance && previewFeature != null ? previewFeature.colours() : buildingColours);
+            GpuGlBuilding.tint(result, source == previewInstance && previewFeature != null ? previewFeature.colours() : buildingColours);
             return result;
         }
 
@@ -4241,7 +4241,7 @@ final class GpuTerrain implements Disposable {
         detailPixelsPerUnit = Float.NaN;
         // By identity, each assembly once: an assembly's own hash reads its every placement, and a city's props name
         // the same few hundred assemblies thousands of times.
-        Set<GpuBuilding.Assembly> liveBuildings = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+        Set<GpuGlBuilding.Assembly> liveBuildings = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
         // Generated models the installed chunks draw: industrial plants, and multi-hex building shares and their glass.
         Set<Model> liveIndustrial = new HashSet<>();
         Set<Model> liveRoutes = new HashSet<>();
@@ -5143,7 +5143,7 @@ final class GpuTerrain implements Disposable {
             boolean wallBuilding = BoardWall.building(tile.cover(), feature);
             var wallLayout = BoardWall.supports(feature.asset()) ? BoardWall.layout(scene, tile, feature) : null;
             var multiHexLayout = BoardMultiHexBuilding.supports(feature.asset()) ? BoardMultiHexBuilding.layout(scene, tile, feature) : null;
-            GpuBuilding.Assembly building = generatedIndustrial || feature.decoration() != null || feature.buildingRubble()
+            GpuGlBuilding.Assembly building = generatedIndustrial || feature.decoration() != null || feature.buildingRubble()
                   ? null : assets.building(feature.asset(), Math.round(feature.height()),
                   ConnectedKit.reach(scene, tile, Math.round(feature.height())), GpuBuilding.seed(tile, feature),
                   feature.kind() == BoardScene.FeatureKind.BUILDING && !wallBuilding ? tile.cover().interiors() : BuildingInteriors.NO,
@@ -5185,7 +5185,7 @@ final class GpuTerrain implements Disposable {
             }
             ModelInstance instance = building != null ? building.instance(0) : new ModelInstance(model);
             if (feature.kind() == BoardScene.FeatureKind.BUILDING || authored != null) {
-                GpuBuilding.tint(instance, feature.colours());
+                GpuGlBuilding.tint(instance, feature.colours());
             }
             boolean metal = feature.kind() == BoardScene.FeatureKind.METAL;
             // A building (its kit modules too) or a fuel tank: a large occluder the depth pre-pass draws (prepass);
@@ -7561,7 +7561,7 @@ final class GpuTerrain implements Disposable {
         prop.previewOwner = placement.coords();
         prop.previewAnchorZ = next.elevation() * BoardGeometry.level();
         prop.previewInstance = copy(prop.instance);
-        GpuBuilding.tint(prop.previewInstance, next.colours());
+        GpuGlBuilding.tint(prop.previewInstance, next.colours());
         prop.previewInstance.transform.set(delta).mul(prop.instance.transform);
         // Like stale interior cuts, lighting waits for the final installed placement after a drag.
         if (originalPose) { prop.updateLights(coverScene.height()); }

@@ -118,7 +118,7 @@ final class GpuDestruction implements Disposable {
     private static final class Fall {
         final int slot;
         final Array<Renderable> pieces;
-        final Set<GpuBuilding.Assembly> buildings;
+        final Set<GpuGlBuilding.Assembly> buildings;
         final List<Tree> trees;
         final Set<BoardScene.Feature> features;
         final BoundingBox bounds;
@@ -175,7 +175,7 @@ final class GpuDestruction implements Disposable {
         float dustZ;
         final FloatArray puffs = new FloatArray();
 
-        Fall(Coords coords, int slot, Array<Renderable> pieces, Set<GpuBuilding.Assembly> buildings, List<Tree> trees,
+        Fall(Coords coords, int slot, Array<Renderable> pieces, Set<GpuGlBuilding.Assembly> buildings, List<Tree> trees,
               Set<BoardScene.Feature> features, BoundingBox bounds) {
             this.coords = coords;
             this.slot = slot;
@@ -445,7 +445,7 @@ final class GpuDestruction implements Disposable {
      * {@code pieces} null: they are not made yet; the structure stands in
      * its chunk until {@link #supply} brings them, which must come before its first piece moves ({@link #due}).
      */
-    void take(Coords at, Array<Renderable> pieces, Set<GpuBuilding.Assembly> buildings, BoundingBox bounds,
+    void take(Coords at, Array<Renderable> pieces, Set<GpuGlBuilding.Assembly> buildings, BoundingBox bounds,
           float middleX, float middleY, Vector2 push, int flags, boolean contact) {
         // The pieces prepared for it (#preparedPieces), with their slot and list where those were written ahead.
         Prepared ready = prepared.remove(at);
@@ -1323,8 +1323,8 @@ final class GpuDestruction implements Disposable {
     void treeMeshes(Set<com.badlogic.gdx.graphics.Mesh> out) { fallenTrees.meshes(out); }
 
     /** The kit assemblies the falling pieces borrow: the terrain keeps them while any falls. */
-    Set<GpuBuilding.Assembly> buildings() {
-        Set<GpuBuilding.Assembly> result = TerrainFalls.assemblies();
+    Set<GpuGlBuilding.Assembly> buildings() {
+        Set<GpuGlBuilding.Assembly> result = TerrainFalls.assemblies();
         for (Fall fall : falls.values()) { result.addAll(fall.buildings); }
         return result;
     }
