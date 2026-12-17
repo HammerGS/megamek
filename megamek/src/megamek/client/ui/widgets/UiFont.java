@@ -1,0 +1,76 @@
+/* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
+package megamek.client.ui.widgets;
+
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * An atlas face with fixed layout metrics. Advances and bearings use the face's measurement units.
+ * The HUD measures at four times the logical size, even when the screen raster changes.
+ */
+public abstract class UiFont {
+    /** A page rectangle, its lower left relative to the baseline, and the corresponding texture coordinates. */
+    public record Ink(int page, float left, float bottom, float width, float height, float u, float v, float u2, float v2) {
+    }
+
+    /** Left and right are relative to the pen. Whitespace advances it without painting any ink. */
+    public record Glyph(int codePoint, float advance, float left, float right, Ink ink) {
+    }
+
+    private final Map<Integer, Glyph> glyphs = new HashMap<>();
+    final float cap;
+    final float line;
+    final float descent;
+    final float space;
+    private final float scale;
+
+    protected UiFont(float cap, float line, float descent, float space, float scale) {
+        this.cap = cap;
+        this.line = line;
+        this.descent = descent;
+        this.space = space;
+        this.scale = scale;
+    }
+
+    public final float scale() { return scale; }
+    public final float getCapHeight() { return cap * scale; }
+    public final float getLineHeight() { return line * scale; }
+    public final float getDescent() { return descent * scale; }
+
+    protected abstract Glyph load(int codePoint);
+
+    /** Missing characters share one known glyph. A layout can never contain an empty glyph slot. */
+    public final Glyph glyph(int codePoint) {
+        Glyph glyph = glyphs.get(codePoint);
+        if (glyph == null) {
+            glyph = load(codePoint);
+            if (glyph == null) {
+                if (codePoint == '?') {
+                    throw new IllegalStateException("A HUD face must provide a replacement glyph");
+                }
+                glyph = glyph('?');
+            }
+            glyphs.put(codePoint, glyph);
+        }
+        return glyph;
+    }
+
+    /** Scale changes rebuild the active repertoire in code point order. */
+    protected final int[] used() {
+        return glyphs.keySet().stream().mapToInt(Integer::intValue).sorted().toArray();
+    }
+
+    protected final void adopt(UiFont replacement) {
+        glyphs.clear();
+        glyphs.putAll(replacement.glyphs);
+    }
+
+    public final TextLayout layout(String text) {
+        return layout(text, 0, text.length(), scale, 0, 0, false, false);
+    }
+
+    public final TextLayout layout(String text, int start, int end, float scale, float width, int align,
+          boolean wrap, boolean ellipsis) {
+        return new TextLayout(this, text, start, end, scale, width, align, wrap, ellipsis);
+    }
+}
