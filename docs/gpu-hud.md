@@ -880,8 +880,8 @@ symbol (⌃) uses the shared shortcut substitution. An unsupported code point us
 A scale change rebuilds screen masks while preserving layout metrics. Retained labels draw from the new pages.
 World labels use the same layout with their own mipmapped pages.
 
-Key and mouse button codes are MegaMek's (`Keys`, `Buttons`). The OpenGL fallback's LWJGL3 input delivers the
-same values, which `KeysTest` checks, and the Vulkan window maps GLFW keys onto them. A stage reaches its window
+Key and mouse button codes and the alignment flags are MegaMek's (`Keys`, `Buttons`, `Align`). The OpenGL
+fallback's LWJGL3 input delivers the same key and button values, which `KeysTest` checks, and the Vulkan window maps GLFW keys onto them. A stage reaches its window
 through `Host`: held keys, the clipboard and the pointer shape (`Cursor`). `VulkanHudServices` implements it for
 the Vulkan window and `GdxHost` for the OpenGL fallback. `GpuHost.host()` hands a new stage the window in front.
 A stage owns its size, scale and projection (`Stage.resize(width, height, unitsPerPixel)`) and always covers its
