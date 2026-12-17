@@ -1,6 +1,7 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.clientGUI.boardview.gpu;
 
+import java.awt.geom.Area;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -14,7 +15,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.function.ObjIntConsumer;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g3d.model.data.ModelData;
@@ -22,7 +22,6 @@ import com.badlogic.gdx.graphics.g3d.model.data.ModelMaterial;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
-import com.badlogic.gdx.utils.FloatArray;
 import megamek.common.Configuration;
 import megamek.common.board.BoardBillboard;
 import megamek.common.board.BoardDecoration;
@@ -484,7 +483,7 @@ final class VulkanProps {
     private sealed interface Component { }
     private record PieceKey(int level, String name) implements Component { }
     private record DoorKey(int level, GpuBuilding.Recipe recipe) implements Component { }
-    private record SlabKey(GpuBuilding.Recipe recipe) implements Component { }
+    private record SlabKey(GpuBuilding.Recipe recipe, VulkanBrokenSlabs damage) implements Component { }
     private record RuinKey(int level, BuildingRubble layout) implements Component { }
     private record KitKey(String asset, float scale) { }
     private record KitModels(ConnectedKit.Kit kit, Map<Component, VulkanModel.Parts> parts) { }
@@ -795,43 +794,79 @@ final class VulkanProps {
             first = end + 1;
         }
         if (!slice.floors().isEmpty() && GpuAuthoredBuilding.open(scene, layout)) {
-            var slabs = floors(slice.floors().size(), (mesh, i) -> {
-                var top = slice.floors().get(i);
-                if (!top.isEmpty()) {
-                    GpuBuildingInterior.floor(mesh, top, slice.bodies().get(i),
-                          GpuAuthoredBuilding.floorHeight(slice.layout(), i));
-                }
-            });
-            if (slabs != null) { floors = sink.unique(at, slabs, world, VulkanLod.FLOORS); }
+            var damage = VulkanBrokenSlabs.of(scene, scene.tile(at));
+            // The original shell already encloses every room above the lost wing. Its generated
+            // floor rims would poke through recessed cladding. Retain those levels for picking.
+            int visible = damage == null ? slice.floors().size() : damage.openings().stream()
+                  .mapToInt(VulkanBrokenSlabs.Opening::end).max().orElseThrow();
+            var slabs = new Floors(damage, visible);
+            for (int i = 0; i < slice.floors().size(); i++) {
+                var body = slice.bodies().get(i);
+                slabs.add(i, GpuAuthoredBuilding.floorHeight(layout, i), slice.floors().get(i), body,
+                      GpuBuildingInterior.area(body));
+            }
+            var model = slabs.models();
+            if (model != null) {
+                sink.add(at, model, world, VulkanLod.FLOORS);
+                floors = model.support();
+            }
         }
         sink.authored(layout, world, shell, layout.height() == 0 ? null : slice.roof(), floors);
     }
 
-    /** Use the same slab faces and cut edges as the interior model. Only its floors are visible. */
-    private static RigidGlb.Data floors(int count, ObjIntConsumer<BoardMeshWriter> draw) {
-        var mesh = new VulkanMeshWriter(6);
-        var triangles = new FloatArray();
-        for (int i = 0; i < count; i++) {
-            draw.accept(mesh, i);
-            triangles.ensureCapacity(mesh.indices.size * RigidGlb.STRIDE);
+    /** Write one set of floors for the whole stack. Only damaged openings need a separate display mesh. */
+    private static final class Floors {
+        private final VulkanBrokenSlabs damage;
+        private final VulkanMeshWriter mesh = new VulkanMeshWriter(6);
+        private final GeneratedMesh plain = new GeneratedMesh();
+        private final GeneratedMesh broken;
+        private final int visible;
+
+        Floors(VulkanBrokenSlabs damage, int visible) {
+            this.damage = damage;
+            this.visible = visible;
+            broken = damage == null ? null : new GeneratedMesh();
+        }
+
+        void add(int level, float z, List<Vector3> top, List<Vector3> body, Area outline) {
+            if (top.isEmpty()) { return; }
+            mesh.clear();
+            GpuBuildingInterior.floor(mesh, top, body, outline, z);
+            var triangles = plain.triangles("floors", mesh.indices.size / 3);
+            int first = triangles.size;
             for (int j = 0; j < mesh.indices.size; j++) {
                 int source = mesh.indices.items[j] * mesh.stride();
                 triangles.addAll(mesh.vertices.items, source, mesh.stride());
                 triangles.add(1, 1, 1, 1);
                 triangles.add(0, 0);
             }
-            mesh.clear();
+            if (damage != null && level < visible && !damage.floor(broken, mesh, top, body, outline, level, z)) {
+                broken.triangles("floors", mesh.indices.size / 3).addAll(triangles.items, first, triangles.size - first);
+            }
         }
-        if (triangles.size == 0) { return null; }
-        var material = new ModelMaterial();
-        material.id = "floors";
-        material.diffuse = new Color(.58f, .56f, .52f, 1);
-        var source = new RigidGlb.Data();
-        source.materials.add(material);
-        source.surfaces.put(material.id, new RigidGlb.Surface(.85f, 0, null));
-        var result = new GeneratedMesh();
-        result.parts.put(material.id, triangles);
-        return result.data("building-floors", source);
+
+        private static RigidGlb.Data material() {
+            var material = new ModelMaterial();
+            material.id = "floors";
+            material.diffuse = new Color(.58f, .56f, .52f, 1);
+            var source = new RigidGlb.Data();
+            source.materials.add(material);
+            source.surfaces.put(material.id, new RigidGlb.Surface(.85f, 0, null));
+            return source;
+        }
+
+        RigidGlb.Data data() {
+            return plain.parts.isEmpty() ? null : plain.data("building-floors", material());
+        }
+
+        VulkanModel.Parts models() {
+            if (plain.parts.isEmpty()) { return null; }
+            var source = material();
+            var support = VulkanModel.generated(plain, source);
+            if (broken == null || broken.parts.isEmpty()) { return new VulkanModel.Parts(support, null); }
+            broken.materials(source, Map.of());
+            return new VulkanModel.Parts(VulkanModel.generated(broken, source), null, support);
+        }
     }
 
     /** Keep a visible slice when a coarser model has no triangles in this cell. */
@@ -975,19 +1010,21 @@ final class VulkanProps {
             }
             if (recipe.interiors() != BuildingInteriors.NO && !BoardWall.building(tile.cover(), feature)
                   && ConnectedKit.open(scene, tile, height)) {
-                place(tile.coords(), new SlabKey(recipe), world, VulkanLod.FLOORS);
+                place(tile.coords(), new SlabKey(recipe, VulkanBrokenSlabs.of(scene, tile)), world, VulkanLod.FLOORS);
             }
         }
 
-        private RigidGlb.Data interior(GpuBuilding.Recipe recipe) {
+        private Floors interior(SlabKey key) {
             if (geometry == null) { geometry = new BoardKitGeometry(kit); }
+            var recipe = key.recipe();
             var storeys = geometry.volumes(recipe, GpuBuilding.placements(kit, recipe, 0));
-            return floors(recipe.floors(), (mesh, i) -> {
+            var slabs = new Floors(key.damage(), recipe.floors());
+            for (int i = 0; i < recipe.floors(); i++) {
                 var storey = storeys.get(i);
-                if (!storey.triangles().isEmpty()) {
-                    GpuBuildingInterior.floor(mesh, storey, i, GpuBuilding.LEVEL_HEIGHT);
-                }
-            });
+                slabs.add(i, GpuBuildingInterior.height(i, GpuBuilding.LEVEL_HEIGHT),
+                      storey.triangles(), storey.triangles(), storey.outline());
+            }
+            return slabs;
         }
 
         private void add(Coords owner, GpuBuilding.Recipe recipe, int level, int mask) {
@@ -1014,10 +1051,9 @@ final class VulkanProps {
                 if (component instanceof RuinKey ruin) {
                     return new VulkanModel.Parts(VulkanModel.rubble(ruin.layout(), ruin.level()), null);
                 }
+                if (component instanceof SlabKey slab) { return interior(slab).models(); }
                 var source = build(component);
-                if (source == null) { return null; }
-                return component instanceof SlabKey ? new VulkanModel.Parts(VulkanModel.baked(source), null)
-                      : VulkanModel.Parts.of(source, new Matrix4());
+                return source == null ? null : VulkanModel.Parts.of(source, new Matrix4());
             });
             if (model != null) { sink.add(owner, model, pose, mask); }
         }
@@ -1025,7 +1061,7 @@ final class VulkanProps {
         private RigidGlb.Data build(Component key) {
             return switch (key) {
                 case RuinKey ruin -> ruin.layout().model(ruin.level());
-                case SlabKey slab -> interior(slab.recipe());
+                case SlabKey slab -> interior(slab).data();
                 case PieceKey part -> piece(part);
                 case DoorKey door -> KitDoors.model(kit, door.level(),
                       GpuBuilding.placements(kit, door.recipe(), door.level()), door.recipe().doors(),

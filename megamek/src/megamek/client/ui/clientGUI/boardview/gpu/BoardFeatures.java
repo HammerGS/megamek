@@ -283,11 +283,7 @@ final class BoardFeatures {
         boolean isolated = !TilesetScenery.buildingConnected(hex, at, board);
         var design = hex.getAppearance().get("building");
         float rotation = buildingRotation(design, isolated);
-        var debris = switch (TilesetScenery.rulesWeight(TilesetScenery.buildingWeight(hex))) {
-            case 1 -> BoardScene.Ruin.TIMBER;
-            case 2 -> BoardScene.Ruin.MASONRY;
-            default -> BoardScene.Ruin.CONCRETE;
-        };
+        var debris = BoardScene.Ruin.building(TilesetScenery.buildingWeight(hex));
         return new BoardScene.Feature(asset, 0, 0, rotation, buildingScale(hex, asset, isolated, rotation),
               hex.originalBuildingHeight() - standing, standing, BoardScene.FeatureKind.SCENERY,
               hex.getTerrain(Terrains.BUILDING).getExits() & 63, false, null, BoardDecoration.Stretch.NONE,

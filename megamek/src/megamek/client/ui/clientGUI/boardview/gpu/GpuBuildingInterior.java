@@ -300,9 +300,10 @@ final class GpuBuildingInterior {
 
     /** Ground floor clears the terrain. Upper floors sit at the game's level boundaries. */
     static void floor(BoardMeshWriter floors, Storey storey, int level, float levelHeight) {
-        float z = (level == 0 ? 0.002f : level) * levelHeight;
-        floor(floors, storey.triangles(), storey.triangles(), storey.outline(), z);
+        floor(floors, storey.triangles(), storey.triangles(), storey.outline(), height(level, levelHeight));
     }
+
+    static float height(int level, float levelHeight) { return (level == 0 ? 0.002f : level) * levelHeight; }
 
     /**
      * A floor whose walking surface {@code top} stays at its gameplay level; its slab extends below it only over

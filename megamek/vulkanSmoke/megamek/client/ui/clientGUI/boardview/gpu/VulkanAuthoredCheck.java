@@ -32,6 +32,12 @@ final class VulkanAuthoredCheck {
 
     static void verify(VulkanScene.Picking picking) {
         var scene = picking.scene();
+        if (collapse()) {
+            var lost = scene.tile(HPG);
+            if (lost.cover().height() != 0 || lost.cover().collapsedHeight() <= 0) {
+                throw new AssertionError("Collapsed share lost its original height or kept live cover");
+            }
+        }
         var field = new Ray(BoardGeometry.center(ARENA, 32), new Vector3(0, 0, -1));
         var open = picking.pointed(field).floor();
         if (open == null || !ARENA.equals(open.coords()) || !"ground".equals(open.receiver())) {

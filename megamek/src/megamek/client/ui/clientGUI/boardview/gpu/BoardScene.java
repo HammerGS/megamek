@@ -199,15 +199,17 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
      * ({@code exits}, MegaMek directions), its current construction factor (the hex tooltip's rule: the board's
      * building, else the hex's own CF; 0 for industry), a wall's weight, which decides its look ({@code wallWeight},
      * {@link megamek.common.board.TilesetScenery#buildingWeight}; 0 for no wall), and height in levels.
+     * A missing share of an authored building retains its former height to bound the exposed interior next door.
      */
     record Cover(int woods, boolean jungle, int structure, int exits, int cf, int wallWeight, int height,
-          megamek.common.board.BuildingInteriors interiors, megamek.common.board.BuildingVolumes.Reference reference) {
+          megamek.common.board.BuildingInteriors interiors, megamek.common.board.BuildingVolumes.Reference reference,
+          int collapsedHeight) {
         Cover {
             if (!GpuTerrain.VISIBLE_BUILDING_INTERIORS) { interiors = megamek.common.board.BuildingInteriors.NO; }
         }
 
         Cover(int woods, boolean jungle, int structure, int exits, int cf, int wallWeight, int height) {
-            this(woods, jungle, structure, exits, cf, wallWeight, height, megamek.common.board.BuildingInteriors.YES, null);
+            this(woods, jungle, structure, exits, cf, wallWeight, height, megamek.common.board.BuildingInteriors.YES, null, 0);
         }
         static final int FUEL_TANK = 6;
         static final int INDUSTRIAL = 7;
@@ -216,7 +218,7 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
         /** The cover as far as it shapes the ground: without the construction factor and the woods, which change in play. */
         Cover shaping() {
             return cf == 0 && woods == 0 && !jungle ? this
-                  : new Cover(0, false, structure, exits, 0, wallWeight, height, interiors, reference);
+                  : new Cover(0, false, structure, exits, 0, wallWeight, height, interiors, reference, collapsedHeight);
         }
 
         static Cover capture(megamek.common.Hex hex, megamek.common.units.IBuilding building, Coords coords) {
@@ -228,7 +230,8 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
                       building == null ? hex.terrainLevel(Terrains.BLDG_CF) : building.getCurrentCF(coords),
                       hex.terrainLevel(Terrains.BUILDING) == megamek.common.enums.BuildingType.WALL.getTypeValue()
                             ? megamek.common.board.TilesetScenery.buildingWeight(hex) : 0,
-                      hex.terrainLevel(Terrains.BLDG_ELEV), megamek.common.board.BuildingInteriors.resolve(hex), hex.getBuildingReference());
+                      hex.terrainLevel(Terrains.BLDG_ELEV), megamek.common.board.BuildingInteriors.resolve(hex),
+                      hex.getBuildingReference(), 0);
             }
             if (hex.containsTerrain(Terrains.FUEL_TANK)) {
                 return new Cover(woods, jungle, FUEL_TANK, hex.getTerrain(Terrains.FUEL_TANK).getExits() & 63,
@@ -240,7 +243,8 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
                 return new Cover(woods, jungle, INDUSTRIAL, 0, 0, 0, hex.terrainLevel(Terrains.INDUSTRIAL));
             }
             return woods == 0 && hex.getBuildingReference() == null ? NONE
-                  : new Cover(woods, jungle, 0, 0, 0, 0, 0, megamek.common.board.BuildingInteriors.YES, hex.getBuildingReference());
+                  : new Cover(woods, jungle, 0, 0, 0, 0, 0, megamek.common.board.BuildingInteriors.YES,
+                        hex.getBuildingReference(), hex.getBuildingReference() == null ? 0 : hex.originalBuildingHeight());
         }
     }
 
@@ -358,7 +362,17 @@ record BoardScene(int boardId, int width, int height, List<Tile> tiles, List<Uni
     enum Biome { NONE, FIELD, MARSH, QUICKSAND, MUD, TUNDRA }
 
     /** Surviving bridges lose a span. Broken buildings and their rubble share the original construction material. */
-    enum Ruin { NONE, LOST_SPAN, TIMBER, MASONRY, CONCRETE }
+    enum Ruin {
+        NONE, LOST_SPAN, TIMBER, MASONRY, CONCRETE;
+
+        static Ruin building(int weight) {
+            return switch (megamek.common.board.TilesetScenery.rulesWeight(weight)) {
+                case 1 -> TIMBER;
+                case 2 -> MASONRY;
+                default -> CONCRETE;
+            };
+        }
+    }
 
     /**
      * Authored model or scatter shape, placement in tile pixels, and height/root lift in elevation levels.

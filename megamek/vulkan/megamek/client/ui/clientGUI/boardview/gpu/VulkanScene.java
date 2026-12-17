@@ -1679,9 +1679,10 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         prop(runs.computeIfAbsent(key, ignored -> new FloatArray()), at, transform, group.shape(),
               group.solid() == null ? 0 : mask);
         falls.structure(at, currentFeature, group.solid(), transform, mask, buildingPaint, unpowered);
-        // Open kits use one set of slabs at every detail level, independent of the shell's near parts.
-        if (mask == VulkanLod.FLOORS && receiver != null && group.solid() != null) {
-            buildings.add(pick(at, transform, group.solid()));
+        // Authored slices include their floors in the same picking record as their shell.
+        if (mask == VulkanLod.FLOORS && receiver != null && group.support() != null
+              && scene.tile(at).cover().reference() == null) {
+            buildings.add(pick(at, transform, group.support()));
         }
     }
 

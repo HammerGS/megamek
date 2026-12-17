@@ -294,16 +294,27 @@ final class GpuAuthoredBuilding {
      * beside it, or beside a member it adjoins, has collapsed, which leaves the cut between them open.
      */
     static boolean open(BoardScene scene, Layout layout) {
+        var tile = scene.tile(layout.cell());
+        var reference = tile.cover().reference();
+        if (reference == null) { return false; }
         for (int direction = -1; direction < 6; direction++) {
-            Coords at = direction < 0 ? layout.cell() : layout.cell().translated(direction);
-            if (!layout.members().contains(at)) { continue; }
+            var at = direction < 0 ? tile : scene.neighbor(tile, direction);
+            if (at == null || !member(reference, at)) { continue; }
             for (int beside = 0; beside < 6; beside++) {
-                Coords other = at.translated(beside);
-                // A collapsed member keeps its reference to the building and has no structure left.
-                if (layout.members().contains(other) && scene.tile(other).cover().structure() == 0) { return true; }
+                var other = scene.neighbor(at, beside);
+                if (other != null && missing(reference, other)) { return true; }
             }
         }
         return false;
+    }
+
+    private static boolean member(BuildingVolumes.Reference reference, BoardScene.Tile tile) {
+        var other = tile.cover().reference();
+        return other != null && reference.id().equals(other.id());
+    }
+
+    static boolean missing(BuildingVolumes.Reference reference, BoardScene.Tile tile) {
+        return tile.cover().structure() == 0 && member(reference, tile);
     }
 
     static Prepared prepare(Layout layout, List<ModelData> source) {

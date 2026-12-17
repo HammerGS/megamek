@@ -17,7 +17,7 @@ import megamek.common.board.Coords;
 record BuildingRubble(String kit, float scale, int links, int floors, int pattern, String storey, String paint,
       boolean ground, BoardScene.Ruin construction) {
     static final int LODS = 3;
-    private static final String SLAB = "scenery/rubble-slab", CONCRETE = "scenery/rubble-debris-concrete";
+    static final String SLAB = "scenery/rubble-slab", CONCRETE = "scenery/rubble-debris-concrete";
     static final String TIMBER = "scenery/rubble-timber", STEEL = "scenery/rubble-steel";
 
     static String debris(BoardScene.Ruin construction) {
@@ -36,12 +36,15 @@ record BuildingRubble(String kit, float scale, int links, int floors, int patter
         int standing = Math.round(feature.elevation());
         int lost = Math.round(feature.height());
         var original = GpuBuilding.select(kit.roles(), standing + lost, seed);
+        return new BuildingRubble(feature.asset(), feature.footprintScale(), feature.connections(),
+              Math.clamp(lost, 1, 4), pattern(owner), original.get(standing), feature.colours().slot(0), standing == 0,
+              feature.ruin());
+    }
+
+    static int pattern(Coords owner) {
         int x = owner.getX(), y = owner.getY();
         // Neighbours and the two-hex spacing of street blocks advance different parts of the sequence.
-        int pattern = (5 * x + 7 * y + x / 2 + y / 2 + (x >> 3) * 3 + (y >> 3) * 5) & 15;
-        return new BuildingRubble(feature.asset(), feature.footprintScale(), feature.connections(),
-              Math.clamp(lost, 1, 4), pattern, original.get(standing), feature.colours().slot(0), standing == 0,
-              feature.ruin());
+        return (5 * x + 7 * y + x / 2 + y / 2 + (x >> 3) * 3 + (y >> 3) * 5) & 15;
     }
 
     RigidGlb.Data model(int lod) {
@@ -314,7 +317,7 @@ record BuildingRubble(String kit, float scale, int links, int floors, int patter
     }
 
     /** Split one corner from a pitched slab. Cast shadows and lit edges use the same sheared outline. */
-    private static void shard(GeneratedMesh mesh, String material, Vector3 centre, float rx, float ry,
+    static void shard(GeneratedMesh mesh, String material, Vector3 centre, float rx, float ry,
           float half, float angle, float pitch, float roll) {
         float c = (float) Math.cos(angle), s = (float) Math.sin(angle);
         var right = new Vector3(c, s, pitch).scl(rx);
@@ -350,12 +353,16 @@ record BuildingRubble(String kit, float scale, int links, int floors, int patter
     }
 
     private static void vertex(FloatArray target, Vector3 p, Vector3 n) {
-        boolean floor = Math.abs(n.z) > .65f;
-        float u = floor ? p.x : p.x * n.y - p.y * n.x;
-        float v = floor ? p.y : p.z;
-        float shade = .56f + .44f * Math.clamp(p.z / 4, 0, 1);
-        target.add(p.x, p.y, p.z);
-        target.add(n.x, n.y, n.z);
+        vertex(target, p.x, p.y, p.z, n.x, n.y, n.z, .56f + .44f * Math.clamp(p.z / 4, 0, 1));
+    }
+
+    /** Slab faces and their broken pieces share the same texture scale and projection. */
+    static void vertex(FloatArray target, float x, float y, float z, float nx, float ny, float nz, float shade) {
+        boolean floor = Math.abs(nz) > .65f;
+        float u = floor ? x : x * ny - y * nx;
+        float v = floor ? y : z;
+        target.add(x, y, z);
+        target.add(nx, ny, nz);
         target.add(shade, shade, shade, 1);
         target.add(u / 18, -v / 18);
     }

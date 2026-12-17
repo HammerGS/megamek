@@ -3,6 +3,8 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static org.lwjgl.vulkan.VK11.VK_BUFFER_USAGE_TRANSFER_DST_BIT;
 
+import java.awt.geom.Area;
+import java.awt.geom.Rectangle2D;
 import java.io.IOException;
 import java.util.List;
 import java.util.Map;
@@ -82,8 +84,39 @@ final class VulkanStructureCheck {
                   return false;
               });
         greenhouses(camera);
+        fracture();
         blackout(device, offsets);
         System.out.println("Verified Vulkan structure levels, glass, open kit floors and connected blackouts");
+    }
+
+    /** Lose two rooms above a standing floor. The shared slab at the foot still meets the rubble. */
+    private static void fracture() {
+        var plan = new Area(new Rectangle2D.Double(-18, -KitOutline.H, 36, 60));
+        var original = new Area(plan);
+        var surface = GpuBuildingInterior.triangles(plan);
+        var damage = new VulkanBrokenSlabs(List.of(new VulkanBrokenSlabs.Opening(3, 1, 3)), 1,
+              BoardScene.Ruin.CONCRETE);
+        for (int level = 0; level < 4; level++) {
+            float z = GpuBuildingInterior.height(level, GpuBuilding.LEVEL_HEIGHT);
+            var writer = new VulkanMeshWriter(6);
+            GpuBuildingInterior.floor(writer, surface, surface, plan, z);
+            var mesh = new GeneratedMesh();
+            damage.floor(mesh, writer, surface, surface, plan, level, z);
+            boolean cut = false, debris = false;
+            for (var part : mesh.parts.entrySet()) {
+                var data = part.getValue();
+                for (int i = 0; i < data.size; i += RigidGlb.STRIDE) {
+                    if (data.items[i + 2] > z + .05f) { debris = true; }
+                    if (part.getKey().equals(BuildingRubble.SLAB)) {
+                        float y = data.items[i + 1];
+                        if (y > -KitOutline.H + .1 && y < -KitOutline.H + 16) { cut = true; }
+                    }
+                }
+            }
+            if (!plan.equals(original) || cut != (level == 2) || debris != (level == 1 || level == 2)) {
+                throw new AssertionError("Wrong fracture or altered walking surface on floor " + level);
+            }
+        }
     }
 
     /** One long wing crosses a cache boundary. The touching eleventh hex has no link to it. */
@@ -98,7 +131,7 @@ final class VulkanStructureCheck {
         var cache = new VulkanScene.EditCache();
         // Cut the link after six, then isolate the damaged hex. Losing that hex also darkens the surviving wing.
         record Step(int floors, int lastDark, boolean drop) { }
-        var steps = List.of(new Step(4, 0, false), new Step(3, 10, false), new Step(3, 6, false),
+        var steps = List.of(new Step(4, 0, false), new Step(2, 10, false), new Step(3, 10, false), new Step(3, 6, false),
               new Step(3, 1, false), new Step(0, 6, false), new Step(0, 10, false),
               new Step(3, 10, false), new Step(0, 10, true), new Step(4, 0, false), new Step(0, 10, true));
         var previous = new VulkanFalls.Source[1];
@@ -137,6 +170,11 @@ final class VulkanStructureCheck {
                 var state = steps.get(step[0]);
                 var upper = new Coords(2, 2);
                 boolean open = state.floors() < 4 && state.lastDark() > 1;
+                var damage = VulkanBrokenSlabs.of(board.scene(), board.scene().tile(upper));
+                if (open != (damage != null) || open && !damage.openings().equals(
+                      List.of(new VulkanBrokenSlabs.Opening(0, state.floors(), 4)))) {
+                    throw new AssertionError("Fractured the wrong storeys for " + state);
+                }
                 for (int level = Math.max(1, Math.min(3, state.floors())); level < 4; level++) {
                     var origin = BoardGeometry.center(upper, level + .5f).add(0, 35.6f * BoardGeometry.hexScale(), 0);
                     checkFloor(board.picking(), upper, origin, open);

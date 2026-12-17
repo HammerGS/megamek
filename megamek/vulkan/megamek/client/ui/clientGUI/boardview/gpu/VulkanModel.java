@@ -45,7 +45,10 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
     record Range(int first, int end, Material material, float[] facets) { }
 
     /** Model-space geometry only. Glass follows the frame's placements in a separate pass. */
-    record Parts(VulkanModel solid, VulkanModel glass) {
+    record Parts(VulkanModel solid, VulkanModel glass, VulkanModel support) {
+        // Fractures and loose debris change the visible edge, never a unit's standing surface.
+        Parts(VulkanModel solid, VulkanModel glass) { this(solid, glass, solid); }
+
         static Parts of(RigidGlb.Data source, Matrix4 frame) {
             var panes = source.blends.isEmpty() ? null : new Builder();
             var solid = VulkanModel.from(source, frame, panes);
@@ -54,7 +57,10 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
 
         VulkanModel shape() { return solid == null ? glass : solid; }
 
-        long bytes() { return (solid == null ? 0 : solid.bytes()) + (glass == null ? 0 : glass.bytes()); }
+        long bytes() {
+            return (solid == null ? 0 : solid.bytes()) + (glass == null ? 0 : glass.bytes())
+                  + (support == solid ? 0 : support.bytes());
+        }
     }
 
     long bytes() {
@@ -225,7 +231,10 @@ record VulkanModel(float[] vertices, int[] indices, float[] bounds, BoundingBox 
     /** One weld per finish. Generated triangles need no intermediate model nodes or 16-bit index buffer. */
     static VulkanModel rubble(BuildingRubble layout, int lod) {
         var data = new RigidGlb.Data();
-        var mesh = layout.generate(lod, data);
+        return generated(layout.generate(lod, data), data);
+    }
+
+    static VulkanModel generated(GeneratedMesh mesh, RigidGlb.Data data) {
         var builder = new Builder();
         int floats = 0;
         for (var part : mesh.parts.values()) { floats = Math.addExact(floats, part.size); }
