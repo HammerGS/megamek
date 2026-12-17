@@ -26,7 +26,6 @@ import java.util.function.Supplier;
 import javax.imageio.ImageIO;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.ApplicationAdapter;
 import megamek.MMConstants;
 import megamek.Version;
 import megamek.client.ui.Messages;
@@ -85,7 +84,7 @@ import megamek.logging.MMLogger;
  * ({@link StartCommandEffects}). Once
  * the intro has played, only the slow ambience moves, at 30 frames a second.
  */
-final class GpuStartScreen extends ApplicationAdapter {
+final class GpuStartScreen implements GpuHost.Screen {
     static final MMLogger LOGGER = MMLogger.create(GpuStartScreen.class);
     private static final double TIP_SECONDS = 10;
     private static final int EMBERS = 140;

@@ -16,7 +16,6 @@ import java.util.concurrent.Executors;
 import java.util.function.Consumer;
 import javax.swing.SwingUtilities;
 
-import com.badlogic.gdx.ApplicationAdapter;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.BotSetupForm;
 import megamek.client.lobby.C3NetworkBoard;
@@ -86,7 +85,7 @@ import megamek.logging.MMLogger;
  * Back ({@link LobbyCentre}). It draws only the {@link LobbySnapshot}s its window sends and hands every action back to
  * the window; it never reads the game.
  */
-final class GpuLobbyScreen extends ApplicationAdapter {
+final class GpuLobbyScreen implements GpuHost.Screen {
     private static final MMLogger LOGGER = MMLogger.create(GpuLobbyScreen.class);
     private static final int FRAMES_PER_SECOND = 30;
     /** The centre view that shows the folded battlefield. */

@@ -112,7 +112,7 @@ final class VulkanClientCheck {
             if (fallback) {
                 while (!complete.isDone()) {
                     GpuHost.post(() -> {
-                        if (GpuHost.sceneListener() instanceof GpuBattleView battle && battle.frames() > 2) {
+                        if (GpuHost.screen() instanceof GpuBattleView battle && battle.frames() > 2) {
                             if (GpuHost.desktopRenderer != null || !battle.cards().isOpen()) {
                                 complete.completeExceptionally(new AssertionError("Missing fallback notice or retry still armed"));
                             } else {

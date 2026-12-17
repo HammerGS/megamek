@@ -29,7 +29,6 @@ import javax.swing.SwingWorker;
 import javax.swing.Timer;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
-import com.badlogic.gdx.ApplicationListener;
 import jakarta.annotation.Nullable;
 import megamek.MMConstants;
 import megamek.MegaMek;
@@ -280,7 +279,7 @@ public final class GpuLobbyWindow {
     };
     private final GpuHost.Scene scene = new GpuHost.Scene() {
         @Override
-        public ApplicationListener listener() {
+        public GpuHost.Screen screen() {
             GpuLobbyScreen created = new GpuLobbyScreen(GpuLobbyWindow.this, GUIPreferences.getInstance());
             screen = created;
             spritesStale = true;

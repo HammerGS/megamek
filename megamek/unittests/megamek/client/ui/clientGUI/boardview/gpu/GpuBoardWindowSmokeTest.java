@@ -142,7 +142,7 @@ class GpuBoardWindowSmokeTest {
             await(() -> onGl(() -> frames() > 3));
             for (boolean isometric : new boolean[] { false, true }) {
                 onGl(() -> {
-                    GpuBattleView battle = (GpuBattleView) GpuHost.sceneListener();
+                    GpuBattleView battle = (GpuBattleView) GpuHost.screen();
                     battle.boardCamera.setIsometric(isometric);
                     return null;
                 });
@@ -182,7 +182,7 @@ class GpuBoardWindowSmokeTest {
     }
 
     private static void clickBoard(Coords coords, int button, int modifiers) {
-        Vector3 point = ((GpuBattleView) GpuHost.sceneListener()).screenPosition(coords);
+        Vector3 point = ((GpuBattleView) GpuHost.screen()).screenPosition(coords);
         var processor = Gdx.input.getInputProcessor();
         Input original = Gdx.input;
         Input keys = mock(Input.class);
@@ -216,7 +216,7 @@ class GpuBoardWindowSmokeTest {
                 BoardSource source = previewSource();
                 var workers = new AtomicReference<ExecutorService>();
                 await(() -> onGl(() -> {
-                    var view = (GpuBattleView) GpuHost.sceneListener();
+                    var view = (GpuBattleView) GpuHost.screen();
                     var terrainMember = GpuBattleView.class.getDeclaredField("terrain");
                     terrainMember.setAccessible(true);
                     var terrain = (GpuTerrain) terrainMember.get(view);
@@ -312,7 +312,7 @@ class GpuBoardWindowSmokeTest {
     }
 
     private static void assertCameraDrag(int button, boolean shift, boolean orbit) {
-        BoardCamera camera = ((GpuBattleView) GpuHost.sceneListener()).boardCamera;
+        BoardCamera camera = ((GpuBattleView) GpuHost.screen()).boardCamera;
         Vector3 direction = camera.camera.direction.cpy();
         Vector3 focus = camera.focus.cpy();
         Input original = Gdx.input;
@@ -345,7 +345,7 @@ class GpuBoardWindowSmokeTest {
         Input original = Gdx.input;
         Input pointer = mock(Input.class);
         Vector3 screen = coords == null ? new Vector3(10, 10, 0)
-              : ((GpuBattleView) GpuHost.sceneListener()).screenPosition(coords);
+              : ((GpuBattleView) GpuHost.screen()).screenPosition(coords);
         when(pointer.getX()).thenReturn(Math.round(screen.x));
         when(pointer.getY()).thenReturn(Math.round(screen.y));
         when(pointer.isKeyPressed(Keys.CONTROL_LEFT)).thenReturn(control);
@@ -372,7 +372,7 @@ class GpuBoardWindowSmokeTest {
         when(keyboard.isKeyPressed(Keys.ALT_LEFT)).thenReturn((modifiers & InputEvent.ALT_DOWN_MASK) != 0);
         Gdx.input = keyboard;
         try {
-            GpuBattleView battle = (GpuBattleView) GpuHost.sceneListener();
+            GpuBattleView battle = (GpuBattleView) GpuHost.screen();
             Point last = null;
             for (Coords coords : hexes) {
                 // Pick against the frame actually on screen, not a newer Swing snapshot awaiting rendering.
@@ -524,7 +524,7 @@ class GpuBoardWindowSmokeTest {
             assertTrue(night.hour() >= 20 || night.hour() <= 4, "the full-map preview starts with the lobby's night");
             long generation = source.takeFrame().boardGeneration();
             BoardCamera camera = onGl(() -> {
-                BoardCamera result = ((GpuBattleView) GpuHost.sceneListener()).boardCamera;
+                BoardCamera result = ((GpuBattleView) GpuHost.screen()).boardCamera;
                 result.setIsometric(false);
                 result.zoom(.7f);
                 result.pan(20, 15);
@@ -545,7 +545,7 @@ class GpuBoardWindowSmokeTest {
             await(() -> onGl(() -> {
                 var field = GpuBattleView.class.getDeclaredField("atmosphere");
                 field.setAccessible(true);
-                var atmosphere = (GpuAtmosphere) field.get(GpuHost.sceneListener());
+                var atmosphere = (GpuAtmosphere) field.get(GpuHost.screen());
                 return atmosphere.lighting().daylight() > .9f;
             }));
             var changed = source.takeFrame().scenarioAtmosphere();
@@ -808,7 +808,7 @@ class GpuBoardWindowSmokeTest {
 
     private static boolean previewReady(BoardSource source) throws Exception {
         return onGl(() -> {
-            var view = (GpuBattleView) GpuHost.sceneListener();
+            var view = (GpuBattleView) GpuHost.screen();
             var terrainMember = GpuBattleView.class.getDeclaredField("terrain");
             terrainMember.setAccessible(true);
             var terrain = (GpuTerrain) terrainMember.get(view);
@@ -823,7 +823,7 @@ class GpuBoardWindowSmokeTest {
         return onGl(() -> {
             var field = GpuBattleView.class.getDeclaredField("source");
             field.setAccessible(true);
-            return (BoardSource) field.get(GpuHost.sceneListener());
+            return (BoardSource) field.get(GpuHost.screen());
         });
     }
 
@@ -1053,9 +1053,9 @@ class GpuBoardWindowSmokeTest {
                 await(() -> GpuTestSupport.onSwing(() -> !ui.frame().isVisible()));
                 awaitMaximizedWindow();
                 await(() -> onGl(() -> frames() >= 5));
-                await(() -> onGl(() -> ((GpuBattleView) GpuHost.sceneListener()).boardCamera.entranceOpacity() == 1));
+                await(() -> onGl(() -> ((GpuBattleView) GpuHost.screen()).boardCamera.entranceOpacity() == 1));
                 onGl(() -> {
-                    BoardCamera camera = ((GpuBattleView) GpuHost.sceneListener()).boardCamera;
+                    BoardCamera camera = ((GpuBattleView) GpuHost.screen()).boardCamera;
                     assertTrue(camera.isIsometric());
                     for (var tile : fixture.source.takeFrame().scene().tiles()) {
                         for (int corner = 0; corner < 6; corner++) {
@@ -1094,13 +1094,13 @@ class GpuBoardWindowSmokeTest {
                           "Resizing must not show the Swing frame");
                     // A client's request to centre on the unit, as Center camera gives it, keeps zoom and angle.
                     float zoom = onGl(() -> {
-                        GpuBattleView battle = (GpuBattleView) GpuHost.sceneListener();
+                        GpuBattleView battle = (GpuBattleView) GpuHost.screen();
                         battle.boardCamera.setIsometric(size[0] != 900);
                         battle.boardCamera.pan(140, -100);
                         assertFalse(unitIsCentered(fixture));
                         return battle.boardCamera.camera.zoom;
                     });
-                    Vector3 direction = onGl(() -> new Vector3(((GpuBattleView) GpuHost.sceneListener())
+                    Vector3 direction = onGl(() -> new Vector3(((GpuBattleView) GpuHost.screen())
                           .boardCamera.camera.direction));
                     Callable<Long> centerOnUnit = () -> {
                         ui.view().centerOn(fixture.entity);
@@ -1110,7 +1110,7 @@ class GpuBoardWindowSmokeTest {
                     };
                     awaitCenterRequest(GpuTestSupport.onSwing(centerOnUnit));
                     Vector3 settled = onGl(() -> {
-                        GpuBattleView battle = (GpuBattleView) GpuHost.sceneListener();
+                        GpuBattleView battle = (GpuBattleView) GpuHost.screen();
                         assertEquals(zoom, battle.boardCamera.camera.zoom, 0.001f, "Centering preserves zoom");
                         assertTrue(direction.epsilonEquals(battle.boardCamera.camera.direction, 0.001f), "Centering preserves the view angle");
                         assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
@@ -1121,7 +1121,7 @@ class GpuBoardWindowSmokeTest {
                     });
                     awaitCenterRequest(GpuTestSupport.onSwing(centerOnUnit));
                     onGl(() -> {
-                        GpuBattleView battle = (GpuBattleView) GpuHost.sceneListener();
+                        GpuBattleView battle = (GpuBattleView) GpuHost.screen();
                         assertTrue(settled.epsilonEquals(battle.boardCamera.focus, .001f),
                               "A second request must retain the same framing, not snap to the unit's hex: "
                                     + settled + " then " + battle.boardCamera.focus + " at " + size[0] + " wide, zoom "
@@ -1197,7 +1197,7 @@ class GpuBoardWindowSmokeTest {
     private static boolean unitIsCentered(GpuBoardFixture fixture) {
         Coords position = fixture.entity.getPosition();
         Vector3 expected = BoardGeometry.center(position, fixture.game.getBoard().getHex(position).getLevel());
-        return ((GpuBattleView) GpuHost.sceneListener()).boardCamera.focus.epsilonEquals(expected, 0.01f);
+        return ((GpuBattleView) GpuHost.screen()).boardCamera.focus.epsilonEquals(expected, 0.01f);
     }
 
     private ClientWindow createClientWindow(GpuBoardFixture fixture) throws Exception {
@@ -1283,7 +1283,7 @@ class GpuBoardWindowSmokeTest {
     private static void awaitNavigation() throws Exception {
         long previous = onGl(() -> frames());
         await(() -> onGl(() -> {
-            GpuBattleView battle = (GpuBattleView) GpuHost.sceneListener();
+            GpuBattleView battle = (GpuBattleView) GpuHost.screen();
             return battle.frames() > previous + 2 && !battle.boardCamera.isFraming();
         }));
     }
@@ -1295,7 +1295,7 @@ class GpuBoardWindowSmokeTest {
      */
     private static void awaitCenterRequest(long sequence) throws Exception {
         await(() -> onGl(() -> {
-            GpuBattleView battle = (GpuBattleView) GpuHost.sceneListener();
+            GpuBattleView battle = (GpuBattleView) GpuHost.screen();
             return battle.cameraFocus.sequence() >= sequence && !battle.boardCamera.isFraming();
         }));
     }
@@ -1310,7 +1310,7 @@ class GpuBoardWindowSmokeTest {
 
     /** GL thread: the shown board's frame count, or -1 until the host has started the board's scene. */
     private static long frames() {
-        return GpuHost.sceneListener() instanceof GpuBattleView battle ? battle.frames() : -1;
+        return GpuHost.screen() instanceof GpuBattleView battle ? battle.frames() : -1;
     }
 
     private static void captureMenu(String name) throws Exception {
@@ -1363,7 +1363,7 @@ class GpuBoardWindowSmokeTest {
     /** The active native window's {@link GpuBoardTestUi#loadingState}, read on its GL thread. */
     private static String loadingState() {
         try {
-            return onGl(() -> GpuBoardTestUi.loadingState((GpuBattleView) GpuHost.sceneListener()));
+            return onGl(() -> GpuBoardTestUi.loadingState((GpuBattleView) GpuHost.screen()));
         } catch (Exception failure) {
             return "unavailable (" + failure + ")";
         }

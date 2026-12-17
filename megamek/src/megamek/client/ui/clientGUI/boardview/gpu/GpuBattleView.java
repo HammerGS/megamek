@@ -73,7 +73,7 @@ import org.lwjgl.glfw.GLFW;
 import org.lwjgl.system.Platform;
 
 /** GPU board and HUD controls. The source remains the sole bridge to the existing client. */
-class GpuBattleView extends ApplicationAdapter {
+class GpuBattleView extends ApplicationAdapter implements GpuHost.Screen {
     /** Airborne units hover: one full wave cycle lasts this long. */
     static final float HOVER_PERIOD_SECONDS = UnitAnimator.HOVER_PERIOD_SECONDS;
     /** Height of that wave in terrain levels, so a floating token drifts off its flight height. */

@@ -254,7 +254,7 @@ class GpuSwingCutSmokeTest {
 
     /** GL thread: the shown board's frame count, or -1 until the host has started the board's scene. */
     private static long frames() {
-        return GpuHost.sceneListener() instanceof GpuBattleView battle ? battle.frames() : -1;
+        return GpuHost.screen() instanceof GpuBattleView battle ? battle.frames() : -1;
     }
 
     private static <T> T onGl(Callable<T> action) throws Exception {

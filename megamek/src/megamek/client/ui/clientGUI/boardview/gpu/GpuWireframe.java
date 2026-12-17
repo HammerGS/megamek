@@ -23,8 +23,8 @@ final class GpuWireframe implements Disposable {
 
     /** Polygon line mode is desktop OpenGL only; GLES and WebGL have none. */
     static boolean supported() {
-        // A window without a GL context (the HUD's headless tests) has no version and no line mode.
-        GLVersion version = Gdx.graphics.getGLVersion();
+        // No window, or one without a GL context (the HUD's headless tests), has no version and no line mode.
+        GLVersion version = Gdx.graphics == null ? null : Gdx.graphics.getGLVersion();
         return version != null && version.getType() == GLVersion.Type.OpenGL;
     }
 

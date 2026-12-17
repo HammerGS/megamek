@@ -35,7 +35,6 @@ import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import javax.swing.filechooser.FileNameExtensionFilter;
 
-import com.badlogic.gdx.ApplicationListener;
 import jakarta.annotation.Nullable;
 import megamek.client.Client;
 import megamek.client.bot.AIType;
@@ -246,7 +245,7 @@ public final class GpuStartWindow {
     }, new LobbyFiles.Folders());
     private final GpuHost.Scene scene = new GpuHost.Scene() {
         @Override
-        public ApplicationListener listener() {
+        public GpuHost.Screen screen() {
             screen = new GpuStartScreen(GpuStartWindow.this, greet, GUIPreferences.getInstance());
             screen.setInputBlocked(inputBlocked());
             return screen;
