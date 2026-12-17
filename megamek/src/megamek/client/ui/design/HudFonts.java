@@ -148,35 +148,40 @@ public final class HudFonts {
             return Math.round(GlyphAtlas.symbol(layout, ' ').getGlyphMetrics(0).getAdvanceX());
         }
 
-        public Glyph glyph(int codePoint) {
-            return glyph(codePoint, 0);
+        /** The face that draws a character, and the character it draws in its place. */
+        private record Drawn(GlyphAtlas.Face face, int codePoint) { }
+
+        private Drawn drawn(int codePoint) {
+            if (layout.canDisplay(codePoint)) { return new Drawn(new GlyphAtlas.Face(layout, 1), codePoint); }
+            char[] text = Character.toChars(codePoint);
+            GlyphAtlas.Face face = fallbacks.resolve(layout, text, 0, text.length);
+            return face == null ? null : new Drawn(face, Character.codePointAt(text, 0));
         }
 
-        /**
-         * The display outline starts {@code shift} of a screen pixel right of the pen. Text between whole
-         * pixels draws from the nearest of these masks instead of moving each letter to a pixel of its own.
-         */
-        public Glyph glyph(int codePoint, float shift) {
-            GlyphAtlas.Face face = new GlyphAtlas.Face(layout, 1);
-            if (!layout.canDisplay(codePoint)) {
-                char[] text = Character.toChars(codePoint);
-                face = fallbacks.resolve(layout, text, 0, text.length);
-                if (face == null) { return null; }
-                codePoint = Character.codePointAt(text, 0);
-            }
-            var vector = GlyphAtlas.symbol(face.at(layout.getSize2D()), codePoint);
+        public Glyph glyph(int codePoint) {
+            Drawn drawn = drawn(codePoint);
+            if (drawn == null) { return null; }
+            var vector = GlyphAtlas.symbol(drawn.face().at(layout.getSize2D()), drawn.codePoint());
             int advance = Math.round(vector.getGlyphMetrics(0).getAdvanceX()) + tracking;
             Shape outline = vector.getOutline();
             var box = outline.getBounds();
             if (box.isEmpty()) { return new Glyph(advance, 0, 0, advance, 0, null); }
             box.grow(border, border);
             if (pixels != layout.getSize()) {
-                outline = GlyphAtlas.symbol(face.at(pixels), codePoint).getOutline();
-            }
-            if (shift != 0) {
-                outline = AffineTransform.getTranslateInstance(shift, 0).createTransformedShape(outline);
+                outline = GlyphAtlas.symbol(drawn.face().at(pixels), drawn.codePoint()).getOutline();
             }
             return new Glyph(advance, box.x, box.y, box.width, box.height, mask(outline, border));
+        }
+
+        /**
+         * The ink of a character that has some, its display outline starting {@code shift} of a screen pixel
+         * right of the pen. Text between whole pixels draws from the nearest of these masks instead of moving each
+         * letter to a pixel of its own. The letter's advance and box stay those of {@link #glyph}.
+         */
+        public Mask shifted(int codePoint, float shift) {
+            Drawn drawn = drawn(codePoint);
+            Shape outline = GlyphAtlas.symbol(drawn.face().at(pixels), drawn.codePoint()).getOutline();
+            return mask(AffineTransform.getTranslateInstance(shift, 0).createTransformedShape(outline), border);
         }
     }
 

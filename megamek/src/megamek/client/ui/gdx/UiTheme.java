@@ -2403,30 +2403,30 @@ public final class UiTheme implements Disposable {
 
         @Override
         protected Ink shift(Glyph glyph, float pixels) {
-            return hud ? ink(raster.glyph(glyph.codePoint(), pixels)) : glyph.ink();
+            return hud ? screenInk(raster.shifted(glyph.codePoint(), pixels)) : glyph.ink();
         }
 
         private Ink ink(HudFonts.Glyph letter) {
             var mask = letter.mask();
             if (mask == null) { return null; }
-            if (hud) { strengthen(mask.coverage()); }
+            if (hud) { return screenInk(mask); }
             var slot = packer.pack(mask);
             int pad = packer == worldGlyphs ? WORLD_GLYPH_PAD : 0;
-            float left = letter.left() - pad;
-            float bottom = -letter.top() - letter.height() - pad;
-            float width = letter.width() + 2 * pad;
-            float height = letter.height() + 2 * pad;
-            if (hud) {
-                // The display mask keeps its own pixel rectangle, expressed on the quarter-unit layout grid.
-                float ratio = 4f / raster.scale;
-                left = mask.x() * ratio;
-                bottom = -(mask.y() + mask.height()) * ratio;
-                width = mask.width() * ratio;
-                height = mask.height() * ratio;
-            }
-            return new Ink(slot.page(), left, bottom, width, height,
+            return new Ink(slot.page(), letter.left() - pad, -letter.top() - letter.height() - pad,
+                  letter.width() + 2 * pad, letter.height() + 2 * pad,
                   (slot.x() - pad) / (float) GlyphPages.SIZE, (slot.y() + mask.height() + pad) / (float) GlyphPages.SIZE,
                   (slot.x() + mask.width() + pad) / (float) GlyphPages.SIZE, (slot.y() - pad) / (float) GlyphPages.SIZE);
+        }
+
+        /** The display mask keeps its own pixel rectangle, expressed on the quarter-unit layout grid. */
+        private Ink screenInk(HudFonts.Mask mask) {
+            strengthen(mask.coverage());
+            var slot = packer.pack(mask);
+            float ratio = 4f / raster.scale;
+            return new Ink(slot.page(), mask.x() * ratio, -(mask.y() + mask.height()) * ratio, mask.width() * ratio,
+                  mask.height() * ratio, slot.x() / (float) GlyphPages.SIZE,
+                  (slot.y() + mask.height()) / (float) GlyphPages.SIZE,
+                  (slot.x() + mask.width()) / (float) GlyphPages.SIZE, slot.y() / (float) GlyphPages.SIZE);
         }
 
         /** Keep very thin marks visible at the smallest display sizes. */
