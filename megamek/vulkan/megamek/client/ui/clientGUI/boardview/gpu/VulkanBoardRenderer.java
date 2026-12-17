@@ -1084,18 +1084,18 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
             first = afterRoad;
         }
         calls += drawRange(cmd, target, mesh, first, trees.firstDraw(), view);
-        // The opaque receiver can be a tunnel floor or a bridge deck. Blend only once it is in the framebuffer.
-        if (roads != null) { calls += drawRange(cmd, target, roads, firstRoad, afterRoad, view); }
         if (foliage != null) { calls += drawRange(cmd, target, foliage, trees.firstDraw(), meshDraws, view); }
         if (billboards) { calls += drawRange(cmd, target, impostors, meshDraws, firstMagma, view); }
+        // Blend roads after every camera-depth writer. A deck, tunnel floor or leaf under a
+        // translucent edge may have occluded the terrain and must supply the backdrop first.
+        if (roads != null) { calls += drawRange(cmd, target, roads, firstRoad, afterRoad, view); }
         return calls;
     }
 
     private int shaded(VkCommandBuffer cmd, VulkanTarget target, float liquidSeconds, VulkanTimings timings) {
         int calls = ambient(cmd, target);
         if (timings != null) { timings.mark(cmd); }
-        // A blended road may cover a prop. Its backdrop needs the complete underlying terrain.
-        target.begin(cmd, calls > 0 && firstRoad == afterRoad);
+        target.begin(cmd, calls > 0);
         int first = 0;
         if (cover != null && cover.hasSoil()) {
             // Only the terrain prefix needs soil, biome and volcanic detail.
@@ -1128,13 +1128,13 @@ final class VulkanBoardRenderer implements BiConsumer<VkCommandBuffer, VulkanTar
         cut.draw(cmd, batch, 0, firstRoad);
         mesh.bind(cmd, width, height, view);
         cut.draw(cmd, batch, afterRoad, trees.firstDraw());
-        if (roads != null) {
-            roads.bind(cmd, width, height, view);
-            cut.draw(cmd, batch, firstRoad, afterRoad);
-        }
         if (foliage != null) {
             foliage.bind(cmd, width, height, view);
             cut.draw(cmd, batch, trees.firstDraw(), meshDraws);
+        }
+        if (roads != null) {
+            roads.bind(cmd, width, height, view);
+            cut.draw(cmd, batch, firstRoad, afterRoad);
         }
         if (magma != null) {
             view[19] = magmaSeconds((float) seconds);
