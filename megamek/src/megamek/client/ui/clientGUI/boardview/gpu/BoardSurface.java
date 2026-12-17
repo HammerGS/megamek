@@ -3682,7 +3682,7 @@ final class BoardSurface {
         if (cut == null) { return; }
         BoardRoadCut.WallBuilder wall = cutFaces(retainingWalls);
         // The road's mesh is the scene's, meshed once for every level (#roadMesh); its walls take this relief's shade.
-        RoadMesh mesh = roadMesh(scene, tile);
+        RoadMesh mesh = roadMesh(scene, tile, cut);
         List<Face> road = new ArrayList<>(mesh.faces());
         for (RoadWall w : mesh.walls()) { wall.wall(w.topA(), w.lowA(), w.topB(), w.lowB(), w.facingX(), w.facingY()); }
         if (wet) {
@@ -3789,8 +3789,13 @@ final class BoardSurface {
      * level, takes it, and its neighbours sample it (#roadAround). Nothing moves its vertices after.
      */
     static RoadMesh roadMesh(BoardScene scene, BoardScene.Tile tile) {
+        return roadMesh(scene, tile, null);
+    }
+
+    /** Ground clipping already constructed this cut. A neighbour sampling the mesh first still creates its own. */
+    private static RoadMesh roadMesh(BoardScene scene, BoardScene.Tile tile, BoardRoadCut prepared) {
         return BoardRoadGrade.roads(scene).computeIfAbsent(tile.coords(), coords -> {
-            var cut = roadCut(scene, tile);
+            var cut = prepared != null ? prepared : roadCut(scene, tile);
             if (cut == null) { return RoadMesh.NONE; }
             List<Face> road = new ArrayList<>();
             List<RoadWall> walls = new ArrayList<>();

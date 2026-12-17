@@ -447,15 +447,11 @@ final class BoardRoadGrade {
     boolean intoApron() { return intoApron; }
 
     /** Whether any arm leaves the hex's level. */
-    boolean graded() {
-        for (int d = 0; d < 6; d++) {
-            if (edges[d] != level) { return true; }
-        }
-        return false;
-    }
+    boolean graded() { return low != high; }
 
     /** The carriageway's height at a world point, level across its width. */
     float height(float x, float y) {
+        if (!graded()) { return level; }
         // Past a bridge's edge, beside its deck, the approach runs on in the deck's plane down (or up) to the deck.
         float past = 0;
         for (int d = 0; planar != 0 && d < 6; d++) {
@@ -495,6 +491,7 @@ final class BoardRoadGrade {
 
     /** Lines the surface bends across, in world coordinates: the mesh keeps a vertex row on each. */
     List<float[]> creases() {
+        if (!graded()) { return List.of(); }
         List<float[]> result = new ArrayList<>();
         // Where a bridge's edge runs on past its corners, beside the deck, a course's grade bends into the deck's plane.
         for (int d = 0; course != null && planar != 0 && d < 6; d++) {
@@ -542,7 +539,7 @@ final class BoardRoadGrade {
      * The unit direction an eased grade rises in at a point; null on Classic's straight ramps and where it is level.
      */
     float[] fall(float x, float y) {
-        if (!eased) { return null; }
+        if (!eased || !graded()) { return null; }
         float step = .05f * BoardGeometry.hexScale();
         float gx = height(x + step, y) - height(x - step, y), gy = height(x, y + step) - height(x, y - step);
         float slope = (float) Math.hypot(gx, gy);

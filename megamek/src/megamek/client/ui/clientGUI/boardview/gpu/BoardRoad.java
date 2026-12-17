@@ -2683,13 +2683,18 @@ final class BoardRoad {
         float station = 0, nearest = Float.POSITIVE_INFINITY;
         boolean bounded = false;
         float[] normals = section.normals();
-        for (int i = 1; i < path.size(); i++) {
-            Point a = path.get(i - 1), b = path.get(i);
-            float dx = b.x - a.x, dy = b.y - a.y, span = section.spans()[i];
+        float to = 0;
+        for (int i = 0; i < path.size(); i++) {
+            // Adjacent spans meet at exactly the same cross-section. The first point has no incoming span.
+            Point b = path.get(i);
+            float from = to;
+            to = (x - b.x) * normals[2 * i] + (y - b.y) * normals[2 * i + 1];
+            float span = section.spans()[i];
             if (span == 0) { continue; }
-            float from = (x - a.x) * normals[2 * i - 2] + (y - a.y) * normals[2 * i - 1];
-            float to = (x - b.x) * normals[2 * i] + (y - b.y) * normals[2 * i + 1];
             boolean inside = from >= 0 && to <= 0;
+            if (bounded && !inside) { continue; }
+            Point a = path.get(i - 1);
+            float dx = b.x - a.x, dy = b.y - a.y;
             float t = inside ? from / (from - to)
                   : Math.clamp(((x - a.x) * dx + (y - a.y) * dy) / (span * span), 0, 1);
             float ox = x - a.x - t * dx, oy = y - a.y - t * dy, distance = ox * ox + oy * oy;
