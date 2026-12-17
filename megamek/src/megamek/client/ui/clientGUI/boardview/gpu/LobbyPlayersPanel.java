@@ -7,7 +7,6 @@ import java.util.HashMap;
 import java.util.Map;
 
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.ChatFold;
 import megamek.client.lobby.ChatHistory;
@@ -44,6 +43,7 @@ import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Scaling;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
@@ -387,7 +387,7 @@ final class LobbyPlayersPanel {
         card.top().left();
 
         Drawable camo = player.camo().isEmpty() ? null : actions.camo(player.camo());
-        Image swatch = camo == null ? kit.solid(new Color(player.colour() << 8 | 0xFF)) : new Image(camo, Scaling.fill);
+        Image swatch = camo == null ? kit.solid(new Color(player.colour() << 8 | 0xFF)) : new Image(camo, Scaling.FILL);
         swatch.setName("lobby-player-swatch-" + player.id());
         float swatchSize = size("icon.lg");
         card.add(swatch).size(swatchSize).padRight(space("md"));
@@ -487,7 +487,7 @@ final class LobbyPlayersPanel {
             if (unit.ownerId() != ownerId || unit.hidden()) {
                 continue;
             }
-            Image image = new Image(actions.sprite(unit.id()), Scaling.fit);
+            Image image = new Image(actions.sprite(unit.id()), Scaling.FIT);
             image.setName("lobby-player-unit-" + unit.id());
             icons.addActor(new Container<>(image).size(normalSize).fill());
         }

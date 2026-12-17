@@ -10,7 +10,6 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.PortraitCatalog;
 import megamek.client.ui.Messages;
@@ -22,6 +21,7 @@ import megamek.client.ui.gdx.UiTree;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Scaling;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegionDrawable;
@@ -89,7 +89,7 @@ final class LobbyPortraitView {
         body.add(browser.tools()).growX().row();
         body.add(browser.browse()).growX().padTop(space("md")).row();
 
-        preview.setScaling(Scaling.fit);
+        preview.setScaling(Scaling.FIT);
         preview.setName("portrait-preview");
         selectedName = kit.typeLabel("", "body", "text.primary");
         selectedName.setEllipsis(true);

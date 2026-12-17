@@ -46,6 +46,7 @@ import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Layout;
+import megamek.client.ui.widgets.Scaling;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.SplitPane;
 import megamek.client.ui.widgets.Stack;
@@ -1637,7 +1638,7 @@ final class GpuBoardEditor implements com.badlogic.gdx.utils.Disposable {
 
     private Stack previewImage(Image preview) {
         if (preview.getName() == null) { preview.setName("editor-card-preview"); }
-        preview.setScaling(com.badlogic.gdx.utils.Scaling.fit); preview.setTouchable(Touchable.disabled);
+        preview.setScaling(Scaling.FIT); preview.setTouchable(Touchable.disabled);
         Label waiting = ui.label(UiKit.text("BoardEditor.previewLoading"), "hud-small", 11, UiTheme.MUTED);
         waiting.setAlignment(megamek.client.ui.widgets.Align.center); waiting.setTouchable(Touchable.disabled);
         // update() hides it once the preview has an image, or shows why there is none.

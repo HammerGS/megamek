@@ -15,9 +15,7 @@ import java.util.TreeSet;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.LobbyCommands;
 import megamek.client.lobby.MapSetupForm;
@@ -52,6 +50,8 @@ import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Layout;
+import megamek.client.ui.widgets.Rectangle;
+import megamek.client.ui.widgets.Scaling;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stack;
 import megamek.client.ui.widgets.Table;
@@ -1294,7 +1294,7 @@ final class LobbyMapSetupView {
         BoardEntry(Entry entry) {
             super(kit, UiTheme.TOKEN_ROW);
             this.entry = entry;
-            image.setScaling(Scaling.fit);
+            image.setScaling(Scaling.FIT);
             image.setName("map-board-picture");
             placeholder.add(kit.icon(entry.generated() ? "hex" : "map", size("icon.lg"),
                   UiTheme.tokenColor("text.muted")));
@@ -1473,7 +1473,7 @@ final class LobbyMapSetupView {
         SlotTile(int index) {
             setName("map-slot-" + index);
             pad(space("xs"));
-            image.setScaling(Scaling.fit);
+            image.setScaling(Scaling.FIT);
             image.setName("map-slot-picture-" + index);
             Stack face = new Stack(image, placeholder);
             rotate = kit.button("button-icon" + UiTheme.COMPACT, "twist-right", null, null);

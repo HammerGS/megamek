@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
-import com.badlogic.gdx.utils.Scaling;
 
 /** Fits artwork into a layout rectangle. Spinner and compass artwork rotate about the widget's origin. */
 public class Image extends Widget {
@@ -26,7 +25,7 @@ public class Image extends Widget {
     }
 
     public Image(Drawable drawable) {
-        this(drawable, Scaling.stretch);
+        this(drawable, Scaling.STRETCH);
     }
 
     public Image(Drawable drawable, Scaling scaling) {
@@ -65,9 +64,8 @@ public class Image extends Widget {
 
     @Override
     public void layout() {
-        var size = scaling.apply(getPrefWidth(), getPrefHeight(), getWidth(), getHeight());
-        width = size.x;
-        height = size.y;
+        width = scaling.width(getPrefWidth(), getPrefHeight(), getWidth(), getHeight());
+        height = scaling.height(getPrefWidth(), getPrefHeight(), getWidth(), getHeight());
         left = (int) (Align.isLeft(align) ? 0 : (getWidth() - width) * (Align.isRight(align) ? 1 : .5f));
         bottom = (int) (Align.isBottom(align) ? 0 : (getHeight() - height) * (Align.isTop(align) ? 1 : .5f));
     }

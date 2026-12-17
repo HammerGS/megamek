@@ -7,7 +7,6 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
-import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.ui.Messages;
 import megamek.client.ui.design.DesignTokens;
@@ -19,6 +18,7 @@ import megamek.client.ui.gdx.UiTabs;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Scaling;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegionDrawable;
@@ -83,7 +83,7 @@ final class LobbyReadoutView {
     private List<Dossier> dossiers;
     private final List<Texture> textures = new ArrayList<>();
     private final Map<Dossier, Texture> cards = new IdentityHashMap<>();
-    private final Image sprite = new Image((TextureRegionDrawable) null, Scaling.fit);
+    private final Image sprite = new Image((TextureRegionDrawable) null, Scaling.FIT);
     private final Label name;
     private final Label line;
     private final Table page = new Table();
@@ -197,7 +197,7 @@ final class LobbyReadoutView {
         }
         Texture card = (at == Page.ALPHA_STRIKE.ordinal()) ? card(dossier) : null;
         if (card != null) {
-            Image picture = new Image(new TextureRegionDrawable(card), Scaling.fit);
+            Image picture = new Image(new TextureRegionDrawable(card), Scaling.FIT);
             picture.setName("readout-card");
             page.add(picture).size(card.getWidth(), card.getHeight()).left().padBottom(space("lg")).row();
         }

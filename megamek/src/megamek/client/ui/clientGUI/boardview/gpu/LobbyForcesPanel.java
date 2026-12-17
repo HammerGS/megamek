@@ -14,7 +14,6 @@ import java.util.function.IntFunction;
 import java.util.stream.Collectors;
 
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.LobbyForces;
 import megamek.client.lobby.LobbyForces.Formation;
@@ -52,6 +51,7 @@ import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Scaling;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
@@ -945,7 +945,7 @@ final class LobbyForcesPanel {
             return kit.icon(unit.hidden() ? "hidden" : "unit", Math.min(spriteSize, size("icon.md")),
                   UiTheme.tokenColor("text.muted"));
         }
-        Image image = new Image(drawable, Scaling.fit);
+        Image image = new Image(drawable, Scaling.FIT);
         return image;
     }
 

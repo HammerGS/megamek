@@ -13,7 +13,6 @@ import java.util.concurrent.Future;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.UnitConfigForm;
 import megamek.client.lobby.UnitConfigForm.Field;
@@ -37,6 +36,7 @@ import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Scaling;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
@@ -230,7 +230,7 @@ final class LobbyUnitBayView {
         for (int i = 0; i < Math.min(STACKED, sprites.size()); i++) {
             Texture texture = GpuStartScreen.texture(sprites.get(i), true);
             textures.add(texture);
-            Image image = new Image(new TextureRegionDrawable(texture), Scaling.fit);
+            Image image = new Image(new TextureRegionDrawable(texture), Scaling.FIT);
             float shown = (i == 0) ? spriteSize : spriteSize * .75f;
             // Several units overlap like a hand of cards
             stack.add(image).size(shown).padLeft(i == 0 ? 0 : -shown / 2).bottom();
@@ -363,7 +363,7 @@ final class LobbyUnitBayView {
         Table picture = new Table();
         float portraitSize = size("control.lg") * 2.5f;
         Image image = new Image();
-        image.setScaling(Scaling.fit);
+        image.setScaling(Scaling.FIT);
         portraits.put(slot, image);
         showPortrait(slot, portrait);
         picture.add(image).size(portraitSize).row();

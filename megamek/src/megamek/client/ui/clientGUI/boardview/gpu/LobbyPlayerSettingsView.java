@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.generator.enums.SkillGeneratorMethod;
 import megamek.client.generator.enums.SkillGeneratorType;
@@ -29,6 +28,7 @@ import megamek.client.ui.gdx.UiTextField;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Scaling;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegionDrawable;
@@ -105,7 +105,7 @@ final class LobbyPlayerSettingsView {
         header.left();
         if (camo != null) {
             camoTexture = GpuStartScreen.texture(camo, true);
-            header.add(new Image(new TextureRegionDrawable(camoTexture), Scaling.fit)).size(size("icon.lg") * 1.5f)
+            header.add(new Image(new TextureRegionDrawable(camoTexture), Scaling.FIT)).size(size("icon.lg") * 1.5f)
                   .padRight(space("md"));
         }
         header.add(kit.typeLabel(form.player().getName(), "title", "text.primary")).left();

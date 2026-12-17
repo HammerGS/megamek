@@ -7,7 +7,6 @@ import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
-import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.UnitConfigForm;
 import megamek.client.ui.gdx.UiKit;
@@ -20,6 +19,7 @@ import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Scaling;
 import megamek.client.ui.widgets.Stack;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
@@ -80,10 +80,10 @@ final class LobbyZoneMap extends Stack {
         width = aspect >= 1 ? side : side * aspect;
         height = aspect >= 1 ? side / aspect : side;
         base = kit.solid("surface.base");
-        base.setScaling(Scaling.stretch);
+        base.setScaling(Scaling.STRETCH);
         if (picture != null) { picture(picture); }
         add(base);
-        overlay.setScaling(Scaling.stretch);
+        overlay.setScaling(Scaling.STRETCH);
         add(overlay);
         Table thirds = new Table();
         // Each third takes the pointer, so a click on it is its own; the map's listener reads where it fell

@@ -8,7 +8,6 @@ import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 
-import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.BuildingEditForm;
 import megamek.client.lobby.ClientCommandForm;
@@ -31,6 +30,7 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Scaling;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegionDrawable;
@@ -486,7 +486,7 @@ final class LobbyGameMasterViews {
 
         Table fluffRow = new Table();
         Image preview = new Image();
-        preview.setScaling(Scaling.fit);
+        preview.setScaling(Scaling.FIT);
         preview.setName("building-preview");
         Label noPreview = kit.typeLabel(Messages.getString("BuildingEditDialog.fluffPreview.none"), "small",
               "text.muted");

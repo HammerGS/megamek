@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
-import com.badlogic.gdx.math.Interpolation;
 
 /**
  * One pending or visible tooltip per stage. The HUD clock drives the delay so a
@@ -80,7 +79,7 @@ public final class Tooltips {
         place();
         box.clearActions();
         box.getColor().a = .2f;
-        box.addAction(Actions.fadeIn(.15f, Interpolation.pow2Out));
+        box.addAction(Actions.fadeIn(.15f, Interpolation.POW2_OUT));
         stage.addActor(box);
     }
 

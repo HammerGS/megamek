@@ -11,7 +11,6 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.CamoCatalog;
 import megamek.client.lobby.CamoChoice;
@@ -29,6 +28,7 @@ import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Scaling;
 import megamek.client.ui.widgets.Slider;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
@@ -305,7 +305,7 @@ final class LobbyCamoView {
         for (BufferedImage image : images) {
             Texture texture = GpuStartScreen.texture(image, true);
             previewTextures.add(texture);
-            Image picture = new Image(new TextureRegionDrawable(texture), Scaling.fit);
+            Image picture = new Image(new TextureRegionDrawable(texture), Scaling.FIT);
             previews.add(picture).size(PREVIEW).padRight(space("sm"));
         }
         if (images.isEmpty()) {

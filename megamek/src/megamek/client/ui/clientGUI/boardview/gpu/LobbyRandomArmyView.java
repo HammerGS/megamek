@@ -10,7 +10,6 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
-import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.BalancedArmy;
 import megamek.client.lobby.BattleValueArmy;
@@ -40,6 +39,7 @@ import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Scaling;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
@@ -982,7 +982,7 @@ final class LobbyRandomArmyView {
         Table frame = kit.card();
         frame.setName("army-card-" + index);
         frame.top().left().defaults().left();
-        Image sprite = new Image((Drawable) null, Scaling.fit);
+        Image sprite = new Image((Drawable) null, Scaling.FIT);
         sprite.setName(LobbyRequisitionPanel.spriteKey(unit));
         sprite.setDrawable(sprites.apply(LobbyRequisitionPanel.spriteKey(unit)));
         images.add(sprite);

@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
-import com.badlogic.gdx.math.Rectangle;
 
 /**
  * A clipped list or strip. One axis scrolls, the other fits the viewport. Wheel and

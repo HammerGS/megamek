@@ -4,7 +4,6 @@ package megamek.client.ui.widgets;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.math.Interpolation;
 
 /** Frame-driven transitions used by dialogs, toasts and other HUD controls. */
 public final class Actions {
@@ -83,7 +82,7 @@ public final class Actions {
     }
 
     public static Action fadeIn(float seconds) {
-        return fadeIn(seconds, Interpolation.linear);
+        return fadeIn(seconds, Interpolation.LINEAR);
     }
 
     public static Action fadeIn(float seconds, Interpolation curve) {
@@ -91,7 +90,7 @@ public final class Actions {
     }
 
     public static Action fadeOut(float seconds) {
-        return fadeOut(seconds, Interpolation.linear);
+        return fadeOut(seconds, Interpolation.LINEAR);
     }
 
     public static Action fadeOut(float seconds, Interpolation curve) {

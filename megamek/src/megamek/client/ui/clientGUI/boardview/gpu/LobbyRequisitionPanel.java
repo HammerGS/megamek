@@ -16,9 +16,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 
-import com.badlogic.gdx.math.Interpolation;
 import com.badlogic.gdx.math.Vector2;
-import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.LobbyForces;
 import megamek.client.lobby.LobbyRequisition;
@@ -74,9 +72,11 @@ import megamek.client.ui.widgets.HorizontalGroup;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
+import megamek.client.ui.widgets.Interpolation;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Layout;
+import megamek.client.ui.widgets.Scaling;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stack;
 import megamek.client.ui.widgets.Stage;
@@ -231,7 +231,7 @@ final class LobbyRequisitionPanel {
     private final UiButton resetButton;
     private final Table ownerGroup = new Table();
     private UiSelect owner;
-    private final Image ownerSwatch = new Image((Drawable) null, Scaling.fill);
+    private final Image ownerSwatch = new Image((Drawable) null, Scaling.FILL);
     private final UiSegmented skillsMode;
     private final UiStepper gunnery;
     private final UiStepper piloting;
@@ -881,7 +881,7 @@ final class LobbyRequisitionPanel {
         if (duration <= 0 || elapsed >= duration) {
             return to;
         }
-        return from + (to - from) * Interpolation.pow2Out.apply(Math.max(0, elapsed) / duration);
+        return from + (to - from) * Interpolation.POW2_OUT.apply(Math.max(0, elapsed) / duration);
     }
 
     /** The holder's height for the drawer's own {@code natural} one, while it slides open or shut. */
@@ -1400,7 +1400,7 @@ final class LobbyRequisitionPanel {
         float spriteSize = size("control.lg") * 2;
         Drawable drawable = sprites.apply(previewKey(picked));
         Actor sprite = (drawable == null) ? kit.icon("unit", size("icon.lg"), UiTheme.tokenColor("text.muted"))
-              : new Image(drawable, Scaling.fit);
+              : new Image(drawable, Scaling.FIT);
         top.add(sprite).size(spriteSize).top().padRight(space("md"));
         RequisitionDossier.Stats stats = shown.stats();
         if (record != null && record.entity() != null) {
@@ -1583,7 +1583,7 @@ final class LobbyRequisitionPanel {
             drawn = width;
             if (getActor() == fallback) {
                 Image picture = new Image(next);
-                picture.setScaling(Scaling.fit);
+                picture.setScaling(Scaling.FIT);
                 picture.setAlign(Align.top);
                 setActor(picture);
             } else if (getActor() instanceof Image picture) {
@@ -1843,7 +1843,7 @@ final class LobbyRequisitionPanel {
             }
         }
         Drawable sprite = sprites.apply(previewKey(picked));
-        UiArcDiagram diagram = kit.arcDiagram().centre((sprite != null) ? new Image(sprite, Scaling.fit)
+        UiArcDiagram diagram = kit.arcDiagram().centre((sprite != null) ? new Image(sprite, Scaling.FIT)
               : new Container<>(kit.icon("unit", size("icon.lg"), UiTheme.tokenColor("text.muted"))));
         diagram.setName("lobby-requisition-damage-arcs");
         float arcPeak = peak;
@@ -2338,7 +2338,7 @@ final class LobbyRequisitionPanel {
         private final Label[] columns = new Label[COLUMNS];
         private final Label value = kit.typeLabel("", "body.strong", "text.primary");
         private final Actor placeholder = kit.icon("unit", size("icon.md"), UiTheme.tokenColor("text.muted"));
-        private final Image image = new Image((Drawable) null, Scaling.fit);
+        private final Image image = new Image((Drawable) null, Scaling.FIT);
 
         ResultRow() {
             add(sprite).size(size("control.md")).padRight(space("sm"));
@@ -2437,7 +2437,7 @@ final class LobbyRequisitionPanel {
             if (slideIn && dock.overlay() && motion) {
                 dossierSide.setPosition(getWidth(), 0);
                 dossierSide.addAction(megamek.client.ui.widgets.Actions.moveTo(target, 0,
-                      DesignTokens.shipped().duration("medium") / 1000f, Interpolation.pow2Out));
+                      DesignTokens.shipped().duration("medium") / 1000f, Interpolation.POW2_OUT));
             } else if (!sliding) {
                 dossierSide.setPosition(target, 0);
             }

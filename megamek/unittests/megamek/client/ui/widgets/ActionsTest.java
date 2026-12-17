@@ -5,7 +5,6 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.badlogic.gdx.math.Interpolation;
 import org.junit.jupiter.api.Test;
 
 class ActionsTest {
@@ -35,7 +34,7 @@ class ActionsTest {
     void aDelayGivesOnlyTheRemainingFrameTimeToTheTransition() {
         Actor card = new Actor();
         card.setPosition(20, 10);
-        card.addAction(Actions.delay(.5f, Actions.moveTo(60, 50, 1, Interpolation.linear)));
+        card.addAction(Actions.delay(.5f, Actions.moveTo(60, 50, 1, Interpolation.LINEAR)));
         card.act(.75f);
         assertEquals(30, card.getX());
         assertEquals(20, card.getY());

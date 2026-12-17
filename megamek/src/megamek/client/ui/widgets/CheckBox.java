@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
-import com.badlogic.gdx.utils.Scaling;
 
 /** Text with a fixed-size check mark. */
 public final class CheckBox extends TextButton {
@@ -23,7 +22,7 @@ public final class CheckBox extends TextButton {
         super(text, skin.get(name, CheckBoxStyle.class));
         setSkin(skin);
         clearChildren();
-        image = new Image(getStyle().off, Scaling.none);
+        image = new Image(getStyle().off, Scaling.NONE);
         getLabel().setAlignment(Align.left);
         add(image);
         add(getLabel());

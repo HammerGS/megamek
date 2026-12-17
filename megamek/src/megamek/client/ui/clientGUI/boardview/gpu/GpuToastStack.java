@@ -9,7 +9,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.math.Interpolation;
 import megamek.client.ui.clientGUI.boardview.overlay.ToastLevel;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.gdx.UiButton;
@@ -19,6 +18,7 @@ import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Interpolation;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
@@ -184,7 +184,7 @@ final class GpuToastStack implements GpuHud.Component {
         UiButton close = kit.ui.closeButton(() -> {
             shown.remove(id);
             row.clearActions();
-            row.addAction(Actions.sequence(Actions.fadeOut(tokens.duration("medium") / 1000f, Interpolation.pow2Out),
+            row.addAction(Actions.sequence(Actions.fadeOut(tokens.duration("medium") / 1000f, Interpolation.POW2_OUT),
                   Actions.removeActor()));
         }, true);
         float room = TOKEN_MAX_WIDTH - card.getLeftWidth() - card.getRightWidth() - iconSize - 2 * md
@@ -205,9 +205,9 @@ final class GpuToastStack implements GpuHud.Component {
         }
         row.add(close).padLeft(md);
         row.getColor().a = 0;
-        row.addAction(Actions.sequence(Actions.fadeIn(tokens.duration("medium") / 1000f, Interpolation.pow2Out),
+        row.addAction(Actions.sequence(Actions.fadeIn(tokens.duration("medium") / 1000f, Interpolation.POW2_OUT),
               Actions.delay(toast.durationMs() / 1000f),
-              Actions.fadeOut(tokens.duration("slow") / 1000f, Interpolation.pow2Out),
+              Actions.fadeOut(tokens.duration("slow") / 1000f, Interpolation.POW2_OUT),
               Actions.run(() -> shown.remove(id)), Actions.removeActor()));
         return row;
     }

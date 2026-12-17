@@ -15,7 +15,6 @@ import java.util.function.Supplier;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.utils.Scaling;
 import megamek.client.lobby.PlanetaryConditionsForm;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.GUIPreferences;
@@ -26,6 +25,7 @@ import megamek.client.ui.widgets.ButtonGroup;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.CheckBox;
 import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Scaling;
 import megamek.client.ui.widgets.Skin;
 import megamek.client.ui.widgets.Slider;
 import megamek.client.ui.widgets.Table;
@@ -848,7 +848,7 @@ final class GpuBoardTuning {
     private CheckBox checkbox(Skin skin, String label, String name) {
         CheckBox checkbox = new CheckBox(label, skin, "menu");
         checkbox.setName(name);
-        checkbox.getImage().setScaling(Scaling.fit);
+        checkbox.getImage().setScaling(Scaling.FIT);
         checkbox.getImageCell().size(14).padRight(5);
         rows.add(checkbox).colspan(3).left().height(20).row();
         return checkbox;

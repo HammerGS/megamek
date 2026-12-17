@@ -17,7 +17,6 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.utils.Scaling;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.IconCatalog;
 import megamek.client.ui.Messages;
@@ -33,6 +32,7 @@ import megamek.client.ui.widgets.ClickListener;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Scaling;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stack;
 import megamek.client.ui.widgets.Table;
@@ -242,7 +242,7 @@ final class LobbyIconBrowser<T extends AbstractIcon> {
         card.setName(prefix + "-item-" + index);
         card.setTouchable(Touchable.enabled);
         Image picture = new Image();
-        picture.setScaling(Scaling.fit);
+        picture.setScaling(Scaling.FIT);
         Texture texture = thumbnails.get(key);
         if (texture != null) {
             picture.setDrawable(new TextureRegionDrawable(texture));

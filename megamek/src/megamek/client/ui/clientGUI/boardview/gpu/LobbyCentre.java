@@ -3,7 +3,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.math.Interpolation;
 import megamek.client.ui.Messages;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.gdx.UiButton;
@@ -12,6 +11,7 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actions;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Container;
+import megamek.client.ui.widgets.Interpolation;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
 
@@ -84,7 +84,7 @@ final class LobbyCentre extends Container<Actor> {
         actor.clearActions();
         if (motion) {
             actor.getColor().a = 0;
-            actor.addAction(Actions.fadeIn(DesignTokens.shipped().duration("medium") / 1000f, Interpolation.pow2Out));
+            actor.addAction(Actions.fadeIn(DesignTokens.shipped().duration("medium") / 1000f, Interpolation.POW2_OUT));
         } else {
             actor.getColor().a = 1;
         }
