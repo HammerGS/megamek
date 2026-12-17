@@ -7,15 +7,22 @@ import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
 
+import com.badlogic.gdx.math.Vector3;
 import megamek.common.Hex;
+import megamek.common.ResolvedAttack;
 import megamek.common.board.Board;
 import megamek.common.board.BoardDecoration;
 import megamek.common.board.Coords;
 import megamek.common.board.HexAppearance;
 import megamek.common.board.RailRoute;
+import megamek.common.units.Entity;
+import megamek.common.units.Targetable;
 import megamek.common.units.Terrain;
 import megamek.common.units.Terrains;
+import megamek.common.units.UnitLocation;
 import org.junit.jupiter.api.Test;
 
 class BoardScorchTest {
@@ -64,6 +71,65 @@ class BoardScorchTest {
             damage.dispose();
         }
         assertSame(source, dressing.apply(source, damage));
+    }
+
+    /**
+     * A Long Tom's debris lands in its 18 ring hexes over a third of a second and its marks are painted a few a frame.
+     * Every change of the presented tiles is a terrain the board must rebuild and install with the playback held, so
+     * the whole blast area clears in one, with the shell's crater. Water takes no mark and keeps its dressing.
+     */
+    @Test
+    void aShellClearsItsBlastAreaInOneTerrainChange() {
+        var target = new Coords(4, 4);
+        var lake = new Coords(4, 2);
+        var source = BoardScenes.scene(
+              at -> BoardScenes.tile(at, BoardScene.Surface.GRASS, 0, at.equals(lake) ? 1 : -1, 0));
+        var profile = new ResolvedAttack.Shot("", Set.of("M_STANDARD"), true, false, 1, 0, true, null, null, null,
+              true, 25, false, false, false, null, 25);
+        var gun = new BoardScene.Unit(1, -1, "Gun", new BoardScene.Waypoint(FAR, 0, 0), null, false, null, 2, false);
+        var event = new ResolvedAttack(UUID.randomUUID(), ResolvedAttack.Kind.SHOT, new UnitLocation(1, FAR, 0, 0, 0),
+              new UnitLocation(Entity.NONE, target, 0, 0, 0), Targetable.TYPE_HEX_ARTILLERY, 0, "ISLongTom", 4, true,
+              null, profile);
+        var attack = new UnitAttack(new BoardScene.Combat(event, gun, null, new BoardScene.Waypoint(target, 0, 0)));
+        attack.landscape = ray -> {
+            float distance = ray.direction.z >= 0 ? -1 : -ray.origin.z / ray.direction.z;
+            var tile = distance < 0 ? null : BoardGeometry.tile(source, ray.origin.x + ray.direction.x * distance,
+                  ray.origin.y + ray.direction.y * distance);
+            return tile == null ? null : new BoardGeometry.Hit(tile.coords(), distance * distance);
+        };
+        // Level ground under the whole board.
+        float reach = BoardGeometry.height() * 40;
+        var ground = List.of(new BoardSurface.Face(new Vector3(-reach, -reach, 0), new Vector3(reach, -reach, 0),
+              new Vector3(0, reach, 0), BoardSurface.Finish.TOP));
+        var surface = new BoardTacticalGeometry.Surface(ground, List.of(), ground, List.of(), List.of(), List.of());
+        var crater = BoardGeometry.center(target, 0);
+        var damage = new GpuGroundDamage();
+        var dressing = new GpuGroundDamage.Dressing();
+        var blasts = new GpuArtilleryBlast();
+        try {
+            damage.update(source, 256);
+            var shown = dressing.apply(source, damage).tiles();
+            int changes = 0;
+            blasts.detonate(crater, profile, attack, 5);
+            damage.impact(source, new GpuGroundDamage.Impact(attack, "crater", crater.cpy().add(0, 0, 100), crater,
+                  "bullet", profile), at -> surface);
+            for (int frame = 0; frame < 120; frame++) {
+                damage.paint();
+                var next = dressing.apply(source, damage).tiles();
+                if (next != shown) { changes++; }
+                shown = next;
+                blasts.advance(1 / 60f);
+                blasts.groundMarks(mark -> damage.impact(source, mark, at -> surface));
+            }
+            assertFalse(damage.pending());
+            assertEquals(18, damage.marks(), "The crater and a mark in each of the 17 ring hexes of land are painted");
+            assertEquals(1, changes);
+            var cleared = BoardScenes.scene(at -> at.distance(target) <= 2 && !at.equals(lake)
+                  ? source.tile(at).withoutGroundCover(false) : source.tile(at));
+            assertEquals(cleared.tiles(), shown, "The target hex and the land of its two rings, and no other hex");
+        } finally {
+            damage.dispose();
+        }
     }
 
     @Test

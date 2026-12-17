@@ -186,9 +186,7 @@ final class GpuGroundDamage implements Disposable {
     /** Texture storage may be square; the trimmed artwork keeps its physical canvas proportions. */
     private record BrushArt(List<Mask> levels, float aspect) { }
     private final Map<Style, BrushArt> brushes = new EnumMap<>(Style.class);
-    /** {@code area}: an area effect's mark, which clears the dressing of the hexes it paints ({@link #scorched}). */
-    private record Stamp(int level, Vector3 point, float radius, float angle, Style style, int seed, float strength,
-          boolean area) { }
+    private record Stamp(int level, Vector3 point, float radius, float angle, Style style, int seed, float strength) { }
     private final ArrayDeque<Stamp> pending = new ArrayDeque<>();
     /** The tile of the oldest waiting mark that painting resumes from: 0 until a mark spans frames. */
     private int resumeTile;
@@ -206,7 +204,7 @@ final class GpuGroundDamage implements Disposable {
     private boolean cpuOnly;
     private int marks;
     private boolean scorched;
-    /** Hexes an area effect's painted mark touched (artillery, fuel-air); cleared with the marks themselves. */
+    /** Hexes an area round's blast reached ({@link #blast}); cleared with the marks themselves. */
     private final Set<Coords> blastedHexes = new HashSet<>();
     /** Blast seconds since the last scorch ({@link #advance}). */
     private float scorchAge;
@@ -337,7 +335,7 @@ final class GpuGroundDamage implements Disposable {
 
     /**
      * Decorative objects, paint and vegetation belong to their hex. Only an area effect clears them: authored scorch
-     * on the hex or beside it, an area round's mark on it (artillery, fuel-air), or a nuclear or orbital blast whose
+     * on the hex or beside it, an area round's blast over it (artillery, fuel-air), or a nuclear or orbital blast whose
      * directory texel's bilinear footprint touches it. A direct-fire scar (a laser gouge, a missed autocannon round)
      * marks the ground and leaves the hex's dressing alone. This reads the existing mask only when the scene or scorch
      * changes; it neither advances the displayed authored mask nor changes gameplay vegetation.
@@ -570,7 +568,23 @@ final class GpuGroundDamage implements Disposable {
             resumeTile = 0;
         }
         pending.addLast(new Stamp(tile.elevation(), stampAt.cpy(), impact.radius(style), angle, style, seed,
-              impact.strength(), isArtillery(impact)));
+              impact.strength()));
+        if (isArtillery(impact)) { blast(scene, tile.coords(), impact); }
+    }
+
+    /**
+     * An area round's mark clears the dressing of the hex it lands on and, with it, of the rest of the round's blast
+     * area that can take a mark. All of it goes with the round's first mark: every hex cleared later is another
+     * terrain to rebuild and install with the playback held, and a Long Tom's marks land in 18 hexes over a third of a
+     * second.
+     */
+    private void blast(BoardScene scene, Coords marked, Impact impact) {
+        boolean added = blastedHexes.add(marked);
+        for (Coords at : GpuArtilleryBlast.blastArea(impact.attack(), impact.shot())) {
+            var tile = scene.tile(at);
+            if (tile != null && !tile.liquid().present() && !tile.frozen()) { added |= blastedHexes.add(at); }
+        }
+        if (added) { scorchRevision++; }
     }
 
     /**
@@ -742,8 +756,6 @@ final class GpuGroundDamage implements Disposable {
                             page.putInt(address * 4, (layer & 255) << 24 | (layer >>> 8) << 16 | kept);
                             dirtyDirectory.set(key / (TILE_SIZE * TILE_SIZE));
                         }
-                        // The painted footprint, so a crater across a hex border clears both hexes.
-                        if (mark.area() && blastedHexes.add(receiver.coords())) { scorchRevision++; }
                         // Premultiplied coverage, authored luminance, gloss and relief; newer art blends over older art.
                         for (int y = Math.max(by, y0); y < Math.min(by + step, y1 + 1); y++) {
                             for (int x = Math.max(bx, x0); x < Math.min(bx + step, x1 + 1); x++) {
