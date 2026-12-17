@@ -4,7 +4,6 @@ package megamek.client.ui.widgets;
 
 /** A texture cut three by three with square corners: the corners keep their size, the rest stretches to fill. */
 public final class NinePatchDrawable extends Drawable implements TransformDrawable {
-    private static final int QUAD = 20;
     private final Texture texture;
     private final Color tint;
     /** A corner's side in stage units. */
@@ -41,7 +40,7 @@ public final class NinePatchDrawable extends Drawable implements TransformDrawab
                 cells[at++] = v[4 - 2 * row] + (single ? nudgeV : 0);
             }
         }
-        vertices = new float[cells.length / 4 * QUAD];
+        vertices = new float[cells.length / 4 * Batch.QUAD];
         setMinWidth(texture.getWidth() * scale);
         setMinHeight(texture.getHeight() * scale);
         setLeftWidth(corner);
@@ -77,12 +76,11 @@ public final class NinePatchDrawable extends Drawable implements TransformDrawab
         return new float[] { 0, near, near + inset, far - inset, far, size * texel };
     }
 
-    /** Places every cell and tints it for {@code batch}. */
-    private void lay(Batch batch, float x, float y, float width, float height) {
+    /** Places the cells that cover any area, tinted for {@code batch}. Returns the floats written. */
+    private int lay(Batch batch, float x, float y, float width, float height) {
         float packed = mixed.set(tint).mul(batch.getColor()).toFloatBits();
         if (cells.length == 4) {
-            quad(0, x, y, width, height, packed);
-            return;
+            return quad(0, 0, x, y, width, height, packed);
         }
         float middleX = x + corner;
         float rightX = x + width - corner;
@@ -90,28 +88,32 @@ public final class NinePatchDrawable extends Drawable implements TransformDrawab
         float middleY = y + corner;
         float topY = y + height - corner;
         float up = height - corner - corner;
-        quad(0, x, y, corner, corner, packed);
-        quad(1, middleX, y, across, corner, packed);
-        quad(2, rightX, y, corner, corner, packed);
-        quad(3, x, middleY, corner, up, packed);
-        quad(4, middleX, middleY, across, up, packed);
-        quad(5, rightX, middleY, corner, up, packed);
-        quad(6, x, topY, corner, corner, packed);
-        quad(7, middleX, topY, across, corner, packed);
-        quad(8, rightX, topY, corner, corner, packed);
+        // A disc or a pill at its smallest is all corners.
+        boolean wide = across != 0;
+        int at = quad(0, 0, x, y, corner, corner, packed);
+        if (wide) { at = quad(at, 1, middleX, y, across, corner, packed); }
+        at = quad(at, 2, rightX, y, corner, corner, packed);
+        if (up != 0) {
+            at = quad(at, 3, x, middleY, corner, up, packed);
+            if (wide) { at = quad(at, 4, middleX, middleY, across, up, packed); }
+            at = quad(at, 5, rightX, middleY, corner, up, packed);
+        }
+        at = quad(at, 6, x, topY, corner, corner, packed);
+        if (wide) { at = quad(at, 7, middleX, topY, across, corner, packed); }
+        return quad(at, 8, rightX, topY, corner, corner, packed);
     }
 
-    private void quad(int cell, float x, float y, float width, float height, float packed) {
+    private int quad(int at, int cell, float x, float y, float width, float height, float packed) {
         float right = x + width;
         float top = y + height;
         float u = cells[cell * 4];
         float v = cells[cell * 4 + 1];
         float u2 = cells[cell * 4 + 2];
         float v2 = cells[cell * 4 + 3];
-        int at = vertex(cell * QUAD, x, y, packed, u, v);
+        at = vertex(at, x, y, packed, u, v);
         at = vertex(at, x, top, packed, u, v2);
         at = vertex(at, right, top, packed, u2, v2);
-        vertex(at, right, y, packed, u2, v);
+        return vertex(at, right, y, packed, u2, v);
     }
 
     private int vertex(int at, float x, float y, float packed, float u, float v) {
@@ -125,20 +127,19 @@ public final class NinePatchDrawable extends Drawable implements TransformDrawab
 
     @Override
     public void draw(Batch batch, float x, float y, float width, float height) {
-        lay(batch, x, y, width, height);
-        batch.draw(texture, vertices, 0, vertices.length);
+        batch.draw(texture, vertices, 0, lay(batch, x, y, width, height));
     }
 
     @Override
     public void draw(Batch batch, float x, float y, float originX, float originY, float width, float height,
           float scaleX, float scaleY, float rotation) {
-        lay(batch, x, y, width, height);
+        int size = lay(batch, x, y, width, height);
         if (rotation != 0 || scaleX != 1 || scaleY != 1) {
             float pivotX = x + originX;
             float pivotY = y + originY;
             float cos = (float) Math.cos(Math.toRadians(rotation));
             float sin = (float) Math.sin(Math.toRadians(rotation));
-            for (int i = 0; i < vertices.length; i += 5) {
+            for (int i = 0; i < size; i += 5) {
                 float dx = (vertices[i] - pivotX) * scaleX;
                 float dy = (vertices[i + 1] - pivotY) * scaleY;
                 vertices[i] = cos * dx - sin * dy + pivotX;

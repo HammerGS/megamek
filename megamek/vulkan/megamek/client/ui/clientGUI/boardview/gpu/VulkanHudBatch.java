@@ -18,7 +18,6 @@ import org.megamek.render.vulkan.VulkanSprites;
 
 /** The orthographic HUD stage, in painter's order. The window owns the sprite renderer and its textures. */
 final class VulkanHudBatch implements Batch, UiTip.Renderer {
-    private static final int QUAD = 20;
     private final VulkanSprites sprites;
     final VulkanTooltips tooltips = new VulkanTooltips();
     VulkanSection section;
@@ -52,7 +51,7 @@ final class VulkanHudBatch implements Batch, UiTip.Renderer {
     @Override public int width() { return width; }
     @Override public int height() { return height; }
 
-    /** The stage supplies its intersection in framebuffer pixels, measured from the bottom left. */
+    /** The stage's pixels are the target's here: the window is sized in framebuffer pixels. */
     @Override
     public void clip(int x, int y, int w, int h) {
         flush();
