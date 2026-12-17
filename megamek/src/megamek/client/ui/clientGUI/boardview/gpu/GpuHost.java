@@ -36,11 +36,13 @@ import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.MegaMek;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.gdx.DisplayScale;
+import megamek.client.ui.gdx.GdxHost;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.LauncherReadySignal;
 import megamek.client.ui.util.ScreenFit;
 import megamek.client.ui.widgets.Drawable;
+import megamek.client.ui.widgets.Host;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.TransformDrawable;
 import megamek.logging.MMLogger;
@@ -125,6 +127,11 @@ public final class GpuHost {
 
     static volatile DesktopRenderer desktopRenderer = renderer();
     static Desktop desktop;
+    /** The Vulkan window's services while one is open. The OpenGL fallback reaches its window through libGDX. */
+    static Host window;
+
+    /** Held keys, clipboard and pointer shape of the window that new stages belong to. */
+    static Host host() { return window != null ? window : GdxHost.INSTANCE; }
 
     /** Suite hosts can open a battle without invoking MegaMek's launcher. Discover the packaged
      * Vulkan renderer here so every desktop starts with the same provider. */
@@ -160,7 +167,7 @@ public final class GpuHost {
     /** Keep each scene's widget tree and the lobby's scroll focus identical across hosts. */
     static Stage stage(boolean focusScroll) {
         boolean ownsBatch = desktop == null;
-        return new Stage(screenViewport(), ownsBatch ? new SpriteBatch() : desktop.batch()) {
+        return new Stage(screenViewport(), ownsBatch ? new SpriteBatch() : desktop.batch(), host()) {
             @Override
             public boolean scrolled(float amountX, float amountY) {
                 if (focusScroll) { UiKit.focusScrollAt(this, Gdx.input.getX(), Gdx.input.getY()); }

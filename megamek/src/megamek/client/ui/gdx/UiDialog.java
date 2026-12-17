@@ -136,7 +136,7 @@ public final class UiDialog {
                     return false;
                 }
                 event.cancel();
-                cycle(Gdx.input.isKeyPressed(Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Keys.SHIFT_RIGHT) ? -1 : 1);
+                cycle(event.getStage().host().shift() ? -1 : 1);
                 return true;
             }
         });

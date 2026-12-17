@@ -44,6 +44,7 @@ public class Stage extends InputAdapter implements Disposable {
     private final Tooltips tooltips = new Tooltips(this);
     private final Batch batch;
     private final Viewport viewport;
+    private final Host host;
     private final boolean ownsBatch;
     private final List<Capture> captures = new ArrayList<>();
     private final Pointer mouse = new Pointer();
@@ -52,17 +53,18 @@ public class Stage extends InputAdapter implements Disposable {
     private Actor keyboardFocus;
     private Actor scrollFocus;
 
-    public Stage(Viewport viewport) {
-        this(viewport, new SpriteBatch(), true);
+    public Stage(Viewport viewport, Host host) {
+        this(viewport, new SpriteBatch(), host, true);
     }
 
-    public Stage(Viewport viewport, Batch batch) {
-        this(viewport, batch, false);
+    public Stage(Viewport viewport, Batch batch, Host host) {
+        this(viewport, batch, host, false);
     }
 
-    private Stage(Viewport viewport, Batch batch, boolean ownsBatch) {
+    private Stage(Viewport viewport, Batch batch, Host host, boolean ownsBatch) {
         this.viewport = viewport;
         this.batch = batch;
+        this.host = host;
         this.ownsBatch = ownsBatch;
         root.setStage(this);
         root.setTouchable(Touchable.childrenOnly);
@@ -73,6 +75,7 @@ public class Stage extends InputAdapter implements Disposable {
     }
 
     public Batch getBatch() { return batch; }
+    public Host host() { return host; }
     public Viewport getViewport() { return viewport; }
     public Camera getCamera() { return viewport.getCamera(); }
     public float getWidth() { return viewport.getWorldWidth(); }

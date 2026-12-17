@@ -37,7 +37,6 @@ import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
-import megamek.client.ui.widgets.Modifiers;
 import megamek.client.ui.widgets.NinePatchDrawable;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
@@ -584,7 +583,7 @@ final class GpuTargetCards implements GpuHud.Component {
 
                 @Override
                 public boolean keyDown(InputEvent event, int keycode) {
-                    if (Modifiers.alt() && (keycode == Keys.UP || keycode == Keys.DOWN)) {
+                    if (event.getStage().host().alt() && (keycode == Keys.UP || keycode == Keys.DOWN)) {
                         list.move(index, keycode == Keys.UP ? -1 : 1);
                         return true;
                     }

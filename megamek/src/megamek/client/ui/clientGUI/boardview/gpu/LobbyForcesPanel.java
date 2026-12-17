@@ -13,8 +13,6 @@ import java.util.Set;
 import java.util.function.IntFunction;
 import java.util.stream.Collectors;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Cursor.SystemCursor;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.Align;
@@ -45,6 +43,7 @@ import megamek.client.ui.widgets.Button;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Cursor;
 import megamek.client.ui.widgets.DragAndDrop;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Group;
@@ -53,7 +52,6 @@ import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
-import megamek.client.ui.widgets.Modifiers;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
@@ -180,7 +178,7 @@ final class LobbyForcesPanel {
     private Lift lift;
     /** Whether the drag's pointer is over a place that takes the drop, and the pointer the panel last showed. */
     private boolean dragValid;
-    private SystemCursor cursor = SystemCursor.Arrow;
+    private Cursor cursor = Cursor.ARROW;
     /** The card a Shift click runs from: a unit id, or a formation id as its negation less one. */
     private Integer anchor;
     private MenuAnchor pendingMenu;
@@ -802,7 +800,8 @@ final class LobbyForcesPanel {
             card.addListener(new ClickListener() {
                 @Override
                 public void clicked(InputEvent event, float x, float y) {
-                    if (getTapCount() == 2 && !inButton(event.getTarget()) && !Modifiers.ctrl() && !Modifiers.shift()) {
+                    if (getTapCount() == 2 && !inButton(event.getTarget()) && !event.getStage().host().ctrl()
+                          && !event.getStage().host().shift()) {
                         actions.configure(unit.id());
                     }
                 }
@@ -1140,7 +1139,7 @@ final class LobbyForcesPanel {
             @Override
             public void clicked(InputEvent event, float x, float y) {
                 if (!inButton(event.getTarget()) && getTapCount() == 1) {
-                    select(!formation, id, Modifiers.ctrl(), Modifiers.shift());
+                    select(!formation, id, event.getStage().host().ctrl(), event.getStage().host().shift());
                 }
             }
         });
@@ -1253,7 +1252,7 @@ final class LobbyForcesPanel {
                   DragAndDrop.Target<Drag> target) {
                 dropStrip.setVisible(false);
                 dragValid = false;
-                cursor(SystemCursor.Arrow);
+                cursor(Cursor.ARROW);
                 if (lift != null && !lift.landed) {
                     lift.land();
                 }
@@ -1340,10 +1339,10 @@ final class LobbyForcesPanel {
     }
 
     /** Shows the system pointer {@code next}, unless it shows already. */
-    private void cursor(SystemCursor next) {
-        if (next != cursor && Gdx.graphics != null) {
+    private void cursor(Cursor next) {
+        if (next != cursor && panel.getStage() != null) {
             cursor = next;
-            Gdx.graphics.setSystemCursor(next);
+            panel.getStage().host().cursor(next);
         }
     }
 
@@ -1364,7 +1363,7 @@ final class LobbyForcesPanel {
                 lift.step(delta);
             }
             if (dragAndDrop.isDragging()) {
-                cursor(dragValid ? SystemCursor.AllResize : SystemCursor.NotAllowed);
+                cursor(dragValid ? Cursor.MOVE : Cursor.NOT_ALLOWED);
             }
         }
     }

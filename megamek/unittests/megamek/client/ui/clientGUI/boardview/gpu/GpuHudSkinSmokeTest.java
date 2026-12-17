@@ -36,6 +36,7 @@ import com.badlogic.gdx.utils.ScreenUtils;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.HudFonts;
+import megamek.client.ui.gdx.GdxHost;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Container;
@@ -179,7 +180,7 @@ class GpuHudSkinSmokeTest {
                     assertEquals(Pixmap.Format.Alpha, page.getTextureData().getFormat(),
                           "hud glyph pages hold coverage");
                 }
-                Stage stage = new Stage(new ScreenViewport());
+                Stage stage = new Stage(new ScreenViewport(), GdxHost.INSTANCE);
                 try {
                     stage.addActor(glyphSwatch(skin));
                     capture(stage, 1, "hud-glyph-swatch.png");
@@ -386,7 +387,7 @@ class GpuHudSkinSmokeTest {
             theme.refreshTokens();
         }
         Set<Texture> textures = new LinkedHashSet<>();
-        Stage stage = new Stage(new ScreenViewport());
+        Stage stage = new Stage(new ScreenViewport(), GdxHost.INSTANCE);
         try {
             Skin skin = theme.skin;
             for (UiTheme.HudFont font : UiTheme.HUD_FONTS) {

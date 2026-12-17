@@ -119,7 +119,7 @@ final class GpuRecordSheet implements GpuHud.Component {
         body.addListener(new InputListener() {
             @Override
             public boolean keyDown(InputEvent event, int keycode) {
-                return tabs.key(keycode);
+                return tabs.key(keycode, event.getStage().host().alt());
             }
         });
         scroll = ui.scrollList(body);

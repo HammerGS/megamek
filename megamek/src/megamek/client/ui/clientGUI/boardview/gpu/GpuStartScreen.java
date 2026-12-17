@@ -781,8 +781,8 @@ final class GpuStartScreen extends ApplicationAdapter {
         thread.start();
     }
 
-    private static boolean controlHeld() {
-        return Gdx.input.isKeyPressed(Keys.CONTROL_LEFT) || Gdx.input.isKeyPressed(Keys.CONTROL_RIGHT);
+    private boolean controlHeld() {
+        return stage.host().keyPressed(Keys.CONTROL_LEFT) || stage.host().keyPressed(Keys.CONTROL_RIGHT);
     }
 
     static void leftAligned(UiButton button) {
@@ -974,7 +974,7 @@ final class GpuStartScreen extends ApplicationAdapter {
                       || keycode == Keys.ENTER || keycode == Keys.NUMPAD_ENTER || keycode == Keys.SPACE)) {
                     return false;
                 }
-                boolean shift = Gdx.input.isKeyPressed(Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Keys.SHIFT_RIGHT);
+                boolean shift = stage.host().shift();
                 switch (keycode) {
                     case Keys.DOWN -> move(1);
                     case Keys.UP -> move(-1);

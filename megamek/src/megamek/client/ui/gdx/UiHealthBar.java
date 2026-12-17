@@ -32,7 +32,6 @@
  */
 package megamek.client.ui.gdx;
 
-import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.MathUtils;
@@ -316,8 +315,7 @@ public final class UiHealthBar extends Table {
         }
 
         private int step() {
-            return Gdx.input != null && (Gdx.input.isKeyPressed(Keys.SHIFT_LEFT)
-                  || Gdx.input.isKeyPressed(Keys.SHIFT_RIGHT)) ? 5 : 1;
+            return getStage() != null && getStage().host().shift() ? 5 : 1;
         }
 
         /** The value under {@code x}: the nearest whole point. */

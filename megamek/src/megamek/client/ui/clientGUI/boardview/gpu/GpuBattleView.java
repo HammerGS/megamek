@@ -415,7 +415,7 @@ class GpuBattleView extends ApplicationAdapter {
         pace(true);
         if (theme == null && loadingTheme == null) { loadingTheme = GpuBoardSkin.forScene(); }
         var skin = theme != null ? theme.skin : loadingTheme.skin;
-        loadingStage = new Stage(new ScreenViewport(), new SpriteBatch(1000, sprites()));
+        loadingStage = new Stage(new ScreenViewport(), new SpriteBatch(1000, sprites()), GpuHost.host());
         loadingPanel = new GpuLoadingPanel(skin, loadingMessage);
         loadingPanel.setFillParent(true);
         loadingStage.addActor(loadingPanel);

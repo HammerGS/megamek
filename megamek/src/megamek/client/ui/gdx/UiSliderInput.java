@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.gdx;
 
-import com.badlogic.gdx.Gdx;
 import megamek.client.ui.widgets.Action;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
@@ -42,7 +41,7 @@ public final class UiSliderInput extends InputListener {
                 return true;
             }
             if (heldKey != -1) {
-                if (!Gdx.input.isKeyPressed(heldKey)) {
+                if (!focusedStage.host().keyPressed(heldKey)) {
                     stopRepeating();
                 } else {
                     repeatIn -= delta;

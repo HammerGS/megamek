@@ -3,14 +3,13 @@ package megamek.client.ui.gdx;
 
 import java.util.List;
 
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.Cursor;
 import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.ClickListener;
+import megamek.client.ui.widgets.Cursor;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.FocusListener;
 import megamek.client.ui.widgets.InputEvent;
@@ -164,16 +163,16 @@ public final class UiStepper extends Table {
             @Override
             public void enter(InputEvent event, float x, float y, int pointer, Actor fromActor) {
                 super.enter(event, x, y, pointer, fromActor);
-                if (pointer == -1 && Gdx.graphics != null) {
-                    Gdx.graphics.setSystemCursor(Cursor.SystemCursor.Ibeam);
+                if (pointer == -1) {
+                    event.getStage().host().cursor(Cursor.IBEAM);
                 }
             }
 
             @Override
             public void exit(InputEvent event, float x, float y, int pointer, Actor toActor) {
                 super.exit(event, x, y, pointer, toActor);
-                if (pointer == -1 && Gdx.graphics != null) {
-                    Gdx.graphics.setSystemCursor(Cursor.SystemCursor.Arrow);
+                if (pointer == -1) {
+                    event.getStage().host().cursor(Cursor.ARROW);
                 }
             }
         });
@@ -275,9 +274,7 @@ public final class UiStepper extends Table {
         fieldWidth = 0;
         fitTyped();
         // The value under the pointer is gone, so it never sees the pointer leave
-        if (Gdx.graphics != null) {
-            Gdx.graphics.setSystemCursor(Cursor.SystemCursor.Arrow);
-        }
+        stage.host().cursor(Cursor.ARROW);
         field.selectAll();
         stage.setKeyboardFocus(field);
     }

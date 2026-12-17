@@ -15,7 +15,6 @@ import java.util.TreeSet;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Rectangle;
@@ -970,8 +969,8 @@ final class LobbyMapSetupView {
                     if (row.inspect != null && event.getTarget().isDescendantOf(row.inspect)) {
                         return;
                     }
-                    boolean several = Gdx.input != null && (Gdx.input.isKeyPressed(Keys.CONTROL_LEFT)
-                          || Gdx.input.isKeyPressed(Keys.CONTROL_RIGHT));
+                    var window = event.getStage().host();
+                    boolean several = window.keyPressed(Keys.CONTROL_LEFT) || window.keyPressed(Keys.CONTROL_RIGHT);
                     pick(entry, several);
                     if (getTapCount() == 2 && !several) {
                         if (inspection.isVisible()) {
@@ -1536,8 +1535,8 @@ final class LobbyMapSetupView {
                     if (event.getTarget().isDescendantOf(bar)) {
                         return;
                     }
-                    boolean several = Gdx.input != null && (Gdx.input.isKeyPressed(Keys.CONTROL_LEFT)
-                          || Gdx.input.isKeyPressed(Keys.CONTROL_RIGHT));
+                    var window = event.getStage().host();
+                    boolean several = window.keyPressed(Keys.CONTROL_LEFT) || window.keyPressed(Keys.CONTROL_RIGHT);
                     pickSlot(index, several);
                 }
             });

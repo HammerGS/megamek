@@ -270,7 +270,7 @@ final class GpuHud implements GpuBoardHud {
         state = new GpuHudState(history);
         clicks = new GpuBoardClicks(source, state);
         kit = new GpuHudKit(skin);
-        stage = new Stage(GpuHost.screenViewport(), batch) {
+        stage = new Stage(GpuHost.screenViewport(), batch, GpuHost.host()) {
             @Override
             public boolean touchDown(int screenX, int screenY, int pointer, int button) {
                 // A press anywhere else ends a text field's or a grip's keyboard focus (rebuild plan A.17 Q1).

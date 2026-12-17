@@ -9,7 +9,6 @@ import java.util.EnumSet;
 import java.util.Objects;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.graphics.Cursor.SystemCursor;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
 import com.badlogic.gdx.utils.TimeUtils;
@@ -17,6 +16,7 @@ import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.gdx.UiCursorCapture;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.util.KeyCommandBind;
+import megamek.client.ui.widgets.Cursor;
 import megamek.common.board.Coords;
 import megamek.common.units.Entity;
 import org.lwjgl.system.Callback;
@@ -545,12 +545,12 @@ final class VulkanInput implements AutoCloseable {
     /** Query only poses actually presented. Moving the camera or replacing units can change a stationary pick. */
     GpuBoardClicks.Pick hover(BoardSource source, WindowMetrics size, VulkanBoardRenderer board, boolean moving) {
         if (stroke != null) {
-            if (battle != null && stroke.rotating() != null) { battle.services.cursor(SystemCursor.Hand); }
+            if (battle != null && stroke.rotating() != null) { battle.services.boardCursor(Cursor.HAND); }
             return stroke.hover();
         }
         if (dragged && orbiting) { return hovered(); }
         int px = -1, py = -1;
-        SystemCursor cursor = SystemCursor.Arrow;
+        Cursor cursor = Cursor.ARROW;
         if (!blocked && !widget && (!dragged || BoardCameraControls.cameraButton(button))
               && glfwGetWindowAttrib(window, GLFW_FOCUSED) == GLFW_TRUE
               && glfwGetWindowAttrib(window, GLFW_HOVERED) == GLFW_TRUE) {
@@ -558,7 +558,7 @@ final class VulkanInput implements AutoCloseable {
             px = size.pixelX(x[0]);
             py = size.pixelY(y[0]);
             if (battle != null && (battle.ui.isModal() || battle.hit(px, py))) {
-                cursor = !battle.ui.isModal() && battle.ui.dragsCamera(px, py) ? SystemCursor.AllResize : null;
+                cursor = !battle.ui.isModal() && battle.ui.dragsCamera(px, py) ? Cursor.MOVE : null;
                 px = -1;
             } else if (source instanceof GpuBoardSource game && game.dialog() != null) {
                 px = -1;
@@ -578,16 +578,16 @@ final class VulkanInput implements AutoCloseable {
               : board.selection(px, py, size.pixelWidth(), size.pixelHeight());
         if (dragged && waypoint != null) {
             next = destination;
-            battle.services.cursor(SystemCursor.Hand);
+            battle.services.boardCursor(Cursor.HAND);
         } else if (battle != null && !widget && !dragged) {
             // A unit standing on a reachable destination can be a move click, even under a stationary pointer.
             if (battle.editor != null && px >= 0 && py >= 0 && battle.editor.onHandle(px, py)
                   || battle.hud != null && next.coords() != null
                   && (battle.hud.boardUnit(next.coords(), next.entityId()) != Entity.NONE
                         || battle.hud.waypointFlag(next.coords()) != null)) {
-                cursor = SystemCursor.Hand;
+                cursor = Cursor.HAND;
             }
-            battle.services.cursor(cursor);
+            battle.services.boardCursor(cursor);
         }
         if (!next.equals(hover) || moving != hoverHeld) {
             hover = next;

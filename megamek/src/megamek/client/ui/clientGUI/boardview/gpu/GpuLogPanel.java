@@ -13,7 +13,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.math.Vector2;
@@ -242,7 +241,7 @@ final class GpuLogPanel implements GpuHud.Component {
         foot.setName("log-footer");
         UiButton copy = ui.button("hud-mini", null, text("GpuBoard.hud.log.copy"), null);
         copy.setName("log-copy");
-        onChange(copy, () -> Gdx.app.getClipboard().setContents(copyText()));
+        onChange(copy, () -> copy.getStage().host().clipboard(copyText()));
         foot.add(copy).expandX().right();
     }
 

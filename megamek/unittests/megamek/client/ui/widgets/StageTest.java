@@ -11,7 +11,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Vector2;
@@ -19,10 +21,21 @@ import com.badlogic.gdx.utils.viewport.Viewport;
 import org.junit.jupiter.api.Test;
 
 class StageTest {
+    /** A window whose held keys and clipboard a test sets. */
+    static final class Window implements Host {
+        final Set<Integer> held = new HashSet<>();
+        String clipboard;
+
+        @Override public boolean keyPressed(int key) { return held.contains(key); }
+        @Override public String clipboard() { return clipboard; }
+        @Override public void clipboard(String text) { clipboard = text; }
+        @Override public void cursor(Cursor shape) { }
+    }
+
     static Stage stage() {
         Viewport viewport = mock(Viewport.class);
         when(viewport.unproject(any(Vector2.class))).thenAnswer(call -> call.getArgument(0));
-        return new Stage(viewport, mock(Batch.class));
+        return new Stage(viewport, mock(Batch.class), new Window());
     }
 
     @Test

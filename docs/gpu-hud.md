@@ -880,9 +880,15 @@ symbol (⌃) uses the shared shortcut substitution. An unsupported code point us
 A scale change rebuilds screen masks while preserving layout metrics. Retained labels draw from the new pages.
 World labels use the same layout with their own mipmapped pages.
 
-The remaining libGDX dependencies include `Batch`, textures and regions, the viewport, key codes and the
-desktop service adapters. The board also uses libGDX math, model and mesh types.
-Image loading, the OpenGL fallback and desktop runtime packaging still depend on libGDX.
+Key and mouse button codes are MegaMek's (`Keys`, `Buttons`). The OpenGL fallback's LWJGL3 input delivers the
+same values, which `KeysTest` checks, and the Vulkan window maps GLFW keys onto them. A stage reaches its window
+through `Host`: held keys, the clipboard and the pointer shape (`Cursor`). `VulkanHudServices` implements it for
+the Vulkan window and `GdxHost` for the OpenGL fallback. `GpuHost.host()` hands a new stage the window in front.
+
+The widgets' remaining libGDX dependencies include `Batch`, colours, textures and regions, the viewport, scissor
+clipping, the `InputProcessor` a stage is installed as, and math types. Board gestures still read the pointer and
+a few keys from `Gdx.input`, which the Vulkan window serves through a proxy. The board also uses libGDX math,
+model and mesh types. Image loading, the OpenGL fallback and desktop runtime packaging still depend on libGDX.
 
 `:megamek:vulkanBoard -PcheckUi=true` checks loading, cards, editor text, print cancellation and the Game Master
 tooltip. At two scales it compares tooltip output for the macOS Control symbol and a missing character with the
@@ -947,7 +953,8 @@ the size), merged into the same font. Icons are Material Symbols Rounded glyphs 
 2. In `create()`, on the window's GL thread: `UiTheme theme = new UiTheme(Configuration.fontsDir());` (fonts, glyph
    pages, icon sheet, every `hud-*` style; one theme per window) and `UiKit ui = new UiKit(theme.skin);` (it owns
    nothing).
-3. `Stage stage = new Stage(new ScreenViewport());` In `resize`: `float scale = DisplayScale.read(preference,
+3. `Stage stage = new Stage(new ScreenViewport(), host);` with the window's `Host` (in the GPU package
+   `GpuHost.host()`). In `resize`: `float scale = DisplayScale.read(preference,
    contentScale);` with the window's own UI scale captured on the EDT and the window's content scale (desktop:
    `GpuDisplayScale.contentScale()`), then `((ScreenViewport) stage.getViewport()).setUnitsPerPixel(1 / scale);
    stage.getViewport().update(width, height, true);`.

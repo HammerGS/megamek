@@ -6,13 +6,12 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 
-import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.Cursor;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.utils.Align;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Cursor;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.UiFont;
@@ -322,8 +321,8 @@ public class UiRichText extends Widget {
             return;
         }
         hovered = link;
-        if (Gdx.graphics != null) {
-            Gdx.graphics.setSystemCursor(link == null ? Cursor.SystemCursor.Arrow : Cursor.SystemCursor.Hand);
+        if (getStage() != null) {
+            getStage().host().cursor(link == null ? Cursor.ARROW : Cursor.HAND);
         }
     }
 

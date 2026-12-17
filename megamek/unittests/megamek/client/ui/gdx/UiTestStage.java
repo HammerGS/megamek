@@ -58,7 +58,7 @@ public final class UiTestStage {
 
     public final UiTheme theme = new UiTheme(FONTS);
     public final UiKit kit = new UiKit(theme.skin);
-    public final Stage stage = new Stage(new ScreenViewport());
+    public final Stage stage = new Stage(new ScreenViewport(), GdxHost.INSTANCE);
     /** The window's area: a group of the stage's size, in which {@link #place} lays out actors from the top left. */
     public final Group window = new Group();
 

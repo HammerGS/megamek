@@ -45,6 +45,7 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.BufferUtils;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.client.ui.boardeditor.BoardEditorSession;
+import megamek.client.ui.gdx.GdxHost;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Stage;
@@ -361,7 +362,7 @@ class GpuLightingConsistencySmokeTest {
     private static void checkHexSectionGain(BoardEditorSession.Snapshot snapshot) throws ReflectiveOperationException {
         var terrain = new GpuTerrain();
         var theme = new GpuBoardSkin();
-        var stage = new Stage(new ScreenViewport());
+        var stage = new Stage(new ScreenViewport(), GdxHost.INSTANCE);
         var section = new GpuHexSection(null, () -> terrain, new UiKit(theme.skin), () -> 0, object -> object.id());
         stage.addActor(section);
         stage.getViewport().update(WIDTH, HEIGHT, true);

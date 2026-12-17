@@ -66,7 +66,6 @@ import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Layout;
-import megamek.client.ui.widgets.Modifiers;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextField;
@@ -361,7 +360,7 @@ class GpuHudInputTest {
         grip.addListener(new InputListener() {
             @Override
             public boolean keyDown(InputEvent event, int keycode) {
-                if (keycode == Keys.UP && Modifiers.alt()) {
+                if (keycode == Keys.UP && event.getStage().host().alt()) {
                     source.fire().move(5, -1);
                     return true;
                 }

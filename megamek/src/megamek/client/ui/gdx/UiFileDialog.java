@@ -14,7 +14,6 @@ import java.util.concurrent.Future;
 import java.util.function.Consumer;
 import java.util.prefs.Preferences;
 
-import com.badlogic.gdx.Gdx;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.ChangeListener.ChangeEvent;
 import megamek.client.ui.widgets.Container;
@@ -380,12 +379,11 @@ public final class UiFileDialog implements AutoCloseable {
 
     private boolean keys(int key) {
         Stage stage = layer.getStage();
-        boolean command = Gdx.input.isKeyPressed(Keys.CONTROL_LEFT) || Gdx.input.isKeyPressed(Keys.CONTROL_RIGHT)
-              || Gdx.input.isKeyPressed(Keys.SYM);
-        boolean alt = Gdx.input.isKeyPressed(Keys.ALT_LEFT) || Gdx.input.isKeyPressed(Keys.ALT_RIGHT);
+        boolean command = stage.host().ctrl();
+        boolean alt = stage.host().alt();
         if (key == Keys.ESCAPE) { finish(null); return true; }
         if (key == Keys.TAB) {
-            int direction = Gdx.input.isKeyPressed(Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Keys.SHIFT_RIGHT) ? -1 : 1;
+            int direction = stage.host().shift() ? -1 : 1;
             int index = tabOrder.indexOf(stage.getKeyboardFocus());
             do { index = Math.floorMod(index + direction, tabOrder.size()); }
             while (tabOrder.get(index) instanceof UiButton button && button.isDisabled());

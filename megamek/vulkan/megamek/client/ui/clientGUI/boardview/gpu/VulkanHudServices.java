@@ -16,26 +16,26 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.InputProcessor;
 import com.badlogic.gdx.LifecycleListener;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Files;
-import com.badlogic.gdx.graphics.Cursor.SystemCursor;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.utils.Clipboard;
 import megamek.client.ui.gdx.UiCursorCapture;
+import megamek.client.ui.widgets.Cursor;
+import megamek.client.ui.widgets.Host;
 import megamek.client.ui.widgets.Keys;
 import org.megamek.render.WindowMetrics;
 import org.megamek.render.vulkan.VulkanTarget;
 import org.megamek.render.vulkan.VulkanWindow;
 
 /** Desktop services used by the HUD in the standalone Vulkan window. */
-final class VulkanHudServices implements AutoCloseable, Clipboard {
+final class VulkanHudServices implements AutoCloseable, Host {
     private final VulkanWindow window;
     private final VulkanTarget target;
     private final Thread owner = Thread.currentThread();
     private final ConcurrentLinkedQueue<Runnable> tasks = new ConcurrentLinkedQueue<>();
     // The libGDX timer unregisters itself on its own thread while the window disposes the same listeners.
     private final CopyOnWriteArrayList<LifecycleListener> lifecycle = new CopyOnWriteArrayList<>();
-    private final EnumMap<SystemCursor, Long> cursors = new EnumMap<>(SystemCursor.class);
-    private SystemCursor current = SystemCursor.Arrow;
-    private SystemCursor widget = SystemCursor.Arrow;
+    private final EnumMap<Cursor, Long> cursors = new EnumMap<>(Cursor.class);
+    private Cursor current = Cursor.ARROW;
+    private Cursor widget = Cursor.ARROW;
     private final BitSet keys = new BitSet();
     private final BitSet buttons = new BitSet();
     private WindowMetrics metrics;
@@ -62,6 +62,7 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
         Gdx.graphics = graphics;
         Gdx.input = input;
         Gdx.app = application;
+        GpuHost.window = this;
         GpuHost.standaloneApplication(application);
     }
 
@@ -225,8 +226,7 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
     void reset() {
         keys.clear();
         buttons.clear();
-        widget = SystemCursor.Arrow;
-        cursor(widget);
+        cursor(Cursor.ARROW);
     }
 
     /** Only expose services backed by the current window. Unexpected calls must not silently do nothing. */
@@ -241,7 +241,6 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
                 case "getGraphics": return Gdx.graphics;
                 case "getFiles": return Gdx.files;
                 case "getInput": return Gdx.input;
-                case "getClipboard": return this;
                 case "getApplicationListener": return null;
                 case "postRunnable": tasks.add((Runnable) args[0]); return null;
                 case "addLifecycleListener": lifecycle.add((LifecycleListener) args[0]); return null;
@@ -282,53 +281,52 @@ final class VulkanHudServices implements AutoCloseable, Clipboard {
                     int button = buttons.nextSetBit(0);
                     return button >= 0 && glfwGetMouseButton(window.handle(), button) == GLFW_PRESS
                           ? window.handle() : 0L;
-                case "setSystemCursor":
-                    widget = (SystemCursor) args[0];
-                    cursor(widget);
-                    return null;
                 case "getX": return x;
                 case "getY": return y;
                 case "isTouched": return !buttons.isEmpty();
                 case "isButtonPressed": return buttons.get((int) args[0]);
-                case "isKeyPressed": return (int) args[0] == Keys.ANY_KEY ? !keys.isEmpty() : keys.get((int) args[0]);
+                case "isKeyPressed": return keyPressed((int) args[0]);
                 case "getCurrentEventTime": return System.nanoTime();
                 default: throw new UnsupportedOperationException("The HUD needs " + method);
             }
         }));
     }
 
-    /** A null shape leaves the cursor to the hovered Stage control, including text fields and links. */
-    void cursor(SystemCursor shape) {
-        if (shape == null) { shape = widget; }
+    @Override
+    public boolean keyPressed(int key) { return key == Keys.ANY_KEY ? !keys.isEmpty() : keys.get(key); }
+
+    /** The hovered stage control's shape, such as a text field's or a link's. */
+    @Override
+    public void cursor(Cursor shape) {
+        widget = shape;
+        show(shape);
+    }
+
+    /** The board's shape over the map. Null leaves the cursor to the hovered stage control. */
+    void boardCursor(Cursor shape) { show(shape == null ? widget : shape); }
+
+    private void show(Cursor shape) {
         if (window == null || current == shape) { return; }
         current = shape;
         long cursor = cursors.computeIfAbsent(shape, key -> glfwCreateStandardCursor(switch (key) {
-            case AllResize -> GLFW_RESIZE_ALL_CURSOR;
-            case NotAllowed -> GLFW_NOT_ALLOWED_CURSOR;
-            case Hand -> GLFW_HAND_CURSOR;
-            case Ibeam -> GLFW_IBEAM_CURSOR;
-            case Crosshair -> GLFW_CROSSHAIR_CURSOR;
-            case HorizontalResize -> GLFW_HRESIZE_CURSOR;
-            case VerticalResize -> GLFW_VRESIZE_CURSOR;
-            default -> GLFW_ARROW_CURSOR;
+            case MOVE -> GLFW_RESIZE_ALL_CURSOR;
+            case NOT_ALLOWED -> GLFW_NOT_ALLOWED_CURSOR;
+            case HAND -> GLFW_HAND_CURSOR;
+            case IBEAM -> GLFW_IBEAM_CURSOR;
+            case ARROW -> GLFW_ARROW_CURSOR;
         }));
         glfwSetCursor(window.handle(), cursor);
     }
 
     @Override
-    public String getContents() { return glfwGetClipboardString(window.handle()); }
+    public String clipboard() { return glfwGetClipboardString(window.handle()); }
 
     @Override
-    public boolean hasContents() {
-        String text = getContents();
-        return text != null && !text.isEmpty();
-    }
-
-    @Override
-    public void setContents(String text) { glfwSetClipboardString(window.handle(), text); }
+    public void clipboard(String text) { glfwSetClipboardString(window.handle(), text); }
 
     @Override
     public void close() {
+        GpuHost.window = null;
         GpuHost.standaloneApplication(null);
         try {
             for (var listener : lifecycle) { listener.dispose(); }

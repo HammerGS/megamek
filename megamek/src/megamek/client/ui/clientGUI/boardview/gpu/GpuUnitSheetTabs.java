@@ -45,7 +45,6 @@ import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
-import megamek.client.ui.widgets.Modifiers;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
 import megamek.common.ResolvedAttack;
@@ -2038,9 +2037,8 @@ final class GpuUnitSheetTabs implements Disposable {
      * the doll's, Enter or Space open a slot's popover, expand a weapon row or open the doll's location in the critical
      * table, and Alt+Up / Alt+Down move an own weapon.
      */
-    boolean key(int keycode) {
+    boolean key(int keycode, boolean alt) {
         if (tab == SheetTab.WEAPONS && !weaponOrder.isEmpty()) {
-            boolean alt = Modifiers.alt();
             int delta = keycode == Keys.UP ? -1 : keycode == Keys.DOWN ? 1 : 0;
             int at = weaponOrder.stream().map(GpuUnitRecord.RecordWeapon::eqNum).toList().indexOf(selectedWeapon);
             if (alt && delta != 0 && at >= 0 && control(GpuUnitRecord.WEAPON_ORDER) != null) {

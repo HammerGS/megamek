@@ -14,6 +14,7 @@ import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.ScreenUtils;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
+import megamek.client.ui.gdx.GdxHost;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Group;
@@ -37,7 +38,7 @@ final class GpuHudTestStage {
 
     final GpuBoardSkin theme = new GpuBoardSkin();
     final GpuHudKit kit = new GpuHudKit(theme.skin);
-    final Stage stage = new Stage(new ScreenViewport());
+    final Stage stage = new Stage(new ScreenViewport(), GdxHost.INSTANCE);
     /** The emulated window; its size is set by {@link #size}. */
     final Group window = new Group();
     /** The unit images the test's snapshots reference; each frame hands them to the kit, as GpuHud will. */

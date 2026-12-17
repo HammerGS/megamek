@@ -4,7 +4,6 @@ package megamek.client.ui.gdx;
 import java.util.List;
 import java.util.function.IntConsumer;
 
-import com.badlogic.gdx.Gdx;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
@@ -64,7 +63,7 @@ public final class UiMessageDialog {
                 activation = -1;
                 int at = buttons.getChildren().indexOf(stage.getKeyboardFocus());
                 int direction = key == Keys.LEFT || key == Keys.TAB
-                      && (Gdx.input.isKeyPressed(Keys.SHIFT_LEFT) || Gdx.input.isKeyPressed(Keys.SHIFT_RIGHT)) ? -1 : 1;
+                      && stage.host().shift() ? -1 : 1;
                 stage.setKeyboardFocus(buttons.getChildren().get(Math.floorMod(at + direction, buttons.getChildren().size())));
                 return true;
             }

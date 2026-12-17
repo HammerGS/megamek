@@ -351,7 +351,7 @@ final class GpuTuningPanel implements GpuHud.Component {
         });
         UiButton copy = ui.button("hud-mini", null, text("GpuBoard.hud.log.copy"), null);
         copy.setName("camera-view-copy");
-        onChange(copy, () -> Gdx.app.getClipboard().setContents(camera.readout()));
+        onChange(copy, () -> copy.getStage().host().clipboard(camera.readout()));
         Table readout = new Table();
         readout.add(view).growX().minWidth(0);
         readout.add(copy).top().padLeft(8);

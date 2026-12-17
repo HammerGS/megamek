@@ -24,6 +24,7 @@ import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.ScreenUtils;
 import com.badlogic.gdx.utils.viewport.ScreenViewport;
 import megamek.client.ui.Messages;
+import megamek.client.ui.gdx.GdxHost;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
@@ -266,7 +267,7 @@ class GpuLoadingSmokeTest {
 
     /** Check horizontal progress and bounds for dense, wide, tall and single-row/column maps in the real batch. */
     private static void checkGridBounds(GpuLoadingGrid grid) {
-        Stage stage = new Stage(new ScreenViewport());
+        Stage stage = new Stage(new ScreenViewport(), GdxHost.INSTANCE);
         try {
             stage.getViewport().update(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), true);
             stage.addActor(grid);

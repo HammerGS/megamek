@@ -33,7 +33,6 @@ import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
-import megamek.client.ui.widgets.Modifiers;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
@@ -512,7 +511,7 @@ final class GpuModalDialog implements GpuHud.Component {
             if (key == Keys.ENTER || key == Keys.NUMPAD_ENTER) {
                 press(request.defaultButton());
             } else if (key == Keys.TAB) {
-                next(Modifiers.shift() ? -1 : 1, event.getTarget());
+                next(event.getStage().host().shift() ? -1 : 1, event.getTarget());
             } else if (typing) {
                 return false;
             } else if (list != null && (key == Keys.UP || key == Keys.DOWN || key == Keys.HOME

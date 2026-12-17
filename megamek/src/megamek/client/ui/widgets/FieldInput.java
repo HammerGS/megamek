@@ -4,8 +4,6 @@ package megamek.client.ui.widgets;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.Gdx;
-
 /** Mouse selection, keyboard commands and character input for both field shapes. */
 final class FieldInput extends ClickListener {
     private final TextField field;
@@ -28,7 +26,7 @@ final class FieldInput extends ClickListener {
             return false;
         }
         if (field.getStage().setKeyboardFocus(field)) {
-            field.selectAt(x, y, Modifiers.shift());
+            field.selectAt(x, y, event.getStage().host().shift());
         }
         return true;
     }
@@ -57,14 +55,14 @@ final class FieldInput extends ClickListener {
         if (field.isPasswordMode() || !field.edit.selected()) {
             return;
         }
-        Gdx.app.getClipboard().setContents(field.getSelection());
+        field.getStage().host().clipboard(field.getSelection());
         if (cut) {
             field.change(field.edit.replace(""), false);
         }
     }
 
     private void paste() {
-        String text = Gdx.app.getClipboard().getContents();
+        String text = field.getStage().host().clipboard();
         if (text != null) {
             field.insert(text, false);
         }
@@ -75,8 +73,9 @@ final class FieldInput extends ClickListener {
         if (!field.hasKeyboardFocus() || field.isDisabled()) {
             return false;
         }
-        boolean command = Modifiers.ctrl();
-        boolean shift = Modifiers.shift();
+        Host host = event.getStage().host();
+        boolean command = host.ctrl();
+        boolean shift = host.shift();
         if (command) {
             switch (key) {
                 case Keys.C, Keys.INSERT -> copy(false);
@@ -112,7 +111,8 @@ final class FieldInput extends ClickListener {
             repeatDelay -= delta;
             if (repeatDelay <= 0) {
                 repeatDelay = .1f;
-                field.navigate(repeatKey, Modifiers.shift(), Modifiers.ctrl());
+                Host host = field.getStage().host();
+                field.navigate(repeatKey, host.shift(), host.ctrl());
             }
         }
     }
@@ -133,16 +133,17 @@ final class FieldInput extends ClickListener {
         }
         char pending = highSurrogate;
         highSurrogate = 0;
+        Host host = event.getStage().host();
         switch (character) {
-            case '\b', 127 -> field.change(field.edit.delete(character == 127, Modifiers.ctrl()), false);
+            case '\b', 127 -> field.change(field.edit.delete(character == 127, host.ctrl()), false);
             case '\t' -> {
                 if (field.traversal) {
-                    traverse(Modifiers.shift() ? -1 : 1);
+                    traverse(host.shift() ? -1 : 1);
                 }
             }
             case '\r', '\n' -> field.insert("\n", true);
             default -> {
-                if (Character.isISOControl(character) || (Modifiers.ctrl() && !Modifiers.alt())) {
+                if (Character.isISOControl(character) || (host.ctrl() && !host.alt())) {
                     return false;
                 }
                 if (Character.isHighSurrogate(character)) {

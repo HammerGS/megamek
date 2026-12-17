@@ -12,40 +12,18 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.Application;
-import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.Input;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.utils.Clipboard;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 class TextFieldTest {
-    private final Application previousApp = Gdx.app;
-    private final Input previousInput = Gdx.input;
     private final Stage stage = StageTest.stage();
-    private final Clipboard clipboard = mock(Clipboard.class);
-
-    @BeforeEach
-    void desktop() {
-        Gdx.input = mock(Input.class);
-        Gdx.app = mock(Application.class);
-        when(Gdx.app.getClipboard()).thenReturn(clipboard);
-    }
-
-    @AfterEach
-    void restore() {
-        Gdx.app = previousApp;
-        Gdx.input = previousInput;
-    }
+    private final StageTest.Window window = (StageTest.Window) stage.host();
 
     private TextField field(String value) {
         var style = new TextField.TextFieldStyle(LabelTest.font(), Color.WHITE, null, null, null);
@@ -118,14 +96,14 @@ class TextFieldTest {
         stage.keyTyped('x');
         stage.keyTyped('0');
         assertEquals("42", field.getSelection());
-        when(clipboard.getContents()).thenReturn("1a2\r\n34");
-        when(Gdx.input.isKeyPressed(Keys.SYM)).thenReturn(true);
+        window.clipboard = "1a2\r\n34";
+        window.held.add(Keys.SYM);
         assertTrue(stage.keyDown(Keys.V));
         assertEquals("123", field.getText());
         assertEquals(3, field.getCursorPosition());
         stage.keyDown(Keys.Z);
         assertEquals("42", field.getSelection());
-        when(Gdx.input.isKeyPressed(Keys.SHIFT_LEFT)).thenReturn(true);
+        window.held.add(Keys.SHIFT_LEFT);
         stage.keyDown(Keys.Z);
         assertEquals("123", field.getText());
     }
@@ -134,16 +112,16 @@ class TextFieldTest {
     void copyCutAndPasswordMasking() {
         var field = field("secret");
         stage.setKeyboardFocus(field);
-        when(Gdx.input.isKeyPressed(Keys.CONTROL_LEFT)).thenReturn(true);
+        window.held.add(Keys.CONTROL_LEFT);
         field.setPasswordMode(true);
         stage.keyDown(Keys.A);
         stage.keyDown(Keys.C);
         stage.keyDown(Keys.X);
-        verify(clipboard, never()).setContents("secret");
+        assertNull(window.clipboard);
         assertEquals("secret", field.getText());
         field.setPasswordMode(false);
         stage.keyDown(Keys.X);
-        verify(clipboard).setContents("secret");
+        assertEquals("secret", window.clipboard);
         assertEquals("", field.getText());
     }
 
@@ -158,7 +136,7 @@ class TextFieldTest {
         stage.keyTyped('\t');
         assertSame(last, stage.getKeyboardFocus());
         assertEquals("last", last.getSelection());
-        when(Gdx.input.isKeyPressed(Keys.SHIFT_LEFT)).thenReturn(true);
+        window.held.add(Keys.SHIFT_LEFT);
         stage.keyTyped('\t');
         assertSame(first, stage.getKeyboardFocus());
         first.setDisabled(true);

@@ -4,7 +4,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 import java.util.Arrays;
 import java.util.List;
 
-import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.utils.Align;
 import megamek.client.lobby.AlphaStrikeStatsForm;
 import megamek.client.lobby.SbfStatsForm;
@@ -81,7 +80,7 @@ final class LobbyStatsView {
 
     /** A brief word on the footer that the stats are on the clipboard. */
     private static void copied(Label status, String text) {
-        Gdx.app.getClipboard().setContents(text);
+        status.getStage().host().clipboard(text);
         status.setText(Messages.getString("Lobby.stats.copied"));
     }
 

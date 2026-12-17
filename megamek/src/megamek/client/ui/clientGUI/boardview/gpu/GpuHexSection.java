@@ -226,7 +226,10 @@ final class GpuHexSection extends Widget implements com.badlogic.gdx.utils.Dispo
         return object != null && snapshot.tool() == BoardEditorSession.Tool.PAINT && !megamek.common.board.RailRoute.isRoute(object);
     }
 
-    private static boolean ctrl() { return Gdx.input.isKeyPressed(Keys.CONTROL_LEFT) || Gdx.input.isKeyPressed(Keys.CONTROL_RIGHT); }
+    private boolean ctrl() {
+        var window = getStage().host();
+        return window.keyPressed(Keys.CONTROL_LEFT) || window.keyPressed(Keys.CONTROL_RIGHT);
+    }
 
     private Level level(String key) {
         return snapshot.levels().stream().filter(level -> level.key().equals(key)).findFirst().orElse(null);
