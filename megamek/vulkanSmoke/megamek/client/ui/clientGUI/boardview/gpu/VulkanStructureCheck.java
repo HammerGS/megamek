@@ -96,24 +96,41 @@ final class VulkanStructureCheck {
         camera.camera.zoom = BoardGeometry.width() / 78;
         camera.center(BoardGeometry.center(new Coords(2, 6), 0));
         var cache = new VulkanScene.EditCache();
-        // Intact, damaged, disconnected after hex six, reconnected, repaired.
-        int[] lastDark = { 0, 10, 6, 10, 0 };
+        // Disconnect after hex six and reconnect. Drop the wing once when dark and once after repairs.
+        record Step(int floors, int lastDark) { }
+        var steps = List.of(new Step(4, 0), new Step(3, 10), new Step(3, 6), new Step(3, 10),
+              new Step(0, 10), new Step(4, 0), new Step(0, 10));
+        var previous = new VulkanFalls.Source[1];
         int[] step = { 0 };
         VulkanBoardSession.run(device, null, VulkanTarget.Mode.READBACK, camera, ignored -> {
             var board = Board.createEmptyBoard(5, 13);
-            int end = lastDark[step[0]];
+            var state = steps.get(step[0]);
             for (int y = 1; y <= 11; y++) {
                 int exits = y == 11 ? 0 : (y > 1 ? 1 : 0) | (y < 10 ? 8 : 0);
-                if (end == 6 && y == 6) { exits = 1; }
-                if (end == 6 && y == 7) { exits = 8; }
+                if (state.lastDark() == 6 && y == 6) { exits = 1; }
+                if (state.lastDark() == 6 && y == 7) { exits = 8; }
                 var hex = new Hex(0, "building:3:" + exits + ";bldg_elev:4;bldg_cf:40;pavement:1", "");
                 hex.setAppearance(Map.of("footprint", HexAppearance.SQUARE));
-                if (end > 0 && y == 1) { hex.setStandingFloors(2); }
+                if (state.floors() == 0 && y <= 10) { hex.setStandingFloors(0); }
+                else if (state.floors() == 3 && y == 1) { hex.setStandingFloors(3); }
                 board.setHex(new Coords(2, y), hex);
             }
-            return new VulkanScene.Load(GpuEditorTerrainPreviews.scene(board), camera, BoardAtmosphere.DEFAULTS).build(cache);
+            var load = new VulkanScene.Load(GpuEditorTerrainPreviews.scene(board), camera, BoardAtmosphere.DEFAULTS);
+            if (state.floors() == 0) { load.fallSource = previous[0]; }
+            return load.build(cache);
         }, false, offsets, null, view -> {
             var board = view.board();
+            if (steps.get(step[0]).floors() == 0) {
+                var change = BoardScene.TileTransition.of(previous[0].scene(), board.scene(), ignored -> null);
+                if (board.falls().pieces() == 0) { throw new AssertionError("Missing falling walls"); }
+                var clock = new VulkanFallClock();
+                clock.advance(0, change, 1);
+                // Look ahead of the wave in an unpowered building, behind it in one that had lights on.
+                if (steps.get(step[0] - 1).lastDark() == 0) { clock.advance(.65, change, 1); }
+                board.falls().track(clock, 1);
+            } else {
+                previous[0] = board.falls().source(board.picking().bridges());
+            }
             board.atmosphere(new BoardAtmosphere.Settings(0, 0, 0, 2, 0, 0));
             try (var buffer = new VulkanBuffer(view.gpu(), view.target().readbackBytes(), VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
                 var image = VulkanBoardPreview.render(board, view.target(), view.commands(), buffer, 0);
@@ -126,12 +143,12 @@ final class VulkanStructureCheck {
                     }
                 }
                 for (int y = 1; y <= 11; y++) {
-                    if (lit[VulkanScene.id(board.scene(), new Coords(2, y))] != (y > lastDark[step[0]])) {
+                    if (lit[VulkanScene.id(board.scene(), new Coords(2, y))] != (y > steps.get(step[0]).lastDark())) {
                         throw new AssertionError("Wrong window lighting in hex " + y + " at step " + step[0]);
                     }
                 }
             }
-            return ++step[0] < lastDark.length;
+            return ++step[0] < steps.size();
         });
     }
 

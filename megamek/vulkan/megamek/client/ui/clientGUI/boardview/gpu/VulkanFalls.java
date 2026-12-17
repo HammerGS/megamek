@@ -3,6 +3,7 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -28,7 +29,8 @@ import org.megamek.render.vulkan.VulkanIndexedBatch;
 /** The installed board supplies the exact placements. The next board owns the transient draws until they settle. */
 final class VulkanFalls {
     private static final int STRIDE = InstancePass.INSTANCE_FLOATS;
-    private record Part(VulkanModel model, Matrix4 pose, int paint) { }
+    private enum Power { UNCHANGED, UNTIL_IMPACT, OFF }
+    private record Part(VulkanModel model, Matrix4 pose, int paint, Power power) { }
     private record Moving(List<Part> pieces, boolean span, int treeOrder) { }
 
     /** No reference to the old device, texture atlas, complete scene batch or a speculative loader result. */
@@ -54,7 +56,8 @@ final class VulkanFalls {
 
     void capture(BoardScene scene) { this.scene = scene; }
 
-    void structure(Coords at, BoardScene.Feature feature, VulkanModel model, Matrix4 pose, int mask, int paint) {
+    void structure(Coords at, BoardScene.Feature feature, VulkanModel model, Matrix4 pose, int mask, int paint,
+          BitSet unpowered) {
         if (scene == null || feature == null || model == null) { return; }
         if (feature.rubble()) {
             rubble.add(model);
@@ -63,20 +66,22 @@ final class VulkanFalls {
         if (mask != 0 && (mask & VulkanLod.display(VulkanLod.MIDDLE)) == 0) { return; }
         if (feature.kind() == BoardScene.FeatureKind.BUILDING || feature.kind() == BoardScene.FeatureKind.FUEL_TANK
               || BoardRail.route(feature) && RailRoute.onDeck(feature.decoration())) {
-            keep(new Key(at, null), model, pose, paint);
+            var power = feature.kind() != BoardScene.FeatureKind.BUILDING ? Power.UNCHANGED
+                  : unpowered.get(scene.index(at)) ? Power.OFF : Power.UNTIL_IMPACT;
+            keep(new Key(at, null), model, pose, paint, power);
         } else if (BoardFeatures.cover(feature)) {
-            keep(new Key(at, feature), model, pose, paint);
+            keep(new Key(at, feature), model, pose, paint, Power.UNCHANGED);
         }
     }
 
     void tree(Coords at, BoardScene.Feature feature, VulkanModel[] levels, Matrix4 pose) {
         if (scene == null || feature == null || !BoardFeatures.cover(feature)) { return; }
         var model = levels.length > 1 && !levels[1].impostor() ? levels[1] : levels[0];
-        keep(new Key(at, feature), model, pose, 0xffffff);
+        keep(new Key(at, feature), model, pose, 0xffffff, Power.UNCHANGED);
     }
 
-    private void keep(Key key, VulkanModel model, Matrix4 pose, int paint) {
-        standing.computeIfAbsent(key, ignored -> new ArrayList<>()).add(new Part(model, new Matrix4(pose), paint));
+    private void keep(Key key, VulkanModel model, Matrix4 pose, int paint, Power power) {
+        standing.computeIfAbsent(key, ignored -> new ArrayList<>()).add(new Part(model, new Matrix4(pose), paint, power));
     }
 
     Source source(Map<Coords, BoardBridge.Shape> bridges) {
@@ -154,7 +159,7 @@ final class VulkanFalls {
             var key = new Key(at, null);
             // The on-deck rail or maglev beam is a separate placement. A span need not have piers.
             var parts = new ArrayList<>(old.standing().getOrDefault(key, List.of()));
-            if (span != null) { parts.add(new Part(span, new Matrix4(), 0xffffff)); }
+            if (span != null) { parts.add(new Part(span, new Matrix4(), 0xffffff, Power.UNCHANGED)); }
             if (!parts.isEmpty()) { sites.put(key, new Site(scene, key, parts, true)); }
         });
         if (sites.isEmpty()) { return; }
@@ -186,7 +191,7 @@ final class VulkanFalls {
                 for (var part : site.parts) {
                     var split = pieces.computeIfAbsent(part.model(), model -> VulkanBreakup.cut(model, budget));
                     for (var piece : split) {
-                        parts.add(new Part(piece, part.pose(), part.paint()));
+                        parts.add(new Part(piece, part.pose(), part.paint(), part.power()));
                     }
                 }
                 site.parts = parts;
@@ -365,6 +370,8 @@ final class VulkanFalls {
         }
         record[12] = part.paint() - (1 << 24);
         record[13] = VulkanScene.id(scene, site.key.at());
+        // Falling instances have no LOD group. Keep prior outages even before the wave reaches this hex.
+        record[15] = part.power() == Power.OFF || part.power() == Power.UNTIL_IMPACT && time >= 0 ? -1 : 0;
         VulkanPlacement.place(record, pose);
         System.arraycopy(record, 0, records, offset, STRIDE);
     }

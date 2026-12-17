@@ -287,7 +287,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         for (int i = 0; i < scene.tiles().size(); i++) {
             var tile = scene.tiles().get(i);
             frozen |= tile.frozen() || tile.blackIce();
-            if (tile.cover().exits() != 0) {
+            if (tile.cover().structure() != 0) {
                 for (var feature : tile.features()) {
                     if (feature.kind() == BoardScene.FeatureKind.BUILDING && feature.ruined()) {
                         ConnectedKit.blackout(scene, tile, unpowered);
@@ -1668,7 +1668,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         int key = placedGroup != null && placedGroup.placed.small() ? VulkanLod.small(mask) : mask;
         prop(runs.computeIfAbsent(key, ignored -> new FloatArray()), at, transform, group.shape(),
               group.solid() == null ? 0 : mask);
-        falls.structure(at, currentFeature, group.solid(), transform, mask, buildingPaint);
+        falls.structure(at, currentFeature, group.solid(), transform, mask, buildingPaint, unpowered);
         // Open kits use one set of slabs at every detail level, independent of the shell's near parts.
         if (mask == VulkanLod.FLOORS && receiver != null && group.solid() != null) {
             buildings.add(pick(at, transform, group.solid()));
@@ -1695,7 +1695,7 @@ final class VulkanScene implements VulkanGround.Sink, VulkanProps.Sink, VulkanRo
         if (!glass.empty()) { panes.add(baked(at, glass.build(), transform, mask)); }
         if (solid.empty()) { return null; }
         var group = baked(at, solid.build(), transform, mask);
-        falls.structure(at, currentFeature, group.model(), transform, mask, buildingPaint);
+        falls.structure(at, currentFeature, group.model(), transform, mask, buildingPaint, unpowered);
         placements.add(group);
         return group.model();
     }

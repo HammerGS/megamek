@@ -179,8 +179,8 @@ void main() {
 #if defined(VK_BOARD) && !defined(LIQUID_PASS)
     structure = vec2(structureInk(recordData), 0.0);
 #ifdef CROWN_WIND
-    // A building without power borrows the static wind lane. Full affine overrides use it as a matrix entry.
-    if (recordData.x < 0.0 && !fullPose(recordData)) { structure.y = crownWavesData.w; }
+    // Static walls borrow the wind lane. Tumbling walls need it for their matrix and have no LOD group.
+    if (recordData.x < 0.0) { structure.y = fullPose(recordData) ? recordData.w : crownWavesData.w; }
 #endif
 #endif
     objectID = uint(recordData.y);

@@ -505,9 +505,11 @@ final class ConnectedKit {
 
     /** Follow the same two-way links as the facade. A damaged wing cuts power even beyond the edited chunk. */
     static void blackout(BoardScene scene, BoardScene.Tile start, BitSet dark) {
-        if (dark.get(scene.index(start.coords()))) { return; }
+        int first = scene.index(start.coords());
+        if (dark.get(first)) { return; }
+        dark.set(first);
+        if (start.cover().exits() == 0) { return; }
         var queue = new ArrayDeque<BoardScene.Tile>();
-        dark.set(scene.index(start.coords()));
         queue.add(start);
         while (!queue.isEmpty()) {
             var tile = queue.remove();
