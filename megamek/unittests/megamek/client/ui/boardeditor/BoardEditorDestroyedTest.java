@@ -34,9 +34,9 @@ class BoardEditorDestroyedTest {
         assertTrue(session.snapshot().destroyed().isEmpty());
         assertEquals(3, session.snapshot().originalFloors());
         command(session, Action.DESTROYED, "floors", "1");
-        assertEquals(3, session.board().getHex(at).roofRubble(1).getLevel());
+        assertEquals(1, session.board().getHex(at).roofRubble(1).getLevel());
         command(session, Action.UNDO, "", "");
-        assertEquals(3, session.board().getHex(at).roofRubble(2).getLevel());
+        assertEquals(1, session.board().getHex(at).roofRubble(2).getLevel());
         command(session, Action.DESTROYED, "", "false");
         assertFalse(session.board().getHex(at).hasRuins());
         assertEquals(3, session.board().getHex(at).terrainLevel(Terrains.BLDG_ELEV));

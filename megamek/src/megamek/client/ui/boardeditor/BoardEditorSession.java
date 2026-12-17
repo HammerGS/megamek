@@ -584,7 +584,7 @@ public final class BoardEditorSession {
         if (hex == null || !hex.hasRuins()) { return List.of(); }
         return blueprint.components().stream().filter(component -> !component.present().isEmpty()
               && component.present().stream().map(Terrains::getType)
-                    .allMatch(type -> !hex.containsTerrain(type) && hex.hasRuinedComponent(type)))
+                    .allMatch(type -> !hex.containsTerrain(type) && hex.getRuin(type) != null))
               .map(BoardEditorBlueprint.Component::id).toList();
     }
 
@@ -3112,7 +3112,7 @@ public final class BoardEditorSession {
                 var receiver = object.placement().receiver();
                 // What stood on a destroyed structure stands again with it.
                 if (receiver != null && !supports(hex, receiver.terrain())
-                      && !offers(receiver.terrain(), hex::hasRuinedComponent)) {
+                      && !offers(receiver.terrain(), type -> hex.getRuin(type) != null)) {
                     String support = blueprint.components().stream().filter(definition -> definition.receiver().equals(receiver.terrain()))
                           .map(definition -> definition.label().toLowerCase(java.util.Locale.ROOT)).findFirst().orElse(receiver.terrain());
                     found.add(new HexIssue(at, object.id(), Messages.getString("BoardEditor.issueNoSupport", receiver.surface(), support)));
@@ -3847,9 +3847,7 @@ public final class BoardEditorSession {
      */
     private void paintFields(Hex hex, Hex template, BoardEditorBlueprint.Component definition) {
         // Paint or Erase of a destroyed structure replaces its ruin, with the rubble that is its own (Action#DESTROYED).
-        if (definition.present().stream().mapToInt(Terrains::getType).anyMatch(hex::hasRuinedComponent)) {
-            hex.removeRuins();
-        }
+        if (definition.present().stream().anyMatch(type -> hex.getRuin(Terrains.getType(type)) != null)) { hex.removeRuins(); }
         if (tool == Tool.ERASE && definition.id().equals("building")) {
             removeComponent(hex, definition);
             return;
@@ -3920,9 +3918,7 @@ public final class BoardEditorSession {
     /** Removes a component and its appearance; detaching an authored building removes its placement on commit. */
     private static void removeComponent(Hex hex, BoardEditorBlueprint.Component definition) {
         // A destroyed structure goes with its ruin and the rubble that is its own (Action#DESTROYED).
-        if (definition.present().stream().mapToInt(Terrains::getType).anyMatch(hex::hasRuinedComponent)) {
-            hex.removeRuins();
-        }
+        if (definition.present().stream().anyMatch(type -> hex.getRuin(Terrains.getType(type)) != null)) { hex.removeRuins(); }
         if (definition.id().equals("bridge")) { removeDeck(hex); return; }
         definition.fields().forEach(field -> removeWay(hex, Terrains.getType(field.terrain())));
         var appearance = new LinkedHashMap<>(hex.getAppearance());

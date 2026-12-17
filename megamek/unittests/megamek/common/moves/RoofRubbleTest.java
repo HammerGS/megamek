@@ -53,7 +53,7 @@ class RoofRubbleTest extends GameBoardTestCase {
     }
 
     @Test
-    void importedUltraRubbleAppliesOnlyOnTheSurvivingRoof() {
+    void aClassicRubbleMarkerCannotTurnAnOrdinaryRoofIntoUltraRubble() {
         var board = new Board();
         board.load("""
               size 1 2
@@ -66,7 +66,8 @@ class RoofRubbleTest extends GameBoardTestCase {
         var path = getMovePathFor(mek, 0, EntityMovementMode.BIPED, MoveStepType.CLIMB_MODE_ON, MoveStepType.FORWARDS);
         var step = path.getLastStep();
         assertEquals(2, step.getElevation());
-        assertEquals(3, step.getMp(), "Level step and ultra rubble");
+        assertEquals(2, step.getMp(), "Level step and ordinary rubble");
+        assertEquals(3, board.getHex(TO).roofRubble(2).getLevel());
         assertFalse(board.getHex(TO).containsTerrain(Terrains.RUBBLE));
         assertNull(board.getHex(TO).roofRubble(0));
     }

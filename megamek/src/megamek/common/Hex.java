@@ -159,8 +159,8 @@ public class Hex implements Serializable {
     /**
      * Destroyed terrain (Board#collapseBuilding, a blast, or an editor's Destroyed): the building, fuel tank or
      * bridge that stood here as it stood, so that its ruin is drawn (a bridge's landings and piers, the roads ending at
-     * them) and an editor can restore it. For a damaged roof this holds the former height and, when different
-     * from the building, the rubble type at the surviving roof. A destroyed road keeps its former connections
+     * them) and an editor can restore it. Presentation only: the rules see the rubble that replaced it, never these. Null
+     * without a ruin, and in historical serialized games. A destroyed road keeps its former connections here too,
      * so surviving roads end at the break without providing a road for movement rules.
      */
     private Map<Integer, Terrain> ruins;
@@ -322,11 +322,6 @@ public class Hex implements Serializable {
 
     public boolean hasRuins() { return ruins != null && !ruins.isEmpty(); }
 
-    /** Debris on a roof belongs to the building. It does not represent a destroyed ground rubble layer. */
-    public boolean hasRuinedComponent(int type) {
-        return type != Terrains.RUBBLE && getRuin(type) != null;
-    }
-
     /** The destroyed structure's terrain of this type, or null. */
     public @Nullable Terrain getRuin(int type) { return ruins == null ? null : ruins.get(type); }
 
@@ -361,10 +356,7 @@ public class Hex implements Serializable {
         if (Arrays.stream(STRUCTURE_TERRAINS).noneMatch(terrains::containsKey)) { return; }
         int deckLevel = level + (containsTerrain(Terrains.BRIDGE_ELEV) ? terrainLevel(Terrains.BRIDGE_ELEV) : 0);
         Terrain original = hasRoofRubble() ? getRuin(Terrains.BLDG_ELEV) : null;
-        if (ruins != null) {
-            ruins.keySet().removeIf(Hex::structureTerrain);
-            ruins.remove(Terrains.RUBBLE);
-        }
+        if (ruins != null) { ruins.keySet().removeIf(Hex::structureTerrain); }
         bridgeRailRuinLevel = null;
         for (int type : STRUCTURE_TERRAINS) {
             Terrain terrain = terrains.remove(type);
@@ -927,15 +919,8 @@ public class Hex implements Serializable {
 
     /** The roof is a separate walking surface. Pavement, rubble and roads below do not describe it. */
     public @Nullable Terrain roofRubble(int elevation) {
-        if (elevation <= 0 || elevation != terrainLevel(Terrains.BLDG_ELEV) || !hasRoofRubble()) { return null; }
-        var rubble = getRuin(Terrains.RUBBLE);
-        return rubble != null ? rubble : new Terrain(Terrains.RUBBLE, terrainLevel(Terrains.BUILDING));
-    }
-
-    private void clearRoofRubble() {
-        if (ruins == null) { return; }
-        ruins.remove(Terrains.BLDG_ELEV);
-        ruins.remove(Terrains.RUBBLE);
+        return elevation > 0 && elevation == terrainLevel(Terrains.BLDG_ELEV) && hasRoofRubble()
+              ? new Terrain(Terrains.RUBBLE, terrainLevel(Terrains.BUILDING)) : null;
     }
 
     /** The editor changes the surviving height. A collapse during play always uses {@link #destroyStructure}. */
@@ -954,7 +939,7 @@ public class Hex implements Serializable {
         if (!containsTerrain(Terrains.BUILDING)) { restoreRuins(); }
         if (floors == original.getLevel()) {
             addTerrain(original);
-            clearRoofRubble();
+            if (ruins != null) { ruins.remove(Terrains.BLDG_ELEV); }
         } else {
             addRuin(original);
             addTerrain(new Terrain(Terrains.BLDG_ELEV, floors));
@@ -1013,7 +998,9 @@ public class Hex implements Serializable {
      * @param type the terrain type to remove
      */
     public void removeTerrain(int type) {
-        if ((type == Terrains.BUILDING || type == Terrains.BLDG_ELEV) && hasRoofRubble()) { clearRoofRubble(); }
+        if ((type == Terrains.BUILDING || type == Terrains.BLDG_ELEV) && hasRoofRubble()) {
+            ruins.remove(Terrains.BLDG_ELEV);
+        }
         terrains.remove(type);
     }
 
@@ -1021,7 +1008,7 @@ public class Hex implements Serializable {
      * Removes all Terrains from the hex.
      */
     public void removeAllTerrains() {
-        if (hasRoofRubble()) { clearRoofRubble(); }
+        if (hasRoofRubble()) { ruins.remove(Terrains.BLDG_ELEV); }
         terrains.clear();
     }
 

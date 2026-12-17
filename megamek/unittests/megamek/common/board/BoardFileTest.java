@@ -47,7 +47,7 @@ class BoardFileTest {
     }
 
     @Test
-    void legacyRuinsKeepTheirStandingHeightAndRubbleTypeUntilCollapse() throws Exception {
+    void legacyRuinsUseTheStandingHeightAndConstructionUntilCollapse() throws Exception {
         String text = """
               size 1 3
               hex 0101 0 "rubble:2;building:3:8;bldg_cf:45;bldg_elev:3;bldg_basement_type:1;pavement:1" ""
@@ -63,8 +63,6 @@ class BoardFileTest {
         var exported = new Board();
         exported.load(legacy.toString(StandardCharsets.UTF_8), null);
         String saved = encode(board);
-        assertThrows(java.io.IOException.class,
-              () -> BoardFile.readNative(saved.replace("\"roofRubble\":2", "\"roofRubble\":7")));
         var preview = BoardFile.readTerrain(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)));
         var at = new Coords(0, 0);
         for (var loaded : List.of(board, preview, exported, BoardFile.readNative(saved))) {
@@ -78,14 +76,14 @@ class BoardFileTest {
             assertFalse(hex.containsTerrain(Terrains.RUBBLE));
             assertNull(hex.roofRubble(0));
             assertNull(hex.roofRubble(2));
-            assertEquals(2, hex.roofRubble(3).getLevel());
+            assertEquals(3, hex.roofRubble(3).getLevel());
             assertEquals(4, hex.originalBuildingHeight());
             assertFalse(loaded.getHex(0, 1).hasRoofRubble());
             assertEquals(1, loaded.getHex(0, 2).terrainLevel(Terrains.RUBBLE));
             assertFalse(loaded.getHex(0, 2).hasRuins());
 
             var copy = BoardFile.fromClipboard(BoardFile.clipboard(hex));
-            assertEquals(2, copy.roofRubble(3).getLevel());
+            assertEquals(3, copy.roofRubble(3).getLevel());
             copy.setStandingFloors(4);
             assertFalse(copy.hasRuins());
 
@@ -99,16 +97,16 @@ class BoardFileTest {
     }
 
     @Test
-    void heavyRubbleOnOneFloorKeepsTheFloorButAWallHasNoRoof() {
+    void rubbleMarksDamageOnOneFloorButAWallHasNoRoof() {
         var board = new Board();
         board.load("""
               size 1 2
               hex 0101 0 "building:1:0;bldg_cf:15;bldg_elev:1;rubble:3" ""
-              hex 0102 0 "building:5:0;bldg_cf:120;bldg_elev:2;rubble:5" ""
+              hex 0102 0 "building:5:0;bldg_cf:120;bldg_elev:2;rubble:2" ""
               end
               """, null);
         assertEquals(1, board.getHex(0, 0).terrainLevel(Terrains.BLDG_ELEV));
-        assertEquals(3, board.getHex(0, 0).roofRubble(1).getLevel());
+        assertEquals(1, board.getHex(0, 0).roofRubble(1).getLevel());
         var wall = board.getHex(0, 1);
         assertFalse(wall.containsTerrain(Terrains.BUILDING));
         assertEquals(5, wall.terrainLevel(Terrains.RUBBLE));

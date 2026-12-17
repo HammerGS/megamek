@@ -1442,18 +1442,16 @@ public class Board implements Serializable {
             }
         }
         hex.normalizeImportedRoad();
-        // In classic ruins the recorded elevation is the playable height. Rubble describes what fell,
-        // never a floor count. With no former height recorded, infer one missing storey above the roof.
+        // In classic ruins the rubble token marks damage. The building supplies the material and
+        // surviving height. Without a recorded former height, infer one lost storey above the roof.
         if (hex.containsAllTerrainsOf(Terrains.BUILDING, Terrains.RUBBLE)) {
             int floors = hex.terrainLevel(Terrains.BLDG_ELEV);
             int type = hex.terrainLevel(Terrains.BUILDING);
-            var rubble = hex.getTerrain(Terrains.RUBBLE);
             if (floors <= 0 || type == BuildingType.WALL.getTypeValue()) {
-                hex.ruinStructure();
-            } else if (rubble.isValid(null)) {
-                hex.addRuin(new Terrain(Terrains.BLDG_ELEV, Math.incrementExact(floors)));
-                if (rubble.getLevel() != type) { hex.addRuin(rubble); }
+                hex.destroyStructure(type);
+            } else {
                 hex.removeTerrain(Terrains.RUBBLE);
+                hex.addRuin(new Terrain(Terrains.BLDG_ELEV, Math.incrementExact(floors)));
             }
         }
         return hex;

@@ -108,12 +108,10 @@ final class BoardComponents {
             // collapse left on the hex (a building's class or armour) is written as it is.
             boolean bed = owner.equals("rail") && hex.terrainLevel(Terrains.RAIL) == 0 && hex.getRuin(Terrains.RAIL) != null;
             boolean destroyed = !fields.isEmpty() && (!hex.containsTerrain(fields.getFirst().terrain()) || bed)
-                  && hex.hasRuinedComponent(fields.getFirst().terrain());
+                  && hex.getRuin(fields.getFirst().terrain()) != null;
             if (destroyed) { component.put("destroyed", true); }
             if (owner.equals("building") && hex.hasRoofRubble()) {
                 component.put("originalHeight", hex.originalBuildingHeight());
-                var rubble = hex.getRuin(Terrains.RUBBLE);
-                if (rubble != null) { component.put("roofRubble", rubble.getLevel()); }
             }
             if (bed) { component.put("bed", true); }
             if (destroyed && (owner.equals("rail") || owner.equals("bridgeRail"))) {
@@ -256,14 +254,6 @@ final class BoardComponents {
                       && standing > 0 && standing < original,
                       "building.originalHeight must exceed the height of a standing building");
                 hex.addRuin(new Terrain(Terrains.BLDG_ELEV, original));
-                if (component.has("roofRubble")) {
-                    var rubble = new Terrain(Terrains.RUBBLE,
-                          integer(component.get("roofRubble"), "building.roofRubble"));
-                    require(rubble.isValid(null), "Invalid building.roofRubble");
-                    if (rubble.getLevel() != hex.terrainLevel(Terrains.BUILDING)) { hex.addRuin(rubble); }
-                }
-            } else if (owner.equals("building")) {
-                require(!component.has("roofRubble"), "building.roofRubble needs a partially collapsed building");
             }
             if (visuals && HexAppearance.OWNERS.contains(owner) && component.has("appearance")) {
                 require(component.get("appearance").isObject(), owner + ".appearance must be an object");
