@@ -68,11 +68,14 @@ public final class GlyphQuads {
     public void add(TextLayout layout, float x, float y, Color color) {
         float packed = color.toFloatBits();
         float scale = layout.scale();
+        // A retained line can outlive the atlas it was measured against. Metrics are stable across a scale swap.
+        boolean remap = layout.revision != font.revision();
         for (var line : layout.lines()) {
             float pen = x + line.x() - line.glyphs().getFirst().left() * scale;
             float baseline = y + line.y() - font.cap * scale;
             for (int i = 0; i < line.glyphs().size(); i++) {
-                Ink ink = line.glyphs().get(i).ink();
+                var glyph = line.glyphs().get(i);
+                Ink ink = (remap ? font.glyph(glyph.codePoint()) : glyph).ink();
                 if (ink != null) {
                     while (pages.size() <= ink.page()) {
                         pages.add(new Page());

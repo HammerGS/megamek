@@ -29,6 +29,7 @@ public abstract class UiFont {
     final float space;
     private final float scale;
     private GlyphQuads immediate;
+    private int revision;
 
     protected UiFont(float cap, float line, float descent, float space, float scale) {
         this.cap = cap;
@@ -75,7 +76,10 @@ public abstract class UiFont {
     protected final void adopt(UiFont replacement) {
         glyphs.clear();
         glyphs.putAll(replacement.glyphs);
+        revision++;
     }
+
+    final int revision() { return revision; }
 
     public final TextLayout layout(String text) {
         return layout(text, scale);

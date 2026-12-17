@@ -16,6 +16,28 @@ import org.junit.jupiter.api.Test;
 
 class GlyphQuadsTest {
     @Test
+    void aRetainedLineFollowsItsGlyphsToANewPageAfterRescaling() {
+        var face = TextLayoutTest.font(1);
+        var label = face.layout("HUD");
+        var next = new UiFont(12, 20, -4, 5, 1) {
+            @Override public List<Texture> textures() { return List.of(); }
+
+            @Override
+            protected Glyph load(int point) {
+                return new Glyph(point, 10, 1, 9, new Ink(1, 1, -7, 8, 13, .25f, .5f, .75f, 0));
+            }
+        };
+        label.lines().getFirst().glyphs().forEach(glyph -> next.glyph(glyph.codePoint()));
+        face.adopt(next);
+        var quads = new GlyphQuads(face);
+        quads.add(label, 0, 0, Color.WHITE);
+        assertEquals(0, quads.floatCount(0));
+        assertEquals(60, quads.floatCount(1));
+        assertEquals(.25f, quads.vertices(1)[3]);
+        assertEquals(28, label.width());
+    }
+
+    @Test
     void aLaterPageDoesNotInvalidateAnEarlierLabelAndClearSkipsUnusedPages() {
         Texture first = mock(Texture.class);
         Texture second = mock(Texture.class);

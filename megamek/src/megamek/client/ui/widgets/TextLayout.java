@@ -23,10 +23,12 @@ public final class TextLayout {
     private final float width;
     private final float height;
     private final float scale;
+    final int revision;
 
     TextLayout(UiFont font, String text, int start, int end, float scale, float target, int align,
           boolean wrap, boolean ellipsis) {
         this.scale = scale;
+        revision = font.revision();
         var measured = new ArrayList<Line>();
         var paragraph = new ArrayList<Glyph>();
         if (wrap) {
