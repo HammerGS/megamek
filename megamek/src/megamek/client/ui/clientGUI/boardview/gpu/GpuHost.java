@@ -159,9 +159,9 @@ public final class GpuHost {
         LobbyBoardPreview.Inset preview(BoardCamera camera, BoardSource.Frame frame, BoardSource.UiPreferences preferences);
     }
 
-    /** OpenGL only: after an offscreen pass, the stage draws to the whole of its window again. */
+    /** After an OpenGL offscreen pass, the stage draws to the whole of its window again. Vulkan has no such state. */
     static void windowViewport(Stage stage) {
-        HdpiUtils.glViewport(0, 0, stage.screenWidth(), stage.screenHeight());
+        if (window == null) { HdpiUtils.glViewport(0, 0, stage.screenWidth(), stage.screenHeight()); }
     }
 
     /** Keep each scene's widget tree and the lobby's scroll focus identical across hosts. */

@@ -40,7 +40,6 @@ public final class GdxBatch implements Batch, Disposable {
     @Override public int width() { return Gdx.graphics.getBackBufferWidth(); }
     @Override public int height() { return Gdx.graphics.getBackBufferHeight(); }
 
-    /** One colour object for the batch's life, as the sprites keep theirs: a holder sees later tints in it. */
     @Override
     public Color getColor() {
         var color = sprites.getColor();
@@ -58,22 +57,11 @@ public final class GdxBatch implements Batch, Disposable {
         passed.b = tint.b;
         passed.a = tint.a;
         sprites.setColor(passed);
-        getColor();
     }
 
-    @Override
-    public void setColor(float r, float g, float b, float a) {
-        sprites.setColor(r, g, b, a);
-        getColor();
-    }
-
+    @Override public void setColor(float r, float g, float b, float a) { sprites.setColor(r, g, b, a); }
     @Override public float getPackedColor() { return sprites.getPackedColor(); }
-
-    @Override
-    public void setPackedColor(float packed) {
-        sprites.setPackedColor(packed);
-        getColor();
-    }
+    @Override public void setPackedColor(float packed) { sprites.setPackedColor(packed); }
     @Override public Matrix4 getProjectionMatrix() { return sprites.getProjectionMatrix(); }
     @Override public void setProjectionMatrix(Matrix4 projection) { sprites.setProjectionMatrix(projection); }
     @Override public Matrix4 getTransformMatrix() { return sprites.getTransformMatrix(); }

@@ -38,16 +38,6 @@ final class GpuColor {
         return result;
     }
 
-    /** A board colour as the HUD takes it. */
-    static megamek.client.ui.widgets.Color hud(Color board) {
-        var result = new megamek.client.ui.widgets.Color();
-        result.r = board.r;
-        result.g = board.g;
-        result.b = board.b;
-        result.a = board.a;
-        return result;
-    }
-
     /** {@code color} at another opacity. */
     static Color alpha(Color color, float opacity) {
         return new Color(color.r, color.g, color.b, opacity);

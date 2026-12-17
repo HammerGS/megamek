@@ -895,8 +895,8 @@ releases it. An OpenGL pass with its own shader or blending reaches the sprites 
 `NinePatchDrawable` lays out its own nine quads.
 
 HUD colours are MegaMek's `Color`, which packs into a vertex exactly as a libGDX colour does (`ColorTest`). The
-board's meshes, materials and marks keep libGDX colours. `GpuColor.gdx` and `GpuColor.hud` convert where the two
-meet, such as a HUD palette colour used for a board mark.
+board's meshes, materials and marks keep libGDX colours. `GpuColor.gdx` converts where the two meet, such as a
+HUD palette colour used for a board mark.
 
 A HUD `TextureRegion` is MegaMek's too and samples the texels a libGDX region of the same rectangle does
 (`TextureRegionTest`). The unit sprite atlas (`GpuTextures`) hands the board `region(key)` and a HUD batch
@@ -908,8 +908,7 @@ its pixels (`UiPixels.Page`: glyph pages, the sprite atlas) reports changed rows
 `VulkanHudTextures` is the Vulkan window's maker: a page is a numbered page of `VulkanSprites`, a kept page lends
 its owner's pixels without a copy, and each changed page is sent whole once a frame. `GdxTexture` is the OpenGL
 fallback's page, a libGDX texture. OpenGL code that binds a page or draws an offscreen target wraps or unwraps
-it with `GdxTexture`. On Vulkan `Gdx.gl` only accepts the whole-window viewport call; any other OpenGL call
-fails loudly. The editor reads its picture files itself (`GpuEditorPictures`), off the GPU thread.
+it with `GdxTexture`. On Vulkan every OpenGL call fails loudly. The editor reads its picture files itself (`GpuEditorPictures`), off the GPU thread.
 
 The widgets' remaining libGDX dependencies include the matrices a batch takes,
 the `InputProcessor` a stage is installed as, and math types. Board gestures still read the pointer and

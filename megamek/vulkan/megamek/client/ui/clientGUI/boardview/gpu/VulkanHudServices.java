@@ -287,12 +287,6 @@ final class VulkanHudServices implements AutoCloseable, Host {
                 case "isButtonPressed": return buttons.get((int) args[0]);
                 case "isKeyPressed": return keyPressed((int) args[0]);
                 case "getCurrentEventTime": return System.nanoTime();
-                case "glViewport":
-                    // The Vulkan pass already covers the entire HUD framebuffer.
-                    if ((int) args[0] != 0 || (int) args[1] != 0) {
-                        throw new UnsupportedOperationException("HUD viewport offset");
-                    }
-                    return null;
                 default: throw new UnsupportedOperationException("The HUD needs " + method);
             }
         }));
