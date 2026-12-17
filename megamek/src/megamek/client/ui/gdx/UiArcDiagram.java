@@ -3,7 +3,6 @@ package megamek.client.ui.gdx;
 
 import java.util.function.DoubleFunction;
 
-import com.badlogic.gdx.Gdx;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
@@ -256,19 +255,11 @@ public final class UiArcDiagram extends WidgetGroup {
     @Override
     public void act(float delta) {
         super.act(delta);
-        boolean moving = false;
         if (revealing) {
             revealed += delta;
             revealing = revealed < UiReveal.delay(names.length - 1, step) + duration;
-            moving = true;
         }
-        if (glided < duration) {
-            glided += delta;
-            moving = true;
-        }
-        if (moving && Gdx.graphics != null) {
-            Gdx.graphics.requestRendering();
-        }
+        if (glided < duration) { glided += delta; }
     }
 
     @Override

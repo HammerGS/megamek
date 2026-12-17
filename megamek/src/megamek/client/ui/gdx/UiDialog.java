@@ -4,7 +4,6 @@ package megamek.client.ui.gdx;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.Gdx;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.widgets.Actions;
 import megamek.client.ui.widgets.Actor;
@@ -291,9 +290,6 @@ public final class UiDialog {
             @Override
             protected void update(float percent) {
                 card.setScaleY(FOLDED + (1 - FOLDED) * UiReveal.ease(percent, easing));
-                if (Gdx.graphics != null) {
-                    Gdx.graphics.requestRendering();
-                }
             }
 
             @Override

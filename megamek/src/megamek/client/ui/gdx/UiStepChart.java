@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.DoubleFunction;
 
-import com.badlogic.gdx.Gdx;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.widgets.Align;
 import megamek.client.ui.widgets.Batch;
@@ -280,9 +279,6 @@ public final class UiStepChart extends WidgetGroup {
             elapsed += delta;
             if (elapsed >= duration) {
                 sweeping = false;
-            }
-            if (Gdx.graphics != null) {
-                Gdx.graphics.requestRendering();
             }
         }
     }

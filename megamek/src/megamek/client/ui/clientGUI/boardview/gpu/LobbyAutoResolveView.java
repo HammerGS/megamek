@@ -3,7 +3,6 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import java.util.List;
 
-import com.badlogic.gdx.Gdx;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.AutoResolveRun;
 import megamek.client.lobby.AutoResolveRun.Outcome;
@@ -266,9 +265,6 @@ final class LobbyAutoResolveView {
         }
         if (phase == Phase.RESOLVING) {
             progress.set(RESOLVE_MOST * (1 - (float) Math.exp(-elapsed / (RESOLVE_SECONDS / 3))));
-        }
-        if (Gdx.graphics != null) {
-            Gdx.graphics.requestRendering();
         }
     }
 }

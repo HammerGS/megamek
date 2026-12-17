@@ -4,7 +4,6 @@ package megamek.client.ui.gdx;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.Gdx;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Batch;
@@ -123,9 +122,6 @@ public class UiReveal extends Table {
         }
         elapsed += delta;
         done = elapsed >= delay(bands.size() - 1, step) + duration;
-        if (Gdx.graphics != null) {
-            Gdx.graphics.requestRendering();
-        }
     }
 
     /** One band of the column: drawn faded and lowered until it has shown. */
