@@ -208,8 +208,9 @@ final class GpuIncomingCues implements GpuHud.Component {
             if (y < EDGE_INSET || y > height - EDGE_INSET - plate.getHeight()) {
                 y = at.y - plate.getHeight() / 2 + (at.y >= height / 2 ? -lift : lift);
             }
-            plate.setPosition(Math.max(EDGE_INSET, Math.min(at.x - plate.getWidth() / 2, width - EDGE_INSET - plate.getWidth())),
-                  Math.max(EDGE_INSET, Math.min(y, height - EDGE_INSET - plate.getHeight())));
+            float right = width - EDGE_INSET - plate.getWidth();
+            plate.setPosition(GpuHud.within(at.x - plate.getWidth() / 2, EDGE_INSET, right),
+                  GpuHud.within(y, EDGE_INSET, height - EDGE_INSET - plate.getHeight()));
             plate.getColor().a = onScreen ? 1 : 0.8f;
             // Pinned marks stay over the side panels; a mark on its edge lies on the board, under its controls.
             Group layer = onScreen ? board : root;

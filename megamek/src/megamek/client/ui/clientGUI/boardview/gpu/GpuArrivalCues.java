@@ -158,8 +158,8 @@ final class GpuArrivalCues implements GpuHud.Component {
             arrow.setRotation(direction.angleDeg() - 90);
             float extent = Math.abs(direction.x) * plate.getWidth() / 2 + Math.abs(direction.y) * plate.getHeight() / 2;
             Vector2 center = new Vector2(edge).mulAdd(direction, -(ARROW + GAP + extent));
-            plate.setPosition(Math.max(GAP, Math.min(center.x - plate.getWidth() / 2, width - GAP - plate.getWidth())),
-                  Math.max(GAP, Math.min(center.y - plate.getHeight() / 2, height - GAP - plate.getHeight())));
+            plate.setPosition(GpuHud.within(center.x - plate.getWidth() / 2, GAP, width - GAP - plate.getWidth()),
+                  GpuHud.within(center.y - plate.getHeight() / 2, GAP, height - GAP - plate.getHeight()));
             reveal(age);
         }
 
@@ -172,7 +172,7 @@ final class GpuArrivalCues implements GpuHud.Component {
             float tipY = Math.min(cue.at().y + ABOVE + bob, height - GAP - plate.getHeight() - GAP - ARROW);
             arrow.setRotation(180);
             arrow.setPosition(cue.at().x - ARROW / 2, tipY);
-            plate.setPosition(Math.max(GAP, Math.min(cue.at().x - plate.getWidth() / 2, width - GAP - plate.getWidth())),
+            plate.setPosition(GpuHud.within(cue.at().x - plate.getWidth() / 2, GAP, width - GAP - plate.getWidth()),
                   tipY + ARROW + GAP);
             reveal(age);
         }

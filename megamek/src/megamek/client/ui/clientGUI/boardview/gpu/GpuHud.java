@@ -1638,7 +1638,12 @@ final class GpuHud implements GpuBoardHud {
 
     /** Centred in the window when that fits between {@code left} and {@code right}, else as close as it can. */
     private float centred(float width, float left, float right) {
-        return Math.max(left, Math.min((metrics.width() - width) / 2, right - width));
+        return within((metrics.width() - width) / 2, left, right - width);
+    }
+
+    /** A value kept from {@code low} to {@code high}. Where the two cross, one under {@code low} gets it, any other the high. */
+    static float within(float value, float low, float high) {
+        return value < low ? low : Math.min(value, high);
     }
 
     /** Places a slot by its distance from the window's top, as the prototype's CSS does. */

@@ -149,7 +149,7 @@ public final class UiNumber extends Table {
     /** Commits the value nearest zero in the configured range once, as typing it would. */
     private void resetValue() {
         clicked = 0;
-        double next = normalized(Math.max(min, Math.min(0, max)));
+        double next = normalized(0 < min ? min : Math.min(0, max));
         if (next != value) { value = next; showValue(); finish(); }
     }
     private void typed() {
