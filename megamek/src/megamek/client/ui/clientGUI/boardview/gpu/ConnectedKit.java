@@ -392,16 +392,21 @@ final class ConnectedKit {
 
     /**
      * How many levels from its foot ({@link #foot}) the structure of {@code tile}, {@code height} levels high, connects
-     * towards each board direction: 0 where it does not open there ({@link #opens}), else its whole height, lowered by a
-     * neighbour of the same structure terrain (building or fuel tank) that connects back ({@link #arm}).
+     * towards each board direction. The original adjoining height defines the end of a shared wall. Collapsing
+     * storeys must not add an exterior wall that never existed. Only the surviving cover supplies gameplay heights.
      */
     static int[] reach(BoardScene scene, BoardScene.Tile tile, int height) {
         int[] result = new int[6];
         for (int direction = 0; direction < 6; direction++) {
             if (!opens(scene, tile, direction)) { continue; }
             var neighbor = scene.neighbor(tile, direction);
-            result[direction] = back(scene, tile, direction)
-                  ? arm(tile, height, neighbor, Math.max(1, neighbor.cover().height())) : height;
+            var lost = tile.cover().structure() == BoardScene.Cover.FUEL_TANK ? null : lostStoreys(neighbor, direction);
+            if (lost != null) {
+                result[direction] = arm(tile, height, neighbor, Math.round(lost.elevation() + lost.height()));
+            } else {
+                result[direction] = back(scene, tile, direction)
+                      ? arm(tile, height, neighbor, Math.max(1, neighbor.cover().height())) : height;
+            }
         }
         return result;
     }
@@ -503,19 +508,24 @@ final class ConnectedKit {
         return count;
     }
 
-    /** Sides torn open by an actual collapse. An empty lot or a pile from a different building has no return link. */
+    /** A ruin keeps the original return link, the height still standing and the number of storeys lost. */
+    static BoardScene.Feature lostStoreys(BoardScene.Tile neighbor, int direction) {
+        if (neighbor != null) {
+            int back = 1 << ((direction + 3) % 6);
+            for (var feature : neighbor.features()) {
+                if (feature.buildingRubble() && (feature.connections() & back) != 0) { return feature; }
+            }
+        }
+        return null;
+    }
+
+    /** Sides torn open to the ground. An empty lot or a pile from a different building has no return link. */
     static int brokenLinks(BoardScene scene, BoardScene.Tile tile) {
         int broken = 0;
         for (int d = 0; d < 6; d++) {
             if ((tile.cover().exits() & 1 << d) == 0) { continue; }
             var other = scene.neighbor(tile, d);
-            if (other == null || other.cover().structure() != 0) { continue; }
-            for (var feature : other.features()) {
-                if (feature.buildingRubble() && (feature.connections() & 1 << ((d + 3) % 6)) != 0) {
-                    broken |= 1 << d;
-                    break;
-                }
-            }
+            if (other != null && other.cover().structure() == 0 && lostStoreys(other, d) != null) { broken |= 1 << d; }
         }
         return broken;
     }
@@ -618,6 +628,8 @@ final class ConnectedKit {
             if (!back(scene, tile, direction) || !overlaps(tile, height, neighbor, Math.max(1, neighbor.cover().height()))) {
                 return true;
             }
+            if (neighbor.elevation() + neighbor.cover().height() < tile.elevation() + foot(tile) + height
+                  && lostStoreys(neighbor, direction) != null) { return true; }
         }
         return false;
     }

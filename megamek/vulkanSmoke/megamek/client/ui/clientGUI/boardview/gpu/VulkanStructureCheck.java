@@ -133,6 +133,14 @@ final class VulkanStructureCheck {
                 board.falls().track(clock, 1);
             } else {
                 previous[0] = board.falls().source(board.picking().bridges());
+                // Probe the shared edge after a partial collapse, a complete loss, a disconnect and a repair.
+                var state = steps.get(step[0]);
+                var upper = new Coords(2, 2);
+                boolean open = state.floors() < 4 && state.lastDark() > 1;
+                for (int level = Math.max(1, Math.min(3, state.floors())); level < 4; level++) {
+                    var origin = BoardGeometry.center(upper, level + .5f).add(0, 35.6f * BoardGeometry.hexScale(), 0);
+                    checkFloor(board.picking(), upper, origin, open);
+                }
             }
             board.atmosphere(new BoardAtmosphere.Settings(0, 0, 0, 2, 0, 0));
             try (var buffer = new VulkanBuffer(view.gpu(), view.target().readbackBytes(), VK_BUFFER_USAGE_TRANSFER_DST_BIT, true)) {
@@ -174,14 +182,17 @@ final class VulkanStructureCheck {
         }
         for (int level = 0; level < 3; level++) {
             for (var at : List.of(open, closed)) {
-                var ray = new Ray(BoardGeometry.center(at, level + .5f), new Vector3(0, 0, -1));
-                var hit = revision.picking().pointed(ray).floor();
-                boolean slab = hit != null && "building".equals(hit.receiver()) && at.equals(hit.coords())
-                      && Math.abs(Math.sqrt(hit.distance()) / BoardGeometry.level() - .5) < .005;
-                if (slab != at.equals(open)) {
-                    throw new AssertionError("Unexpected floor at " + at + " level " + level + ": " + hit);
-                }
+                checkFloor(revision.picking(), at, BoardGeometry.center(at, level + .5f), at.equals(open));
             }
+        }
+    }
+
+    private static void checkFloor(VulkanScene.Picking picking, Coords at, Vector3 origin, boolean expected) {
+        var hit = picking.pointed(new Ray(origin, new Vector3(0, 0, -1))).floor();
+        boolean slab = hit != null && "building".equals(hit.receiver()) && at.equals(hit.coords())
+              && Math.abs(Math.sqrt(hit.distance()) / BoardGeometry.level() - .5) < .005;
+        if (slab != expected) {
+            throw new AssertionError("Unexpected floor at " + at + " under " + origin + " hit " + hit);
         }
     }
 

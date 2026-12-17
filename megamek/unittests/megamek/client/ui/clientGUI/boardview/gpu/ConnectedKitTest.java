@@ -227,6 +227,25 @@ class ConnectedKitTest {
     }
 
     @Test
+    void onlyLevelsThatOriginallyConnectedAreOpenAboveRoofRubble() {
+        Coords at = new Coords(3, 3), other = at.translated(2);
+        for (int original : new int[] { 3, 5, 7 }) {
+            for (int standing : new int[] { 0, 2, original }) {
+                Hex[] hexes = new Hex[7 * 7];
+                for (int i = 0; i < hexes.length; i++) { hexes[i] = new Hex(0); }
+                structure(hexes, at, Terrains.BUILDING, 1 << 2, 5);
+                structure(hexes, other, Terrains.BUILDING, 1 << 5, original);
+                if (standing != original) { hexes[other.getY() * 7 + other.getX()].setStandingFloors(standing); }
+                var scene = new BoardScene(0, 7, 7, BoardTiles.captureAll(new Board(7, 7, hexes)), List.of(), List.of(),
+                      Entity.NONE, "", List.of());
+                assertEquals(standing, scene.tile(other).cover().height());
+                assertEquals(Math.min(original, 5), ConnectedKit.reach(scene, scene.tile(at), 5)[2]);
+                assertEquals(standing < original, ConnectedKit.open(scene, scene.tile(at), 5));
+            }
+        }
+    }
+
+    @Test
     void wallsOfTwoHexesMeetingAtACornerTurnItTogetherAndOnlyThere() {
         // A hex linked north and north-east whose two neighbours do not link each other: a 60-degree notch.
         Hex[] hexes = new Hex[7 * 7];
