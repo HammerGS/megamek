@@ -143,4 +143,3 @@ public class SBFFormationSerializer extends StdSerializer<SBFFormation> {
         generator.writeEndObject();
     }
 }
-

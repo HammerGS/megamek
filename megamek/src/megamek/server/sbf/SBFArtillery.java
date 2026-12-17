@@ -45,8 +45,6 @@ import megamek.common.alphaStrike.BattleForceSUA;
 import megamek.common.board.BoardLocation;
 import megamek.common.compute.Compute;
 import megamek.common.options.SBFRuleOptions;
-import megamek.common.units.Terrain;
-import megamek.common.units.Terrains;
 import megamek.common.strategicBattleSystems.SBFArtilleryAmmo;
 import megamek.common.strategicBattleSystems.SBFArtilleryState.Battery;
 import megamek.common.strategicBattleSystems.SBFArtilleryState.Flight;
@@ -58,6 +56,8 @@ import megamek.common.strategicBattleSystems.SBFGame;
 import megamek.common.strategicBattleSystems.SBFReportEntry;
 import megamek.common.strategicBattleSystems.SBFScenarioProgress;
 import megamek.common.strategicBattleSystems.SBFToHitData;
+import megamek.common.units.Terrain;
+import megamek.common.units.Terrains;
 
 /** On-map artillery, IO:BF pp. 169, 203-204. Declarations launch before standard attacks; rolls occur on arrival. */
 public final class SBFArtillery extends AbstractSBFActionHandler {

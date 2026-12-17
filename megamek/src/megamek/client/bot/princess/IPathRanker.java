@@ -36,10 +36,10 @@ import java.util.List;
 import java.util.TreeSet;
 
 import megamek.common.board.Coords;
-import megamek.common.units.Entity;
 import megamek.common.game.Game;
-import megamek.common.units.Targetable;
 import megamek.common.moves.MovePath;
+import megamek.common.units.Entity;
+import megamek.common.units.Targetable;
 
 public interface IPathRanker {
 

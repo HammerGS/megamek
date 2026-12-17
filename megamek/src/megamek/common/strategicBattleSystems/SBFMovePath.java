@@ -40,8 +40,8 @@ import java.util.List;
 
 import megamek.common.Hex;
 import megamek.common.Player;
-import megamek.common.alphaStrike.BattleForceSUA;
 import megamek.common.actions.EntityAction;
+import megamek.common.alphaStrike.BattleForceSUA;
 import megamek.common.board.BoardLocation;
 import megamek.logging.MMLogger;
 

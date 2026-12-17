@@ -40,8 +40,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
-import megamek.common.game.InGameObject;
 import megamek.common.Player;
+import megamek.common.game.InGameObject;
 import megamek.common.net.enums.PacketCommand;
 import megamek.common.net.packets.Packet;
 import megamek.common.strategicBattleSystems.SBFFormation;

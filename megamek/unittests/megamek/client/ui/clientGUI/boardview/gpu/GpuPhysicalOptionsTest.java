@@ -33,12 +33,12 @@ import java.util.Vector;
 import java.util.concurrent.FutureTask;
 import javax.swing.SwingUtilities;
 
-import megamek.client.ui.clientGUI.boardview.BoardClientState;
 import megamek.client.Client;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.CommonMenuBar;
 import megamek.client.ui.clientGUI.MegaMekGUI;
+import megamek.client.ui.clientGUI.boardview.BoardClientState;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogAnswer;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogRequest;
 import megamek.client.ui.clientGUI.unitDisplay.UnitDisplayState;

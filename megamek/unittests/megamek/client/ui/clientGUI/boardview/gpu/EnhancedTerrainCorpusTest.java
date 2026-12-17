@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+
 import megamek.common.Configuration;
 import megamek.common.board.BoardFile;
 import megamek.common.board.BoardSceneryLayouts;

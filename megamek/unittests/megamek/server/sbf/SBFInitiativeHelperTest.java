@@ -41,14 +41,14 @@ import megamek.common.Player;
 import megamek.common.alphaStrike.BattleForceSUA;
 import megamek.common.board.BoardLocation;
 import megamek.common.board.Coords;
-import megamek.common.options.SBFRuleOptions;
-import megamek.common.strategicBattleSystems.SBFVisibilityStatus;
 import megamek.common.enums.GamePhase;
+import megamek.common.options.SBFRuleOptions;
 import megamek.common.strategicBattleSystems.SBFFormation;
 import megamek.common.strategicBattleSystems.SBFGame;
 import megamek.common.strategicBattleSystems.SBFTurn;
 import megamek.common.strategicBattleSystems.SBFUnit;
 import megamek.common.strategicBattleSystems.SBFUnit.InitiativeAbility;
+import megamek.common.strategicBattleSystems.SBFVisibilityStatus;
 import org.junit.jupiter.api.Test;
 
 class SBFInitiativeHelperTest {

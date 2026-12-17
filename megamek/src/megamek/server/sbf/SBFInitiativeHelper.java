@@ -48,9 +48,6 @@ import megamek.common.game.AbstractGame;
 import megamek.common.game.InGameObject;
 import megamek.common.options.SBFRuleOptions;
 import megamek.common.planetaryConditions.PlanetaryConditions;
-import megamek.common.strategicBattleSystems.SBFScenarioProgress.Declaration;
-import megamek.common.strategicBattleSystems.SBFUnit.InitiativeAbility;
-import megamek.common.turns.TurnOrdered;
 import megamek.common.strategicBattleSystems.SBFFormationTurn;
 import megamek.common.strategicBattleSystems.SBFInitiativeRollReportEntry;
 import megamek.common.strategicBattleSystems.SBFPlayerNameReportEntry;
@@ -58,7 +55,10 @@ import megamek.common.strategicBattleSystems.SBFPlayerTurn;
 import megamek.common.strategicBattleSystems.SBFPublicReportEntry;
 import megamek.common.strategicBattleSystems.SBFReportEntry;
 import megamek.common.strategicBattleSystems.SBFReportHeader;
+import megamek.common.strategicBattleSystems.SBFScenarioProgress.Declaration;
 import megamek.common.strategicBattleSystems.SBFTurn;
+import megamek.common.strategicBattleSystems.SBFUnit.InitiativeAbility;
+import megamek.common.turns.TurnOrdered;
 import megamek.common.units.Deployable;
 
 public record SBFInitiativeHelper(SBFGameManager gameManager) implements SBFGameManagerHelper {

@@ -34,8 +34,8 @@
 package megamek.common.strategicBattleSystems;
 
 import java.io.Serializable;
-import java.util.EnumMap;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;

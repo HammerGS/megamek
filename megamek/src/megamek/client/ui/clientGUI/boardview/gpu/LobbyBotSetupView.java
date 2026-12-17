@@ -2,8 +2,6 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import static megamek.client.ui.widgets.Actions.eachFrame;
-import static megamek.client.ui.widgets.Actions.run;
-
 
 import java.util.ArrayList;
 import java.util.Comparator;

@@ -38,8 +38,8 @@ import megamek.common.compute.Compute;
 import megamek.common.enums.GamePhase;
 import megamek.common.options.SBFRuleOptions;
 import megamek.common.strategicBattleSystems.SBFPublicReportEntry;
-import megamek.common.strategicBattleSystems.SBFReportHeader;
 import megamek.common.strategicBattleSystems.SBFReportEntry;
+import megamek.common.strategicBattleSystems.SBFReportHeader;
 import megamek.server.victory.VictoryResult;
 
 public record SBFPhaseEndManager(SBFGameManager gameManager) implements SBFGameManagerHelper {

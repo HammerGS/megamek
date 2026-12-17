@@ -64,9 +64,9 @@ import megamek.common.interfaces.ForceAssignable;
 import megamek.common.jacksonAdapters.SBFFormationDeserializer;
 import megamek.common.jacksonAdapters.SBFFormationSerializer;
 import megamek.common.options.OptionsConstants;
-import megamek.common.units.Terrains;
 import megamek.common.units.Deployable;
 import megamek.common.units.Entity;
+import megamek.common.units.Terrains;
 
 /**
  * Represents a Strategic Battle Force Formation composed of one or more SBF Units.

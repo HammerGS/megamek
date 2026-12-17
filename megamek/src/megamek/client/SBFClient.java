@@ -39,12 +39,12 @@ import java.util.List;
 import java.util.Objects;
 
 import megamek.client.ui.clientGUI.GUIPreferences;
-import megamek.common.interfaces.ForceAssignable;
-import megamek.common.game.InGameObject;
 import megamek.common.Report;
 import megamek.common.actions.EntityAction;
 import megamek.common.event.board.GameBoardChangeEvent;
 import megamek.common.force.Forces;
+import megamek.common.game.InGameObject;
+import megamek.common.interfaces.ForceAssignable;
 import megamek.common.net.enums.PacketCommand;
 import megamek.common.net.packets.InvalidPacketDataException;
 import megamek.common.net.packets.Packet;

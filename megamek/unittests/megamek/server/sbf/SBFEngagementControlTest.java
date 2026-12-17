@@ -37,12 +37,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
-import static org.mockito.Mockito.when;
 import static org.mockito.Mockito.verify;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.Mockito.when;
 
 import java.util.ArrayDeque;
 import java.util.Arrays;
@@ -51,11 +51,11 @@ import java.util.Queue;
 
 import megamek.common.Hex;
 import megamek.common.Player;
+import megamek.common.alphaStrike.ASDamageVector;
 import megamek.common.board.Board;
 import megamek.common.board.BoardLocation;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
-import megamek.common.alphaStrike.ASDamageVector;
 import megamek.common.strategicBattleSystems.SBFElementType;
 import megamek.common.strategicBattleSystems.SBFEngagementOrders.Order;
 import megamek.common.strategicBattleSystems.SBFFormation;

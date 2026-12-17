@@ -44,20 +44,20 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 import megamek.common.Player;
-import megamek.common.units.Terrains;
 import megamek.common.alphaStrike.AlphaStrikeElement;
 import megamek.common.options.OptionsConstants;
 import megamek.common.strategicBattleSystems.SBFElementType;
 import megamek.common.strategicBattleSystems.SBFFormation;
 import megamek.common.strategicBattleSystems.SBFGame;
 import megamek.common.strategicBattleSystems.SBFScenarioProgress;
-import megamek.common.strategicBattleSystems.SBFScenarioProgress.IntelBonus;
-import megamek.common.strategicBattleSystems.SBFScenarioProgress.ScenarioRole;
 import megamek.common.strategicBattleSystems.SBFScenarioProgress.InitialIntelligence;
 import megamek.common.strategicBattleSystems.SBFScenarioProgress.InitiativeOrders;
+import megamek.common.strategicBattleSystems.SBFScenarioProgress.IntelBonus;
+import megamek.common.strategicBattleSystems.SBFScenarioProgress.ScenarioRole;
 import megamek.common.strategicBattleSystems.SBFUnit;
 import megamek.common.strategicBattleSystems.SBFUnit.InitiativeAbility;
 import megamek.common.strategicBattleSystems.SBFUnitConverter;
+import megamek.common.units.Terrains;
 
 /** Side-wide initiative, IO:BF pp. 194–195, 206–207 and 223. Evaluated before the round counter advances. */
 final class SBFInitiativeModifiers {

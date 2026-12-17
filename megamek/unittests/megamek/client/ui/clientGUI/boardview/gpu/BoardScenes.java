@@ -19,7 +19,6 @@ import java.util.function.Function;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.FloatArray;
 import megamek.client.ui.clientGUI.boardview.BoardArtwork;
 import megamek.client.ui.clientGUI.boardview.BoardHexText;
 import megamek.common.Hex;

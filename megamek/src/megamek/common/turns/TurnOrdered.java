@@ -693,7 +693,7 @@ public abstract class TurnOrdered implements ITurnOrdered {
                 if (num_normal_turns[index] == 0) {
                     continue;
                 }
-                
+
                 // Number to move. Changes based on front-loaded initiative
                 ntm = Game.rulesManager.getRulesGame().getInitiativeOrder(num_normal_turns, index,
                             min, game.getOptions().booleanOption(OptionsConstants.INIT_FRONT_LOAD_INITIATIVE));
@@ -731,7 +731,7 @@ public abstract class TurnOrdered implements ITurnOrdered {
                     // Return the number of units per init turn
                     ntm = Game.rulesManager.getRulesGame().getInitiativeOrder(num_even_turns, index,
                           min, game.getOptions().booleanOption(OptionsConstants.INIT_FRONT_LOAD_INITIATIVE));
-                    
+
                     for (int j = 0; j < ntm; j++) {
                         turns.addEven(order[index]);
                         num_even_turns[index]--;
@@ -780,7 +780,7 @@ public abstract class TurnOrdered implements ITurnOrdered {
                 // Return the number of units per init turn
                 ntm = Game.rulesManager.getRulesGame().getInitiativeOrder(num_jumpship_turns, index,
                       minJS, game.getOptions().booleanOption(OptionsConstants.INIT_FRONT_LOAD_INITIATIVE));
-                
+
                 for (int j = 0; j < ntm; j++) {
                     turns.addJumpship(order[index]);
                     num_jumpship_turns[index]--;
@@ -805,7 +805,7 @@ public abstract class TurnOrdered implements ITurnOrdered {
                 // Return the number of units per init turn
                 ntm = Game.rulesManager.getRulesGame().getInitiativeOrder(num_warship_turns, index,
                       minWS, game.getOptions().booleanOption(OptionsConstants.INIT_FRONT_LOAD_INITIATIVE));
-                
+
                 for (int j = 0; j < ntm; j++) {
                     turns.addWarship(order[index]);
                     num_warship_turns[index]--;
@@ -830,7 +830,7 @@ public abstract class TurnOrdered implements ITurnOrdered {
                 // Return the number of units per init turn
                 ntm = Game.rulesManager.getRulesGame().getInitiativeOrder(num_dropship_turns, index,
                       minDS, game.getOptions().booleanOption(OptionsConstants.INIT_FRONT_LOAD_INITIATIVE));
-                
+
                 for (int j = 0; j < ntm; j++) {
                     turns.addDropship(order[index]);
                     num_dropship_turns[index]--;
@@ -855,7 +855,7 @@ public abstract class TurnOrdered implements ITurnOrdered {
                 // Return the number of units per init turn
                 ntm = Game.rulesManager.getRulesGame().getInitiativeOrder(num_small_craft_turns, index,
                       minSC, game.getOptions().booleanOption(OptionsConstants.INIT_FRONT_LOAD_INITIATIVE));
-                
+
                 for (int j = 0; j < ntm; j++) {
                     turns.addSmallCraft(order[index]);
                     num_small_craft_turns[index]--;
@@ -880,7 +880,7 @@ public abstract class TurnOrdered implements ITurnOrdered {
                 // Return the number of units per init turn
                 ntm = Game.rulesManager.getRulesGame().getInitiativeOrder(num_telemissile_turns, index,
                       minTM, game.getOptions().booleanOption(OptionsConstants.INIT_FRONT_LOAD_INITIATIVE));
-                
+
                 for (int j = 0; j < ntm; j++) {
                     turns.addTelemissile(order[index]);
                     num_telemissile_turns[index]--;

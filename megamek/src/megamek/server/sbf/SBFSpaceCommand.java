@@ -39,8 +39,8 @@ import java.util.Locale;
 import java.util.Objects;
 
 import megamek.common.alphaStrike.BattleForceSUA;
-import megamek.common.options.SBFRuleOptions;
 import megamek.common.compute.Compute;
+import megamek.common.options.SBFRuleOptions;
 import megamek.common.strategicBattleSystems.SBFCapitalSector;
 import megamek.common.strategicBattleSystems.SBFCapitalSector.Ring;
 import megamek.common.strategicBattleSystems.SBFFormation;

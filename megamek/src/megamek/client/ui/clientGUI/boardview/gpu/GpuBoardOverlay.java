@@ -6,7 +6,6 @@ import static megamek.client.ui.clientGUI.boardview.gpu.GpuBoardMarks.*;
 import static megamek.client.ui.clientGUI.boardview.gpu.UnitPlacement.*;
 import static megamek.client.ui.gdx.UiTheme.alpha;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
