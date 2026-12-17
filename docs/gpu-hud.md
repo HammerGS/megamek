@@ -920,11 +920,12 @@ frame time, and who receives the window's input. Screens install a stage or an `
 `host.input(...)`. The Vulkan window calls that receiver straight from its GLFW callbacks; on the OpenGL fallback
 `GdxHost` wraps it for libGDX's event queue. `UiCursorCapture` hides and moves the cursor through its host's
 `Desktop` side. The toolkit (`megamek.client.ui.gdx`) still holds the OpenGL fallback's implementations
-(`GdxBatch`, `GdxTexture`, `GdxHost`, `UiBackdropBlur`, the shader of `UiSignalFeed`). The positions a board view
-reports to the HUD (`GpuHud.HudView`) are still libGDX vectors, as are the board's math, model and mesh types. The
-board's own gestures and the application shell (scene listeners, tasks posted to the GPU thread, frame-rate caps,
-the window mode) still go through libGDX, which the Vulkan window serves with proxies. Image loading, the OpenGL
-fallback and desktop runtime packaging still depend on libGDX.
+(`GdxBatch`, `GdxTexture`, `GdxHost`, `UiBackdropBlur`, the shader of `UiSignalFeed`). A board view reports its
+units' rectangles, heads and positions to the HUD (`GpuHud.HudView`) in MegaMek's `Vector2` and `Rectangle`;
+`GpuHudProjection` and `GpuNameplates.project` convert what the board camera returns. The board's own math, model
+and mesh types stay libGDX's. The board's own gestures and the application shell (scene listeners, tasks posted to
+the GPU thread, frame-rate caps, the window mode) still go through libGDX, which the Vulkan window serves with
+proxies. Image loading, the OpenGL fallback and desktop runtime packaging still depend on libGDX.
 
 `:megamek:vulkanBoard -PcheckUi=true` checks loading, cards, editor text, print cancellation and the Game Master
 tooltip. At two scales it compares tooltip output for the macOS Control symbol and a missing character with the

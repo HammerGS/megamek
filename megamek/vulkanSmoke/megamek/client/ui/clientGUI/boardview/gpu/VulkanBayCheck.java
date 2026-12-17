@@ -203,7 +203,7 @@ record VulkanBayCheck(BoardSource.Frame parked, BoardSource.Frame loaded, BoardS
         var hud = units.hudView(camera, camera.camera.viewportWidth, 1, true, GpuBoardClicks.Pick.NONE,
               Entity.NONE, GpuFireOrders.Snapshot.EMPTY);
         var anchor = hud.unitHeads().get(squad);
-        if (anchor == null || projected == null || !anchor.epsilonEquals(projected, .01f)) {
+        if (anchor == null || projected == null || anchor.dst(projected.x, projected.y) > .01f) {
             throw new AssertionError("Bay label detached from the moving squad " + anchor + " vs " + projected);
         }
     }

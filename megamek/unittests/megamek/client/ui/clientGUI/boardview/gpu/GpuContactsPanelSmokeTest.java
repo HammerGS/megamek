@@ -24,7 +24,6 @@ import java.util.List;
 import java.util.function.UnaryOperator;
 
 import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.math.Rectangle;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
@@ -39,6 +38,7 @@ import megamek.client.ui.widgets.Button;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Vector2;

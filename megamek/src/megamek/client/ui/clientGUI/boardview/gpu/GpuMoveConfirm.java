@@ -7,8 +7,6 @@ import static megamek.client.ui.gdx.UiKit.text;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
@@ -18,8 +16,10 @@ import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.ManeuverType;
 import megamek.common.board.Coords;
 

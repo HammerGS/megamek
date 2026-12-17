@@ -12,7 +12,6 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.math.Rectangle;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.RandomMapForm;
 import megamek.client.ui.Messages;
@@ -32,6 +31,7 @@ import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Skin;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;

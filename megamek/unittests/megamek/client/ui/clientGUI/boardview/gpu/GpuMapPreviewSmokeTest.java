@@ -19,15 +19,14 @@ import javax.swing.SwingUtilities;
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.TextField;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.Hex;
 import megamek.common.board.Board;
 import megamek.common.board.BoardFile;
@@ -349,7 +348,7 @@ class GpuMapPreviewSmokeTest {
         float gap = GpuLosPanel.LINE_CLEARANCE - .5f;
         Rectangle clearance = new Rectangle(panel.getX() - gap, panel.getY() - gap,
               panel.getWidth() + 2 * gap, panel.getHeight() + 2 * gap);
-        assertFalse(Intersector.intersectSegmentRectangle(from, to, clearance), "Panel must leave the whole line and endpoints clear");
+        assertFalse(GpuHudTestStage.crosses(from, to, clearance), "Panel must leave the whole line and endpoints clear");
         assertTrue(panel.getX() >= 0 && panel.getRight() <= stage.getWidth());
         assertTrue(panel.getY() >= 0 && panel.getTop() <= stage.getHeight());
     }

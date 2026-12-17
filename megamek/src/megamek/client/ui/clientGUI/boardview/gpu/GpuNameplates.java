@@ -17,8 +17,6 @@ import java.util.Objects;
 import java.util.Set;
 
 import com.badlogic.gdx.graphics.Camera;
-import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.bot.princess.BehaviorSettings;
 import megamek.client.ui.clientGUI.boardview.BoardElectronicWarfare;
@@ -37,11 +35,13 @@ import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegion;
 import megamek.client.ui.widgets.TextureRegionDrawable;
 import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.units.Entity;
 
 /**
@@ -184,7 +184,8 @@ final class GpuNameplates implements GpuHud.Component {
      * {@link GpuHud.HudView#unitHeads} with through this; a unit without a head gets no plate.
      */
     static Vector2 project(Camera camera, Vector3 anchor) {
-        return BoardCamera.project(camera, anchor);
+        var point = BoardCamera.project(camera, anchor);
+        return point == null ? null : new Vector2(point.x, point.y);
     }
 
     @Override

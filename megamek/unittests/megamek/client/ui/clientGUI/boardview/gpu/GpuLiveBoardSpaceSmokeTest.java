@@ -710,7 +710,7 @@ class GpuLiveBoardSpaceSmokeTest {
         live.frame.set(arrived.withTimeline(List.of()));
         Vector3 start = BoardGeometry.center(path.getFirst().coords(), 0);
         Vector3 end = BoardGeometry.center(path.getLast().coords(), 0);
-        com.badlogic.gdx.math.Vector2 shown = null;
+        Vector2 shown = null;
         for (int frame = 0; frame < 300 && shown == null; frame++) {
             live.draw(1, 1 / 30f);
             var position = live.hudView().unitPositions().get(ARCHER);
@@ -775,7 +775,7 @@ class GpuLiveBoardSpaceSmokeTest {
         assertNotNull(head, id + " has a head");
         assertEquals(middle.x, head.x, 1, id + ": the head straight above the model");
         assertEquals(top, head.y, 2, id + ": the head at the model's top");
-        com.badlogic.gdx.math.Rectangle rect = view.unitRects().get(id);
+        var rect = view.unitRects().get(id);
         assertEquals(head.y, rect.y + rect.height, .5f, id + ": its rectangle reaches up to the head");
         assertEquals(.55f * live.hexPixels(), rect.width, 1, id + ": and is .55 of a hex wide");
         assertEquals(head.x, rect.x + rect.width / 2, 1, id + ": around the model's middle");
@@ -942,16 +942,16 @@ class GpuLiveBoardSpaceSmokeTest {
     /** The labels draw a leader from each placed card that leaves its target's head free, ending in a diamond. */
     private static void verifyLeaders(Live live) throws Exception {
         GpuTargetCards cards = (GpuTargetCards) GpuTestSupport.field(live.hud, "targetCards");
-        Map<TargetKey, com.badlogic.gdx.math.Rectangle> placed = cards.placed();
+        var placed = cards.placed();
         assertEquals(2, placed.size(), "Both targets' cards are placed");
         assertEquals(placed, GpuTestSupport.field(GpuTestSupport.field(live.hud, "boardLabels"), "cards"), "The labels have this frame's cards");
         GpuHud.HudView view = live.hudView();
         Pixmap window = live.window();
         try {
             int leaders = 0;
-            for (Map.Entry<TargetKey, com.badlogic.gdx.math.Rectangle> card : placed.entrySet()) {
+            for (var card : placed.entrySet()) {
                 var head = view.head(card.getKey());
-                if (card.getValue().contains(head)) {
+                if (card.getValue().contains(head.x, head.y)) {
                     continue;
                 }
                 int rgba = live.pixel(window, new Vector2(head.x, head.y));

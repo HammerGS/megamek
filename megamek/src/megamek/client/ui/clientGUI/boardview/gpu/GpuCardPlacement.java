@@ -9,7 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import com.badlogic.gdx.math.Rectangle;
+import megamek.client.ui.widgets.Rectangle;
+
 
 /**
  * Where the target cards float over the board (C.1 G9, r2 section 5): the prototype's layout.js, in stage units with

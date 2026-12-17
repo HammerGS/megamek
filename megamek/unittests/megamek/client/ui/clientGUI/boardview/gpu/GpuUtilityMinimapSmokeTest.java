@@ -20,7 +20,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
 import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.bot.AIType;
 import megamek.client.ui.Messages;
@@ -35,6 +34,7 @@ import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Vector2;
 import megamek.common.ResolvedAttack;

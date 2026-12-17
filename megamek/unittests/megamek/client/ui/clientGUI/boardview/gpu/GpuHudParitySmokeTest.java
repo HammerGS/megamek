@@ -756,7 +756,7 @@ class GpuHudParitySmokeTest {
                 failures.add(region.actor() + " is not shown");
                 continue;
             }
-            com.badlogic.gdx.math.Rectangle bounds = UiTestStage.bounds(actor);
+            var bounds = UiTestStage.bounds(actor);
             float y = height - bounds.y - bounds.height;
             report.append(String.format(Locale.ROOT,
                   "%-24s mock %4d %4d %4d %4d | ours %6.1f %6.1f %6.1f %6.1f | delta %+6.1f %+6.1f %+6.1f %+6.1f%n",
@@ -773,7 +773,7 @@ class GpuHudParitySmokeTest {
               "target-cards", "toast-stack")) {
             Actor actor = live.hud.stage.getRoot().findActor(name);
             if (actor != null && GpuBoardTestUi.shown(actor)) {
-                com.badlogic.gdx.math.Rectangle bounds = UiTestStage.bounds(actor);
+                var bounds = UiTestStage.bounds(actor);
                 report.append(String.format(Locale.ROOT, "%-24s ours %6.1f %6.1f %6.1f %6.1f%n    %s%n", name,
                       bounds.x, height - bounds.y - bounds.height, bounds.width, bounds.height,
                       GpuBoardTestUi.texts(actor)));

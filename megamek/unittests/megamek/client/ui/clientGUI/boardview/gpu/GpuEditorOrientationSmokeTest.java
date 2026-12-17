@@ -154,7 +154,7 @@ class GpuEditorOrientationSmokeTest {
                     float scale = GpuBoardTestUi.stage().getWidth() / boardCamera.camera.viewportWidth;
                     expected.scl(scale); origin.scl(scale);
                     assertEquals(0, tip.dst(expected.x, expected.y), .01f, "The arrow is centered on the north edge");
-                    assertTrue(new com.badlogic.gdx.math.Vector2(text.x - tip.x, text.y - tip.y).nor().dot(expected.sub(origin).nor()) > .999,
+                    assertTrue(new Vector2(text.x - tip.x, text.y - tip.y).nor().dot(expected.sub(origin).nor()) > .999,
                           "N lies outside the north edge, including orbit and perspective");
                     assertNull(GpuBoardTestUi.stage().hit(tip.x, tip.y, true), "The compass cannot intercept map clicks");
                     return tip;

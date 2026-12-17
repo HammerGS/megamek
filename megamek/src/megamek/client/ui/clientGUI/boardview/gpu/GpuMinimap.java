@@ -6,7 +6,6 @@ import java.nio.IntBuffer;
 import java.util.List;
 
 import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiCursorCapture;
@@ -24,6 +23,7 @@ import megamek.client.ui.widgets.Stack;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Texture;
 import megamek.client.ui.widgets.TextureRegion;
+import megamek.client.ui.widgets.Vector2;
 import megamek.client.ui.widgets.Widget;
 import megamek.common.board.Coords;
 

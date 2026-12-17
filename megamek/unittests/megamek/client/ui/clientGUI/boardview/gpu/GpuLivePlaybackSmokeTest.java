@@ -19,7 +19,6 @@ import java.util.Set;
 import java.util.function.BooleanSupplier;
 
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
-import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuLiveBoardSpaceSmokeTest.Live;
@@ -27,6 +26,7 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
@@ -220,7 +220,7 @@ class GpuLivePlaybackSmokeTest {
                 assertNull(play.playback.movement(), "The walk waits for the review");
                 assertFalse(play.playback.waiting().contains(shot.result().id()), "So does the shot");
                 assertEquals(start, play.shown(QUICKDRAW).location().coords(), "The board keeps the Quickdraw");
-                assertTrue(play.position(QUICKDRAW).epsilonEquals(play.centre(start), .01f), "where it stood");
+                assertEquals(0, play.position(QUICKDRAW).dst(play.centre(start)), .01f, "where it stood");
                 assertEquals(start, play.unit(QUICKDRAW).position(), "The HUD keeps it there too");
                 assertEquals(armor, play.atlas().armor(), "and the Atlas's armor");
 
@@ -527,7 +527,7 @@ class GpuLivePlaybackSmokeTest {
 
         /** The newest pop-up stands over unit {@code id}: 18 right of the middle of its screen rectangle (.pop3d). */
         void assertAtTarget(int id) throws Exception {
-            com.badlogic.gdx.math.Rectangle rect = live.hudView().unitRects().get(id);
+            var rect = live.hudView().unitRects().get(id);
             assertNotNull(rect, id + " is drawn");
             assertEquals(rect.x + rect.width / 2 + 18, newest().getX(), 1.5f, "The pop-up stands at " + id);
         }

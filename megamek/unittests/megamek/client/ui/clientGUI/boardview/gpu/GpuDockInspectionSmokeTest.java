@@ -16,13 +16,13 @@ import java.util.Map;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
+import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.TextField;
 import megamek.client.ui.widgets.Vector2;
 import megamek.common.enums.GamePhase;
@@ -104,7 +104,7 @@ class GpuDockInspectionSmokeTest {
                             Actor utilities = find(hud, "utility-bar");
                             assertTrue(chat.getText().isEmpty());
                             assertTrue(chat.isDescendantOf(utilities));
-                            assertTrue(bounds(utilities).contains(bounds(chat)));
+                            assertTrue(UiTestStage.contains(utilities, chat));
                             assertEquals("utility-plate", chat.getParent().getName(),
                                   "chat is a button of the utility bar's plate");
                             boolean hintShown = find(hud, "hint-line").getParent().isVisible();
@@ -139,7 +139,7 @@ class GpuDockInspectionSmokeTest {
                             assertTrue(bounds(column).height > 0);
                             hud.state.overview = true;
                             show(hud, frame);
-                            assertTrue(bounds(utilities).contains(bounds(chat)));
+                            assertTrue(UiTestStage.contains(utilities, chat));
                             Vector2 fieldPoint = field.localToStageCoordinates(new Vector2(10, 10));
                             assertTrue(hud.stage.hit(fieldPoint.x, fieldPoint.y, true).isDescendantOf(panel),
                                   "chat remains usable over the forces overview");

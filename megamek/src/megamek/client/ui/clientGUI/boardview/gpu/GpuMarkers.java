@@ -37,7 +37,6 @@ import com.badlogic.gdx.graphics.g3d.utils.ModelBuilder;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Quaternion;
-import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.Disposable;
@@ -48,6 +47,7 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.FontHandler;
 import megamek.client.ui.util.UIUtil;
 import megamek.client.ui.widgets.Batch;
+import megamek.client.ui.widgets.Rectangle;
 import megamek.common.board.Coords;
 
 /** Shared GL-owned marker artwork and camera-aware placement. No game rules or entity state live here. */

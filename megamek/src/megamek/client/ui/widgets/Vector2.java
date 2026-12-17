@@ -75,8 +75,48 @@ public final class Vector2 {
         return set(x * (1 - part) + to.x * part, y * (1 - part) + to.y * part);
     }
 
+    /** Adds another offset, scaled. */
+    public Vector2 mulAdd(Vector2 other, float scale) {
+        return add(other.x * scale, other.y * scale);
+    }
+
+    /** Keeps the direction at length one; an offset of no length stays as it is. */
+    public Vector2 nor() {
+        float length = len();
+        return length == 0 ? this : set(x / length, y / length);
+    }
+
+    /** A quarter turn, counterclockwise for a turn that is not negative. */
+    public Vector2 rotate90(int turn) {
+        return turn >= 0 ? set(-y, x) : set(y, -x);
+    }
+
+    public float dot(Vector2 other) {
+        return x * other.x + y * other.y;
+    }
+
+    /** The direction counterclockwise from the x axis, from 0 up to 360. */
+    public float angleDeg() {
+        float angle = (float) Math.atan2(y, x) * (180 / (float) Math.PI);
+        return angle < 0 ? angle + 360 : angle;
+    }
+
+    public boolean isZero() {
+        return x == 0 && y == 0;
+    }
+
+    /** Whether the squared length is below {@code margin}. */
+    public boolean isZero(float margin) {
+        return len2() < margin;
+    }
+
     public float len() {
         return (float) Math.sqrt(x * x + y * y);
+    }
+
+    /** The squared length. */
+    public float len2() {
+        return x * x + y * y;
     }
 
     public float dst(float x, float y) {

@@ -5,9 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.math.Vector2;
+import megamek.client.ui.widgets.Rectangle;
+import megamek.client.ui.widgets.Vector2;
 import org.junit.jupiter.api.Test;
 
 class GpuBoardLabelsTest {
@@ -22,9 +21,9 @@ class GpuBoardLabelsTest {
                 Vector2 from = aside.cpy();
                 Vector2 to = centre.cpy().add(aside);
                 assertTrue(GpuBoardLabels.clip(from, to, source, target));
-                assertFalse(Intersector.intersectSegmentRectangle(from, to, source));
-                assertFalse(Intersector.intersectSegmentRectangle(from, to, target));
-                assertEquals(0, to.cpy().sub(from).nor().crs(centre.cpy().nor()), .0001f);
+                assertFalse(GpuHudTestStage.crosses(from, to, source));
+                assertFalse(GpuHudTestStage.crosses(from, to, target));
+                assertEquals(0, GpuBoardLabelsSmokeTest.cross(to.cpy().sub(from).nor(), centre.cpy().nor()), .0001f);
                 assertTrue(to.cpy().sub(from).dot(centre) > 0, "Trimming must not reverse a short line");
 
                 Vector2 reverseFrom = centre.cpy().add(aside);
@@ -52,7 +51,7 @@ class GpuBoardLabelsTest {
         Vector2 from = source.getCenter(new Vector2());
         Vector2 to = new Vector2(400, 200);
         assertTrue(GpuBoardLabels.clip(from, to, source, null));
-        assertFalse(Intersector.intersectSegmentRectangle(from, to, source));
+        assertFalse(GpuHudTestStage.crosses(from, to, source));
         assertEquals(new Vector2(400, 200), to);
         assertEquals(new Rectangle(0, 0, 40, 100), source);
     }

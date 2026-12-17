@@ -31,7 +31,6 @@ import java.util.stream.Stream;
 
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Rectangle;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
@@ -48,6 +47,7 @@ import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Layout;
+import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Slider;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.TextButton;

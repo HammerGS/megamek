@@ -2,10 +2,10 @@
 package megamek.client.ui.clientGUI.boardview.gpu;
 
 import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.boardeditor.BoardEditorSession.Action;
 import megamek.client.ui.boardeditor.BoardEditorSession.Command;
 import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
 
 /** Document gestures shared by the board windows. Only the current window owns the wheel accumulator. */

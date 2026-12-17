@@ -186,7 +186,7 @@ class UiNumberSmokeTest {
                 Actor popup = ui.stage.getRoot().findActor("editor-number-popup");
                 Label readout = ui.stage.getRoot().findActor("editor-slider-value-Height");
                 assertEquals("2", readout.getText().toString());
-                assertTrue(UiTestStage.bounds(popup).contains(UiTestStage.bounds(readout)), "The value is inside the open slider popup");
+                assertTrue(UiTestStage.contains(popup, readout), "The value is inside the open slider popup");
                 assertTrue(readout.getWidth() >= readout.getPrefWidth(), "The number must not be clipped");
                 assertTrue(popup.getHeight() > 60 && popup.getY() > 300, "Popover must be visibly placed above the caption");
                 float popupWidth = popup.getWidth();

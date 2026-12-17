@@ -34,9 +34,6 @@ import java.util.function.Function;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
@@ -48,7 +45,9 @@ import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.ResolvedAttack;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
@@ -226,7 +225,7 @@ class GpuBoardLabelsSmokeTest {
                 labels.state.update(moving, GpuUnitRecord.Snapshot.EMPTY, false);
                 frame(board, false, unit(scene, PANTHER).location().coords(), 118, 1147, 660);
                 draw(hud, board, overlay, labels, frame);
-                Vector2 pinHex = board.screen(onRoute(ground(scene, run.pins().getFirst().coords())));
+                var pinHex = board.screen(onRoute(ground(scene, run.pins().getFirst().coords())));
                 assertCentred(labels.pin(1), pinHex.x, pinHex.y, "Waypoint 1 sits on the route at its hex");
                 assertNull(labels.pin(2));
                 capture(hud, "labels-03", "03-waypoint-route.jpg", new Crop("pin", labels.pin(1), 1217, 595), new Crop("area", area(hud, 860, 380, 660, 520), 860,
@@ -394,7 +393,7 @@ class GpuBoardLabelsSmokeTest {
                       new GpuMovePlan.Step(atlas, scene.boardId(), floor + 2, 0, GpuMovePlan.Band.WALK, false));
                 show(labels, hud, board, view, move(ATLAS, floors, List.of(), floors, Map.of(), true));
                 for (int number : new int[] { 1, 2 }) {
-                    Vector2 centre = board.screen(onRoute(BoardGeometry.center(atlas, floor + number)));
+                    var centre = board.screen(onRoute(BoardGeometry.center(atlas, floor + number)));
                     assertCentred(labels.pin(number), centre.x, centre.y,
                           "Waypoint " + number + " follows its floor");
                 }
@@ -547,10 +546,10 @@ class GpuBoardLabelsSmokeTest {
                         labels.update(hud, frameOf(null, GpuHudFixtures.status(), panels(GpuMovePlan.Snapshot.EMPTY,
                               GpuFireOrders.Snapshot.EMPTY, preview), GpuReportLog.Snapshot.EMPTY), view);
                         assertEquals(2, guides(labels));
-                        assertTrue(new Vector2(423, near).epsilonEquals(endpoint(labels, 0, "from"), .01f));
-                        assertTrue(new Vector2(423, far).epsilonEquals(endpoint(labels, 0, "to"), .01f));
-                        assertTrue(new Vector2(417, far).epsilonEquals(endpoint(labels, 1, "from"), .01f));
-                        assertTrue(new Vector2(417, near).epsilonEquals(endpoint(labels, 1, "to"), .01f));
+                        assertEquals(0, endpoint(labels, 0, "from").dst(423, near), .01f);
+                        assertEquals(0, endpoint(labels, 0, "to").dst(423, far), .01f);
+                        assertEquals(0, endpoint(labels, 1, "from").dst(417, far), .01f);
+                        assertEquals(0, endpoint(labels, 1, "to").dst(417, near), .01f);
                     }
                 }
             } finally {
@@ -594,12 +593,12 @@ class GpuBoardLabelsSmokeTest {
                         Vector2 from = endpoint(labels, index, "from");
                         Vector2 to = endpoint(labels, index, "to");
                         Vector2 along = new Vector2(to).sub(from).nor();
-                        assertEquals(3, Math.abs(along.crs(ghost.getCenter(new Vector2()).sub(from))), .01f,
+                        assertEquals(3, Math.abs(cross(along, ghost.getCenter(new Vector2()).sub(from))), .01f,
                               "The guide passes beside the elevated ghost centre at level " + level);
-                        assertEquals(3, Math.abs(along.crs(enemy.getCenter(new Vector2()).sub(from))), .01f,
+                        assertEquals(3, Math.abs(cross(along, enemy.getCenter(new Vector2()).sub(from))), .01f,
                               "The guide passes beside the displayed target centre");
-                        assertFalse(Intersector.intersectSegmentRectangle(from, to, ghost));
-                        assertFalse(Intersector.intersectSegmentRectangle(from, to, enemy));
+                        assertFalse(GpuHudTestStage.crosses(from, to, ghost));
+                        assertFalse(GpuHudTestStage.crosses(from, to, enemy));
                     }
                 }
                 // Selecting a movement mode can mark the preview as planned before it has any route or ghost.
@@ -657,10 +656,8 @@ class GpuBoardLabelsSmokeTest {
                 labels.update(hud, frame, view(units, Entity.NONE));
                 Actor crab = badge(labels, view(units, Entity.NONE), KING_CRAB);
                 Actor wolf = badge(labels, view(units, Entity.NONE), TIMBER_WOLF);
-                Rectangle overlap = new Rectangle();
-                assertTrue(Intersector.intersectRectangles(GpuHudTestStage.bounds(crab),
-                      GpuHudTestStage.bounds(wolf), overlap) && overlap.width > 10 && overlap.height > 10,
-                      "The two badges overlap: " + overlap);
+                Rectangle overlap = GpuHudTestStage.shared(GpuHudTestStage.bounds(crab), GpuHudTestStage.bounds(wolf));
+                assertTrue(overlap.width > 10 && overlap.height > 10, "The two badges overlap: " + overlap);
                 assertTrue(crab.getZIndex() < wolf.getZIndex(), "The preview's order draws the Timber Wolf's last");
                 Pixmap normal = draw(hud, "labels-badges-order-normal");
                 assertTrue(onShare(normal, overlap) < .1f, "No .on badge over the overlap");
@@ -987,6 +984,11 @@ class GpuBoardLabelsSmokeTest {
         return area;
     }
 
+    /** The cross product of two offsets: how far the second lies to the left of the first, times their lengths. */
+    static float cross(Vector2 one, Vector2 other) {
+        return one.x * other.y - one.y * other.x;
+    }
+
     private static Actor badge(Labels labels, GpuHud.HudView view, int unit) {
         Vector2 head = view.unitHeads().get(unit);
         return all(labels.root, "tn-badge").stream().filter(actor -> {
@@ -1027,7 +1029,7 @@ class GpuBoardLabelsSmokeTest {
         assertNotNull(pin, "Waypoint " + number);
         assertTrue(pin.isVisible(), "Waypoint " + number + " shows");
         assertEquals(List.of(String.valueOf(number)), texts(pin));
-        Vector2 centre = board.screen(onRoute(ground(scene, hex)));
+        var centre = board.screen(onRoute(ground(scene, hex)));
         assertCentred(pin, centre.x, centre.y, "Waypoint " + number + " on the route at " + hex);
     }
 

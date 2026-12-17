@@ -5,7 +5,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.badlogic.gdx.math.MathUtils;
-import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
@@ -15,6 +14,7 @@ import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
+import megamek.client.ui.widgets.Vector2;
 
 /**
  * Short text on small plates over the board's hexes: the Damage overlay's expected damage centred on each tinted hex,
@@ -119,7 +119,7 @@ final class GpuBoardTags implements GpuHud.Component {
             return null;
         }
         var pointer = root.stageToLocalCoordinates(stage.screenToStageCoordinates(
-              new megamek.client.ui.widgets.Vector2(stage.host().pointerX(), stage.host().pointerY())));
+              new Vector2(stage.host().pointerX(), stage.host().pointerY())));
         for (int index = shown - 1; index >= 0; index--) {
             Plate plate = plates.get(index);
             Table table = plate.table;

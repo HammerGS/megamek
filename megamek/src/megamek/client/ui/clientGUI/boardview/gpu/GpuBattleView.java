@@ -36,7 +36,6 @@ import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.graphics.glutils.ShapeRenderer;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
-import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.OrientedBoundingBox;
@@ -63,6 +62,7 @@ import megamek.client.ui.widgets.Color;
 import megamek.client.ui.widgets.InputMultiplexer;
 import megamek.client.ui.widgets.InputProcessor;
 import megamek.client.ui.widgets.Keys;
+import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Stage;
 import megamek.common.Configuration;
 import megamek.common.board.Coords;
@@ -2624,7 +2624,7 @@ class GpuBattleView extends ApplicationAdapter {
                     float distance = dx * dx + (candidateY - origin.y) * (candidateY - origin.y);
                     if (distance < nearest) {
                         nearest = distance;
-                        result.setPosition(left, candidateY);
+                        result.set(left, candidateY, result.width, result.height);
                     }
                 }
                 if (obstacle != null) {

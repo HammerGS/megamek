@@ -24,9 +24,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Rectangle;
-import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.bot.AIType;
@@ -43,7 +40,9 @@ import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;
+import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Table;
+import megamek.client.ui.widgets.Vector2;
 import megamek.common.board.Coords;
 import megamek.common.enums.GamePhase;
 import megamek.common.game.BotStatus;
@@ -934,8 +933,7 @@ class GpuNameplatesSmokeTest {
         Rectangle overlap = new Rectangle();
         for (int first = 0; first < list.size(); first++) {
             for (int second = first + 1; second < list.size(); second++) {
-                if (Intersector.intersectRectangles(list.get(first), list.get(second), overlap)
-                      && overlap.width > .5f && overlap.height > .5f) {
+                if (GpuHudTestStage.overlap(list.get(first), list.get(second), .5f)) {
                     pairs++;
                 }
             }

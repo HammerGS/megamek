@@ -19,12 +19,12 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.graphics.glutils.HdpiUtils;
-import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Group;
 import megamek.client.ui.widgets.Label;
 import megamek.client.ui.widgets.Layout;
+import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Vector2;
@@ -239,6 +239,13 @@ public final class UiTestStage {
             result.dispose();
             reference.dispose();
         }
+    }
+
+    /** Whether one actor's bounds lie within another's. */
+    public static boolean contains(Actor outer, Actor inner) {
+        Rectangle around = bounds(outer), box = bounds(inner);
+        return box.x >= around.x && box.y >= around.y && box.x + box.width <= around.x + around.width
+              && box.y + box.height <= around.y + around.height;
     }
 
     /** The actor's bounds in stage units, y up; the window's lower left corner is the stage's. */

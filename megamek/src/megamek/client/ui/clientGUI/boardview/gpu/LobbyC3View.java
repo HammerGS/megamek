@@ -10,7 +10,6 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.IntFunction;
 
-import com.badlogic.gdx.math.Vector2;
 import jakarta.annotation.Nullable;
 import megamek.client.lobby.C3NetworkBoard;
 import megamek.client.lobby.C3NetworkBoard.Network;
@@ -46,6 +45,7 @@ import megamek.client.ui.widgets.ScrollPane;
 import megamek.client.ui.widgets.Table;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.Value;
+import megamek.client.ui.widgets.Vector2;
 import megamek.client.ui.widgets.WidgetGroup;
 
 /**

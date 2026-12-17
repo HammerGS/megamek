@@ -10,13 +10,13 @@ import java.util.Set;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration;
 import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.math.Intersector;
-import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Group;
+import megamek.client.ui.widgets.Rectangle;
 import megamek.client.ui.widgets.Stage;
+import megamek.client.ui.widgets.Vector2;
 
 /**
  * The component harness (rebuild plan E rule 6): a hidden 1920 x 1080 window with the HUD skin, the kit and a Stage
@@ -126,6 +126,25 @@ final class GpuHudTestStage {
         return UiTestStage.bounds(actor);
     }
 
+    /** The part two boxes share; its width or height is not positive when they are apart. */
+    static Rectangle shared(Rectangle one, Rectangle other) {
+        float left = Math.max(one.x, other.x), bottom = Math.max(one.y, other.y);
+        return new Rectangle(left, bottom, Math.min(one.x + one.width, other.x + other.width) - left,
+              Math.min(one.y + one.height, other.y + other.height) - bottom);
+    }
+
+    /** Whether the part two boxes share is wider and taller than {@code slack}. */
+    static boolean overlap(Rectangle one, Rectangle other, float slack) {
+        Rectangle shared = shared(one, other);
+        return shared.width > slack && shared.height > slack;
+    }
+
+    /** Whether the segment touches the box, by libGDX's test: a reference the HUD's own geometry does not share. */
+    static boolean crosses(Vector2 from, Vector2 to, Rectangle box) {
+        return com.badlogic.gdx.math.Intersector.intersectSegmentRectangle(from.x, from.y, to.x, to.y,
+              new com.badlogic.gdx.math.Rectangle(box.x, box.y, box.width, box.height));
+    }
+
     /**
      * The E rule 6 layout checks: the actor lies inside the emulated window, overlaps none of the other slots'
      * rectangles and has no child wider than itself.
@@ -136,10 +155,7 @@ final class GpuHudTestStage {
               && area.y + area.height <= height() + .5f, actor.getName() + " at " + area + " leaves the "
               + width() + " x " + height() + " window");
         for (Rectangle slot : slots) {
-            Rectangle overlap = new Rectangle();
-            boolean overlaps = Intersector.intersectRectangles(area, slot, overlap)
-                  && overlap.width > .5f && overlap.height > .5f;
-            assertTrue(!overlaps, actor.getName() + " at " + area + " overlaps " + slot);
+            assertTrue(!overlap(area, slot, .5f), actor.getName() + " at " + area + " overlaps " + slot);
         }
         if (actor instanceof Group group) {
             GpuBoardTestUi.assertHorizontalBounds(group, actor);
