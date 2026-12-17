@@ -147,22 +147,22 @@ public final class HudFonts {
             return Math.round(GlyphAtlas.symbol(layout, ' ').getGlyphMetrics(0).getAdvanceX());
         }
 
-        public Glyph glyph(char c) {
+        public Glyph glyph(int codePoint) {
             GlyphAtlas.Face face = new GlyphAtlas.Face(layout, 1);
-            if (!layout.canDisplay(c)) {
-                char[] text = { c };
-                face = fallbacks.resolve(layout, text, 0, 1);
+            if (!layout.canDisplay(codePoint)) {
+                char[] text = Character.toChars(codePoint);
+                face = fallbacks.resolve(layout, text, 0, text.length);
                 if (face == null) { return null; }
-                c = text[0];
+                codePoint = Character.codePointAt(text, 0);
             }
-            var vector = GlyphAtlas.symbol(face.at(layout.getSize2D()), c);
+            var vector = GlyphAtlas.symbol(face.at(layout.getSize2D()), codePoint);
             int advance = Math.round(vector.getGlyphMetrics(0).getAdvanceX()) + tracking;
             var outline = vector.getOutline();
             var box = outline.getBounds();
             if (box.isEmpty()) { return new Glyph(advance, 0, 0, advance, 0, null); }
             box.grow(border, border);
             if (pixels != layout.getSize()) {
-                outline = GlyphAtlas.symbol(face.at(pixels), c).getOutline();
+                outline = GlyphAtlas.symbol(face.at(pixels), codePoint).getOutline();
             }
             return new Glyph(advance, box.x, box.y, box.width, box.height, mask(outline, border));
         }

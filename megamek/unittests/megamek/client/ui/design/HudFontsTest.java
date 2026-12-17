@@ -3,6 +3,8 @@ package megamek.client.ui.design;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.image.BufferedImage;
@@ -29,6 +31,19 @@ class HudFontsTest {
         assertEquals(2, mask.width());
         assertEquals(2, mask.height());
         assertArrayEquals(new byte[] { 0, 64, (byte) 128, (byte) 255 }, mask.coverage());
+    }
+
+    @Test
+    void supplementaryCharactersUseTheShippedSymbolFaceAsOneGlyph() {
+        var fonts = new HudFonts(Configuration.fontsDir());
+        int globe = 0x1F30D;
+        assertFalse(fonts.face(HudFonts.Face.REGULAR.path).canDisplay(globe));
+        assertTrue(fonts.face(HudFonts.SYMBOLS).canDisplay(globe));
+        var raster = fonts.new Raster(HudFonts.Face.REGULAR.path, 12, 0, 0, 1);
+        var symbol = raster.glyph(globe);
+        assertNotNull(symbol);
+        assertNotNull(symbol.mask());
+        assertTrue(symbol.advance() > 0);
     }
 
     @Test
