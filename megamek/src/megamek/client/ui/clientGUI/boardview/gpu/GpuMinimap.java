@@ -7,7 +7,6 @@ import java.util.List;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Vector2;
@@ -18,6 +17,7 @@ import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiPixels;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.InputEvent;
 import megamek.client.ui.widgets.InputListener;
@@ -284,10 +284,8 @@ final class GpuMinimap implements GpuHud.Component {
                 batch.setColor(1, 1, 1, alpha);
                 place(from, scene, getX(), getY(), 0, -BoardCamera.boardHeight(scene));
                 batch.draw(board, from.x, from.y, width, boardHeight);
-                batch.flush();
                 if (clipBegin()) {
                     overlays(batch, scene, scale, alpha);
-                    batch.flush();
                     clipEnd();
                 }
             }

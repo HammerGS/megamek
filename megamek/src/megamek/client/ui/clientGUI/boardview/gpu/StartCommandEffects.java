@@ -20,9 +20,11 @@ import com.badlogic.gdx.graphics.PerspectiveCamera;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.VertexAttribute;
 import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g2d.Batch;
+import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.utils.Disposable;
+import megamek.client.ui.gdx.GdxBatch;
+import megamek.client.ui.widgets.Batch;
 
 /**
  * A command post's start screen effects ({@link StartScreenContent.Ambience#COMMAND}). The intro draws a star map that
@@ -526,7 +528,8 @@ final class StartCommandEffects implements Disposable {
             GpuHost.desktop.hologram(backdrop.getTextureObjectHandle(), bw, bh, time, reveal, edge);
             return;
         }
-        batch.setShader(hologram);
+        SpriteBatch sprites = ((GdxBatch) batch).sprites();
+        sprites.setShader(hologram);
         batch.begin();
         hologram.setUniformf("u_progress", reveal);
         hologram.setUniformf("u_time", time);
@@ -535,7 +538,7 @@ final class StartCommandEffects implements Disposable {
         batch.setColor(1, 1, 1, 1);
         batch.draw(backdrop, 0, 0, bw, bh);
         batch.end();
-        batch.setShader(null);
+        sprites.setShader(null);
     }
 
     /**
@@ -910,9 +913,10 @@ final class StartCommandEffects implements Disposable {
                   lightV, cell);
             return;
         }
-        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
+        SpriteBatch sprites = ((GdxBatch) batch).sprites();
+        sprites.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE);
         if (hasLight) {
-            batch.setShader(rays);
+            sprites.setShader(rays);
             batch.begin();
             rays.setUniformf("u_origin", lightU, lightV);
             rays.setUniformf("u_time", time);
@@ -920,15 +924,15 @@ final class StartCommandEffects implements Disposable {
             batch.draw(mask, 0, 0, bw, bh);
             batch.end();
         }
-        batch.setShader(monitors);
+        sprites.setShader(monitors);
         batch.begin();
         monitors.setUniformf("u_time", time);
         monitors.setUniformf("u_strength", strength);
         monitors.setUniformf("u_cells", bw / cell, bh / cell);
         batch.draw(mask, 0, 0, bw, bh);
         batch.end();
-        batch.setShader(null);
-        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
+        sprites.setShader(null);
+        sprites.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA);
     }
 
     static float luminance(int rgb) {

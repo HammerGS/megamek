@@ -22,7 +22,7 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.utils.BufferUtils;
-import megamek.client.ui.gdx.GdxHost;
+import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Image;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.TextureRegionDrawable;
@@ -69,7 +69,7 @@ class GpuExactProgramsSmokeTest {
             var lender = new GpuTerrain();
             var occlusion = new GpuAmbientOcclusion();
             // The palette drops samples whose image has left the stage.
-            var stage = new Stage(GdxHost.INSTANCE);
+            var stage = UiTestStage.stage();
             try {
                 byte[][] without = { sample(lender, stage, ""), sample(lender, stage, "ground") };
                 occlusion.configure(lender.environment(), true);

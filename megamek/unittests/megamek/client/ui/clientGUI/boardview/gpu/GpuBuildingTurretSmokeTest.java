@@ -19,7 +19,6 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g3d.Environment;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.attributes.ColorAttribute;
@@ -30,6 +29,7 @@ import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.common.Configuration;
 import megamek.common.ResolvedAttack;
@@ -663,7 +663,7 @@ class GpuBuildingTurretSmokeTest {
             }
             Gdx.gl.glViewport(0, 0, w, h); surface.display();
             var theme = new UiTheme(new File("data", "fonts"));
-            var captions = new SpriteBatch();
+            var captions = new GdxBatch();
             try {
                 var font = theme.skin.getFont("hud-name");
                 captions.setProjectionMatrix(new Matrix4().setToOrtho2D(0, 0, w, h));

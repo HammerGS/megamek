@@ -8,14 +8,14 @@ import java.util.Set;
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.GdxRuntimeException;
 import megamek.client.ui.clientGUI.GUIPreferences;
+import megamek.client.ui.gdx.GdxBatch;
+import megamek.client.ui.widgets.Batch;
 import megamek.logging.MMLogger;
 
 /**
@@ -55,7 +55,7 @@ final class GpuTraceOverlay implements Disposable {
 
     /** The view's sprite program, which {@link #batch} does not own. */
     private final ShaderProgram sprites;
-    private SpriteBatch batch;
+    private GdxBatch batch;
     private Texture texture;
     /** The file {@link #texture} holds, or that failed to load, in which case the texture is null. */
     private String loaded;
@@ -96,7 +96,7 @@ final class GpuTraceOverlay implements Disposable {
             return;
         }
         if (batch == null) {
-            batch = new SpriteBatch(1, sprites);
+            batch = new GdxBatch(1, sprites);
         }
         // Over the terrain, units and effects at every height; the markers, grid and labels drawn later stay above it.
         Gdx.gl.glDisable(GL20.GL_DEPTH_TEST);

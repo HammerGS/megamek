@@ -56,6 +56,7 @@ import megamek.client.ui.clientGUI.boardview.BoardFocus;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardClicks.Pick;
 import megamek.client.ui.gdx.DisplayScale;
+import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.gdx.UiCursorCapture;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
@@ -98,6 +99,7 @@ class GpuBattleView extends ApplicationAdapter {
 
     private BoardSource source;
     private Stage loadingStage;
+    private GdxBatch loadingBatch;
     private GpuBoardSkin loadingTheme;
     private GpuLoadingPanel loadingPanel;
     private volatile String loadingMessage = Messages.getString("ClientGUI.waitingOnTheServer");
@@ -208,7 +210,7 @@ class GpuBattleView extends ApplicationAdapter {
     private GpuEditorBadges editorBadges;
     private GpuTextures<BoardScene.Pixels> unitTextures;
     private ModelBatch unitBatch;
-    private SpriteBatch annotationBatch;
+    private GdxBatch annotationBatch;
     /**
      * libGDX's sprite program, shared by the view's sprite batches (each would compile its own copy). They do not own
      * it: the view disposes it after them.
@@ -414,7 +416,8 @@ class GpuBattleView extends ApplicationAdapter {
         pace(true);
         if (theme == null && loadingTheme == null) { loadingTheme = GpuBoardSkin.forScene(); }
         var skin = theme != null ? theme.skin : loadingTheme.skin;
-        loadingStage = new Stage(new SpriteBatch(1000, sprites()), GpuHost.host());
+        loadingBatch = new GdxBatch(1000, sprites());
+        loadingStage = new Stage(loadingBatch, GpuHost.host());
         loadingPanel = new GpuLoadingPanel(skin, loadingMessage);
         loadingPanel.setFillParent(true);
         loadingStage.addActor(loadingPanel);
@@ -464,7 +467,7 @@ class GpuBattleView extends ApplicationAdapter {
         unitBases = new GpuUnitBases(theme.skin);
         // The HUD draws with the view's batch, which it does not own: the battle HUD over a game, the map tools over
         // the board editor and the map preview. The batch outlives an asset reload, which recreates the renderers.
-        annotationBatch = new SpriteBatch(1000, sprites());
+        annotationBatch = new GdxBatch(1000, sprites());
         ui = source instanceof GpuBoardSource game
               ? new GpuHud(game, theme.skin, annotationBatch, boardCamera, tuning, history)
               : new GpuMapHud(source, theme.skin, annotationBatch, boardCamera, tuning, history, () -> terrain);
@@ -918,7 +921,7 @@ class GpuBattleView extends ApplicationAdapter {
         if (!hidden && loadingStage != null) {
             pace(false);
             loadingStage.dispose();
-            loadingStage.getBatch().dispose();
+            loadingBatch.dispose();
             loadingStage = null;
             if (loadingTheme != null) { loadingTheme.release(); }
             loadingTheme = null;
@@ -2637,7 +2640,7 @@ class GpuBattleView extends ApplicationAdapter {
         hexText.update(scene, theme.skin.getFont("default-font"), theme.skin.getFont(GpuBoardSkin.OUTLINE_FONT),
               terrain::roofBounds, boardCamera.tactical(), overlays.hexTypes(),
               overlays.hexLabelOutline() || wireframeView, terrain::fallShown, terrain.fallsRevision(), comingTiles);
-        hexText.render(annotationBatch, boardCamera, atmosphere.depthTexture(), unitVisibility.depthTexture(), 0,
+        hexText.render(annotationBatch.sprites(), boardCamera, atmosphere.depthTexture(), unitVisibility.depthTexture(), 0,
               atmosphere, wireframeView);
     }
 
@@ -3619,7 +3622,7 @@ class GpuBattleView extends ApplicationAdapter {
         if (loadingStage != null) {
             pace(false);
             loadingStage.dispose();
-            loadingStage.getBatch().dispose();
+            loadingBatch.dispose();
             if (loadingTheme != null) { loadingTheme.release(); }
         }
         playback.clear();

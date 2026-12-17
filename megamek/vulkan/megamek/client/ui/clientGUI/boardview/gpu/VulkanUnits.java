@@ -20,7 +20,6 @@ import java.util.function.Function;
 
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.BoundingBox;
@@ -28,6 +27,7 @@ import com.badlogic.gdx.math.collision.Ray;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.client.ui.clientGUI.boardview.gpu.VulkanUnitPage.Group;
 import megamek.client.ui.clientGUI.boardview.gpu.VulkanUnitPage.Symbol;
+import megamek.client.ui.widgets.Batch;
 import megamek.common.board.Coords;
 import megamek.common.units.Entity;
 import megamek.logging.MMLogger;

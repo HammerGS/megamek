@@ -36,8 +36,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.Batch;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Button;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Label;

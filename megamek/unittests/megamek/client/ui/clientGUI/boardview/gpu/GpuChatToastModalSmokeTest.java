@@ -34,7 +34,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.ScreenUtils;
@@ -49,6 +48,7 @@ import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogRequest;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.DialogRow;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBoardWindow.FieldKind;
 import megamek.client.ui.clientGUI.boardview.overlay.ToastLevel;
+import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiMenuList;
 import megamek.client.ui.gdx.UiPopover;
@@ -105,7 +105,7 @@ class GpuChatToastModalSmokeTest {
     private static final class Hud implements AutoCloseable {
         final GpuBoardSource source = mock(GpuBoardSource.class);
         final GpuChat chat = mock(GpuChat.class);
-        final SpriteBatch batch = new SpriteBatch();
+        final GdxBatch batch = new GdxBatch();
         final GpuHud hud;
 
         Hud(GpuHudTestStage harness) {

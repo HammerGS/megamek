@@ -17,8 +17,6 @@ import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.GL30;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.NinePatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
@@ -28,6 +26,7 @@ import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.DesignTokens.Mode;
 import megamek.client.ui.design.HudFonts;
 import megamek.client.ui.design.HudFonts.Face;
+import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Button;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Label;
@@ -1962,9 +1961,7 @@ public final class UiTheme implements Disposable {
         Texture texture = UiPixels.rgba(size, size, pixels.flip(), false);
         texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
         add(name + "-texture", texture, Texture.class);
-        NinePatch patch = new NinePatch(texture, split, split, split, split);
-        patch.scale(.5f, .5f);
-        NinePatchDrawable drawable = new NinePatchDrawable(patch);
+        NinePatchDrawable drawable = new NinePatchDrawable(texture, split, .5f);
         drawable.setTopHeight(vertical);
         drawable.setBottomHeight(vertical);
         drawable.setLeftWidth(horizontal);
@@ -2010,9 +2007,7 @@ public final class UiTheme implements Disposable {
         Texture texture = UiPixels.rgba(size, size, pixels.flip(), false);
         texture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
         add(name + "-texture", texture, Texture.class);
-        NinePatch patch = new NinePatch(texture, split, split, split, split);
-        patch.scale(.5f, .5f);
-        add(name, pad(new NinePatchDrawable(patch), blur, blur), Drawable.class);
+        add(name, pad(new NinePatchDrawable(texture, split, .5f), blur, blur), Drawable.class);
     }
 
     /** Premultiplied source-over of a straight-alpha color at the given coverage. */
@@ -2577,7 +2572,7 @@ public final class UiTheme implements Disposable {
 
     /** Physical pixels per stage unit, from the orthographic projection the stage draws with. */
     public static float pixelScale(Batch batch) {
-        return batch.getProjectionMatrix().val[Matrix4.M00] * Gdx.graphics.getBackBufferWidth() / 2;
+        return batch.getProjectionMatrix().val[Matrix4.M00] * batch.width() / 2;
     }
 
     /** {@code value} in stage units, rounded to whole pixels at {@code scale} pixels per unit. */

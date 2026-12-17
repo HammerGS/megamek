@@ -23,11 +23,11 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.clientGUI.ClientGUI;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.SheetTab;
+import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
@@ -72,7 +72,7 @@ class GpuUnitCardSmokeTest {
                 frames.put(unit, firing(fixture.frame(unit)));
             }
             GpuHudTestStage.run(harness -> {
-                SpriteBatch batch = new SpriteBatch();
+                GdxBatch batch = new GdxBatch();
                 GpuBoardSource source = mock(GpuBoardSource.class);
                 when(source.record()).thenReturn(mock(GpuUnitRecord.class));
                 GpuHud hud = new GpuHud(source, harness.theme.skin, batch, new BoardCamera(),

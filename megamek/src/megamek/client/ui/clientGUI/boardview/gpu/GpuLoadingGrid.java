@@ -3,10 +3,10 @@ package megamek.client.ui.clientGUI.boardview.gpu;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.MathUtils;
 import megamek.client.ui.gdx.UiDefaults;
 import megamek.client.ui.gdx.UiTheme;
+import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Skin;
 import megamek.client.ui.widgets.Touchable;
 import megamek.client.ui.widgets.UiFont;

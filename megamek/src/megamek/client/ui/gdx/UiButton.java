@@ -7,11 +7,11 @@ import java.util.List;
 import java.util.Map;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.ChangeListener;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Group;

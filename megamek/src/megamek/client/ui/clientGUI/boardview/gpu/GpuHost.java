@@ -25,8 +25,6 @@ import com.badlogic.gdx.graphics.Mesh;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.Texture3D;
 import com.badlogic.gdx.graphics.TextureArray;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.GLFrameBuffer;
 import com.badlogic.gdx.graphics.glutils.HdpiUtils;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
@@ -36,11 +34,13 @@ import com.badlogic.gdx.utils.GdxRuntimeException;
 import megamek.MegaMek;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.gdx.DisplayScale;
+import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.gdx.GdxHost;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.LauncherReadySignal;
 import megamek.client.ui.util.ScreenFit;
+import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Host;
 import megamek.client.ui.widgets.Stage;
@@ -164,8 +164,8 @@ public final class GpuHost {
 
     /** Keep each scene's widget tree and the lobby's scroll focus identical across hosts. */
     static Stage stage(boolean focusScroll) {
-        boolean ownsBatch = desktop == null;
-        return new Stage(ownsBatch ? new SpriteBatch() : desktop.batch(), host()) {
+        GdxBatch own = desktop == null ? new GdxBatch() : null;
+        return new Stage(own != null ? own : desktop.batch(), host()) {
             @Override
             public boolean scrolled(float amountX, float amountY) {
                 if (focusScroll) { UiKit.focusScrollAt(this, Gdx.input.getX(), Gdx.input.getY()); }
@@ -175,7 +175,7 @@ public final class GpuHost {
             @Override
             public void dispose() {
                 super.dispose();
-                if (ownsBatch) { getBatch().dispose(); }
+                if (own != null) { own.dispose(); }
             }
         };
     }
@@ -1116,7 +1116,7 @@ public final class GpuHost {
         private static final int[] CAPABILITIES = { GL20.GL_DEPTH_TEST, GL20.GL_SCISSOR_TEST, GL20.GL_STENCIL_TEST,
               GL20.GL_BLEND, GpuLinearOverlay.FRAMEBUFFER_SRGB };
         private final boolean[] enabled = new boolean[CAPABILITIES.length];
-        private final SpriteBatch batch = new SpriteBatch(1);
+        private final GdxBatch batch = new GdxBatch(1, null);
         private int unlinked = GpuShaderProvider.unlinkedDraws();
         private float busyFor, idleFor, angle;
         /** It failed once: the scenes go on without it. */

@@ -2,7 +2,6 @@
 package megamek.client.ui.widgets;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.Batch;
 
 /** A button with a reusable caption. Composite buttons arrange that caption beside their own icons. */
 public class TextButton extends Button {

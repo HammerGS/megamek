@@ -888,7 +888,13 @@ shape (`Cursor`). `VulkanHudServices` implements it for the Vulkan window and `G
 A stage owns its size, scale and projection (`Stage.resize(width, height, unitsPerPixel)`) and always covers its
 window. OpenGL code that drew offscreen restores the window's viewport with `GpuHost.windowViewport(stage)`.
 
-The widgets' remaining libGDX dependencies include `Batch`, colours, textures and regions, scissor clipping,
+A stage draws through MegaMek's `Batch`: tint, transform, quads and the clip rectangle. `VulkanHudBatch`
+implements it for the Vulkan window and `GdxBatch` for the OpenGL fallback, over a libGDX `SpriteBatch`. The
+stage keeps the clip nesting and gives the batch one rectangle at a time. A batch belongs to its maker, which
+releases it. An OpenGL pass with its own shader or blending reaches the sprites through `GdxBatch.sprites()`.
+`NinePatchDrawable` lays out its own nine quads.
+
+The widgets' remaining libGDX dependencies include colours, textures and regions, the matrices a batch takes,
 the `InputProcessor` a stage is installed as, and math types. Board gestures still read the pointer and
 a few keys from `Gdx.input`, which the Vulkan window serves through a proxy. The board also uses libGDX math,
 model and mesh types. Image loading, the OpenGL fallback and desktop runtime packaging still depend on libGDX.
@@ -956,7 +962,8 @@ the size), merged into the same font. Icons are Material Symbols Rounded glyphs 
 2. In `create()`, on the window's GL thread: `UiTheme theme = new UiTheme(Configuration.fontsDir());` (fonts, glyph
    pages, icon sheet, every `hud-*` style; one theme per window) and `UiKit ui = new UiKit(theme.skin);` (it owns
    nothing).
-3. `Stage stage = new Stage(host);` with the window's `Host` (in the GPU package `GpuHost.host()`). In `resize`:
+3. `Stage stage = new Stage(batch, host);` with the window's `Batch` and `Host` (in the GPU package
+   `GpuHost.stage(...)` supplies both). In `resize`:
    `float scale = DisplayScale.read(preference, contentScale);` with the window's own UI scale captured on the EDT
    and the window's content scale (desktop: `GpuDisplayScale.contentScale()`), then
    `stage.resize(width, height, 1 / scale);`.

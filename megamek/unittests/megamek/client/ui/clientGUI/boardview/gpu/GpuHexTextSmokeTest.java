@@ -43,6 +43,7 @@ import com.badlogic.gdx.math.collision.BoundingBox;
 import com.badlogic.gdx.utils.FloatArray;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.clientGUI.boardview.BoardHexText;
+import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.widgets.GlyphQuads;
 import megamek.client.ui.widgets.UiFont;
 import megamek.common.board.Coords;
@@ -81,7 +82,8 @@ class GpuHexTextSmokeTest {
         GpuAtmosphere atmosphere = new GpuAtmosphere(.2f);
         GpuHexText labels = new GpuHexText();
         GpuBoardSkin skin = new GpuBoardSkin();
-        SpriteBatch batch = new SpriteBatch();
+        GdxBatch annotations = new GdxBatch();
+        SpriteBatch batch = annotations.sprites();
         ShapeRenderer object = new ShapeRenderer();
         try {
             BoardCamera camera = new BoardCamera();
@@ -157,8 +159,8 @@ class GpuHexTextSmokeTest {
             checkHeightOcclusion(terrain, atmosphere, labels, font, outline, batch, camera);
             checkTopGrid(camera, scene);
             assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError(), "Overlay drawing must leave valid GL state");
-            checkStaticMeshes(batch);
-            checkManyAtlases(batch);
+            checkStaticMeshes(annotations);
+            checkManyAtlases(annotations);
             checkContrast(terrain, atmosphere, batch, font, outline);
             assertEquals(GL20.GL_NO_ERROR, Gdx.gl.glGetError());
         } finally {
@@ -746,7 +748,8 @@ class GpuHexTextSmokeTest {
     private record ReferenceChunk(GlyphQuads glyphs, BoundingBox bounds) { }
 
     /** Compares the same font-cache draws before and after static upload, including alpha and atlas-page ordering. */
-    private static void checkStaticMeshes(SpriteBatch batch) {
+    private static void checkStaticMeshes(GdxBatch annotations) {
+        SpriteBatch batch = annotations.sprites();
         GpuHexText labels = new GpuHexText();
         Texture first = texture(0xffffffff), second = texture(0x5fff8fc0), depth = texture(0xffffffff);
         UiFont font = font(List.of(first, second));
@@ -775,7 +778,7 @@ class GpuHexTextSmokeTest {
             assertVertices(labels, legacy, font);
             ShaderProgram previous = batch.getShader();
             camera.fit(scene);
-            parity(labels, legacy, batch, camera, depth);
+            parity(labels, legacy, annotations, camera, depth);
             assertSame(previous, batch.getShader(), "The annotation batch keeps its shader after direct mesh rendering");
             assertArrayEquals(new Matrix4().val, batch.getTransformMatrix().val,
                   "Later annotations retain their identity transform");
@@ -792,7 +795,7 @@ class GpuHexTextSmokeTest {
             camera.center(BoardGeometry.center(new Coords(15, 15), 0));
             long visible = legacy.stream().filter(chunk -> camera.camera.frustum.boundsInFrustum(chunk.bounds())).count();
             assertTrue(visible > 0 && visible < legacy.size(), "The close view must contain culled chunk ranges");
-            parity(labels, legacy, batch, camera, depth);
+            parity(labels, legacy, annotations, camera, depth);
 
             // A board of more glyphs than a mesh holds fills several meshes, each one instanced draw of the shared quad.
             BoardScene large = textScene(72, "AAAAAAAA");
@@ -821,7 +824,7 @@ class GpuHexTextSmokeTest {
             camera.fit(varied);
             laidOut(labels, batch, camera, depth, 0);
             assertVertices(labels, reference(varied, font, true), font);
-            parity(labels, reference(varied, font, true), batch, camera, depth);
+            parity(labels, reference(varied, font, true), annotations, camera, depth);
             profiler.enable();
             try {
                 profiler.reset();
@@ -841,7 +844,8 @@ class GpuHexTextSmokeTest {
     }
 
     /** More than the bound sampler count must split safely without reordering overlapping transparent glyphs. */
-    private static void checkManyAtlases(SpriteBatch batch) {
+    private static void checkManyAtlases(GdxBatch annotations) {
+        SpriteBatch batch = annotations.sprites();
         var textures = new ArrayList<Texture>();
         for (int index = 0; index < 10; index++) {
             textures.add(texture((20 + index * 21) << 24 | (230 - index * 20) << 16 | 0x8050));
@@ -858,15 +862,16 @@ class GpuHexTextSmokeTest {
             camera.fit(scene);
             assertTrue(laidOut(labels, batch, camera, depth, 0).size() > 1, "This fixture must cross the sampler budget");
             assertVertices(labels, reference(scene, font, true), font);
-            parity(labels, reference(scene, font, true), batch, camera, depth);
+            parity(labels, reference(scene, font, true), annotations, camera, depth);
         } finally {
             labels.dispose(); depth.dispose();
             textures.forEach(Texture::dispose);
         }
     }
 
-    private static void parity(GpuHexText labels, List<ReferenceChunk> legacy, SpriteBatch batch, BoardCamera camera,
-          Texture depth) {
+    private static void parity(GpuHexText labels, List<ReferenceChunk> legacy, GdxBatch annotations,
+          BoardCamera camera, Texture depth) {
+        SpriteBatch batch = annotations.sprites();
         ScreenUtils.clear(.1f, .2f, .3f, 1, true);
         labels.render(batch, camera, depth, 0);
         Pixmap actual = pixels();
@@ -879,7 +884,7 @@ class GpuHexTextSmokeTest {
         batch.begin();
         try {
             for (ReferenceChunk chunk : legacy) {
-                if (camera.camera.frustum.boundsInFrustum(chunk.bounds())) { chunk.glyphs().draw(batch); }
+                if (camera.camera.frustum.boundsInFrustum(chunk.bounds())) { chunk.glyphs().draw(annotations); }
             }
         } finally {
             batch.end();

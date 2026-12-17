@@ -5,9 +5,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Matrix4;
 import megamek.client.ui.widgets.UiFont.Glyph;
 import megamek.client.ui.widgets.UiFont.Ink;
@@ -137,7 +135,7 @@ public final class GlyphQuads {
                   && combined.val[Matrix4.M01] == 0 && combined.val[Matrix4.M10] == 0;
         }
         if (placed) {
-            place();
+            place(batch.width() / 2f, batch.height() / 2f);
         }
         // A mask made while placing has to reach its page before the page is drawn.
         var textures = font.textures();
@@ -154,9 +152,7 @@ public final class GlyphQuads {
      * Whole pixels for the baseline of a line, and for each letter the mask drawn nearest to its measured pen.
      * Rounding every letter to a pixel of its own would open and close the gaps between equal pairs.
      */
-    private void place() {
-        float halfWidth = Gdx.graphics.getBackBufferWidth() / 2f;
-        float halfHeight = Gdx.graphics.getBackBufferHeight() / 2f;
+    private void place(float halfWidth, float halfHeight) {
         float ax = combined.val[Matrix4.M00] * halfWidth;
         float ay = combined.val[Matrix4.M11] * halfHeight;
         float bx = (combined.val[Matrix4.M03] + 1) * halfWidth;

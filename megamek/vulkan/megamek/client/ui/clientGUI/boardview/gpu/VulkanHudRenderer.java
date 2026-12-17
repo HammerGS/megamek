@@ -25,7 +25,7 @@ final class VulkanHudRenderer implements AutoCloseable {
         VulkanHudServices installed = null;
         try {
             batch = new VulkanHudBatch(sprites);
-            textures = new VulkanHudTextures(sprites, batch);
+            textures = new VulkanHudTextures(sprites);
             services = installed = new VulkanHudServices(window, target, textures.api());
             GpuHost.tooltipDelay();
             theme = new GpuBoardSkin();

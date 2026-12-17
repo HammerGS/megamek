@@ -17,7 +17,6 @@ import java.util.Set;
 import java.util.function.IntConsumer;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.UnitStatus;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuFirePreview.Contact;
@@ -29,6 +28,7 @@ import megamek.client.ui.gdx.UiKit.Tone;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.ClickListener;
 import megamek.client.ui.widgets.Container;

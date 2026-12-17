@@ -5,8 +5,8 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.concurrent.CompletableFuture;
 
-import com.badlogic.gdx.graphics.g2d.Batch;
 import megamek.client.ui.clientGUI.BoardGraphics;
+import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Image;
 import megamek.common.board.Coords;

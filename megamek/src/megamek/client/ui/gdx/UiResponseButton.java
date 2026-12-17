@@ -2,10 +2,10 @@
 package megamek.client.ui.gdx;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.MathUtils;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Button;
 import megamek.client.ui.widgets.Label;
 

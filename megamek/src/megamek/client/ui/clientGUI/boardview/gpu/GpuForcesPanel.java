@@ -17,7 +17,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.bot.princess.CombatPosture;
 import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
@@ -32,6 +31,7 @@ import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.ClickListener;
 import megamek.client.ui.widgets.Container;

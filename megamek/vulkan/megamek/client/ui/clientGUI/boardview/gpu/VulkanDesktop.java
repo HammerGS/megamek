@@ -12,7 +12,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.concurrent.locks.LockSupport;
 
-import com.badlogic.gdx.graphics.g2d.Batch;
+import megamek.client.ui.widgets.Batch;
 import org.lwjgl.glfw.Callbacks;
 import org.megamek.render.vulkan.*;
 
@@ -45,7 +45,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
         this.sprites = sprites;
         this.target = target;
         batch = new VulkanHudBatch(sprites);
-        textures = new VulkanHudTextures(sprites, batch);
+        textures = new VulkanHudTextures(sprites);
     }
 
     private VulkanSprites.Background effect(String shader, int pages, int bytes, boolean composite) {

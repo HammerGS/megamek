@@ -58,9 +58,21 @@ public final class UiTestStage {
 
     public final UiTheme theme = new UiTheme(FONTS);
     public final UiKit kit = new UiKit(theme.skin);
-    public final Stage stage = new Stage(GdxHost.INSTANCE);
+    public final Stage stage = stage();
     /** The window's area: a group of the stage's size, in which {@link #place} lays out actors from the top left. */
     public final Group window = new Group();
+
+    /** A stage on the test window whose batch is released with it. */
+    public static Stage stage() {
+        GdxBatch batch = new GdxBatch();
+        return new Stage(batch, GdxHost.INSTANCE) {
+            @Override
+            public void dispose() {
+                super.dispose();
+                batch.dispose();
+            }
+        };
+    }
 
     private UiTestStage() {
         // Units per logical pixel = back-buffer pixels per logical pixel, so one unit is one back-buffer pixel.

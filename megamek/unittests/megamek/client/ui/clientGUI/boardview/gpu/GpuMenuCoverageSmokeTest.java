@@ -26,7 +26,6 @@ import java.util.stream.Stream;
 import javax.swing.JComponent;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import megamek.client.Client;
 import megamek.client.ui.Messages;
 import megamek.client.ui.clientGUI.ClientGUI;
@@ -34,6 +33,7 @@ import megamek.client.ui.clientGUI.CommonMenuBar;
 import megamek.client.ui.clientGUI.MegaMekGUI;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.unitDisplay.UnitDisplayState;
+import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.panels.phaseDisplay.DeploymentDisplay;
 import megamek.client.ui.panels.phaseDisplay.ReportDisplay;
 import megamek.client.ui.util.MegaMekController;
@@ -192,7 +192,7 @@ class GpuMenuCoverageSmokeTest {
           throws Exception {
         GpuBoardSource.Frame frame = localTurn(settled(source));
         GpuHudTestStage.run(harness -> {
-            SpriteBatch batch = new SpriteBatch();
+            GdxBatch batch = new GdxBatch();
             GpuHud hud = new GpuHud(source, harness.theme.skin, batch, new BoardCamera(),
                   new GpuBoardTuning(harness.theme.skin), new GpuPlaybackHistory(new UnitPlayback()));
             try {

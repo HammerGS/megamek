@@ -24,7 +24,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Intersector;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
@@ -36,6 +35,7 @@ import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.NameplateMode;
 import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuBattleStatus.UnitStatus;
+import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Container;
@@ -653,7 +653,7 @@ class GpuNameplatesSmokeTest {
     @Test
     void theNameplateKeyShowsEveryPlateWhileItIsHeld() {
         GpuHudTestStage.run(harness -> {
-            SpriteBatch batch = new SpriteBatch();
+            GdxBatch batch = new GdxBatch();
             GpuBoardSource source = mock(GpuBoardSource.class);
             when(source.record()).thenReturn(mock(GpuUnitRecord.class));
             GpuHud hud = new GpuHud(source, harness.theme.skin, batch, new BoardCamera(), mock(GpuBoardTuning.class),

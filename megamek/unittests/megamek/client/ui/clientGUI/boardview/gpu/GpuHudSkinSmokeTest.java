@@ -27,17 +27,16 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.design.DesignTokens;
 import megamek.client.ui.design.HudFonts;
-import megamek.client.ui.gdx.GdxHost;
+import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.GlyphQuads;
 import megamek.client.ui.widgets.Image;
@@ -179,7 +178,7 @@ class GpuHudSkinSmokeTest {
                     assertEquals(Pixmap.Format.Alpha, page.getTextureData().getFormat(),
                           "hud glyph pages hold coverage");
                 }
-                Stage stage = new Stage(GdxHost.INSTANCE);
+                Stage stage = UiTestStage.stage();
                 try {
                     stage.addActor(glyphSwatch(skin));
                     capture(stage, 1, "hud-glyph-swatch.png");
@@ -283,7 +282,7 @@ class GpuHudSkinSmokeTest {
         assertTrue(rows.size() * CELL <= height && rows.stream().allMatch(row -> row.size() * CELL <= width),
               "cells fit");
         Map<Cell, Rectangle> regions = new LinkedHashMap<>();
-        SpriteBatch batch = new SpriteBatch();
+        GdxBatch batch = new GdxBatch();
         Pixmap pixels;
         try {
             Gdx.gl.glViewport(0, 0, width, height);
@@ -386,7 +385,7 @@ class GpuHudSkinSmokeTest {
             theme.refreshTokens();
         }
         Set<Texture> textures = new LinkedHashSet<>();
-        Stage stage = new Stage(GdxHost.INSTANCE);
+        Stage stage = UiTestStage.stage();
         try {
             Skin skin = theme.skin;
             for (UiTheme.HudFont font : UiTheme.HUD_FONTS) {

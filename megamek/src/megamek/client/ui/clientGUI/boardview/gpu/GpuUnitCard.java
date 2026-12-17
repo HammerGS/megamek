@@ -15,7 +15,6 @@ import java.util.stream.Collectors;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.TimeUtils;
 import megamek.client.ui.clientGUI.boardview.UnitStatusWords;
@@ -30,6 +29,7 @@ import megamek.client.ui.panels.phaseDisplay.DeploymentDisplay.DeployCommand;
 import megamek.client.ui.util.KeyCommandBind;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.ClickListener;
 import megamek.client.ui.widgets.Drawable;
 import megamek.client.ui.widgets.Group;

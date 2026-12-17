@@ -16,10 +16,10 @@ import java.util.Map;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.ScreenUtils;
+import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Actor;
@@ -44,7 +44,7 @@ class GpuDockInspectionSmokeTest {
                 GpuBoardSource source = mock(GpuBoardSource.class);
                 when(source.record()).thenReturn(mock(GpuUnitRecord.class));
                 when(source.fire()).thenReturn(mock(GpuFireOrders.class));
-                SpriteBatch batch = new SpriteBatch();
+                GdxBatch batch = new GdxBatch();
                 GpuHud hud = new GpuHud(source, harness.theme.skin, batch, new BoardCamera(),
                       mock(GpuBoardTuning.class), new GpuPlaybackHistory(new UnitPlayback()));
                 try {

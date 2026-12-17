@@ -12,7 +12,6 @@ import java.util.Set;
 import java.util.function.Consumer;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import jakarta.annotation.Nullable;
@@ -30,6 +29,7 @@ import megamek.client.ui.gdx.UiMessageDialog;
 import megamek.client.ui.gdx.UiModal;
 import megamek.client.ui.gdx.UiPopover;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Container;
 import megamek.client.ui.widgets.Keys;
 import megamek.client.ui.widgets.Label;

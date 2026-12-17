@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
-import com.badlogic.gdx.graphics.g2d.Batch;
 import org.junit.jupiter.api.Test;
 
 class LayoutTest {

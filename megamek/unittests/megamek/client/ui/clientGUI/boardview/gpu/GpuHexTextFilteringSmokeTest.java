@@ -14,10 +14,10 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.glutils.FrameBuffer;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.utils.ScreenUtils;
+import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.UiFont;
 import org.junit.jupiter.api.Tag;
@@ -36,7 +36,7 @@ class GpuHexTextFilteringSmokeTest {
         configuration.setWindowedMode(WIDTH, HEIGHT);
         UiTestStage.onGl(configuration, () -> {
             GpuBoardSkin skin = new GpuBoardSkin();
-            SpriteBatch batch = new SpriteBatch();
+            GdxBatch batch = new GdxBatch();
             try {
                 UiFont font = skin.skin.getFont("default-font");
                 UiFont outline = skin.skin.getFont(GpuBoardSkin.OUTLINE_FONT);
@@ -75,7 +75,7 @@ class GpuHexTextFilteringSmokeTest {
         });
     }
 
-    private static void checkMinification(SpriteBatch batch, UiFont font, UiFont outline) {
+    private static void checkMinification(GdxBatch batch, UiFont font, UiFont outline) {
         List<UiFont> fonts = List.of(font, outline);
         String text = "0613   LEVEL 2";
         Pixmap filtered = render(batch, font, outline, text, 1);
@@ -102,7 +102,7 @@ class GpuHexTextFilteringSmokeTest {
         }
     }
 
-    private static void checkMipmaps(SpriteBatch batch, List<UiFont> fonts, String text) {
+    private static void checkMipmaps(GdxBatch batch, List<UiFont> fonts, String text) {
         for (UiFont face : fonts) {
             face.layout(text);
             for (int index = 0; index < text.length(); index++) {
@@ -138,7 +138,7 @@ class GpuHexTextFilteringSmokeTest {
     }
 
     /** Three font sizes and three grazing angles; the outlined fill follows GpuHexText's border alignment. */
-    private static Pixmap render(SpriteBatch batch, UiFont font, UiFont outline, String text, int supersample) {
+    private static Pixmap render(GdxBatch batch, UiFont font, UiFont outline, String text, int supersample) {
         FrameBuffer target = new FrameBuffer(Pixmap.Format.RGBA8888, WIDTH * supersample,
               HEIGHT * supersample, false);
         target.begin();

@@ -1,8 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
-import static com.badlogic.gdx.graphics.GL20.GL_SCISSOR_TEST;
-
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -10,16 +8,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
 
-import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.InputAdapter;
-import com.badlogic.gdx.graphics.g2d.Batch;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
-import com.badlogic.gdx.graphics.glutils.HdpiUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
-import com.badlogic.gdx.utils.Disposable;
 import megamek.client.ui.widgets.FocusListener.FocusEvent;
 import megamek.client.ui.widgets.InputEvent.Type;
 
@@ -27,7 +20,7 @@ import megamek.client.ui.widgets.InputEvent.Type;
  * A HUD tree, its input owners and the scale shared by drawing and picking. A stage covers its whole window:
  * screen positions count pixels from the top left, stage units from the bottom left.
  */
-public class Stage extends InputAdapter implements Disposable {
+public class Stage extends InputAdapter {
     private record Capture(EventListener listener, Actor owner, Actor target, int pointer, int button) {
     }
 
@@ -46,7 +39,6 @@ public class Stage extends InputAdapter implements Disposable {
     private final Tooltips tooltips = new Tooltips(this);
     private final Batch batch;
     private final Host host;
-    private final boolean ownsBatch;
     private final Matrix4 projection = new Matrix4();
     private int screenWidth;
     private int screenHeight;
@@ -58,18 +50,10 @@ public class Stage extends InputAdapter implements Disposable {
     private Actor keyboardFocus;
     private Actor scrollFocus;
 
-    public Stage(Host host) {
-        this(new SpriteBatch(), host, true);
-    }
-
+    /** The batch stays its maker's to release. */
     public Stage(Batch batch, Host host) {
-        this(batch, host, false);
-    }
-
-    private Stage(Batch batch, Host host, boolean ownsBatch) {
         this.batch = batch;
         this.host = host;
-        this.ownsBatch = ownsBatch;
         root.setStage(this);
         root.setTouchable(Touchable.childrenOnly);
         root.setTransform(false);
@@ -386,20 +370,15 @@ public class Stage extends InputAdapter implements Disposable {
         if (bounds.width < 1 || bounds.height < 1) {
             return false;
         }
-        batch.flush();
-        if (clips.isEmpty()) {
-            Gdx.gl.glEnable(GL_SCISSOR_TEST);
-        }
         clips.push(bounds);
         applyClip(bounds);
         return true;
     }
 
     void endClip() {
-        batch.flush();
         clips.pop();
         if (clips.isEmpty()) {
-            Gdx.gl.glDisable(GL_SCISSOR_TEST);
+            batch.unclip();
         } else {
             applyClip(clips.peek());
         }
@@ -414,17 +393,13 @@ public class Stage extends InputAdapter implements Disposable {
     }
 
     private void applyClip(Rectangle clip) {
-        HdpiUtils.glScissor((int) clip.x, (int) clip.y, (int) clip.width, (int) clip.height);
+        batch.clip((int) clip.x, (int) clip.y, (int) clip.width, (int) clip.height);
     }
 
-    @Override
     public void dispose() {
         tooltips.hide();
         cancelTouchFocus();
         root.clearActions();
         root.clearChildren();
-        if (ownsBatch) {
-            batch.dispose();
-        }
     }
 }

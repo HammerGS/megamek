@@ -29,7 +29,6 @@ import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.ScreenUtils;
@@ -47,6 +46,7 @@ import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.Dialog;
 import megamek.client.ui.design.DesignTokens;
+import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiChoice;
 import megamek.client.ui.gdx.UiCollapsible;
@@ -418,7 +418,7 @@ class GpuBotSheetSmokeTest {
     @Test
     void theHudOpensTheSheetFromItsKeyBesideTheBoard() {
         GpuHudTestStage.run(harness -> {
-            SpriteBatch batch = new SpriteBatch();
+            GdxBatch batch = new GdxBatch();
             GpuBoardSource source = mock(GpuBoardSource.class);
             when(source.record()).thenReturn(mock(GpuUnitRecord.class));
             when(source.players()).thenReturn(mock(GpuPlayers.class));
@@ -513,7 +513,7 @@ class GpuBotSheetSmokeTest {
     @Test
     void theLowerLeftCardShowsAnAlliedLanceThenOneOfItsUnits() {
         GpuHudTestStage.run(harness -> {
-            SpriteBatch batch = new SpriteBatch();
+            GdxBatch batch = new GdxBatch();
             GpuBoardSource source = mock(GpuBoardSource.class);
             when(source.record()).thenReturn(mock(GpuUnitRecord.class));
             when(source.players()).thenReturn(mock(GpuPlayers.class));
@@ -588,7 +588,7 @@ class GpuBotSheetSmokeTest {
     @Test
     void theDockOrdersTheSelectedLanceThenOneOfItsUnits() {
         GpuHudTestStage.run(harness -> {
-            SpriteBatch batch = new SpriteBatch();
+            GdxBatch batch = new GdxBatch();
             GpuBoardSource source = mock(GpuBoardSource.class);
             GpuBotOrders orders = mock(GpuBotOrders.class);
             when(source.record()).thenReturn(mock(GpuUnitRecord.class));
@@ -693,7 +693,7 @@ class GpuBotSheetSmokeTest {
     @Test
     void aWaypointFlagOpensItsPopoverWhichSendsEachChange() {
         GpuHudTestStage.run(harness -> {
-            SpriteBatch batch = new SpriteBatch();
+            GdxBatch batch = new GdxBatch();
             GpuBoardSource source = mock(GpuBoardSource.class);
             GpuBotOrders orders = mock(GpuBotOrders.class);
             when(source.record()).thenReturn(mock(GpuUnitRecord.class));

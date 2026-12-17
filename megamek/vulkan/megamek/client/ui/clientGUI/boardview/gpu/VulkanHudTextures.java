@@ -17,7 +17,7 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.GL30;
 import org.megamek.render.vulkan.VulkanSprites;
 
-/** The HUD skin's texture and clipping calls. No GL context or GL objects are created. */
+/** The HUD skin's texture calls. No GL context or GL objects are created. */
 final class VulkanHudTextures implements InvocationHandler {
     private static final int SWIZZLE_R = 0x8E42, SWIZZLE_B = 0x8E44, SWIZZLE_A = 0x8E45;
 
@@ -42,7 +42,6 @@ final class VulkanHudTextures implements InvocationHandler {
     }
 
     private final VulkanSprites sprites;
-    private final VulkanHudBatch batch;
     private final GL20 api = (GL20) Proxy.newProxyInstance(GL20.class.getClassLoader(),
           new Class<?>[] { GL20.class }, this);
     private final Map<Integer, Page> pages = new HashMap<>();
@@ -50,10 +49,7 @@ final class VulkanHudTextures implements InvocationHandler {
     private int nextId, alignment = 4;
     private Page bound;
 
-    VulkanHudTextures(VulkanSprites sprites, VulkanHudBatch batch) {
-        this.sprites = sprites;
-        this.batch = batch;
-    }
+    VulkanHudTextures(VulkanSprites sprites) { this.sprites = sprites; }
 
     GL20 api() { return api; }
 
@@ -124,11 +120,6 @@ final class VulkanHudTextures implements InvocationHandler {
                 // The Vulkan pass already covers the entire HUD framebuffer.
                 require((int) args[0] == 0 && (int) args[1] == 0, method);
             }
-            case "glEnable", "glDisable" -> {
-                require((int) args[0] == GL_SCISSOR_TEST, method);
-                batch.scissor(method.getName().equals("glEnable"));
-            }
-            case "glScissor" -> batch.scissor((int) args[0], (int) args[1], (int) args[2], (int) args[3]);
             default -> throw new UnsupportedOperationException("Unexpected HUD call " + method);
         }
         return null;

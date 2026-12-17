@@ -22,7 +22,6 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
 import com.badlogic.gdx.math.Matrix4;
@@ -31,6 +30,7 @@ import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.ScreenUtils;
 import megamek.client.ui.clientGUI.boardview.BoardMarker;
 import megamek.client.ui.clientGUI.boardview.TacticalMark;
+import megamek.client.ui.gdx.GdxBatch;
 import megamek.common.Hex;
 import megamek.common.Player;
 import megamek.common.SpecialHexDisplay;
@@ -531,7 +531,7 @@ class GpuMarkersSmokeTest {
         BoardCamera camera = new BoardCamera();
         camera.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight());
         terrain.update(gallery);
-        SpriteBatch text = new SpriteBatch();
+        GdxBatch text = new GdxBatch();
         try {
             for (boolean top : new boolean[] { false, true }) {
                 camera.setIsometric(!top);

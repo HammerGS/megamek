@@ -31,7 +31,6 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.ScreenUtils;
@@ -39,6 +38,7 @@ import megamek.MMConstants;
 import megamek.MegaMek;
 import megamek.client.ui.boardeditor.BoardEditorSession;
 import megamek.client.ui.clientGUI.GUIPreferences;
+import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiKit;
 import megamek.client.ui.gdx.UiTestStage;
@@ -88,7 +88,7 @@ class GpuTuningPanelSmokeTest {
         final GpuHudTestStage harness;
         final GpuBoardSource source = mock(GpuBoardSource.class);
         final BoardCamera camera = new BoardCamera();
-        final SpriteBatch batch = new SpriteBatch();
+        final GdxBatch batch = new GdxBatch();
         final GpuBoardSource.Frame frame = GpuHudFixtures.frame(
               GpuHudFixtures.status(1, GamePhase.MOVEMENT, false, Entity.NONE, 0),
               GpuHudFixtures.panels(GpuMovePlan.Snapshot.EMPTY, GpuFireOrders.Snapshot.EMPTY,

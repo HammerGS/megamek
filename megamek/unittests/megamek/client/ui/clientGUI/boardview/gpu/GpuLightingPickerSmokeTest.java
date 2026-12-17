@@ -26,10 +26,10 @@ import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.ScreenUtils;
-import megamek.client.ui.gdx.GdxHost;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiFileDialog;
 import megamek.client.ui.gdx.UiModal;
+import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Group;
@@ -75,7 +75,7 @@ class GpuLightingPickerSmokeTest {
                     try {
                         skin = new GpuBoardSkin();
                         kit = new GpuHudKit(skin.skin);
-                        stage = new Stage(GdxHost.INSTANCE);
+                        stage = UiTestStage.stage();
                         stage.resize(Gdx.graphics.getWidth(), Gdx.graphics.getHeight(), 1);
                         tuning = new GpuBoardTuning(skin.skin);
                         var state = new GpuHudState(new GpuPlaybackHistory(new UnitPlayback()));

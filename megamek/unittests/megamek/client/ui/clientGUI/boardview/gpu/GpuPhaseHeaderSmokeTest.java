@@ -19,7 +19,6 @@ import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
 import com.badlogic.gdx.graphics.Pixmap;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.ScreenUtils;
@@ -29,6 +28,7 @@ import megamek.client.ui.clientGUI.CommonMenuBar;
 import megamek.client.ui.clientGUI.GUIPreferences;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
+import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.PlayerColour;
 import megamek.client.ui.widgets.Actor;
@@ -201,7 +201,7 @@ class GpuPhaseHeaderSmokeTest {
     @Test
     void theThreePanelsStayInTheWindowAndClearOfTheOtherPanelsInTheHudLayout() {
         GpuHudTestStage.run(harness -> {
-            SpriteBatch batch = new SpriteBatch();
+            GdxBatch batch = new GdxBatch();
             GpuHud hud = new GpuHud(mock(GpuBoardSource.class), harness.theme.skin, batch, new BoardCamera(),
                   mock(GpuBoardTuning.class), new GpuPlaybackHistory(new UnitPlayback()));
             try {

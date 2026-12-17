@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
-import com.badlogic.gdx.graphics.g2d.Batch;
 import megamek.client.ui.widgets.ChangeListener.ChangeEvent;
 
 /** A clickable grid. Subclasses can override activation for command buttons with external state. */

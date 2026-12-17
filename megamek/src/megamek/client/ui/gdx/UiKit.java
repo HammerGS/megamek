@@ -9,7 +9,6 @@ import java.util.function.Function;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.MathUtils;
 import megamek.client.ui.Messages;
 import megamek.client.ui.TableSort;
@@ -18,6 +17,7 @@ import megamek.client.ui.design.DesignTokens.Presentation;
 import megamek.client.ui.widgets.Actions;
 import megamek.client.ui.widgets.Actor;
 import megamek.client.ui.widgets.Align;
+import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Button;
 import megamek.client.ui.widgets.ButtonGroup;
 import megamek.client.ui.widgets.Cell;

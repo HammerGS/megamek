@@ -23,7 +23,6 @@ import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.VertexAttributes;
-import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.g3d.Material;
 import com.badlogic.gdx.graphics.g3d.Model;
@@ -48,6 +47,7 @@ import megamek.client.ui.clientGUI.boardview.TacticalStyle;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.util.FontHandler;
 import megamek.client.ui.util.UIUtil;
+import megamek.client.ui.widgets.Batch;
 import megamek.common.board.Coords;
 
 /** Shared GL-owned marker artwork and camera-aware placement. No game rules or entity state live here. */

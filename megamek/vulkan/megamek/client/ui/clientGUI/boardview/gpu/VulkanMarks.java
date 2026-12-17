@@ -8,10 +8,10 @@ import java.util.Set;
 
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.utils.TimeUtils;
+import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Skin;
 import megamek.common.board.Coords;
 import org.lwjgl.vulkan.VkCommandBuffer;

@@ -7,7 +7,6 @@ import java.util.Map;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Batch;
 
 /**
  * An atlas face with fixed layout metrics. Advances and bearings use the face's measurement units.

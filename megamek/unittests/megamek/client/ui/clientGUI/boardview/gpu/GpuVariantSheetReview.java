@@ -17,7 +17,6 @@ import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.OrthographicCamera;
 import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.PixmapIO;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g3d.Environment;
 import com.badlogic.gdx.graphics.g3d.ModelBatch;
 import com.badlogic.gdx.graphics.g3d.ModelInstance;
@@ -26,6 +25,7 @@ import com.badlogic.gdx.graphics.g3d.environment.DirectionalLight;
 import com.badlogic.gdx.graphics.g3d.model.Node;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
+import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.tileset.MekTileset;
 import megamek.client.ui.widgets.UiFont;
@@ -111,7 +111,7 @@ final class GpuVariantSheetReview {
         var theme = new UiTheme(Configuration.fontsDir());
         UiFont title = theme.font("review-title", "Noto Sans/NotoSans-Regular.ttf", 38);
         UiFont small = theme.font("review-small", "Noto Sans/NotoSans-Regular.ttf", 15);
-        var batch = new SpriteBatch();
+        var batch = new GdxBatch();
         try {
             batch.setProjectionMatrix(new Matrix4().setToOrtho2D(0, 0, width, height));
             batch.begin();
@@ -132,7 +132,7 @@ final class GpuVariantSheetReview {
         }
     }
 
-    private static void centred(SpriteBatch batch, UiFont font, String text, float middle, float baseline, float alpha) {
+    private static void centred(GdxBatch batch, UiFont font, String text, float middle, float baseline, float alpha) {
         var layout = font.layout(text);
         font.draw(batch, layout, middle - layout.width() / 2, baseline, new Color(1, 1, 1, alpha));
     }

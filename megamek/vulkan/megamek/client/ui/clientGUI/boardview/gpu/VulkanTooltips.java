@@ -7,9 +7,9 @@ import java.util.ArrayList;
 import java.util.List;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Affine2;
 import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Widget;
 import org.lwjgl.vulkan.VkCommandBuffer;

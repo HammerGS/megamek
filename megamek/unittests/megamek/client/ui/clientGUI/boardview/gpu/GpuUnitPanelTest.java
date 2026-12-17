@@ -41,7 +41,6 @@ import com.badlogic.gdx.Input;
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Files;
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.GL20;
-import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.GdxNativesLoader;
@@ -53,6 +52,7 @@ import megamek.client.ui.gdx.UiTestStage;
 import megamek.client.ui.gdx.UiTheme;
 import megamek.client.ui.gdx.UiTip;
 import megamek.client.ui.widgets.Actor;
+import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Buttons;
 import megamek.client.ui.widgets.Cell;
 import megamek.client.ui.widgets.EventListener;
@@ -1105,7 +1105,7 @@ class GpuUnitPanelTest {
     }
 
     private static Color colourOf(Image image) {
-        return ((NinePatchDrawable) image.getDrawable()).getPatch().getColor();
+        return ((NinePatchDrawable) image.getDrawable()).tint();
     }
 
     private List<String> dollShields(int unit) throws Exception {

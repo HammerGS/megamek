@@ -4,7 +4,6 @@ package megamek.client.ui.widgets;
 import java.util.Objects;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.Batch;
 
 /**
  * A HUD caption. Measurement uses the full text so an ellipsized caption can grow

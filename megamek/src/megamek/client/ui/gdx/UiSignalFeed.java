@@ -4,10 +4,11 @@ package megamek.client.ui.gdx;
 import java.util.Random;
 
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.g2d.Batch;
+import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.utils.Disposable;
+import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Widget;
 import megamek.logging.MMLogger;
 
@@ -247,12 +248,14 @@ public class UiSignalFeed extends Widget implements Disposable {
         float width = getWidth();
         float height = getHeight();
         Color before = new Color(batch.getColor());
-        ShaderProgram program = shader();
+        // Only the OpenGL renderer can draw a pass with a program of its own.
+        SpriteBatch sprites = batch instanceof GdxBatch gl ? gl.sprites() : null;
+        ShaderProgram program = sprites == null ? null : shader();
         batch.setColor(1, 1, 1, alpha);
         if (program == null) {
             batch.draw(picture, x, y, width, height);
         } else {
-            batch.setShader(program);
+            sprites.setShader(program);
             program.setUniformf("u_region", picture.getU(), picture.getV(), picture.getU2(), picture.getV2());
             program.setUniformf("u_size", width, height);
             program.setUniformf("u_tint", tint.r, tint.g, tint.b, signal.tintOpacity());
@@ -268,7 +271,7 @@ public class UiSignalFeed extends Widget implements Disposable {
             program.setUniformf("u_live", bar, voice, roughness(), live ? 1 : 0);
             program.setUniformf("u_snow", snowFrame);
             batch.draw(picture, x, y, width, height);
-            batch.setShader(null);
+            sprites.setShader(null);
         }
         brackets(batch, x, y, width, height, alpha * Math.min(1, boot * 1.5f));
         batch.setColor(before);

@@ -23,7 +23,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import javax.swing.SwingUtilities;
 
 import com.badlogic.gdx.Gdx;
-import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import com.badlogic.gdx.math.Rectangle;
 import com.badlogic.gdx.math.Vector2;
 import com.badlogic.gdx.utils.ScreenUtils;
@@ -35,6 +34,7 @@ import megamek.client.ui.clientGUI.CommonMenuBar;
 import megamek.client.ui.clientGUI.boardview.BoardClientState;
 import megamek.client.ui.clientGUI.boardview.RulerModel;
 import megamek.client.ui.clientGUI.boardview.gpu.GpuHudState.Dialog;
+import megamek.client.ui.gdx.GdxBatch;
 import megamek.client.ui.gdx.UiButton;
 import megamek.client.ui.gdx.UiChoice;
 import megamek.client.ui.gdx.UiMenuList;
@@ -332,7 +332,7 @@ class GpuHelpMenuPlayersSmokeTest {
     @Test
     void theHudOpensTheDialogsFromTheirKeysCentredAndOneAtATime() {
         GpuHudTestStage.run(harness -> {
-            SpriteBatch batch = new SpriteBatch();
+            GdxBatch batch = new GdxBatch();
             Dialogs dialogs = new Dialogs();
             when(dialogs.source.record()).thenReturn(mock(GpuUnitRecord.class));
             GpuHud hud = new GpuHud(dialogs.source, harness.theme.skin, batch, new BoardCamera(),

@@ -1,7 +1,6 @@
 /* Copyright (C) 2026 The MegaMek Team. SPDX-License-Identifier: GPL-3.0-or-later */
 package megamek.client.ui.widgets;
 
-import com.badlogic.gdx.graphics.g2d.Batch;
 
 /** Layout container. Picking and painting observe the same validated child bounds. */
 public non-sealed class WidgetGroup extends Group implements Layout {

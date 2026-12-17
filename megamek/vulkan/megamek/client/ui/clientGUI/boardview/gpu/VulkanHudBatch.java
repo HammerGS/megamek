@@ -5,22 +5,20 @@ import java.util.Objects;
 
 import com.badlogic.gdx.graphics.Camera;
 import com.badlogic.gdx.graphics.Color;
-import com.badlogic.gdx.graphics.GL20;
 import com.badlogic.gdx.graphics.Texture;
-import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
-import com.badlogic.gdx.graphics.glutils.ShaderProgram;
 import com.badlogic.gdx.math.Affine2;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector2;
 import megamek.client.ui.gdx.UiTip;
+import megamek.client.ui.widgets.Batch;
 import megamek.client.ui.widgets.Stage;
 import megamek.client.ui.widgets.Widget;
 import org.megamek.render.vulkan.VulkanSprites;
 
 /** The orthographic HUD stage, in painter's order. The window owns the sprite renderer and its textures. */
 final class VulkanHudBatch implements Batch, UiTip.Renderer {
-    private static final int QUAD = V4 + 1;
+    private static final int QUAD = 20;
     private final VulkanSprites sprites;
     final VulkanTooltips tooltips = new VulkanTooltips();
     VulkanSection section;
@@ -48,24 +46,29 @@ final class VulkanHudBatch implements Batch, UiTip.Renderer {
         this.width = width;
         this.height = height;
         projection.setToOrtho2D(0, 0, width, height);
-        scissor(0, 0, width, height);
         if (drawing) { updatePixels(); }
     }
 
-    void scissor(boolean enabled) {
-        if (clipped != enabled) {
-            flush();
-            clipped = enabled;
-        }
-    }
+    @Override public int width() { return width; }
+    @Override public int height() { return height; }
 
-    /** ScissorStack supplies its intersection in framebuffer pixels, measured from the bottom left. */
-    void scissor(int x, int y, int w, int h) {
-        if (clipped) { flush(); }
+    /** The stage supplies its intersection in framebuffer pixels, measured from the bottom left. */
+    @Override
+    public void clip(int x, int y, int w, int h) {
+        flush();
+        clipped = true;
         clipX = Math.max(0, x);
         clipY = Math.max(0, y);
         clipWidth = Math.max(0, Math.min(width, x + w) - clipX);
         clipHeight = Math.max(0, Math.min(height, y + h) - clipY);
+    }
+
+    @Override
+    public void unclip() {
+        if (clipped) {
+            flush();
+            clipped = false;
+        }
     }
 
     /** Board annotations are projected to the camera's viewport, independent of the HUD scale. */
@@ -90,7 +93,6 @@ final class VulkanHudBatch implements Batch, UiTip.Renderer {
         drawing = false;
     }
 
-    @Override public boolean isDrawing() { return drawing; }
     @Override public Matrix4 getProjectionMatrix() { return projection; }
     @Override public Matrix4 getTransformMatrix() { return transform; }
 
@@ -125,8 +127,7 @@ final class VulkanHudBatch implements Batch, UiTip.Renderer {
         packed = value;
     }
 
-    @Override
-    public void flush() {
+    private void flush() {
         if (used == 0) { return; }
         if (!clipped) {
             sprites.quads(textureId, vertices, 0, used, 0, 0, width, height);
@@ -183,26 +184,20 @@ final class VulkanHudBatch implements Batch, UiTip.Renderer {
         }
     }
 
-    /** Opposite UV corners, optionally with the axes exchanged for a quarter-turned atlas region. */
-    private void quad(Texture texture, Affine2 local, float w, float h, float u, float v, float u2, float v2,
-          boolean exchange) {
+    /** Opposite UV corners. */
+    private void quad(Texture texture, Affine2 local, float w, float h, float u, float v, float u2, float v2) {
         use(texture);
         float x = local.m02, y = local.m12;
         float rightX = local.m00 * w, rightY = local.m10 * w;
         float upX = local.m01 * h, upY = local.m11 * h;
         vertex(x, y, packed, u, v);
-        vertex(x + upX, y + upY, packed, exchange ? u2 : u, exchange ? v : v2);
+        vertex(x + upX, y + upY, packed, u, v2);
         vertex(x + rightX + upX, y + rightY + upY, packed, u2, v2);
-        vertex(x + rightX, y + rightY, packed, exchange ? u : u2, exchange ? v2 : v);
+        vertex(x + rightX, y + rightY, packed, u2, v);
     }
 
     private void place(float x, float y, float ox, float oy, float sx, float sy, float rotation) {
         pose.setToTrnRotScl(x + ox, y + oy, rotation, sx, sy).translate(-ox, -oy);
-    }
-
-    @Override
-    public void draw(Texture texture, float x, float y) {
-        draw(texture, x, y, texture.getWidth(), texture.getHeight());
     }
 
     @Override
@@ -212,18 +207,7 @@ final class VulkanHudBatch implements Batch, UiTip.Renderer {
 
     @Override
     public void draw(Texture texture, float x, float y, float w, float h, float u, float v, float u2, float v2) {
-        quad(texture, pose.setToTranslation(x, y), w, h, u, v, u2, v2, false);
-    }
-
-    @Override
-    public void draw(Texture texture, float x, float y, int srcX, int srcY, int srcWidth, int srcHeight) {
-        draw(texture, x, y, srcWidth, srcHeight, srcX, srcY, srcWidth, srcHeight, false, false);
-    }
-
-    @Override
-    public void draw(Texture texture, float x, float y, float w, float h, int srcX, int srcY,
-          int srcWidth, int srcHeight, boolean flipX, boolean flipY) {
-        draw(texture, x, y, 0, 0, w, h, 1, 1, 0, srcX, srcY, srcWidth, srcHeight, flipX, flipY);
+        quad(texture, pose.setToTranslation(x, y), w, h, u, v, u2, v2);
     }
 
     @Override
@@ -234,12 +218,7 @@ final class VulkanHudBatch implements Batch, UiTip.Renderer {
         float du = 1f / texture.getWidth(), dv = 1f / texture.getHeight();
         float u = srcX * du, u2 = (srcX + srcWidth) * du;
         float v = (srcY + srcHeight) * dv, v2 = srcY * dv;
-        quad(texture, pose, w, h, flipX ? u2 : u, flipY ? v2 : v, flipX ? u : u2, flipY ? v : v2, false);
-    }
-
-    @Override
-    public void draw(TextureRegion region, float x, float y) {
-        draw(region, x, y, region.getRegionWidth(), region.getRegionHeight());
+        quad(texture, pose, w, h, flipX ? u2 : u, flipY ? v2 : v, flipX ? u : u2, flipY ? v : v2);
     }
 
     @Override
@@ -254,47 +233,9 @@ final class VulkanHudBatch implements Batch, UiTip.Renderer {
         draw(region, w, h, pose);
     }
 
-    @Override
-    public void draw(TextureRegion region, float w, float h, Affine2 local) {
-        quad(region.getTexture(), local, w, h, region.getU(), region.getV2(), region.getU2(), region.getV(), false);
+    private void draw(TextureRegion region, float w, float h, Affine2 local) {
+        quad(region.getTexture(), local, w, h, region.getU(), region.getV2(), region.getU2(), region.getV());
     }
 
-    @Override
-    public void draw(TextureRegion region, float x, float y, float ox, float oy, float w, float h, float sx, float sy,
-          float rotation, boolean clockwise) {
-        place(x, y, ox, oy, sx, sy, rotation);
-        float u = region.getU(), v = region.getV(), u2 = region.getU2(), v2 = region.getV2();
-        quad(region.getTexture(), pose, w, h, clockwise ? u2 : u, clockwise ? v2 : v,
-              clockwise ? u : u2, clockwise ? v : v2, true);
-    }
-
-    @Override public ShaderProgram getShader() { return null; }
-
-    @Override
-    public void setShader(ShaderProgram shader) {
-        if (shader != null) { throw new UnsupportedOperationException("Custom HUD shaders require a Vulkan pipeline"); }
-    }
-
-    @Override public boolean isBlendingEnabled() { return true; }
-    @Override public void enableBlending() { }
-    @Override public void disableBlending() { throw new UnsupportedOperationException("HUD requires blending"); }
-    @Override public int getBlendSrcFunc() { return GL20.GL_SRC_ALPHA; }
-    @Override public int getBlendDstFunc() { return GL20.GL_ONE_MINUS_SRC_ALPHA; }
-    @Override public int getBlendSrcFuncAlpha() { return GL20.GL_ONE; }
-    @Override public int getBlendDstFuncAlpha() { return GL20.GL_ONE_MINUS_SRC_ALPHA; }
-
-    @Override
-    public void setBlendFunction(int src, int dst) {
-        setBlendFunctionSeparate(src, dst, src, dst);
-    }
-
-    @Override
-    public void setBlendFunctionSeparate(int src, int dst, int srcAlpha, int dstAlpha) {
-        if (src != getBlendSrcFunc() || dst != getBlendDstFunc() || dstAlpha != getBlendDstFuncAlpha()
-              || srcAlpha != getBlendSrcFuncAlpha() && srcAlpha != GL20.GL_SRC_ALPHA) {
-            throw new UnsupportedOperationException("HUD sprites require straight alpha blending");
-        }
-    }
-
-    @Override public void dispose() { tooltips.close(); }
+    void dispose() { tooltips.close(); }
 }

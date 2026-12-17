@@ -6,16 +6,19 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-import com.badlogic.gdx.graphics.g2d.Batch;
+import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector2;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 
 class StageTest {
     /** A window whose held keys and clipboard a test sets. */
@@ -244,5 +247,26 @@ class StageTest {
         group.act(.1f);
         assertEquals(List.of(1, 3), calls);
         assertFalse(first.hasActions());
+    }
+
+    @Test
+    void aNestedClipReachesTheBatchAsItsOverlapAndLeavingItRestoresTheOuterOne() {
+        Batch batch = mock(Batch.class);
+        when(batch.getTransformMatrix()).thenReturn(new Matrix4());
+        var stage = new Stage(batch, new Window());
+        // Two window pixels to a stage unit.
+        stage.resize(400, 300, .5f);
+        assertTrue(stage.clip(10, 20, 100, 50));
+        assertTrue(stage.clip(50, 10, 100, 40));
+        assertFalse(stage.clip(150, 0, 20, 20), "nothing of it lies inside the clips around it");
+        stage.endClip();
+        stage.endClip();
+        assertFalse(stage.isClipped());
+        InOrder calls = inOrder(batch);
+        calls.verify(batch).clip(20, 40, 200, 100);
+        calls.verify(batch).clip(100, 40, 120, 60);
+        calls.verify(batch).clip(20, 40, 200, 100);
+        calls.verify(batch).unclip();
+        calls.verifyNoMoreInteractions();
     }
 }
