@@ -47,6 +47,19 @@ class LayoutTest {
     }
 
     @Test
+    void bottomAlignedRowKeepsItsPixelWhenSplittingTwoPixelsAcrossThreeRows() {
+        var table = new Table();
+        table.pad(1, 0, 6, 0);
+        var last = box(12, 25);
+        table.add(box(12, 33)).padBottom(3).growY().row();
+        table.add(box(12, 27)).pad(2, 0, 4, 0).growY().row();
+        table.add(last).pad(1, 0, 1, 0).expandY().bottom();
+        table.setSize(12, 105);
+        table.validate();
+        bounds(last, 0, 6, 12, 25);
+    }
+
+    @Test
     void spanningCaptionAndUniformColumnsRetainIndependentInsets() {
         Table table = new Table();
         Widget a = box(24, 17);

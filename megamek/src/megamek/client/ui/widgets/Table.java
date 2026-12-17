@@ -239,11 +239,17 @@ public class Table extends FramedGroup<Table> {
             if (!Align.isLeft(cell.align)) {
                 x = Align.isRight(cell.align) ? x + roomX - w : x + (roomX - w) / 2;
             }
-            float down = top + cell.top;
-            if (!Align.isTop(cell.align)) {
-                down += (roomY - h) * (Align.isBottom(cell.align) ? 1 : .5f);
+            // Anchor to the aligned edge before pixel rounding. Fractional row shares can put
+            // equivalent offsets on opposite sides of an integer when measured from the other edge.
+            float y = getHeight() - top;
+            if (Align.isTop(cell.align)) {
+                y -= cell.top + h;
+            } else if (Align.isBottom(cell.align)) {
+                y -= height - h - cell.bottom;
+                y -= h;
+            } else {
+                y = y - height + cell.bottom + (roomY - h) / 2;
             }
-            float y = getHeight() - down - h;
             cell.x = round ? (float) Math.floor(x) : x;
             cell.y = round ? (float) Math.floor(y) : y;
             cell.width = units(w);
