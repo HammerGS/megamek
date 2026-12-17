@@ -70,15 +70,14 @@ final class VulkanPlayback {
     BoardScene.Landscape landscape() { return landscape; }
 
     /**
-     * The terrain to prepare ahead: the one the volley under way changes, without the dressing its area rounds clear.
-     * Where the volley changes nothing else, that is the terrain shown now without it.
+     * The terrain to prepare ahead: the one the volley under way changes, without the dressing that the area rounds
+     * landing with that change clear. Rounds that land sooner, and those of a volley that changes nothing else, clear
+     * the terrain shown now.
      */
     BoardScene preparingTerrain() {
         var next = playback.preparingTerrain();
-        Set<Coords> incoming = damage == null || !marking || terrain == null ? Set.of()
-              : damage.incoming(next == null ? terrain : next, playback.attacks(),
-                    AreaEffectHelper.fuelAirStrength(atmosphere().pressure(), false));
-        if (next == null && !incoming.isEmpty()) { next = terrain; }
+        Set<Coords> incoming = damage == null ? Set.of() : damage.incoming();
+        if (!incoming.isEmpty() && (next == null || !damage.incomingLast())) { next = terrain; }
         if (next == null || incoming.isEmpty() && dressing.captured(next)) {
             forecast = null;
             return null;
@@ -211,14 +210,15 @@ final class VulkanPlayback {
         }
         // Conditions can change without a new capture, including while playback is paused.
         terrain = falls.present(elevators.present(presented.scene(), playback.transition(), landscape));
-        if (forecast != null && forecast.captured(terrain)) {
-            // The blasts it was prepared ahead of go off with a new terrain. On the one shown already it waits for
-            // their first marks, which clear their areas.
-            if (!dressing.captured(terrain)) { forecast.release(damage); }
-            if (forecast.released(damage)) {
-                dressing = forecast;
-                forecast = null;
-            }
+        if (damage != null) {
+            // The volley's area rounds clear their blast areas as they land, whenever their marks arrive.
+            var changing = playback.preparingTerrain();
+            damage.await(changing == null ? terrain : changing, marking ? playback.incomingShots() : List.of(),
+                  AreaEffectHelper.fuelAirStrength(atmosphere().pressure(), false));
+        }
+        if (forecast != null && forecast.captured(terrain) && forecast.released(damage)) {
+            dressing = forecast;
+            forecast = null;
         }
         landscape = BoardScene.Landscape.of(dressing.apply(terrain, damage), atmosphere(), landscape);
         presented = presented.withScene(landscape.shown());

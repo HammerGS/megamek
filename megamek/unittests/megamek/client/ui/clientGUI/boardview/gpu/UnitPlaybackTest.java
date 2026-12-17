@@ -47,6 +47,48 @@ class UnitPlaybackTest {
         }
     }
 
+    /**
+     * A volley changes the terrain once, as its last shot lands: until then all of its shots are incoming, the ones
+     * already landed too. A volley dropped with the queue leaves none.
+     */
+    @Test
+    void aVolleysShotsAreIncomingUntilItsLastOneLands() {
+        var attacker = UnitPlaybackFixture.unit(1, 0);
+        var near = UnitPlaybackFixture.unit(2, 4);
+        var far = UnitPlaybackFixture.unit(3, 12);
+        var playback = new UnitPlayback();
+        assertTrue(playback.incomingShots().isEmpty());
+        playback.accept(List.of(UnitPlaybackFixture.attack(attacker, near, ResolvedAttack.Kind.SHOT, true),
+              UnitPlaybackFixture.attack(attacker, far, ResolvedAttack.Kind.SHOT, true)),
+              UnitPlaybackFixture.scene(attacker, near, far), ignored -> false);
+        playback.advance(0, UnitMotion.Speed.NORMAL);
+        var shots = List.copyOf(playback.incomingShots());
+        assertEquals(2, shots.size());
+        var last = shots.get(0).delay + shots.get(0).contactSeconds > shots.get(1).delay + shots.get(1).contactSeconds
+              ? shots.get(0) : shots.get(1);
+        var earlier = shots.get(0) == last ? shots.get(1) : shots.get(0);
+        assertTrue(earlier.delay + earlier.contactSeconds < last.delay + last.contactSeconds - .05f, "Staggered");
+        for (int step = 0; step < 10_000 && earlier.seconds < earlier.contactSeconds; step++) {
+            playback.advance(.001, UnitMotion.Speed.NORMAL);
+        }
+        assertTrue(last.seconds < last.contactSeconds);
+        assertEquals(shots, playback.incomingShots(), "The landed shot waits for the volley");
+        for (int step = 0; step < 10_000 && !playback.incomingShots().isEmpty(); step++) {
+            playback.advance(.001, UnitMotion.Speed.NORMAL);
+        }
+        assertTrue(playback.incomingShots().isEmpty());
+        assertEquals(last.contactSeconds, last.seconds, .01f, "As its last shot lands");
+        assertEquals(shots, playback.attacks(), "The volley itself plays on");
+
+        playback.clear();
+        playback.accept(List.of(UnitPlaybackFixture.attack(attacker, near, ResolvedAttack.Kind.SHOT, true)),
+              UnitPlaybackFixture.scene(attacker, near, far), ignored -> false);
+        playback.advance(0, UnitMotion.Speed.NORMAL);
+        assertEquals(1, playback.incomingShots().size());
+        playback.clear();
+        assertTrue(playback.incomingShots().isEmpty());
+    }
+
     @Test
     void scheduledStrikeReleasesItsFinalTerrainAtFlashBeforeFollowingCasualties() {
         var victim = UnitPlaybackFixture.unit(2, 0);

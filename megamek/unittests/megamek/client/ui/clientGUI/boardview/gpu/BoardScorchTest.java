@@ -29,7 +29,7 @@ import org.junit.jupiter.api.Test;
 class BoardScorchTest {
     static final Coords AT = new Coords(3, 3), FAR = new Coords(0, 0);
     /** Where the shells of the blast tests land, two rings clear of every edge of their board. */
-    private static final Coords TARGET = new Coords(4, 4);
+    private static final Coords TARGET = new Coords(4, 4), SECOND_TARGET = new Coords(6, 5);
 
     @Test
     void authoredScorchClearsANeighbourAndErasingItRestoresTheCapturedProps() throws Exception {
@@ -86,7 +86,7 @@ class BoardScorchTest {
         var lake = new Coords(4, 2);
         var source = BoardScenes.scene(
               at -> BoardScenes.tile(at, BoardScene.Surface.GRASS, 0, at.equals(lake) ? 1 : -1, 0));
-        var attack = longTom(source, false);
+        var attack = longTom(source, TARGET, false);
         var ground = levelGround();
         var damage = new GpuGroundDamage();
         var dressing = new GpuGroundDamage.Dressing();
@@ -96,7 +96,7 @@ class BoardScorchTest {
             var shown = dressing.apply(source, damage).tiles();
             int changes = 0;
             blasts.detonate(BoardGeometry.center(TARGET, 0), attack.event.result().shot(), attack, 5);
-            damage.impact(source, crater(attack), at -> ground);
+            damage.impact(source, crater(attack, TARGET), at -> ground);
             for (int frame = 0; frame < 120; frame++) {
                 damage.paint();
                 var next = dressing.apply(source, damage).tiles();
@@ -117,65 +117,111 @@ class BoardScorchTest {
     }
 
     /**
-     * The terrain without the dressing a shell clears is prepared while the shell flies and nothing of it shows. Once
-     * the shell's first mark has cleared its blast area, that terrain shows tile for tile as prepared: the board
-     * installs it instead of holding the playback to build it.
+     * The terrain without the dressing that shells landing together clear is prepared while they fly, and nothing of
+     * it shows: not even as the first of them marks its crater. It shows once the last of them has landed, tile for
+     * tile as prepared, so the board installs it once instead of holding the playback to build it for each shell.
      */
     @Test
-    void theTerrainAShellClearsIsPreparedDuringItsFlight() {
+    void shellsThatLandTogetherClearATerrainPreparedDuringTheirFlight() {
         var source = BoardScenes.scene(at -> BoardScenes.tile(at, BoardScene.Surface.GRASS, 0, -1, 0));
-        var attack = longTom(source, true);
-        var flying = List.of(attack);
+        var first = longTom(source, TARGET, true);
+        var second = longTom(source, SECOND_TARGET, true);
+        second.delay = first.terrainSeconds() + .05f - second.contactSeconds;
+        var flying = List.of(first, second);
         var damage = new GpuGroundDamage();
         var dressing = new GpuGroundDamage.Dressing();
         try {
             damage.update(source, 256);
             assertSame(source.tiles(), dressing.apply(source, damage).tiles());
-            assertTrue(damage.incoming(source, List.of(longTom(source, false)), FuelAirStrength.FULL).isEmpty(),
-                  "A round the server did not place has no blast area to prepare");
-            var incoming = damage.incoming(source, flying, FuelAirStrength.FULL);
-            assertEquals(19, incoming.size());
-            var forecast = dressing.forecast();
-            var prepared = forecast.apply(source, damage, incoming).tiles();
-            assertTrue(prepared.get(source.tiles().indexOf(source.tile(TARGET))).barren());
-            assertSame(prepared, forecast.apply(source, damage, damage.incoming(source, flying, FuelAirStrength.FULL))
-                  .tiles(), "The same tiles on every frame of the flight");
-            assertFalse(forecast.released(damage));
-            assertSame(source.tiles(), dressing.apply(source, damage).tiles(), "Nothing clears before it lands");
+            damage.await(source, List.of(longTom(source, TARGET, false)), FuelAirStrength.FULL);
+            assertTrue(damage.incoming().isEmpty(), "A round the server did not place has no blast area to prepare");
 
-            damage.impact(source, crater(attack), at -> levelGround());
+            damage.await(source, flying, FuelAirStrength.FULL);
+            assertEquals(source.tiles().stream().filter(tile -> tile.coords().distance(TARGET) <= 2
+                  || tile.coords().distance(SECOND_TARGET) <= 2).count(), damage.incoming().size());
+            var forecast = dressing.forecast();
+            var prepared = forecast.apply(source, damage, damage.incoming()).tiles();
+            assertTrue(prepared.get(source.tiles().indexOf(source.tile(SECOND_TARGET))).barren());
+            damage.await(source, flying, FuelAirStrength.FULL);
+            assertSame(prepared, forecast.apply(source, damage, damage.incoming()).tiles(), "The same on every frame");
+
+            first.seconds = first.contactSeconds;
+            second.seconds = first.seconds + first.delay - second.delay;
+            damage.impact(source, crater(first, TARGET), at -> levelGround());
+            damage.await(source, flying, FuelAirStrength.FULL);
+            assertFalse(forecast.released(damage));
+            assertSame(source.tiles(), dressing.apply(source, damage).tiles(), "The first crater clears nothing");
+
+            second.seconds = second.contactSeconds;
+            damage.await(source, flying, FuelAirStrength.FULL);
             assertTrue(forecast.released(damage));
             assertSame(prepared, forecast.apply(source, damage).tiles());
-            assertTrue(damage.incoming(source, flying, FuelAirStrength.FULL).isEmpty());
+            damage.impact(source, crater(second, SECOND_TARGET), at -> levelGround());
+            assertSame(prepared, forecast.apply(source, damage).tiles(), "Their marks clear nothing more");
+            assertTrue(damage.incoming().isEmpty());
         } finally {
             damage.dispose();
         }
     }
 
     /**
-     * A shell that also changes the terrain, as one that thins the woods it lands in: the changed terrain is prepared
-     * without the dressing of its blast area too, and both show together as the change is due, before any mark.
+     * A volley's shell that lands well before its last clears its blast area as it lands, on the terrain shown then.
+     * The last one clears its own with the terrain the volley changes, as one that thins the woods it lands in: both
+     * show together as that change is due.
      */
     @Test
-    void aBlastClearsWithTheTerrainItsShellChanges() {
+    void aShellClearsAsItLandsAndTheLastWithTheTerrainItsVolleyChanges() {
         var source = BoardScenes.scene(at -> BoardScenes.tile(at, BoardScene.Surface.GRASS, 0, -1, 0));
-        var changed = BoardScenes.replace(source, BoardScenes.tile(TARGET, BoardScene.Surface.DIRT, 0, -1, 0));
-        var attack = longTom(source, true);
+        var changed = BoardScenes.replace(source, BoardScenes.tile(SECOND_TARGET, BoardScene.Surface.DIRT, 0, -1, 0));
+        var first = longTom(source, TARGET, true);
+        var second = longTom(source, SECOND_TARGET, true);
+        second.delay = first.terrainSeconds() + 1 - second.contactSeconds;
+        var flying = List.of(first, second);
         var damage = new GpuGroundDamage();
         var dressing = new GpuGroundDamage.Dressing();
         try {
             damage.update(source, 256);
             dressing.apply(source, damage);
+            damage.await(changed, flying, FuelAirStrength.FULL);
+            assertEquals(19, damage.incoming().size());
+            assertFalse(damage.incomingLast(), "The volley changes its terrain later");
             var forecast = dressing.forecast();
-            var incoming = damage.incoming(changed, List.of(attack), FuelAirStrength.FULL);
-            var prepared = forecast.apply(changed, damage, incoming).tiles();
-            assertFalse(forecast.released(damage));
-            assertFalse(dressing.captured(changed));
-            forecast.release(damage);
-            assertTrue(forecast.released(damage));
-            assertSame(prepared, forecast.apply(changed, damage).tiles());
-            damage.impact(changed, crater(attack), at -> levelGround());
-            assertSame(prepared, forecast.apply(changed, damage).tiles(), "The shell's marks clear nothing more");
+            var prepared = forecast.apply(source, damage, damage.incoming()).tiles();
+
+            first.seconds = first.contactSeconds;
+            damage.await(changed, flying, FuelAirStrength.FULL);
+            assertTrue(forecast.captured(source) && forecast.released(damage));
+            assertSame(prepared, forecast.apply(source, damage).tiles());
+            assertTrue(damage.incomingLast());
+            var last = forecast.forecast();
+            var both = last.apply(changed, damage, damage.incoming()).tiles();
+            assertFalse(last.released(damage));
+
+            second.seconds = second.contactSeconds;
+            damage.await(changed, List.of(), FuelAirStrength.FULL);
+            assertTrue(last.captured(changed) && last.released(damage));
+            assertSame(both, last.apply(changed, damage).tiles());
+            assertTrue(both.get(changed.tiles().indexOf(changed.tile(SECOND_TARGET))).barren());
+        } finally {
+            damage.dispose();
+        }
+    }
+
+    /** A shell the queue drops in flight, as when its unit's sighting is lost, never lands: it clears nothing. */
+    @Test
+    void aShellDroppedInFlightClearsNothing() {
+        var source = BoardScenes.scene(at -> BoardScenes.tile(at, BoardScene.Surface.GRASS, 0, -1, 0));
+        var attack = longTom(source, TARGET, true);
+        var damage = new GpuGroundDamage();
+        var dressing = new GpuGroundDamage.Dressing();
+        try {
+            damage.update(source, 256);
+            damage.await(source, List.of(attack), FuelAirStrength.FULL);
+            assertFalse(damage.incoming().isEmpty());
+            attack.seconds = attack.contactSeconds / 2;
+            damage.await(source, List.of(), FuelAirStrength.FULL);
+            assertTrue(damage.incoming().isEmpty());
+            assertSame(source.tiles(), dressing.apply(source, damage).tiles());
         } finally {
             damage.dispose();
         }
@@ -189,15 +235,15 @@ class BoardScorchTest {
         return new BoardTacticalGeometry.Surface(ground, List.of(), ground, List.of(), List.of(), List.of());
     }
 
-    /** A Long Tom shell onto {@link #TARGET}, {@code placed} there by the server or only aimed at it. */
-    private static UnitAttack longTom(BoardScene scene, boolean placed) {
-        var landing = new UnitLocation(Entity.NONE, TARGET, 0, 0, 0);
+    /** A Long Tom shell onto {@code target}, {@code placed} there by the server or only aimed at it. */
+    private static UnitAttack longTom(BoardScene scene, Coords target, boolean placed) {
+        var landing = new UnitLocation(Entity.NONE, target, 0, 0, 0);
         var profile = new ResolvedAttack.Shot("", Set.of("M_STANDARD"), true, false, 1, 0, true, null, null,
               placed ? landing : null, true, 25, false, false, false, null, 25);
         var gun = new BoardScene.Unit(1, -1, "Gun", new BoardScene.Waypoint(FAR, 0, 0), null, false, null, 2, false);
         var event = new ResolvedAttack(UUID.randomUUID(), ResolvedAttack.Kind.SHOT, new UnitLocation(1, FAR, 0, 0, 0),
               landing, Targetable.TYPE_HEX_ARTILLERY, 0, "ISLongTom", 4, true, null, profile);
-        var attack = new UnitAttack(new BoardScene.Combat(event, gun, null, new BoardScene.Waypoint(TARGET, 0, 0)));
+        var attack = new UnitAttack(new BoardScene.Combat(event, gun, null, new BoardScene.Waypoint(target, 0, 0)));
         attack.landscape = ray -> {
             float distance = ray.direction.z >= 0 ? -1 : -ray.origin.z / ray.direction.z;
             var tile = distance < 0 ? null : BoardGeometry.tile(scene, ray.origin.x + ray.direction.x * distance,
@@ -208,8 +254,8 @@ class BoardScorchTest {
     }
 
     /** The shell's own crater, where it landed. */
-    private static GpuGroundDamage.Impact crater(UnitAttack attack) {
-        var point = BoardGeometry.center(TARGET, 0);
+    private static GpuGroundDamage.Impact crater(UnitAttack attack, Coords target) {
+        var point = BoardGeometry.center(target, 0);
         return new GpuGroundDamage.Impact(attack, "crater", point.cpy().add(0, 0, 100), point, "bullet",
               attack.event.result().shot());
     }

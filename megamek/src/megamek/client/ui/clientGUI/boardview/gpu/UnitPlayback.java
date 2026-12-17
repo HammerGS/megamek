@@ -812,7 +812,7 @@ final class UnitPlayback {
     /** The latest moment a shot in the volley changes the terrain, never after the volley ends. */
     private double terrainRelease() {
         double release = attacks.stream().filter(item -> item.cause == null)
-              .mapToDouble(item -> item.delay + item.contactSeconds + item.terrainDelaySeconds()).max().orElseThrow();
+              .mapToDouble(UnitAttack::terrainSeconds).max().orElseThrow();
         return Math.min(release, combatDuration);
     }
 
@@ -842,6 +842,14 @@ final class UnitPlayback {
               || !beforeTerrainRelease()) { return null; }
         if (volleyScene != null) { return volleyScene; }
         return pending.peekFirst() instanceof BoardScene.SceneUpdate update ? update.scene() : null;
+    }
+
+    /**
+     * The live volley's shots while the terrain change it makes is still to show ({@link #terrainRelease}); none once
+     * it is due. A review plays over the waiting queue and leaves them incoming.
+     */
+    List<UnitAttack> incomingShots() {
+        return active instanceof BoardScene.Combat && !completed && beforeTerrainRelease() ? visibleAttacks : List.of();
     }
 
     private boolean sameVolley(BoardScene.Combat next) {

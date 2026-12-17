@@ -612,6 +612,9 @@ final class UnitAttack {
         return GpuArtilleryBlast.isFuelAir(event.result().shot()) ? GpuArtilleryBlast.FUEL_AIR_IGNITION_SECONDS : 0;
     }
 
+    /** When, on its volley's clock, the terrain this attack changes shows its change. */
+    float terrainSeconds() { return delay + contactSeconds + terrainDelaySeconds(); }
+
     float firingEndSeconds() { return firingEndSeconds; }
 
     /** Preserve the server's total. Division across logical group members is cosmetic, never another cluster roll. */
