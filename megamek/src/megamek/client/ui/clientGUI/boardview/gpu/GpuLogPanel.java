@@ -315,6 +315,8 @@ final class GpuLogPanel implements GpuHud.Component {
         if (open != searching) {
             searching = open;
             search.field.setText("");
+            // Only a control on the stage can take the keyboard.
+            searchCell.setActor(searching ? searchArea : null);
             if (searching && root.getStage() != null) {
                 root.getStage().setKeyboardFocus(search.field);
             }
