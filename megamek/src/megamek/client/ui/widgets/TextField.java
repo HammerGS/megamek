@@ -335,17 +335,22 @@ public class TextField extends Widget implements Disableable {
         }
     }
 
-    int positionAt(float x, float y) {
+    void selectAt(float x, float y, boolean extend) {
         validate();
         var bg = getBackgroundDrawable();
-        return closest(x - (bg == null ? 0 : bg.getLeftWidth()) - origin - bearing, 0, display.length());
+        int index = closest(x - (bg == null ? 0 : bg.getLeftWidth()) - origin - bearing, 0, display.length());
+        select(edit.moveTo(index, extend));
     }
 
     int closest(float point, int start, int end) {
-        for (int i = start; i < end; i++) {
-            if (point < (positions[i] + positions[i + 1]) * .5f) {
-                return i;
+        var boundaries = edit.boundaries();
+        int left = start;
+        while (left < end) {
+            int right = boundaries.following(left);
+            if (point < (positions[left] + positions[right]) * .5f) {
+                return left;
             }
+            left = right;
         }
         return end;
     }

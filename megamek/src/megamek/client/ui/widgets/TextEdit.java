@@ -16,7 +16,7 @@ record TextEdit(String text, int anchor, int cursor) {
     int end() { return Math.max(anchor, cursor); }
     String selection() { return text.substring(start(), end()); }
 
-    private BreakIterator boundaries() {
+    BreakIterator boundaries() {
         var iterator = BreakIterator.getCharacterInstance(Locale.ROOT);
         iterator.setText(text);
         return iterator;

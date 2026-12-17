@@ -29,7 +29,7 @@ final class FieldInput extends ClickListener {
             return false;
         }
         if (field.getStage().setKeyboardFocus(field)) {
-            field.select(field.edit.moveTo(field.positionAt(x, y), Modifiers.shift()));
+            field.selectAt(x, y, Modifiers.shift());
         }
         return true;
     }
@@ -38,7 +38,7 @@ final class FieldInput extends ClickListener {
     public void touchDragged(InputEvent event, float x, float y, int pointer) {
         super.touchDragged(event, x, y, pointer);
         if (field.hasKeyboardFocus() && !field.isDisabled()) {
-            field.select(field.edit.moveTo(field.positionAt(x, y), true));
+            field.selectAt(x, y, true);
         }
     }
 
