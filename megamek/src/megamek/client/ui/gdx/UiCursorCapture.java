@@ -163,7 +163,8 @@ public final class UiCursorCapture {
 
     /** The pointer in the caller's coordinates, unbounded by the window; (x, y) is the event's own position. */
     public Vector2 trusted(float x, float y) {
-        if (holder != this || window == 0) { return point.set(x, y); }
+        // A capture a window began reads through trustedWindow; here its pointer is the event's.
+        if (holder != this || window == 0 || desktop == null) { return point.set(x, y); }
         long frame = desktop.frame();
         // A queued drag still precedes its release even when the live button is already up.
         if (raw && frame != captureFrame) { return point.set(x + rawOffsetX, y + rawOffsetY); }
