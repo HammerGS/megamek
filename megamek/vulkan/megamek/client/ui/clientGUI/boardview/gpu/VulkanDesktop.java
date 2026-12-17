@@ -107,6 +107,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
         if (chart != null) { chart.close(); }
         if (command != null) { command.close(); }
         if (battle != null) { battle.close(); }
+        shotOver();
     }
 
     @Override
@@ -132,8 +133,17 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
     @Override public Batch batch() { return batch; }
     @Override public void clear(float r, float g, float b) { red = r; green = g; blue = b; }
     @Override public void capture(File destination, Runnable then) {
+        shotOver();
         shot = destination;
         afterShot = then;
+    }
+
+    /** What waited for a shot goes on, saved or not: once it is written, replaced, or the desktop closes first. */
+    private void shotOver() {
+        Runnable then = afterShot;
+        shot = null;
+        afterShot = null;
+        if (then != null) { then.run(); }
     }
 
     @Override
@@ -231,8 +241,7 @@ final class VulkanDesktop implements GpuHost.Desktop, AutoCloseable {
                 }
                 if (shot != null) {
                     capture(gpu, target);
-                    shot = null;
-                    afterShot.run();
+                    shotOver();
                 }
             }
             int fps = services.foregroundFps;
